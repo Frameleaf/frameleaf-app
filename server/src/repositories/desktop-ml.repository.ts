@@ -775,7 +775,14 @@ export class DesktopMlRepository implements OnModuleDestroy {
             workloadSpecs.map((item) => sql`(${item.workload}::text, ${item.queue}::text, ${item.names}::text[])`),
           );
           const ownerCondition = worker.household
-            ? sql`AND NOT (j.data->>'id' ~ ${UUID_TEXT_PATTERN} AND ${lockedAssetIdExists(sql`(j.data->>'id')::uuid`)})`
+            ? sql`AND NOT (
+                j.data->>'id' ~ ${UUID_TEXT_PATTERN}
+                AND ${lockedAssetIdExists(sql`(j.data->>'id')::uuid`)}
+                AND NOT EXISTS (
+                  SELECT 1 FROM asset a
+                  WHERE a.id = (j.data->>'id')::uuid AND a."ownerId" = ${worker.ownerId}::uuid AND a."deletedAt" IS NULL
+                )
+              )`
             : sql`AND j.data->>'id' ~ ${UUID_TEXT_PATTERN} AND EXISTS (
                 SELECT 1 FROM asset a
                 WHERE a.id = (j.data->>'id')::uuid AND a."ownerId" = ${worker.ownerId}::uuid AND a."deletedAt" IS NULL

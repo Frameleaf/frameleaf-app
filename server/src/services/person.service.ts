@@ -1943,6 +1943,7 @@ export class PersonService extends BaseService {
         }
       }
       const validBoxes = boxes.filter((_, index) => valid[index]);
+      const signal = jobSignal();
       if (desktopSelection) {
         try {
           scores = await this.machineLearningRepository.faceEyeScores(desktopSelection, preview.path, validBoxes);
@@ -1950,7 +1951,7 @@ export class PersonService extends BaseService {
           if (
             desktopError instanceof JobDependencyUnavailable ||
             desktopError instanceof EyeScoresUnavailableError ||
-            jobSignal()?.aborted ||
+            signal?.aborted ||
             !this.machineLearningRepository.hasLocalEyeScoreWorker()
           ) {
             throw desktopError;
@@ -1958,10 +1959,18 @@ export class PersonService extends BaseService {
           this.logger.warn(
             `Desktop eye scoring failed for asset ${id}; falling back to local worker: ${desktopError instanceof Error ? desktopError.message : String(desktopError)}`,
           );
-          scores = await this.machineLearningRepository.faceEyeScoresLocal(preview.path, validBoxes);
+          scores = await this.machineLearningRepository.faceEyeScoresLocal(
+            preview.path,
+            validBoxes,
+            ...(signal ? [signal] : []),
+          );
         }
       } else {
-        scores = await this.machineLearningRepository.faceEyeScoresLocal(preview.path, validBoxes);
+        scores = await this.machineLearningRepository.faceEyeScoresLocal(
+          preview.path,
+          validBoxes,
+          ...(signal ? [signal] : []),
+        );
       }
     } catch (error) {
       if (error instanceof EyeScoresUnavailableError) {
@@ -1971,12 +1980,14 @@ export class PersonService extends BaseService {
       throw error;
     }
     const scored = faces.filter((_, index) => valid[index]);
-    await this.personRepository.updateEyeScores(
-      [
-        ...scored.map((face, index) => ({ id: face.id, ...scores[index] })),
-        ...invalidFaces.map((face) => ({ id: face.id, eyesOpen: null, eyeSharpness: null })),
-      ],
-      EYE_SCORE_VERSION,
+    await publishJobResult(() =>
+      this.personRepository.updateEyeScores(
+        [
+          ...scored.map((face, index) => ({ id: face.id, ...scores[index] })),
+          ...invalidFaces.map((face) => ({ id: face.id, eyesOpen: null, eyeSharpness: null })),
+        ],
+        EYE_SCORE_VERSION,
+      ),
     );
     return JobStatus.Success;
   }

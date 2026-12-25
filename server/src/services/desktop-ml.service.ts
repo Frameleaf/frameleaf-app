@@ -683,6 +683,7 @@ export class DesktopMlService {
       runtimeOptions,
       priority,
       timeoutMs,
+      decodeResult,
     }) => {
       const resolvedWorkload = normalizeDesktopWorkloadKey(workload) ?? workloadKey;
       const rawModelName = modelName ?? options.modelName;
@@ -785,7 +786,7 @@ export class DesktopMlService {
           ),
         },
         assertAuthority,
-        decodeResult: (value) => value,
+        decodeResult: decodeResult ?? ((value) => value),
         forget: !context,
       });
     };

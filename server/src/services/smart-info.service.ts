@@ -24,7 +24,7 @@ import { WildlifeService } from 'src/services/wildlife.service.js';
 import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
 import { CUSTOM_CLIP_MODELS_KEY, type JobOf } from 'src/types.js';
 import { CloudLibraryQueueWriter, cloudLibraryDestination } from 'src/utils/cloud-library-batch.js';
-import { updateConfig, withEffectiveConfigWrite } from 'src/utils/config.js';
+import { readConfig, updateConfig, withEffectiveConfigWrite } from 'src/utils/config.js';
 import { getCLIPModelInfo, isCustomClipModelName, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { homeMlDestinationId } from 'src/utils/ml-destination.js';
 
@@ -56,6 +56,9 @@ export class SmartInfoService extends BaseService {
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit(event: ArgOf<'ConfigInit'>): Promise<void> {
     const effectiveConfig = await this.preserveAdmittedClipModelIfUnpinned(event.newConfig);
+    if (effectiveConfig.machineLearning?.clip?.modelName !== event.newConfig.machineLearning?.clip?.modelName) {
+      this.machineLearningRepository.setup?.(effectiveConfig.machineLearning);
+    }
     const ml = effectiveConfig.machineLearning;
     if (isSmartSearchEnabled(ml) && !isCustomClipModelName(ml.clip.modelName)) {
       try {
@@ -69,10 +72,11 @@ export class SmartInfoService extends BaseService {
   }
 
   /**
-   * When an existing server upgrades to a release with a different default CLIP model, a
-   * `system-config` written by an older release may omit `machineLearning.clip.modelName` because
-   * it matched the previous default. Keep and pin the already-admitted CLIP model rather than
-   * silently switching to the new default and wiping every smart search embedding.
+   * When an existing database-managed server upgrades to a release with a different default CLIP
+   * model, a `system-config` written by an older release may omit `machineLearning.clip.modelName`
+   * because it matched the previous default. Recheck preconditions under the effective-config
+   * write lock and persist only the admitted CLIP pin rather than silently switching to the new
+   * default and wiping every smart search embedding.
    */
   private async preserveAdmittedClipModelIfUnpinned(config: SystemConfig): Promise<SystemConfig> {
     if (!isSmartSearchEnabled(config.machineLearning) || this.configRepository.getEnv()?.configFile) {
@@ -94,23 +98,38 @@ export class SmartInfoService extends BaseService {
         return config;
       }
     }
-    const preserved = cloneDeep(config);
-    preserved.machineLearning.clip.modelName = admitted;
-    this.logger.log(
-      `Preserving existing smart search model ${admitted} instead of switching to default ${config.machineLearning.clip.modelName}`,
-    );
     if (typeof this.systemMetadataRepository.withConfigTransaction === 'function') {
       const repos = {
         configRepo: this.configRepository,
         metadataRepo: this.systemMetadataRepository,
         logger: this.logger,
       };
-      try {
-        await withEffectiveConfigWrite(repos, (bound) => updateConfig(bound, preserved));
-      } catch (error) {
-        this.logger.warn(`Could not pin preserved smart search model ${admitted}: ${error}`);
-      }
+      return withEffectiveConfigWrite(repos, async (bound) => {
+        const latestStored = await bound.metadataRepo.get(SystemMetadataKey.SystemConfig);
+        const latestStoredModel = latestStored?.machineLearning?.clip?.modelName;
+        if (typeof latestStoredModel === 'string' && latestStoredModel.length > 0) {
+          return readConfig(bound);
+        }
+        const latestConfig = await readConfig(bound);
+        if (
+          !isSmartSearchEnabled(latestConfig.machineLearning) ||
+          latestConfig.machineLearning.clip.modelName === admitted
+        ) {
+          return latestConfig;
+        }
+        const preserved = cloneDeep(latestConfig);
+        preserved.machineLearning.clip.modelName = admitted;
+        this.logger.log(
+          `Preserving existing smart search model ${admitted} instead of switching to default ${latestConfig.machineLearning.clip.modelName}`,
+        );
+        return updateConfig(bound, preserved);
+      });
     }
+    const preserved = cloneDeep(config);
+    preserved.machineLearning.clip.modelName = admitted;
+    this.logger.log(
+      `Preserving existing smart search model ${admitted} instead of switching to default ${config.machineLearning.clip.modelName}`,
+    );
     return preserved;
   }
 

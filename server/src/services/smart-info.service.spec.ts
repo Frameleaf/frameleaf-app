@@ -168,7 +168,12 @@ function suiteBlock_1() {
     }
 
     it('preserves an already-admitted CLIP model on boot when system-config has no explicit clip.modelName', async () => {
-      deps.systemMetadata.get.mockResolvedValue({ trash: { days: 30 } } as never);
+      const storedMetadata = new Map<string, unknown>([['system-config', { trash: { days: 45 } }]]);
+      deps.systemMetadata.get.mockImplementation((key) => Promise.resolve(storedMetadata.get(key) as never));
+      deps.systemMetadata.set.mockImplementation((key, value) => {
+        storedMetadata.set(key, value);
+        return Promise.resolve();
+      });
       deps.machineLearning.admittedClipModelName.mockResolvedValue('ViT-B-32__openai');
       deps.database.getDimensionSize.mockResolvedValue(512);
       deps.machineLearning.clipIndexStale.mockResolvedValue(false);
@@ -178,6 +183,15 @@ function suiteBlock_1() {
 
       await service.onConfigInit({ newConfig: bootConfig });
 
+      expect(storedMetadata.get('system-config')).toMatchObject({
+        trash: { days: 45 },
+        machineLearning: { clip: { modelName: 'ViT-B-32__openai' } },
+      });
+      expect(deps.machineLearning.setup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clip: expect.objectContaining({ modelName: 'ViT-B-32__openai' }),
+        }),
+      );
       expect(deps.machineLearning.clipIndexStale).toHaveBeenCalledWith('ViT-B-32__openai');
       expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
       expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();

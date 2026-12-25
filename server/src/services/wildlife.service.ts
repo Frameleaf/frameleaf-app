@@ -90,7 +90,8 @@ export class WildlifeService extends BaseService {
 
   /**
    * Name one photo as its embedding is made (called after zero-shot tagging, with its job's read guard so the
-   * name is written only if that job's result is accepted). Never throws.
+   * name is written only if that job's result is accepted). Rethrows `JobDependencyUnavailable` inside queued
+   * jobs so dependency deferrals propagate cleanly; logs and swallows all other best-effort errors.
    */
   async nameAsset(assetId: string, embedding: string, read?: DesktopClipReadGuard): Promise<void> {
     try {
