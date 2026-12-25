@@ -143,7 +143,7 @@ export const openAlbumDirectory = async (
       // after a failed read the loader asks once more, and says so if that fails too
       void invalidate('album:data');
     };
-    full.catch(() => {}).then(arrived);
+    void full.catch(() => {}).then(arrived);
   }
   return first;
 };
