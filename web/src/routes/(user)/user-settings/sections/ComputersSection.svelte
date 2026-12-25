@@ -80,6 +80,8 @@
   const { data }: { data: ComputersData } = $props();
 
   let inventory = $state(data.processing.inventory);
+  let destinations = $state(data.processing.destinations);
+  let routes = $state(data.processing.routes);
   // svelte-ignore state_referenced_locally (the page's Studio helper state starts from the data it loaded with)
   const renderState = new RenderWorkersState(data.render, () => $t('frameleaf_render_workers_unable_to_load'));
   /** The server settings draft, for the checks under Connections; absent when the page is drawn on its own. */
@@ -837,11 +839,17 @@
                 <h3 id="ml-destinations-title">{$t('frameleaf_computers_details_ai')}</h3>
                 <p>{$t('frameleaf_computers_details_ai_help')}</p>
                 <MlDestinationsPanel
-                  destinations={data.processing.destinations}
-                  routes={data.processing.routes}
+                  {destinations}
+                  {routes}
                   {addRequest}
                   showRoutes={false}
-                  onChanged={() => void refresh()}
+                  onChanged={(next) => {
+                    if (next) {
+                      destinations = next.destinations;
+                      routes = next.routes;
+                    }
+                    void refresh();
+                  }}
                 />
               </section>
               {#if inventory}
@@ -850,7 +858,7 @@
                   <p>{$t('frameleaf_computers_checks_description')}</p>
                   <WorkerInventoryPanel
                     {inventory}
-                    destinations={data.processing.destinations}
+                    {destinations}
                     refreshKey={inventoryKey}
                     onInventory={(next) => (inventory = next)}
                   />

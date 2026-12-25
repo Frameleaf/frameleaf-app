@@ -320,11 +320,25 @@ export const formatThroughput = (bytesPerSecond: number | null, locale: string):
 };
 
 /** Parse an optional numeric form field: empty means "no limit" (null), anything invalid is rejected. */
-export const parseOptionalNumber = (raw: string): number | null | undefined => {
-  const trimmed = raw.trim();
-  if (trimmed === '') {
+export const parseOptionalNumber = (
+  raw: string | number | null | undefined,
+  { min = 0, max = Number.POSITIVE_INFINITY, integer = false }: { min?: number; max?: number; integer?: boolean } = {},
+): number | null | undefined => {
+  if (raw === null || raw === undefined) {
     return null;
   }
-  const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 ? value : undefined;
+  let value: number;
+  if (typeof raw === 'number') {
+    value = raw;
+  } else {
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      return null;
+    }
+    value = Number(trimmed);
+  }
+  if (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
+    return undefined;
+  }
+  return value;
 };
