@@ -1009,14 +1009,16 @@ export class BuddyBackupService {
         return null;
       },
     );
-    if (committed) {
-      // An earlier request can be published after this run signed a newer envelope: the host's is the one that counts.
-      const published = await client.request<BuddySignedSnapshot>('GET', `snapshots/${snapshot().id}`);
+    const { id } = snapshot();
+    // An earlier request can be published after this run signed a newer envelope: the host's is the one that counts.
+    const takePublished = async () => {
+      const published = await client.request<BuddySignedSnapshot>('GET', `snapshots/${id}`);
       const signature = this.peer.signer().signBytes!(buddySnapshotBytes(published.snapshot)).toString('base64url');
       if (published.signature !== signature) throw new Error('Buddy returned a snapshot this server did not sign');
-      envelope = published;
-      await writeBuddyFile(path, JSON.stringify(envelope));
-    }
+      await writeBuddyFile(path, JSON.stringify(published));
+      return published;
+    };
+    if (committed) envelope = await takePublished();
     while (true) {
       await checkpoint();
       // A published envelope is resent byte for byte; one the host never took is signed again with today's dates.
@@ -1032,6 +1034,14 @@ export class BuddyBackupService {
         assertBuddyCommitReceipt(await client.request('POST', 'snapshots', envelope), envelope);
         return envelope;
       } catch (error) {
+        // The earlier request may have been published since the snapshots were listed; the host refuses any other.
+        if (error instanceof BuddyExecutionError && !committed) {
+          const listed = await client.request<Array<{ id: string }>>('GET', 'snapshots');
+          committed = listed.some((entry) => entry.id === id);
+          if (!committed) throw error;
+          envelope = await takePublished();
+          continue;
+        }
         if (!(error instanceof BuddyPeerUnavailable) || !error.scanning) throw error;
         await writeBuddyFile(this.scanMarker(runId), '');
         advanceExecutionProgress(1);

@@ -770,6 +770,28 @@ describe('Buddy production run controls and checkpoints', () => {
     expect(await repository.state()).toMatchObject({ lastCompleteAt: first.snapshot.createdAt });
   });
 
+  it('takes the published envelope when it appears only after the snapshots were listed', async () => {
+    const { worker, operation, operations, transport, repository } = fixture;
+    transport.onCommit = () => Promise.resolve(new Response(null, { status: 502 }));
+    await worker.run(operation, 'first-claim');
+    const [first] = transport.commits;
+    operations.fail.mockClear();
+    vi.setSystemTime(now.getTime() + 61_000);
+    transport.onCommit = (envelope) => {
+      if (envelope.signature === first.signature) return Promise.resolve(undefined);
+      transport.listed.push(first.snapshot);
+      transport.published.push(first);
+      return Promise.resolve(new Response(null, { status: 500 })); // the host keeps what it published
+    };
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits).toHaveLength(3);
+    expect(transport.commits[1]).not.toEqual(first);
+    expect(transport.commits[2]).toEqual(first);
+    expect(operations.fail).not.toHaveBeenCalled();
+    expect(operations.complete).toHaveBeenCalledOnce();
+    expect(await repository.state()).toMatchObject({ lastCompleteAt: first.snapshot.createdAt });
+  });
+
   it('gives an already-active restore priority before claiming a backup', async () => {
     fixture.operations.getActiveOfKind.mockImplementation((kind) =>
       Promise.resolve({
