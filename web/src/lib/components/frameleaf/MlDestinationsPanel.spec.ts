@@ -267,7 +267,7 @@ describe('MlDestinationsPanel (FL-110)', () => {
     expect(screen.queryByText(/Consent revoked for Frameleaf Cloud/)).not.toBeInTheDocument();
   });
 
-  it('keeps the destination form open when the server refuses the save', async () => {
+  it('keeps the destination form open and shows an inline error when the server refuses the save', async () => {
     sdkMock.updateMlDestination.mockRejectedValue(new Error('bad address'));
     render(MlDestinationsPanel, { destinations: [destination(), cloud], routes });
 
@@ -277,7 +277,7 @@ describe('MlDestinationsPanel (FL-110)', () => {
     await fireEvent.submit(dialog.querySelector('form')!);
 
     await waitFor(() => expect(sdkMock.updateMlDestination).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Unable to save computer');
     expect(screen.getByRole('dialog', { name: 'Edit computer' })).toBeInTheDocument();
   });
 
@@ -370,5 +370,72 @@ describe('MlDestinationsPanel (FL-110)', () => {
 
     expect(within(dialog).getByLabelText('Restoration (faithful)')).toBeDisabled();
     expect(within(dialog).getByLabelText('Visual search')).toBeEnabled();
+  });
+
+  it('creates a home-network computer after editing numeric cost controls and notifies onChanged', async () => {
+    const lan = destination({
+      id: '33333333-3333-4333-8333-333333333333',
+      kind: MlDestinationKind.Lan,
+      name: 'Mac Mini',
+      url: 'http://192.168.0.251:3003',
+      workloads: [MlWorkload.Face, MlWorkload.StudioAi],
+      costControls: {
+        budgetLimitUsd: null,
+        maxRuntimeMinutes: 60,
+        maxUploadBytes: 250_000_000,
+        spentUsd: 0,
+        budgetWindowDays: 30,
+      },
+    });
+    sdkMock.createMlDestination.mockResolvedValue(lan);
+    sdkMock.listMlDestinations.mockResolvedValue([destination(), cloud, lan]);
+    const onChanged = vi.fn();
+    render(MlDestinationsPanel, { destinations: [destination(), cloud], routes, onChanged });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Add home-network computer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' });
+    await fireEvent.input(within(dialog).getByLabelText('Name'), { target: { value: 'Mac Mini' } });
+    await fireEvent.input(within(dialog).getByLabelText('URL'), { target: { value: 'http://192.168.0.251:3003' } });
+    await fireEvent.click(within(dialog).getByLabelText('Faces & identity'));
+    await fireEvent.click(within(dialog).getByLabelText('Studio AI'));
+    // Editing and clearing <input type="number"> binds numbers and nulls in Svelte 5.
+    const budget = within(dialog).getByLabelText('Budget limit (USD)');
+    await fireEvent.input(budget, { target: { value: '10' } });
+    await fireEvent.input(budget, { target: { value: '' } });
+    await fireEvent.input(within(dialog).getByLabelText('Longest job'), { target: { value: '60' } });
+    await fireEvent.input(within(dialog).getByLabelText('Largest upload (MB)'), { target: { value: '250' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(sdkMock.createMlDestination).toHaveBeenCalledWith({
+        mlDestinationCreateDto: {
+          kind: MlDestinationKind.Lan,
+          name: 'Mac Mini',
+          url: 'http://192.168.0.251:3003',
+          workloads: [MlWorkload.Face, MlWorkload.StudioAi],
+          sharesLibraryHardware: false,
+          budgetLimitUsd: null,
+          maxRuntimeMinutes: 60,
+          maxUploadBytes: 250_000_000,
+        },
+      }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith({ destinations: [destination(), cloud, lan], routes }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).not.toBeInTheDocument());
+  });
+
+  it('shows an inline alert inside the dialog when creating a home-network computer fails', async () => {
+    sdkMock.createMlDestination.mockRejectedValue(new Error('network error'));
+    render(MlDestinationsPanel, { destinations: [destination(), cloud], routes });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Add home-network computer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' });
+    await fireEvent.input(within(dialog).getByLabelText('Name'), { target: { value: 'Mac Mini' } });
+    await fireEvent.input(within(dialog).getByLabelText('URL'), { target: { value: 'http://192.168.0.251:3003' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(sdkMock.createMlDestination).toHaveBeenCalled());
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Unable to save computer');
+    expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeInTheDocument();
   });
 });

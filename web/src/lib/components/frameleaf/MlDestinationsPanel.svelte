@@ -66,14 +66,14 @@
     type MlWorkload,
     type MlWorkloadRouteDto,
   } from '@frameleaf/sdk';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   type Props = {
     destinations: MlDestinationResponseDto[];
     routes: MlWorkloadRouteDto[];
     /** Called after any change is saved and the list reloaded, so a neighbouring view can refresh. */
-    onChanged?: () => void;
+    onChanged?: (next?: { destinations: MlDestinationResponseDto[]; routes: MlWorkloadRouteDto[] }) => void;
     /**
      * Raise this number to open "connect by address" from outside the panel: the Computers page's
      * one "Add a computer" (FL-364).
@@ -130,23 +130,29 @@
     const [nextDestinations, nextRoutes] = await Promise.all([listMlDestinations(), getMlWorkloadRoutes()]);
     destinations = nextDestinations;
     routes = nextRoutes.routes;
-    onChanged?.();
+    onChanged?.({ destinations: nextDestinations, routes: nextRoutes.routes });
   };
 
   /** Resolves whether the action itself succeeded, so a caller never reports a refused change as made. */
-  const run = async (key: string, action: () => Promise<unknown>, failure: string) => {
+  const run = async (
+    key: string,
+    action: () => Promise<unknown>,
+    failure: string,
+    options?: { notify?: boolean },
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
     busy = key;
     let done = false;
+    let message = failure;
     try {
       await action();
       done = true;
       await refresh();
     } catch (error) {
-      handleError(error, failure);
+      message = handleError(error, failure, options) ?? failure;
     } finally {
       busy = null;
     }
-    return done;
+    return done ? { ok: true } : { ok: false, message };
   };
 
   /* ---------------- consent ---------------- */
@@ -185,7 +191,7 @@
       () => revokeMlDestinationConsent({ id: destination.id }),
       $t('admin.frameleaf_ml_destinations_error_consent'),
     );
-    if (!revoked) {
+    if (!revoked.ok) {
       return;
     }
     statusMessage = $t('admin.frameleaf_ml_destinations_consent_revoked', { values: { name: destination.name } });
@@ -237,15 +243,22 @@
     url: string;
     authToken: string;
     workloads: MlWorkload[];
-    budgetLimitUsd: string;
-    maxRuntimeMinutes: string;
-    maxUploadMb: string;
+    budgetLimitUsd: string | number | null;
+    maxRuntimeMinutes: string | number | null;
+    maxUploadMb: string | number | null;
     sharesLibraryHardware: boolean;
   };
 
   let draft = $state<Draft | null>(null);
   let draftOpen = $state(false);
   let draftError = $state<string | null>(null);
+  let draftErrorElement = $state<HTMLElement>();
+
+  const showDraftError = async (message: string) => {
+    draftError = message;
+    await tick();
+    draftErrorElement?.scrollIntoView?.({ block: 'nearest' });
+  };
 
   const openCreate = (kind: MlDestinationKind) => {
     draft = {
@@ -314,37 +327,54 @@
     (current.kind === MlDestinationKind.Local || current.kind === MlDestinationKind.Lan) &&
     current.workloads.some((workload) => isRestorationWorkload(workload));
 
+  const isValidHttpUrl = (value: string) => {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
+
   const saveDraft = async () => {
     const current = draft;
-    if (!current) {
+    if (!current || busy !== null) {
       return;
     }
-    const budgetLimitUsd = parseOptionalNumber(current.budgetLimitUsd);
-    const maxRuntimeMinutes = parseOptionalNumber(current.maxRuntimeMinutes);
-    const maxUploadMb = parseOptionalNumber(current.maxUploadMb);
+    draftError = null;
+    const budgetLimitUsd = parseOptionalNumber(current.budgetLimitUsd, { min: 0 });
+    const maxRuntimeMinutes = parseOptionalNumber(current.maxRuntimeMinutes, {
+      min: 1,
+      max: 10_080,
+      integer: true,
+    });
+    const maxUploadMb = parseOptionalNumber(current.maxUploadMb, { min: 1, integer: true });
     if (budgetLimitUsd === undefined || maxRuntimeMinutes === undefined || maxUploadMb === undefined) {
-      draftError = $t('admin.frameleaf_ml_destinations_error_limits');
+      await showDraftError($t('admin.frameleaf_ml_destinations_error_limits'));
       return;
     }
-    if (current.kind === MlDestinationKind.Lan && current.url.trim() === '') {
-      draftError = $t('admin.frameleaf_ml_destinations_error_url');
+    const isCloud = current.kind === MlDestinationKind.FrameleafCloud;
+    const url = current.url.trim();
+    if (
+      current.kind === MlDestinationKind.Lan ? !isValidHttpUrl(url) : !isCloud && url !== '' && !isValidHttpUrl(url)
+    ) {
+      await showDraftError($t('admin.frameleaf_ml_destinations_error_url'));
       return;
     }
     const name = current.name.trim();
     if (!name) {
-      draftError = $t('admin.frameleaf_ml_destinations_error_name');
+      await showDraftError($t('admin.frameleaf_ml_destinations_error_name'));
       return;
     }
     const costControls = {
       budgetLimitUsd,
-      maxRuntimeMinutes: maxRuntimeMinutes === null ? null : Math.round(maxRuntimeMinutes),
+      maxRuntimeMinutes,
       maxUploadBytes: maxUploadMb === null ? null : Math.round(maxUploadMb * 1_000_000),
     };
     // Frameleaf Cloud has no URL or token to send (FL-159).
-    const isCloud = current.kind === MlDestinationKind.FrameleafCloud;
     const sharesLibraryHardware = canShareHardware(current) && current.sharesLibraryHardware;
 
-    const saved = await run(
+    const result = await run(
       current.id ? `edit-${current.id}` : 'create',
       () =>
         current.id
@@ -353,7 +383,7 @@
               mlDestinationUpdateDto: {
                 name,
                 workloads: current.workloads,
-                ...(!isCloud && { url: current.url.trim() || null }),
+                ...(!isCloud && { url: url || null }),
                 ...(!isCloud && current.authToken && { authToken: current.authToken }),
                 sharesLibraryHardware,
                 ...costControls,
@@ -364,17 +394,20 @@
                 kind: current.kind,
                 name,
                 workloads: current.workloads,
-                url: current.url.trim(),
+                url,
                 ...(current.authToken && { authToken: current.authToken }),
                 sharesLibraryHardware,
                 ...costControls,
               },
             }),
       $t('admin.frameleaf_ml_destinations_error_save'),
+      { notify: false },
     );
-    // A refused save keeps the form and what was typed, so it can be corrected.
-    if (saved) {
+    // A refused save keeps the form and what was typed, and surfaces the error inside the top-layer dialog.
+    if (result.ok) {
       draftOpen = false;
+    } else {
+      await showDraftError(result.message);
     }
   };
 
@@ -791,7 +824,7 @@
         </label>
         <label>
           {$t('admin.frameleaf_ml_destinations_max_runtime')}
-          <input type="number" min="1" step="1" bind:value={draft.maxRuntimeMinutes} inputmode="numeric" />
+          <input type="number" min="1" max="10080" step="1" bind:value={draft.maxRuntimeMinutes} inputmode="numeric" />
         </label>
         <label>
           {$t('admin.frameleaf_ml_destinations_max_upload_mb')}
@@ -800,7 +833,7 @@
         <small class="muted">{$t('admin.frameleaf_ml_destinations_limits_hint')}</small>
       </fieldset>
       {#if draftError}
-        <p class="error" role="alert">{draftError}</p>
+        <p bind:this={draftErrorElement} class="error" role="alert">{draftError}</p>
       {/if}
       <div class="dialog-actions">
         <Button onclick={() => (draftOpen = false)} disabled={busy !== null}>{$t('cancel')}</Button>

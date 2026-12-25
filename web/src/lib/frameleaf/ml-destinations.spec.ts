@@ -158,12 +158,22 @@ describe('ml-destinations presentation rules (FL-110)', () => {
     expect(formatThroughput(250_000_000, 'en')).toBe('250 MB/s');
   });
 
-  it('parses optional limits: empty is no limit, garbage is rejected', () => {
+  it('parses optional limits: empty is no limit, numbers and bounds are handled safely', () => {
     expect(parseOptionalNumber('')).toBeNull();
     expect(parseOptionalNumber('  ')).toBeNull();
+    expect(parseOptionalNumber(null)).toBeNull();
+    expect(parseOptionalNumber(undefined)).toBeNull();
     expect(parseOptionalNumber('25')).toBe(25);
+    expect(parseOptionalNumber(25)).toBe(25);
+    expect(parseOptionalNumber(0)).toBe(0);
     expect(parseOptionalNumber('-1')).toBeUndefined();
+    expect(parseOptionalNumber(-1)).toBeUndefined();
+    expect(parseOptionalNumber(NaN)).toBeUndefined();
     expect(parseOptionalNumber('abc')).toBeUndefined();
+    expect(parseOptionalNumber(0, { min: 1, integer: true })).toBeUndefined();
+    expect(parseOptionalNumber(1.5, { min: 1, integer: true })).toBeUndefined();
+    expect(parseOptionalNumber(10_081, { min: 1, max: 10_080, integer: true })).toBeUndefined();
+    expect(parseOptionalNumber(120, { min: 1, max: 10_080, integer: true })).toBe(120);
   });
 
   it('labels every destination kind, Frameleaf Cloud included', () => {
