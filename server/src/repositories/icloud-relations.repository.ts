@@ -205,6 +205,10 @@ export class ICloudRelationsRepository {
       if (connection.rows.length === 0) {
         throw new Error('icloud_connection_not_found');
       }
+      // Serialize event dispatch per connection without holding an exclusive lock on icloud_connection.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`icloud-relations-events:${connectionId}`}, 0))`.execute(
+        db,
+      );
       const pending = await this.nextEvent(connectionId, ownerId, db);
       if (!pending) {
         return false;
@@ -1184,6 +1188,11 @@ export class ICloudRelationsRepository {
       if (connection.rows.length === 0) {
         throw new Error('icloud_connection_not_found');
       }
+      // Serialize each burst group before reading prevBurst so concurrent reconcilers cannot act on stale
+      // stack provenance, while keeping icloud_connection share-locked so downloads remain concurrent.
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`icloud-burst:${connectionId}:${nextGroup.libraryKey}:${nextGroup.burstId}`}, 0))`.execute(
+        db,
+      );
 
       const { rows } = await sql<{
         id: string;

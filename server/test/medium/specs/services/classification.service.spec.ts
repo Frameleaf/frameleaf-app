@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import {
   AssetType,
   AssetVisibility,
@@ -145,13 +145,13 @@ const countRows = async (ctx: MediumTestContext) => {
   return { matches: Number(matches?.n), albumAssets: Number(albumAssets?.n), tagAssets: Number(tagAssets?.n) };
 };
 
-/** Pause the asset-lock query at a reproducible interleaving of two classification writes. */
-const pauseAssetLocks = (repo: ClassificationRepository) => {
-  const original = Reflect.get(repo, 'liveAssets') as (...args: unknown[]) => Promise<unknown>;
+/** Pause a repository helper at a reproducible interleaving of two classification writes. */
+const pauseRepoMethod = (repo: ClassificationRepository, method: 'liveAssets' | 'lockMatches') => {
+  const original = Reflect.get(repo, method) as (...args: unknown[]) => Promise<unknown>;
   const releases: Array<() => void> = [];
   const waiters = new Map<number, () => void>();
   const spy = vi
-    .spyOn(repo as unknown as { liveAssets: (...args: unknown[]) => Promise<unknown> }, 'liveAssets')
+    .spyOn(repo as unknown as Record<typeof method, (...args: unknown[]) => Promise<unknown>>, method)
     .mockImplementation(async (...args) => {
       const { promise: held, resolve: release } = Promise.withResolvers<void>();
       releases.push(release);
@@ -160,6 +160,7 @@ const pauseAssetLocks = (repo: ClassificationRepository) => {
       return original.apply(repo, args);
     });
   return {
+    count: () => releases.length,
     waitFor: (count: number) =>
       releases.length >= count
         ? Promise.resolve()
@@ -170,6 +171,8 @@ const pauseAssetLocks = (repo: ClassificationRepository) => {
     restore: () => spy.mockRestore(),
   };
 };
+
+const pauseAssetLocks = (repo: ClassificationRepository) => pauseRepoMethod(repo, 'liveAssets');
 
 /** Plan the rule and apply every change the plan names, as the web client does for a small plan. */
 const reevaluate = async (sut: ClassificationService, auth: ReturnType<typeof factory.auth>, ruleId: string) => {
@@ -602,16 +605,37 @@ describe(ClassificationService.name, () => {
       const rule = await repo.getRule(created.id);
       expect(rule).toBeDefined();
       const matches = new Map([[asset.id, null]]);
-      const gates = pauseAssetLocks(repo);
+      const beforeAssets = pauseAssetLocks(repo);
+      const beforeMatches = pauseRepoMethod(repo, 'lockMatches');
       try {
         const first = repo.apply(rule!, [asset.id], matches);
-        await gates.waitFor(1);
+        await beforeAssets.waitFor(1);
+        beforeAssets.release(1);
+        // First apply now holds the asset FOR UPDATE lock and pauses before reading match rows.
+        await beforeMatches.waitFor(1);
         const second = repo.apply(rule!, [asset.id], matches);
-        // Both runs share the rule lock and serialize on the asset row lock before reading match rows.
-        await gates.waitFor(2);
-        gates.release(1);
+        // Both runs share the rule lock, so the second reaches liveAssets and blocks on the asset FOR UPDATE lock.
+        await beforeAssets.waitFor(2);
+        beforeAssets.release(2);
+        await vi.waitFor(
+          async () => {
+            const { rows } = await sql<{ blocked: boolean }>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND wait_event_type = 'Lock'
+                  AND query LIKE 'select "asset"."id"%for update'
+              ) AS blocked
+            `.execute(ctx.database);
+            expect(rows[0]?.blocked).toBe(true);
+          },
+          { timeout: 5000, interval: 25 },
+        );
+        expect(beforeMatches.count()).toBe(1);
+        beforeMatches.release(1);
         await first;
-        gates.release(2);
+        await beforeMatches.waitFor(2);
+        beforeMatches.release(2);
         await second;
         const row = await ctx.database
           .selectFrom('classification_match')
@@ -627,9 +651,12 @@ describe(ClassificationService.name, () => {
         expect(await tagIdsOf(ctx, asset.id)).toContain(created.tag!.id);
         expect(await visibilityOf(ctx, asset.id)).toBe(AssetVisibility.Archive);
       } finally {
-        gates.release(1);
-        gates.release(2);
-        gates.restore();
+        beforeAssets.release(1);
+        beforeAssets.release(2);
+        beforeMatches.release(1);
+        beforeMatches.release(2);
+        beforeAssets.restore();
+        beforeMatches.restore();
       }
     });
 
