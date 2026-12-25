@@ -1615,6 +1615,38 @@ describe(ICloudSyncService.name, () => {
       }
     });
 
+    it('preserves activeTransfers sampled before a slow counts() query when downloads finish mid-count', async () => {
+      const liveTransfer = {
+        fileName: 'IMG_1001.HEIC',
+        bytesReceived: 1_500_000,
+        expectedSize: 3_000_000,
+        bytesPerSec: 1_500_000,
+        etaSeconds: 1,
+      };
+      let countsStarted = false;
+      (staging as Record<string, unknown>).activeTransfersFor = vi.fn(() => (countsStarted ? [] : [liveTransfer]));
+      repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
+      repository.counts.mockImplementation(async () => {
+        countsStarted = true;
+        return { resources: 2, pending: 1, finalized: 1 };
+      });
+      try {
+        await sut.run(operation(), 'token');
+        expect(operations.setBulkResult).toHaveBeenCalledWith(
+          'run',
+          'token',
+          expect.objectContaining({
+            result: expect.objectContaining({
+              phase: 'syncing',
+              activeTransfers: [liveTransfer],
+            }),
+          }),
+        );
+      } finally {
+        delete (staging as Record<string, unknown>).activeTransfersFor;
+      }
+    });
+
     it('emits localized session-expiring warning on scheduled runs when Apple session is 50+ days old', async () => {
       const oldDate = new Date(Date.now() - 55 * 86_400_000);
       repository.get.mockResolvedValue({ ...connection, createdAt: oldDate, authRetryAt: null });

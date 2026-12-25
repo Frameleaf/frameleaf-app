@@ -607,10 +607,10 @@ describe(ClassificationService.name, () => {
         const first = repo.apply(rule!, [asset.id], matches);
         await gates.waitFor(1);
         const second = repo.apply(rule!, [asset.id], matches);
-        // The second run waits on the first run's rule lock before it can read match rows.
+        // Both runs share the rule lock and serialize on the asset row lock before reading match rows.
+        await gates.waitFor(2);
         gates.release(1);
         await first;
-        await gates.waitFor(2);
         gates.release(2);
         await second;
         const row = await ctx.database
@@ -631,6 +631,50 @@ describe(ClassificationService.name, () => {
         gates.release(2);
         gates.restore();
       }
+    });
+
+    it('lets concurrent applies for different assets share the rule lock while still fencing edits', async () => {
+      const { sut, ctx } = setup();
+      const { user, auth } = await newOwner(ctx);
+      const lake = await tagOf(ctx, user.id, 'lake');
+      const { asset: firstAsset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: secondAsset } = await ctx.newAsset({ ownerId: user.id });
+      await tagAsset(ctx, lake.id, firstAsset.id);
+      await tagAsset(ctx, lake.id, secondAsset.id);
+      const created = await sut.createRule(auth, {
+        ...baseRule,
+        albumName: 'Lake',
+        tagIds: [lake.id],
+        action: ClassificationRuleAction.Tag,
+        tagName: 'Lake album',
+      });
+      const repo = ctx.get(ClassificationRepository);
+      const rule = await repo.getRule(created.id);
+      expect(rule).toBeDefined();
+      const gates = pauseAssetLocks(repo);
+      try {
+        const first = repo.apply(rule!, [firstAsset.id], new Map([[firstAsset.id, null]]));
+        await gates.waitFor(1);
+        // A second apply for a different asset acquires the rule's share lock immediately without waiting.
+        const second = repo.apply(rule!, [secondAsset.id], new Map([[secondAsset.id, null]]));
+        await gates.waitFor(2);
+        gates.release(2);
+        await second;
+        gates.release(1);
+        await first;
+        expect(await decisionOf(ctx, created.id, firstAsset.id)).toBe(ClassificationMatchDecision.Matched);
+        expect(await decisionOf(ctx, created.id, secondAsset.id)).toBe(ClassificationMatchDecision.Matched);
+      } finally {
+        gates.release(1);
+        gates.release(2);
+        gates.restore();
+      }
+
+      // A concurrent disable still fences against FOR SHARE and rejects a stale apply.
+      await sut.updateRule(auth, created.id, { enabled: false });
+      await expect(repo.apply(rule!, [firstAsset.id], new Map([[firstAsset.id, null]]))).rejects.toThrow(
+        'Classification rule changed while matching',
+      );
     });
 
     it('keeps an owner acceptance made while first apply is waiting', async () => {

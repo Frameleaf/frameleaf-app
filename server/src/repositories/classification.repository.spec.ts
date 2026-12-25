@@ -32,7 +32,7 @@ describe('classification review effects', () => {
       ).rejects.toThrow('Classification rule changed while reviewing');
       expect(queries.map(({ sql }) => sql)).toEqual([
         'begin',
-        expect.stringMatching(/from "classification_rule".*for no key update$/),
+        expect.stringMatching(/from "classification_rule".*for share$/),
         'rollback',
       ]);
     } finally {

@@ -614,13 +614,14 @@ export class ClassificationRepository {
     }
 
     await this.db.transaction().execute(async (trx) => {
-      // Lock the rule after inference, then compare the inputs that produced the matches. An edit,
-      // disable or withdrawn archive consent during inference must never apply stale effects.
+      // Share-lock the rule after inference, then compare the inputs that produced the matches. Concurrent
+      // applies share the lock without serializing on one rule, while an edit, disable or delete still conflicts
+      // and prevents stale effects from landing.
       const current = await trx
         .selectFrom('classification_rule')
         .selectAll()
         .where('id', '=', rule.id)
-        .forNoKeyUpdate()
+        .forShare()
         .executeTakeFirst();
       const revision = (value: ClassificationRule) =>
         JSON.stringify([
@@ -733,7 +734,7 @@ export class ClassificationRepository {
         .selectFrom('classification_rule')
         .selectAll()
         .where('id', '=', rule.id)
-        .forNoKeyUpdate()
+        .forShare()
         .executeTakeFirst();
       // Review must not restore a tag or archive setting the owner changed after loading the rule.
       if (
@@ -827,6 +828,7 @@ export class ClassificationRepository {
       .selectAll()
       .where('ruleId', '=', ruleId)
       .where('assetId', 'in', assetIds)
+      .orderBy('assetId')
       .forUpdate()
       .execute();
     return new Map(rows.map((row) => [row.assetId, row]));
@@ -840,6 +842,7 @@ export class ClassificationRepository {
       .where('asset.ownerId', '=', ownerId)
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', 'in', LISTED)
+      .orderBy('asset.id')
       .forUpdate()
       .execute();
     return new Map<string, LiveAsset>(

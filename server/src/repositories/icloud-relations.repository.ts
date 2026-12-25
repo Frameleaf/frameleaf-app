@@ -199,7 +199,7 @@ export class ICloudRelationsRepository {
   ): Promise<boolean> {
     return this.db.transaction().execute(async (db) => {
       const connection =
-        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`.execute(
+        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR SHARE`.execute(
           db,
         );
       if (connection.rows.length === 0) {
@@ -268,7 +268,7 @@ export class ICloudRelationsRepository {
       const result = await this.db.transaction().execute(async (db) => {
         await lockICloudItemClaims(db, ownerId, prefix);
         const connection =
-          await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`.execute(
+          await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR SHARE`.execute(
             db,
           );
         if (connection.rows.length === 0) throw new Error('icloud_connection_not_found');
@@ -1178,7 +1178,7 @@ export class ICloudRelationsRepository {
 
     await this.db.transaction().execute(async (db) => {
       const connection =
-        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`.execute(
+        await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR SHARE`.execute(
           db,
         );
       if (connection.rows.length === 0) {

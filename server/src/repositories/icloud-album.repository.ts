@@ -201,13 +201,13 @@ export class ICloudAlbumRepository {
     return true;
   }
   private async connected(db: Kysely<DB>, connectionId: string, ownerId: string) {
+    // Share-lock the connection: still fences against disconnect, config changes or removal without blocking
+    // concurrent downloads (`MediaRecoveryRepository` / `claimBatch`) that also share-lock it.
     const { rows } = await sql<{
       label: string;
       config: ICloudConfig;
     }>`SELECT label,config FROM public.icloud_connection
-        WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR NO KEY UPDATE`.execute(
-      db,
-    );
+        WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected' FOR SHARE`.execute(db);
     if (!rows[0]) {
       throw new Error('icloud_connection_not_found');
     }

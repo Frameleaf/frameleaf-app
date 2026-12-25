@@ -321,7 +321,10 @@ export const icloudLibraryTotals = (
   if (photos === null || videos === null || hidden === null) {
     return null;
   }
-  const total = photos + videos + hidden;
+  const listed = read('libraryItemsFound');
+  // Apple's count index can under-report large libraries relative to actual listed CPLAsset records;
+  // use the larger of the two so progress never clamps at 100% while listed items remain pending.
+  const total = Math.max(photos + videos + hidden, listed ?? 0);
   const found = isActiveRun(run) && read('libraryListing') === 1;
   const done = Math.min(total, read(found ? 'libraryItemsFound' : 'libraryItemsHere') ?? 0);
   return { photos, videos, hidden, total, done, found };

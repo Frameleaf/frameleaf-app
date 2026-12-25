@@ -1507,7 +1507,13 @@ export class ICloudSyncService {
       pool.error = undefined;
       throw reason;
     }
-    if (pool.running.size > 0 && Date.now() - pool.reconciledAt < ICLOUD_RECORD_INTERVAL_MS) {
+    const now = Date.now();
+    if (
+      pool.running.size > 0 &&
+      (now - pool.reconciledAt < ICLOUD_RECORD_INTERVAL_MS ||
+        (now - pool.recordedAt >= ICLOUD_RECORD_INTERVAL_MS &&
+          (pool.recordedAt === 0 || now - pool.reconciledAt < ICLOUD_RECORD_INTERVAL_MS * 2)))
+    ) {
       return 'more';
     }
     pool.reconciledAt = Date.now();
@@ -1671,6 +1677,9 @@ export class ICloudSyncService {
     progressed = false,
     pool?: TransferPool,
   ) {
+    // Sample live transfers before awaiting `counts()` so a slow library count does not miss short downloads.
+    const liveBeforeCounts =
+      phase === 'syncing' || phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
     // Counting a library of hundreds of thousands takes a second or more. While a run is going the counts are
     // read again only after twenty times as long as the last reading took, so they cost a twentieth of the
     // database's time at most; a small library is still counted at every record.
@@ -1687,8 +1696,9 @@ export class ICloudSyncService {
     const total = counts.resources ?? 0;
     const open = OPEN_RESOURCE_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
     const processed = Math.max(0, total - open);
-    const activeTransfers =
+    const liveAfterCounts =
       phase === 'syncing' || phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
+    const activeTransfers = liveAfterCounts.length > 0 ? liveAfterCounts : liveBeforeCounts;
     return this.operations.setBulkResult(claim.operation.id, claim.claimToken, {
       result: { phase, counts, idleWaits, ...(activeTransfers.length > 0 && { activeTransfers }) },
       processedUnits: processed,

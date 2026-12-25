@@ -226,6 +226,27 @@ describe('icloudLibraryTotals (FL-1955)', () => {
   it('never counts past the total', () => {
     expect(icloudLibraryTotals({ ...totals, libraryItemsHere: 125 }, run())?.done).toBe(123);
   });
+
+  it('uses actual listed items when Apple count index under-reports the library', () => {
+    const underReported = {
+      libraryPhotos: 208_468,
+      libraryVideos: 29_612,
+      libraryHidden: 19_565,
+      libraryItemsFound: 340_689,
+      libraryItemsHere: 271_143,
+      libraryListing: 0,
+    };
+    const result = icloudLibraryTotals(underReported, run());
+    expect(result).toEqual({
+      photos: 208_468,
+      videos: 29_612,
+      hidden: 19_565,
+      total: 340_689,
+      done: 271_143,
+      found: false,
+    });
+    expect(icloudRunProgress(run(), result)).toBe(80);
+  });
 });
 
 describe('icloudRemovable (FL-2305)', () => {
