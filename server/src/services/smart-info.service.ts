@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
+import { cloneDeep } from 'lodash-es';
 import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { ClipEmbedding } from 'src/utils/clip-embedding.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
-import { AssetVisibility, DatabaseLock, FrameleafWorker, JobName, JobStatus, MlWorkload, QueueName } from 'src/enum.js';
+import {
+  AssetVisibility,
+  DatabaseLock,
+  FrameleafWorker,
+  JobName,
+  JobStatus,
+  MlWorkload,
+  QueueName,
+  SystemMetadataKey,
+} from 'src/enum.js';
 import { PHOTO_NOT_READY, deferJobAdoption, jobFailed } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
@@ -14,6 +24,7 @@ import { WildlifeService } from 'src/services/wildlife.service.js';
 import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
 import { CUSTOM_CLIP_MODELS_KEY, type JobOf } from 'src/types.js';
 import { CloudLibraryQueueWriter, cloudLibraryDestination } from 'src/utils/cloud-library-batch.js';
+import { updateConfig, withEffectiveConfigWrite } from 'src/utils/config.js';
 import { getCLIPModelInfo, isCustomClipModelName, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { homeMlDestinationId } from 'src/utils/ml-destination.js';
 
@@ -44,7 +55,8 @@ export class SmartInfoService extends BaseService {
 
   @OnEvent({ name: 'ConfigInit', workers: [FrameleafWorker.Microservices] })
   async onConfigInit(event: ArgOf<'ConfigInit'>): Promise<void> {
-    const ml = event.newConfig.machineLearning;
+    const effectiveConfig = await this.preserveAdmittedClipModelIfUnpinned(event.newConfig);
+    const ml = effectiveConfig.machineLearning;
     if (isSmartSearchEnabled(ml) && !isCustomClipModelName(ml.clip.modelName)) {
       try {
         getCLIPModelInfo(ml.clip.modelName);
@@ -53,7 +65,53 @@ export class SmartInfoService extends BaseService {
         return;
       }
     }
-    await this.reconcileClipIndex(event.newConfig);
+    await this.reconcileClipIndex(effectiveConfig);
+  }
+
+  /**
+   * When an existing server upgrades to a release with a different default CLIP model, a
+   * `system-config` written by an older release may omit `machineLearning.clip.modelName` because
+   * it matched the previous default. Keep and pin the already-admitted CLIP model rather than
+   * silently switching to the new default and wiping every smart search embedding.
+   */
+  private async preserveAdmittedClipModelIfUnpinned(config: SystemConfig): Promise<SystemConfig> {
+    if (!isSmartSearchEnabled(config.machineLearning) || this.configRepository.getEnv()?.configFile) {
+      return config;
+    }
+    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.SystemConfig);
+    const storedModelName = stored?.machineLearning?.clip?.modelName;
+    if (typeof storedModelName === 'string' && storedModelName.length > 0) {
+      return config;
+    }
+    const admitted = await this.machineLearningRepository.admittedClipModelName?.();
+    if (!admitted || admitted === config.machineLearning.clip.modelName) {
+      return config;
+    }
+    if (!isCustomClipModelName(admitted)) {
+      try {
+        getCLIPModelInfo(admitted);
+      } catch {
+        return config;
+      }
+    }
+    const preserved = cloneDeep(config);
+    preserved.machineLearning.clip.modelName = admitted;
+    this.logger.log(
+      `Preserving existing smart search model ${admitted} instead of switching to default ${config.machineLearning.clip.modelName}`,
+    );
+    if (typeof this.systemMetadataRepository.withConfigTransaction === 'function') {
+      const repos = {
+        configRepo: this.configRepository,
+        metadataRepo: this.systemMetadataRepository,
+        logger: this.logger,
+      };
+      try {
+        await withEffectiveConfigWrite(repos, (bound) => updateConfig(bound, preserved));
+      } catch (error) {
+        this.logger.warn(`Could not pin preserved smart search model ${admitted}: ${error}`);
+      }
+    }
+    return preserved;
   }
 
   @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })

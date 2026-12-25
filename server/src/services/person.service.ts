@@ -83,10 +83,11 @@ import {
   afterJobCommit,
   deferJobAdoption,
   jobFailed,
+  jobSignal,
   publishJobResult,
   queueExecution,
 } from 'src/queue/context.js';
-import { deferJobUntilDependency } from 'src/queue/dependency.js';
+import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { processingSetAsideOverride } from 'src/queue/processing-failure.js';
 import { assertPublicationSource, publicationTransaction } from 'src/queue/transaction.js';
 import {
@@ -1941,16 +1942,27 @@ export class PersonService extends BaseService {
           // Fall back cleanly to instance-local eye scoring when no desktop helper is ready.
         }
       }
-      scores = desktopSelection
-        ? await this.machineLearningRepository.faceEyeScores(
-            desktopSelection,
-            preview.path,
-            boxes.filter((_, index) => valid[index]),
-          )
-        : await this.machineLearningRepository.faceEyeScoresLocal(
-            preview.path,
-            boxes.filter((_, index) => valid[index]),
+      const validBoxes = boxes.filter((_, index) => valid[index]);
+      if (desktopSelection) {
+        try {
+          scores = await this.machineLearningRepository.faceEyeScores(desktopSelection, preview.path, validBoxes);
+        } catch (desktopError) {
+          if (
+            desktopError instanceof JobDependencyUnavailable ||
+            desktopError instanceof EyeScoresUnavailableError ||
+            jobSignal()?.aborted ||
+            !this.machineLearningRepository.hasLocalEyeScoreWorker()
+          ) {
+            throw desktopError;
+          }
+          this.logger.warn(
+            `Desktop eye scoring failed for asset ${id}; falling back to local worker: ${desktopError instanceof Error ? desktopError.message : String(desktopError)}`,
           );
+          scores = await this.machineLearningRepository.faceEyeScoresLocal(preview.path, validBoxes);
+        }
+      } else {
+        scores = await this.machineLearningRepository.faceEyeScoresLocal(preview.path, validBoxes);
+      }
     } catch (error) {
       if (error instanceof EyeScoresUnavailableError) {
         this.logger.debug(`Eye scores skipped for asset ${id}: ${error.message}`);

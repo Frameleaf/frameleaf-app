@@ -54,6 +54,23 @@ export const SERVER_MANAGED_CONFIG_PATHS = [
   'ffmpeg.softwareFallback',
 ] as const;
 
+/**
+ * Model choices that must stay explicitly persisted in `system-config` even when they match the
+ * current release's defaults, so a later release that updates defaults never silently switches an
+ * existing server's models (especially CLIP, which would wipe and re-embed the whole library).
+ */
+export const PINNED_MODEL_CONFIG_PATHS = [
+  'machineLearning.clip.modelName',
+  'machineLearning.facialRecognition.modelName',
+  'machineLearning.ocr.modelName',
+  'machineLearning.imageDescription.modelName',
+  'machineLearning.imageDescription.fallbackModelName',
+  'machineLearning.nsfwDetection.modelName',
+  'machineLearning.speech.modelName',
+] as const;
+
+const PINNED_MODEL_CONFIG_PATH_SET = new Set<string>(PINNED_MODEL_CONFIG_PATHS);
+
 export const SYSTEM_CONFIG_CHANGED_MESSAGE =
   'The system settings changed after they were loaded. Load the latest settings and try again.';
 
@@ -189,12 +206,12 @@ const extractStoredDiff = (config: SystemConfig): DeepPartial<SystemConfig> => {
   for (const path of getKeysDeep(defaults)) {
     const currentValue = get(config, path);
     const defaultValue = get(defaults, path);
+    const pinned = PINNED_MODEL_CONFIG_PATH_SET.has(path);
     if (
       currentValue === undefined ||
       currentValue === null ||
       currentValue === '' ||
-      currentValue === defaultValue ||
-      isEqual(currentValue, defaultValue)
+      (!pinned && (currentValue === defaultValue || isEqual(currentValue, defaultValue)))
     ) {
       continue;
     }

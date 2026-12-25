@@ -167,6 +167,39 @@ function suiteBlock_1() {
       expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
     }
 
+    it('preserves an already-admitted CLIP model on boot when system-config has no explicit clip.modelName', async () => {
+      deps.systemMetadata.get.mockResolvedValue({ trash: { days: 30 } } as never);
+      deps.machineLearning.admittedClipModelName.mockResolvedValue('ViT-B-32__openai');
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      deps.machineLearning.clipIndexStale.mockResolvedValue(false);
+
+      const bootConfig = cloneDeep(systemConfigStub.machineLearningEnabled) as SystemConfig;
+      bootConfig.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
+
+      await service.onConfigInit({ newConfig: bootConfig });
+
+      expect(deps.machineLearning.clipIndexStale).toHaveBeenCalledWith('ViT-B-32__openai');
+      expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
+      expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it('still reconciles to an explicitly saved clip.modelName even if an older model was admitted', async () => {
+      deps.systemMetadata.get.mockResolvedValue({
+        machineLearning: { clip: { modelName: 'ViT-B-16-SigLIP-384__webli' } },
+      } as never);
+      deps.machineLearning.admittedClipModelName.mockResolvedValue('ViT-B-32__openai');
+      deps.database.getDimensionSize.mockResolvedValue(512);
+      deps.machineLearning.clipIndexStale.mockResolvedValue(true);
+
+      const bootConfig = cloneDeep(systemConfigStub.machineLearningEnabled) as SystemConfig;
+      bootConfig.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
+
+      await service.onConfigInit({ newConfig: bootConfig });
+
+      expect(deps.machineLearning.clipIndexStale).toHaveBeenCalledWith('ViT-B-16-SigLIP-384__webli');
+      expect(deps.database.setDimensionSize).toHaveBeenCalledWith(768);
+    });
+
     it('backfills producer keys on legacy local embeddings in batches (FL-2056)', specCase_17);
     async function specCase_17() {
       const storageKey = `clip:${'a'.repeat(64)}`;

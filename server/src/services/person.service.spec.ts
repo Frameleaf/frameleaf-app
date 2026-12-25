@@ -3206,6 +3206,34 @@ function suiteBlock_1() {
       expect(mocks.machineLearning.faceEyeScoresLocal).not.toHaveBeenCalled();
     });
 
+    it('falls back to local eye scoring when desktop scoring fails and a local worker is available', async () => {
+      const asset = withFaces();
+      mocks.assetJob.getForDetectFacesJob.mockResolvedValue(getForDetectedFaces(asset));
+      mocks.media.getImageMetadata.mockResolvedValue({ width: 800, height: 1000, isTransparent: false });
+      vi.spyOn(sut as any, 'selectRoutedMlDestination').mockResolvedValue({});
+      mocks.machineLearning.selectV3DesktopPool.mockResolvedValue({ desktopTask: vi.fn() } as never);
+      mocks.machineLearning.faceEyeScores.mockRejectedValue(new Error('desktop_inference_failed'));
+      mocks.machineLearning.hasLocalEyeScoreWorker.mockReturnValue(true);
+      mocks.machineLearning.faceEyeScoresLocal.mockResolvedValue([
+        { eyesOpen: 0.9, eyeSharpness: 0.7 },
+        { eyesOpen: 0.8, eyeSharpness: 0.6 },
+      ]);
+
+      await expect(sut.handleFaceEyeScore({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.machineLearning.faceEyeScoresLocal).toHaveBeenCalledWith(asset.files[0].path, [
+        [200, 200, 400, 500],
+        [20, 40, 60, 80],
+      ]);
+      expect(mocks.person.updateEyeScores).toHaveBeenCalledWith(
+        [
+          { id: asset.faces[0].id, eyesOpen: 0.9, eyeSharpness: 0.7 },
+          { id: asset.faces[1].id, eyesOpen: 0.8, eyeSharpness: 0.6 },
+        ],
+        EYE_SCORE_VERSION,
+      );
+    });
+
     it('leaves faces that are already scored', async () => {
       const asset = withFaces();
       for (const face of asset.faces) Object.assign(face, { eyeScoreVersion: EYE_SCORE_VERSION });

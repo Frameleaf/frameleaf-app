@@ -743,7 +743,8 @@ export class DesktopMlService {
         : undefined;
       const effectivePriority = priority ?? options.priority ?? (context ? 0 : HIGH_PRIORITY_DESKTOP_LANE);
       const taskConfig: Record<string, unknown> = {
-        ...(resolvedProfile.spec.entries ?? config),
+        ...config,
+        ...resolvedProfile.spec.entries,
         ...(effectivePriority > 0 ? { priority: effectivePriority } : {}),
         ...(validatedRuntimeOptions ? { runtimeOptions: validatedRuntimeOptions } : {}),
         ...(inputGrantForConfig ? { inputGrant: inputGrantForConfig } : {}),
@@ -965,7 +966,10 @@ export class DesktopMlService {
       throw new Error('desktop_helper_unavailable');
     }
     // How long a task may sit with no desktop holding it before the job stops waiting on desktops.
+    // When a ready desktop is actively executing other leased work (saturated rather than offline),
+    // allow a longer grace window and defer as capacity (flat retry) rather than unavailable (10m backoff).
     const unclaimedWindow = Math.max(0, Math.min(QUEUE_TIMING.scan, remaining - cleanupReserve));
+    const busyUnclaimedWindow = Math.max(unclaimedWindow, Math.min(3 * QUEUE_TIMING.scan, remaining - cleanupReserve));
     let unclaimed = { generation: 0, since: performance.now() };
     const parent = jobSignal();
     const signal = AbortSignal.any([
@@ -981,7 +985,7 @@ export class DesktopMlService {
       task = await this.repository.create(options.request);
     } catch (error) {
       if (canDefer && error instanceof Error && error.message === 'desktop_broker_busy')
-        deferJobUntilDependency('destination-unavailable');
+        deferJobUntilDependency('destination-capacity');
       throw error;
     }
     let deferred = false;
@@ -1011,9 +1015,17 @@ export class DesktopMlService {
         if (canDefer && row.state === 'pending') {
           if (row.generation !== unclaimed.generation)
             unclaimed = { generation: row.generation, since: performance.now() };
-          if (performance.now() - unclaimed.since >= unclaimedWindow) {
-            deferJobUntilDependency('destination-unavailable');
-            throw new Error('desktop_helper_unavailable');
+          const waited = performance.now() - unclaimed.since;
+          if (waited >= unclaimedWindow) {
+            const busy =
+              typeof this.repository.hasActiveWorker === 'function'
+                ? await this.repository.hasActiveWorker(options.request.ownerId, options.request.modelKey)
+                : false;
+            signal.throwIfAborted();
+            if (!busy || waited >= busyUnclaimedWindow) {
+              deferJobUntilDependency(busy ? 'destination-capacity' : 'destination-unavailable');
+              throw new Error('desktop_helper_unavailable');
+            }
           }
         }
         if (row.state === 'completed') {

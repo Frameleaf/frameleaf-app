@@ -161,7 +161,7 @@ it('treats bounded broker saturation as queue capacity, without inventing a task
   await expect(context.queueExecution.run(execution, () => service.dispatch(options()))).rejects.toBeInstanceOf(
     JobDependencyUnavailable,
   );
-  expect(execution.dependencyReason).toBe('destination-unavailable');
+  expect(execution.dependencyReason).toBe('destination-capacity');
   expect(repository.cancel).not.toHaveBeenCalled();
 });
 it('leaves cleanup time in a nearly exhausted NAS claim instead of starting more private work', async () => {
@@ -278,4 +278,47 @@ it('throttles hasLiveAttempt polling while a task remains running within the che
   expect(result).toEqual({ ok: true });
   expect(repository.result).toHaveBeenCalledTimes(3);
   expect(repository.hasLiveAttempt).toHaveBeenCalledTimes(1);
+});
+
+it('extends unclaimed grace when a ready desktop is actively working and defers as destination-capacity if still saturated', async () => {
+  const execution = queued();
+  const began = performance.now();
+  (repository as any).hasActiveWorker = vi.fn().mockResolvedValue(true);
+  repository.result
+    .mockImplementationOnce(() => {
+      vi.spyOn(performance, 'now').mockReturnValue(began + 6000);
+      return Promise.resolve({ state: 'pending', generation: 0 });
+    })
+    .mockImplementationOnce(() => {
+      vi.spyOn(performance, 'now').mockReturnValue(began + 16_000);
+      return Promise.resolve({ state: 'pending', generation: 0 });
+    });
+  await expect(context.queueExecution.run(execution, () => service.dispatch(options()))).rejects.toBeInstanceOf(
+    JobDependencyUnavailable,
+  );
+  expect(repository.result).toHaveBeenCalledTimes(2);
+  expect(execution.dependencyReason).toBe('destination-capacity');
+  expect(repository.cancel).toHaveBeenCalledWith('task');
+});
+
+it('lets a task claimed during extended busy-worker grace complete without deferring', async () => {
+  const execution = queued();
+  const began = performance.now();
+  (repository as any).hasActiveWorker = vi.fn().mockResolvedValue(true);
+  repository.result
+    .mockImplementationOnce(() => {
+      vi.spyOn(performance, 'now').mockReturnValue(began + 6000);
+      return Promise.resolve({ state: 'pending', generation: 0 });
+    })
+    .mockResolvedValueOnce({
+      state: 'completed',
+      result: { clip: [3, 4] },
+      authorityKey: 'authority',
+      modelKey: 'model',
+    });
+  await expect(context.queueExecution.run(execution, () => service.dispatch(options()))).resolves.toEqual({
+    clip: [3, 4],
+  });
+  expect(execution.dependencyReason).toBeUndefined();
+  expect(repository.cancel).not.toHaveBeenCalled();
 });

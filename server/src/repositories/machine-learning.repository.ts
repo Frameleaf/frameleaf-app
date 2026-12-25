@@ -3649,8 +3649,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
   }
 
+  async admittedClipModelName(): Promise<string | undefined> {
+    return this.clipIndex?.modelName();
+  }
+
   async clipIndexStale(modelName: string): Promise<boolean> {
-    const admitted = await this.clipIndex?.modelName();
+    const admitted = await this.admittedClipModelName();
     return admitted !== undefined && admitted !== modelName;
   }
 

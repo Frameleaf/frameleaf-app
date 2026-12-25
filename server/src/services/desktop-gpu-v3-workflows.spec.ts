@@ -194,10 +194,10 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
       expect(expectedDigest).toBe(plainDigest);
     });
 
-    it('JobRepository.wakeDestinationDeferrals wakes destination-unavailable jobs via QueueStore.wakeDeferredByReason', async () => {
+    it('JobRepository.wakeDestinationDeferrals wakes destination-unavailable and destination-capacity jobs via QueueStore.wakeDeferredByReason', async () => {
       const logger = { setContext: vi.fn(), debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() };
       const repo = new JobRepository({} as never, {} as never, {} as never, logger as never, {} as never);
-      const wakeSpy = vi.fn().mockResolvedValue(7);
+      const wakeSpy = vi.fn().mockResolvedValueOnce(5).mockResolvedValueOnce(2);
       (repo as any).store.wakeDeferredByReason = wakeSpy;
 
       await expect(repo.wakeDestinationDeferrals([QueueName.ImageDescription, QueueName.SmartSearch])).resolves.toBe(7);
@@ -205,6 +205,7 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
         QueueName.ImageDescription,
         QueueName.SmartSearch,
       ]);
+      expect(wakeSpy).toHaveBeenCalledWith('destination-capacity', [QueueName.ImageDescription, QueueName.SmartSearch]);
     });
   });
 
