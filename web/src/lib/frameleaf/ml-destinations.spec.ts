@@ -168,7 +168,7 @@ describe('ml-destinations presentation rules (FL-110)', () => {
     expect(parseOptionalNumber(0)).toBe(0);
     expect(parseOptionalNumber('-1')).toBeUndefined();
     expect(parseOptionalNumber(-1)).toBeUndefined();
-    expect(parseOptionalNumber(Number.NaN)).toBeUndefined();
+    expect(parseOptionalNumber(NaN)).toBeUndefined();
     expect(parseOptionalNumber('abc')).toBeUndefined();
     expect(parseOptionalNumber(0, { min: 1, integer: true })).toBeUndefined();
     expect(parseOptionalNumber(1.5, { min: 1, integer: true })).toBeUndefined();
