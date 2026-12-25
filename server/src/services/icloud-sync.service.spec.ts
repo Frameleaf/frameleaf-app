@@ -1162,6 +1162,8 @@ describe(ICloudSyncService.name, () => {
         recovery.verifyMapped.mockRejectedValueOnce(contention);
         for (let i = 0; i < lost; i++) repository.waitForClaim.mockRejectedValueOnce(contention);
         const run = sut.run(operation(), 'token');
+        // the wait between tries is real time (node:timers/promises), so let them end before running the clock out
+        await vi.waitFor(() => expect(repository.waitForClaim).toHaveBeenCalledTimes(calls), { timeout: 10_000 });
         await vi.runAllTimersAsync();
         await run;
         expect(repository.waitForClaim).toHaveBeenCalledTimes(calls);
