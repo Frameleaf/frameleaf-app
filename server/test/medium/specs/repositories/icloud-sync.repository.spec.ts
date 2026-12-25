@@ -681,6 +681,10 @@ describe(ICloudSyncRepository.name, () => {
       WHERE id=${resource.id}::uuid`.execute(db);
     const [abandoned] = await repository.listAbandonedPartials(connection.id);
     expect(abandoned).toMatchObject({ id: resource.id, status: 'pending' });
+    // one that keeps its file stays listed, and is passed on the next page
+    await repository.releaseAbandonedPartial(abandoned, () => Promise.resolve(false));
+    expect(await repository.listAbandonedPartials(connection.id)).toHaveLength(1);
+    expect(await repository.listAbandonedPartials(connection.id, abandoned.id)).toEqual([]);
     await repository.releaseAbandonedPartial(abandoned, () => Promise.resolve(true));
     const freed = await repository.resource(resource.id);
     expect(freed).toMatchObject({ stagingPath: null });

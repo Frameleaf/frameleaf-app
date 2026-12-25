@@ -1424,18 +1424,22 @@ export class AlbumRepository {
   }
 
   @Chunked({ chunkSize: 30_000 })
-  async addAssetIdsToAlbums(values: { albumId: string; assetId: string }[]): Promise<void> {
+  /** Returns the pairs that were not there yet. */
+  async addAssetIdsToAlbums(
+    values: { albumId: string; assetId: string }[],
+  ): Promise<{ albumId: string; assetId: string }[]> {
     if (values.length === 0) {
-      return;
+      return [];
     }
 
-    await this.withMembershipWrite(
+    return this.withMembershipWrite(
       values.map(({ albumId }) => albumId),
       async (tx) => {
-        await tx
+        return tx
           .insertInto('album_asset')
           .values(values)
           .onConflict((conflict) => conflict.columns(['albumId', 'assetId']).doNothing())
+          .returning(['albumId', 'assetId'])
           .execute();
       },
     );

@@ -392,7 +392,7 @@ describe('SearchVideoHits', () => {
     it('reads on through a person’s videos until the filter keeps some', async () => {
       sdkMock.getPersonVideoAppearances.mockImplementation(({ page: number }) =>
         Promise.resolve(
-          number === 1 ? page([video(ASSET_ID, 'New.mp4')], true) : page([video(PAST, 'Old lake.mp4')], false),
+          number === 1 ? page([video(ASSET_ID, 'New.mp4')], true) : page([video(PAST, 'Old lake.mp4')], number === 2),
         ),
       );
       render(SearchVideoHits, { query: 'jamie', filter: year });
@@ -402,6 +402,8 @@ describe('SearchVideoHits', () => {
         { id: PERSON_ID, page: 1, size: 24 },
         { id: PERSON_ID, page: 1, size: 100 },
         { id: PERSON_ID, page: 2, size: 100 },
+        // the same video again, moved along by a new one: shown once
+        { id: PERSON_ID, page: 3, size: 100 },
       ]);
     });
 

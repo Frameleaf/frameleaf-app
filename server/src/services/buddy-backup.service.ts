@@ -1009,6 +1009,14 @@ export class BuddyBackupService {
         return null;
       },
     );
+    if (committed) {
+      // An earlier request can be published after this run signed a newer envelope: the host's is the one that counts.
+      const published = await client.request<BuddySignedSnapshot>('GET', `snapshots/${snapshot().id}`);
+      const signature = this.peer.signer().signBytes!(buddySnapshotBytes(published.snapshot)).toString('base64url');
+      if (published.signature !== signature) throw new Error('Buddy returned a snapshot this server did not sign');
+      envelope = published;
+      await writeBuddyFile(path, JSON.stringify(envelope));
+    }
     while (true) {
       await checkpoint();
       // A published envelope is resent byte for byte; one the host never took is signed again with today's dates.

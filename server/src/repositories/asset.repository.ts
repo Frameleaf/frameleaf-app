@@ -2629,14 +2629,21 @@ export class AssetRepository {
       .execute();
   }
 
-  async deleteFiles(files: Pick<Selectable<AssetFileTable>, 'id'>[]): Promise<void> {
+  /** `queue` runs in the same transaction: when it fails the rows stay, so another try still finds the files. */
+  async deleteFiles(
+    files: Pick<Selectable<AssetFileTable>, 'id'>[],
+    queue?: (tx: Transaction<DB>) => Promise<void>,
+  ): Promise<void> {
     if (files.length === 0) {
       return;
     }
-    await this.db
-      .deleteFrom('asset_file')
-      .where('id', '=', anyUuid(files.map((file) => file.id)))
-      .execute();
+    await this.inTransaction(async (tx) => {
+      await tx
+        .deleteFrom('asset_file')
+        .where('id', '=', anyUuid(files.map((file) => file.id)))
+        .execute();
+      await queue?.(tx as Transaction<DB>);
+    });
   }
 
   // --------------------------------------------------------------------------

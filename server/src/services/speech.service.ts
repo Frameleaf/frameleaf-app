@@ -464,7 +464,12 @@ export class SpeechService {
         throw new Error('Speech model changed');
       const info = await this.media.probe(source.originalPath, { signal: controller.signal, countFrames: false });
       const durationMs = Math.ceil(info.format.duration * 1000);
-      const checkpoint = await this.repository.checkpoint(operation.id);
+      let checkpoint = await this.repository.checkpoint(operation.id);
+      if (checkpoint && checkpoint.model !== identity.model) {
+        // begun by another computer with another model: one file is not mixed from two
+        if (!(await this.repository.restart(operation, claimToken))) throw new Error('Speech scope changed');
+        checkpoint = undefined;
+      }
       let index = checkpoint?.nextChunk ?? 0;
       const chunks = info.audioStreams.length > 0 ? speechChunks(durationMs, index) : [];
       let language = checkpoint?.language ?? null;

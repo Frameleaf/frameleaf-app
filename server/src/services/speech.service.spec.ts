@@ -41,6 +41,7 @@ const setup = async (audio = true, duration = 10) => {
       checksum: createHash('sha256').update('synthetic-only').digest(),
     }),
     checkpoint: vi.fn().mockResolvedValue(undefined),
+    restart: vi.fn().mockResolvedValue(true),
     saveChunk: vi.fn().mockResolvedValue(true),
     publish: vi.fn().mockResolvedValue(true),
   };
@@ -137,7 +138,7 @@ it('completes no-audio and no-speech videos as empty without leaving temporary a
 });
 it('resumes completed chunks and retains original media timestamps', async () => {
   const f = await setup(true, 601);
-  f.repository.checkpoint.mockResolvedValue({ nextChunk: 1, language: 'en' });
+  f.repository.checkpoint.mockResolvedValue({ nextChunk: 1, language: 'en', model: 'whisper-small' });
   f.ml.transcribe.mockResolvedValue({
     info: { model: 'whisper-small', fingerprint: 'a'.repeat(64), language: 'en' },
     segments: [{ text: 'hello', words: [{ text: 'hello', start: 2.1, end: 2.2 }] }],
@@ -154,6 +155,14 @@ it('resumes completed chunks and retains original media timestamps', async () =>
     'whisper-small',
     'en',
   );
+});
+it('starts a file again when another model began it', async () => {
+  const f = await setup();
+  f.repository.checkpoint.mockResolvedValue({ nextChunk: 1, language: 'fr', model: 'parakeet-auto' });
+  await f.service.run(f.operation, f.claimToken);
+  expect(f.repository.restart).toHaveBeenCalledWith(f.operation, f.claimToken);
+  expect(f.repository.saveChunk.mock.calls[0][2]).toBe(0);
+  expect(f.operations.fail).not.toHaveBeenCalled();
 });
 it('lets a desktop transcribe for the index of the chosen destination, whichever computer wakes meanwhile', async () => {
   const f = await setup();
@@ -192,7 +201,7 @@ describe('the automatic speech model (FL-2375)', () => {
   it('keeps listening until a chunk is sure of its language, and listens again after a resume', async () => {
     const f = await setup(true, 901);
     f.ml.transcriptionIdentity.mockResolvedValue(auto);
-    f.repository.checkpoint.mockResolvedValue({ nextChunk: 1, language: 'en' });
+    f.repository.checkpoint.mockResolvedValue({ nextChunk: 1, language: 'en', model: 'parakeet-auto' });
     f.ml.transcribe.mockResolvedValueOnce(heard('en', 0.41)).mockResolvedValue(heard('ja', 0.97));
     await f.service.run(f.operation, f.claimToken);
     expect(asked(f).map((options) => options.language)).toEqual([null, null, 'ja']);
@@ -349,7 +358,7 @@ it('requeues upstream worker capacity refusals without spending attempts or losi
   const f = await setup();
   const requeue = vi.fn().mockResolvedValue(true);
   Object.assign(f.operations, { requeue });
-  f.repository.checkpoint.mockResolvedValue({ nextChunk: 0, language: 'en' } as never);
+  f.repository.checkpoint.mockResolvedValue({ nextChunk: 0, language: 'en', model: 'whisper-small' } as never);
   f.ml.transcribe.mockRejectedValue(
     new ServiceUnavailableException('Machine learning worker is busy; try again shortly'),
   );

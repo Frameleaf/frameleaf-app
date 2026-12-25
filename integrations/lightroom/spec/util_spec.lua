@@ -295,6 +295,11 @@ describe('applyExportSettings', function()
       assert.are.same({}, ids({ { name = 'IMG_1.TIF', date = JULY } }, pair))
     end)
 
+    it('never takes the same filename from another year when no day matches exactly', function()
+      local mixed = { asset('j', 'IMG_1.JPG', '2026-07-05T10:00:00Z'), asset('old', 'IMG_1.CR3', '2020-01-01T10:00:00Z') }
+      assert.are.same({ 'j' }, ids({ { name = 'IMG_1.CR3', date = '2026-07-06T10:00:00Z' } }, mixed))
+    end)
+
     it('links an asset to one photo: the exact match, then the master of virtual copies, else none', function()
       local a = { asset('a', 'IMG_1.JPG', JULY) }
       local exact, undated = { name = 'IMG_1.CR3', date = JULY }, { name = 'IMG_1.CR3' }

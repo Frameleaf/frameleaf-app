@@ -568,17 +568,21 @@ export class ClassificationService extends BaseService {
     { ownerId, albumId }: { ownerId: string; albumId: string },
     outcome: Pick<ClassificationApplyOutcome, 'tagged' | 'untagged' | 'placed' | 'unplaced'>,
   ) {
-    await recordAlbumContents(
-      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-      albumId,
-      outcome.placed,
-      outcome.unplaced.length > 0,
-    );
-    for (const assetId of outcome.tagged) {
-      await this.eventRepository.emit('AssetTag', { assetId, userId: ownerId });
-    }
-    for (const assetId of outcome.untagged) {
-      await this.eventRepository.emit('AssetUntag', { assetId });
+    // tags first: a decision is recorded once, so a failure to reach the copies must not cost the sidecars
+    try {
+      for (const assetId of outcome.tagged) {
+        await this.eventRepository.emit('AssetTag', { assetId, userId: ownerId });
+      }
+      for (const assetId of outcome.untagged) {
+        await this.eventRepository.emit('AssetUntag', { assetId });
+      }
+    } finally {
+      await recordAlbumContents(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        albumId,
+        outcome.placed,
+        outcome.unplaced.length > 0,
+      );
     }
   }
 

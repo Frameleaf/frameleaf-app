@@ -824,6 +824,17 @@ describe('migrate against disposable source/destination fixtures', { timeout: 15
     expect(resumed.warnings).toEqual([]);
     const mismatch = describePreflight(ledgerPath, source.url, 'https://elsewhere.test/api', 'a@x.test', 'b@x.test');
     expect(mismatch.warnings[0]).toContain('recorded for');
+    // another path may be another server; another spelling of the host or email is not
+    const upper = destination.url.replace(/\/[^/]*$/, (path) => path.toUpperCase());
+    expect(describePreflight(ledgerPath, source.url, upper, source.email, destination.email).warnings).toHaveLength(1);
+    const spelled = describePreflight(
+      ledgerPath,
+      source.url,
+      destination.url,
+      source.email,
+      destination.email.toUpperCase(),
+    );
+    expect(spelled.warnings).toEqual([]);
     const account = describePreflight(ledgerPath, source.url, destination.url, 'a@x.test', destination.email);
     expect(account.warnings[0]).toContain('source account owner@source.test, not a@x.test');
   });

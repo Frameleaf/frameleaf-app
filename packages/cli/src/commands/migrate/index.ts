@@ -353,13 +353,13 @@ const ledgerDifferences = (
 ): string[] => {
   const pairs: Array<[string, string | null, string | undefined]> = [
     ['source', sanitizeUrl(recorded.fromUrl), current.fromUrl && sanitizeUrl(current.fromUrl)],
-    ['source account', recorded.sourceEmail, current.sourceEmail],
+    ['source account', recorded.sourceEmail?.toLowerCase() ?? null, current.sourceEmail?.toLowerCase()],
     ['destination', sanitizeUrl(recorded.toUrl), sanitizeUrl(current.toUrl)],
-    ['destination account', recorded.userEmail, current.userEmail],
+    ['destination account', recorded.userEmail.toLowerCase(), current.userEmail.toLowerCase()],
   ];
   // Ledgers from before the source account was recorded have none to compare.
   return pairs
-    .filter(([, was, now]) => was && now && was.toLowerCase() !== now.toLowerCase())
+    .filter(([, was, now]) => was && now && was !== now)
     .map(([label, was, now]) => `${label} ${was}, not ${now}`);
 };
 

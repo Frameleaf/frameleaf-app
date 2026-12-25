@@ -2047,7 +2047,10 @@ export class PartnerOriginRepository {
     }
   }
 
-  /** Copies of these items, or of any item, stop following once the space no longer holds the original. */
+  /**
+   * Copies of these items, or of any item, stop following once the space no longer holds the original. As for albums
+   * (`stopUnlinkedSpaceAlbumFollowing`), an item in a linked album that is Locked or trashed is still held.
+   */
   async stopSpaceAssetFollowing(spaceId: string, sourceAssetIds?: string[]): Promise<void> {
     if (sourceAssetIds?.length === 0) {
       return;
@@ -2060,7 +2063,22 @@ export class PartnerOriginRepository {
         AND NOT EXISTS (
           SELECT 1 FROM album_asset held
           WHERE held."assetId" = asset_origin."sourceAssetId"
-            AND held."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+            AND (
+              held."albumId" = ${spaceId}::uuid
+              OR EXISTS (
+                SELECT 1 FROM shared_space_album link
+                WHERE link."albumId" = ${spaceId}::uuid AND link."includeSubAlbums" IS NOT NULL
+                  AND (
+                    link."linkedAlbumId" = held."albumId"
+                    OR (
+                      link."includeSubAlbums" AND EXISTS (
+                        SELECT 1 FROM album_closure below
+                        WHERE below.id_ancestor = link."linkedAlbumId" AND below.id_descendant = held."albumId"
+                      )
+                    )
+                  )
+              )
+            )
         )
     `.execute(this.db);
   }

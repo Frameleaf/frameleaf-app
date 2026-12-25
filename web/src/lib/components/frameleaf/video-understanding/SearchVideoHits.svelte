@@ -85,7 +85,10 @@
           videos = [];
           for (let page = 1; page <= MAX_PAGES && videos.length < SHOWN && current(); page++) {
             result = await getPersonVideoAppearances({ id: person.id, page, size: WIDE_SIZE });
-            videos.push(...(await keepVideosInFilter(scope, result.items)));
+            const kept = await keepVideosInFilter(scope, result.items);
+            // a video found meanwhile moves the rest along, so a page can repeat one of the last
+            const seen = new Set(videos.map(({ assetId }) => assetId));
+            videos.push(...kept.filter(({ assetId }) => !seen.has(assetId)));
             if (!result.hasNextPage) {
               break;
             }

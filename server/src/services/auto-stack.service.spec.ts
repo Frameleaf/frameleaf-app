@@ -333,6 +333,15 @@ describe(AutoStackService.name, () => {
     expect(mocks.stack.deleteAll).toHaveBeenCalledTimes(2);
   });
 
+  it('reports a failure to remove a stack, after the others', async () => {
+    setting(false);
+    mocks.stack.getAutomaticStackIds.mockResolvedValue(['auto-1', 'auto-2']);
+    mocks.stack.deleteAll.mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(sut.handleAutoStack({ userId })).rejects.toThrow('1 automatic stacks could not be removed');
+    expect(mocks.stack.deleteAll).toHaveBeenCalledTimes(2);
+  });
+
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {
     setting(false);
     mocks.stack.getAutomaticStackIds.mockResolvedValue(['auto-1', 'auto-2']);

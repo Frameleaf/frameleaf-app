@@ -1366,9 +1366,9 @@ describe(PrintService.name, () => {
 
       it.each([
         ['failed', 'The lab is closed.', 'The lab is closed.'],
-        ['failed', null, 'The print lab could not make this order.'],
-        ['refunded', null, 'This order was refunded.'],
-        ['cancelled', null, 'This order was cancelled.'],
+        ['failed', null, 'failed'],
+        ['refunded', null, 'refunded'],
+        ['cancelled', null, 'cancelled'],
       ])(
         'stops a paid order Cloud says is %s (%s) and tells its owner once',
         async (status, failureReason, failure) => {
@@ -1415,7 +1415,7 @@ describe(PrintService.name, () => {
       });
 
       it('takes a stopped order up again when the lab goes on with it', async () => {
-        stored = paidOrder({ fulfilment: 'failed', failure: 'This order was refunded.' });
+        stored = paidOrder({ fulfilment: 'failed', failure: 'refunded' });
         printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'shipped', paymentStatus: 'refunded' }));
         await expect(sut.syncOrder(stored)).resolves.toMatchObject({
           status: 'shipped',
@@ -1433,6 +1433,22 @@ describe(PrintService.name, () => {
         expect(mocks.notification.create).not.toHaveBeenCalled();
         expect(printCloud.getOrder).toHaveBeenCalledTimes(1);
         expect(printCloud.ackEvents).toHaveBeenCalledWith(['e1', 'e2']);
+      });
+
+      it('keeps an event when another request changed the order before it was recorded', async () => {
+        stored = paidOrder({ status: 'shipped' });
+        printCloud.pullEvents.mockResolvedValue([event('e1', 'reprint')]);
+        printCloud.getOrder.mockImplementation(() => {
+          stored = { ...stored, status: 'delivered' };
+          return Promise.resolve(cloudStatus({ status: 'reprint' }));
+        });
+        await sut.handleOrderSync();
+        expect(stored.status).toBe('delivered');
+        expect(printCloud.ackEvents).not.toHaveBeenCalled();
+
+        await sut.handleOrderSync();
+        expect(stored.status).toBe('reprint');
+        expect(printCloud.ackEvents).toHaveBeenCalledWith(['e1']);
       });
 
       it('tells the owner about a reprint of an order already delivered', async () => {

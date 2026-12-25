@@ -58,6 +58,7 @@ export class AutoStackService extends BaseService {
     }
     if (!autoStack.enabled) {
       const ids = await this.stackRepository.getAutomaticStackIds(userId);
+      let failed = 0;
       for (const id of ids) {
         // one stack that may not be changed here (an iCloud edit needs its owner's session) never keeps the rest
         try {
@@ -66,9 +67,12 @@ export class AutoStackService extends BaseService {
             () => this.eventRepository.emit('StackDeleteAll', { stackIds: [id], userId }),
           );
         } catch (error) {
-          this.logger.warn(`Automatic stack ${id} not removed: ${error instanceof Error ? error.message : error}`);
+          const reason = error instanceof Error ? error.message : String(error);
+          if (reason !== 'edit_owner_session_required') failed++;
+          this.logger.warn(`Automatic stack ${id} not removed: ${reason}`);
         }
       }
+      if (failed > 0) throw new Error(`${failed} automatic stacks could not be removed`);
       return JobStatus.Success;
     }
 

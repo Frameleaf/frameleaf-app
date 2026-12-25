@@ -240,6 +240,22 @@ it('fences purge against stale chunks and publication and never resurrects purge
   expect(await repository.settings(f.user.id)).toMatchObject({ enabled: false });
 });
 
+it('starts an operation again with another model, but only for its holder', async () => {
+  const f = await setup();
+  await f.asset();
+  await repository.reconcile(f.user.id);
+  const { operation, claimToken } = (await claim())!;
+  const save = (model: string) =>
+    repository.saveChunk(operation, claimToken, 0, [{ text: 'hello', startMs: 0, endMs: 100 }], model, 'en');
+  await save('whisper-small');
+  expect(await repository.restart(operation, randomUUID())).toBe(false);
+  expect(await repository.checkpoint(operation.id)).toMatchObject({ model: 'whisper-small' });
+
+  expect(await repository.restart(operation, claimToken)).toBe(true);
+  expect(await repository.checkpoint(operation.id)).toBeUndefined();
+  expect(await save('parakeet-auto')).toBe(true);
+});
+
 it('requires actual album ownership and live membership, not editor access', async () => {
   const f = await setup();
   const { user: other } = await f.ctx.newUser();

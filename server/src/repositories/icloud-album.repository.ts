@@ -189,10 +189,15 @@ export class ICloudAlbumRepository {
         return false;
       }
     }
+    const changed: AlbumContents = new Map();
     const filled = await this.db.transaction().execute(async (db) => {
       const { config } = await this.connected(db, connectionId, ownerId);
-      return this.memberships(db, connectionId, ownerId, budget, config, contents);
+      return this.memberships(db, connectionId, ownerId, budget, config, changed);
     });
+    // only once committed, and before anything below can fail
+    for (const [albumId, placed] of changed) {
+      contents.set(albumId, placed);
+    }
     if (!filled) {
       return false;
     }

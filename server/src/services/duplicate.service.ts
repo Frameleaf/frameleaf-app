@@ -158,7 +158,10 @@ const computeMergedMetadata = (
 };
 
 const hasLifecycleWork = (effects: JobOf<JobName.DuplicateResolutionLifecycle>): boolean =>
-  effects.sidecarIds.length > 0 || effects.lockedIds.length > 0 || effects.trashIds.length > 0;
+  effects.sidecarIds.length > 0 ||
+  effects.lockedIds.length > 0 ||
+  effects.trashIds.length > 0 ||
+  (effects.placed ?? []).length > 0;
 
 @Injectable()
 export class DuplicateService extends BaseService {
@@ -309,6 +312,18 @@ export class DuplicateService extends BaseService {
           assetIds: effects.trashIds,
           userId: effects.userId,
         }),
+      );
+    }
+
+    const placed = effects.placed ?? [];
+    for (const albumId of new Set(placed.map((row) => row.albumId))) {
+      const assetIds = placed.filter((row) => row.albumId === albumId).map((row) => row.assetId);
+      tasks.push(() =>
+        recordAlbumContents(
+          { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+          albumId,
+          assetIds,
+        ),
       );
     }
 
@@ -676,12 +691,8 @@ export class DuplicateService extends BaseService {
         const pairs = [...allowedAlbums].flatMap((albumId) =>
           [...shareableKeepers].map((assetId) => ({ albumId, assetId })),
         );
-        await this.albumRepository.addAssetIdsToAlbums(pairs);
-        for (const albumId of allowedAlbums) {
-          await recordAlbumContents({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, albumId, [
-            ...shareableKeepers,
-          ]);
-        }
+        // passed on after the commit: a copy job that ran before it would not see the item in the album
+        lifecycleJob.placed = await this.albumRepository.addAssetIdsToAlbums(pairs);
       }
     }
 

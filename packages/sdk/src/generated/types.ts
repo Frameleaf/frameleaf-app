@@ -21256,8 +21256,11 @@ export type PrintStoreOrderDto = {
   currency: string;
   /** You keep; cost + fee + earnings = total */
   earnings: number;
+  /** Why it failed: `failed`, `refunded` or `cancelled` (translate these), or the reason as text */
+  failure: string | null;
   /** Frameleaf’s fee */
   fee: number;
+  /** `preparing`, `submitted` or `failed` (see failure) */
   fulfilment: string;
   id: string;
   items: PrintStoreOrderLineDto[];
@@ -23854,6 +23857,7 @@ export type PrintOrderResponseDto = {
   checkoutUrl?: string | null;
   createdAt: string;
   currency: string;
+  /** Why it failed: `failed`, `refunded` or `cancelled` (translate these), or the reason as text */
   failure: string | null;
   fulfillmentMode?: string;
   /** `preparing` (making the print files), `submitted` (with the lab) or `failed` (see failure) */

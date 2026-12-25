@@ -14,7 +14,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { IBulkAsset } from 'src/types.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { HolidayCandidate, HolidayExclusions, HolidayPhoto } from 'src/utils/holiday-photos.js';
-import { Chunked, ChunkedSet, DATABASE_PARAMETER_CHUNK_SIZE, DummyValue, GenerateSql } from 'src/decorators.js';
+import { Chunked, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemorySearchDto } from 'src/dtos/memory.dto.js';
 import {
   AssetFileType,
@@ -437,16 +437,16 @@ export class MemoryRepository implements IBulkAsset {
     return new Set(rows.map(({ assetId }) => assetId));
   }
 
-  @Chunked({ paramIndex: 1, chunkSize: Math.floor(DATABASE_PARAMETER_CHUNK_SIZE / 2) })
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   async addAssetIds(id: string, assetIds: string[]) {
     if (assetIds.length === 0) {
       return;
     }
-    await this.db
-      .insertInto('memory_asset')
-      .values(assetIds.map((assetId) => ({ memoriesId: id, assetId })))
-      .execute();
+    // one array parameter, so any number of items is one statement: all of them are added or none
+    await sql`
+      INSERT INTO memory_asset ("memoriesId", "assetId")
+      SELECT ${id}::uuid, unnest(${assetIds}::uuid[])
+    `.execute(this.db);
   }
 
   @Chunked({ paramIndex: 1 })

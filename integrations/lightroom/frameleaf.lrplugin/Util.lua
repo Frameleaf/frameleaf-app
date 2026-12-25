@@ -683,10 +683,12 @@ function Util.relinkMatches(photos, assets)
     local found = day and byKey[Util.relinkMatchKey(photo.name, photo.date)]
     local exact = found ~= nil
     if not exact then
-      found = byStem[Util.filenameStem(photo.name)] or {}
-      local other = found[1] and dayNumber(found[1].createdAt)
-      -- One day apart is the same moment in two time zones; further apart is another photo.
-      if day and other and math.abs(day - other) > 1 then found = {} end
+      found = {}
+      for _, asset in ipairs(byStem[Util.filenameStem(photo.name)] or {}) do
+        local other = dayNumber(asset.createdAt)
+        -- One day apart is the same moment in two time zones; further apart is another photo.
+        if not (day and other and math.abs(day - other) > 1) then found[#found + 1] = asset end
+      end
     end
     if #found > 1 then
       -- A RAW and its JPEG share name and day: the one with the very same filename is meant.

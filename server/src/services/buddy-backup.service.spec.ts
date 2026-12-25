@@ -289,6 +289,7 @@ const createRunFixture = async (directory: string) => {
     uploadStatus: 200,
     uploads: 0,
     onCommit: (_envelope: BuddySignedSnapshot): Promise<Response | undefined> => Promise.resolve(undefined),
+    published: [] as BuddySignedSnapshot[],
     listed: [] as Array<{ id: string; sequence: number; keyVersion: number; createdAt: string }>,
     interruptAt: 2,
   };
@@ -301,6 +302,8 @@ const createRunFixture = async (directory: string) => {
       path === 'snapshots' && options?.method === 'GET'
         ? [...transport.listed, { id: priorSnapshot, sequence: 7, keyVersion: 1, createdAt: state.lastCompleteAt }]
         : { ok: true };
+    const published = transport.published.find(({ snapshot }) => path === `snapshots/${snapshot.id}`);
+    if (published) data = published;
     if (path === 'inventory') {
       const { ids } = JSON.parse(options!.body as string) as { ids: string[] };
       data = ids
@@ -731,7 +734,10 @@ describe('Buddy production run controls and checkpoints', () => {
     transport.onCommit = () => Promise.resolve(new Response(null, { status: 502 }));
     await worker.run(operation, 'first-claim');
     const [first] = transport.commits;
-    if (published) transport.listed.push(first.snapshot);
+    if (published) {
+      transport.listed.push(first.snapshot);
+      transport.published.push(first);
+    }
     transport.onCommit = () => Promise.resolve(undefined);
     vi.setSystemTime(now.getTime() + 2 * 3_600_000);
     await worker.run(operation, 'first-claim');
@@ -744,6 +750,24 @@ describe('Buddy production run controls and checkpoints', () => {
       expect(second.signature).not.toBe(first.signature);
     }
     expect(await repository.state()).toMatchObject({ lastCompleteAt: second.snapshot.createdAt, lastSequence: 8 });
+  });
+
+  it('takes the envelope the buddy published when a newer one was signed meanwhile', async () => {
+    const { worker, operation, transport, repository } = fixture;
+    transport.onCommit = () => Promise.resolve(new Response(null, { status: 502 }));
+    await worker.run(operation, 'first-claim');
+    vi.setSystemTime(now.getTime() + 61_000);
+    await worker.run(operation, 'first-claim');
+    const [first, second] = transport.commits;
+    expect(second).not.toEqual(first);
+
+    // the first request was only waiting its turn
+    transport.listed.push(first.snapshot);
+    transport.published.push(first);
+    transport.onCommit = () => Promise.resolve(undefined);
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits[2]).toEqual(first);
+    expect(await repository.state()).toMatchObject({ lastCompleteAt: first.snapshot.createdAt });
   });
 
   it('gives an already-active restore priority before claiming a backup', async () => {

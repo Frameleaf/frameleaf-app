@@ -15,10 +15,13 @@ export class ICloudAlbumService {
   /** Returns false when another bounded page is required. */
   async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
     const contents: AlbumContents = new Map();
-    const complete = await this.repository.reconcile(connectionId, ownerId, contents);
-    for (const [albumId, placed] of contents) {
-      await recordAlbumContents({ partnerOrigin: this.partnerOrigin, job: this.job }, albumId, placed, true);
+    try {
+      return await this.repository.reconcile(connectionId, ownerId, contents);
+    } finally {
+      // also when a later step failed: what is in the albums was saved, and another run would not see it as new
+      for (const [albumId, placed] of contents) {
+        await recordAlbumContents({ partnerOrigin: this.partnerOrigin, job: this.job }, albumId, placed, true);
+      }
     }
-    return complete;
   }
 }

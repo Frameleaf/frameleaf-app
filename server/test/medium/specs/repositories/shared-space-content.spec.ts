@@ -143,7 +143,7 @@ describe('what a shared space holds (FL-2279)', () => {
 
 describe('syncing a shared space', () => {
   it('stops exactly the copies whose original the space no longer holds', async () => {
-    const { ctx, members, friend, owner, space, trip, own, inTrip, link } = await setup();
+    const { ctx, members, albums, friend, owner, space, trip, own, inTrip, link } = await setup();
     await link(trip, false);
     const origins = ctx.get(PartnerOriginRepository);
     const copy = async (sourceId: string) => {
@@ -163,6 +163,11 @@ describe('syncing a shared space', () => {
 
     // still held through the link
     await origins.stopSpaceAssetFollowing(space, [own, inTrip]);
+    await expect(Promise.all([ownFollows(), tripFollows()])).resolves.toEqual([true, true]);
+
+    // Locked for now: that can be undone, a copy that stopped never follows again
+    await albums.update(trip, { isLocked: true }, owner.id);
+    await origins.stopSpaceAssetFollowing(space);
     await expect(Promise.all([ownFollows(), tripFollows()])).resolves.toEqual([true, true]);
 
     await members.deleteLinkedAlbum(space, trip);

@@ -1175,10 +1175,15 @@ export class ICloudSyncService {
       typeof this.repository.releaseAbandonedPartial === 'function' &&
       typeof this.staging.cleanupPartial === 'function'
     ) {
-      const abandoned = await this.repository.listAbandonedPartials(connection.id);
-      for (const item of abandoned) {
-        await this.repository.releaseAbandonedPartial(item, () => this.staging.cleanupPartial(item));
-      }
+      // page past the ones that keep a complete file: those stay listed and must not hide the rest
+      let after: string | undefined;
+      do {
+        const abandoned = await this.repository.listAbandonedPartials(connection.id, after);
+        for (const item of abandoned) {
+          await this.repository.releaseAbandonedPartial(item, () => this.staging.cleanupPartial(item));
+        }
+        after = abandoned.at(-1)?.id;
+      } while (after);
     }
     // FL-1724: transfers overlap steps, so every way out of the run waits for them first.
     const pool: TransferPool = {
