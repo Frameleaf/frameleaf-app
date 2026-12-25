@@ -258,11 +258,19 @@ export class QueueService extends BaseService {
   @OnEvent({ name: 'AppBootstrap', priority: BootstrapEventPriority.JobService })
   onBootstrap(): void {
     this.jobRepository.setup(this.registeredServices);
-    if (this.worker === FrameleafWorker.Microservices) {
-      this.jobRepository.startWorkers();
-    } else if (this.worker === FrameleafWorker.Api) {
+    if (this.worker === FrameleafWorker.Api) {
       this.jobRepository.watchWorkers();
     }
+  }
+
+  /** Jobs read settings that ConfigInit hands to the services, so none may start before it has run. */
+  @OnEvent({
+    name: 'AppBootstrap',
+    priority: BootstrapEventPriority.SystemConfig + 1,
+    workers: [FrameleafWorker.Microservices],
+  })
+  onSettingsReady(): void {
+    this.jobRepository.startWorkers();
   }
 
   /** FL-291: ensures workers and schedules stop cleanly on any shutdown path. */

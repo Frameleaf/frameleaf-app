@@ -1,4 +1,5 @@
 import * as nestCommon from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
 import {
   AssetType,
@@ -6,6 +7,7 @@ import {
   DatabaseLock,
   FrameleafWorker,
   JobName,
+  MetadataKey,
   MlDestinationKind,
   MlWorkload,
   QueueCommand,
@@ -15,6 +17,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { QueueService as QueueSvc } from 'src/services/queue.service.js';
+import { SystemConfigService } from 'src/services/system-config.service.js';
 import { SCHEDULE_LOCK_INTERVAL_MS } from 'src/utils/schedule-lock.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { mlDestinationStub } from 'test/fixtures/ml-destination.stub.js';
@@ -40,6 +43,19 @@ function suiteBlock_1() {
   function specCase_2() {
     expect(service).toBeDefined();
   }
+  it('starts jobs only after the settings reached every service', () => {
+    const priorityOf = (method: object) =>
+      new Reflector().get<{ priority?: number }>(MetadataKey.EventConfig, method as never).priority ?? 0;
+
+    sut.onBootstrap();
+    expect(mocks.job.setup).toHaveBeenCalledOnce();
+    expect(mocks.job.startWorkers).not.toHaveBeenCalled();
+
+    sut.onSettingsReady();
+    expect(mocks.job.startWorkers).toHaveBeenCalledOnce();
+    expect(priorityOf(sut.onSettingsReady)).toBeGreaterThan(priorityOf(SystemConfigService.prototype.onBootstrap));
+  });
+
   describe('onShutdown (FL-291)', () => {
     it('stops the workers, handing back what is still running, whoever closes the app', async () => {
       mocks.job.stopWorkers.mockResolvedValue();

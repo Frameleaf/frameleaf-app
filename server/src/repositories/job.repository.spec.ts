@@ -13,6 +13,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MetricsRepository, setWorkerMetrics, workerMetrics } from 'src/repositories/metrics.repository.js';
 import { DesktopMlService } from 'src/services/desktop-ml.service.js';
 import * as attemptEvidence from 'src/utils/attempt-evidence.js';
+import { DATABASE_QUEUE_FULL } from 'src/utils/execution-database.js';
 import { AUTO_STACK_SOON_DELAY_MS } from 'src/utils/auto-stack.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import { LockedKeyUnavailableError, clearLockedDeferrals, deferForLockedKey } from 'src/utils/locked-read.js';
@@ -876,6 +877,25 @@ describe(JobRepository.name, () => {
       sut['store'].complete = vi.fn().mockResolvedValue(true);
       sut['store'].fail = vi.fn().mockResolvedValue(true);
       sut['store'].defer = vi.fn().mockResolvedValue(true);
+    });
+
+    it('waits out a full connection pool instead of losing the result of a finished job', async () => {
+      const full = Object.assign(new Error('full'), { code: DATABASE_QUEUE_FULL });
+      sut['eventRepository'].emit = vi.fn().mockResolvedValue(undefined);
+      sut['store'].complete = vi.fn().mockRejectedValueOnce(full).mockResolvedValue(true);
+      await sut['execute'](claim(5), new AbortController());
+      expect(sut['store'].complete).toHaveBeenCalledTimes(2);
+      expect(sut['store'].fail).not.toHaveBeenCalled();
+    });
+
+    it('waits out a full connection pool to save why a job failed', async () => {
+      const full = Object.assign(new Error('full'), { code: DATABASE_QUEUE_FULL });
+      sut['eventRepository'].emit = vi.fn().mockRejectedValue(new Error('corrupt file'));
+      vi.mocked(attemptEvidence.recordStoppedAttempt).mockRejectedValueOnce(full).mockResolvedValue(undefined);
+      sut['store'].fail = vi.fn().mockRejectedValueOnce(full).mockResolvedValue(true);
+      await sut['execute'](claim(6), new AbortController());
+      expect(attemptEvidence.recordStoppedAttempt).toHaveBeenCalledTimes(2);
+      expect(sut['store'].fail).toHaveBeenCalledTimes(2);
     });
 
     it('defers a late operation-owned claim after shutdown without starting its handler', async () => {

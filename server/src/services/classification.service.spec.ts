@@ -496,6 +496,28 @@ describe(ClassificationService.name, () => {
       expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(1);
     });
 
+    it('looks the model and destination up once for a rule, not once per phrase', async () => {
+      const rule = ruleOf({ visualQueries: Array.from({ length: 10 }, (_, i) => `phrase ${i}`), tagIds: [] });
+      mocks.classification.getEnabledRules.mockResolvedValue([rule]);
+      mocks.machineLearning.encodeText.mockResolvedValue('[0.1,0.2]');
+      const select = vi.spyOn(sut as never, 'selectClipTextDestination');
+      const execution = {
+        claim: {} as never,
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        progressUnits: 0,
+        adoptions: [],
+        followups: [],
+        buffering: false,
+      } satisfies QueueExecution;
+
+      await queueExecution.run(execution, () => sut.evaluateAsset('asset-1', rule.ownerId));
+
+      expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(10);
+      expect(select).toHaveBeenCalledOnce();
+      expect(mocks.machineLearning.clipCacheKey).toHaveBeenCalledOnce();
+    });
+
     it('does not retain malformed embeddings in the queued phrase cache', async () => {
       const rule = ruleOf({ visualQueries: ['unparseable phrase'], tagIds: [] });
       mocks.classification.getEnabledRules.mockResolvedValue([rule]);
