@@ -175,7 +175,7 @@ export class StudioMediaService extends BaseService {
       return JobStatus.Success;
     }
     const video = await this.assetJobRepository.getForVideoDuplicateFrameJob(id);
-    if (!video || video.visibility === AssetVisibility.Hidden || video.visibility === AssetVisibility.Locked) {
+    if (!video || video.visibility === AssetVisibility.Hidden) {
       return JobStatus.Skipped;
     }
 

@@ -696,7 +696,6 @@ export class AssetJobRepository {
       .where('asset.type', '=', sql.lit(AssetType.Video))
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden))
-      .where(isNotLocked('asset'))
       .where(force ? notAPartnerCopy : sql<boolean>`NOT ${waitsForSourceFingerprint}`)
       .$if(!force, (qb) =>
         qb.where((eb) =>

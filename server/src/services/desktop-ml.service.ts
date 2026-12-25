@@ -172,15 +172,12 @@ export class DesktopMlService {
     // wait: nothing that would settle the owner is coming.
     if (!source) return selection;
     const ownerId = source.ownerId;
-    // FL-1484: the owner's own desktop assistance, else a computer that works on everyone's photos at home
+    // FL-1484 / FL-2433: the owner's own desktop assistance, else a computer that works on everyone's photos at home.
+    // Locked photos are not restricted from ML processing on authorized household computers.
     const account = desktopAuthorityFor(policy, ownerId);
     if (!account) return selection;
-    // A household computer never takes another account's Locked photo, so such a photo is not offered to one:
-    // without the owner's own desktop assistance it stays on this server, and readiness counts only their computers.
-    const locked = householdDevices(policy).size > 0 && (await this.repository.isLockedAsset(source.snapshot.assetId));
-    if (locked && !policy.accounts[ownerId]) return selection;
     const ready = (modelKey: string) =>
-      !options.requireReady || this.repository.hasReadyWorker(ownerId, modelKey, { household: !locked });
+      !options.requireReady || this.repository.hasReadyWorker(ownerId, modelKey, { household: true });
     const assertAuthority = async (tx?: Transaction<DB>) => {
       await this.policies!.assertCurrent(ownerId, account.revisionId, tx);
       await this.routes!.assertDesktopDestination(selection, tx, selection.workload);
@@ -665,10 +662,9 @@ export class DesktopMlService {
     const policy = await this.policies.snapshot();
     const account = desktopAuthorityFor(policy, ownerId);
     if (!account) return selection;
-    // A computer working for other accounts takes only a known photo that is not Locked, as the claim does
-    // (`mayRun`); anything else (text, a photo not named) is for the owner's own computers.
-    const household =
-      !!source && householdDevices(policy).size > 0 && !(await this.repository.isLockedAsset(source.snapshot.assetId));
+    // A computer working for other accounts takes any known photo (including Locked photos, FL-2433),
+    // as the claim does (`mayRun`); anything else (text, a photo not named) is for the owner's own computers.
+    const household = !!source && householdDevices(policy).size > 0;
     if (!household && !policy.accounts[ownerId]) return selection;
     if (options.requireReady && !(await this.repository.hasReadyWorker(ownerId, profile.modelKey, { household }))) {
       return selection;

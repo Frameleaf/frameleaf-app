@@ -433,8 +433,9 @@ describe('descriptions and Locked-content checks on a computer', () => {
     });
   });
 
-  it('lets a computer that helps everyone do another account’s photo, but never a Locked one', async () => {
-    const { sut, ctx, administrator, destination, computer, work, photo, run } = await setup();
+  it('lets a computer that helps everyone do another account’s photo, including a Locked one', async () => {
+    const { sut, ctx, ml, administrator, destination, computer, work, photo, run, enrichment } = await setup();
+    vi.spyOn(ml, 'probe').mockResolvedValue(mlProbeStub.healthy);
     const { user: member } = await ctx.newUser();
     const done = work(await computer(administrator.id, true));
     const open = await photo(member.id);
@@ -445,10 +446,18 @@ describe('descriptions and Locked-content checks on a computer', () => {
 
     const locked = await photo(member.id);
     await db.insertInto('asset_lock').values({ assetId: locked.id, reason: AssetLockReason.Marked }).execute();
-    await run(JobName.ImageDescription, locked.id).catch(() => {});
-    await sut
-      .describeAsset(locked.id, { enrichmentDestinationId: destination.id, jobId: randomUUID(), planRun: true })
-      .catch(() => {});
-    expect(done).toHaveLength(1);
+    const lockedJob = await run(JobName.ImageDescription, locked.id);
+    expect(lockedJob.status).toBe(JobStatus.Success);
+    await lockedJob.commit();
+    expect(done).toHaveLength(2);
+    expect(await enrichment(locked.id)).toMatchObject({ description: { status: 'success' } });
+
+    const planResult = await sut.describeAsset(locked.id, {
+      enrichmentDestinationId: destination.id,
+      jobId: randomUUID(),
+      planRun: true,
+    });
+    expect(planResult).toMatchObject({ status: JobStatus.Success });
+    expect(done).toHaveLength(3);
   });
 });

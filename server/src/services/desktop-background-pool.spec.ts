@@ -412,9 +412,11 @@ describe("which computers a v3 task is offered to: the owner's own, or one that 
     expect(repository.hasReadyWorker).toHaveBeenCalledWith(ownerId, expect.any(String), { household: true });
   });
 
-  it('keeps a Locked photo and work that names no photo off it', async () => {
+  it('offers a Locked photo to a computer that helps everyone, while keeping work that names no photo off it', async () => {
     repository.isLockedAsset.mockResolvedValue(true);
-    expect((await pick({ ownerId, sourceAssetId: 'asset' })).desktopTask).toBeUndefined();
+    expect((await pick({ ownerId, sourceAssetId: 'asset' })).desktopTask).toBeTypeOf('function');
+    expect(repository.hasReadyWorker).toHaveBeenCalledWith(ownerId, expect.any(String), { household: true });
+    repository.hasReadyWorker.mockClear();
     repository.isLockedAsset.mockResolvedValue(false);
     expect((await pick({ ownerId })).desktopTask).toBeUndefined();
     // a running job that recorded no photo, and one that names a photo it did not record

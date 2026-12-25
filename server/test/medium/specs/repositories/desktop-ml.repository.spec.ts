@@ -2011,7 +2011,7 @@ describe("a computer that works on everyone's photos (FL-1484)", () => {
     }
   });
 
-  it('never takes another account’s Locked photo', async () => {
+  it('claims, reads, and completes another account’s Locked photo while it helps everyone (FL-2433)', async () => {
     const own = await setup();
     const other = await setup();
     const modelKey = own.request.modelKey;
@@ -2023,17 +2023,10 @@ describe("a computer that works on everyone's photos (FL-1484)", () => {
     try {
       await household(deviceId, true);
       const helping = await own.regrant(deviceId);
-      expect(await own.sut.claim(helping, [modelKey])).toBeUndefined();
-
-      await db.deleteFrom('asset_lock').where('assetId', '=', asset.id).execute();
       const claimed = await own.sut.claim(helping, [modelKey]);
       expect(claimed?.task.id).toBe(task.id);
-
-      // Locked while the computer holds it: it can no longer read the photo, resume the work or answer
-      await db.insertInto('asset_lock').values({ assetId: asset.id, reason: AssetLockReason.Marked }).execute();
-      expect(await own.sut.input(helping, claimed!.attempt.id, () => Promise.resolve())).toBeUndefined();
-      expect(await own.sut.claim(helping, [modelKey])).toBeUndefined();
-      expect(await own.sut.complete(helping, claimed!.attempt.id, { vector: [1] })).toBe(false);
+      expect(await own.sut.input(helping, claimed!.attempt.id, () => Promise.resolve())).toEqual(other.request.input);
+      expect(await own.sut.complete(helping, claimed!.attempt.id, { vector: [1] })).toBe(true);
     } finally {
       await household(deviceId, false);
     }

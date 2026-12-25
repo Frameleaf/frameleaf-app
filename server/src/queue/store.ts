@@ -128,6 +128,7 @@ const WAKE_DELAY_MS = 50;
  */
 const FOLLOW_UP_STEPS: Partial<Record<string, string[]>> = {
   [QueueName.MetadataExtraction]: [JobName.AssetMetadataPostprocess],
+  [QueueName.SmartSearch]: [JobName.SmartSearchPostprocess],
 };
 /**
  * FL-2427: search follow-ups (tags, landmarks) run on this server, photos usually on a connected computer. In one line
