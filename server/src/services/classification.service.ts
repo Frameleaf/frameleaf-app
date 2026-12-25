@@ -8,6 +8,7 @@ import type {
   ClassificationRuleWithAlbum,
 } from 'src/repositories/classification.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
 import { OnEvent } from 'src/decorators.js';
 import {
   CLASSIFICATION_INLINE_LIMIT,
@@ -582,7 +583,13 @@ export class ClassificationService extends BaseService {
       return undefined;
     }
     try {
-      return await Promise.all(phrases.map((phrase) => this.encodePhrase(machineLearning.clip.modelName, phrase)));
+      const { modelName } = machineLearning.clip;
+      // One lookup for all phrases: every photo's jobs come through here, and a lookup per phrase, cached or not,
+      // asked for more connections at once than the pool can queue.
+      const producer = await this.machineLearningRepository.clipCacheKey(modelName);
+      let destination: Promise<MlSelection> | undefined;
+      const select = () => (destination ??= this.selectClipTextDestination());
+      return await Promise.all(phrases.map((phrase) => this.encodePhrase(modelName, producer, select, phrase)));
     } catch (error) {
       if (queueExecution.getStore()) throw error;
       this.logger.warn(`Visual category phrases could not be encoded: ${String(error)}`);
@@ -590,10 +597,14 @@ export class ClassificationService extends BaseService {
     }
   }
 
-  private async encodePhrase(modelName: string, phrase: string): Promise<string> {
-    const producer = await this.machineLearningRepository.clipCacheKey(modelName);
+  private async encodePhrase(
+    modelName: string,
+    producer: string,
+    select: () => Promise<MlSelection>,
+    phrase: string,
+  ): Promise<string> {
     if (queueExecution.getStore()) {
-      const selection = await this.selectClipTextDestination();
+      const selection = await select();
       const key = `${selection.destinationId}\u{0}${modelName}\u{0}${producer}\u{0}${phrase}`;
       const ready = queuePhraseCache.get(key);
       if (ready) {
@@ -619,7 +630,7 @@ export class ClassificationService extends BaseService {
       phraseCache.set(key, cached);
       return cached;
     }
-    const promise = this.selectClipTextDestination()
+    const promise = select()
       .then((selection) => this.machineLearningRepository.encodeText(selection, phrase, { modelName }))
       .catch((error) => {
         if (phraseCache.get(key) === promise) {

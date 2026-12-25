@@ -1084,6 +1084,29 @@ describe(ICloudSyncRepository.name, () => {
     expect((await repository.get(connection.id))?.encryptedSession).toBe('from-download');
   });
 
+  it('useSession skips opportunistic session write-back without waiting when the connection row is locked', async () => {
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = repository.withSession(connection.id, connection.ownerId, async () => {
+      held.resolve();
+      await release.promise;
+      return { value: 'held', encryptedSession: 'from-holder' };
+    });
+    try {
+      await held.promise;
+      // Another download finishes while the connection row is locked: it returns immediately without queuing.
+      await expect(
+        repository.useSession(connection.id, connection.ownerId, () =>
+          Promise.resolve({ value: 'downloaded', encryptedSession: 'from-download' }),
+        ),
+      ).resolves.toBe('downloaded');
+    } finally {
+      release.resolve();
+    }
+    await expect(holder).resolves.toBe('held');
+    expect((await repository.get(connection.id))?.encryptedSession).toBe('from-holder');
+  });
+
   describe('the connection row is free while the service works on something else (FL-2211)', () => {
     const service = (authenticate: () => Promise<{ state: string; session: string }>) => {
       const queue = vi.fn().mockResolvedValue(undefined);

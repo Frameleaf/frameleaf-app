@@ -37,7 +37,7 @@ import {
   Permission,
   QueueName,
 } from 'src/enum.js';
-import { isLockContention } from 'src/queue/catalogue.js';
+import { isLockContention, retryLockContention } from 'src/queue/catalogue.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { editAuthorityReviewReason } from 'src/repositories/icloud-edit-authority.repository.js';
@@ -125,6 +125,8 @@ export const ICLOUD_MAX_CONNECTIONS = 20;
  * run at most this often instead of after every item; at 100 downloads at a time they would dominate.
  */
 export const ICLOUD_RECORD_INTERVAL_MS = 5000;
+/** How long a photo waits after losing a database lock before it is tried again. */
+const ICLOUD_LOCK_RETRY_MS = 60_000;
 /**
  * A run that has stayed on one piece of work this long says which, every heartbeat, until it moves. On 1.3.4 a run
  * kept its heartbeat for over two hours while doing nothing, and no line said what it was waiting for.
@@ -1507,7 +1509,13 @@ export class ICloudSyncService {
       pool.error = undefined;
       throw reason;
     }
-    if (pool.running.size > 0 && Date.now() - pool.reconciledAt < ICLOUD_RECORD_INTERVAL_MS) {
+    const now = Date.now();
+    if (
+      pool.running.size > 0 &&
+      (now - pool.reconciledAt < ICLOUD_RECORD_INTERVAL_MS ||
+        (now - pool.recordedAt >= ICLOUD_RECORD_INTERVAL_MS &&
+          (pool.recordedAt === 0 || now - pool.reconciledAt < ICLOUD_RECORD_INTERVAL_MS * 2)))
+    ) {
       return 'more';
     }
     pool.reconciledAt = Date.now();
@@ -1671,6 +1679,9 @@ export class ICloudSyncService {
     progressed = false,
     pool?: TransferPool,
   ) {
+    // Sample live transfers before awaiting `counts()` so a slow library count does not miss short downloads.
+    const liveBeforeCounts =
+      phase === 'syncing' || phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
     // Counting a library of hundreds of thousands takes a second or more. While a run is going the counts are
     // read again only after twenty times as long as the last reading took, so they cost a twentieth of the
     // database's time at most; a small library is still counted at every record.
@@ -1687,8 +1698,9 @@ export class ICloudSyncService {
     const total = counts.resources ?? 0;
     const open = OPEN_RESOURCE_STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
     const processed = Math.max(0, total - open);
-    const activeTransfers =
+    const liveAfterCounts =
       phase === 'syncing' || phase === 'running' ? (this.staging.activeTransfersFor?.(connectionId) ?? []) : [];
+    const activeTransfers = liveAfterCounts.length > 0 ? liveAfterCounts : liveBeforeCounts;
     return this.operations.setBulkResult(claim.operation.id, claim.claimToken, {
       result: { phase, counts, idleWaits, ...(activeTransfers.length > 0 && { activeTransfers }) },
       processedUnits: processed,
@@ -2366,6 +2378,20 @@ export class ICloudSyncService {
         this.logger.warn(`iCloud item ${resource.id} not transferred: ${reason} (${errorKind(error)})`);
       }
       const current = await this.repository.resource(resource.id);
+      if (isLockContention(error) && current?.status !== 'committed') {
+        // A busy database says nothing about the photo: it must not use up its tries, which end in "failed" and a
+        // deleted staged file.
+        try {
+          await retryLockContention(undefined, () =>
+            this.repository.waitForClaim(resource, new Date(Date.now() + ICLOUD_LOCK_RETRY_MS), reason),
+          );
+        } catch (handBackError) {
+          if (!isLockContention(handBackError)) throw handBackError;
+          // Still locked: one photo must not end the run. It is claimed again once its lease runs out.
+          this.logger.warn(`iCloud item ${resource.id} not handed back: ${errorKind(handBackError)}`);
+        }
+        return;
+      }
       await this.finishResource(
         resource,
         current?.status === 'committed' ? 'committed' : editReason ? 'needs-review' : 'retry',

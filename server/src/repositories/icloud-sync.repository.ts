@@ -512,7 +512,8 @@ export class ICloudSyncRepository {
   /**
    * Runs `callback` with the connection's session without holding its row lock, for a call that may wait long on
    * Apple (a download). Holding the lock there stopped the listing behind every slow download (FL-1728). The
-   * session the call returns is written back only if nobody changed it meanwhile, so it never replaces a newer one.
+   * session the call returns is written back only if nobody changed or locked the connection meanwhile, so concurrent
+   * downloads never queue on the connection row or replace a newer session.
    */
   async useSession<T>(
     id: string,
@@ -528,10 +529,13 @@ export class ICloudSyncRepository {
     }
     const result = await callback(connection);
     if (result.encryptedSession && result.encryptedSession !== connection.encryptedSession) {
-      await sql`UPDATE public.icloud_connection SET "encryptedSession" = ${result.encryptedSession}, "updatedAt" = now()
-        WHERE id = ${id}::uuid AND "encryptedSession" IS NOT DISTINCT FROM ${connection.encryptedSession}`.execute(
-        this.db,
-      );
+      await sql`WITH target AS (
+        SELECT id FROM public.icloud_connection
+        WHERE id = ${id}::uuid AND "encryptedSession" IS NOT DISTINCT FROM ${connection.encryptedSession}
+        FOR NO KEY UPDATE SKIP LOCKED
+      )
+      UPDATE public.icloud_connection c SET "encryptedSession" = ${result.encryptedSession}, "updatedAt" = now()
+      FROM target WHERE c.id = target.id`.execute(this.db);
     }
     return result.value;
   }
@@ -2684,11 +2688,12 @@ export class ICloudSyncRepository {
   }
   /**
    * FL-296: a device holds this item's claim, so the sync waits (no attempt counted) and looks again
-   * when the claim runs out; by then the device's upload is usually there to reuse.
+   * when the claim runs out; by then the device's upload is usually there to reuse. An item that lost a wait
+   * for a database lock is handed back the same way, with that as its `reason`, and keeps its staged file.
    */
-  async waitForClaim(resource: ICloudResource, until: Date): Promise<void> {
+  async waitForClaim(resource: ICloudResource, until: Date, reason = 'icloud_claimed'): Promise<void> {
     await this.active(async (db) => {
-      await sql`UPDATE public.icloud_resource SET status = 'pending', "lastError" = 'icloud_claimed',
+      await sql`UPDATE public.icloud_resource SET status = 'pending', "lastError" = ${reason},
         "leaseToken" = NULL, "leaseExpiresAt" = NULL,
         "reservedBytes" = CASE WHEN "stagingPath" IS NULL THEN 0 ELSE "reservedBytes" END,
         "nextAttemptAt" = ${until}, "updatedAt" = now()

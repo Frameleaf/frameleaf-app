@@ -28,7 +28,7 @@ import { validatePreparedLibraryImportWork } from 'src/library-import/activation
 import { type ManagerLibrarySetup, prepareLibraryImportWork } from 'src/library-import/derived-work.js';
 import { ReviewedImportContext } from 'src/library-import/reviewed-inputs.js';
 import { queueAdmission } from 'src/queue/admission.js';
-import { retryLockContention } from 'src/queue/catalogue.js';
+import { isLockContention, retryLockContention } from 'src/queue/catalogue.js';
 import {
   automaticJobCapacity,
   clampJobCapacity,
@@ -75,7 +75,7 @@ import { ANALYTICS_AUTO_RETRY_DELAY_MS } from 'src/utils/analytics.js';
 import { assertAssetSource, readAssetSource } from 'src/utils/asset-source-authority.js';
 import { recordStoppedAttempt } from 'src/utils/attempt-evidence.js';
 import { AUTO_STACK_SOON_DELAY_MS } from 'src/utils/auto-stack.js';
-import { DATABASE_POOL_SIZE } from 'src/utils/execution-database.js';
+import { DATABASE_POOL_SIZE, DATABASE_QUEUE_FULL } from 'src/utils/execution-database.js';
 import { FIX_SEARCH_DELAY_MS } from 'src/utils/file-fix.js';
 import { forgetLockedClaim, lockedKeyLoadedSinceDeferral } from 'src/utils/locked-read.js';
 import { FrameleafStartupError, getKeyByValue } from 'src/utils/misc.js';
@@ -275,6 +275,15 @@ const KEEP_LAST_DEDUP_JOBS = new Set<JobName>([
   JobName.PhotographyCampaignSend,
   JobName.CloudMlDescriptionBatch,
 ]);
+
+/** A result that is not saved makes the whole job run again, so a momentarily full connection pool is waited out too. */
+const retryOutcome = <T>(action: () => Promise<T>, signal?: AbortSignal, reset?: () => void): Promise<T> =>
+  retryLockContention(
+    signal,
+    action,
+    reset,
+    (error) => isLockContention(error) || (error as { code?: unknown } | undefined)?.code === DATABASE_QUEUE_FULL,
+  );
 
 const isIdempotentRequest = (item: JobItem): boolean =>
   (item.name === JobName.MediaHealthLocateMissing && item.data?.pending === true) ||
@@ -701,7 +710,7 @@ export class JobRepository {
       }
       stopEvidencePersisted = true;
       try {
-        await recordStoppedAttempt(this.store.db, claim.id, claim.token);
+        await retryOutcome(() => recordStoppedAttempt(this.store.db, claim.id, claim.token));
       } catch {
         this.logger.warn('Could not persist stopped-attempt evidence; output cleanup will retain it');
       }
@@ -729,8 +738,9 @@ export class JobRepository {
       if (context.dependencyReason) {
         await persistStopEvidence();
         this.logThrottledDeferral(claim, context.dependencyReason);
-        claimSettled = await retryLockContention(abortController.signal, () =>
-          this.store.defer(claim, context.dependencyReason!),
+        claimSettled = await retryOutcome(
+          () => this.store.defer(claim, context.dependencyReason!),
+          abortController.signal,
         );
         await this.wakeIfLockedKeyArrived(claim, context.dependencyReason, claimSettled);
         return;
@@ -743,8 +753,7 @@ export class JobRepository {
       const initialFollowupCount = context.followups.length;
       const initialAfterCommitCount = context.afterCommit?.length ?? 0;
 
-      claimSettled = await retryLockContention(
-        abortController.signal,
+      claimSettled = await retryOutcome(
         () =>
           queueExecution.run(context, () =>
             this.store.complete(claim, context.followups, async (tx) => {
@@ -757,6 +766,7 @@ export class JobRepository {
               });
             }),
           ),
+        abortController.signal,
         () => {
           context.followups.length = initialFollowupCount;
           if (context.afterCommit) {
@@ -798,14 +808,14 @@ export class JobRepository {
 
       try {
         if (!handlerStarted || context.dependencyReason) {
-          claimSettled = await retryLockContention(undefined, () =>
+          claimSettled = await retryOutcome(() =>
             this.store.defer(claim, context.dependencyReason ?? 'local-capacity'),
           );
           await this.wakeIfLockedKeyArrived(claim, context.dependencyReason, claimSettled);
           return;
         }
 
-        claimSettled = await retryLockContention(undefined, () =>
+        claimSettled = await retryOutcome(() =>
           this.store.fail(
             claim,
             error instanceof Error ? error.message : 'Job failed',
@@ -830,7 +840,7 @@ export class JobRepository {
       if (!claimSettled) {
         await persistStopEvidence();
         try {
-          await retryLockContention(undefined, () =>
+          await retryOutcome(() =>
             this.store.fail(claim, 'Job deadline or cancellation requested', undefined, {
               stopRequestedOnly: !context.failureSettlements?.length,
               interrupted: !!this.stopping && abortController.signal.aborted,

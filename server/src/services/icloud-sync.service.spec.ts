@@ -1130,6 +1130,51 @@ describe(ICloudSyncService.name, () => {
       );
     });
 
+    it.each(['55P03', '40P01'])(
+      'does not count a lost database lock (%s) as a failed try of the photo',
+      async (code) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        try {
+          repository.resource.mockResolvedValue({ ...resource, status: 'staging' });
+          recovery.reconcile.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code }));
+          const started = Date.now();
+          const run = sut.run(operation(), 'token');
+          await vi.runAllTimersAsync();
+          await run;
+          expect(repository.waitForClaim).toHaveBeenCalledWith(resource, expect.any(Date), 'icloud_transfer_failed');
+          expect((repository.waitForClaim.mock.calls[0][1] as Date).getTime()).toBeGreaterThan(started);
+          expect(repository.finish).not.toHaveBeenCalled();
+          expect(staging.cleanup).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it.each([
+      ['hands the photo back once the lock is free', 1, 2],
+      ['goes on with the run when the photo stays locked', 10, 4],
+    ])('%s', async (_, lost, calls) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const contention = Object.assign(new Error('lock timeout'), { code: '55P03' });
+        repository.resource.mockResolvedValue({ ...resource, status: 'staging' });
+        recovery.verifyMapped.mockRejectedValueOnce(contention);
+        for (let i = 0; i < lost; i++) repository.waitForClaim.mockRejectedValueOnce(contention);
+        const run = sut.run(operation(), 'token');
+        // the wait between tries is real time (node:timers/promises), so let them end before running the clock out
+        await vi.waitFor(() => expect(repository.waitForClaim).toHaveBeenCalledTimes(calls), { timeout: 10_000 });
+        await vi.runAllTimersAsync();
+        await run;
+        expect(repository.waitForClaim).toHaveBeenCalledTimes(calls);
+        expect(repository.finish).not.toHaveBeenCalled();
+        expect(operations.fail).not.toHaveBeenCalled();
+      } finally {
+        repository.waitForClaim.mockReset();
+        vi.useRealTimers();
+      }
+    });
+
     it('preserves a committed edited receipt and retries its local wake before finalization', async () => {
       const committed = {
         ...resource,
@@ -1615,6 +1660,38 @@ describe(ICloudSyncService.name, () => {
       }
     });
 
+    it('preserves activeTransfers sampled before a slow counts() query when downloads finish mid-count', async () => {
+      const liveTransfer = {
+        fileName: 'IMG_1001.HEIC',
+        bytesReceived: 1_500_000,
+        expectedSize: 3_000_000,
+        bytesPerSec: 1_500_000,
+        etaSeconds: 1,
+      };
+      let countsStarted = false;
+      (staging as Record<string, unknown>).activeTransfersFor = vi.fn(() => (countsStarted ? [] : [liveTransfer]));
+      repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
+      repository.counts.mockImplementation(() => {
+        countsStarted = true;
+        return Promise.resolve({ resources: 2, pending: 1, finalized: 1 });
+      });
+      try {
+        await sut.run(operation(), 'token');
+        expect(operations.setBulkResult).toHaveBeenCalledWith(
+          'run',
+          'token',
+          expect.objectContaining({
+            result: expect.objectContaining({
+              phase: 'syncing',
+              activeTransfers: [liveTransfer],
+            }),
+          }),
+        );
+      } finally {
+        delete (staging as Record<string, unknown>).activeTransfersFor;
+      }
+    });
+
     it('emits localized session-expiring warning on scheduled runs when Apple session is 50+ days old', async () => {
       const oldDate = new Date(Date.now() - 55 * 86_400_000);
       repository.get.mockResolvedValue({ ...connection, createdAt: oldDate, authRetryAt: null });
@@ -2072,6 +2149,43 @@ describe(ICloudSyncService.name, () => {
         await vi.runAllTimersAsync();
         await done;
         expect(operations.complete).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('records before it reconciles while a download runs, and still reconciles within two intervals', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        staging.download.mockImplementation(async () => {
+          await held;
+          return '/private/complete';
+        });
+        const events: { name: string; at: number }[] = [];
+        operations.setBulkResult.mockImplementation(() => {
+          events.push({ name: 'record', at: Date.now() });
+          return Promise.resolve(working);
+        });
+        albums.reconcile.mockImplementation(() => {
+          events.push({ name: 'reconcile', at: Date.now() });
+          return Promise.resolve(true);
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(ICLOUD_RECORD_INTERVAL_MS * 8);
+        const whileDownloading = [...events];
+        release();
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(whileDownloading[0].name).toBe('record');
+        const reconciled = whileDownloading.filter(({ name }) => name === 'reconcile').map(({ at }) => at);
+        expect(reconciled.length).toBeGreaterThanOrEqual(3);
+        for (const [index, at] of reconciled.slice(1).entries()) {
+          expect(at - reconciled[index]).toBeLessThanOrEqual(ICLOUD_RECORD_INTERVAL_MS * 2);
+        }
       } finally {
         vi.useRealTimers();
       }

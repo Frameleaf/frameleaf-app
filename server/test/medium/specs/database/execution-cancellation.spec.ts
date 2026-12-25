@@ -9,7 +9,12 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
-import { DATABASE_MAX_WAITERS, boundExecutionReservations, withDatabaseCleanup } from 'src/utils/execution-database.js';
+import {
+  DATABASE_MAX_WAITERS,
+  DATABASE_QUEUE_FULL,
+  boundExecutionReservations,
+  withDatabaseCleanup,
+} from 'src/utils/execution-database.js';
 import { getKyselyDB } from 'test/utils.js';
 
 it('cancels underlying PostgreSQL work and rolls back before reusing its connection', async () => {
@@ -101,7 +106,10 @@ it('bounds real exhausted-pool waiters and releases late grants without executin
           .catch((error: unknown) => (error instanceof Error ? error.message : 'unknown error')),
       ),
     );
-    await expect(client.reserve()).rejects.toThrow('Database acquisition capacity exhausted');
+    await expect(client.reserve()).rejects.toMatchObject({
+      message: 'Database acquisition capacity exhausted',
+      code: DATABASE_QUEUE_FULL,
+    });
     controller.abort(new Error('Attempt cancelled while waiting'));
     expect(await Promise.all(outcomes)).toEqual(
       Array.from({ length: DATABASE_MAX_WAITERS }, () => 'Attempt cancelled while waiting'),

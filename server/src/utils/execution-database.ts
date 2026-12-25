@@ -21,6 +21,8 @@ export const DATABASE_STALL_MS = 60_000;
  * instead of a 500 that reads as a bug. Outside a request (jobs) it is still an ordinary Error.
  */
 export const databaseBusy = (message: string) => new ServiceUnavailableException(message);
+/** Too many callers already wait for a connection. Thrown before any SQL runs, so the caller can safely try again. */
+export const DATABASE_QUEUE_FULL = 'DATABASE_QUEUE_FULL';
 const cleanupExecution = new AsyncLocalStorage<AbortSignal>();
 /**
  * PostgreSQL cancels whatever a session runs when a cancel request arrives, not the statement it was sent for.
@@ -91,7 +93,7 @@ export const boundExecutionReservations = (
     };
     if (pending >= DATABASE_MAX_WAITERS) {
       stalled();
-      throw databaseBusy('Database acquisition capacity exhausted');
+      throw Object.assign(databaseBusy('Database acquisition capacity exhausted'), { code: DATABASE_QUEUE_FULL });
     }
     // Contention starts now: an idle pool has made no progress because nothing asked it to.
     if (pending === 0) progress();
