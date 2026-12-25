@@ -631,6 +631,38 @@ describe('PostgreSQL queue', () => {
     expect((await store.counts(queue)).waiting).toBe(0);
   });
 
+  it.each<JobItem>([
+    { name: JobName.PartnerBackfill, data: { sharedById: randomUUID(), sharedWithId: randomUUID() } },
+    { name: JobName.PartnerRemoveCopies, data: { ownerId: randomUUID(), partnerSharedById: randomUUID() } },
+    { name: JobName.SharedSpaceSyncBackfill, data: { spaceId: randomUUID(), userId: randomUUID() } },
+    { name: JobName.SharedSpaceRemoveCopies, data: { ownerId: randomUUID(), sharedSpaceId: randomUUID() } },
+  ])('runs every batch of $name when each one queues the next while it still runs', async (item) => {
+    let batches = 0;
+    const executor: JobRepository = new JobRepository(
+      {} as never,
+      {} as never,
+      { emit: async (_event: string, _queue: string, job: JobItem) => executor.run(job) } as never,
+      { setContext: vi.fn(), error: vi.fn(), warn: vi.fn() } as never,
+      db,
+    );
+    executor['handlers'][item.name] = {
+      queueName: queue as QueueName,
+      handler: async () => {
+        if (++batches < 3) {
+          await executor.queue(item);
+        }
+        return JobStatus.Success;
+      },
+    } as never;
+    await executor.queue(item);
+    for (let index = 0; index < 5; index++) {
+      for (const claim of await store.claim(queue, workerA)) {
+        await executor['execute'](claim, new AbortController());
+      }
+    }
+    expect(batches).toBe(3);
+  });
+
   it('observes pause and delayed availability even when no NOTIFY listener exists', async () => {
     await store.enqueue([intent({ options: { delay: 30_000 } })]);
     expect(await store.claim(queue, workerA)).toEqual([]);

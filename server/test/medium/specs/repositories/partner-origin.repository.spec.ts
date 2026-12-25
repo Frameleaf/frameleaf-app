@@ -3,6 +3,7 @@ import { AssetVisibility } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   AssetOriginField,
+  CopyCleanupState,
   PartnerBackfillState,
   PartnerOriginRepository,
 } from 'src/repositories/partner-origin.repository.js';
@@ -301,6 +302,32 @@ describe(PartnerOriginRepository.name, () => {
     await expect(sut.libraryHasChecksum(bob.id, live.checksum)).resolves.toBe(true);
     await expect(sut.libraryHasChecksum(bob.id, trashed.checksum)).resolves.toBe(true);
     await expect(sut.libraryHasChecksum(other.id, live.checksum)).resolves.toBe(false);
+  });
+
+  it('lists copies and removals that have not finished', async () => {
+    const { ctx, sut } = setup();
+    const { user: alice } = await ctx.newUser();
+    const { user: bob } = await ctx.newUser();
+    await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+    const backfill = { sharedById: alice.id, sharedWithId: bob.id };
+    const removal = { ownerId: bob.id, partnerSharedById: alice.id };
+
+    await sut.startBackfill(alice.id, bob.id, 3);
+    await sut.startPartnerCopyCleanup(bob.id, alice.id, 3);
+    await sut.advancePartnerCopyCleanup(bob.id, alice.id, {
+      cursor: null,
+      processed: 1,
+      state: CopyCleanupState.Running,
+    });
+    const unfinished = await sut.listUnfinishedCopyWork();
+    expect(unfinished.backfills).toContainEqual(backfill);
+    expect(unfinished.removals).toContainEqual(removal);
+
+    await sut.stopBackfill(alice.id, bob.id);
+    await sut.advancePartnerCopyCleanup(bob.id, alice.id, { cursor: null, processed: 2, state: CopyCleanupState.Done });
+    const after = await sut.listUnfinishedCopyWork();
+    expect(after.backfills).not.toContainEqual(backfill);
+    expect(after.removals).not.toContainEqual(removal);
   });
 
   it('keeps a backfill cursor that only moves forward', async () => {

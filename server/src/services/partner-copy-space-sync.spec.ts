@@ -52,6 +52,30 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
     });
   });
 
+  describe('onBootstrapResumeCopyWork', () => {
+    it('queues every unfinished copy and removal again', async () => {
+      const removal = { ownerId: MEMBER_ID, partnerSharedById: SHARER_ID };
+      const spaceRemoval = { ownerId: MEMBER_ID, sharedSpaceId: SPACE_ID };
+      const backfill = { sharedById: SHARER_ID, sharedWithId: MEMBER_ID };
+      const spaceSync = { spaceId: SPACE_ID, userId: MEMBER_ID };
+      mocks.partnerOrigin.listUnfinishedCopyWork.mockResolvedValue({
+        backfills: [backfill],
+        removals: [removal],
+        spaceSyncs: [spaceSync],
+        spaceRemovals: [spaceRemoval],
+      });
+
+      await sut.onBootstrapResumeCopyWork();
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.PartnerRemoveCopies, data: removal },
+        { name: JobName.SharedSpaceRemoveCopies, data: spaceRemoval },
+        { name: JobName.PartnerBackfill, data: backfill },
+        { name: JobName.SharedSpaceSyncBackfill, data: spaceSync },
+      ]);
+    });
+  });
+
   describe('handleRemovePartnerCopies', () => {
     it('marks partner copy assets deleted, clears origins, deletes copied albums, and cleans up orphaned people on final batch', async () => {
       mocks.partnerOrigin.getPartnerCopyCleanup.mockResolvedValue({
