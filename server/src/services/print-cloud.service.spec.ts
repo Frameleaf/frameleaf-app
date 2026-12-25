@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SystemMetadataKey } from 'src/enum.js';
+import { MlAdmissionRefusal, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
@@ -17,6 +17,7 @@ import {
   timelineSchema,
 } from 'src/services/print-cloud.service.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
+import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import { envData, mockEnvData } from 'test/repositories/config.repository.mock.js';
 
 const CLOUD_URL = 'https://account.frameleaf.cloud';
@@ -103,6 +104,51 @@ describe(PrintCloudService.name, () => {
 
       setLinked('linked', 'https://other.frameleaf.cloud');
       await expect(sut.link()).resolves.toBeNull();
+    });
+  });
+
+  describe('reportCannotSupply', () => {
+    const refused = (status: number | null, reason?: string) =>
+      new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, status, 'no', {
+        code: 'forbidden',
+        message: 'no',
+        retryable: false,
+        refusal: null,
+        detail: null,
+        data: reason ? { reason } : null,
+        requestId: null,
+      });
+
+    it('reports the order as its owner', async () => {
+      frameleafCloudRepository.requestJson.mockResolvedValue({ status: 'refunded', events: { voucherCents: 5 } });
+      await expect(sut.reportCannotSupply(OWNER_ID, 'order-1')).resolves.toBe('settled');
+      expect(frameleafCloudRepository.requestJson).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          method: 'POST',
+          url: 'https://api.frameleaf.cloud/v1/instance/prints/orders/order-1/cannot-supply',
+          headers: { 'X-Frameleaf-User-Fingerprint': expect.any(String) },
+        }),
+      );
+    });
+
+    it.each([
+      ['the lab has the order', refused(409, 'submitted'), 'submitted'],
+      ['the lab refused it', refused(409, 'lab-failed'), 'settled'],
+      ['it is on its way to the lab', refused(409, 'submitting'), 'later'],
+      ['Cloud is unreachable', refused(null), 'later'],
+      ['the refund failed', refused(503), 'later'],
+      ['Cloud does not have this call yet', refused(404), 'later'],
+      ['something else went wrong', new Error('socket hang up'), 'later'],
+    ])('when %s', async (_, error, outcome) => {
+      frameleafCloudRepository.requestJson.mockRejectedValue(error);
+      await expect(sut.reportCannotSupply(OWNER_ID, 'order-1')).resolves.toBe(outcome);
+    });
+
+    it('waits while this server is not linked', async () => {
+      setLinked('unlinked');
+      await expect(sut.reportCannotSupply(OWNER_ID, 'order-1')).resolves.toBe('later');
+      expect(frameleafCloudRepository.requestJson).not.toHaveBeenCalled();
     });
   });
 

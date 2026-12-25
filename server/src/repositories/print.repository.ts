@@ -277,10 +277,14 @@ export class PrintRepository {
     return rows[0];
   }
 
-  /** Records an order as failed while it still has that status; undefined when another request already did. */
+  /**
+   * Records an order Cloud stopped, while it still has that status; undefined when another request already did. Cloud
+   * knows about it, so it is never reported as one this server could not make (`getUnreportedFailedOrders`).
+   */
   async stopOrder(id: string, failure: string, from: string): Promise<PrintOrderRow | undefined> {
     const { rows } = await sql<PrintOrderRow>`
-      UPDATE print_order SET fulfilment = 'failed', failure = ${failure}, "updatedAt" = clock_timestamp()
+      UPDATE print_order SET fulfilment = 'failed', failure = ${failure}, "updatedAt" = clock_timestamp(),
+        events = events || jsonb_build_object('_supplyReported', now())
       WHERE id = ${id}::uuid AND status = ${from} AND fulfilment <> 'failed' RETURNING *`.execute(this.db);
     return rows[0];
   }
@@ -324,6 +328,19 @@ export class PrintRepository {
       this.db,
     );
     return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Paid Cloud orders that could not be made and that Cloud has not been told about (`_supplyReported`). After 180 days
+   * a card payment can't be returned any more, so older ones are left alone.
+   */
+  async getUnreportedFailedOrders(): Promise<PrintOrderRow[]> {
+    const { rows } = await sql<PrintOrderRow>`
+      SELECT * FROM print_order
+      WHERE fulfilment = 'failed' AND payment = 'paid' AND "cloudOrderId" NOT LIKE 'sandbox-%'
+        AND events->>'_supplyReported' IS NULL AND "createdAt" > now() - interval '180 days'
+      ORDER BY "createdAt" DESC LIMIT 1000`.execute(this.db);
+    return rows;
   }
 
   /** Orders the lab still has, whose status can still change. */
