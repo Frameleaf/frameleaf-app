@@ -13,6 +13,7 @@ import {
   MlWorkload,
   QueueName,
   SystemMetadataKey,
+  VectorIndex,
 } from 'src/enum.js';
 import { PHOTO_NOT_READY, deferJobAdoption, jobFailed } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
@@ -69,6 +70,10 @@ export class SmartInfoService extends BaseService {
       }
     }
     await this.reconcileClipIndex(effectiveConfig);
+    if (isSmartSearchEnabled(ml)) {
+      // not awaited: on a slow disk a large index takes minutes to read
+      void this.databaseRepository.prewarm(VectorIndex.Clip);
+    }
   }
 
   /**

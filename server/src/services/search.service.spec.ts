@@ -624,7 +624,7 @@ function suiteBlock_1() {
           cursor: first.assets.nextCursor!,
         });
         expect(mocks.search.searchSmartV3).toHaveBeenLastCalledWith(
-          { take: 2, skip: 2 },
+          { take: 2, skip: 2, lead: 2 },
           expect.anything(),
           expect.anything(),
         );
