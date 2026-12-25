@@ -167,6 +167,13 @@ export const authenticate = async (options: BaseOptions): Promise<AuthDto> => {
     return connect(url, key);
   }
 
+  // Falling back to the stored login here would run the command, --delete included, against another server.
+  if (url || key) {
+    const [given, missing] = url ? ['URL', '--key (FRAMELEAF_API_KEY)'] : ['API key', '--url (FRAMELEAF_INSTANCE_URL)'];
+    console.error(`Only the server ${given} was given. Add ${missing}, or give neither to use the stored login.`);
+    process.exit(1);
+  }
+
   const stored = await readAuthFile(configDirectory);
   const authenticated = await connect(stored.url, stored.key);
   if (authenticated.url !== stored.url) {

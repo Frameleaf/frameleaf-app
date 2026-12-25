@@ -3030,6 +3030,17 @@ function suiteBlock_1() {
       expect(deps.person.vacuum).not.toHaveBeenCalled();
     }
 
+    it('does not count one group’s run as a run over everything', async () => {
+      deps.job.getJobCounts.mockResolvedValue(idleJobCounts);
+      deps.person.selectionForFaces.mockReturnValue(wrapFaceSelection([]) as never);
+      await service.handleQueueRecognizeFaces({ force: true, clusterGroupId: 'group' });
+      expect(deps.job.queueSelection).toHaveBeenCalledOnce();
+      expect(deps.systemMetadata.set).not.toHaveBeenCalledWith(
+        SystemMetadataKey.FacialRecognitionState,
+        expect.anything(),
+      );
+    });
+
     it('skips nightly recognition when no new faces appeared after lastRun', specCase_60);
     async function specCase_60() {
       const previousRun = new Date();

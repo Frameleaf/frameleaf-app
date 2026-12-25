@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { AuditReport } from 'src/commands/migrate/audit';
 import { ServerClient } from 'src/commands/migrate/client';
 import { Controller } from 'src/commands/migrate/controller';
-import { describePreflight, printSummary, runPipeline, verifyLedger } from 'src/commands/migrate/index';
+import { describePreflight, migrate, printSummary, runPipeline, verifyLedger } from 'src/commands/migrate/index';
 import { Ledger } from 'src/commands/migrate/ledger';
 import { FOREIGN_PATH, sanitizeDetail, sanitizeUrl } from 'src/commands/migrate/report';
 import type { MigrateOptions } from 'src/commands/migrate/types';
@@ -62,6 +62,7 @@ async function listen(handler: (req: IncomingMessage, res: ServerResponse, body:
 /** SERVER A: a read-only library. Records every request so tests can prove nothing is written. */
 class SourceFixture {
   config: unknown = { frameleaf: { cloudConfigured: false } };
+  email = 'owner@source.test';
   requests: Array<{ method: string; path: string }> = [];
   failing = new Set<string>();
   assets: FixtureAsset[] = [];
@@ -103,7 +104,7 @@ class SourceFixture {
       return send(res, 200, this.config);
     }
     if (route === 'GET /users/me') {
-      return send(res, 200, { id: 'user-a', email: 'owner@source.test' });
+      return send(res, 200, { id: 'user-a', email: this.email });
     }
     if (route === 'GET /api-keys/me') {
       return send(res, 200, { permissions: ['all'] });
@@ -167,6 +168,7 @@ class SourceFixture {
 /** SERVER B: a canonical Frameleaf destination storing SHA-256 checksums. */
 class DestinationFixture {
   config: unknown = { frameleaf: { cloudConfigured: false } };
+  email = 'owner@destination.test';
   uploads = 0;
   assets = new Map<string, { id: string; checksum: string; isTrashed?: boolean }>();
   albums: Array<{
@@ -199,7 +201,7 @@ class DestinationFixture {
       return send(res, 200, this.config);
     }
     if (route === 'GET /users/me') {
-      return send(res, 200, { id: 'user-b', email: 'owner@destination.test' });
+      return send(res, 200, { id: 'user-b', email: this.email });
     }
     if (route === 'GET /api-keys/me') {
       return send(res, 200, { permissions: ['all'] });
@@ -817,11 +819,102 @@ describe('migrate against disposable source/destination fixtures', { timeout: 15
     expect(existsSync(ledgerPath)).toBe(false);
 
     await run(options());
-    const resumed = describePreflight(ledgerPath, source.url, destination.url, 'a@x.test', 'b@x.test');
+    const resumed = describePreflight(ledgerPath, source.url, destination.url, source.email, destination.email);
     expect(resumed.lines.at(-1)).toContain('resumes: 5/5');
     expect(resumed.warnings).toEqual([]);
     const mismatch = describePreflight(ledgerPath, source.url, 'https://elsewhere.test/api', 'a@x.test', 'b@x.test');
     expect(mismatch.warnings[0]).toContain('recorded for');
+    // another path may be another server; another spelling of the host or email is not
+    const upper = destination.url.replace(/\/[^/]*$/, (path) => path.toUpperCase());
+    expect(describePreflight(ledgerPath, source.url, upper, source.email, destination.email).warnings).toHaveLength(1);
+    const spelled = describePreflight(
+      ledgerPath,
+      source.url,
+      destination.url,
+      source.email,
+      destination.email.toUpperCase(),
+    );
+    expect(spelled.warnings).toEqual([]);
+    const account = describePreflight(ledgerPath, source.url, destination.url, 'a@x.test', destination.email);
+    expect(account.warnings[0]).toContain('source account owner@source.test, not a@x.test');
+  });
+
+  it('refuses a ledger recorded for another account, and leaves it as it was', async () => {
+    source.failing.add('a3');
+    await run(options());
+    const { from, to, ledger: ledgerPath } = options();
+    const state = () => {
+      const ledger = new Ledger(ledgerPath, { readonly: true });
+      try {
+        return { run: ledger.runInfo(), counts: ledger.counts() };
+      } finally {
+        ledger.close();
+      }
+    };
+    const before = state();
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line: string) => void errors.push(line));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    const start = () =>
+      migrate({
+        fromUrl: from.url,
+        fromKey: from.key,
+        toUrl: to.url,
+        toKey: to.key,
+        ledger: ledgerPath,
+        concurrency: 1,
+        dryRun: false,
+        includeTrashed: false,
+        retryFailed: true,
+        faces: true,
+        serve: false,
+        port: 0,
+      });
+    try {
+      source.email = 'second@source.test';
+      await expect(start()).rejects.toThrow('exit 1');
+      expect(errors.join('\n')).toContain('source account owner@source.test, not second@source.test');
+      expect(state()).toEqual(before);
+
+      source.email = 'owner@source.test';
+      destination.email = 'second@destination.test';
+      errors.length = 0;
+      await expect(start()).rejects.toThrow('exit 1');
+      expect(errors.join('\n')).toContain('destination account owner@destination.test, not second@destination.test');
+      expect(state()).toEqual(before);
+
+      // The accounts it was recorded for still resume.
+      destination.email = 'owner@destination.test';
+      source.failing.clear();
+      exit.mockClear();
+      await expect(start()).rejects.toThrow();
+      expect(exit.mock.calls[0]).toEqual([0]);
+      expect(state().counts.assetsUploaded).toBe(5);
+    } finally {
+      vi.restoreAllMocks();
+      process.removeAllListeners('SIGINT');
+    }
+  });
+
+  it('a separate ledger continues after an account changed its email, without copying anything twice', async () => {
+    await run(options());
+    source.email = 'renamed@source.test';
+    const { report } = await run(options({ ledger: join(dir, 'second.sqlite') }));
+    expect(destination.uploads).toBe(5);
+    expect(destination.albums).toHaveLength(2);
+    expect(report!.ok).toBe(true);
+  });
+
+  it('verify refuses another destination account', async () => {
+    await run(options());
+    const { client } = await ServerClient.connect(destination.url, DEST_KEY);
+    await expect(verifyLedger(client, 'x@y.test', options().ledger, new Controller(), [])).rejects.toThrow(
+      /destination account owner@destination\.test, not x@y\.test/,
+    );
   });
 });
 

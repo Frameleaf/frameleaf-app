@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, HttpException } from '@nestjs/common';
 import { type KeyObject, createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { MlAdmissionRefusal } from 'src/enum.js';
 import { BuddyBackupPeerService } from 'src/services/buddy-backup-peer.service.js';
 import { BUDDY_BLOCK_BYTES, BUDDY_SEALED_OVERHEAD } from 'src/utils/buddy-backup-crypto.js';
+import { BuddyScanIncomplete } from 'src/utils/buddy-backup-vault.js';
 import { FrameleafCloudError, ed25519Thumbprint } from 'src/utils/frameleaf-cloud.js';
 
 vi.mock('src/services/base.service.js', () => ({ BaseService: class {} }));
@@ -51,6 +52,34 @@ describe(BuddyBackupPeerService.name, () => {
       server.close();
     }
   }, 30_000);
+
+  it('answers a commit whose scan is unfinished with a wait, and names it only when a resend continues it', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const commit = vi.fn();
+    const service = Object.assign(Object.create(BuddyBackupPeerService.prototype), {
+      dispatch: (_access: unknown, _scope: string, action: () => Promise<unknown>) => action(),
+      capacity: () => Promise.resolve({}),
+    }) as BuddyBackupPeerService;
+    const send = (exp: number) =>
+      service.commit({ grant: { exp }, vault: { commit } } as never, {} as never).catch((error: unknown) => error);
+    try {
+      commit.mockRejectedValueOnce(new BuddyScanIncomplete(false));
+      const unfinished = (await send(1300)) as HttpException;
+      expect(unfinished.getStatus()).toBe(429);
+      expect(unfinished.getResponse()).toMatchObject({ retryAfter: 1, code: 'buddy_scan_continues' });
+      commit.mockRejectedValueOnce(new BuddyScanIncomplete(true));
+      const damaged = (await send(1040)) as HttpException;
+      expect(damaged.getStatus()).toBe(429);
+      expect(damaged.getResponse()).not.toHaveProperty('code');
+      // 30 seconds a request, and always 15 seconds before the grant ends.
+      expect(commit.mock.calls.map((call) => call[5])).toEqual([1_030_000, 1_025_000]);
+      const failure = new Error('disk');
+      commit.mockRejectedValueOnce(failure);
+      expect(await send(1300)).toBe(failure);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 
   it('spends the shared request budget only on requests for a vault paired here', async () => {
     const hit = vi.fn().mockResolvedValue({ count: 1 });

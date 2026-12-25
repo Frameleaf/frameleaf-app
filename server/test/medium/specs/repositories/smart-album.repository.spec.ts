@@ -219,7 +219,7 @@ describe(SmartAlbumRepository.name, () => {
           await held;
         }),
       );
-      let adding: Promise<void> | undefined;
+      let adding: Promise<string | undefined> | undefined;
       try {
         await Promise.race([entered, exclusion]);
         adding = sut.addAssetToSmartAlbum(smartAlbumId, asset.id, 'clip');

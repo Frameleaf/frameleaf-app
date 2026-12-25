@@ -857,7 +857,7 @@ export class DesktopWorkerService {
   }
 
   private async cleanupExpiredStagedArtifacts(): Promise<void> {
-    if (!this.systemMetadataRepository?.get || !this.systemMetadataRepository.set) return;
+    if (!this.systemMetadataRepository?.get || !this.systemMetadataRepository.deleteEntries) return;
     const stored = (await this.systemMetadataRepository
       .get(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey)
       .catch(() => null)) as Record<string, Record<string, { uploadedAt?: string }>> | null;
@@ -874,15 +874,13 @@ export class DesktopWorkerService {
       }
     }
     if (expiredIds.length === 0) return;
-    const next = { ...stored };
     for (const attemptId of expiredIds) {
-      delete next[attemptId];
       await rm(join(tmpdir(), 'frameleaf-desktop-artifacts', attemptId), { recursive: true, force: true }).catch(
         () => {},
       );
     }
     await this.systemMetadataRepository
-      .set(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, next as never)
+      .deleteEntries(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, expiredIds)
       .catch(() => {});
   }
 
@@ -956,18 +954,9 @@ export class DesktopWorkerService {
   private async cleanupStagedArtifact(attemptId: string): Promise<void> {
     const folder = join(tmpdir(), 'frameleaf-desktop-artifacts', attemptId);
     await rm(folder, { recursive: true, force: true }).catch(() => {});
-    if (this.systemMetadataRepository?.get && this.systemMetadataRepository.set) {
-      const stored = (await this.systemMetadataRepository
-        .get(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey)
-        .catch(() => null)) as Record<string, unknown> | null;
-      if (stored && Object.hasOwn(stored, attemptId)) {
-        const next = { ...stored };
-        delete next[attemptId];
-        await this.systemMetadataRepository
-          .set(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, next as never)
-          .catch(() => {});
-      }
-    }
+    await this.systemMetadataRepository
+      ?.deleteEntries?.(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, [attemptId])
+      .catch(() => {});
   }
 
   fail(

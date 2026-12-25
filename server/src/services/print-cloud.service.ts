@@ -13,7 +13,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
-import { cloudAddressProblem } from 'src/utils/frameleaf-cloud.js';
+import { FrameleafCloudError, cloudAddressProblem } from 'src/utils/frameleaf-cloud.js';
 
 const BASE = '/v1/instance/prints';
 /** 10-minute transfer ceiling matching Frameleaf Cloud ML uploads for large photo-book PDFs. */
@@ -85,6 +85,15 @@ const uploadSlotsResponseSchema = z.object({
   uploadSlots: z.array(uploadSlotSchema),
 });
 
+/** When each step happened. Cloud keeps other values here too, such as a voucher's amount; those are left out. */
+export const timelineSchema = z
+  .record(z.string(), z.unknown())
+  .transform((events) =>
+    Object.fromEntries(
+      Object.entries(events).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    ),
+  );
+
 const orderStatusSchema = z.object({
   cloudOrderId: z.string(),
   serverOrderId: z.string(),
@@ -100,7 +109,7 @@ const orderStatusSchema = z.object({
   pickupStore: pickupStoreSchema.nullable(),
   currency: z.string(),
   totals: totalsSchema,
-  events: z.record(z.string(), z.string()),
+  events: timelineSchema,
   tracking: z
     .object({
       number: z.string(),
@@ -139,7 +148,7 @@ const eventsResponseSchema = z.object({
         .nullable(),
       reprint: z.object({ at: z.string(), text: z.string() }).nullable(),
       failureReason: z.string().nullable(),
-      events: z.record(z.string(), z.string()),
+      events: timelineSchema,
     }),
   ),
 });
@@ -317,6 +326,29 @@ export class PrintCloudService {
       method: 'POST',
       body: { text },
     });
+  }
+
+  /**
+   * Tells Cloud that this server can't supply an order's files, so Cloud cancels it and returns the payment. `settled`:
+   * nothing more to report. `submitted`: the lab has the order after all. `later`: Cloud was unreachable, could not
+   * refund yet, or is a version that doesn't know this call; asking again is safe.
+   */
+  async reportCannotSupply(ownerId: string, cloudOrderId: string): Promise<'settled' | 'submitted' | 'later'> {
+    try {
+      await this.request(z.unknown(), `/orders/${encodeURIComponent(cloudOrderId)}/cannot-supply`, ownerId, {
+        method: 'POST',
+      });
+      return 'settled';
+    } catch (error) {
+      if (error instanceof FrameleafCloudError && error.status === 409) {
+        const reason = error.envelope?.data?.reason;
+        if (reason === 'submitted') return 'submitted';
+        // Cloud already knows the order failed, and its support has it
+        if (reason === 'lab-failed') return 'settled';
+      }
+      this.logger.warn(`Cloud was not told that print order ${cloudOrderId} failed; trying again later: ${error}`);
+      return 'later';
+    }
   }
 
   async pullEvents(): Promise<CloudPrintEvent[]> {

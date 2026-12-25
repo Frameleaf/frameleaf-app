@@ -389,6 +389,44 @@ function runDuplicateServiceSpecs() {
       await expect(sut.handleResolutionLifecycle(receipt.data as never)).resolves.toBe(JobStatus.Success);
     });
 
+    it('keeps what the merge put in an album copy there, as part of the merge', async () => {
+      const keeper = AssetFactory.create();
+      const disposable = AssetFactory.create();
+      const added = { albumId: 'album-1', assetId: keeper.id };
+      mocks.access.duplicate.checkOwnerAccess.mockResolvedValue(new Set(['group-1']));
+      mocks.access.asset.checkOwnerAccess.mockImplementation((_owner, ids) => Promise.resolve(ids));
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1', 'album-2']));
+      mocks.duplicateRepository.get.mockResolvedValue({
+        duplicateId: 'group-1',
+        assets: [keeper, disposable] as unknown as MapAsset[],
+      });
+      mocks.album.getByAssetIds.mockResolvedValue(new Map([[disposable.id, ['album-1', 'album-2']]]));
+      mocks.album.addAssetIdsToAlbums.mockResolvedValue([added]);
+      await sut.resolve(authStub.admin, {
+        groups: [{ duplicateId: 'group-1', keepAssetIds: [keeper.id], trashAssetIds: [disposable.id] }],
+      });
+      // only the album that gained the item, and before the job is recorded in the same transaction
+      expect(mocks.partnerOrigin.markOverridden.mock.calls[0]).toEqual(['album', ['album-1'], ['membership']]);
+      expect(mocks.partnerOrigin.markOverridden.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.job.queueInTransaction.mock.invocationCallOrder[0],
+      );
+      expect(mocks.job.queueInTransaction.mock.calls[0][1]).toMatchObject({ data: { placed: [added] } });
+    });
+
+    it('passes on what the merge put in albums from the committed job', async () => {
+      mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue(['space']);
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue(['member']);
+      mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([]);
+      const effects = { id: 'job', userId: 'me', force: false, sidecarIds: [], lockedIds: [], trashIds: [] };
+      await sut.handleResolutionLifecycle({ ...effects, placed: [{ albumId: 'album', assetId: 'keeper' }] });
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: 'space', sourceAssetId: 'keeper', targetOwnerId: 'member' },
+        },
+      ]);
+    });
+
     it.each([{ isEdited: true }, { livePhotoVideoId: 'unique-motion' }])(
       'refuses disposal of protected content %j before mutating anything',
       async (protectedFields) => {

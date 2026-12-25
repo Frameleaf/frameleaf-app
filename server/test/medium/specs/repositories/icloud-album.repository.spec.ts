@@ -2,7 +2,13 @@ import { Kysely, RawBuilder, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { ICloudConfigSchema } from 'src/dtos/icloud-sync.dto.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
-import { ICloudAlbumRepository, mergeICloudAlbum } from 'src/repositories/icloud-album.repository.js';
+import {
+  type AlbumContents,
+  ICloudAlbumRepository,
+  mergeICloudAlbum,
+} from 'src/repositories/icloud-album.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { DB } from 'src/schema/index.js';
 import { ICloudAlbumService } from 'src/services/icloud-album.service.js';
 import { recordICloudSuccessor } from 'src/utils/icloud-successor.js';
@@ -12,10 +18,13 @@ import { getKyselyDB } from 'test/utils.js';
 describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => {
   let db: Kysely<DB>;
   let service: ICloudAlbumService;
+  const queueAll = vi.fn().mockResolvedValue(undefined);
   beforeAll(async () => {
     db = await getKyselyDB();
 
-    service = new ICloudAlbumService(new ICloudAlbumRepository(db));
+    service = new ICloudAlbumService(new ICloudAlbumRepository(db), new PartnerOriginRepository(db), {
+      queueAll,
+    } as unknown as JobRepository);
   });
   afterAll(async () => {
     await db?.destroy();
@@ -128,6 +137,9 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
     const albumId = await mapped(context.connectionId, 'album');
     const assetId = await membership(context, 'logical-a');
     await membership(context, 'logical-b', assetId);
+    const placed: AlbumContents = new Map();
+    await new ICloudAlbumRepository(db).reconcile(context.connectionId, context.ownerId, placed);
+    expect(placed).toEqual(new Map([[albumId, [assetId]]]));
     await finish(context);
     expect(await rows(sql`SELECT 1 FROM album_asset WHERE "albumId"=${albumId}::uuid`)).toHaveLength(1);
     await sql`UPDATE public.icloud_membership SET "sourcePresent"=false WHERE "connectionId"=${context.connectionId}::uuid`.execute(

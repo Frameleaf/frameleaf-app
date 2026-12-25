@@ -1164,18 +1164,9 @@ export class DesktopMlService {
   private async cleanupStagedArtifact(attemptId: string): Promise<void> {
     const folder = join(tmpdir(), 'frameleaf-desktop-artifacts', attemptId);
     await rm(folder, { recursive: true, force: true }).catch(() => {});
-    if (this.systemMetadataRepository?.get && this.systemMetadataRepository.set) {
-      const stored = (await this.systemMetadataRepository
-        .get(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey)
-        .catch(() => null)) as Record<string, unknown> | null;
-      if (stored && Object.hasOwn(stored, attemptId)) {
-        const next = { ...stored };
-        delete next[attemptId];
-        await this.systemMetadataRepository
-          .set(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, next as never)
-          .catch(() => {});
-      }
-    }
+    await this.systemMetadataRepository
+      ?.deleteEntries?.(DESKTOP_ARTIFACT_METADATA_KEY as SystemMetadataKey, [attemptId])
+      .catch(() => {});
   }
 }
 

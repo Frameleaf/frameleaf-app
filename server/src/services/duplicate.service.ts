@@ -29,7 +29,9 @@ import { deferJobAdoption, jobFailed, queueExecution } from 'src/queue/context.j
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
+import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { duplicateDisposalReasons, reviewKindOf } from 'src/utils/duplicate-review.js';
 import { type SuggestDuplicateOptions, suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -157,7 +159,10 @@ const computeMergedMetadata = (
 };
 
 const hasLifecycleWork = (effects: JobOf<JobName.DuplicateResolutionLifecycle>): boolean =>
-  effects.sidecarIds.length > 0 || effects.lockedIds.length > 0 || effects.trashIds.length > 0;
+  effects.sidecarIds.length > 0 ||
+  effects.lockedIds.length > 0 ||
+  effects.trashIds.length > 0 ||
+  (effects.placed ?? []).length > 0;
 
 @Injectable()
 export class DuplicateService extends BaseService {
@@ -308,6 +313,18 @@ export class DuplicateService extends BaseService {
           assetIds: effects.trashIds,
           userId: effects.userId,
         }),
+      );
+    }
+
+    const placed = effects.placed ?? [];
+    for (const albumId of new Set(placed.map((row) => row.albumId))) {
+      const assetIds = placed.filter((row) => row.albumId === albumId).map((row) => row.assetId);
+      tasks.push(() =>
+        recordAlbumContents(
+          { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+          albumId,
+          assetIds,
+        ),
       );
     }
 
@@ -675,7 +692,12 @@ export class DuplicateService extends BaseService {
         const pairs = [...allowedAlbums].flatMap((albumId) =>
           [...shareableKeepers].map((assetId) => ({ albumId, assetId })),
         );
-        await this.albumRepository.addAssetIdsToAlbums(pairs);
+        // passed on after the commit: a copy job that ran before it would not see the item in the album
+        const placed = await this.albumRepository.addAssetIdsToAlbums(pairs);
+        lifecycleJob.placed = placed;
+        // with the merge itself, so a sync of a followed album can't take the item out before the job runs
+        const albumIds = placed.map(({ albumId }) => albumId);
+        await this.partnerOriginRepository.markOverridden('album', albumIds, [AlbumOriginField.Membership]);
       }
     }
 

@@ -1,6 +1,6 @@
 import { getMyUser, init } from '@frameleaf/sdk';
 import { readFile } from 'node:fs/promises';
-import { connect, readAuthFile } from 'src/utils.js';
+import { authenticate, connect, readAuthFile } from 'src/utils.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('node:fs/promises', async (importOriginal) => ({
@@ -16,6 +16,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
 beforeEach(() => {
   vi.mocked(readFile).mockReset();
   vi.mocked(getMyUser).mockReset();
+  vi.mocked(init).mockReset();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(process, 'exit').mockImplementation(() => {
@@ -55,6 +56,18 @@ describe('CLI auth admission', () => {
     vi.mocked(getMyUser).mockRejectedValue(new Error('network unavailable'));
     await expect(connect('https://example.test', 'fixture-key')).rejects.toThrow('connection refused');
     expect(process.exit).toHaveBeenCalledWith(1);
+  });
+
+  it.each([
+    [{ url: 'https://other.test' }, '--key'],
+    [{ key: 'other-key' }, '--url'],
+  ])('refuses %j alone instead of using the stored login', async (given, missing) => {
+    vi.mocked(readFile).mockResolvedValue(Buffer.from('url: https://example.test\nkey: fixture-key'));
+    vi.mocked(getMyUser).mockResolvedValue({} as Awaited<ReturnType<typeof getMyUser>>);
+    await expect(authenticate({ configDirectory: '/fixture', ...given })).rejects.toThrow('connection refused');
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(missing));
+    expect(init).not.toHaveBeenCalled();
   });
 
   it('retains discovery fallback when direct authentication succeeds', async () => {

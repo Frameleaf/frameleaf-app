@@ -396,6 +396,38 @@ describe('LibraryRail', () => {
     expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(2);
   });
 
+  it('reads the album tree once for a run of files uploaded into an album', async () => {
+    serve(treeWithIcon(null));
+    const { unmount } = render(LibraryRail);
+    await screen.findByRole('link', { name: 'Album' });
+    vi.useFakeTimers();
+    try {
+      sdkMock.getAlbumRail.mockClear();
+      const added = (file: number) =>
+        eventManager.emit('AlbumAddAssets', { albumIds: ['album'], assetIds: [`file-${file}`] });
+      for (let file = 0; file < 20; file++) {
+        added(file);
+      }
+      expect(sdkMock.getAlbumRail).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(1);
+
+      // a long upload never goes quiet, and the counts still move
+      for (let file = 0; file < 12; file++) {
+        added(file);
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(2);
+
+      added(0);
+      unmount();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lists the sections Shared, Explore, Albums, with no Tools section (FL-1806)', () => {
     render(LibraryRail);
 
@@ -738,7 +770,10 @@ describe('LibraryRail in Boards', () => {
     const [root] = boardsTree.roots;
     serve({ roots: [{ ...root, album: { ...root.album, bookmarkCount: 1 } }] } as never);
     eventManager.emit('BookmarksChange');
-    await waitFor(() => expect(screen.getByRole('link', { name: /^Brand refresh/ })).toHaveTextContent('8'));
+    // read once saving goes quiet, about a second later
+    await waitFor(() => expect(screen.getByRole('link', { name: /^Brand refresh/ })).toHaveTextContent('8'), {
+      timeout: 3000,
+    });
   });
 
   it('lists smart collections saved in Boards, and leaves out searches saved in the Library', async () => {

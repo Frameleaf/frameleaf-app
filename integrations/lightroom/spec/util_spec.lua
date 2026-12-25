@@ -260,6 +260,59 @@ describe('applyExportSettings', function()
     assert.is_nil(Util.compareVersions('development', '1.3.17'))
   end)
 
+  describe('relinkMatches', function()
+    local function ids(photos, assets)
+      local out = {}
+      for i, asset in pairs(Util.relinkMatches(photos, assets)) do out[i] = asset.id end
+      return out
+    end
+    local function asset(id, name, date) return { id = id, originalFileName = name, createdAt = date } end
+    local JULY = '2026-07-04T15:00:00Z'
+
+    it('falls back to the name alone only when the capture days can be the same', function()
+      local a = { asset('a', 'IMG_1.JPG', JULY) }
+      assert.are.same({ 'a' }, ids({ { name = 'IMG_1.CR3', date = JULY } }, a))
+      assert.are.same({ 'a' }, ids({ { name = 'IMG_1.CR3', date = '2026-07-05T01:00:00Z' } }, a))
+      assert.are.same({ 'a' }, ids({ { name = 'IMG_1.CR3' } }, a))
+      assert.are.same({ 'a' }, ids({ { name = 'IMG_1.CR3', date = JULY } }, { asset('a', 'IMG_1.JPG') }))
+      assert.are.same({}, ids({ { name = 'IMG_1.CR3', date = '2026-07-06T15:00:00Z' } }, a))
+      assert.are.same({}, ids({ { name = 'IMG_1.CR3', date = '2024-07-04T15:00:00Z' } }, a))
+      assert.are.same({ 'n' }, ids({ { name = 'x.tif', date = '1955-12-31T23:00:00Z' } }, { asset('n', 'x.jpg', '1956-01-01T05:00:00Z') }))
+      assert.are.same({ 'm' }, ids({ { name = 'x.tif', date = '2024-02-29T23:00:00Z' } }, { asset('m', 'x.jpg', '2024-03-01T05:00:00Z') }))
+    end)
+
+    it('leaves a photo unmatched when several assets fit, and counts an asset listed twice once', function()
+      local photo = { { name = 'IMG_1.CR3', date = JULY } }
+      assert.are.same({}, ids(photo, { asset('a', 'IMG_1.JPG', JULY), asset('b', 'IMG_1.JPG', JULY) }))
+      assert.are.same({}, ids({ { name = 'IMG_1.CR3' } }, { asset('a', 'IMG_1.JPG', JULY), asset('b', 'IMG_1.JPG', '2020-01-01T00:00:00Z') }))
+      assert.are.same({ 'a' }, ids(photo, { asset('a', 'IMG_1.JPG', JULY), asset('b', 'IMG_1.JPG', '2020-01-01T00:00:00Z') }))
+      assert.are.same({ 'a' }, ids(photo, { asset('a', 'IMG_1.JPG', JULY), asset('a', 'IMG_1.JPG', JULY) }))
+    end)
+
+    it('tells a RAW and its JPEG of the same name and day apart by the whole filename', function()
+      local pair = { asset('j', 'IMG_1.JPG', JULY), asset('r', 'IMG_1.CR3', JULY) }
+      assert.are.same({ 'r', 'j' }, ids({ { name = '/p/IMG_1.CR3', date = JULY }, { name = 'img_1.jpg', date = JULY } }, pair))
+      assert.are.same({}, ids({ { name = 'IMG_1.TIF', date = JULY } }, pair))
+    end)
+
+    it('never takes the same filename from another year when no day matches exactly', function()
+      local mixed = { asset('j', 'IMG_1.JPG', '2026-07-05T10:00:00Z'), asset('old', 'IMG_1.CR3', '2020-01-01T10:00:00Z') }
+      assert.are.same({ 'j' }, ids({ { name = 'IMG_1.CR3', date = '2026-07-06T10:00:00Z' } }, mixed))
+    end)
+
+    it('links an asset to one photo: the exact match, then the master of virtual copies, else none', function()
+      local a = { asset('a', 'IMG_1.JPG', JULY) }
+      local exact, undated = { name = 'IMG_1.CR3', date = JULY }, { name = 'IMG_1.CR3' }
+      local copy = { name = 'IMG_1.CR3', date = JULY, virtualCopy = true }
+      assert.are.same({}, ids({ exact, exact }, a))
+      assert.are.same({}, ids({ undated, undated }, a))
+      assert.are.same({ [2] = 'a' }, ids({ undated, exact }, a))
+      assert.are.same({ [2] = 'a' }, ids({ copy, exact, copy }, a))
+      assert.are.same({ 'a' }, ids({ copy }, a))
+      assert.are.same({}, ids({ copy, copy }, a))
+    end)
+  end)
+
   it('builds normalized relink match keys and manages known libraries MRU', function()
     assert.are.equal('img_0042|2026-07-04', Util.relinkMatchKey('/photos/IMG_0042.CR3', '2026-07-04T15:00:00Z'))
     assert.are.equal('img_0042|2026-07-04', Util.relinkMatchKey('IMG_0042.jpg', '2026-07-04T15:00:00Z'))

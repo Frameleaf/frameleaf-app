@@ -553,6 +553,9 @@
     railSession.dropAlbums(workspaceScope);
     void refreshAlbums();
   };
+  // An upload into an album says so once per file: read the tree when it settles, or every few seconds.
+  const refreshAlbumsSoon = debounce(() => void refreshAlbums(), 1000, { maxWait: 5000 });
+  onDestroy(() => refreshAlbumsSoon.cancel());
   onMount(() => {
     void savedSearchesStore.load();
 
@@ -560,7 +563,7 @@
     // Boards item counts, so the tree (which carries each collection's count) is read again as well.
     const contentsChanged = () => {
       refreshBoardsCountsSoon();
-      void refreshAlbums();
+      refreshAlbumsSoon();
     };
     return eventManager.on({
       BookmarksChange: contentsChanged,

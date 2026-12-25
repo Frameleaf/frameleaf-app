@@ -103,8 +103,10 @@ node packages/cli/dist/index.js migrate --preflight --ledger ./library-move.sqli
 It stops with an error naming any missing required permission, warns when the
 two accounts have different email addresses (everything is owned by the
 destination account), and describes the ledger. A new ledger is not created by
-preflight. If an existing ledger was recorded for a different pair of servers,
-use a separate `--ledger` path.
+preflight. A ledger belongs to one pair of servers and accounts: for any other
+server or account, or when an address or email has changed, use a separate
+`--ledger` path. The migration stops if they do not match. Originals already on
+the destination are matched, not copied again.
 
 ## 4. Dry run
 

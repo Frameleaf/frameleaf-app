@@ -1,3 +1,4 @@
+import type { Translations } from 'svelte-i18n';
 import { formatDate, formatDateRange } from '$lib/frameleaf/date-format';
 import type { PrintAddress, PrintCrop } from '$lib/frameleaf/prints/api';
 
@@ -226,3 +227,22 @@ export function resolveSpeedName(
   }
   return speedId;
 }
+
+/**
+ * What to say about an order that was stopped. The server names the reasons it knows (`refunded`, `cancelled`,
+ * `failed`); anything else is the print lab's own explanation, shown as it is.
+ */
+export const stoppedNotice = (
+  failure: string | null,
+): { title: Translations; text?: Translations; detail?: string } => {
+  if (failure === 'refunded') {
+    return { title: 'frameleaf_prints_order_refunded' };
+  }
+  if (failure === 'cancelled') {
+    return { title: 'frameleaf_prints_order_cancelled' };
+  }
+  const title = 'frameleaf_prints_fulfilment_failed_title';
+  return failure && failure !== 'failed'
+    ? { title, detail: failure }
+    : { title, text: 'frameleaf_prints_fulfilment_failed_text' };
+};

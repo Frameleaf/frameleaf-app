@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetVisibility } from 'src/enum.js';
+import { AssetStatus, AssetVisibility } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   AssetOriginField,
@@ -292,6 +292,47 @@ describe(PartnerOriginRepository.name, () => {
     await expect(sut.getPersonFollowers(alice.id, source.personGroupId)).resolves.toEqual([]);
   });
 
+  it('finds the items kept out by a removed copy, but not those the recipient deleted themselves', async () => {
+    const { ctx, sut } = setup();
+    const { user: alice } = await ctx.newUser();
+    const { user: bob } = await ctx.newUser();
+    const removedCopy = async () => {
+      const { asset: source } = await ctx.newAsset({ ownerId: alice.id });
+      const { asset: copy } = await ctx.newAsset({
+        ownerId: bob.id,
+        checksum: source.checksum,
+        status: AssetStatus.Deleted,
+        deletedAt: new Date(),
+      });
+      return { sourceId: source.id, copyId: copy.id };
+    };
+    const removed = await removedCopy();
+    const deleted = await removedCopy();
+    await sut.createAssetOrigin({
+      id: deleted.copyId,
+      sourceId: deleted.sourceId,
+      ownerId: bob.id,
+      rootOwnerId: alice.id,
+      partnerSharedById: alice.id,
+    });
+
+    await expect(sut.getSourceIdsAwaitingDeletion([removed.sourceId, deleted.sourceId], bob.id)).resolves.toEqual([
+      removed.sourceId,
+    ]);
+  });
+
+  it('keeps a settled removal of copies settled', async () => {
+    const { ctx, sut } = setup();
+    const { user: alice } = await ctx.newUser();
+    const { user: bob } = await ctx.newUser();
+    await sut.startPartnerCopyCleanup(bob.id, alice.id, 3);
+    const batch = { cursor: null, processed: 0 };
+    await sut.advancePartnerCopyCleanup(bob.id, alice.id, { ...batch, state: CopyCleanupState.Done });
+    // a batch still running when sharing started again
+    await sut.advancePartnerCopyCleanup(bob.id, alice.id, { ...batch, state: CopyCleanupState.Running });
+    await expect(sut.getPartnerCopyCleanup(bob.id, alice.id)).resolves.toMatchObject({ state: CopyCleanupState.Done });
+  });
+
   it('tells whether a library holds content, live or trashed', async () => {
     const { ctx, sut } = setup();
     const { user: bob } = await ctx.newUser();
@@ -339,9 +380,16 @@ describe(PartnerOriginRepository.name, () => {
     await sut.startBackfill(alice.id, bob.id, 3);
     const later = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
     const earlier = '00000000-0000-4000-8000-000000000001';
-    await sut.advanceBackfill(alice.id, bob.id, { cursor: later, processed: 2, state: PartnerBackfillState.Running });
+    const version = async () => (await sut.getBackfill(alice.id, bob.id))!.version;
+    const first = await version();
+    const running = { processed: 2, state: PartnerBackfillState.Running };
+    await expect(sut.advanceBackfill(alice.id, bob.id, { version: first, cursor: later, ...running })).resolves.toBe(
+      true,
+    );
     // a replayed earlier batch never moves the cursor back
-    await sut.advanceBackfill(alice.id, bob.id, { cursor: earlier, processed: 2, state: PartnerBackfillState.Running });
+    await expect(sut.advanceBackfill(alice.id, bob.id, { version: first, cursor: earlier, ...running })).resolves.toBe(
+      false,
+    );
     await expect(sut.getBackfill(alice.id, bob.id)).resolves.toEqual({
       sharedById: alice.id,
       sharedWithId: bob.id,
@@ -349,10 +397,33 @@ describe(PartnerOriginRepository.name, () => {
       cursor: later,
       total: 3,
       done: 2,
+      version: expect.any(String),
+    });
+
+    // the scope changed while a batch ran: that batch does not touch the new start
+    const beforeRestart = await version();
+    await sut.startBackfill(alice.id, bob.id, 5);
+    await expect(
+      sut.advanceBackfill(alice.id, bob.id, {
+        version: beforeRestart,
+        cursor: null,
+        processed: 1,
+        state: PartnerBackfillState.Done,
+      }),
+    ).resolves.toBe(false);
+    await expect(sut.getBackfill(alice.id, bob.id)).resolves.toMatchObject({
+      state: PartnerBackfillState.Pending,
+      cursor: null,
+      done: 0,
     });
 
     await sut.stopBackfill(alice.id, bob.id);
-    await sut.advanceBackfill(alice.id, bob.id, { cursor: null, processed: 1, state: PartnerBackfillState.Done });
+    await sut.advanceBackfill(alice.id, bob.id, {
+      version: await version(),
+      cursor: null,
+      processed: 1,
+      state: PartnerBackfillState.Done,
+    });
     await expect(sut.getBackfill(alice.id, bob.id)).resolves.toMatchObject({ state: PartnerBackfillState.Stopped });
   });
 });

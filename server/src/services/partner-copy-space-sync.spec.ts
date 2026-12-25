@@ -14,7 +14,12 @@ import {
   PartnerBackfillState,
 } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { PartnerCopyService } from 'src/services/partner-copy.service.js';
+import {
+  PartnerCopyService,
+  endSpaceMemberSync,
+  startPartnerBackfill,
+  startSharedSpaceSync,
+} from 'src/services/partner-copy.service.js';
 import { PartnerLockService } from 'src/services/partner-lock.service.js';
 import { PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
@@ -38,6 +43,8 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(PartnerCopyService));
     mocks.partner.getAll.mockResolvedValue([]);
+    mocks.partnerOrigin.getSourceIdsAwaitingDeletion.mockResolvedValue([]);
+    mocks.partnerOrigin.isAlbumLinkedInSpace.mockResolvedValue(true);
     mocks.partnerOrigin.withFollowingOrigin.mockImplementation(async (_kind, _sourceId, copyId, fn) => {
       await fn({
         id: copyId,
@@ -132,6 +139,119 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       expect(status).toBe(JobStatus.Skipped);
       expect(mocks.asset.updateAll).not.toHaveBeenCalled();
     });
+
+    const running = {
+      ownerId: MEMBER_ID,
+      targetId: SHARER_ID,
+      state: CopyCleanupState.Running,
+      cursor: null,
+      total: 1,
+      done: 0,
+    };
+    const settled = { cursor: null, processed: 0, state: CopyCleanupState.Done };
+
+    it('ends instead of deleting live copies once the partner shares again', async () => {
+      mocks.partnerOrigin.getPartnerCopyCleanup.mockResolvedValue(running);
+      mocks.partnerOrigin.getPartnerCopyAssetBatch.mockResolvedValue([ASSET_1]);
+      mocks.partner.get.mockResolvedValue({ sharedById: SHARER_ID, sharedWithId: MEMBER_ID } as never);
+
+      const status = await sut.handleRemovePartnerCopies({ ownerId: MEMBER_ID, partnerSharedById: SHARER_ID });
+
+      expect(status).toBe(JobStatus.Skipped);
+      expect(mocks.asset.updateAll).not.toHaveBeenCalled();
+      expect(mocks.partnerOrigin.advancePartnerCopyCleanup).toHaveBeenCalledExactlyOnceWith(
+        MEMBER_ID,
+        SHARER_ID,
+        settled,
+      );
+    });
+
+    it('leaves albums and people alone when the partner shares again during the last batch', async () => {
+      mocks.partnerOrigin.getPartnerCopyCleanup.mockResolvedValue(running);
+      mocks.partnerOrigin.getPartnerCopyAssetBatch.mockResolvedValue([ASSET_1]);
+      mocks.partner.get
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ sharedById: SHARER_ID, sharedWithId: MEMBER_ID } as never);
+
+      const status = await sut.handleRemovePartnerCopies({ ownerId: MEMBER_ID, partnerSharedById: SHARER_ID });
+
+      expect(status).toBe(JobStatus.Skipped);
+      expect(mocks.partnerOrigin.clearPartnerAssetOrigins).toHaveBeenCalledExactlyOnceWith(MEMBER_ID, SHARER_ID, [
+        ASSET_1,
+      ]);
+      expect(mocks.partnerOrigin.getPartnerCopiedAlbumIds).not.toHaveBeenCalled();
+      expect(mocks.partnerOrigin.cleanupPartnerPeople).not.toHaveBeenCalled();
+    });
+
+    it('settles a removal left over from before when copying starts', async () => {
+      const repos = { partnerOrigin: mocks.partnerOrigin as never, job: mocks.job as never };
+      await startPartnerBackfill(repos, SHARER_ID, MEMBER_ID);
+      expect(mocks.partnerOrigin.advancePartnerCopyCleanup).toHaveBeenCalledWith(MEMBER_ID, SHARER_ID, settled);
+
+      await startSharedSpaceSync(repos, SPACE_ID, MEMBER_ID, true);
+      expect(mocks.partnerOrigin.advanceSpaceCopyCleanup).toHaveBeenCalledWith(MEMBER_ID, SPACE_ID, settled);
+    });
+  });
+
+  describe('handleBackfill', () => {
+    beforeEach(() => {
+      mocks.partnerOrigin.getBackfill.mockResolvedValue({
+        sharedById: SHARER_ID,
+        sharedWithId: MEMBER_ID,
+        state: PartnerBackfillState.Running,
+        cursor: null,
+        total: 1,
+        done: 0,
+        version: 'v1',
+      });
+      mocks.partner.get.mockResolvedValue({ sharedById: SHARER_ID, sharedWithId: MEMBER_ID } as never);
+      mocks.partnerOrigin.getOwnerAssetIdsAfter.mockResolvedValue([ASSET_1]);
+      vi.spyOn(sut, 'copyAsset').mockResolvedValue(undefined);
+      vi.spyOn(sut, 'onAssetsBackfilled').mockResolvedValue(undefined);
+    });
+
+    it('goes on from the new start when the scope changed during the last batch', async () => {
+      mocks.partnerOrigin.advanceBackfill.mockResolvedValue(false);
+
+      await sut.handleBackfill({ sharedById: SHARER_ID, sharedWithId: MEMBER_ID });
+
+      expect(mocks.partnerOrigin.advanceBackfill).toHaveBeenCalledWith(SHARER_ID, MEMBER_ID, {
+        version: 'v1',
+        cursor: ASSET_1,
+        processed: 1,
+        state: PartnerBackfillState.Done,
+      });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.PartnerBackfill,
+        data: { sharedById: SHARER_ID, sharedWithId: MEMBER_ID },
+      });
+    });
+
+    it('copies an item again after the queued deletion of the copy removed before', async () => {
+      mocks.partnerOrigin.advanceBackfill.mockResolvedValue(true);
+      mocks.partnerOrigin.getSourceIdsAwaitingDeletion.mockResolvedValue([ASSET_1]);
+
+      await sut.handleBackfill({ sharedById: SHARER_ID, sharedWithId: MEMBER_ID });
+
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.PartnerCopyAsset,
+          data: { sourceAssetId: ASSET_1, targetOwnerId: MEMBER_ID, partnerSharedById: SHARER_ID },
+        },
+      ]);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+  });
+
+  it('stops every copy of what a member leaving takes out of the space, not only their own', async () => {
+    await endSpaceMemberSync({ partnerOrigin: mocks.partnerOrigin as never }, SPACE_ID, SHARER_ID, {
+      lockedOwners: [],
+      syncedUsers: [],
+    });
+
+    expect(mocks.partnerOrigin.stopSpaceFollowing).toHaveBeenCalledWith(SPACE_ID, SHARER_ID);
+    expect(mocks.partnerOrigin.stopUnlinkedSpaceAlbumFollowing).toHaveBeenCalledWith(SPACE_ID);
+    expect(mocks.partnerOrigin.stopSpaceAssetFollowing).toHaveBeenCalledWith(SPACE_ID);
   });
 
   describe('copySpaceAsset', () => {
@@ -508,26 +628,72 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
           overriddenFields: [AssetOriginField.Description],
         });
       });
-      const createSpy = vi.spyOn(BaseService, 'create');
+      const mirrorLockedState = vi.fn();
+      const getCopyLockReason = vi.fn().mockResolvedValue(undefined);
+      const createSpy = vi
+        .spyOn(BaseService, 'create')
+        .mockReturnValue({ getCopyLockReason, mirrorLockedState } as never);
 
       await sut.handlePropagate({
         kind: 'asset',
         sourceId: ASSET_1,
-        fields: [
-          AssetOriginField.Description,
-          AssetOriginField.DateTimeOriginal,
-          AssetOriginField.Sensitive,
-          AssetOriginField.Visibility,
-        ],
+        fields: [AssetOriginField.Description, AssetOriginField.DateTimeOriginal],
       });
 
       expect(mocks.partnerOrigin.applyAssetFields).toHaveBeenCalledWith(
         ASSET_1,
         COPY_1,
-        [AssetOriginField.DateTimeOriginal, AssetOriginField.Visibility],
+        [AssetOriginField.DateTimeOriginal],
         { allowLockedVisibility: false },
       );
-      expect(createSpy).not.toHaveBeenCalled();
+
+      // whatever may have unlocked it sends the edits held back meanwhile, never the lock state itself
+      vi.spyOn(sut as unknown as { copyTags: () => Promise<void> }, 'copyTags').mockResolvedValue();
+      mocks.person.getFaceFolderExcludedAssetIds.mockResolvedValue(new Set([ASSET_1]));
+      await sut.handlePropagate({ kind: 'asset', sourceId: ASSET_1, fields: [AssetOriginField.Visibility] });
+      const caughtUp = mocks.partnerOrigin.applyAssetFields.mock.lastCall![2];
+      expect(caughtUp.toSorted()).toEqual(
+        Object.values(AssetOriginField)
+          .filter((field) => field !== AssetOriginField.Sensitive && field !== AssetOriginField.Description)
+          .toSorted(),
+      );
+      expect(mirrorLockedState).not.toHaveBeenCalled();
+      createSpy.mockRestore();
+    });
+
+    it.each([
+      ['Locked', { visibility: AssetVisibility.Locked }, undefined],
+      ['sensitive', { is_nsfw: true }, undefined],
+      ['hidden by a rule', {}, AssetLockReason.Detected],
+    ])('sends nothing about a %s item whose owner does not share Locked items', async (_, source, reason) => {
+      mocks.asset.getById.mockResolvedValue({
+        ...getForAsset(AssetFactory.create({ id: ASSET_1, ownerId: SHARER_ID })),
+        ...source,
+      });
+      mocks.partnerOrigin.getFollowers.mockResolvedValue([
+        {
+          id: COPY_1,
+          sourceId: ASSET_1,
+          ownerId: MEMBER_ID,
+          rootOwnerId: SHARER_ID,
+          partnerSharedById: null,
+          sharedSpaceId: SPACE_ID,
+          following: true,
+          overriddenFields: [],
+        },
+      ]);
+      const createSpy = vi
+        .spyOn(BaseService, 'create')
+        .mockReturnValue({ getCopyLockReason: vi.fn().mockResolvedValue(reason) } as never);
+
+      await sut.handlePropagate({
+        kind: 'asset',
+        sourceId: ASSET_1,
+        fields: [AssetOriginField.Description, AssetOriginField.Tags],
+      });
+
+      expect(mocks.partnerOrigin.applyAssetFields).not.toHaveBeenCalled();
+      expect(mocks.job.queueAll).not.toHaveBeenCalled();
       createSpy.mockRestore();
     });
 
@@ -634,6 +800,20 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         MEMBER_ID,
       );
       expect(mocks.album.followParent).not.toHaveBeenCalled();
+
+      // Locked, trashed or gone from the space: the copy keeps what it has
+      mocks.album.addAssetIds.mockClear();
+      mocks.album.update.mockClear();
+      mocks.partnerOrigin.isAlbumLinkedInSpace.mockResolvedValue(false);
+      mocks.partnerOrigin.getSpaceAlbumAssetCopyIds.mockResolvedValue([]);
+      mocks.partnerOrigin.getAlbumAssetIds.mockResolvedValue([COPY_1]);
+      await sut.handlePropagate({
+        kind: 'album',
+        sourceId: ALBUM_1,
+        fields: [AlbumOriginField.Membership, AlbumOriginField.Title],
+      });
+      expect(mocks.album.removeAssetIds).not.toHaveBeenCalled();
+      expect(mocks.album.update).not.toHaveBeenCalled();
     });
   });
 
@@ -665,6 +845,29 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       expect(mocks.partnerOrigin.advanceSpaceCopyCleanup).toHaveBeenCalledWith(MEMBER_ID, SPACE_ID, {
         cursor: COPY_1,
         processed: 1,
+        state: CopyCleanupState.Done,
+      });
+    });
+
+    it('ends instead of deleting live copies once the sync is on again', async () => {
+      mocks.partnerOrigin.getSpaceCopyCleanup.mockResolvedValue({
+        ownerId: MEMBER_ID,
+        targetId: SPACE_ID,
+        state: CopyCleanupState.Running,
+        cursor: null,
+        total: 1,
+        done: 0,
+      });
+      mocks.partnerOrigin.getSpaceCopyAssetBatch.mockResolvedValue([COPY_1]);
+      mocks.partnerOrigin.getSpaceSync.mockResolvedValue({ state: PartnerBackfillState.Running } as never);
+
+      const status = await sut.handleRemoveSpaceCopies({ ownerId: MEMBER_ID, sharedSpaceId: SPACE_ID });
+
+      expect(status).toBe(JobStatus.Skipped);
+      expect(mocks.asset.updateAll).not.toHaveBeenCalled();
+      expect(mocks.partnerOrigin.advanceSpaceCopyCleanup).toHaveBeenCalledExactlyOnceWith(MEMBER_ID, SPACE_ID, {
+        cursor: null,
+        processed: 0,
         state: CopyCleanupState.Done,
       });
     });

@@ -86,6 +86,8 @@ Subcommands:
 
 </details>
 
+Give `--url` and `--key` together, or neither to use the saved sign-in. With only one of them, the command stops with an error.
+
 ### Upload flags and environment variables
 
 Every `frameleaf upload` flag can also be supplied through a matching `FRAMELEAF_*` environment variable.

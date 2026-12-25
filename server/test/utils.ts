@@ -484,6 +484,8 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
     unchanged: 0,
     tagged: [],
     untagged: [],
+    placed: [],
+    unplaced: [],
     locked: [],
     missing: [],
   });

@@ -237,6 +237,7 @@ export class PrintStoreService extends BaseService {
       client: { name: order.client?.name ?? '', email: order.client?.email ?? '' },
       status: order.status,
       fulfilment: order.fulfilment,
+      failure: order.failure,
       currency: order.currency,
       items: order.items.map((item) => ({
         captureId: item.captureId ?? null,

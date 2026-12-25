@@ -1107,7 +1107,6 @@ export class ICloudStagingService {
         leaseOwned &&
         Boolean(expectedAppleChecksum) &&
         received > 0 &&
-        received < resource.expectedSize &&
         isPreservablePartialError(error);
       if (keepPartial) {
         await file.sync().catch(() => {});

@@ -9,6 +9,7 @@ import { AlbumUserRole, Permission } from 'src/enum.js';
 import { personAlbumKind } from 'src/repositories/smart-album.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { localeOf } from 'src/utils/preferences.js';
 
 type LinkEdit = { linkedUserId?: string | null; keepSharedAlbum?: boolean };
@@ -97,7 +98,15 @@ export class PersonLinkService extends BaseService {
         throw new Error('The shared album was not created');
       }
     }
-    await this.smartAlbumRepository.syncPersonAlbum(album.id);
+    const changed = await this.smartAlbumRepository.syncPersonAlbum(album.id);
+    if (changed) {
+      await recordAlbumContents(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        changed.albumId,
+        changed.placed,
+        changed.removed,
+      );
+    }
     await BaseService.create(AlbumService, this).addUsers(auth, album.albumId, {
       albumUsers: [{ userId: linkedUserId, role: AlbumUserRole.Viewer }],
     });

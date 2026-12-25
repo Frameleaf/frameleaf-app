@@ -42,6 +42,13 @@
 
   let { query = '', personId = null, filter }: Props = $props();
 
+  /** Tiles the row shows at most. */
+  const SHOWN = 24;
+  /** The most the server returns at once, asked for when the filter dropped some of the first ones. */
+  const WIDE_SIZE = 100;
+  /** Wide pages of a person's videos looked through for ones the filter keeps. */
+  const MAX_PAGES = 10;
+
   type Found =
     | { kind: 'person'; person: { id: string; name: string; updatedAt?: string }; videos: PersonVideoDto[] }
     | { kind: 'scenes'; scenes: VideoSceneHitDto[] };
@@ -71,18 +78,37 @@
       }
       if (person) {
         loading = { kind: 'person', name: person.name };
-        const result = await getPersonVideoAppearances({ id: person.id, page: 1, size: 24 });
-        const videos = await keepVideosInFilter(scope, result.items);
+        let result = await getPersonVideoAppearances({ id: person.id, page: 1, size: SHOWN });
+        let videos = await keepVideosInFilter(scope, result.items);
+        if (videos.length < result.items.length && result.hasNextPage && current()) {
+          // the filter dropped some and there are more: look again from the start, in wide pages
+          videos = [];
+          for (let page = 1; page <= MAX_PAGES && videos.length < SHOWN && current(); page++) {
+            result = await getPersonVideoAppearances({ id: person.id, page, size: WIDE_SIZE });
+            const kept = await keepVideosInFilter(scope, result.items);
+            // a video found meanwhile moves the rest along, so a page can repeat one of the last
+            const seen = new Set(videos.map(({ assetId }) => assetId));
+            videos.push(...kept.filter(({ assetId }) => !seen.has(assetId)));
+            if (!result.hasNextPage) {
+              break;
+            }
+          }
+        }
         if (current()) {
-          found = { kind: 'person', person, videos };
+          found = { kind: 'person', person, videos: videos.slice(0, SHOWN) };
           remaining = result.remaining;
         }
       } else {
         loading = { kind: 'scenes' };
-        const result = await searchVideoScenes({ query: text, limit: 24 });
-        const scenes = await keepVideosInFilter(scope, result.items);
+        let result = await searchVideoScenes({ query: text, limit: SHOWN });
+        let scenes = await keepVideosInFilter(scope, result.items);
+        if (scenes.length < result.items.length && result.items.length === SHOWN && current()) {
+          // the filter dropped some and there may be more
+          result = await searchVideoScenes({ query: text, limit: WIDE_SIZE });
+          scenes = await keepVideosInFilter(scope, result.items);
+        }
         if (current()) {
-          found = { kind: 'scenes', scenes };
+          found = { kind: 'scenes', scenes: scenes.slice(0, SHOWN) };
           remaining = result.remaining;
         }
       }

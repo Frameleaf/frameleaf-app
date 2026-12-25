@@ -488,6 +488,16 @@ export class SpeechRepository {
     return !!(await this.source(operation, claimToken, tx));
   }
 
+  /** Drops what an operation has so far, to listen from the start. */
+  async restart(operation: MediaOperation, claimToken: string) {
+    return this.db.transaction().execute(async (tx) => {
+      if (!(await this.fence(tx, operation, claimToken))) return false;
+      await tx.deleteFrom('speech_window').where('operationId', '=', operation.id).execute();
+      await tx.deleteFrom('speech_checkpoint').where('operationId', '=', operation.id).execute();
+      return true;
+    });
+  }
+
   async saveChunk(
     operation: MediaOperation,
     claimToken: string,

@@ -884,6 +884,33 @@ describe(ICloudStagingService.name, () => {
     expect(await readFile(completedPath)).toEqual(content);
   });
 
+  it('keeps a fully downloaded file when the last database step fails', async () => {
+    const content = Buffer.from('downloaded-in-full');
+    const hash = appleFingerprintHash();
+    hash.update(content);
+    const item: ICloudResource = {
+      ...resource,
+      id: randomUUID(),
+      expectedSize: content.length,
+      source: { resource: { fileChecksum: hash.digest() } },
+    };
+    transport.download.mockResolvedValue({
+      stream: Readable.from([content]),
+      session: { version: 1 },
+      fingerprint: item.fingerprint,
+      size: content.length,
+      upstreamRanges: 'bytes' as const,
+    });
+    // the first call starts the download; the last one, before the file gets its final name, is refused a lock
+    repository.progress.mockResolvedValueOnce(true).mockRejectedValue(new Error('lock_timeout'));
+    await expect(sut.download(connection, item)).rejects.toThrow('lock_timeout');
+    expect(await readdir(join(root, item.id))).toEqual([expect.stringMatching(/^resume-[\da-f]{32}\.partial$/)]);
+
+    repository.progress.mockReset().mockResolvedValue(true);
+    expect(await readFile(await sut.download(connection, item))).toEqual(content);
+    expect(transport.download).toHaveBeenCalledOnce();
+  });
+
   it('promotes a complete sequential partial without sidecar after verifying Apple checksum, and rejects zero-byte resources', async () => {
     const content = Buffer.from('already-complete-before-crash');
     const checksum = (() => {

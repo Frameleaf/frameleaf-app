@@ -126,6 +126,16 @@ describe(SystemMetadataRepository.name, () => {
     }
   });
 
+  it('deletes top-level entries without disturbing the others', async () => {
+    const sut = new SystemMetadataRepository(defaultDatabase);
+    const key = 'test-delete-entries' as SystemMetadataKey;
+    await sut.setEntry(key, 'attempt-1', '0', { sha256: 'a' });
+    await sut.setEntry(key, 'attempt-2', '0', { sha256: 'b' });
+    await sut.setEntry(key, 'attempt-3', '0', { sha256: 'c' });
+    await sut.deleteEntries(key, ['attempt-1', 'attempt-3', 'missing']);
+    await expect(sut.get(key)).resolves.toEqual({ 'attempt-2': { '0': { sha256: 'b' } } });
+  });
+
   it('merges into a studio payment account as stored now, and never makes one up', async () => {
     const sut = new SystemMetadataRepository(defaultDatabase);
     await sut.delete(SystemMetadataKey.ClientsPayments);

@@ -1,6 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { Kysely } from 'kysely';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { SharedLinkType } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
@@ -47,6 +47,40 @@ describe('shared-link owner authentication', () => {
       await expect(authenticate()).resolves.toMatchObject({ user: { id: user.id } });
     },
   );
+});
+
+describe('shared-link items', () => {
+  const setup = async () => {
+    const { ctx } = newMediumService(AuthService, {
+      database,
+      real: [SharedLinkRepository],
+      mock: [LoggingRepository],
+    });
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const create = (assetIds: string[]) =>
+      ctx.get(SharedLinkRepository).create({
+        userId: user.id,
+        allowUpload: false,
+        key: randomBytes(50),
+        type: SharedLinkType.Individual,
+        assetIds,
+      });
+    const links = () => database.selectFrom('shared_link').select('id').where('userId', '=', user.id).execute();
+    return { asset, create, links };
+  };
+
+  it('saves a selection larger than one statement may have parameters', async () => {
+    const { asset, create, links } = await setup();
+    await create(Array.from({ length: 40_000 }, () => asset.id));
+    await expect(links()).resolves.toHaveLength(1);
+  });
+
+  it('leaves no empty link behind when its items cannot be saved', async () => {
+    const { asset, create, links } = await setup();
+    await expect(create([asset.id, randomUUID()])).rejects.toThrow();
+    await expect(links()).resolves.toHaveLength(0);
+  });
 });
 
 /** FL-1795: the list a page at a time. */

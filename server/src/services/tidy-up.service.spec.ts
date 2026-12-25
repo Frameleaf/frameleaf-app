@@ -29,7 +29,18 @@ const careRule = (overrides: Partial<ClassificationCareRule> = {}) =>
     ...overrides,
   }) as ClassificationCareRule;
 
-const outcome = { added: 0, suggested: 0, removed: 0, unchanged: 0, tagged: [], untagged: [], locked: [], missing: [] };
+const outcome = {
+  added: 0,
+  suggested: 0,
+  removed: 0,
+  unchanged: 0,
+  tagged: [],
+  untagged: [],
+  placed: [],
+  unplaced: [],
+  locked: [],
+  missing: [],
+};
 
 describe(TidyUpService.name, () => {
   let repository: Record<string, Mock<(...args: any[]) => unknown>>;
@@ -53,7 +64,7 @@ describe(TidyUpService.name, () => {
       updateRule: vi.fn(),
       plan: vi.fn().mockResolvedValue({ assetIds: ['a'], durable: false, truncated: false }),
       apply: vi.fn(),
-      emitTagEvents: vi.fn(),
+      announce: vi.fn(),
     };
     albums = { create: vi.fn().mockResolvedValue({ id: 'collection' }) };
     mediaOperations = { createBulk: vi.fn() };
@@ -225,7 +236,7 @@ describe(TidyUpService.name, () => {
       await sut.decide(auth, { assetIds: ['a', 'b', 'c'], decision: 'keep' });
       expect(repository.decide).toHaveBeenCalledWith(memes, ['a', 'b'], ClassificationMatchDecision.Rejected);
       expect(repository.decide).toHaveBeenCalledWith(chat, ['a', 'c'], ClassificationMatchDecision.Rejected);
-      expect(classification.emitTagEvents).toHaveBeenCalledTimes(2);
+      expect(classification.announce).toHaveBeenCalledTimes(2);
     });
 
     it('undo puts only what the person archived back up for review', async () => {

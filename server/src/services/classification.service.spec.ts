@@ -54,6 +54,8 @@ const emptyOutcome = {
   unchanged: 0,
   tagged: [],
   untagged: [],
+  placed: [],
+  unplaced: [],
   locked: [],
   missing: [],
 };
@@ -417,6 +419,26 @@ describe(ClassificationService.name, () => {
       expect(mocks.classification.apply).toHaveBeenCalledWith(rule, ['a', 'b'], new Map([['a', null]]));
     });
 
+    it('sends what it put in the album to members syncing a space that holds it', async () => {
+      const auth = factory.auth();
+      const rule = ruleOf({ ownerId: auth.user.id });
+      mocks.classification.getRule.mockResolvedValue(rule);
+      mocks.classification.findMatches.mockResolvedValue([{ assetId: 'a', score: null }]);
+      mocks.classification.apply.mockResolvedValue({ ...emptyOutcome, added: 1, placed: ['a'] });
+      mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue(['space']);
+      mocks.partnerOrigin.getSyncedSpaceUserIds.mockResolvedValue(['member']);
+
+      await sut.applyBulkBatch(auth, rule.id, ['a']);
+
+      expect(mocks.partnerOrigin.getSyncedSpaceIdsForAlbum).toHaveBeenCalledWith(rule.albumId);
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: 'space', sourceAssetId: 'a', targetOwnerId: 'member' },
+        },
+      ]);
+    });
+
     it('reports an item the rule could not touch, locked or gone, as skipped rather than done', async () => {
       const auth = factory.auth();
       const rule = ruleOf({ ownerId: auth.user.id });
@@ -429,6 +451,8 @@ describe(ClassificationService.name, () => {
         unchanged: 3,
         tagged: [],
         untagged: [],
+        placed: [],
+        unplaced: [],
         locked: ['b'],
         missing: ['c'],
       });

@@ -116121,7 +116121,7 @@
       "ChangePasswordDto": {
         "properties": {
           "invalidateSessions": {
-            "default": false,
+            "default": true,
             "description": "Invalidate all other sessions",
             "type": "boolean"
           },
@@ -184731,6 +184731,7 @@
             "type": "string"
           },
           "failure": {
+            "description": "Why it failed: `failed`, `refunded` or `cancelled` (translate these), or the reason as text",
             "nullable": true,
             "type": "string"
           },
@@ -185806,6 +185807,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "failure": {
+            "description": "Why it failed: `failed`, `refunded` or `cancelled` (translate these), or the reason as text",
+            "nullable": true,
+            "type": "string"
+          },
           "fee": {
             "description": "Frameleaf’s fee",
             "maximum": 9007199254740991,
@@ -185813,6 +185819,7 @@
             "type": "integer"
           },
           "fulfilment": {
+            "description": "`preparing`, `submitted` or `failed` (see failure)",
             "type": "string"
           },
           "id": {
@@ -185854,6 +185861,7 @@
           "createdAt",
           "currency",
           "earnings",
+          "failure",
           "fee",
           "fulfilment",
           "id",

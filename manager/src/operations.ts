@@ -3686,11 +3686,15 @@ export class Operations {
       const using = this.installation()?.databasePath ?? review.current.databasePath;
       this.store.set('retained-database-directories', [...new Set([...retained, using])]);
       const databaseBytes = Math.max(1024 ** 3, (await stat(dump)).size * 4);
+      const compose = JSON.parse(await readFile(composeFile, 'utf8'));
       const installation: Installation = {
         ...previous,
+        // The checkpoint's record leaves the HTTPS port out. Saved secure addresses name the one in use now.
+        httpsPort:
+          review.current.httpsPort ??
+          (Number(compose.services['frameleaf-server']?.environment?.FRAMELEAF_HOST_HTTPS_PORT) || null),
         databasePath: await this.databaseStorage.allocate(previous.databaseRoot, previous.id, databaseBytes),
       };
-      const compose = JSON.parse(await readFile(composeFile, 'utf8'));
       const data = compose.services.database.volumes.find((v: any) => v.target === '/var/lib/postgresql');
       data.source = installation.databasePath.replaceAll('$', () => '$$');
       await atomicSecret(join(this.directory(), DATABASE_PASSWORD_FILE), review.recovery.databasePassword);
@@ -3710,6 +3714,8 @@ export class Operations {
       // The compose.json above carries these settings; the next render must not bring newer ones back.
       this.store.set('application-config', review.recovery.application);
       this.store.set('installation', installation);
+      // A checkpoint from before Manager published HTTPS lacks the port, and Manager asks only once per start.
+      await this.applyHttpsPort(installation);
       await this.docker.compose(this.directory(), installation.project, 'up', ['database']);
       const database = await this.targetDatabase();
       await this.docker.verifyDump(database, dump);

@@ -279,6 +279,7 @@ describe('PrintStoreOrders', () => {
           client: { name: 'Priya Bennett', email: 'priya@example.com' },
           status: 'reprint',
           fulfilment: 'sandbox',
+          failure: null,
           currency: 'CAD',
           items: [
             {
@@ -305,5 +306,37 @@ describe('PrintStoreOrders', () => {
     expect(screen.getByText(copy('frameleaf_clients_print_reprint_note'))).toBeInTheDocument();
     // lab cost and fee together, for the order
     expect(screen.getByText('CA$48.30')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['cancelled', copy('frameleaf_prints_order_cancelled')],
+    ['failed', copy('frameleaf_prints_fulfilment_failed_title')],
+    ['The lab is closed.', 'The lab is closed.'],
+  ])('says why an order was stopped (%s) instead of where it was', async (failure, text) => {
+    vi.mocked(printStoreApi.orders).mockResolvedValue({
+      summary: { orders: 1, sales: 0, cost: 0, fee: 0, earnings: 0 },
+      orders: [
+        {
+          id: 'order',
+          number: '3042',
+          createdAt: '2026-12-08T12:00:00Z',
+          shootId: 'shoot-1',
+          shootName: 'Bennett family',
+          client: { name: 'Priya Bennett', email: 'priya@example.com' },
+          status: 'printing',
+          fulfilment: 'failed',
+          failure,
+          currency: 'CAD',
+          items: [],
+          total: 0,
+          cost: 0,
+          fee: 0,
+          earnings: 0,
+        },
+      ],
+    });
+    render(PrintStoreOrders, { feeRate: 0.1, currency: 'CAD' });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(copy('frameleaf_clients_print_status_printing'))).not.toBeInTheDocument();
   });
 });

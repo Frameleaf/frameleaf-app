@@ -1440,11 +1440,16 @@ export class MetadataService extends BaseService {
     }
 
     const keptLocked = this.resolveKeptLockedProperties(lockedProperties, asset, job.releaseDateLock);
-    await this.assetRepository.unlockProperties(
+    const unlocked = await this.assetRepository.unlockProperties(
       asset.id,
       lockedProperties.filter((property) => !keptLocked.has(property)),
       kysely,
+      asset.exifInfo.updateId,
     );
+    if (unlocked === false) {
+      // Edited while the file was being written: the locks stay, so the newer values are written too, not read over.
+      await this.jobRepository.queue({ name: JobName.SidecarWrite, data: job });
+    }
 
     return JobStatus.Success;
   }
