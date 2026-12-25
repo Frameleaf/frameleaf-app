@@ -311,6 +311,19 @@ export class PrintRepository {
     return rows.map(({ id }) => id);
   }
 
+  /**
+   * Paid Cloud orders that could not be made and that Cloud has not been told about (`_supplyReported`). After 180 days
+   * a card payment can't be returned any more, so older ones are left alone.
+   */
+  async getUnreportedFailedOrders(): Promise<PrintOrderRow[]> {
+    const { rows } = await sql<PrintOrderRow>`
+      SELECT * FROM print_order
+      WHERE fulfilment = 'failed' AND payment = 'paid' AND "cloudOrderId" NOT LIKE 'sandbox-%'
+        AND events->>'_supplyReported' IS NULL AND "createdAt" > now() - interval '180 days'
+      ORDER BY "createdAt" DESC LIMIT 1000`.execute(this.db);
+    return rows;
+  }
+
   /** Orders the lab still has, whose status can still change. */
   async getOpenOrderIds(): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`

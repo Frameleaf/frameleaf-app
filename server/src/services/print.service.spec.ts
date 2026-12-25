@@ -95,6 +95,7 @@ describe(PrintService.name, () => {
     prints.getHiddenFromOthers.mockResolvedValue(new Set());
     prints.getOrderByKey.mockResolvedValue(undefined);
     prints.getPendingOrders.mockResolvedValue([]);
+    prints.getUnreportedFailedOrders.mockResolvedValue([]);
     prints.getHiddenFromSession.mockResolvedValue(new Set());
     prints.getAssetFacts.mockResolvedValue([facts()]);
     let stored = orderRow();
@@ -1223,6 +1224,80 @@ describe(PrintService.name, () => {
       await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Success);
       expect(printCloudRefresh.refreshUploadSlots).toHaveBeenCalledWith(ME, cloudOrderId);
       expect(printCloudRefresh.submitFiles).toHaveBeenCalledWith(ME, cloudOrderId, ['fresh-file-1']);
+    });
+
+    describe('telling Cloud an order can’t be made', () => {
+      const cloudOrderId = '11111111-1111-4111-8111-111111111111';
+      const reported = { events: expect.objectContaining({ _supplyReported: expect.any(String) }) };
+      let stored: PrintOrderRow;
+      let printCloud: Record<'link' | 'pullEvents' | 'reportCannotSupply', ReturnType<typeof vi.fn>>;
+
+      beforeEach(() => {
+        // a photo without a file to print from, so the order can never be made
+        const item = { ...line, revisionId: null, projectId: null, crop: null, title: 'P', detail: '', unitPrice: 1 };
+        stored = orderRow({ cloudOrderId, items: [item], events: { _checkoutUrl: 'kept' } });
+        prints.getPrintSource.mockResolvedValue(undefined);
+        prints.getOrder.mockImplementation(() => Promise.resolve(stored));
+        prints.updateOrder.mockImplementation((_id, patch) =>
+          Promise.resolve((stored = { ...stored, ...patch } as PrintOrderRow)),
+        );
+        prints.getPreparingOrderIds.mockResolvedValue([]);
+        prints.getOpenOrderIds.mockResolvedValue([]);
+        prints.purgeUnpaidOrders.mockResolvedValue(undefined);
+        prints.purgeTrashedProjects.mockResolvedValue([]);
+        mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
+        mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+        printCloud = {
+          link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+          pullEvents: vi.fn().mockResolvedValue([]),
+          reportCannotSupply: vi.fn(),
+        };
+        Object.assign(sut, { printCloud });
+      });
+
+      it('reports it once the failure is recorded, and tells the owner', async () => {
+        printCloud.reportCannotSupply.mockImplementation(() => {
+          expect(stored.fulfilment).toBe('failed');
+          return Promise.resolve('settled');
+        });
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+        expect(printCloud.reportCannotSupply).toHaveBeenCalledExactlyOnceWith(ME, cloudOrderId);
+        expect(stored).toMatchObject({ fulfilment: 'failed', ...reported });
+        expect(stored.events._checkoutUrl).toBe('kept');
+        expect(mocks.notification.create).toHaveBeenCalledTimes(1);
+      });
+
+      it('reports it again every night until Cloud has answered', async () => {
+        prints.getUnreportedFailedOrders.mockImplementation(() =>
+          Promise.resolve(stored.fulfilment === 'failed' && !stored.events._supplyReported ? [stored] : []),
+        );
+        printCloud.reportCannotSupply.mockResolvedValueOnce('later').mockResolvedValueOnce('later');
+        printCloud.reportCannotSupply.mockResolvedValue('settled');
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+        await sut.handleOrderSync();
+        expect(stored.events._supplyReported).toBeUndefined();
+        await sut.handleOrderSync();
+        expect(stored).toMatchObject({ fulfilment: 'failed', ...reported });
+        await sut.handleOrderSync();
+        expect(printCloud.reportCannotSupply).toHaveBeenCalledTimes(3);
+        expect(mocks.notification.create).toHaveBeenCalledTimes(1);
+      });
+
+      it('follows an order the lab already has, instead of calling it failed', async () => {
+        printCloud.reportCannotSupply.mockResolvedValue('submitted');
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Success);
+        expect(stored).toMatchObject({ fulfilment: 'submitted', failure: null, submittedAt: expect.any(Date) });
+        expect(mocks.notification.create).not.toHaveBeenCalled();
+      });
+
+      it('has nothing to report for a sandbox order, or while this server is not linked', async () => {
+        printCloud.link.mockResolvedValue(null);
+        await sut.handleOrderSync();
+        expect(prints.getUnreportedFailedOrders).not.toHaveBeenCalled();
+        stored = { ...stored, cloudOrderId: 'sandbox-1' };
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+        expect(printCloud.reportCannotSupply).not.toHaveBeenCalled();
+      });
     });
 
     it('makes an order Cloud says is paid after this server had marked it failed', async () => {
