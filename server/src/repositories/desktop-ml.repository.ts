@@ -46,8 +46,8 @@ type Task = Selectable<DesktopMlTaskTable>;
 const householdMatch = (devices: readonly string[]) =>
   devices.length > 0 ? sql`OR d.id IN (${sql.join(devices.map((id) => sql`${id}::uuid`))})` : sql``;
 /**
- * Which tasks a computer may be given and may read: its own account's, and (FL-1484) another account's only on
- * a computer that works on everyone's photos, and only for a known photo that is not Locked. It fails closed: a
+ * Which tasks a computer may be given and may read: its own account's, and (FL-1484 / FL-2433) another account's
+ * on a computer that works on everyone's photos for any known photo (including Locked photos). It fails closed: a
  * task that does not say which photo it is from (`disclosure.source`) stays on its owner's own computers, as a
  * gallery guest's selfie does (FL-1058).
  */
@@ -55,8 +55,7 @@ const mayRun = (worker: { ownerId: string; household: boolean }) =>
   worker.household
     ? sql<boolean>`(desktop_ml_task."ownerId" = ${worker.ownerId}::uuid OR (
         desktop_ml_task.disclosure -> 'source' ->> 'assetId' IS NOT NULL
-        AND desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'
-        AND NOT ${lockedAssetIdExists(sql`(desktop_ml_task.disclosure -> 'source' ->> 'assetId')::uuid`)}))`
+        AND desktop_ml_task.disclosure ->> 'workload' IS DISTINCT FROM 'guest-face'))`
     : sql<boolean>`desktop_ml_task."ownerId" = ${worker.ownerId}::uuid`;
 type Attempt = Selectable<DesktopMlAttemptTable>;
 type TaskMetadata = Omit<Task, 'input'>;
@@ -775,14 +774,7 @@ export class DesktopMlRepository implements OnModuleDestroy {
             workloadSpecs.map((item) => sql`(${item.workload}::text, ${item.queue}::text, ${item.names}::text[])`),
           );
           const ownerCondition = worker.household
-            ? sql`AND NOT (
-                j.data->>'id' ~ ${UUID_TEXT_PATTERN}
-                AND ${lockedAssetIdExists(sql`(j.data->>'id')::uuid`)}
-                AND NOT EXISTS (
-                  SELECT 1 FROM asset a
-                  WHERE a.id = (j.data->>'id')::uuid AND a."ownerId" = ${worker.ownerId}::uuid AND a."deletedAt" IS NULL
-                )
-              )`
+            ? sql``
             : sql`AND j.data->>'id' ~ ${UUID_TEXT_PATTERN} AND EXISTS (
                 SELECT 1 FROM asset a
                 WHERE a.id = (j.data->>'id')::uuid AND a."ownerId" = ${worker.ownerId}::uuid AND a."deletedAt" IS NULL

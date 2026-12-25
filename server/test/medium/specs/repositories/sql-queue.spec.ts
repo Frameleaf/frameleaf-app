@@ -66,23 +66,30 @@ describe('PostgreSQL queue', () => {
     await store.initialize([], workerB);
   });
 
-  it('counts photo-details follow-up steps apart from the photos still to read (FL-1272)', async () => {
+  it('counts photo-details and visual-search follow-up steps apart from the photos still to process (FL-1272, FL-2433)', async () => {
     const metadata = QueueName.MetadataExtraction;
-    await store.initialize([metadata]);
+    const search = QueueName.SmartSearch;
+    await store.initialize([metadata, search]);
     const before = await store.counts(metadata);
-    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const beforeSearch = await store.counts(search);
+    const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     await store.enqueue([
       intent({ queue: metadata, name: JobName.AssetExtractMetadata, data: { id: ids[0] } }),
       intent({ queue: metadata, name: JobName.AssetMetadataPostprocess, data: { id: ids[1] } }),
       intent({ queue: metadata, name: JobName.AssetMetadataPostprocess, data: { id: ids[2] } }),
+      intent({ queue: search, name: JobName.SmartSearch, data: { id: ids[3] } }),
+      intent({ queue: search, name: JobName.SmartSearchPostprocess, data: { id: ids[4] } }),
     ]);
     try {
       const after = await store.counts(metadata);
       expect(after.waiting - before.waiting).toBe(3);
       expect((after.followUp ?? 0) - (before.followUp ?? 0)).toBe(2);
+      const afterSearch = await store.counts(search);
+      expect(afterSearch.waiting - beforeSearch.waiting).toBe(2);
+      expect((afterSearch.followUp ?? 0) - (beforeSearch.followUp ?? 0)).toBe(1);
       expect((await store.counts(queue)).followUp).toBeUndefined();
     } finally {
-      await sql`delete from job where queue = ${metadata} and data->>'id' = any(${ids}::text[])`.execute(db);
+      await sql`delete from job where queue in (${metadata}, ${search}) and data->>'id' = any(${ids}::text[])`.execute(db);
     }
   });
 

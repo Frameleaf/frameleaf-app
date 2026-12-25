@@ -1234,6 +1234,7 @@ const reportedJobsForRun = (name: string) => {
  */
 const QUEUE_ITEM_JOBS: Partial<Record<string, string>> = {
   [QueueName.ThumbnailGeneration]: JobName.AssetGenerateThumbnails,
+  [QueueName.SmartSearch]: JobName.SmartSearch,
 };
 
 /**
