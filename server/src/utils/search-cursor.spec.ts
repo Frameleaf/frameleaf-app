@@ -13,6 +13,8 @@ suite('search cursor utilities', () => {
       }
     });
   });
+  test('carries the size of the first page', () =>
+    expect(decodeCursor(encodeCursor(120, 90))).toEqual({ offset: 120, lead: 90 }));
   suite('decodeSearchCursor', () => {
     test('defaults to offset 0 when cursor is omitted', () => expect(decodeCursor(undefined)).toEqual({ offset: 0 }));
     const malformedCursors: Array<[string, string]> = [
@@ -24,6 +26,7 @@ suite('search cursor utilities', () => {
       ['a JSON null payload', toBase64UrlJson(null)],
       ['a negative offset value', toBase64UrlJson({ offset: -1 })],
       ['a non-integer offset value', toBase64UrlJson({ offset: 1.5 })],
+      ['a first page of no results', toBase64UrlJson({ offset: 5, lead: 0 })],
       ['a string offset value', toBase64UrlJson({ offset: '5' })],
     ];
     test.each(malformedCursors)('throws BadRequestException for %s', (_description, rawCursor) =>

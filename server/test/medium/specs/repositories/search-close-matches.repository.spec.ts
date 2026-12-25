@@ -150,6 +150,17 @@ describe('close matches of a search by meaning (FL-1393)', () => {
       expect(ids[90]).toBe(namedId);
     });
 
+    it('neither repeats nor drops a photo when the page size changes on the way', async () => {
+      const { repository, scope } = await large(400);
+      const page = (take: number, skip: number) =>
+        repository.searchSmartV3({ take, skip, lead: 90 }, { filter: {}, embedding, query: 'lake house' }, scope);
+      const pages = [await page(90, 0), await page(30, 90), await page(300, 120)];
+      const ids = pages.flatMap(({ items }) => items.map(({ id }) => id));
+
+      expect(ids).toHaveLength(401);
+      expect(new Set(ids).size).toBe(401);
+    });
+
     it('ranks every candidate when the nearest do not fill the page', async () => {
       const { repository, scope, namedId } = await large(400);
       const rank = { embedding, query: 'lake house', line: { unrelated: 0.8, atLeast: 0.81 } };

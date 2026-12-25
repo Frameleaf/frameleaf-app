@@ -476,13 +476,14 @@ export class SearchRepository {
   /**
    * Ranking a photo costs reads all over the vector index, so a first page ranks only the nearest
    * `SMART_SEARCH_LEAD_CANDIDATES`. When those do not fill it, the full set is ranked, so a search with few
-   * matches still finds photos by their words. Later pages rank the full set less what the first page showed.
+   * matches still finds photos by their words. Later pages rank the full set less what the first page showed,
+   * whose size is `lead` (this page's own when it is not given).
    */
   private async rankSmartSearch<O extends object>(
     trx: Kysely<DB>,
     matched: SelectQueryBuilder<DB, any, O>,
     options: SmartRankOptions,
-    { take, skip }: { take: number; skip: number },
+    { take, skip, lead: firstPage = take }: { take: number; skip: number; lead?: number },
   ) {
     await configureHnswSession(trx);
     const rank = async (candidates: number, page: { take: number; skip: number }, shown: string[] = []) => {
@@ -500,8 +501,7 @@ export class SearchRepository {
       );
     };
 
-    // every page has the size of the first; one that asks for more than was shown so far cannot have
-    const leadSize = skip === 0 ? take : Math.min(take, skip);
+    const leadSize = skip === 0 ? take : Math.min(firstPage, skip);
     if (leadSize < SMART_SEARCH_LEAD_CANDIDATES) {
       const lead = await rank(SMART_SEARCH_LEAD_CANDIDATES, { take: leadSize, skip: 0 });
       if (lead.hasNextPage) {
@@ -1230,7 +1230,7 @@ export class SearchRepository {
 
   @GenerateSql(...searchSmartV3Examples)
   searchSmartV3(
-    pagination: PaginationOptions,
+    pagination: PaginationOptions & { lead?: number },
     options: Omit<AssetSearchBuilderV3Options, 'order'> & SmartRankOptions,
     scope: AssetSearchScope,
   ) {
@@ -1241,7 +1241,7 @@ export class SearchRepository {
           trx,
           searchAssetBuilder(trx, options, scope).select(columns.searchAsset).select(isLocked('asset').as('isLocked')),
           options,
-          { take: pagination.take, skip: pagination.skip ?? 0 },
+          { take: pagination.take, skip: pagination.skip ?? 0, lead: pagination.lead },
         ),
       );
   }
@@ -1308,7 +1308,10 @@ export class SearchRepository {
       );
   }
 
-  /** Ranks one candidate more than the cap: that one only says whether there are more than the count. */
+  /**
+   * Counts matches among the candidates paging can reach, not across the whole library. One candidate more than
+   * the cap is ranked, and `capped` says whether that one matches too when every candidate before it does.
+   */
   private async countSmartMatches(trx: Kysely<DB>, matched: SelectQueryBuilder<DB, any, any>, rank: SmartRankOptions) {
     await configureHnswSession(trx);
     const { total, more } = await this.smartMatches(trx, matched.select('asset.id'), rank, SMART_SEARCH_COUNT_CAP + 1)

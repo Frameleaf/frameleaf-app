@@ -3,16 +3,18 @@ import z from 'zod';
 
 const cursorSchema = z.object({
   offset: z.int().min(0),
+  /** How many results the first page held, when later pages leave those out (`rankSmartSearch`). */
+  lead: z.int().min(1).max(1000).optional(),
 });
 
 type CursorPayload = z.infer<typeof cursorSchema>;
 
-export const encodeSearchCursor = (offset: number): string => {
-  const payload: CursorPayload = { offset };
+export const encodeSearchCursor = (offset: number, lead?: number): string => {
+  const payload: CursorPayload = { offset, lead };
   return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 };
 
-export const decodeSearchCursor = (cursor?: string): { offset: number } => {
+export const decodeSearchCursor = (cursor?: string): CursorPayload => {
   if (cursor === undefined) {
     return { offset: 0 };
   }

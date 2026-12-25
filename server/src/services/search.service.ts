@@ -736,7 +736,7 @@ export class SearchService extends BaseService {
     }
 
     // FL-1655: the ranking is over a fixed set of candidates, so a page is an offset into it
-    const { offset } = decodeSearchCursor(dto.cursor);
+    const { offset, lead } = decodeSearchCursor(dto.cursor);
     requireSuppressedOnlyAccess(auth, dto.suppressedOnly);
     if (dto.query && !hasSearchWords(dto.query)) {
       // the request is still checked, so a search that is not allowed says so whatever its words
@@ -760,7 +760,7 @@ export class SearchService extends BaseService {
 
     const size = dto.size ?? 100;
     const { hasNextPage, items } = await this.searchRepository.searchSmartV3(
-      { take: size, skip: offset },
+      { take: size, skip: offset, lead },
       {
         filter,
         withExif: dto.withExif,
@@ -779,7 +779,7 @@ export class SearchService extends BaseService {
       items,
       { auth },
       {
-        nextCursor: hasNextPage ? encodeSearchCursor(offset + size) : null,
+        nextCursor: hasNextPage ? encodeSearchCursor(offset + size, offset === 0 ? size : lead) : null,
         // as in `searchSmart`: a first page that is close all through does not say where the line falls
         closeMatches: closeMatches === items.length && hasNextPage ? undefined : closeMatches,
       },
