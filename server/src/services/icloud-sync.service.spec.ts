@@ -1130,6 +1130,27 @@ describe(ICloudSyncService.name, () => {
       );
     });
 
+    it.each(['55P03', '40P01'])(
+      'does not count a lost database lock (%s) as a failed try of the photo',
+      async (code) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        try {
+          repository.resource.mockResolvedValue({ ...resource, status: 'staging' });
+          recovery.reconcile.mockRejectedValueOnce(Object.assign(new Error('lock timeout'), { code }));
+          const started = Date.now();
+          const run = sut.run(operation(), 'token');
+          await vi.runAllTimersAsync();
+          await run;
+          expect(repository.waitForClaim).toHaveBeenCalledWith(resource, expect.any(Date), 'icloud_transfer_failed');
+          expect((repository.waitForClaim.mock.calls[0][1] as Date).getTime()).toBeGreaterThan(started);
+          expect(repository.finish).not.toHaveBeenCalled();
+          expect(staging.cleanup).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
     it('preserves a committed edited receipt and retries its local wake before finalization', async () => {
       const committed = {
         ...resource,
@@ -2104,6 +2125,43 @@ describe(ICloudSyncService.name, () => {
         await vi.runAllTimersAsync();
         await done;
         expect(operations.complete).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('records before it reconciles while a download runs, and still reconciles within two intervals', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        staging.download.mockImplementation(async () => {
+          await held;
+          return '/private/complete';
+        });
+        const events: { name: string; at: number }[] = [];
+        operations.setBulkResult.mockImplementation(() => {
+          events.push({ name: 'record', at: Date.now() });
+          return Promise.resolve(working);
+        });
+        albums.reconcile.mockImplementation(() => {
+          events.push({ name: 'reconcile', at: Date.now() });
+          return Promise.resolve(true);
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(ICLOUD_RECORD_INTERVAL_MS * 8);
+        const whileDownloading = [...events];
+        release();
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(whileDownloading[0].name).toBe('record');
+        const reconciled = whileDownloading.filter(({ name }) => name === 'reconcile').map(({ at }) => at);
+        expect(reconciled.length).toBeGreaterThanOrEqual(3);
+        for (const [index, at] of reconciled.slice(1).entries()) {
+          expect(at - reconciled[index]).toBeLessThanOrEqual(ICLOUD_RECORD_INTERVAL_MS * 2);
+        }
       } finally {
         vi.useRealTimers();
       }

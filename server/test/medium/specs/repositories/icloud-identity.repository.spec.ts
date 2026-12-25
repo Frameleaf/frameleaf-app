@@ -353,19 +353,22 @@ describe(ICloudIdentityRepository.name, () => {
       await expect(sut.claims(connection.ownerId, [ASSET])).resolves.toEqual([]);
     });
 
-    it('parks a resource the device holds without counting an attempt', async () => {
+    it.each([
+      ['the device holds', undefined, 'icloud_claimed'],
+      ['that lost a database lock', 'icloud_transfer_failed', 'icloud_transfer_failed'],
+    ])('parks a resource %s without counting an attempt', async (_case, reason, lastError) => {
       const { rows } = await sql<{ id: string }>`
         UPDATE public.icloud_resource SET status = 'staging', "leaseToken" = gen_random_uuid(),
           "leaseExpiresAt" = now() + interval '1 minute' WHERE role = 'original' RETURNING id
       `.execute(db);
       const resource = (await sync.resource(rows[0].id))!;
       const until = new Date(Date.now() + 600_000);
-      await sync.waitForClaim(resource, until);
+      await sync.waitForClaim(resource, until, reason);
       expect(await sync.resource(rows[0].id)).toMatchObject({
         status: 'pending',
         attempts: resource.attempts,
         leaseToken: null,
-        lastError: 'icloud_claimed',
+        lastError,
       });
     });
 

@@ -125,6 +125,8 @@ export const ICLOUD_MAX_CONNECTIONS = 20;
  * run at most this often instead of after every item; at 100 downloads at a time they would dominate.
  */
 export const ICLOUD_RECORD_INTERVAL_MS = 5000;
+/** How long a photo waits after losing a database lock before it is tried again. */
+const ICLOUD_LOCK_RETRY_MS = 60_000;
 /**
  * A run that has stayed on one piece of work this long says which, every heartbeat, until it moves. On 1.3.4 a run
  * kept its heartbeat for over two hours while doing nothing, and no line said what it was waiting for.
@@ -2376,6 +2378,12 @@ export class ICloudSyncService {
         this.logger.warn(`iCloud item ${resource.id} not transferred: ${reason} (${errorKind(error)})`);
       }
       const current = await this.repository.resource(resource.id);
+      if (isLockContention(error) && current?.status !== 'committed') {
+        // A busy database says nothing about the photo: it must not use up its tries, which end in "failed" and a
+        // deleted staged file.
+        await this.repository.waitForClaim(resource, new Date(Date.now() + ICLOUD_LOCK_RETRY_MS), reason);
+        return;
+      }
       await this.finishResource(
         resource,
         current?.status === 'committed' ? 'committed' : editReason ? 'needs-review' : 'retry',

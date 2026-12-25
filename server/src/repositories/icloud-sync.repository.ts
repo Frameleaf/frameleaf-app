@@ -2682,11 +2682,12 @@ export class ICloudSyncRepository {
   }
   /**
    * FL-296: a device holds this item's claim, so the sync waits (no attempt counted) and looks again
-   * when the claim runs out; by then the device's upload is usually there to reuse.
+   * when the claim runs out; by then the device's upload is usually there to reuse. An item that lost a wait
+   * for a database lock is handed back the same way, with that as its `reason`, and keeps its staged file.
    */
-  async waitForClaim(resource: ICloudResource, until: Date): Promise<void> {
+  async waitForClaim(resource: ICloudResource, until: Date, reason = 'icloud_claimed'): Promise<void> {
     await this.active(async (db) => {
-      await sql`UPDATE public.icloud_resource SET status = 'pending', "lastError" = 'icloud_claimed',
+      await sql`UPDATE public.icloud_resource SET status = 'pending', "lastError" = ${reason},
         "leaseToken" = NULL, "leaseExpiresAt" = NULL,
         "reservedBytes" = CASE WHEN "stagingPath" IS NULL THEN 0 ELSE "reservedBytes" END,
         "nextAttemptAt" = ${until}, "updatedAt" = now()
