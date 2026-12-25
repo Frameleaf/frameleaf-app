@@ -61,9 +61,9 @@ import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import {
-  onSharedSpaceAlbumUnlinked,
   queueSharedSpaceAlbumCopies,
   startSharedSpaceSync,
+  stopRemovedSpaceContentFollowing,
   stopSharedSpaceSync,
 } from 'src/services/partner-copy.service.js';
 import { requireEntityAccess } from 'src/utils/access.js';
@@ -572,6 +572,10 @@ export class SharedSpaceService extends BaseService {
         subject: album.albumName,
       });
     }
+    if (before?.includeSubAlbums) {
+      // shared again without its sub-albums: copies of those stop following
+      await stopRemovedSpaceContentFollowing({ partnerOrigin: this.partnerOriginRepository }, id);
+    }
     await queueSharedSpaceAlbumCopies(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
       id,
@@ -592,7 +596,7 @@ export class SharedSpaceService extends BaseService {
     requireUnlinkRights(space, auth.user.id, link.linkedById);
 
     await this.announceSubAlbumAccess(auth, await this.albumUserRepository.deleteLinkedAlbum(id, albumId));
-    await onSharedSpaceAlbumUnlinked({ partnerOrigin: this.partnerOriginRepository }, id, albumId);
+    await stopRemovedSpaceContentFollowing({ partnerOrigin: this.partnerOriginRepository }, id);
     await this.albumUserRepository.createSpaceEvent({
       albumId: id,
       actorId: auth.user.id,

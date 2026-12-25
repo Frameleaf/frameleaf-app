@@ -52,6 +52,9 @@ export type ClassificationApplyOutcome = {
   tagged: string[];
   /** Assets this call untagged, for the sidecar events. */
   untagged: string[];
+  /** Assets this call put in the rule's album, and took out of it, for the copies others have of that album. */
+  placed: string[];
+  unplaced: string[];
   /** Assets left untouched because they are locked. */
   locked: string[];
   /** Assets left untouched because they are no longer the owner's live, listed media. */
@@ -81,6 +84,8 @@ const emptyOutcome = (): ClassificationApplyOutcome => ({
   unchanged: 0,
   tagged: [],
   untagged: [],
+  placed: [],
+  unplaced: [],
   locked: [],
   missing: [],
 });
@@ -875,11 +880,15 @@ export class ClassificationRepository {
     row: ClassificationMatch | undefined,
     outcome: ClassificationApplyOutcome,
   ): Promise<Contributions> {
-    await trx
+    const placed = await trx
       .insertInto('album_asset')
       .values({ albumId: rule.albumId, assetId: asset.id })
       .onConflict((oc) => oc.doNothing())
-      .execute();
+      .returning('assetId')
+      .executeTakeFirst();
+    if (placed) {
+      outcome.placed.push(asset.id);
+    }
     await assignMissingAlbumCovers(trx, [rule.albumId]);
 
     let tagContributed = row?.tagContributed ?? false;
@@ -943,6 +952,7 @@ export class ClassificationRepository {
   ): Promise<void> {
     if (album && row.decision !== ClassificationMatchDecision.Suggested) {
       await trx.deleteFrom('album_asset').where('albumId', '=', rule.albumId).where('assetId', '=', asset.id).execute();
+      outcome.unplaced.push(asset.id);
     }
 
     if (row.tagContributed && rule.tagId) {

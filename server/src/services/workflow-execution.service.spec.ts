@@ -1901,6 +1901,33 @@ describe(WorkflowExecutionService.name, () => {
         );
       });
 
+      it('carries on waiting runs during a long run, not only after it', async () => {
+        const batch = { id: newUuid(), workflowId, reason: 'manual', status: 'running', source: { filter: {} } };
+        const item = { id: newUuid(), assetId, attempt: 0, fromStepId: null };
+        mocks.workflow.withRuntimeLock.mockImplementation(async (run) => run(async () => {}));
+        mocks.workflow.getWaitingLimits.mockResolvedValue([]);
+        mocks.workflow.claimDueWaits.mockResolvedValue([]);
+        mocks.workflow.search.mockResolvedValue([]);
+        mocks.workflow.pendingBatches.mockResolvedValue([batch] as never);
+        mocks.workflow.getBatches.mockResolvedValue([batch] as never);
+        mocks.workflow.getForWorkflowRun.mockResolvedValue(undefined as never);
+        mocks.workflow.finishBatch.mockResolvedValue();
+        mocks.workflow.cancelBatches.mockResolvedValue();
+        let clock = 0;
+        const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+        mocks.workflow.nextBatchItem.mockImplementation((() => {
+          clock += 61_000;
+          return Promise.resolve(item);
+        }) as never);
+        try {
+          await sut.runWorkflowPass();
+        } finally {
+          now.mockRestore();
+        }
+        // once inside the run, once after it
+        expect(mocks.workflow.claimDueWaits).toHaveBeenCalledTimes(2);
+      });
+
       it('still skips a run that does not belong to a one-time run on the library', async () => {
         switchedOff();
 

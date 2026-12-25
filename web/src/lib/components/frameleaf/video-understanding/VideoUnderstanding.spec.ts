@@ -355,6 +355,87 @@ describe('SearchVideoHits', () => {
     expect(sdkMock.searchVideoScenes).not.toHaveBeenCalled();
   });
 
+  describe('past the first tiles', () => {
+    const PAST = '00000000-0000-4000-8000-0000000000b1';
+    const year = { takenAt: { gte: '2019-01-01T00:00:00.000Z' } } as never;
+    const video = (assetId: string, originalFileName: string) => ({
+      assetId,
+      durationMs: 60_000,
+      fileCreatedAt: '2019-08-16T10:00:00.000Z',
+      city: null,
+      originalFileName,
+      appearances: [{ startMs: 12_000, endMs: 20_000 }],
+    });
+    const page = (items: ReturnType<typeof video>[], hasNextPage: boolean) => ({
+      items,
+      hasNextPage,
+      total: 101,
+      remaining: 3,
+      libraryVideoCount: 200,
+    });
+
+    beforeEach(() => {
+      sdkMock.getPersonVideoAppearances.mockReset();
+      sdkMock.searchVideoScenes.mockReset();
+      sdkMock.searchPerson.mockResolvedValue([{ id: PERSON_ID, name: 'Jamie' } as never]);
+      // the filter keeps only PAST
+      sdkMock.searchAssets.mockImplementation(
+        ({ metadataSearchDto }) =>
+          Promise.resolve({
+            assets: {
+              items: metadataSearchDto.filter?.or?.some(({ id }) => id?.eq === PAST) ? [{ id: PAST }] : [],
+            },
+          }) as never,
+      );
+    });
+
+    it('reads on through a person’s videos until the filter keeps some', async () => {
+      sdkMock.getPersonVideoAppearances.mockImplementation(({ page: number }) =>
+        Promise.resolve(
+          number === 1 ? page([video(ASSET_ID, 'New.mp4')], true) : page([video(PAST, 'Old lake.mp4')], false),
+        ),
+      );
+      render(SearchVideoHits, { query: 'jamie', filter: year });
+      expect(await screen.findByText(/^Old lake/)).toBeInTheDocument();
+      expect(screen.getByText(/still reading 3 of your videos/)).toBeInTheDocument();
+      expect(sdkMock.getPersonVideoAppearances.mock.calls.map(([args]) => args)).toEqual([
+        { id: PERSON_ID, page: 1, size: 24 },
+        { id: PERSON_ID, page: 1, size: 100 },
+        { id: PERSON_ID, page: 2, size: 100 },
+      ]);
+    });
+
+    it('asks for one small page when the filter drops nothing', async () => {
+      sdkMock.getPersonVideoAppearances.mockResolvedValue(page([video(PAST, 'Old lake.mp4')], true));
+      render(SearchVideoHits, { query: 'jamie', filter: year });
+      expect(await screen.findByText(/^Old lake/)).toBeInTheDocument();
+      expect(sdkMock.getPersonVideoAppearances.mock.calls).toEqual([[{ id: PERSON_ID, page: 1, size: 24 }]]);
+    });
+
+    it('asks for as many scenes as the server gives when the filter drops some', async () => {
+      sdkMock.searchPerson.mockResolvedValue([]);
+      sdkMock.searchVideoScenes.mockImplementation(({ limit }) =>
+        Promise.resolve({
+          items: Array.from({ length: limit ?? 24 }, (_, index) => ({
+            assetId: index < 24 ? ASSET_ID : PAST,
+            chapterId: `c${index}`,
+            startMs: 10_000,
+            title: `Scene ${index}`,
+            caption: null,
+            originalFileName: 'Lake.mp4',
+            fileCreatedAt: '2019-08-16T10:00:00.000Z',
+            city: null,
+          })),
+          remaining: 0,
+        }),
+      );
+      render(SearchVideoHits, { query: 'campfire', filter: year });
+      expect(await screen.findByText('Scene 24')).toBeInTheDocument();
+      expect(screen.getAllByRole('listitem')).toHaveLength(24);
+      expect(sdkMock.searchVideoScenes).toHaveBeenLastCalledWith({ query: 'campfire', limit: 100 });
+    });
+  });
+
   it('says when it could not look inside videos', async () => {
     sdkMock.searchPerson.mockRejectedValue(new Error('offline'));
     render(SearchVideoHits, { query: 'cake' });

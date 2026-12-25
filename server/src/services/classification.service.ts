@@ -43,6 +43,7 @@ import {
 import { afterJobCommit, publishJobResult, queueExecution } from 'src/queue/context.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { BULK_MAX_ITEMS, type BulkOperationItem } from 'src/utils/bulk-operation.js';
 import { parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
@@ -411,7 +412,7 @@ export class ClassificationService extends BaseService {
   async decide(auth: AuthDto, id: string, dto: ClassificationDecisionDto): Promise<ClassificationDecisionResponseDto> {
     const rule = await this.requireRule(auth, id);
     const outcome = await this.classificationRepository.decide(rule, dto.assetIds, dto.decision);
-    await this.emitTagEvents(rule.ownerId, outcome);
+    await this.announce(rule, outcome);
     return { updated: outcome.updated, skipped: outcome.skipped };
   }
 
@@ -490,7 +491,7 @@ export class ClassificationService extends BaseService {
               [assetId],
               new Map(matches.map(({ assetId, score }) => [assetId, score])),
             );
-            await afterJobCommit(() => this.emitTagEvents(ownerId, outcome));
+            await afterJobCommit(() => this.announce(current, outcome));
           }),
         );
       } catch (error) {
@@ -530,7 +531,7 @@ export class ClassificationService extends BaseService {
         new Map(matches.map(({ assetId, score }) => [assetId, score])),
       );
     });
-    await this.emitTagEvents(rule.ownerId, outcome);
+    await this.announce(rule, outcome);
     return outcome;
   }
 
@@ -559,8 +560,20 @@ export class ClassificationService extends BaseService {
     return tidyUpThreshold(strictness, machineLearning.clip.modelName);
   }
 
-  /** Sidecar events for what a rule tagged or untagged. Tidy up (FL-1469) reuses it for its own decisions. */
-  async emitTagEvents(ownerId: string, outcome: Pick<ClassificationApplyOutcome, 'tagged' | 'untagged'>) {
+  /**
+   * Passes on what a rule did: sidecar events for its tags, and its album's changes to the copies others have.
+   * Tidy up (FL-1469) reuses it for its own decisions.
+   */
+  async announce(
+    { ownerId, albumId }: { ownerId: string; albumId: string },
+    outcome: Pick<ClassificationApplyOutcome, 'tagged' | 'untagged' | 'placed' | 'unplaced'>,
+  ) {
+    await recordAlbumContents(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      albumId,
+      outcome.placed,
+      outcome.unplaced.length > 0,
+    );
     for (const assetId of outcome.tagged) {
       await this.eventRepository.emit('AssetTag', { assetId, userId: ownerId });
     }

@@ -2654,7 +2654,7 @@ export class ICloudSyncRepository {
     });
   }
   /**
-   * Non-current items left in retry/staging with an unfinished partial (never verified or committed)
+   * Non-current items left in pending/retry/staging with an unfinished partial (never verified or committed)
    * can be retired safely so excluding an item from sync selection does not trap shared staging capacity.
    */
   async listAbandonedPartials(connectionId: string): Promise<ICloudResource[]> {
@@ -2662,7 +2662,7 @@ export class ICloudSyncRepository {
       WHERE "connectionId"=${connectionId}::uuid AND "auditRequestId" IS NULL
         AND NOT coalesce(verification ? 'auditValidationInputs',false)
         AND NOT coalesce((source->>'current')::boolean,true)
-        AND status IN ('retry','staging') AND "stagingPath" IS NOT NULL
+        AND status IN ('pending','retry','staging') AND "stagingPath" IS NOT NULL
         AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())
       LIMIT 100`
       .execute(this.db)
@@ -2674,7 +2674,7 @@ export class ICloudSyncRepository {
         WHERE id=${resource.id}::uuid AND "connectionId"=${resource.connectionId}::uuid
           AND "auditRequestId" IS NULL AND NOT coalesce(verification ? 'auditValidationInputs',false)
           AND NOT coalesce((source->>'current')::boolean,true)
-          AND status IN ('retry','staging') AND "stagingPath" IS NOT NULL
+          AND status IN ('pending','retry','staging') AND "stagingPath" IS NOT NULL
           AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt"<now())
         FOR UPDATE SKIP LOCKED`.execute(db);
       if (rows.length === 0) {

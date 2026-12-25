@@ -669,6 +669,24 @@ describe(ICloudSyncRepository.name, () => {
     expect(Number((await repository.resource(resource.id))!.reservedBytes)).toBe(0);
   });
 
+  it('frees the partial of an item that left the sync while it waited to be downloaded again', async () => {
+    await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], null, true);
+    await repository.materialize(connection, 'library', library);
+    const resource = (await repository.claim(connection.id, 1000))!;
+    await repository.progress(resource, { stagingPath: '/private/staged' });
+    await repository.waitForClaim(resource, new Date());
+    expect(await repository.listAbandonedPartials(connection.id)).toEqual([]);
+
+    await sql`UPDATE icloud_resource SET source=source||'{"current":false}'::jsonb
+      WHERE id=${resource.id}::uuid`.execute(db);
+    const [abandoned] = await repository.listAbandonedPartials(connection.id);
+    expect(abandoned).toMatchObject({ id: resource.id, status: 'pending' });
+    await repository.releaseAbandonedPartial(abandoned, () => Promise.resolve(true));
+    const freed = await repository.resource(resource.id);
+    expect(freed).toMatchObject({ stagingPath: null });
+    expect(Number(freed!.reservedBytes)).toBe(0);
+  });
+
   it('stores opaque materialization names as strings across keyset resume and empty pages', async () => {
     const records = Array.from({ length: 101 }, (_, index) => ({
       ...asset,

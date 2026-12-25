@@ -14,6 +14,7 @@ import {
   PushEventType,
   UserMetadataKey,
 } from 'src/enum.js';
+import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { ALBUM_MOVE_OWNER_ONLY, AlbumService } from 'src/services/album.service.js';
 import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
@@ -383,8 +384,16 @@ function runOuterServiceSuite() {
       deps.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
       deps.album.getById.mockResolvedValue(getForAlbum(album));
       deps.album.update.mockResolvedValue(getForAlbum(album));
+      deps.partnerOrigin.getIdsWithFollowers.mockResolvedValue([album.id]);
       await sut.update(AuthFactory.create(owner), album.id, { isLocked: false });
       expect(deps.album.update).toHaveBeenCalledWith(album.id, expect.objectContaining({ isLocked: false }), owner.id);
+      // changes held back from shared space copies while it was Locked go out now
+      expect(deps.job.queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.PartnerPropagate,
+          data: { kind: 'album', sourceId: album.id, fields: Object.values(AlbumOriginField) },
+        },
+      ]);
       expect(deps.asset.lock).not.toHaveBeenCalled();
       expect(deps.asset.unlock).not.toHaveBeenCalled();
     }
@@ -1688,8 +1697,13 @@ function runOuterServiceSuite() {
         deps.access.album.checkOwnerAccess.mockResolvedValue(new Set([album.id]));
         deps.album.getById.mockResolvedValue(getForAlbum(album));
         deps.album.update.mockResolvedValue(getForAlbum(album));
+        const spaceId = newUuid();
+        deps.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue([spaceId]);
         await sut.update(auth, album.id, { parentId: null });
         expect(deps.album.reparent).toHaveBeenCalledWith(album.id, null);
+        // copies of what left the space with it stop following, looked up before it moved
+        expect(deps.partnerOrigin.stopUnlinkedSpaceAlbumFollowing).toHaveBeenCalledExactlyOnceWith(spaceId);
+        expect(deps.partnerOrigin.getSyncedSpaceIdsForAlbum).toHaveBeenCalledBefore(deps.album.reparent);
       }
       it('rejects an album becoming its own parent', runCase_30);
       async function runCase_30() {
@@ -4005,8 +4019,11 @@ function runOuterServiceSuite() {
           const { user: owner } = collection.albumUsers.find(({ role }) => role === AlbumUserRole.Owner)!;
           mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([collection.id]));
           mocks.album.getById.mockResolvedValue(getForAlbum(collection));
+          const spaceId = newUuid();
+          mocks.partnerOrigin.getSyncedSpaceIdsForAlbum.mockResolvedValue([spaceId]);
           await sut.delete(AuthFactory.create(owner), collection.id);
           expect(mocks.album.deleteCollection).toHaveBeenCalledWith(collection.id);
+          expect(mocks.partnerOrigin.stopUnlinkedSpaceAlbumFollowing).toHaveBeenCalledExactlyOnceWith(spaceId);
           expect(mocks.album.delete).not.toHaveBeenCalled();
           expect(mocks.album.reparent).not.toHaveBeenCalled();
         },

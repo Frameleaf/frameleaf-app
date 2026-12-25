@@ -20,42 +20,34 @@ local function relinkAlbum(library, albumId, albumName, photos)
 
   local ok, err = LrTasks.pcall(function()
     local conn = Connect.session(library)
-    local byKey, byStem, stemCounts = {}, {}, {}
+    local assets = {}
     local page = 1
     while true do
       if progress:isCanceled() then break end
       local res = Connect.albumAssets(conn, albumId, page, 100)
       local items = type(res) == 'table' and res.items or {}
-      for _, asset in ipairs(items) do
-        local name = asset.originalFileName or asset.title or asset.id
-        local key = Util.relinkMatchKey(name, asset.createdAt)
-        if key and not byKey[key] then byKey[key] = asset end
-        local stem = Util.filenameStem(name)
-        if stem ~= '' then
-          stemCounts[stem] = (stemCounts[stem] or 0) + 1
-          byStem[stem] = asset
-        end
-      end
+      for _, asset in ipairs(items) do assets[#assets + 1] = asset end
       if #items < 100 then break end
       page = page + 1
     end
+
+    local wanted = {}
+    for i, photo in ipairs(photos) do
+      local captured = photo:getRawMetadata('dateTimeOriginal') or photo:getRawMetadata('dateTimeDigitized')
+      wanted[i] = {
+        name = photo:getFormattedMetadata('fileName') or photo:getRawMetadata('path') or '',
+        date = captured and Util.isoFromCocoa(captured) or nil,
+        virtualCopy = photo:getRawMetadata('isVirtualCopy') == true,
+      }
+    end
+    local matches = Util.relinkMatches(wanted, assets)
 
     local toStamp = {}
     local total = #photos
     for i, photo in ipairs(photos) do
       if progress:isCanceled() then break end
       progress:setPortionComplete((i - 1) / total)
-      local fileName = photo:getFormattedMetadata('fileName') or photo:getRawMetadata('path') or ''
-      local captured = photo:getRawMetadata('dateTimeOriginal') or photo:getRawMetadata('dateTimeDigitized')
-      local iso = captured and Util.isoFromCocoa(captured) or nil
-      local key = Util.relinkMatchKey(fileName, iso)
-      local asset = key and byKey[key] or nil
-      if not asset then
-        local stem = Util.filenameStem(fileName)
-        if stem ~= '' and stemCounts[stem] == 1 then
-          asset = byStem[stem]
-        end
-      end
+      local asset = matches[i]
       if asset then
         toStamp[#toStamp + 1] = {
           photo = photo,

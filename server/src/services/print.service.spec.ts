@@ -1303,5 +1303,160 @@ describe(PrintService.name, () => {
       expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'failed');
       expect(printCloud.ackEvents).toHaveBeenCalledWith(['ev-fail']);
     });
+
+    describe('Cloud status changes', () => {
+      const cloudOrderId = '11111111-1111-4111-8111-111111111111';
+      const at = '2026-12-21T15:00:00.000Z';
+      const cloudStatus = (overrides: Record<string, unknown> = {}) => ({
+        status: 'ordered',
+        paymentStatus: 'paid',
+        labOrderId: null,
+        pickupCode: null,
+        tracking: null,
+        reprint: null,
+        failureReason: null,
+        submittedAt: null,
+        events: {},
+        ...overrides,
+      });
+      const event = (id: string, status: string) => ({
+        ...cloudStatus({ status }),
+        id,
+        type: `order.${status}`,
+        cloudOrderId,
+        serverOrderId: ORDER,
+        createdAt: at,
+      });
+      const paidOrder = (overrides: Partial<PrintOrderRow> = {}) =>
+        orderRow({ cloudOrderId, fulfilment: 'submitted', submittedAt: new Date(at), ...overrides });
+      const titles = () => mocks.notification.create.mock.calls.map(([notice]) => notice.title);
+      let stored: PrintOrderRow;
+      let printCloud: Record<
+        'link' | 'pullEvents' | 'ackEvents' | 'getOrder' | 'uploadFile' | 'submitFiles',
+        ReturnType<typeof vi.fn>
+      >;
+
+      beforeEach(() => {
+        stored = paidOrder();
+        printCloud = {
+          link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+          pullEvents: vi.fn().mockResolvedValue([]),
+          ackEvents: vi.fn().mockResolvedValue(undefined),
+          getOrder: vi.fn(),
+          uploadFile: vi.fn().mockResolvedValue(undefined),
+          submitFiles: vi.fn(),
+        };
+        Object.assign(sut, { printCloud });
+        prints.getOrder.mockImplementation(() => Promise.resolve(stored));
+        prints.updateOrder.mockImplementation((_id, patch, from) => {
+          if (from && from !== stored.status) return Promise.resolve(undefined);
+          return Promise.resolve((stored = { ...stored, ...patch } as PrintOrderRow));
+        });
+        prints.stopOrder.mockImplementation((_id, failure, from) => {
+          if (from !== stored.status || stored.fulfilment === 'failed') return Promise.resolve(undefined);
+          return Promise.resolve((stored = { ...stored, fulfilment: 'failed', failure }));
+        });
+        prints.getPreparingOrderIds.mockResolvedValue([]);
+        prints.getOpenOrderIds.mockResolvedValue([]);
+        prints.purgeUnpaidOrders.mockResolvedValue(undefined);
+        prints.purgeTrashedProjects.mockResolvedValue([]);
+        mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
+        mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      });
+
+      it.each([
+        ['failed', 'The lab is closed.', 'The lab is closed.'],
+        ['failed', null, 'The print lab could not make this order.'],
+        ['refunded', null, 'This order was refunded.'],
+        ['cancelled', null, 'This order was cancelled.'],
+      ])(
+        'stops a paid order Cloud says is %s (%s) and tells its owner once',
+        async (status, failureReason, failure) => {
+          printCloud.getOrder.mockResolvedValue(cloudStatus({ status, failureReason }));
+          const before = stored;
+          await expect(sut.syncOrder(before)).resolves.toMatchObject({ fulfilment: 'failed', failure });
+          await sut.syncOrder(before); // a request that read the order before it was stopped
+          await sut.syncOrder(stored);
+          expect(titles()).toEqual(['Your order was stopped']);
+        },
+      );
+
+      it('stops an order the lab refuses as soon as its files are sent', async () => {
+        const slot = { index: 0, fileId: 'f', expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+        const item = { ...line, revisionId: null, projectId: null, crop: null, title: 'P', detail: '', unitPrice: 1 };
+        stored = paidOrder({
+          fulfilment: 'preparing',
+          items: [item],
+          events: { _uploadSlots: JSON.stringify([slot]) },
+          createdAt: new Date(),
+        });
+        vi.spyOn(sut as unknown as { renderPhotoFile: () => Promise<string> }, 'renderPhotoFile').mockResolvedValue(
+          '/tmp/rendered-1.jpg',
+        );
+        printCloud.submitFiles.mockResolvedValue(cloudStatus({ status: 'refunded', failureReason: 'Refused.' }));
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+        expect(stored).toMatchObject({ fulfilment: 'failed', failure: 'Refused.' });
+        expect(titles()).toEqual(['Your order was stopped']);
+      });
+
+      it('never calls an order that was sent or delivered failed because it was refunded', async () => {
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'refunded', paymentStatus: 'refunded' }));
+        for (const status of ['shipped', 'problem']) {
+          stored = paidOrder({ status, problem: status === 'problem' ? { at, text: 'Bent' } : null });
+          await expect(sut.syncOrder(stored)).resolves.toMatchObject({ status, fulfilment: 'submitted' });
+        }
+        expect(mocks.notification.create).not.toHaveBeenCalled();
+
+        // delivered and refunded since it was last asked about
+        stored = paidOrder();
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'refunded', events: { delivered: at } }));
+        await expect(sut.syncOrder(stored)).resolves.toMatchObject({ status: 'delivered', fulfilment: 'submitted' });
+        expect(prints.stopOrder).not.toHaveBeenCalled();
+      });
+
+      it('takes a stopped order up again when the lab goes on with it', async () => {
+        stored = paidOrder({ fulfilment: 'failed', failure: 'This order was refunded.' });
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'shipped', paymentStatus: 'refunded' }));
+        await expect(sut.syncOrder(stored)).resolves.toMatchObject({
+          status: 'shipped',
+          fulfilment: 'submitted',
+          failure: null,
+        });
+      });
+
+      it('reads old events as a reason to ask Cloud, so an order never moves back', async () => {
+        stored = paidOrder({ status: 'delivered' });
+        printCloud.pullEvents.mockResolvedValue([event('e1', 'printing'), event('e2', 'shipped')]);
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'delivered' }));
+        await sut.handleOrderSync();
+        expect(stored.status).toBe('delivered');
+        expect(mocks.notification.create).not.toHaveBeenCalled();
+        expect(printCloud.getOrder).toHaveBeenCalledTimes(1);
+        expect(printCloud.ackEvents).toHaveBeenCalledWith(['e1', 'e2']);
+      });
+
+      it('tells the owner about a reprint of an order already delivered', async () => {
+        stored = paidOrder({ status: 'delivered' });
+        printCloud.pullEvents.mockResolvedValue([event('e1', 'reprint')]);
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'reprint', reprint: { at, text: 'New copy' } }));
+        await sut.handleOrderSync();
+        expect(stored.status).toBe('reprint');
+        expect(titles()).toEqual(['Your reprint is on its way']);
+      });
+
+      it('keeps an event until its order could be brought up to date', async () => {
+        printCloud.pullEvents.mockResolvedValue([event('e1', 'shipped')]);
+        printCloud.getOrder.mockRejectedValue(new Error('unreachable'));
+        await sut.handleOrderSync();
+        expect(stored.status).toBe('ordered');
+        expect(printCloud.ackEvents).not.toHaveBeenCalled();
+
+        printCloud.getOrder.mockRejectedValue(
+          new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, 404, 'Print order not found.'),
+        );
+        await sut.handleOrderSync();
+        expect(printCloud.ackEvents).toHaveBeenCalledWith(['e1']);
+      });
+    });
   });
 });

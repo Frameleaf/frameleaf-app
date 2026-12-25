@@ -412,20 +412,30 @@ export const executeUpdateDateTimes = async (
     `.execute(db);
 };
 
-export const executeUnlockProperties = async (db: Kysely<DB>, assetId: string, properties: LockableProperty[]) => {
+/** With `expectedUpdateId`, unlocks nothing and returns false when the row was changed since that revision was read. */
+export const executeUnlockProperties = async (
+  db: Kysely<DB>,
+  assetId: string,
+  properties: LockableProperty[],
+  expectedUpdateId?: string,
+): Promise<boolean> => {
   await lockAssetRowsForExif(db, [assetId]);
-  const result = await db
+  const { numUpdatedRows } = await db
     .updateTable('asset_exif')
     .where('assetId', '=', assetId)
     .set((eb) => ({
       lockedProperties: sql`nullif(array(select distinct property from unnest(${eb.ref('asset_exif.lockedProperties')}) property where not property = any(${properties})), '{}')`,
     }))
-    .execute();
+    .$if(expectedUpdateId !== undefined, (qb) => qb.where('updateId', '=', expectedUpdateId!))
+    .executeTakeFirstOrThrow();
+  if (expectedUpdateId !== undefined && numUpdatedRows === 0n) {
+    return false;
+  }
   const dateLocks = dateLocksOf(properties);
   if (dateLocks.length > 0) {
     await settleUndoneDateLocks(db, [assetId], dateLocks);
   }
-  return result;
+  return true;
 };
 
 export const executeUpdateTagsForAssets = async (db: Kysely<DB>, ids: string[]): Promise<void> => {

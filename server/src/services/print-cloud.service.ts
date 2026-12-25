@@ -85,6 +85,15 @@ const uploadSlotsResponseSchema = z.object({
   uploadSlots: z.array(uploadSlotSchema),
 });
 
+/** When each step happened. Cloud keeps other values here too, such as a voucher's amount; those are left out. */
+export const timelineSchema = z
+  .record(z.string(), z.unknown())
+  .transform((events) =>
+    Object.fromEntries(
+      Object.entries(events).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    ),
+  );
+
 const orderStatusSchema = z.object({
   cloudOrderId: z.string(),
   serverOrderId: z.string(),
@@ -100,7 +109,7 @@ const orderStatusSchema = z.object({
   pickupStore: pickupStoreSchema.nullable(),
   currency: z.string(),
   totals: totalsSchema,
-  events: z.record(z.string(), z.string()),
+  events: timelineSchema,
   tracking: z
     .object({
       number: z.string(),
@@ -139,7 +148,7 @@ const eventsResponseSchema = z.object({
         .nullable(),
       reprint: z.object({ at: z.string(), text: z.string() }).nullable(),
       failureReason: z.string().nullable(),
-      events: z.record(z.string(), z.string()),
+      events: timelineSchema,
     }),
   ),
 });

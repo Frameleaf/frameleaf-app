@@ -3,11 +3,11 @@ import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { PassThrough, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { buddyObjectId, decryptBuddyBlock, encryptBuddyBlock } from '../../src/utils/buddy-backup-crypto.ts';
-import { BuddyVault, buddySnapshotBytes } from '../../src/utils/buddy-backup-vault.ts';
+import { BuddyScanIncomplete, BuddyVault, buddySnapshotBytes } from '../../src/utils/buddy-backup-vault.ts';
 import { BuddyBackupReader } from '../../src/utils/buddy-backup-reader.ts';
 
 test('Buddy records hide plaintext, authenticate their vault, identity and version, and reject tampering', () => {
@@ -343,6 +343,136 @@ for (const allowedReads of [0, 32, 34]) {
     }
   });
 }
+
+describe('commit scan of stored objects', () => {
+  const now = Date.now();
+  const capacity = { quotaBytes: 100_000, freeBytes: 100e9, totalBytes: 200e9 };
+  let directory, vault, entries, reads, signBytes, jwk;
+
+  const envelopeAt = (at, id, objects = entries.map(({ receipt }) => receipt)) => {
+    const snapshot = {
+      version: 1,
+      vaultId: vault.vaultId,
+      id,
+      sequence: 1,
+      previous: null,
+      createdAt: new Date(at).toISOString(),
+      retainUntil: new Date(at + 31 * 86_400_000).toISOString(),
+      keyVersion: 1,
+      manifest: [objects[0].id],
+      objects,
+    };
+    return { snapshot, signature: signBytes(buddySnapshotBytes(snapshot)) };
+  };
+  const objectPath = (id) => join(vault.directory, 'objects', id.slice(0, 2), id);
+  const scanPath = () => join(vault.directory, 'scan.json');
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'buddy-scan-'));
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    jwk = publicKey.export({ format: 'jwk' });
+    signBytes = (bytes) => sign(null, bytes, privateKey).toString('base64url');
+    vault = new BuddyVault(directory, randomUUID());
+    entries = Array.from({ length: 5 }, () => {
+      const bytes = randomBytes(100);
+      return { receipt: BuddyVault.receipt(randomBytes(32).toString('hex'), bytes), bytes };
+    });
+    await seedVaultObjects(vault, entries);
+    const read = vault.read.bind(vault);
+    reads = [];
+    vault.read = (id) => {
+      reads.push(id);
+      return read(id);
+    };
+  });
+  afterEach(() => rm(directory, { recursive: true, force: true }));
+
+  test('a large snapshot commits over several requests, each object verified once, also after a new signature', async () => {
+    const id = randomUUID();
+    const usage = await vault.usage();
+    let attempts = 0;
+    let envelope;
+    // Every request is out of time after one object, and each envelope is signed 10 minutes after the last.
+    for (let at = now; ; at += 600_000) {
+      envelope = envelopeAt(at, id);
+      attempts++;
+      try {
+        await vault.commit(envelope, jwk, at, capacity, undefined, 0);
+        break;
+      } catch (error) {
+        assert(error instanceof BuddyScanIncomplete);
+        assert.equal(error.damaged, false);
+        assert.deepEqual(await vault.snapshots(), []);
+        // The saved place is not part of the accounted storage, even when the usage is counted again.
+        await rm(join(vault.directory, 'catalog.json'), { force: true });
+        assert.deepEqual(await vault.usage(), usage);
+      }
+    }
+    assert.equal(attempts, entries.length);
+    assert.deepEqual(
+      reads,
+      entries.map(({ receipt }) => receipt.id),
+    );
+    assert.deepEqual(await vault.snapshot(id), envelope);
+    await assert.rejects(readFile(scanPath()), { code: 'ENOENT' });
+  });
+
+  test('another snapshot or object list never inherits a saved scan', async () => {
+    const id = randomUUID();
+    const interrupted = () => vault.commit(envelopeAt(now, id), jwk, now, capacity, undefined, 0);
+    await assert.rejects(interrupted(), BuddyScanIncomplete);
+    await assert.rejects(interrupted(), BuddyScanIncomplete);
+    reads.length = 0;
+    const objects = entries.map(({ receipt }) => receipt).reverse();
+    await vault.commit(envelopeAt(now, id, objects), jwk, now, capacity);
+    assert.equal(reads.length, entries.length);
+  });
+
+  test('pruning keeps the objects of an unfinished scan, and forgets a scan left behind before deleting', async () => {
+    const id = randomUUID();
+    await assert.rejects(vault.commit(envelopeAt(now, id), jwk, now, capacity, undefined, 0), BuddyScanIncomplete);
+    const old = new Date(now - 60 * 86_400_000);
+    for (const { receipt } of entries) await utimes(objectPath(receipt.id), old, old);
+    await vault.prune(now);
+    assert.equal((await vault.inventory(entries.map(({ receipt }) => receipt.id))).length, entries.length);
+    await vault.prune(now + 3 * 86_400_000);
+    assert.deepEqual(await vault.inventory(entries.map(({ receipt }) => receipt.id)), []);
+    await assert.rejects(readFile(scanPath()), { code: 'ENOENT' });
+    await assert.rejects(vault.commit(envelopeAt(now, id), jwk, now, capacity), /incomplete/);
+  });
+
+  test('a damaged object is dropped, uploaded again and committed; a failed read deletes nothing', async () => {
+    const id = randomUUID();
+    const { receipt, bytes } = entries[2];
+    const read = vault.read;
+    vault.read = (object) =>
+      object === receipt.id ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })) : read(object);
+    await assert.rejects(vault.commit(envelopeAt(now, id), jwk, now, capacity), { code: 'EIO' });
+    vault.read = read;
+    assert.deepEqual(await vault.inventory([receipt.id]), [receipt]);
+
+    const usage = await vault.usage();
+    const damaged = Buffer.from(bytes);
+    damaged[20] ^= 1;
+    await writeFile(objectPath(receipt.id), damaged);
+    await assert.rejects(vault.commit(envelopeAt(now, id), jwk, now, capacity), (error) => error.damaged === true);
+    assert.deepEqual(await vault.inventory([receipt.id]), []);
+    assert.equal(
+      (await vault.usage()).committedBytes,
+      usage.committedBytes - bytes.length - Buffer.byteLength(JSON.stringify(receipt)),
+    );
+    await vault.put(receipt, bytes, capacity);
+    assert.deepEqual(await vault.usage(), usage);
+
+    // one cut short on disk is asked for again too
+    await writeFile(objectPath(receipt.id), bytes.subarray(0, 40));
+    assert.deepEqual(await vault.inventory([receipt.id]), []);
+    await vault.put(receipt, bytes, capacity);
+    assert.deepEqual(await vault.usage(), usage);
+    await vault.commit(envelopeAt(now, id), jwk, now, capacity);
+    assert.equal((await vault.snapshots())[0].id, id);
+  });
+});
 
 describe('snapshot byte checkpoint authority', () => {
   let shared;

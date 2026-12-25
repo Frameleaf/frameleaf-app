@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { AlbumKind, AlbumUserRole, AssetOrder } from 'src/enum.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
@@ -168,6 +168,40 @@ describe('syncing a shared space', () => {
     await members.deleteLinkedAlbum(space, trip);
     await origins.stopSpaceAssetFollowing(space);
     await expect(Promise.all([ownFollows(), tripFollows()])).resolves.toEqual([true, false]);
+  });
+
+  it('stops copies of albums taken out of the space, sub-albums included, but not of Locked ones', async () => {
+    const { ctx, members, albums, friend, owner, space, trip, day, link } = await setup();
+    await link(trip, true);
+    const origins = ctx.get(PartnerOriginRepository);
+    const copy = async (sourceId: string) => {
+      const { album } = await ctx.newAlbum({ ownerId: friend.id });
+      await sql`INSERT INTO public.album_origin ("albumId", "sourceAlbumId", "ownerId", "rootOwnerId", "sharedSpaceId")
+        VALUES (${album.id}::uuid, ${sourceId}::uuid, ${friend.id}::uuid, ${owner.id}::uuid, ${space}::uuid)`.execute(
+        ctx.database,
+      );
+      return async () => (await origins.getOrigin('album', album.id))!.following;
+    };
+    const tripFollows = await copy(trip);
+    const dayFollows = await copy(day);
+    const following = () => Promise.all([tripFollows(), dayFollows()]);
+
+    // Locked for now: nothing of it is shown in the space, and its copies wait
+    await albums.update(trip, { isLocked: true }, owner.id);
+    await origins.stopUnlinkedSpaceAlbumFollowing(space);
+    await expect(following()).resolves.toEqual([true, true]);
+    await expect(origins.isAlbumLinkedInSpace(space, trip)).resolves.toBe(false);
+    await expect(origins.isAlbumLinkedInSpace(space, day)).resolves.toBe(false);
+    await albums.update(trip, { isLocked: false }, owner.id);
+    await expect(origins.isAlbumLinkedInSpace(space, day)).resolves.toBe(true);
+
+    await link(trip, false);
+    await origins.stopUnlinkedSpaceAlbumFollowing(space);
+    await expect(following()).resolves.toEqual([true, false]);
+
+    await members.deleteLinkedAlbum(space, trip);
+    await origins.stopUnlinkedSpaceAlbumFollowing(space);
+    await expect(following()).resolves.toEqual([false, false]);
   });
 
   it('lists the members syncing a space that holds an item, itself or through a link', async () => {

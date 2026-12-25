@@ -14,6 +14,7 @@ export function newSystemMetadataRepositoryMock(): Mocked<RepositoryInterface<Sy
     set: vi.fn(),
     setEntry: vi.fn(),
     deleteEntry: vi.fn(),
+    deleteEntries: vi.fn(),
     mergeEntry: vi.fn().mockResolvedValue(true),
     setWhere: vi.fn().mockResolvedValue(true),
     setServed: vi.fn(),

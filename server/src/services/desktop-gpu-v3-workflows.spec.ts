@@ -1186,15 +1186,8 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
       );
       const speechStatus = await speechSvc.status(factory.auth({ user: { id: speechOwnerId } }));
       expect(speechStatus.workerAvailable).toBe(true);
-      expect(speechMocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(
-        expect.objectContaining({ destinationId: mlDestinationStub.local.id }),
-        expect.objectContaining({
-          workloadKey: 'speech-transcribe',
-          modelName: 'whisper-small',
-          ownerId: speechOwnerId,
-          requireReady: true,
-        }),
-      );
+      // Reading the status leaves the desktop pool alone; only transcribing picks a desktop from it.
+      expect(speechMocks.machineLearning.selectV3DesktopPool).not.toHaveBeenCalled();
 
       // 5. StudioTranscriptionService.run -> selectV3DesktopPool('speech-transcribe', jobId: op.id)
       tempDir = await mkdtemp(join(tmpdir(), 'frameleaf-v3-workflows-'));
@@ -2053,6 +2046,10 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
           root[section] ??= {};
           root[section][entryKey] = val;
           metadataStore[key] = root;
+          return Promise.resolve();
+        }),
+        deleteEntries: vi.fn((key: string, entries: string[]) => {
+          for (const entry of entries) delete (metadataStore[key] as Record<string, unknown> | undefined)?.[entry];
           return Promise.resolve();
         }),
       };

@@ -14,7 +14,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { IBulkAsset } from 'src/types.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { HolidayCandidate, HolidayExclusions, HolidayPhoto } from 'src/utils/holiday-photos.js';
-import { Chunked, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
+import { Chunked, ChunkedSet, DATABASE_PARAMETER_CHUNK_SIZE, DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemorySearchDto } from 'src/dtos/memory.dto.js';
 import {
   AssetFileType,
@@ -437,6 +437,7 @@ export class MemoryRepository implements IBulkAsset {
     return new Set(rows.map(({ assetId }) => assetId));
   }
 
+  @Chunked({ paramIndex: 1, chunkSize: Math.floor(DATABASE_PARAMETER_CHUNK_SIZE / 2) })
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID]] })
   async addAssetIds(id: string, assetIds: string[]) {
     if (assetIds.length === 0) {

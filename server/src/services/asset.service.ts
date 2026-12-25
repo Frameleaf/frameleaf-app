@@ -2428,11 +2428,12 @@ export class AssetService extends BaseService {
     if (record.type === AssetType.Video && !requestedVersion) {
       const legacyEditedFiles = record.files?.filter((entry) => entry.isEdited) ?? [];
       if (legacyEditedFiles.length > 0) {
+        // rows first: FileDelete keeps any file a row still names
+        await this.assetRepository.deleteFiles(legacyEditedFiles);
         await this.jobRepository.queue({
           name: JobName.FileDelete,
           data: { files: legacyEditedFiles.map((entry) => entry.path) },
         });
-        await this.assetRepository.deleteFiles(legacyEditedFiles);
       }
     }
 

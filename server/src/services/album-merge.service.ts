@@ -19,7 +19,11 @@ import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js'
 import { AlbumChangeRunKind, AlbumChangeRunStatus } from 'src/schema/tables/album-change-run.table.js';
 import { AlbumChangeRunService, ReversesAlbumChange } from 'src/services/album-change-run.service.js';
 import { BaseService } from 'src/services/base.service.js';
-import { propagateAlbumFields, recordAlbumEdit } from 'src/services/partner-copy.service.js';
+import {
+  propagateAlbumFields,
+  queueSharedSpaceCopiesForAlbumAssets,
+  recordAlbumEdit,
+} from 'src/services/partner-copy.service.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 
@@ -37,6 +41,9 @@ export const chooseMergeWinner = <T extends { id: string; createdAt: Date }>(
   const firstWins = difference === 0 ? (age === 0 ? first.id < second.id : age < 0) : difference > 0;
   return firstWins ? { winner: first, loser: second } : { winner: second, loser: first };
 };
+
+/** Recorded changes read back at a time. */
+const CHANGE_PAGE = 1000;
 
 const sharedWithOthers = (album: {
   albumUsers: { role: AlbumUserRole }[];
@@ -216,7 +223,7 @@ export class AlbumMergeService extends BaseService {
         ? [{ id: albumId, userIds: albumUsers.map(({ user }) => user.id) }]
         : [],
     );
-    await this.afterMerge(winner.id, members, added);
+    await this.afterMerge(runId, winner.id, members, added);
     return { runId, winnerId: winner.id };
   }
 
@@ -267,6 +274,7 @@ export class AlbumMergeService extends BaseService {
       }
     }
     await this.afterMerge(
+      runId,
       winner.id,
       [...members].map(([albumId, userIds]) => ({ id: albumId, userIds })),
       added,
@@ -436,13 +444,36 @@ export class AlbumMergeService extends BaseService {
     return pair;
   }
 
+  /** FL-326: the items a run's merges added go to members syncing a space that holds the album, as an add does. */
+  async queueAddedSpaceCopies(runId: string): Promise<void> {
+    const copies = { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository };
+    let beforeSeq: number | undefined;
+    for (;;) {
+      const changes = await this.albumChangeRunRepository.getChanges(runId, beforeSeq, CHANGE_PAGE);
+      const added = changes.filter(({ kind, albumId }) => kind === AlbumChangeKind.AssetAdded && albumId);
+      for (const [albumId, rows] of Map.groupBy(added, ({ albumId }) => albumId!)) {
+        await queueSharedSpaceCopiesForAlbumAssets(
+          copies,
+          albumId,
+          rows.flatMap(({ assetId }) => assetId ?? []),
+        );
+      }
+      if (changes.length < CHANGE_PAGE) {
+        return;
+      }
+      beforeSeq = changes.at(-1)!.seq;
+    }
+  }
+
   private async afterMerge(
+    runId: string,
     winnerId: string,
     members: { id: string; userIds: string[] }[],
     added: number,
   ): Promise<void> {
     await this.albumRepository.updateThumbnails([winnerId]);
     if (added > 0) {
+      await this.queueAddedSpaceCopies(runId);
       await recordAlbumEdit(
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         [winnerId],

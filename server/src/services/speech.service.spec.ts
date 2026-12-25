@@ -155,6 +155,17 @@ it('resumes completed chunks and retains original media timestamps', async () =>
     'en',
   );
 });
+it('lets a desktop transcribe for the index of the chosen destination, whichever computer wakes meanwhile', async () => {
+  const f = await setup();
+  const desktop = { model: 'whisper-small', fingerprint: 'd'.repeat(64) };
+  f.ml.selectV3DesktopPool.mockResolvedValue({ kind: 'local', id: 'worker', desktopTask: vi.fn() });
+  f.ml.transcriptionIdentity.mockResolvedValue(desktop);
+  f.ml.transcribe.mockResolvedValue({ info: { ...desktop, language: 'en' }, segments: [] });
+  await f.service.run(f.operation, f.claimToken);
+  expect(f.ml.selectV3DesktopPool).toHaveBeenCalledOnce();
+  expect(f.operations.fail).not.toHaveBeenCalled();
+  expect(f.repository.publish).toHaveBeenCalledWith(f.operation, f.claimToken, 'whisper-small', 'en');
+});
 describe('the automatic speech model (FL-2375)', () => {
   const auto = { model: 'parakeet-auto', fingerprint: 'a'.repeat(64) };
   const heard = (language: string, languageProbability: number) => ({
@@ -207,10 +218,8 @@ describe('the automatic speech model (FL-2375)', () => {
 
     await f.service.drain();
 
-    expect(f.ml.selectV3DesktopPool).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ workloadKey: 'speech-transcribe', modelName: 'whisper-small', ownerId }),
-    );
+    // a desktop that is awake must not decide which model the index belongs to
+    expect(f.ml.selectV3DesktopPool).not.toHaveBeenCalled();
     expect(f.ml.transcriptionIdentity).toHaveBeenCalledWith(expect.anything(), 'parakeet-auto');
     expect(setModel).toHaveBeenCalledWith(ownerId, generation, auto.fingerprint);
     expect(reconcile).toHaveBeenCalledWith(ownerId);

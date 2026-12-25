@@ -224,7 +224,7 @@
         {/if}
         {#if order.fulfilment === 'failed'}
           <PrintsNotice tone="danger" title={$t('frameleaf_prints_fulfilment_failed_title')}>
-            {$t('frameleaf_prints_fulfilment_failed_text')}
+            {order.failure ?? $t('frameleaf_prints_fulfilment_failed_text')}
           </PrintsNotice>
         {/if}
       </section>

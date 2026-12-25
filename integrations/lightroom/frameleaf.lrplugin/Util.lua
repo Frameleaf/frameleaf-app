@@ -647,6 +647,80 @@ function Util.relinkMatchKey(filename, isoDate)
   return stem .. '|' .. day
 end
 
+-- Days since a fixed date for the start of an ISO date, or nil. Not os.time: on Windows it refuses years before 1970.
+local function dayNumber(iso)
+  if type(iso) ~= 'string' then return nil end
+  local y, m, d = iso:match('^(%d%d%d%d)%-(%d%d)%-(%d%d)')
+  if not y then return nil end
+  y, m, d = tonumber(y), tonumber(m), tonumber(d)
+  if m <= 2 then y, m = y - 1, m + 12 end
+  return 365 * y + floor(y / 4) - floor(y / 100) + floor(y / 400) + floor((153 * (m - 3) + 2) / 5) + d
+end
+
+-- Pairs photos ({ name, date, virtualCopy }) with Frameleaf assets by filename stem and capture day. Returns the
+-- matched asset by photo index. A wrong link would publish onto someone else's picture, so whatever is ambiguous stays
+-- unmatched, and an asset goes to one photo only.
+function Util.relinkMatches(photos, assets)
+  local byKey, byStem, seen = {}, {}, {}
+  local function add(index, key, asset)
+    index[key] = index[key] or {}
+    table.insert(index[key], asset)
+  end
+  for _, asset in ipairs(assets) do
+    local name = asset.originalFileName or asset.title or asset.id
+    local stem = Util.filenameStem(name)
+    -- A page boundary can move while the album is read and list an asset twice.
+    if stem ~= '' and not seen[asset.id] then
+      seen[asset.id] = true
+      add(byStem, stem, asset)
+      if dayNumber(asset.createdAt) then add(byKey, Util.relinkMatchKey(name, asset.createdAt), asset) end
+    end
+  end
+
+  local claims = {}
+  for i, photo in ipairs(photos) do
+    local day = dayNumber(photo.date)
+    local found = day and byKey[Util.relinkMatchKey(photo.name, photo.date)]
+    local exact = found ~= nil
+    if not exact then
+      found = byStem[Util.filenameStem(photo.name)] or {}
+      local other = found[1] and dayNumber(found[1].createdAt)
+      -- One day apart is the same moment in two time zones; further apart is another photo.
+      if day and other and math.abs(day - other) > 1 then found = {} end
+    end
+    if #found > 1 then
+      -- A RAW and its JPEG share name and day: the one with the very same filename is meant.
+      local own = photo.name:match('[^/\\]+$')
+      local same = {}
+      for _, asset in ipairs(found) do
+        if own and (asset.originalFileName or ''):lower() == own:lower() then same[#same + 1] = asset end
+      end
+      found = same
+    end
+    if #found == 1 then
+      local id = found[1].id
+      claims[id] = claims[id] or { asset = found[1] }
+      table.insert(claims[id], { index = i, exact = exact, virtualCopy = photo.virtualCopy })
+    end
+  end
+
+  local matches = {}
+  for _, claim in pairs(claims) do
+    -- An exact match beats a stem-only one, then the master photo beats its virtual copies.
+    local best, bestRank, tied
+    for _, c in ipairs(claim) do
+      local rank = (c.exact and 2 or 0) + (c.virtualCopy and 0 or 1)
+      if not best or rank > bestRank then
+        best, bestRank, tied = c, rank, false
+      elseif rank == bestRank then
+        tied = true
+      end
+    end
+    if not tied then matches[best.index] = claim.asset end
+  end
+  return matches
+end
+
 -- Maintain a deduplicated MRU list of normalized Library URLs (up to 10).
 function Util.mergeKnownLibraries(list, url, remove)
   local target = Util.normalizeLibraryUrl(url)

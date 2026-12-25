@@ -27,7 +27,14 @@ import type { AssetTable } from 'src/schema/tables/asset.table.js';
 import type { FontFacts } from 'src/utils/font-file.js';
 import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
-import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
+import {
+  Chunked,
+  ChunkedArray,
+  ChunkedSet,
+  DATABASE_PARAMETER_CHUNK_SIZE,
+  DummyValue,
+  GenerateSql,
+} from 'src/decorators.js';
 import {
   AlbumUserRole,
   AssetFileType,
@@ -394,8 +401,13 @@ export class AssetRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, ['description']] })
-  async unlockProperties(assetId: string, properties: LockableProperty[], kysely: Kysely<DB> = this.db) {
-    return executeUnlockProperties(kysely, assetId, properties);
+  async unlockProperties(
+    assetId: string,
+    properties: LockableProperty[],
+    kysely: Kysely<DB> = this.db,
+    expectedUpdateId?: string,
+  ): Promise<boolean> {
+    return executeUnlockProperties(kysely, assetId, properties, expectedUpdateId);
   }
 
   async isMetadataExtracted(assetId: string): Promise<boolean> {
@@ -1932,6 +1944,7 @@ export class AssetRepository {
     return withHiddenContentFilter(query, { ...options, othersRulesViewerId: userId }).execute();
   }
 
+  @Chunked({ paramIndex: 1, chunkSize: Math.floor(DATABASE_PARAMETER_CHUNK_SIZE / 2) })
   async setSharedFavorites(userId: string, assetIds: string[], isFavorite: boolean): Promise<void> {
     if (assetIds.length === 0) {
       return;

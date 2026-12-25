@@ -170,7 +170,7 @@ const ChangePasswordSchema = z
       .describe('Current password, or empty when setting the linked owner’s first local password')
       .meta({ example: 'password' }),
     newPassword: chosenPasswordField('New password').meta({ example: 'password' }),
-    invalidateSessions: z.boolean().default(false).optional().describe('Invalidate all other sessions'),
+    invalidateSessions: z.boolean().default(true).optional().describe('Invalidate all other sessions'),
   })
   .meta({ id: 'ChangePasswordDto' });
 

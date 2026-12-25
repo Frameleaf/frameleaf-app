@@ -324,13 +324,23 @@ describe(AutoStackService.name, () => {
     });
   });
 
+  it('removes the other automatic stacks when one may not be changed', async () => {
+    setting(false);
+    mocks.stack.getAutomaticStackIds.mockResolvedValue(['auto-1', 'auto-2']);
+    mocks.stack.deleteAll.mockRejectedValueOnce(new Error('edit_owner_session_required'));
+
+    await expect(sut.handleAutoStack({ userId })).resolves.toBe(JobStatus.Success);
+    expect(mocks.stack.deleteAll).toHaveBeenCalledTimes(2);
+  });
+
   it('removes only automatic stacks when the setting is off, without remembering them as unstacked', async () => {
     setting(false);
     mocks.stack.getAutomaticStackIds.mockResolvedValue(['auto-1', 'auto-2']);
 
     await sut.handleAutoStack({ userId });
 
-    expect(mocks.stack.deleteAll).toHaveBeenCalledWith(['auto-1', 'auto-2'], undefined, expect.any(Function), false);
+    expect(mocks.stack.deleteAll).toHaveBeenCalledWith(['auto-1'], undefined, expect.any(Function), false);
+    expect(mocks.stack.deleteAll).toHaveBeenCalledWith(['auto-2'], undefined, expect.any(Function), false);
     expect(mocks.stack.getAutoStackCandidates).not.toHaveBeenCalled();
     expect(mocks.stack.createAutomatic).not.toHaveBeenCalled();
   });

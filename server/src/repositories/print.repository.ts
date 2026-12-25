@@ -270,6 +270,14 @@ export class PrintRepository {
     return rows[0];
   }
 
+  /** Records an order as failed while it still has that status; undefined when another request already did. */
+  async stopOrder(id: string, failure: string, from: string): Promise<PrintOrderRow | undefined> {
+    const { rows } = await sql<PrintOrderRow>`
+      UPDATE print_order SET fulfilment = 'failed', failure = ${failure}, "updatedAt" = clock_timestamp()
+      WHERE id = ${id}::uuid AND status = ${from} AND fulfilment <> 'failed' RETURNING *`.execute(this.db);
+    return rows[0];
+  }
+
   /**
    * Sets an unpaid order's payment; undefined when it is already paid (another request won), so only one request
    * goes on to make the order.

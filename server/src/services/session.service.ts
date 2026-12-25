@@ -145,15 +145,22 @@ export class SessionService extends BaseService {
   }
 
   @OnEvent({ name: 'AuthChangePassword' })
-  async onAuthChangePassword({ userId, currentSessionId }: ArgOf<'AuthChangePassword'>): Promise<void> {
+  async onAuthChangePassword({
+    userId,
+    currentSessionId,
+    invalidateSessions,
+  }: ArgOf<'AuthChangePassword'>): Promise<void> {
     await this.sessionRepository.lockAll(userId);
     this.websocketRepository.clientSend('on_session_lock', userId);
 
-    const revokedIds = await this.sessionRepository.invalidateAll({
-      userId,
-      excludeId: currentSessionId,
-    });
-    await this.emitSessionDeletions(revokedIds);
+    // only an explicit no keeps the other devices signed in
+    if (invalidateSessions !== false) {
+      const revokedIds = await this.sessionRepository.invalidateAll({
+        userId,
+        excludeId: currentSessionId,
+      });
+      await this.emitSessionDeletions(revokedIds);
+    }
     await this.lockedEncryption.onSessionsLocked(userId);
   }
 

@@ -229,12 +229,12 @@ export class SpeechService {
     return SPEECH_AUTO_MODEL;
   }
 
-  private async admit(destinationId: string, jobId: string | null = null, ownerId?: string, sourceAssetId?: string) {
+  private async selectDestination(destinationId: string, jobId: string | null = null) {
     const destination = await this.mlDestinations.getById(destinationId);
     if (!destination || ![MlDestinationKind.Local, MlDestinationKind.Lan].includes(destination.kind)) {
       throw new TranscriptionUnavailableError('Speech requires this server or a home-network worker');
     }
-    const selection = await selectMlDestination(
+    return selectMlDestination(
       { mlDestinationRepository: this.mlDestinations, machineLearningRepository: this.machineLearning },
       {
         workload: MlWorkload.StudioAi,
@@ -244,6 +244,18 @@ export class SpeechService {
         studioFeature: 'captions',
       },
     );
+  }
+
+  /**
+   * The index belongs to the model of the chosen destination. A desktop that is awake only helps transcribe: if it
+   * decided the fingerprint, the whole index would be thrown away each time a computer slept or woke.
+   */
+  private async indexIdentity(destinationId: string, modelName: string) {
+    return this.machineLearning.transcriptionIdentity(await this.selectDestination(destinationId), modelName);
+  }
+
+  private async admit(destinationId: string, jobId: string, ownerId: string, sourceAssetId: string) {
+    const selection = await this.selectDestination(destinationId, jobId);
     if (typeof this.machineLearning.selectV3DesktopPool === 'function') {
       const modelName = desktopSpeechModel(await this.speechModelName());
       return this.machineLearning.selectV3DesktopPool(selection, {
@@ -268,10 +280,7 @@ export class SpeechService {
     }
     let identity: Awaited<ReturnType<MachineLearningRepository['transcriptionIdentity']>>;
     try {
-      identity = await this.machineLearning.transcriptionIdentity(
-        await this.admit(settings.destinationId, null, ownerId),
-        await this.speechModelName(),
-      );
+      identity = await this.indexIdentity(settings.destinationId, await this.speechModelName());
     } catch {
       /* A missing worker is an explicit state; existing transcripts remain private and readable. */
       return null;
@@ -371,13 +380,10 @@ export class SpeechService {
   async drain() {
     await this.cleanupFolders();
     const due = await this.repository.due();
-    const speechModel = due.length > 0 ? await this.speechModelName() : undefined;
+    const speechModel = due.length > 0 ? await this.speechModelName() : SPEECH_AUTO_MODEL;
     for (const settings of due) {
       try {
-        const identity = await this.machineLearning.transcriptionIdentity(
-          await this.admit(settings.destinationId!, null, settings.ownerId),
-          speechModel,
-        );
+        const identity = await this.indexIdentity(settings.destinationId!, speechModel);
         if (settings.modelFingerprint !== identity.fingerprint) {
           await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
           this.changed(settings.ownerId);
@@ -454,7 +460,8 @@ export class SpeechService {
         source.id,
       );
       const identity = await this.machineLearning.transcriptionIdentity(selection, speechModel);
-      if (identity.fingerprint !== operation.snapshot.modelFingerprint) throw new Error('Speech model changed');
+      if (!selection.desktopTask && identity.fingerprint !== operation.snapshot.modelFingerprint)
+        throw new Error('Speech model changed');
       const info = await this.media.probe(source.originalPath, { signal: controller.signal, countFrames: false });
       const durationMs = Math.ceil(info.format.duration * 1000);
       const checkpoint = await this.repository.checkpoint(operation.id);
@@ -524,10 +531,8 @@ export class SpeechService {
       for await (const bytes of createReadStream(source.originalPath, { signal: controller.signal }))
         hash.update(bytes);
       if (!hash.digest().equals(source.checksum)) throw new Error('Speech source checksum changed');
-      const finalIdentity = await this.machineLearning.transcriptionIdentity(
-        await this.admit(String(operation.snapshot.destinationId), operation.id, operation.ownerId, source.id),
-        speechModel,
-      );
+      // Asked of the same computer that transcribed: another one may have woken since.
+      const finalIdentity = await this.machineLearning.transcriptionIdentity(selection, speechModel);
       if (finalIdentity.fingerprint !== identity.fingerprint)
         throw new Error('Speech model changed before publication');
       await check();

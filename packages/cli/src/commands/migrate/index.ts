@@ -253,6 +253,20 @@ async function runMigrate(raw: MigrateRawOptions) {
   }
 
   const ledger = new Ledger(options.ledger);
+  // Another account's ledger already counts its scan as finished: nothing would be copied, and the audit would pass.
+  const recorded = ledger.runInfo();
+  const differences = recorded
+    ? ledgerDifferences(recorded, {
+        fromUrl: from.baseUrl,
+        toUrl: to.baseUrl,
+        sourceEmail: fromUser.email,
+        userEmail: toUser.email,
+      })
+    : [];
+  if (differences.length > 0) {
+    ledger.close();
+    throw new Error(`This ledger was recorded for ${differences.join('; ')}. ${SEPARATE_LEDGER}`);
+  }
   const startedAt = new Date().toISOString();
   ledger.initRun({
     fromUrl: from.baseUrl,
@@ -328,6 +342,27 @@ async function runMigrate(raw: MigrateRawOptions) {
   process.exit(report?.ok ? 0 : 2);
 }
 
+const SEPARATE_LEDGER =
+  'Use a separate --ledger, also when only an address or email changed: ' +
+  'originals already on the destination are matched, not copied again.';
+
+/** Where the servers or accounts of this run differ from the ones the ledger was recorded for. */
+const ledgerDifferences = (
+  recorded: NonNullable<ReturnType<Ledger['runInfo']>>,
+  current: { fromUrl?: string; toUrl: string; sourceEmail?: string; userEmail: string },
+): string[] => {
+  const pairs: Array<[string, string | null, string | undefined]> = [
+    ['source', sanitizeUrl(recorded.fromUrl), current.fromUrl && sanitizeUrl(current.fromUrl)],
+    ['source account', recorded.sourceEmail, current.sourceEmail],
+    ['destination', sanitizeUrl(recorded.toUrl), sanitizeUrl(current.toUrl)],
+    ['destination account', recorded.userEmail, current.userEmail],
+  ];
+  // Ledgers from before the source account was recorded have none to compare.
+  return pairs
+    .filter(([, was, now]) => was && now && was.toLowerCase() !== now.toLowerCase())
+    .map(([label, was, now]) => `${label} ${was}, not ${now}`);
+};
+
 /**
  * `--preflight`: prove both keys work and carry the permissions the run needs (checked by
  * the caller), name the owners on each side and describe any existing ledger. Reads only:
@@ -355,11 +390,9 @@ export function describePreflight(
     const run = ledger.runInfo();
     const counts = ledger.counts();
     lines.push(`Ledger:      ${ledgerPath} (resumes: ${counts.assetsUploaded}/${counts.assetsTotal} assets on B)`);
-    if (run && (sanitizeUrl(run.fromUrl) !== sanitizeUrl(fromUrl) || sanitizeUrl(run.toUrl) !== sanitizeUrl(toUrl))) {
-      warnings.push(
-        `This ledger was recorded for ${sanitizeUrl(run.fromUrl)} -> ${sanitizeUrl(run.toUrl)}. ` +
-          'Use a separate --ledger for a different pair of servers.',
-      );
+    const differences = run ? ledgerDifferences(run, { fromUrl, toUrl, sourceEmail: source, userEmail: dest }) : [];
+    if (differences.length > 0) {
+      warnings.push(`This ledger was recorded for ${differences.join('; ')}. ${SEPARATE_LEDGER}`);
     }
   } finally {
     ledger.close();
@@ -401,10 +434,12 @@ export async function verifyLedger(
     if (!run) {
       throw new Error(`${ledgerPath} has no recorded run. Run the migration first.`);
     }
-    if (sanitizeUrl(run.toUrl) !== sanitizeUrl(to.baseUrl)) {
+    const differences = ledgerDifferences(run, { toUrl: to.baseUrl, userEmail: destinationUser });
+    if (differences.length > 0) {
       throw new Error(
-        `This ledger was recorded for destination ${sanitizeUrl(run.toUrl)}, not ${sanitizeUrl(to.baseUrl)}. ` +
-          'Verify against the destination the ledger was written for.',
+        `This ledger was recorded for ${differences.join('; ')}. ` +
+          'Verify against the destination the ledger was written for. If its address or email changed, run the ' +
+          'migration again with a separate --ledger: originals already there are matched, not copied again.',
       );
     }
     const auditPath = `${ledgerPath}.audit.json`;

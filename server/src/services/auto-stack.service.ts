@@ -58,11 +58,16 @@ export class AutoStackService extends BaseService {
     }
     if (!autoStack.enabled) {
       const ids = await this.stackRepository.getAutomaticStackIds(userId);
-      if (ids.length > 0) {
-        await this.write(
-          (capture) => this.stackRepository.deleteAll(ids, undefined, capture, false),
-          () => this.eventRepository.emit('StackDeleteAll', { stackIds: ids, userId }),
-        );
+      for (const id of ids) {
+        // one stack that may not be changed here (an iCloud edit needs its owner's session) never keeps the rest
+        try {
+          await this.write(
+            (capture) => this.stackRepository.deleteAll([id], undefined, capture, false),
+            () => this.eventRepository.emit('StackDeleteAll', { stackIds: [id], userId }),
+          );
+        } catch (error) {
+          this.logger.warn(`Automatic stack ${id} not removed: ${error instanceof Error ? error.message : error}`);
+        }
       }
       return JobStatus.Success;
     }

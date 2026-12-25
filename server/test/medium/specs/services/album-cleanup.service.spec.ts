@@ -828,6 +828,27 @@ describe(AlbumCleanupService.name, () => {
       ).resolves.toMatchObject({ links: [{ id: linkId, outcome: AlbumSourceOutcome.Existing }] });
     });
 
+    it('copies the items a merge added to members syncing the space that holds the album', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { user: friend } = await ctx.newUser();
+      const big = await albumOf(ctx, user.id, 'Summer', 2);
+      const small = await albumOf(ctx, user.id, 'Summer', 1);
+      await ctx.newAlbumUser({ albumId: big.album.id, userId: friend.id });
+      await ctx.get(PartnerOriginRepository).startSpaceSync(big.album.id, friend.id, true, 2);
+
+      await applyNow(sut, plain(user), [
+        { type: 'merge', albumIds: [big.album.id, small.album.id], allowShared: true },
+      ]);
+
+      expect(ctx.getMock(JobRepository).queueAll).toHaveBeenCalledWith([
+        {
+          name: JobName.SharedSpaceCopyAsset,
+          data: { spaceId: big.album.id, sourceAssetId: small.assetIds[0], targetOwnerId: friend.id },
+        },
+      ]);
+    });
+
     it('follows a merged-away album to the album that stayed', async () => {
       const { sut, ctx, sources } = setup();
       const { user } = await ctx.newUser();

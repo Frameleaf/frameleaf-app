@@ -30,6 +30,7 @@ import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { duplicateDisposalReasons, reviewKindOf } from 'src/utils/duplicate-review.js';
 import { type SuggestDuplicateOptions, suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -676,6 +677,11 @@ export class DuplicateService extends BaseService {
           [...shareableKeepers].map((assetId) => ({ albumId, assetId })),
         );
         await this.albumRepository.addAssetIdsToAlbums(pairs);
+        for (const albumId of allowedAlbums) {
+          await recordAlbumContents({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, albumId, [
+            ...shareableKeepers,
+          ]);
+        }
       }
     }
 

@@ -25,11 +25,25 @@ import { RateLimitRepository } from 'src/repositories/rate-limit.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { BUDDY_BLOCK_BYTES, BUDDY_SEALED_OVERHEAD } from 'src/utils/buddy-backup-crypto.js';
 import { BuddyJwks, verifyBuddyGrant, verifyBuddyProof } from 'src/utils/buddy-backup-protocol.js';
-import { BuddyVault, buddyDigest, writeBuddyFile } from 'src/utils/buddy-backup-vault.js';
+import {
+  BUDDY_SCAN_CONTINUES,
+  BuddyScanIncomplete,
+  BuddyVault,
+  buddyDigest,
+  writeBuddyFile,
+} from 'src/utils/buddy-backup-vault.js';
 import { getDiskUsage } from 'src/utils/disk-usage.js';
 import { BuddyGrantClaims, BuddyGrantResponse, BuddyPairing } from 'src/utils/frameleaf-buddy.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
+
+/**
+ * One commit request verifies stored objects for this long, then answers. Short enough for a proxy in between,
+ * and for the pairing's other requests, which wait for the same lock.
+ */
+const COMMIT_SCAN_MS = 30_000;
+/** Left of the grant's life to save the scan and answer. */
+const COMMIT_ANSWER_MS = 15_000;
 
 export type BuddyPeerAccess = {
   grant: BuddyGrantClaims;
@@ -431,9 +445,22 @@ export class BuddyBackupPeerService {
 
   async commit(access: BuddyPeerAccess, envelope: BuddySignedSnapshot) {
     return this.dispatch(access, 'write', async (trx) =>
-      access.vault.commit(envelope, access.sourceKey, Date.now(), await this.capacity(access), () =>
-        this.assertAccess(access, 'write', trx),
+      access.vault.commit(
+        envelope,
+        access.sourceKey,
+        Date.now(),
+        await this.capacity(access),
+        () => this.assertAccess(access, 'write', trx),
+        Math.min(Date.now() + COMMIT_SCAN_MS, access.grant.exp * 1000 - COMMIT_ANSWER_MS),
       ),
-    );
+    ).catch((error: unknown) => {
+      if (!(error instanceof BuddyScanIncomplete)) throw error;
+      // 429 is the answer every sender waits on without giving up. Only an undamaged scan may be continued by
+      // sending the commit again; a damaged object has to be uploaded first, which a new pass of the run does.
+      throw new HttpException(
+        { message: error.message, retryAfter: 1, ...(!error.damaged && { code: BUDDY_SCAN_CONTINUES }) },
+        429,
+      );
+    });
   }
 }

@@ -14,6 +14,7 @@ import {
   type CloudPrintUploadSlot,
   PrintCloudService,
   PrintUploadHttpError,
+  timelineSchema,
 } from 'src/services/print-cloud.service.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { envData, mockEnvData } from 'test/repositories/config.repository.mock.js';
@@ -125,6 +126,11 @@ describe(PrintCloudService.name, () => {
           dpop: { accessToken: 'tok', signer: { kid: 'k1' } },
         }),
       );
+    });
+
+    it('reads an order paid with a voucher, whose timeline also holds an amount', () => {
+      const timeline = { ordered: '2026-12-01T00:00:00.000Z', voucherDiscountCents: 500 };
+      expect(timelineSchema.parse(timeline)).toEqual({ ordered: '2026-12-01T00:00:00.000Z' });
     });
 
     it('skips network call on ackEvents when ids is empty', async () => {
