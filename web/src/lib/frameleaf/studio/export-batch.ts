@@ -42,3 +42,16 @@ export function deliverySubmission(
     original: request.original && { ...request.original, requestKey: newRequestKey() },
   };
 }
+
+/** One ordinary export: the same choice asked for again keeps its key, a different one is a new export. */
+export function exportSubmission(
+  projectId: string,
+  original: Omit<StudioExportCreateDto, 'requestKey'>,
+  previous: DeliverySubmission | null,
+): DeliverySubmission {
+  try {
+    return deliverySubmission(projectId, { batch: null, original }, previous);
+  } catch {
+    return deliverySubmission(projectId, { batch: null, original }, null);
+  }
+}

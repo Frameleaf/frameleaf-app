@@ -503,6 +503,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
   let inflightDraft: Draft | null = null;
   /** Recover the first project's identity before sending any newer document as a save. */
   let creating: { generation: number; draft: Draft; request: StudioProjectCreateDto } | null = null;
+  /**
+   * A save whose answer was lost. It may be stored already, so it is sent again with its own key before
+   * a newer draft: otherwise that draft would be refused as stale against this window's own save.
+   */
+  let unanswered: { generation: number; draft: Draft } | null = null;
   let autosaveMs = STUDIO_AUTOSAVE_DEBOUNCE_MS;
   let renewMs = STUDIO_LEASE_RENEW_MS;
   /** Bumped by open, reload, saveAsCopy and dispose; responses from an older value are dropped. */
@@ -859,7 +864,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     if (creating && creating.generation !== gen) {
       creating = null;
     }
-    const current = !projectId && creating ? creating.draft : draft;
+    if (unanswered && unanswered.generation !== gen) {
+      unanswered = null;
+    }
+    const current = !projectId && creating ? creating.draft : (unanswered?.draft ?? draft);
+    unanswered = null;
     // FL-677: opening Studio without a project creates one only once something is placed, so an
     // untouched visit leaves no empty "Untitled project" behind.
     if (!projectId && !creating && isEmptyStudioGraph(current.graph)) {
@@ -868,6 +877,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       return;
     }
     current.requestKey ??= newKey();
+    const replayed = !!projectId && current !== draft;
     inflightDraft = current;
     const sourceLeaseEpoch = state.project.leaseEpoch;
     emit({ status: 'saving', error: null });
@@ -1031,6 +1041,12 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
           // it stays in memory for Save as copy, and the next edit sends a new document.
           const message = error instanceof Error ? error.message : String(error);
           current.requestKey = null;
+          if (projectId && draft && draft !== current) {
+            // A newer document has not been judged yet; it gets its own attempt.
+            emit({ status: 'dirty', error: message });
+            scheduleFlush();
+            return;
+          }
           if (current.envelopes.length > 0 && draft === current) {
             current.unchecked = 0;
             current.envelopes = [];
@@ -1060,6 +1076,9 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
           emit({ status: 'error', error: error instanceof Error ? error.message : String(error) });
           return;
         }
+        if (projectId) {
+          unanswered = { generation: gen, draft: current };
+        }
         if (!isOnline()) {
           emit({ status: 'offline' });
           return;
@@ -1075,6 +1094,10 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
     })();
 
     await saving;
+    if (draft && draft !== current && replayed && !unanswered && state.status === 'dirty') {
+      // The lost save is settled; the newer draft that waited for it goes now.
+      await flush();
+    }
   };
 
   const requireProject = (): string => {
@@ -1101,7 +1124,9 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       if (gen !== generation) {
         return false;
       }
-      const headMoved = draft !== null && detail.revision !== draft.baseRevision;
+      // One revision ahead may be this window's own save whose answer was lost; sending it again tells.
+      const ownSave = unanswered?.generation === gen && detail.revision === unanswered.draft.baseRevision + 1;
+      const headMoved = draft !== null && detail.revision !== draft.baseRevision && !ownSave;
       if (headMoved) {
         // The draft stays what the person sees and edits (as after a refused save); Reload shows the head.
         emit({
@@ -1134,7 +1159,15 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         loseLease(conflict);
         return false;
       }
-      fail(error, gen);
+      if (isNotFound(error)) {
+        fail(error, gen);
+      } else {
+        // Nothing was decided: the project still waits for Reacquire or Take over.
+        emit({
+          project: { ...state.project, hasLease: false },
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
       return false;
     }
   };
@@ -1182,7 +1215,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       graphVersion += 1;
     }
     // Commands already travelling in a save belong to that revision's summary, not the next.
-    const base = draft && draft !== inflightDraft ? draft : null;
+    const base = draft && draft !== inflightDraft && draft !== unanswered?.draft ? draft : null;
     const counts: Record<string, number> = base ? { ...base.counts } : {};
     for (const id of commands) {
       counts[id] = (counts[id] ?? 0) + 1;
@@ -1282,6 +1315,7 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         disposed ||
         committing ||
         saving ||
+        unanswered ||
         !projectId ||
         !isOnline() ||
         !isCurrent() ||
@@ -1301,7 +1335,6 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
       const expectedRevision = draft?.baseRevision ?? state.project.revision;
       const envelope = envelopeFor(graph);
       const leaseEpoch = state.project.leaseEpoch;
-      const leaseExpiresAt = state.project.leaseExpiresAt;
       const live = () =>
         !disposed &&
         gen === generation &&
@@ -1311,9 +1344,9 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         isOnline() &&
         state.project.hasLease &&
         state.project.leaseEpoch === leaseEpoch &&
-        state.project.leaseExpiresAt === leaseExpiresAt &&
-        !!leaseExpiresAt &&
-        Date.parse(leaseExpiresAt) > now();
+        // The renewal timer may extend the lease meanwhile.
+        !!state.project.leaseExpiresAt &&
+        Date.parse(state.project.leaseExpiresAt) > now();
       committing = true;
       emit({ project: { ...state.project, graphDigest: null } });
       cancel(debounce);
@@ -1534,9 +1567,11 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         return false;
       }
       await session.flush();
-      if (draft || state.status === 'conflict' || state.status === 'lease-lost') {
+      if (committing || draft || state.status === 'conflict' || state.status === 'lease-lost') {
         return false;
       }
+      // Until the restore is decided nothing is staged: an edit of the graph it replaces would go over it.
+      committing = true;
       const gen = generation;
       const leaseEpoch = state.project.leaseEpoch;
       const current = () =>
@@ -1589,6 +1624,8 @@ export const createStudioProjectSession = (options: StudioProjectSessionOptions)
         }
         fail(error, gen);
         return false;
+      } finally {
+        committing = false;
       }
     },
 

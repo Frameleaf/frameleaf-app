@@ -1,6 +1,6 @@
 import type { StudioExportBatchCreateDto, StudioExportCreateDto } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
-import { deliverySubmission } from './export-batch';
+import { deliverySubmission, exportSubmission } from './export-batch';
 
 const batch = {
   expectedRevision: 3,
@@ -15,6 +15,16 @@ const original = {
   resolution: '1080p',
 } as Omit<StudioExportCreateDto, 'requestKey'>;
 const request = { batch, original };
+
+describe('a single export', () => {
+  it('keeps its key when the same choice is asked for again, and takes a new one for another choice', () => {
+    const first = exportSubmission('project', original, null);
+    expect(exportSubmission('project', structuredClone(original), first)).toBe(first);
+    const other = exportSubmission('project', { ...original, expectedRevision: 4 }, first);
+    expect(other.original).toMatchObject({ expectedRevision: 4 });
+    expect(other.original!.requestKey).not.toBe(first.original!.requestKey);
+  });
+});
 
 describe('reviewed delivery submission', () => {
   it('keeps exactly the same immutable payload and keys after a lost response or partial admission', () => {
