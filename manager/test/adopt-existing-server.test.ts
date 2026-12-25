@@ -286,6 +286,8 @@ test('Operations review, adopt cutover, canonical checkpoint, and pre-takeover r
       snapshot: async (checkpointDir: string) => {
         const recovery = JSON.parse(await readFile(join(checkpointDir, 'recovery.json'), 'utf8'));
         checkpointFormats.push(recovery.databaseFormat);
+        // Older Managers refuse a recovery point that names the HTTPS port Manager picked.
+        assert.equal('httpsPort' in recovery.installation, false);
         return 'b'.repeat(64);
       },
     };
@@ -312,6 +314,7 @@ test('Operations review, adopt cutover, canonical checkpoint, and pre-takeover r
       dockerFree: async () => 50 * 1024 ** 3,
       reaches: async () => true,
       dockermanMapped: async () => false,
+      hostFreePorts: async (ports: number[]) => ports,
       memory: () => 16 * 1024 ** 3,
     };
 

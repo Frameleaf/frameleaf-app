@@ -1051,8 +1051,18 @@ async function main() {
     const reportHomeAddress = () => void operations.reportHomeAddress().catch((error) => {
       if (!(error instanceof Refusal)) console.error(`manager: home address not reported: ${error?.code ?? error}`);
     });
-    reportHomeAddress();
-    setInterval(reportHomeAddress, HOME_ADDRESS_REPORT_MS).unref();
+    let httpsSettled = false;
+    const enableHttps = async () => {
+      if (httpsSettled) return;
+      try {
+        httpsSettled = await operations.enableHttps();
+      } catch (error: any) {
+        if (!(error instanceof Refusal)) console.error(`manager: HTTPS port not published yet: ${error?.code ?? error}`);
+      }
+    };
+    const homeNetwork = () => { reportHomeAddress(); void enableHttps(); };
+    homeNetwork();
+    setInterval(homeNetwork, HOME_ADDRESS_REPORT_MS).unref();
   }
 }
 main().catch(() => {
