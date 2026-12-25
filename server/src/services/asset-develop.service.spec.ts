@@ -1,5 +1,6 @@
 import { encryptFile, generateKeyPair } from '@frameleaf/locked-crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -51,6 +52,7 @@ import {
 import { MEDIA_OPERATION_AUTO_RETRY_DELAY_MS } from 'src/utils/media-operation.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
+import { lockedFixture } from 'test/fixtures/locked.stub.js';
 import { getForGenerateThumbnail } from 'test/mappers.js';
 import { ServiceMocks, getMocks } from 'test/utils.js';
 
@@ -160,6 +162,8 @@ describe(AssetDevelopService.name, () => {
       publishBatchRendered: vi.fn(),
       requestCancel: vi.fn().mockResolvedValue(void 0),
       isCancelRequested: vi.fn().mockResolvedValue(false),
+      cancelUnlessQueuedAgain: vi.fn().mockResolvedValue(true),
+      failAbandonedRenders: vi.fn().mockResolvedValue([]),
       failUnlessCancelled: vi.fn().mockResolvedValue(true),
       releaseRemovedAssetRevisions: vi.fn().mockResolvedValue([]),
       listUnfinished: vi.fn().mockResolvedValue([]),
@@ -2295,11 +2299,7 @@ describe(AssetDevelopService.name, () => {
 
       await expect(sut.handleRender({ id: 'rev', operationId: 'op-1' })).resolves.toBe(JobStatus.Skipped);
 
-      expect(developRepository.update).toHaveBeenCalledWith('rev', {
-        status: AssetDevelopRevisionStatus.Cancelled,
-        cancelRequested: true,
-        progress: 0,
-      });
+      expect(developRepository.cancelUnlessQueuedAgain).toHaveBeenCalledWith('rev', 'op-1');
       expect(developRepository.beginAttempt).not.toHaveBeenCalled();
       expect(mocks.media.decodeImage).not.toHaveBeenCalled();
     });
@@ -2396,6 +2396,87 @@ describe(AssetDevelopService.name, () => {
         expect.objectContaining({ status: AssetDevelopRevisionStatus.Failed }),
       );
       expect(mocks.storage.unlink).not.toHaveBeenCalledWith(revision.masterPath);
+    });
+
+    it.each(['EIO', 'EACCES'])('never gives up an imported master it could not read (%s)', async (code) => {
+      const revision = revisionStub({
+        assetId: asset.id,
+        kind: AssetDevelopRevisionKind.External,
+        status: AssetDevelopRevisionStatus.Queued,
+        masterPath: '/thumbs/imported-master.tif',
+        sourceChecksum: originalSha,
+        renditionChecksum: renditionSha,
+        attempts: 5,
+      });
+      developRepository.get.mockResolvedValue(revision);
+      mocks.crypto.hashFile.mockImplementation((file: string | Buffer) =>
+        file === revision.masterPath
+          ? Promise.reject(Object.assign(new Error(`${code}: read`), { code }))
+          : Promise.resolve(originalSha),
+      );
+
+      await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Failed);
+
+      expect(developRepository.update).toHaveBeenCalledWith(
+        revision.id,
+        expect.objectContaining({ status: AssetDevelopRevisionStatus.Failed }),
+      );
+      expect(developRepository.update).not.toHaveBeenCalledWith(revision.id, { masterPath: null });
+      expect(mocks.storage.unlink).not.toHaveBeenCalledWith(revision.masterPath);
+    });
+
+    it('renders an imported master that is sealed with its Locked photo', async () => {
+      const locked = await lockedFixture(authStub.user1.user.id);
+      locked.loadKey();
+      try {
+        const bytes = Buffer.alloc(4096, 7);
+        const master = await locked.seal('imported_import_.tif', bytes, 'image/tiff');
+        const revision = revisionStub({
+          assetId: asset.id,
+          kind: AssetDevelopRevisionKind.External,
+          status: AssetDevelopRevisionStatus.Queued,
+          masterPath: master,
+          sourceChecksum: originalSha,
+          renditionChecksum: createHash('sha256').update(bytes).digest(),
+        });
+        developRepository.get.mockResolvedValue(revision);
+        mocks.media.getOrientedSize.mockResolvedValue({ width: 4, height: 4 });
+
+        await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.media.decodeImage.mock.calls[0][0]).not.toBe(master);
+        expect(mocks.media.getOrientedSize.mock.calls[0][0]).not.toBe(master);
+        expect(mocks.storage.unlink).not.toHaveBeenCalledWith(master);
+      } finally {
+        await locked.cleanup();
+      }
+    });
+
+    it('leaves a version alone that was queued again after the job that names it was cancelled', async () => {
+      mocks.mediaOperation.beginJobQueueRun.mockResolvedValue(undefined);
+      mocks.mediaOperation.getForWorker.mockResolvedValue({ cancelRequestedAt: new Date(), claimToken: null } as never);
+      developRepository.cancelUnlessQueuedAgain.mockResolvedValue(false);
+
+      await expect(sut.handleRender({ id: 'version', operationId: 'op-old' })).resolves.toBe(JobStatus.Skipped);
+
+      expect(developRepository.cancelUnlessQueuedAgain).toHaveBeenCalledWith('version', 'op-old');
+      expect(developRepository.update).not.toHaveBeenCalled();
+      expect(developRepository.clearCancelledGenerativeMaster).not.toHaveBeenCalled();
+    });
+
+    it('renders a version again whose worker died, and only then', async () => {
+      const revision = revisionStub({ assetId: asset.id, status: AssetDevelopRevisionStatus.Rendering });
+      developRepository.get.mockResolvedValue(revision);
+
+      await sut.render(authStub.user1, asset.id, revision.id);
+      expect(mocks.mediaOperation.create).not.toHaveBeenCalled();
+
+      developRepository.failAbandonedRenders.mockResolvedValue([
+        { id: revision.id, status: AssetDevelopRevisionStatus.Failed },
+      ]);
+      await sut.render(authStub.user1, asset.id, revision.id);
+      expect(developRepository.failAbandonedRenders).toHaveBeenCalledWith(revision.id);
+      expect(mocks.mediaOperation.create).toHaveBeenCalledTimes(1);
     });
 
     it('reports the failure once the job has used its automatic retry', async () => {

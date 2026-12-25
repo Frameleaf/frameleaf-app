@@ -470,6 +470,20 @@ describe('Connect', function()
     assert.are.equal('Thanks!', seen.commentCreate.comment)
   end)
 
+  it('makes the album again under a new request ID when the one it made was deleted in Frameleaf', function()
+    connected()
+    local ids = {}
+    server = function(_, _, body)
+      ids[#ids + 1] = Util.decodeJson(body).requestId
+      if #ids == 1 then return respond(409, { message = 'Connect operation unavailable' }) end
+      return respond(201, { id = 'album-2', name = 'Trip' })
+    end
+    assert.are.equal('album-2', Connect.createAlbum(Connect.session(LIB), 'Trip', 10).id)
+    assert.are.equal(2, #ids)
+    assert.are_not.equal(ids[1], ids[2])
+    assert.are.equal(ids[1], ids[2]:sub(1, #ids[1]))
+  end)
+
   it('replaces tags via PUT and falls back to POST on older servers', function()
     connected()
     local calls = {}

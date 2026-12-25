@@ -12,15 +12,10 @@ import {
   MediaOperationRepository,
 } from 'src/repositories/media-operation.repository.js';
 import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
+import { MEDIA_OPERATION_LEASE_EXPIRED } from 'src/utils/media-operation.js';
 
 /** How often lapsed claims are recovered. */
 export const MEDIA_OPERATION_SWEEP_MS = 30_000;
-
-/** What a job whose worker vanished and that has no retry left is reported with. */
-export const MEDIA_OPERATION_LEASE_EXPIRED = {
-  errorCode: 'lease_expired',
-  error: 'The worker stopped responding before the job finished and it ran out of attempts',
-} as const;
 
 type OperationListener = {
   connect: () => void;
@@ -161,3 +156,5 @@ export class MediaOperationSweepService {
     return recovered;
   }
 }
+
+export { MEDIA_OPERATION_LEASE_EXPIRED } from 'src/utils/media-operation.js';
