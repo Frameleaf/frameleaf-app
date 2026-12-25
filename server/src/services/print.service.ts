@@ -1543,11 +1543,35 @@ export class PrintService extends BaseService {
         : locked
           ? 'A photo in this order is Locked and was not unlocked in time. Nothing was sent to the print lab.'
           : 'The print files could not be made. Nothing was sent to the print lab.';
+      // Recorded first, so a report that doesn't get through is made again later.
       await this.printRepository.updateOrder(order.id, { items, fulfilment: 'failed', failure });
       await this.removeOrderFiles(order);
+      if (await this.reportCannotSupply(order)) return JobStatus.Success;
       await this.notify(order, 'print-order-failed');
       return JobStatus.Failed;
     }
+  }
+
+  /**
+   * Tells Cloud about a paid order this server can't make, so the buyer gets their money back. True when the lab has the
+   * order after all (the answer to sending its files was lost), which is then followed like any other.
+   */
+  private async reportCannotSupply({ id, ownerId, cloudOrderId }: PrintOrderRow): Promise<boolean> {
+    if (!this.printCloud || !isCloudOrderId(cloudOrderId)) return false;
+    const outcome = await this.printCloud.reportCannotSupply(ownerId, cloudOrderId);
+    if (outcome === 'later') return false;
+    const submitted = outcome === 'submitted';
+    const current = await this.printRepository.getOrder(id);
+    await this.printRepository.updateOrder(id, {
+      events: { ...current?.events, _supplyReported: new Date().toISOString() },
+      ...(submitted ? { fulfilment: 'submitted', failure: null, submittedAt: new Date() } : {}),
+    });
+    return submitted;
+  }
+
+  private async reportFailedOrders() {
+    if (!this.printCloud || !(await this.printCloud.link())) return;
+    for (const order of await this.printRepository.getUnreportedFailedOrders()) await this.reportCannotSupply(order);
   }
 
   /**
@@ -1676,12 +1700,16 @@ export class PrintService extends BaseService {
     return out;
   }
 
-  /** Every night: unsettled charges, orders still to be made, where each order at the lab is, and the trash's 30 days. */
+  /**
+   * Every night: unsettled charges, orders still to be made, failed ones Cloud has yet to refund, where each order at
+   * the lab is, and the trash's 30 days.
+   */
   @OnJob({ name: JobName.PrintOrderSync, queue: QueueName.BackgroundTask })
   async handleOrderSync(): Promise<JobStatus> {
     await this.pullCloudEvents();
     await this.settlePendingOrders();
     await this.queuePreparing();
+    await this.reportFailedOrders();
     await this.printRepository.purgeUnpaidOrders(new Date(Date.now() - UNPAID_KEEP_MS));
     for (const id of await this.printRepository.getOpenOrderIds()) {
       const order = await this.printRepository.getOrder(id);
