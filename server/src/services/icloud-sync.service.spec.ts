@@ -134,6 +134,7 @@ describe(ICloudSyncService.name, () => {
   const weeklySchedule = { schedule: vi.fn() };
   const jobs = { queue: vi.fn() };
   const albums = { reconcile: vi.fn() };
+  const metadata = { reconcile: vi.fn() };
   const relations = { reconcile: vi.fn(), enqueue: vi.fn() };
   const operations = {
     claimNext: vi.fn(),
@@ -208,6 +209,7 @@ describe(ICloudSyncService.name, () => {
     recovery.reconcile.mockResolvedValue({ outcome: 'repaired-missing', assetId: 'same-asset' });
     jobs.queue.mockResolvedValue(undefined);
     albums.reconcile.mockResolvedValue(true);
+    metadata.reconcile.mockResolvedValue(true);
     relations.reconcile.mockResolvedValue(true);
     relations.enqueue.mockResolvedValue(0);
     repository.finalize.mockImplementation(async (_resource, cleanup) => {
@@ -233,7 +235,7 @@ describe(ICloudSyncService.name, () => {
       albums as never,
       relations as never,
       {} as never,
-      albums as never,
+      metadata as never,
       operations as never,
       logger as never,
       identities as never,
@@ -2186,6 +2188,65 @@ describe(ICloudSyncService.name, () => {
         for (const [index, at] of reconciled.slice(1).entries()) {
           expect(at - reconciled[index]).toBeLessThanOrEqual(ICLOUD_RECORD_INTERVAL_MS * 2);
         }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('checks the albums of a large library less often while a download runs, and again before the run ends', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        staging.download.mockImplementation(async () => {
+          await held;
+          return '/private/complete';
+        });
+        albums.reconcile.mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          return true;
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(35_000);
+        // one check took 2 s, so the next waits 40 s; the steps after it still run
+        expect(albums.reconcile).toHaveBeenCalledTimes(1);
+        expect(relations.reconcile.mock.calls.length).toBeGreaterThanOrEqual(2);
+        await vi.advanceTimersByTimeAsync(25_000);
+        expect(albums.reconcile).toHaveBeenCalledTimes(2);
+
+        release();
+        await vi.runAllTimersAsync();
+        await done;
+        expect(albums.reconcile.mock.calls.length).toBeGreaterThanOrEqual(3);
+        expect(operations.complete).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('goes straight on with albums that have more to change while a download runs', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        staging.download.mockImplementation(async () => {
+          await held;
+          return '/private/complete';
+        });
+        let more = true;
+        albums.reconcile.mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          return !more;
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(35_000);
+        expect(albums.reconcile.mock.calls.length).toBeGreaterThanOrEqual(3);
+        more = false;
+        release();
+        await vi.runAllTimersAsync();
+        await done;
       } finally {
         vi.useRealTimers();
       }
