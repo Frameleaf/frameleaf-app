@@ -1,3 +1,4 @@
+import { readHeader } from '@frameleaf/locked-crypto';
 import { constants } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { VideoInterfaces } from 'src/types.js';
@@ -25,6 +26,7 @@ import { PersonRepository } from 'src/repositories/person.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { getAssetFile } from 'src/utils/asset.util.js';
+import { isLockedPath } from 'src/utils/locked-read.js';
 
 /**
  * Callback pair allowing a sidecar move to displace an asset's previous sidecar while path locks are held (FL-2140).
@@ -745,6 +747,22 @@ export class StorageCore {
     candidatePath: string,
     assetInfo?: AssetVerificationInfo,
   ): Promise<boolean> {
+    if (assetInfo && (await isLockedPath(candidatePath))) {
+      // FL-721: `assetInfo` describes the photo, not the encrypted file that holds it
+      if (await this.storage.checkFileExists(sourcePath)) {
+        return this.verifyFileContents(sourcePath, candidatePath);
+      }
+      // the move was a rename, so the file only has to be the photo's
+      const { plaintextLength } = await readHeader(candidatePath);
+      if (plaintextLength !== assetInfo.sizeInBytes) {
+        this.logger.warn(
+          `Unable to complete move. File size mismatch: ${plaintextLength} !== ${assetInfo.sizeInBytes}`,
+        );
+        return false;
+      }
+      return true;
+    }
+
     const candidateStat = await this.storage.stat(candidatePath);
     const expectedSize = assetInfo ? assetInfo.sizeInBytes : (await this.storage.stat(sourcePath)).size;
     const actualSize = candidateStat.size;

@@ -17,7 +17,7 @@ import { DB } from 'src/schema/index.js';
 import { refreshNewestCoversAfterUnlock } from 'src/utils/cover-references.js';
 import { asUuid } from 'src/utils/database.js';
 import { releaseDerivedResults } from 'src/utils/derivative-locks.js';
-import { LOCKED_TEMP_NAME } from 'src/utils/locked-backup.js';
+import { LOCKED_TEMP_NAME, lockedTempPath } from 'src/utils/locked-backup.js';
 import { encryptsFilesOf } from 'src/utils/locked-encryption-set.js';
 import { LIBRARY_CARE_FOLDER, isPathWithin, resolveInsideRoot } from 'src/utils/media-health-roots.js';
 
@@ -113,7 +113,7 @@ const publishStaged = async (staging: string, to: string) => {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') {
       throw error;
     }
-    const temporary = `${to}.${randomUUID()}.fllk.tmp`;
+    const temporary = lockedTempPath(to);
     try {
       await fs.copyFile(staging, temporary, constants.COPYFILE_EXCL);
       await syncFile(temporary);
@@ -634,7 +634,7 @@ export class LockedFileRepository {
       return false;
     }
     await fs.mkdir(dirname(target), { recursive: true });
-    let staging = `${ref.path}.${randomUUID()}.fllk.tmp`;
+    let staging = lockedTempPath(ref.path);
     let moved = false;
     try {
       try {
@@ -645,7 +645,7 @@ export class LockedFileRepository {
         }
         // the shared file's folder can't be written: stage beside the target instead
         await fs.rm(staging, { force: true });
-        staging = `${target}.${randomUUID()}.fllk.tmp`;
+        staging = lockedTempPath(target);
         await write(staging);
       }
       await syncFile(staging);

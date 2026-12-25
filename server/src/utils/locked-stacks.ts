@@ -61,7 +61,8 @@ const touch = async (db: Kysely<DB>, assetIds: string[]) => {
 /**
  * Locks every photo of `stackIds` that holds a locked photo, and the video part of each of their live
  * photos (FL-34). Each takes the reason and author of the stack's own lock: the primary photo's when
- * it is locked, otherwise the earliest. Returns the ids it locked, touched but with covers untouched.
+ * it is locked, otherwise the earliest. A lock being taken off (`pendingUnlockAt`) locks nothing else, and
+ * stays when the stack holds another. Returns the ids it locked, touched but with covers untouched.
  */
 const lockRestOfStacks = async (db: Kysely<DB>, stackIds: string[]): Promise<string[]> => {
   const { rows } = await sql<{ assetId: string }>`
@@ -70,7 +71,7 @@ const lockRestOfStacks = async (db: Kysely<DB>, stackIds: string[]): Promise<str
       from asset_lock
       inner join asset on asset.id = asset_lock."assetId"
       inner join stack on stack.id = asset."stackId"
-      where asset."stackId" = ${anyUuid(stackIds)}
+      where asset."stackId" = ${anyUuid(stackIds)} and asset_lock."pendingUnlockAt" is null
       order by asset."stackId", (asset.id = stack."primaryAssetId") desc, asset_lock."lockedAt"
     ),
     target as (
@@ -86,7 +87,8 @@ const lockRestOfStacks = async (db: Kysely<DB>, stackIds: string[]): Promise<str
     insert into asset_lock ("assetId", "reason", "lockedBy")
     select target.id, target."reason", target."lockedBy"
     from target
-    on conflict ("assetId") do nothing
+    on conflict ("assetId") do update set "pendingUnlockAt" = null
+      where asset_lock."pendingUnlockAt" is not null
     returning "assetId"
   `.execute(db);
   const locked = rows.map(({ assetId }) => assetId);

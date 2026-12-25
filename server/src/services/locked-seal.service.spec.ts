@@ -149,6 +149,14 @@ describe(LockedSealService.name, () => {
       row = { ...row!, ...(values as Partial<Row>) };
       return Promise.resolve(row as never);
     });
+    mocks.lockedEncryption.finishTurningOn.mockImplementation(() => {
+      const finishes = row?.status === 'encrypting';
+      if (finishes) {
+        row = { ...row!, status: 'on' };
+      }
+      return Promise.resolve(finishes);
+    });
+    mocks.lockedEncryption.getTrashedOriginalPaths.mockResolvedValue([]);
     mocks.lockedEncryption.delete.mockImplementation(() => {
       row = undefined;
       return Promise.resolve();
@@ -206,6 +214,47 @@ describe(LockedSealService.name, () => {
       await sut.handleSeal({ id: ASSET });
 
       expect((await fs.stat(path)).mode & 0o777).toBe(0o644);
+    });
+
+    it('keeps the modified date through a seal and an unseal: metadata extraction reads it', async () => {
+      const path = await write('original.jpg', 'original', 'asset');
+      const taken = new Date('2019-05-04T10:20:30.000Z');
+      await fs.utimes(path, taken, taken);
+
+      await sut.handleSeal({ id: ASSET });
+      expect(await isLockedFile(path)).toBe(true);
+      expect((await fs.stat(path)).mtime).toEqual(taken);
+
+      state.pendingUnlockAt = new Date();
+      loadOwnerKey();
+      await sut.handleUnseal({ id: ASSET });
+      expect(await isLockedFile(path)).toBe(false);
+      expect((await fs.stat(path)).mtime).toEqual(taken);
+    });
+
+    it('seals a file whose name leaves no room for the temporary ending', async () => {
+      // 240 bytes, within the 255 a file system takes
+      const path = await write(`${'写'.repeat(78)}ab.jpg`, 'original', 'asset');
+
+      await expect(sut.handleSeal({ id: ASSET })).resolves.toBe(JobStatus.Success);
+
+      expect(await isLockedFile(path)).toBe(true);
+      expect(await fs.readdir(dir)).toEqual([basename(path)]);
+    });
+
+    it('seals the other files of an item when one is gone, and turning on finishes', async () => {
+      files.push({ path: join(dir, 'gone.jpg'), kind: 'original', table: 'asset' });
+      const thumbnail = await write('thumbnail.webp');
+
+      await expect(sut.handleSeal({ id: ASSET })).resolves.toBe(JobStatus.Skipped);
+
+      expect(await isLockedFile(thumbnail)).toBe(true);
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.LockedSweep,
+        data: { userId: OWNER, delay: FINISH_CHECK_DELAY_MS },
+      });
+      await sut.handleSweep({ userId: OWNER });
+      expect(row?.status).toBe('on');
     });
 
     it('seal skips files already sealed: a second run changes nothing', async () => {
@@ -658,6 +707,19 @@ describe(LockedSealService.name, () => {
       expect(row?.status).toBe('on');
     });
 
+    it('leaves a turn-off that began while the sweep was reading files', async () => {
+      await write('original.jpg', 'original', 'asset');
+      await sut.handleSeal({ id: ASSET });
+      mocks.lockedFile.filesOf.mockImplementationOnce(() => {
+        row = { ...row!, status: 'decrypting' };
+        return Promise.resolve(files.map((file) => ({ ...file })));
+      });
+
+      await sut.handleSweep({ userId: OWNER });
+
+      expect(row?.status).toBe('decrypting');
+    });
+
     it('the hourly sweep covers everyone with a row', async () => {
       await write('original.jpg', 'original', 'asset');
       await sut.handleSweep({});
@@ -766,6 +828,55 @@ describe(LockedSealService.name, () => {
         await sut.handleSweep({ userId: OWNER });
         expect(mocks.lockedKey.delete).toHaveBeenCalledWith(OWNER);
         expect(row).toBeUndefined();
+      });
+
+      describe('with sealed originals in Unused files', () => {
+        const trash = async (name: string, publicKey: Buffer) => {
+          const path = join(dir, name);
+          const bytes = randomBytes(1000);
+          await fs.writeFile(`${path}.plain`, bytes);
+          await encryptFile(
+            `${path}.plain`,
+            path,
+            [{ publicKey }],
+            { assetId: ASSET, kind: 'original', originalFileName: name, mime: 'image/jpeg' },
+            { verify: true },
+          );
+          await fs.rm(`${path}.plain`);
+          return { path, bytes };
+        };
+
+        beforeEach(() => {
+          keyFile.mode = 'advanced';
+          keyFile.wraps = keyFile.wraps.map((wrap) => (wrap.kind === 'pin' ? { ...wrap, kind: 'passphrase' } : wrap));
+        });
+
+        it('decrypts the ones this key opens before the key goes, and leaves other people’s', async () => {
+          const own = await trash('own.jpg', owner.publicKey);
+          const other = await trash('other.jpg', partner.publicKey);
+          mocks.lockedEncryption.getTrashedOriginalPaths.mockResolvedValue([own.path, other.path, join(dir, 'gone')]);
+
+          await sut.handleSweep({ userId: OWNER });
+
+          expect(await fs.readFile(own.path)).toEqual(own.bytes);
+          expect(await isLockedFile(other.path)).toBe(true);
+          expect(mocks.lockedKey.delete).toHaveBeenCalledWith(OWNER);
+          expect(await temporaries()).toEqual([]);
+        });
+
+        it('keeps the key while one is still sealed', async () => {
+          const own = await trash('own.jpg', owner.publicKey);
+          mocks.lockedEncryption.getTrashedOriginalPaths.mockResolvedValue([own.path]);
+          held.add(own.path);
+
+          await sut.handleSweep({ userId: OWNER });
+          expect(mocks.lockedKey.delete).not.toHaveBeenCalled();
+          expect(row).toBeDefined();
+
+          held.clear();
+          await sut.handleSweep({ userId: OWNER });
+          expect(mocks.lockedKey.delete).toHaveBeenCalledWith(OWNER);
+        });
       });
 
       it('a deleted key file queues a sweep of the owners who share with this person (Ruling 11, Task 8)', async () => {
