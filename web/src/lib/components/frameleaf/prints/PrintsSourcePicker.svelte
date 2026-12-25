@@ -15,10 +15,13 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import PrintsChoice from '$lib/components/frameleaf/prints/PrintsChoice.svelte';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
+  import { albumCoverUrl, showsCover } from '$lib/frameleaf/album-covers';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { formatDay } from '$lib/frameleaf/prints/prints';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
-  import { AssetMediaSize, getAllAlbums, MemoryType, searchMemories, type MemoryResponseDto } from '@frameleaf/sdk';
+  import { AssetMediaSize, MemoryType, searchMemories, type MemoryResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiMagnify } from '@mdi/js';
   import { onMount } from 'svelte';
@@ -34,7 +37,24 @@
   let open = $state(true);
   let query = $state('');
   let kind = $state<'all' | 'album' | 'memory' | 'trip'>('all');
-  let sources = $state<PrintSource[]>([]);
+  let others = $state<PrintSource[]>([]);
+  const sources = $derived<PrintSource[]>([
+    ...railSession
+      .listed()
+      .filter((album) => album.assetCount > 0)
+      .map((album) => ({
+        kind: 'album' as const,
+        id: album.id,
+        name: album.albumName,
+        detail: $t('frameleaf_prints_source_album'),
+        count: album.assetCount,
+        thumb: '',
+      })),
+    ...others,
+  ]);
+  /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */
+  let rowLimit = $state(rowPage());
+  const thumbOf = (source: PrintSource) => (source.kind === 'album' ? (albumCoverUrl(source.id) ?? '') : source.thumb);
   let loading = $state(true);
   let failed = $state(false);
 
@@ -48,33 +68,21 @@
     loading = true;
     failed = false;
     try {
-      const [albums, memories] = await Promise.all([getAllAlbums({}), searchMemories({ size: 100 })]);
-      sources = [
-        ...albums
-          .filter((album) => album.assetCount > 0)
-          .map((album): PrintSource => ({
-            kind: 'album',
-            id: album.id,
-            name: album.albumName,
-            detail: $t('frameleaf_prints_source_album'),
-            count: album.assetCount,
-            thumb: thumb(album.albumThumbnailAssetId),
-          })),
-        ...memories
-          .filter((memory) => memory.assets.length > 0)
-          .map((memory): PrintSource => {
-            const trip = isTrip(memory);
-            return {
-              kind: trip ? 'trip' : 'memory',
-              id: memory.id,
-              name: memoryName(memory),
-              detail: trip ? $t('frameleaf_prints_source_trip') : $t('frameleaf_prints_source_memory'),
-              count: memory.assets.length,
-              thumb: thumb(memory.assets[0]?.id),
-              assetIds: trip ? memory.assets.map((asset) => asset.id) : undefined,
-            };
-          }),
-      ];
+      const [, memories] = await Promise.all([railSession.loadListed(), searchMemories({ size: 100 })]);
+      others = memories
+        .filter((memory) => memory.assets.length > 0)
+        .map((memory): PrintSource => {
+          const trip = isTrip(memory);
+          return {
+            kind: trip ? 'trip' : 'memory',
+            id: memory.id,
+            name: memoryName(memory),
+            detail: trip ? $t('frameleaf_prints_source_trip') : $t('frameleaf_prints_source_memory'),
+            count: memory.assets.length,
+            thumb: thumb(memory.assets[0]?.id),
+            assetIds: trip ? memory.assets.map((asset) => asset.id) : undefined,
+          };
+        });
     } catch {
       failed = true;
     } finally {
@@ -115,16 +123,17 @@
       <p class="pb-muted pb-none" aria-busy="true">{$t('frameleaf_prints_loading')}</p>
     {:else if shown.length}
       <ul class="pb-source-list">
-        {#each shown as source (`${source.kind}-${source.id}`)}
-          <li>
+        {#each shown.slice(0, rowLimit) as source (`${source.kind}-${source.id}`)}
+          {@const image = thumbOf(source)}
+          <li use:showsCover={source.kind === 'album' ? source.id : undefined}>
             <button
               type="button"
               onclick={() => {
-                onPick(source);
+                onPick({ ...source, thumb: image });
                 open = false;
               }}
             >
-              {#if source.thumb}<img src={source.thumb} alt="" />{:else}<span></span>{/if}
+              {#if image}<img src={image} alt="" loading="lazy" />{:else}<span></span>{/if}
               <span>
                 <strong>{source.name}</strong>
                 <small
@@ -135,6 +144,9 @@
             </button>
           </li>
         {/each}
+        {#if shown.length > rowLimit}
+          {#key rowLimit}<MoreRows onNear={() => (rowLimit += rowPage())} />{/key}
+        {/if}
       </ul>
     {:else}
       <p class="pb-muted pb-none">

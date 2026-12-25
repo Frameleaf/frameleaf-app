@@ -1,20 +1,14 @@
-import { LibraryViewScope, AlbumKind, AlbumUserRole, getAllAlbums, type AlbumResponseDto } from '@frameleaf/sdk';
-import { describe, expect, it, vi } from 'vitest';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { AlbumKind, AlbumUserRole, type AlbumResponseDto } from '@frameleaf/sdk';
+import { describe, expect, it } from 'vitest';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import {
   albumTargetRows,
   buildAlbumTargets,
   countAlbumTargets,
   flattenAlbumTargets,
-  loadAlbumTargets,
   searchAlbumTargets,
 } from './album-targets';
-
-vi.mock('@frameleaf/sdk', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
-  getAllAlbums: vi.fn(),
-}));
 
 const me = userAdminFactory.build({ id: 'me' });
 const jamie = userAdminFactory.build({ id: 'jamie' });
@@ -143,18 +137,11 @@ describe('album targets for Add to album', () => {
     expect(directory.albums.find((target) => target.id === 'orphan')?.name).toBe('Private child');
   });
 
-  it('loads writable Pro destinations from the shared Design album catalog', async () => {
-    vi.mocked(getAllAlbums).mockResolvedValue([]);
-    await loadAlbumTargets('me', '', LibraryViewScope.Design);
-    expect(getAllAlbums).toHaveBeenCalledWith({ libraryScope: LibraryViewScope.Design });
-  });
+  it('reads the slim list too, and leaves out a smart album the user hid', () => {
+    const { albums } = railOf(library(), 'me');
+    expect(buildAlbumTargets(albums, 'me')).toEqual(buildAlbumTargets(library(), 'me'));
 
-  it('loads through the album API itself, so no caller has to pass a list', async () => {
-    vi.mocked(getAllAlbums).mockResolvedValue(library());
-
-    const directory = await loadAlbumTargets('me');
-
-    expect(getAllAlbums).toHaveBeenCalledWith({});
-    expect(countAlbumTargets(directory)).toBe(6);
+    const hidden = albums.map((item) => (item.id === 'solo' ? { ...item, isHidden: true } : item));
+    expect(flattenAlbumTargets(buildAlbumTargets(hidden, 'me')).map(({ id }) => id)).not.toContain('solo');
   });
 });

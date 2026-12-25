@@ -8,6 +8,8 @@
    * The search field has the cursor as soon as it opens (owner rule, FL-1823).
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
+  import { albumCoverUrl, showsCover } from '$lib/frameleaf/album-covers';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckCircle, mdiCircleOutline, mdiMagnify, mdiPlus } from '@mdi/js';
   import { tick } from 'svelte';
@@ -26,7 +28,7 @@
     searchLabel: string;
     options: FramesPickerOption[];
     chosen: string[];
-    /** People are drawn as faces; albums as covers. */
+    /** People are drawn as faces (`image`); albums as covers, read as their rows are drawn. */
     round?: boolean;
     disabled?: boolean;
     onChange: (chosen: string[]) => void;
@@ -37,6 +39,8 @@
   let wrap: HTMLDivElement | undefined = $state();
   let input: HTMLInputElement | undefined = $state();
   const listId = $props.id();
+  /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */
+  let rowLimit = $state(rowPage());
 
   const matches = $derived(options.filter((option) => option.name.toLowerCase().includes(query.trim().toLowerCase())));
 
@@ -78,16 +82,17 @@
         <input bind:this={input} type="search" bind:value={query} placeholder={searchLabel} aria-label={searchLabel} />
       </label>
       <ul id={listId} role="listbox" aria-label={label} aria-multiselectable="true">
-        {#each matches as option (option.id)}
-          <li>
+        {#each matches.slice(0, rowLimit) as option (option.id)}
+          {@const image = round ? option.image : albumCoverUrl(option.id)}
+          <li use:showsCover={round ? undefined : option.id}>
             <button
               type="button"
               role="option"
               aria-selected={chosen.includes(option.id)}
               onclick={() => toggle(option.id)}
             >
-              {#if option.image}
-                <img class:round src={option.image} alt="" />
+              {#if image}
+                <img class:round src={image} alt="" loading="lazy" />
               {:else}
                 <span class="thumb" class:round></span>
               {/if}
@@ -101,6 +106,9 @@
         {:else}
           <li class="none">{$t('frameleaf_frames_picker_none', { values: { query } })}</li>
         {/each}
+        {#if matches.length > rowLimit}
+          {#key rowLimit}<MoreRows onNear={() => (rowLimit += rowPage())} />{/key}
+        {/if}
       </ul>
       <div class="foot">
         <span>{$t('frameleaf_frames_picker_chosen', { values: { count: chosen.length } })}</span>

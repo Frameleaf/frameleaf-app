@@ -14,18 +14,13 @@
   import AlbumIcon from '$lib/components/frameleaf/AlbumIcon.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import { albumAncestors, defaultIconFor } from '$lib/frameleaf/album-directory';
+  import { albumAncestorsIn, defaultIconFor } from '$lib/frameleaf/album-directory';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { tagColorHex, TAG_COLORS, type TagColorId } from '$lib/frameleaf/tag-tree';
   import AssetAddToAlbumModal from '$lib/modals/AssetAddToAlbumModal.svelte';
   import { Route } from '$lib/route';
-  import {
-    getAlbumTree,
-    getAllAlbums,
-    type AlbumResponseDto,
-    type AlbumTreeResponseDto,
-    type LibraryViewScope,
-  } from '@frameleaf/sdk';
+  import { getAllAlbums, type AlbumResponseDto, type LibraryViewScope } from '@frameleaf/sdk';
   import { modalManager } from '@frameleaf/ui';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -49,7 +44,6 @@
   let loading = $state(true);
   let failed = $state(false);
   let generation = $state(0);
-  let tree: AlbumTreeResponseDto | null = null;
 
   /** The collection's colour as one of the eight tag colours; anything else draws uncoloured. */
   const colourOf = (color: string | null) =>
@@ -57,13 +51,12 @@
 
   const read = async (id: string, signal: AbortSignal): Promise<Entry[]> => {
     const albums = await getAllAlbums({ assetId: id }, { signal });
-    if (albums.some((album) => album.parentId) && !tree) {
-      tree = await getAlbumTree({ libraryScope: scope }, { signal });
-    }
+    const directory = albums.some((album) => album.parentId) ? await railSession.loadAlbums(scope) : [];
+    const byId = new Map(directory.map((album) => [album.id, album]));
     return albums
       .map((album) => ({
         album,
-        path: [...(tree ? albumAncestors(tree, album) : []), album]
+        path: [...albumAncestorsIn(byId, album), album]
           .map((item) => item.albumName || $t('unnamed_album'))
           .join(' › '),
       }))
@@ -99,7 +92,6 @@
   onDestroy(
     onLibraryAccessChange(() => {
       entries = [];
-      tree = null;
       generation++;
     }),
   );
@@ -107,7 +99,7 @@
   const addTo = async () => {
     await modalManager.show(AssetAddToAlbumModal, { assetIds: [assetId] });
     // A new collection may have been made in the picker, so the directory is read again too.
-    tree = null;
+    await railSession.refreshAlbums(scope).catch(() => {});
     generation++;
   };
 </script>

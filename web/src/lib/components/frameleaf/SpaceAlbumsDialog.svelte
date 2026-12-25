@@ -4,16 +4,17 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { isOwner, othersOf } from '$lib/frameleaf/album-directory';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
+  import { albumCoverUrl, showsCover } from '$lib/frameleaf/album-covers';
+  import type { AnyAlbum } from '$lib/frameleaf/album-tree';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { albumIdsInside, canContribute } from '$lib/frameleaf/shared-space';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AlbumKind,
-    AssetMediaSize,
-    getAllAlbums,
+    getAlbumInfo,
     getSharedSpaceAlbums,
-    LibraryScope,
     linkSharedSpaceAlbum,
     unlinkSharedSpaceAlbum,
     type AlbumResponseDto,
@@ -36,7 +37,13 @@
   let { space, album, open = $bindable(false), onChanged }: Props = $props();
 
   const currentUserId = $derived(authManager.user.id);
-  let library = $state<AlbumResponseDto[] | null>(null);
+  let ready = $state(false);
+  const library = $derived(ready ? railSession.listed() : null);
+  const byId = $derived(new Map((library ?? []).map((item) => [item.id, item])));
+  /** Who is in each space offered: the slim list doesn't say. */
+  const members = new SvelteMap<string, AlbumResponseDto>();
+  /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */
+  let rowLimit = $state(rowPage());
   /** What is ticked now, and what the server says is there: album ids, or space ids with `album`. */
   const picked = new SvelteSet<string>();
   const before = new SvelteMap<string, boolean>();
@@ -46,20 +53,16 @@
   let insideSet = $state(false);
   let busy = $state(false);
 
-  const nameOf = (item: AlbumResponseDto | undefined) => item?.albumName || $t('unnamed_album');
+  const nameOf = (item: Pick<AnyAlbum, 'albumName'> | undefined) => item?.albumName || $t('unnamed_album');
   const subCount = (id: string) => albumIdsInside(library ?? [], id).length;
   /** A collection has no photos of its own, so it always comes with its albums; any other album can come alone. */
-  const isCollection = (id: string) =>
-    (library?.find((item) => item.id === id) ?? album)?.kind === AlbumKind.Collection;
+  const isCollection = (id: string) => (byId.get(id) ?? album)?.kind === AlbumKind.Collection;
   const rows = $derived(
     (library ?? [])
       .filter((item) =>
         album
           ? item.kind === AlbumKind.Space && canContribute(item, currentUserId)
-          : item.kind !== AlbumKind.Space &&
-            !item.isLocked &&
-            item.libraryScope !== LibraryScope.Design &&
-            isOwner(item, currentUserId),
+          : item.kind !== AlbumKind.Space && !item.isLocked && isOwner(item, currentUserId),
       )
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), $locale ?? undefined, { numeric: true })),
   );
@@ -76,7 +79,8 @@
   let opening = 0;
   const load = async () => {
     const request = ++opening;
-    library = null;
+    ready = false;
+    members.clear();
     words = '';
     inside = true;
     insideSet = false;
@@ -84,11 +88,14 @@
     before.clear();
     const isCurrent = () => open && request === opening;
     try {
-      const albums = await getAllAlbums({});
+      const albums = await railSession.loadListed();
       const spaces = space
         ? [space]
         : albums.filter((item) => item.kind === AlbumKind.Space && canContribute(item, currentUserId));
-      const links = await Promise.all(spaces.map(({ id }) => getSharedSpaceAlbums({ id })));
+      const [links, details] = await Promise.all([
+        Promise.all(spaces.map(({ id }) => getSharedSpaceAlbums({ id }))),
+        Promise.all(album ? spaces.map(({ id }) => getAlbumInfo({ id })) : []),
+      ]);
       if (!isCurrent()) {
         return;
       }
@@ -107,7 +114,10 @@
         }
         inside = [...before.values()].every(Boolean);
       }
-      library = albums;
+      for (const detail of details) {
+        members.set(detail.id, detail);
+      }
+      ready = true;
     } catch (error) {
       if (isCurrent()) {
         handleError(error, $t('errors.frameleaf_unable_to_load_albums'));
@@ -169,12 +179,12 @@
     }
   };
 
-  const about = (item: AlbumResponseDto) => {
+  const about = (item: AnyAlbum) => {
     if (album) {
-      return $t('frameleaf_spaces_people_in', { values: { count: item.albumUsers.length } });
+      return $t('frameleaf_spaces_people_in', { values: { count: members.get(item.id)?.albumUsers.length ?? 0 } });
     }
     const subs = subCount(item.id);
-    const parent = library?.find(({ id }) => id === item.parentId);
+    const parent = item.parentId ? byId.get(item.parentId) : undefined;
     return [
       before.has(item.id)
         ? $t('frameleaf_spaces_albums_already')
@@ -209,9 +219,10 @@
     </label>
   {/if}
   <ul aria-label={space ? $t('frameleaf_spaces_albums_yours') : $t('frameleaf_spaces_title')} aria-busy={!library}>
-    {#each shown as item (item.id)}
+    {#each shown.slice(0, rowLimit) as item (item.id)}
+      {@const cover = albumCoverUrl(item.id)}
       {@const already = !!space && before.has(item.id)}
-      <li>
+      <li use:showsCover={item.id}>
         <label class="row" class:already>
           <input
             type="checkbox"
@@ -220,13 +231,8 @@
             onchange={(event) => (event.currentTarget.checked ? picked.add(item.id) : picked.delete(item.id))}
           />
           <span class="cover" aria-hidden="true">
-            {#if item.albumThumbnailAssetId}
-              <img
-                src={getAssetMediaUrl({ id: item.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })}
-                alt=""
-                loading="lazy"
-                draggable="false"
-              />
+            {#if cover}
+              <img src={cover} alt="" loading="lazy" draggable="false" />
             {:else}
               <AlbumMark icon={item.icon} color={item.color} kind={item.kind} size="20" />
             {/if}
@@ -235,7 +241,10 @@
             <strong>{nameOf(item)}</strong>
             <small>{about(item)}</small>
           </span>
-          {#if album}<AlbumAvatarStack users={othersOf(item, currentUserId)} size="md" />{/if}
+          {#if members.has(item.id)}<AlbumAvatarStack
+              users={othersOf(members.get(item.id)!, currentUserId)}
+              size="md"
+            />{/if}
         </label>
       </li>
     {:else}
@@ -251,6 +260,9 @@
         {/if}
       </li>
     {/each}
+    {#if shown.length > rowLimit}
+      {#key rowLimit}<MoreRows onNear={() => (rowLimit += rowPage())} />{/key}
+    {/if}
   </ul>
   {#if nested}
     <label class="inside">

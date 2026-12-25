@@ -1,17 +1,19 @@
 import {
-  getAllAlbums,
+  getAlbumInfo,
+  getAlbumRail,
   getSharedSpaceAlbums,
   linkSharedSpaceAlbum,
   unlinkSharedSpaceAlbum,
   AlbumKind,
   AlbumUserRole,
-  type AlbumResponseDto,
+  type AlbumRailResponseDto,
   type SharedSpaceAlbumResponseDto,
   type UserResponseDto,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import en from '../../../../../i18n/en.json';
 import SharedSpaceAlbums from './SharedSpaceAlbums.svelte';
 import SpaceAlbumsDialog from './SpaceAlbumsDialog.svelte';
@@ -19,7 +21,8 @@ import SpaceAlbumsDialog from './SpaceAlbumsDialog.svelte';
 vi.mock('$lib/utils');
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
-  getAllAlbums: vi.fn(),
+  getAlbumInfo: vi.fn(),
+  getAlbumRail: vi.fn(),
   getSharedSpaceAlbums: vi.fn(),
   linkSharedSpaceAlbum: vi.fn(),
   unlinkSharedSpaceAlbum: vi.fn(),
@@ -32,6 +35,7 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({
       return { id: signedInId, name: 'Signed in', email: 'signed-in@example.com', isAdmin: false };
     },
     params: {},
+    captureSession: () => () => true,
   },
 }));
 
@@ -99,7 +103,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   signedInId = 'ada';
   addMessages('dev', en);
-  vi.mocked(getAllAlbums).mockResolvedValue(library);
+  railSession.reset();
+  vi.mocked(getAlbumRail).mockResolvedValue(railOf(library, 'ada'));
+  vi.mocked(getAlbumInfo).mockImplementation(({ id }) => Promise.resolve({ ...space, id }));
   vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [] });
 });
 
@@ -202,7 +208,7 @@ describe('SpaceAlbumsDialog', () => {
   describe('an album already in two spaces, with its sub-albums in one of them', () => {
     const second = albumFactory.build({ ...space, id: 'space-2', albumName: 'Club' });
     const inBoth = () => {
-      vi.mocked(getAllAlbums).mockResolvedValue([...library, second]);
+      vi.mocked(getAlbumRail).mockResolvedValue(railOf([...library, second], 'ada'));
       vi.mocked(getSharedSpaceAlbums).mockImplementation(({ id }) =>
         Promise.resolve({ albums: [linked({ id: 'trip', includeSubAlbums: id === 'space-1' })] }),
       );
@@ -234,7 +240,7 @@ describe('SpaceAlbumsDialog', () => {
   });
 
   it('keeps sub-albums included for an album that has none just now', async () => {
-    vi.mocked(getAllAlbums).mockResolvedValue([trip, space]);
+    vi.mocked(getAlbumRail).mockResolvedValue(railOf([trip, space], 'ada'));
     vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [linked({ id: 'trip', includeSubAlbums: true })] });
     render(SpaceAlbumsDialog, { album: trip, open: true, onChanged: vi.fn() });
 
@@ -245,18 +251,18 @@ describe('SpaceAlbumsDialog', () => {
   });
 
   it('ignores an answer from before it was closed and opened again', async () => {
-    const answers: ((value: AlbumResponseDto[]) => void)[] = [];
-    vi.mocked(getAllAlbums).mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    const answers: ((value: AlbumRailResponseDto) => void)[] = [];
+    vi.mocked(getAlbumRail).mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
     vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [linked({ id: 'trip', includeSubAlbums: true })] });
     const props = { album: trip, onChanged: vi.fn() };
     const { rerender } = render(SpaceAlbumsDialog, { ...props, open: true });
     await rerender({ ...props, open: false });
     await rerender({ ...props, open: true });
 
-    answers[1](library);
+    answers[1](railOf(library, 'ada'));
     const box = await screen.findByRole('checkbox', { name: /Family Space/ });
     await fireEvent.click(box);
-    answers[0](library);
+    answers[0](railOf(library, 'ada'));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(box).not.toBeChecked();
   });
@@ -265,7 +271,7 @@ describe('SpaceAlbumsDialog', () => {
     vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [linked({ id: 'trip', includeSubAlbums: true })] });
     render(SpaceAlbumsDialog, { album: trip, open: true, onChanged: vi.fn() });
 
-    const box = await screen.findByRole('checkbox', { name: /Family Space/ });
+    const box = await screen.findByRole('checkbox', { name: /Family Space.*3 people/ });
     expect(box).toBeChecked();
     await fireEvent.click(box);
     await fireEvent.click(screen.getByRole('button', { name: en.save }));

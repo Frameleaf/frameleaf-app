@@ -6,6 +6,7 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import PartnerScopeReadOnly from '$lib/components/frameleaf/PartnerScopeReadOnly.svelte';
 import PartnerScopeSheet from '$lib/components/frameleaf/PartnerScopeSheet.svelte';
 import { partnerScopeSummary } from '$lib/frameleaf/partner-scope';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import en from '../../../../../i18n/en.json';
 
 const morgan = { id: 'morgan', name: 'Morgan' };
@@ -42,12 +43,27 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     });
     sdkMock.getPartnerScope.mockResolvedValue(CHOSEN as never);
     sdkMock.estimatePartnerScope.mockResolvedValue({ count: 14_830, lockedCount: 37 });
-    sdkMock.getAllAlbums.mockResolvedValue([
-      { id: 'album-rockies', albumName: 'Summer in the Rockies', kind: 'album', assetCount: 214 },
-      { id: 'album-family', albumName: 'Family', kind: 'album', assetCount: 1230 },
-      { id: 'album-everyday', albumName: 'Everyday', kind: 'album', assetCount: 820 },
-      { id: 'collection-1', albumName: 'A collection', kind: 'collection', assetCount: 3 },
-    ] as never);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({
+      albums: [
+        { id: 'album-rockies', albumName: 'Summer in the Rockies', role: 'owner', kind: 'album', assetCount: 214 },
+        { id: 'album-family', albumName: 'Family', role: 'owner', kind: 'album', assetCount: 1230 },
+        { id: 'album-everyday', albumName: 'Everyday', role: 'owner', kind: 'album', assetCount: 820 },
+        { id: 'collection-1', albumName: 'A collection', role: 'owner', kind: 'collection', assetCount: 3 },
+        { id: 'album-theirs', albumName: 'Shared with me', role: 'editor', kind: 'album', assetCount: 5 },
+      ],
+    } as never);
+    sdkMock.getAlbumStats.mockResolvedValue({
+      albums: [
+        {
+          id: 'album-rockies',
+          assetCount: 214,
+          startDate: '2026-07-02T00:00:00.000Z',
+          endDate: '2026-08-20T00:00:00.000Z',
+          albumThumbnailAssetId: 'cover-rockies',
+        },
+      ],
+    });
     sdkMock.getPeoplePicker.mockResolvedValue({
       people: [
         { id: 'person-emma', name: 'Emma', assetCount: 2140, updatedAt: '' },
@@ -67,7 +83,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     expect(screen.getByText(/^Morgan gets your library \(except external libraries\)/)).toBeInTheDocument();
     // nothing is saved for them yet, and Everything needs none of the lists
     expect(sdkMock.getPartnerScope).not.toHaveBeenCalled();
-    expect(sdkMock.getAllAlbums).not.toHaveBeenCalled();
+    expect(sdkMock.getAlbumRail).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /^Albums/ })).toBeNull();
 
     const status = screen.getByRole('status');
@@ -92,7 +108,9 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     // albums open first; only the owner's own albums and named people are offered
     const albums = await screen.findByRole('list', { name: 'Albums' });
     expect(within(albums).getAllByRole('checkbox')).toHaveLength(3);
-    expect(sdkMock.getAllAlbums).toHaveBeenCalledWith({ isOwned: true });
+    // dates and covers come behind the names
+    expect(await within(albums).findByText('Jul – Aug 2026')).toBeInTheDocument();
+    expect(albums.querySelectorAll('img')).toHaveLength(1);
     expect(screen.getByRole('status')).toHaveTextContent(en.partner_scope_nothing_chosen);
     expect(screen.getByText(en.partner_scope_need)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Share with Morgan' })).toBeDisabled();
@@ -157,7 +175,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
   });
 
   it('says so when the lists do not load, changes nothing, and loads them on Try again', async () => {
-    sdkMock.getAllAlbums.mockRejectedValueOnce(new Error('offline'));
+    sdkMock.getAlbumRail.mockRejectedValueOnce(new Error('offline'));
     open({ adding: true });
     await fireEvent.click(screen.getByRole('radio', { name: 'Only what I choose' }));
 
@@ -173,7 +191,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
   });
 
   it('says what to do when there are no albums, people or folders yet', async () => {
-    sdkMock.getAllAlbums.mockResolvedValue([]);
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
     sdkMock.getPeoplePicker.mockResolvedValue({ people: [], hasNextPage: false } as never);
     sdkMock.getUniqueOriginalPaths.mockResolvedValue([]);
     open({ adding: true });
@@ -210,7 +228,7 @@ describe('PartnerScopeSheet: what a partner receives (FL-784)', () => {
     open();
 
     await fireEvent.click(await screen.findByRole('button', { name: /^Folders/ }));
-    expect(screen.getByRole('checkbox', { name: /Trips/ })).not.toBeChecked();
+    expect(await screen.findByRole('checkbox', { name: /Trips/ })).not.toBeChecked();
     const gone = screen.getByRole('checkbox', { name: /Gone/ });
     expect(gone).toBeChecked();
     await fireEvent.click(gone);

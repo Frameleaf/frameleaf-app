@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { FramesApiError, framesApi, type FrameDevice, type FrameSettings } from '$lib/frameleaf/frames-api';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import en from '../../../../../../i18n/en.json';
@@ -67,7 +68,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   addMessages('dev', en);
   authManager.setUser(userAdminFactory.build({ isAdmin: false, accountKind: AccountKind.Standard }));
-  sdkMock.getAllAlbums.mockResolvedValue([]);
+  railSession.reset();
+  sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
   sdkMock.getPeoplePicker.mockResolvedValue({ people: [], hasNextPage: false });
   api.getSettings.mockResolvedValue(defaults());
   api.updateSettings.mockImplementation((settings) => Promise.resolve(settings));

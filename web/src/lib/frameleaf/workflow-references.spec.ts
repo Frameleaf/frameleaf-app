@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import {
   clearWorkflowReferenceNames,
   resolveWorkflowReferences,
@@ -93,10 +94,13 @@ describe('people and spaces to pick (FL-1972)', () => {
   });
 
   it('offers only shared spaces for a space', async () => {
-    sdkMock.getAllAlbums.mockResolvedValue([
+    const albums = [
       { id: 'a1', albumName: 'Trip', kind: 'album' },
       { id: 's1', albumName: 'Family', kind: 'space' },
-    ] as never);
+    ];
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({ albums } as never);
+    sdkMock.getAllAlbums.mockResolvedValue(albums as never);
     expect(await searchWorkflowReferences('SpaceId', '')).toEqual([{ id: 's1', label: 'Family' }]);
     expect(await searchWorkflowReferences('AlbumId', '')).toHaveLength(2);
   });

@@ -3,9 +3,11 @@ import {
   AlbumUserRole,
   getAlbumFolders,
   getAlbumInfo,
+  getAlbumRail,
   getTimeBucket,
   getTimelineDatesToCheck,
   LibraryScope,
+  LibraryViewScope,
   TimelineDatesToCheck,
   type AlbumResponseDto,
 } from '@frameleaf/sdk';
@@ -15,6 +17,7 @@ import { get } from 'svelte/store';
 import { goto, invalidate, onNavigate } from '$app/navigation';
 import { libraryTransientKey } from '$lib/frameleaf/library-session';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
@@ -23,7 +26,7 @@ import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores
 import { albumLibraryFixture } from '@test-data/components/album-library-fixture';
 import { libraryItemsFixture } from '@test-data/components/library-items-fixture';
 import { deferredPromise } from '@test-data/deferred';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumPage from './+page.svelte';
@@ -56,6 +59,7 @@ vi.mock('$app/state', () => ({
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<object>()),
   getAlbumInfo: vi.fn(),
+  getAlbumRail: vi.fn(),
   getAlbumFolders: vi.fn(),
   getAllTags: vi.fn().mockResolvedValue([]),
   // A collection's photos page by cursor through the album subtree filter.
@@ -110,17 +114,15 @@ vi.mock('$lib/components/timeline/TimelineAssetViewer.svelte', () => ({ default:
 beforeEach(() => {
   owners.current = true;
   owners.header = undefined;
+  railSession.reset();
+  vi.mocked(getAlbumRail).mockResolvedValue({ albums: [] });
   libraryItemsFixture.changeDates = vi.fn();
   albumLibraryFixture.manager = { refresh: vi.fn().mockResolvedValue(undefined), getRandomAsset: vi.fn() };
   slideshowStore.slideshowNavigation.set(SlideshowNavigation.Shuffle);
   slideshowStore.slideshowState.set(SlideshowState.None);
 });
 
-const emptyTree = () => ({ collections: [], albums: [], spaces: [] });
-const data = (value: AlbumResponseDto, otherTree = emptyTree()) => ({
-  album: value,
-  workspaceTrees: [emptyTree(), otherTree],
-});
+const data = (value: AlbumResponseDto) => ({ album: value });
 
 it('restores a collection selection after remounting its flat results view (FL-40)', async () => {
   const collection = albumFactory.build({
@@ -430,7 +432,17 @@ describe('leaving an empty, unnamed album', () => {
       parentId: 'library-draft',
       libraryScope: LibraryScope.Design,
     });
-    render(AlbumPage, { data: data(album, { ...emptyTree(), albums: [child] as never[] }) as never });
+    vi.mocked(getAlbumRail).mockImplementation(({ libraryScope } = {}) =>
+      Promise.resolve(railOf(libraryScope === LibraryViewScope.Design ? [child] : [], 'owner')),
+    );
+    render(AlbumPage, { data: data(album) as never });
+    await leaveTo('/(user)/photos');
+    expect(handleDeleteAlbum).not.toHaveBeenCalled();
+  });
+
+  it('keeps it when the albums inside it cannot be read', async () => {
+    vi.mocked(getAlbumRail).mockRejectedValue(new Error('offline'));
+    render(AlbumPage, { data: data(owned({ id: 'draft-offline' })) as never });
     await leaveTo('/(user)/photos');
     expect(handleDeleteAlbum).not.toHaveBeenCalled();
   });

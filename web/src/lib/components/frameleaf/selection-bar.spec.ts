@@ -1,15 +1,17 @@
-import { AlbumKind, AlbumUserRole, getAllAlbums, type AlbumResponseDto } from '@frameleaf/sdk';
+import { AlbumKind, AlbumUserRole, getAlbumRail, type AlbumResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import SelectionBar from '$lib/components/frameleaf/SelectionBar.svelte';
 import type { BulkAsset } from '$lib/frameleaf/bulk-actions';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
-  getAllAlbums: vi.fn(),
+  getAlbumRail: vi.fn(),
+  getAlbumStats: vi.fn(async () => ({ albums: [] })),
   getRecentlyAddedAlbums: async () => ({ albumIds: [], usedAlbumIds: [] }),
 }));
 vi.mock('$lib/frameleaf/icon-catalogue', async (importOriginal) => ({
@@ -177,18 +179,24 @@ describe('Frameleaf selection bar', () => {
         albumUsers: [{ user: me, role: AlbumUserRole.Owner }],
         ...overrides,
       });
-    vi.mocked(getAllAlbums).mockResolvedValue([
-      album({ id: 'trips', albumName: 'Trips', kind: AlbumKind.Collection }),
-      album({ id: 'iceland', albumName: 'Iceland', parentId: 'trips' }),
-      album({ id: 'household', albumName: 'Household', kind: AlbumKind.Space }),
-    ]);
+    railSession.reset();
+    vi.mocked(getAlbumRail).mockResolvedValue(
+      railOf(
+        [
+          album({ id: 'trips', albumName: 'Trips', kind: AlbumKind.Collection }),
+          album({ id: 'iceland', albumName: 'Iceland', parentId: 'trips' }),
+          album({ id: 'household', albumName: 'Household', kind: AlbumKind.Space }),
+        ],
+        me.id,
+      ),
+    );
 
     mount();
     await fireEvent.click(screen.getByRole('button', { name: 'Add to album' }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: /Iceland/ })).toBeInTheDocument());
-    expect(getAllAlbums).toHaveBeenCalledOnce();
+    expect(getAlbumRail).toHaveBeenCalledOnce();
     expect(within(dialog).getByText('Trips')).toBeInTheDocument();
     expect(within(dialog).queryByRole('checkbox', { name: /Trips/ })).not.toBeInTheDocument();
     expect(within(dialog).getByRole('checkbox', { name: /Household/ })).toBeInTheDocument();

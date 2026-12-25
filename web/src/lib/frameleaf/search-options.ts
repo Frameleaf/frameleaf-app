@@ -1,5 +1,4 @@
 import {
-  getAllAlbums,
   getAllPeople,
   getAllPets,
   getSearchSuggestions,
@@ -27,6 +26,7 @@ import type { DiscoverySearchDto } from '$lib/components/discovery/query';
 import { albumSelectionOptions } from '$lib/frameleaf/album-tree';
 import { loadPersonCategories } from '$lib/frameleaf/person-categories.svelte';
 import { sortPets } from '$lib/frameleaf/pets';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import {
   bucketsByYear,
   facetsByField,
@@ -131,7 +131,7 @@ const loadAllPeople = async (signal?: AbortSignal): Promise<PersonResponseDto[]>
 
 /**
  * FL-1802: each vocabulary is kept for the session on its own (`sessionCache`: dropped on a lock,
- * unlock or account change, and after five minutes), the albums per workspace. Opening the filter
+ * unlock or account change, and after five minutes). Opening the filter
  * panel or the search palette a second time asks the server nothing. One that cannot be read is
  * left out of the panel and asked for again next time; the others are still kept.
  */
@@ -139,7 +139,6 @@ const VOCABULARIES = {
   people: () => loadAllPeople(),
   // Hidden pets are left out for the same reason hidden people are: hiding is a display choice
   pets: () => getAllPets({ withHidden: false }),
-  albums: (scope: string) => getAllAlbums(scope ? { libraryScope: scope as LibraryViewScope } : {}),
   suggestions: async (type: string) => (await getSearchSuggestions({ $type: type as SearchSuggestionType })) ?? [],
   landmarks: () => getVisitedLandmarks(),
   places: () => getUserPlaces(),
@@ -179,6 +178,15 @@ export const sharedSearchSuggestions = (type: SearchSuggestionType, signal?: Abo
 };
 
 let dropsOnChange = false;
+/** The workspaces whose kept albums are older than a change made here: read again before they are listed. */
+const changedAlbums = new Set<LibraryViewScope | undefined>();
+const loadAlbumOptions = async (scope?: LibraryViewScope) => {
+  if (changedAlbums.delete(scope)) {
+    await railSession.refreshAlbums(scope);
+  }
+  await railSession.loadAlbums(scope);
+  return albumSelectionOptions(railSession.listed(scope));
+};
 
 export const loadFilterPanelOptions = async (
   signal?: AbortSignal,
@@ -188,16 +196,15 @@ export const loadFilterPanelOptions = async (
   if (!dropsOnChange) {
     dropsOnChange = true;
     // a person renamed, or an album created, renamed or deleted here
-    const dropAlbums = () => {
-      vocabularies.invalidate('albums|');
-      for (const scope of Object.values(LibraryViewScope)) {
-        vocabularies.invalidate(`albums|${scope}`);
+    const albumsChanged = () => {
+      for (const scope of [undefined, ...Object.values(LibraryViewScope)]) {
+        changedAlbums.add(scope);
       }
     };
     eventManager.on({
-      AlbumCreate: dropAlbums,
-      AlbumUpdate: dropAlbums,
-      AlbumDelete: dropAlbums,
+      AlbumCreate: albumsChanged,
+      AlbumUpdate: albumsChanged,
+      AlbumDelete: albumsChanged,
       PersonUpdate: () => vocabularies.invalidate('people|'),
     });
   }
@@ -207,7 +214,8 @@ export const loadFilterPanelOptions = async (
       vocabulary('people'),
       vocabulary('pets'),
       loadAllTags().catch(() => []),
-      vocabulary('albums', libraryScope),
+      // the list the sidebar keeps; one that can't be read leaves the panel without albums
+      loadAlbumOptions(libraryScope).catch(() => []),
       suggestions(SearchSuggestionType.City),
       suggestions(SearchSuggestionType.State),
       suggestions(SearchSuggestionType.Country),
@@ -227,7 +235,7 @@ export const loadFilterPanelOptions = async (
     pets: sortPets(pets ?? []),
     personCategories: categories.map(({ id, name }) => ({ id, name })),
     tags: tags.map((tag) => ({ value: tag.id, label: tag.value })),
-    albums: albumSelectionOptions(albums ?? []),
+    albums,
     cities: (cities ?? []).filter(Boolean),
     landmarks: (landmarks ?? []).map(({ id, name, assetCount }) => ({ id, name, count: assetCount })),
     namedPlaces: (places ?? []).map(({ id, name }) => ({ id, name })),

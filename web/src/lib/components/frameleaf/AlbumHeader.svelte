@@ -24,6 +24,9 @@
   import SpaceAlbumsDialog from '$lib/components/frameleaf/SpaceAlbumsDialog.svelte';
   import SharedSpaceAddMatching from '$lib/components/frameleaf/SharedSpaceAddMatching.svelte';
   import AlbumAvatarStack from '$lib/components/frameleaf/AlbumAvatarStack.svelte';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
+  import { albumCoverUrl, showsCover } from '$lib/frameleaf/album-covers';
+  import { descendantIds, type AnyAlbum } from '$lib/frameleaf/album-tree';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
@@ -33,7 +36,6 @@
   import SmartAlbumRuleDialog from '$lib/components/frameleaf/SmartAlbumRuleDialog.svelte';
   import { fromResponse, timeAgo } from '$lib/frameleaf/classification-rules';
   import { loadRuleSources, type RuleSources } from '$lib/frameleaf/classification-sources';
-  import { getAssetMediaUrl } from '$lib/utils';
   import {
     canEdit,
     canTransfer,
@@ -69,7 +71,6 @@
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import {
     AlbumKind,
-    AssetMediaSize,
     LibraryScope,
     LibraryViewScope,
     getWorkflowCapabilities,
@@ -153,17 +154,17 @@
     album: AlbumResponseDto;
     uploadScope?: LibraryScope;
     /** Albums inside this collection, from the tree endpoint. Empty for an album or space. */
-    childAlbums?: AlbumResponseDto[];
+    childAlbums?: AnyAlbum[];
     /** The collection this album sits in, for the breadcrumb. */
-    parent?: AlbumResponseDto;
-    ancestors?: AlbumResponseDto[];
+    parent?: AnyAlbum;
+    ancestors?: AnyAlbum[];
     /** Collections the current user may create an album in. */
-    collections?: AlbumResponseDto[];
+    collections?: AnyAlbum[];
     /**
      * Every album the viewer can see (the page's directory), for "N inside" on the collection cards.
      * Without it the cards count only the albums passed in `childAlbums`.
      */
-    albums?: AlbumResponseDto[];
+    albums?: AnyAlbum[];
     likeCount?: number;
     commentCount?: number;
     activityOpen?: boolean;
@@ -310,17 +311,9 @@
   );
 
   /** The albums a cover may be picked from: this album and every album nested under it (FL-1584). */
-  const coverSourceIds = $derived.by(() => {
-    const ids = [album.id, ...childAlbums.map(({ id }) => id)];
-    for (let index = 1; index < ids.length; index++) {
-      for (const each of albums) {
-        if (each.parentId === ids[index] && !ids.includes(each.id)) {
-          ids.push(each.id);
-        }
-      }
-    }
-    return ids;
-  });
+  const coverSourceIds = $derived([
+    ...new Set([album.id, ...childAlbums.map(({ id }) => id), ...descendantIds(albums, album.id)]),
+  ]);
 
   /** Phones (apple-style.css `max-width: 700px`): the secondary actions live in the "…" menu. */
   const phone = new MediaQuery('max-width: 700px');
@@ -403,11 +396,18 @@
   /** "Icon and colour…" (README point 22): the header's icon tile and the "…" menu open it. */
   let iconOpen = $state(false);
   /** How many albums sit directly inside `id`, from the directory when the page passed one. */
-  const insideCount = (id: string) => albums.filter(({ parentId }) => parentId === id).length;
-  const coverOf = (child: AlbumResponseDto) =>
-    child.albumThumbnailAssetId
-      ? getAssetMediaUrl({ id: child.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })
-      : null;
+  const insideCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const { parentId } of albums) {
+      if (parentId) {
+        counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
+  const insideCount = (id: string) => insideCounts.get(id) ?? 0;
+  /** Cards drawn so far; more are drawn as the end of the strip is scrolled near. */
+  let cardLimit = $state(rowPage());
   /** Where the albums inside move when this one is deleted: its parent, or the top level. */
   const deleteDestination = $derived(
     breadcrumbAlbums.at(-1)?.albumName || (breadcrumbAlbums.length > 0 ? $t('unnamed_album') : null),
@@ -1353,8 +1353,8 @@
           <small>{$t('frameleaf_albums_count', { values: { count: childAlbums.length } })}</small>
         </div>{/if}
       <div class="strip-grid">
-        {#each childAlbums as child (child.id)}
-          {@const cover = coverOf(child)}
+        {#each childAlbums.slice(0, cardLimit) as child (child.id)}
+          {@const cover = albumCoverUrl(child.id)}
           {@const inside = insideCount(child.id)}
           {@const childName = child.albumName || $t('unnamed_album')}
           <!-- The collections inside, as cards (prototype `pro-subcollections`): cover, own mark, counts. -->
@@ -1365,6 +1365,7 @@
             data-testid="sub-collection-card"
             data-album-id={child.id}
             data-album-menu
+            use:showsCover={child.id}
           >
             <span class="sub-cover" aria-hidden="true">
               {#if cover}
@@ -1384,6 +1385,9 @@
             </small>
           </a>
         {/each}
+        {#if childAlbums.length > cardLimit}
+          {#key cardLimit}<MoreRows tag="span" onNear={() => (cardLimit += rowPage())} />{/key}
+        {/if}
         {#if editor && !boards}
           <button type="button" class="new-tile" onclick={() => openCreate(album.id)}>
             <Icon icon={mdiPlus} size="22" />

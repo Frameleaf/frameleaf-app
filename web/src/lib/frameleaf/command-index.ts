@@ -1,9 +1,8 @@
 import {
-  getAlbumTree,
   getAllPeople,
   searchPerson,
   SearchSuggestionType,
-  type AlbumTreeResponseDto,
+  type AlbumRailItemDto,
   type PersonResponseDto,
 } from '@frameleaf/sdk';
 import {
@@ -72,9 +71,10 @@ import {
   mdiCameraOutline,
 } from '@mdi/js';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
-import { buildAlbumTree, type FrameleafAlbumNode } from '$lib/frameleaf/album-tree';
+import { searchAlbums } from '$lib/frameleaf/album-tree';
 import type { CommandIndexInput, CommandInput } from '$lib/frameleaf/command-palette';
 import { buildPrimaryDestinations, buildRailSections, type RailCapabilities } from '$lib/frameleaf/navigation';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { sharedSearchSuggestions } from '$lib/frameleaf/search-options';
 import { areaForPersonalSection, areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import type { SettingsSearchWords } from '$lib/frameleaf/settings-search-words';
@@ -710,19 +710,19 @@ const PLACE_LIMIT = 40;
 
 export interface CommandCatalogue {
   people: PersonResponseDto[];
-  albums: FrameleafAlbumNode[];
+  albums: AlbumRailItemDto[];
   places: { field: 'city' | 'state' | 'country'; value: string }[];
 }
 
 export const emptyCommandCatalogue = (): CommandCatalogue => ({ people: [], albums: [], places: [] });
 
-const flattenTree = (nodes: FrameleafAlbumNode[]): FrameleafAlbumNode[] =>
-  nodes.flatMap((node) => [node, ...flattenTree(node.children)]);
-
 /**
  * Load the catalogue for a query term. Every request carries the caller's `AbortSignal`, so a
  * superseded keystroke's response is discarded by `fetch` before it can reach the palette: an
  * out-of-order answer can never overwrite a newer one.
+ *
+ * The albums are the list the sidebar keeps, read again when the palette opens and never for a keystroke; the ones whose name
+ * holds the term come first, so the limit never cuts off a match.
  *
  * A failing group yields an empty list rather than failing the whole load, so the palette keeps
  * ranking pages and settings when, say, the people endpoint is unavailable.
@@ -751,13 +751,12 @@ export const loadCommandCatalogue = async (term: string, signal?: AbortSignal): 
           ),
       [],
     ),
-    settle<AlbumTreeResponseDto>(getAlbumTree({}, { signal }), { albums: [], collections: [], spaces: [] }),
+    settle<AlbumRailItemDto[]>(railSession.loadAlbums(undefined, { refresh: !trimmed }), []),
     settle<string[]>(sharedSearchSuggestions(SearchSuggestionType.City, signal), []),
     settle<string[]>(sharedSearchSuggestions(SearchSuggestionType.State, signal), []),
     settle<string[]>(sharedSearchSuggestions(SearchSuggestionType.Country, signal), []),
   ]);
 
-  const tree = buildAlbumTree(albums);
   const places = [
     ...city.map((value) => ({ field: 'city' as const, value })),
     ...state.map((value) => ({ field: 'state' as const, value })),
@@ -766,7 +765,7 @@ export const loadCommandCatalogue = async (term: string, signal?: AbortSignal): 
 
   return {
     people: people.slice(0, PEOPLE_LIMIT),
-    albums: [...flattenTree(tree.collections), ...tree.albums, ...tree.spaces].slice(0, ALBUM_LIMIT),
+    albums: [...new Set([...searchAlbums(albums, trimmed), ...albums])].slice(0, ALBUM_LIMIT),
     places: places.slice(0, PLACE_LIMIT),
   };
 };
@@ -787,7 +786,7 @@ export const buildCatalogueCommands = (
   })),
   collections: catalogue.albums.map((album) => ({
     id: album.id,
-    title: album.name,
+    title: album.albumName,
     subtitle: [albumKindLabel($t, album), countLabel($t, album.assetCount)].filter(Boolean).join(' · '),
     icon: album.kind === 'space' ? mdiAccountMultipleOutline : mdiImageAlbum,
     href: Route.viewAlbum({ id: album.id }),
@@ -821,7 +820,7 @@ const placeHref = (field: 'city' | 'state' | 'country', value: string) => {
   }
 };
 
-const albumKindLabel = ($t: MessageFormatter, album: FrameleafAlbumNode) => {
+const albumKindLabel = ($t: MessageFormatter, album: AlbumRailItemDto) => {
   switch (album.kind) {
     case 'collection': {
       return $t('frameleaf_search_kind_collection');

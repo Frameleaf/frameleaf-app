@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { AnyAlbum } from '$lib/frameleaf/album-tree';
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
@@ -34,7 +35,7 @@
     /** The albums in the space as the server reports them. */
     albums: SharedSpaceAlbumResponseDto[];
     /** Albums the signed-in person can see, to tell which have sub-albums. */
-    library?: AlbumResponseDto[];
+    library?: AnyAlbum[];
     /** Re-fetch after a change. */
     onChanged: () => Promise<void> | void;
     /** Opens "Add albums"; the page's own Add menu sets it too. */

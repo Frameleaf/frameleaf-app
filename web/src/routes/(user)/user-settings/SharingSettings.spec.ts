@@ -228,7 +228,7 @@ describe('SharingSettings: People & sharing in plain words (FL-368)', () => {
       ),
     );
     sdkMock.getPartnerScope.mockResolvedValue({ ...chosen, count: 3461 } as never);
-    sdkMock.getAllAlbums.mockResolvedValue([]);
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
     sdkMock.getPeoplePicker.mockResolvedValue({ people: [], hasNextPage: false } as never);
     sdkMock.getUniqueOriginalPaths.mockResolvedValue([]);
     sdkMock.updatePartnerScope.mockResolvedValue({} as never);

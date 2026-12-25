@@ -74,7 +74,8 @@ export class AlbumController {
   @Authenticated({ permission: Permission.AlbumRead })
   @Endpoint({
     summary: 'List albums that recently received items',
-    description: 'Returns the albums the user may add to, the one that most recently received an item first.',
+    description:
+      'Returns the albums the user last added items to (usedAlbumIds), or, until there are any, the ones that most recently received an item (albumIds).',
     history: new HistoryBuilder().added('v2').beta('v2'),
   })
   getRecentlyAddedAlbums(@Auth() auth: AuthDto, @Query() view: AlbumViewDto): Promise<AlbumRecentlyAddedResponseDto> {
@@ -143,7 +144,7 @@ export class AlbumController {
   @Authenticated({ permission: Permission.AlbumRead })
   @HttpCode(HttpStatus.OK)
   @Endpoint({
-    summary: 'Retrieve the counts and dates of some albums',
+    summary: 'Retrieve the counts, dates and covers of some albums',
     description:
       'The numbers an album list shows, for the given albums only. Use it to ask again for albums a list reported as statsPending instead of reading the whole list again.',
     history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),

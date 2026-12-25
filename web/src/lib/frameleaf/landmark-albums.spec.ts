@@ -7,6 +7,7 @@ import {
   suggestLandmarkAlbum,
 } from '$lib/frameleaf/landmark-albums';
 import type { LandmarkCard } from '$lib/frameleaf/landmarks';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 
 /** FL-356: a visit to a landmark kept as an album of everything taken there on those days. */
 describe('createLandmarkAlbum', () => {
@@ -90,7 +91,8 @@ describe('suggestLandmarkAlbum', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
-    sdkMock.getAllAlbums.mockResolvedValue([]);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
   });
 
   it('joins days at most one empty day apart into one visit', () => {
@@ -121,7 +123,7 @@ describe('suggestLandmarkAlbum', () => {
   });
 
   it('moves on from a landmark that has its album, a visit turned down, and visits too small', async () => {
-    sdkMock.getAllAlbums.mockResolvedValue([{ albumName: 'Disneyland Resort' }] as never);
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [{ id: 'a', albumName: 'Disneyland Resort' }] } as never);
     sdkMock.searchHistogram.mockResolvedValue(days(['2026-09-14', 9], ['2026-10-01', 2]));
 
     const suggestion = await suggestLandmarkAlbum([resort, studios, card('Q243', 'Eiffel Tower', 3)]);
@@ -134,6 +136,6 @@ describe('suggestLandmarkAlbum', () => {
 
   it('asks nothing of the server when no landmark has enough items', async () => {
     await expect(suggestLandmarkAlbum([card('Q243', 'Eiffel Tower', 4)])).resolves.toBeNull();
-    expect(sdkMock.getAllAlbums).not.toHaveBeenCalled();
+    expect(sdkMock.getAlbumRail).not.toHaveBeenCalled();
   });
 });

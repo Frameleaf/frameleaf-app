@@ -34,6 +34,9 @@ export const albumColor = (value: string | null | undefined): AlbumColor | null 
 export const albumColorSpec = (value: string | null | undefined): AlbumColorSpec | undefined =>
   ALBUM_COLORS.find(({ id }) => id === value);
 
+/** An album as the full lists send it, or as the slim one does (`GET /albums/rail`). */
+export type AnyAlbum = AlbumResponseDto | AlbumRailItemDto;
+
 export type FrameleafAlbumKind = 'album' | 'collection' | 'space';
 
 export interface FrameleafAlbumNode {
@@ -156,7 +159,9 @@ export const flattenAlbumTree = (tree: FrameleafAlbumTree): FrameleafAlbumNode[]
 };
 
 /** Picker paths name only ancestors present in the authorized album list. */
-export const albumSelectionOptions = (albums: AlbumResponseDto[]): { value: string; label: string }[] => {
+export const albumSelectionOptions = (
+  albums: Pick<AlbumResponseDto, 'id' | 'albumName' | 'parentId'>[],
+): { value: string; label: string }[] => {
   const byId = new Map(albums.map((album) => [album.id, album]));
   return albums.map((album) => {
     const names = [album.albumName];
@@ -243,12 +248,12 @@ export const moveRefusal = (
  * list. Children keep the list's order.
  */
 export interface AlbumPickerNode {
-  album: AlbumResponseDto;
+  album: AnyAlbum;
   children: AlbumPickerNode[];
 }
-export const albumPickerTree = (albums: AlbumResponseDto[]): AlbumPickerNode[] => {
+export const albumPickerTree = (albums: AnyAlbum[]): AlbumPickerNode[] => {
   const ids = new Set(albums.map(({ id }) => id));
-  const byParent = new Map<string | null, AlbumResponseDto[]>();
+  const byParent = new Map<string | null, AnyAlbum[]>();
   for (const album of albums) {
     const key = album.parentId && ids.has(album.parentId) ? album.parentId : null;
     const siblings = byParent.get(key);

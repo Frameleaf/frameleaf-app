@@ -20,6 +20,7 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import Tiles from '$lib/components/frameleaf/settings/kit/Tiles.svelte';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
@@ -27,7 +28,6 @@
     AlbumKind,
     CloudBackupDateRangeKind,
     CloudBackupSelectionMode,
-    getAllAlbums,
     getPeoplePicker,
     getAllTags,
     getOwnCloudBackupSelection,
@@ -138,7 +138,7 @@
       switch (kind) {
         case 'albums':
         case 'collections': {
-          const albums = await getAllAlbums({});
+          const albums = await railSession.loadListed();
           const wanted = kind === 'albums' ? AlbumKind.Album : AlbumKind.Collection;
           found = albums
             .filter((album) => album.kind === wanted)

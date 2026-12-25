@@ -7,12 +7,10 @@
     albumTargetRows,
     buildAlbumTargets,
     countAlbumTargets,
-    emptyAlbumTargets,
     flattenAlbumTargets,
     searchAlbumTargets,
     withoutAlbumTargets,
     type AlbumTarget,
-    type AlbumTargetDirectory,
   } from '$lib/frameleaf/album-targets';
   import { albumAncestorNames } from '$lib/frameleaf/album-tree';
   import type { BulkPayload } from '$lib/frameleaf/bulk-operations';
@@ -22,23 +20,16 @@
   import { handleError } from '$lib/utils/handle-error';
   import { onMount, onDestroy, tick } from 'svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
-  import {
-    AlbumKind,
-    createAlbum,
-    getAllAlbums,
-    getRecentlyAddedAlbums,
-    LibraryScope,
-    LibraryViewScope,
-    type AlbumResponseDto,
-  } from '@frameleaf/sdk';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
+  import { AlbumKind, createAlbum, getRecentlyAddedAlbums, LibraryScope, LibraryViewScope } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify, mdiPlus } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   /**
-   * Add to album. The dialog loads its own destinations (every album and shared space the signed-in
-   * user owns or edits, through the album API), so it works the same from every view — Photos,
-   * search, the Locked folder, people, pets, spaces, an album — with nothing passed in. Albums are
+   * Add to album. The dialog reads its own destinations (every album and shared space the signed-in
+   * user owns or edits, from the list the sidebar keeps, read again behind it), so it works the same
+   * from every view — Photos, search, the Locked folder, people, pets, spaces, an album — with nothing passed in. Albums are
    * what photos go into; a collection only heads the albums inside it (one level deep) and is never
    * a destination itself; shared spaces stay at the top level. A long list opens a page at a time.
    *
@@ -55,6 +46,8 @@
    */
   const PAGE = 60;
   const RECENT_ALBUMS = 5;
+  /** How long the list waits for "Used lately"; an answer after that is left out, so rows never move under a click. */
+  const RECENT_WAIT_MS = 400;
 
   const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -76,9 +69,15 @@
     onClosed?: () => void;
   } = $props();
 
-  let directory = $state<AlbumTargetDirectory>(emptyAlbumTargets());
-  /** The album list the targets were built from, for each row's icon, colour and path. */
-  let albums = $state<AlbumResponseDto[]>([]);
+  /** The album list the targets are built from, for each row's icon, colour and path. */
+  const albums = $derived(railSession.albums[libraryScope ?? '']?.records ?? []);
+  const directory = $derived(
+    buildAlbumTargets(
+      moveFrom ? albums.filter((album) => album.id !== moveFrom && album.kind !== AlbumKind.Space) : albums,
+      authManager.user.id,
+      $t('unnamed_album'),
+    ),
+  );
   const byId = $derived(new Map(albums.map((album) => [album.id, album])));
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let query = $state('');
@@ -106,21 +105,18 @@
   const load = async () => {
     const version = ++generation;
     const current = authManager.captureSession();
-    directory = emptyAlbumTargets();
-    albums = [];
     status = 'loading';
     try {
-      const [loaded, recent] = await Promise.all([getAllAlbums(libraryScope ? { libraryScope } : {}), loadRecentIds()]);
+      const lately = Promise.race([
+        loadRecentIds(),
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), RECENT_WAIT_MS)),
+      ]);
+      // Albums already kept are shown at once; the read behind them brings what changed.
+      const [recent] = await Promise.all([lately, railSession.loadAlbums(libraryScope, { refresh: true })]);
       if (!current() || version !== generation) {
         return;
       }
-      albums = loaded;
       recentIds = recent;
-      directory = buildAlbumTargets(
-        moveFrom ? loaded.filter((album) => album.id !== moveFrom && album.kind !== AlbumKind.Space) : loaded,
-        authManager.user.id,
-        $t('unnamed_album'),
-      );
       status = 'ready';
     } catch {
       if (!current() || version !== generation) {
@@ -142,8 +138,7 @@
     void load();
     return onLibraryAccessChange(() => {
       generation++;
-      directory = emptyAlbumTargets();
-      albums = [];
+      asked.clear();
       recentIds = [];
       chosen = [];
       drafts = [];
@@ -166,10 +161,27 @@
     const byTargetId = new Map(targets.map((target) => [target.id, target]));
     return recentIds.flatMap((id) => byTargetId.get(id) ?? []).slice(0, RECENT_ALBUMS);
   });
-  const pathOf = (id: string) => albumAncestorNames(albums, id, $t('unnamed_album')).join(' › ');
+  const pathOf = (id: string) => albumAncestorNames(byId, id, $t('unnamed_album')).join(' › ');
   let page = $derived(
     albumTargetRows(searching ? matches : withoutAlbumTargets(directory, new Set(recent.map(({ id }) => id))), limit),
   );
+  /** Covers are read for the rows on screen only, once per opening. Not state: nothing draws from it. */
+  const asked = new Set<string>();
+  $effect(() => {
+    if (status !== 'ready') {
+      return;
+    }
+    const rows = [...recent, ...page.rows.flatMap((row) => (row.type === 'target' ? [row.target] : []))];
+    const ids = rows.map(({ id }) => id).filter((id) => !asked.has(id));
+    // Typing changes the rows with every letter: ask once it pauses.
+    const timer = setTimeout(() => {
+      for (const id of ids) {
+        asked.add(id);
+      }
+      void railSession.loadCovers(ids);
+    }, 100);
+    return () => clearTimeout(timer);
+  });
   let albumTotal = $derived(countAlbumTargets(directory));
   // FL-1810: a failed read is said once, in place of the list; the line under it is for "no albums".
   let preview = $derived(status === 'ready' && albumTotal === 0 ? $t('frameleaf_bulk_album_none') : undefined);
@@ -273,6 +285,7 @@
 
 {#snippet targetRow(target: AlbumTarget, nested: boolean, path: string)}
   {@const album = byId.get(target.id)}
+  {@const cover = railSession.covers.get(target.id)}
   <li class:nested>
     <label class="row">
       <input
@@ -281,8 +294,8 @@
         checked={chosen.includes(target.id)}
         onchange={() => toggle(target.id)}
       />
-      {#if album?.albumThumbnailAssetId}
-        <img class="thumb" src={getAssetMediaUrl({ id: album.albumThumbnailAssetId })} alt="" loading="lazy" />
+      {#if cover}
+        <img class="thumb" src={getAssetMediaUrl({ id: cover })} alt="" loading="lazy" />
       {:else}
         <span class="thumb">
           <AlbumMark icon={album?.icon} color={album?.color} kind={album?.kind ?? target.kind} size="18" />

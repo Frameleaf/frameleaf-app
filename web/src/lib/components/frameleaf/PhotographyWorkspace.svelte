@@ -31,9 +31,7 @@
     type DevelopStyleBatchDto,
     AssetDevelopRevisionStatus,
     AssetMediaSize,
-    getAllAlbums,
     getAssetDevelop,
-    type AlbumResponseDto,
     type AssetDevelopResponseDto,
   } from '@frameleaf/sdk';
   import {
@@ -129,6 +127,8 @@
     type Shoot,
     type Workspace,
   } from '$lib/frameleaf/photography/api';
+  import { isOwner } from '$lib/frameleaf/album-directory';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { isRawName } from '$lib/frameleaf/library-care';
   import { loadWorkflowSummaries, type WorkflowSummary } from '$lib/frameleaf/photography/workflow-api';
@@ -219,7 +219,7 @@
   let workspace = $state<Workspace>({ revision: null, shoots: [] });
   let workflowSummaries = $state<WorkflowSummary[]>([]);
   let summaryFailed = $state(false);
-  let albums = $state<AlbumResponseDto[]>([]);
+  const albums = $derived(railSession.listed());
   let loading = $state(true);
   let busy = $state(false);
   let error = $state('');
@@ -447,7 +447,7 @@
   const availableAlbums = $derived(
     albums.filter(
       (album) =>
-        album.albumUsers[0]?.user.id === authManager.user.id &&
+        isOwner(album, authManager.user.id) &&
         album.kind === 'album' &&
         !album.isSmart &&
         workspace.shoots.every((shoot) => shoot.albumId !== album.id),
@@ -650,16 +650,15 @@
     loading = true;
     error = '';
     try {
-      const [stored, sourceAlbums, summaries] = await Promise.all([
+      const [stored, , summaries] = await Promise.all([
         loadWorkspace(),
-        getAllAlbums({}),
+        railSession.loadListed(),
         loadWorkflowSummaries().catch(() => null),
       ]);
       if (disposed || current !== generation) {
         return;
       }
       workspace = stored;
-      albums = sourceAlbums;
       workflowSummaries = summaries?.galleries ?? [];
       summaryFailed = !summaries;
       if (activeId) {
@@ -1121,7 +1120,6 @@
       workspace = { revision: null, shoots: [] };
       workflowSummaries = [];
       summaryFailed = false;
-      albums = [];
       activeId = null;
       photos = [];
       inspecting = null;

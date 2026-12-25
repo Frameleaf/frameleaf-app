@@ -14,9 +14,10 @@ import userEvent from '@testing-library/user-event';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
 import { acquireAnnotations, resetAnnotationsRegistry } from '$lib/frameleaf/boards-annotations-store.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import AssetAddToAlbumModal from '$lib/modals/AssetAddToAlbumModal.svelte';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import { timelineAssetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -387,7 +388,8 @@ describe('LibraryWorkInspector', () => {
       const parent = albumFactory.build({ albumName: 'Brand refresh 2027', parentId: null, color: 'green' });
       const child = albumFactory.build({ albumName: 'Moodboards', parentId: parent.id, color: 'amber' });
       sdkMock.getAllAlbums.mockResolvedValue([child]);
-      sdkMock.getAlbumTree.mockResolvedValue({ albums: [parent, child], collections: [], spaces: [] });
+      railSession.reset();
+      sdkMock.getAlbumRail.mockResolvedValue(railOf([parent, child], owner.id));
       render(LibraryWorkInspector, { asset, onOpen: vi.fn(), onClose: vi.fn() });
 
       const link = await screen.findByRole('link', { name: 'Brand refresh 2027 › Moodboards' });

@@ -1,6 +1,7 @@
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { formatRadius, isPlaceNameTaken, placeAtPoint, radiusAt, radiusStep } from '$lib/frameleaf/named-places';
 import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { loadFilterPanelOptions } from '$lib/frameleaf/search-options';
 import { emptyPaletteCatalog, parseSearchInput, suggestSearchTokens } from '$lib/frameleaf/search-palette';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -24,7 +25,8 @@ describe('named places (FL-1019)', () => {
     sdkMock.getAllPeople.mockResolvedValue({ people: [], hasNextPage: false } as never);
     sdkMock.getAllPets.mockResolvedValue([]);
     sdkMock.getAllTags.mockResolvedValue([]);
-    sdkMock.getAllAlbums.mockResolvedValue([]);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
     sdkMock.getSearchSuggestions.mockResolvedValue([]);
     sdkMock.getVisitedLandmarks.mockResolvedValue([]);
     await namedPlaces.load();

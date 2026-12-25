@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages, init, waitLocale } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { eagleImportUi } from '$lib/frameleaf/eagle/eagle-import-status.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -56,7 +57,8 @@ describe('Import from Eagle: a library in a folder the server can open', () => {
     eagleImportUi.open = true;
     eagleImportUi.run = undefined;
     sdkMock.getEagleImports.mockResolvedValue({ imports: [] });
-    sdkMock.getAllAlbums.mockResolvedValue([]);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
     authManager.setPreferences(preferencesFactory.build());
   });
 

@@ -21,6 +21,8 @@
   import Select from '$lib/components/frameleaf/settings/kit/Select.svelte';
   import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
+  import { albumCoverUrl, showsCover } from '$lib/frameleaf/album-covers';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
   import {
     FRAME_INTERVALS,
@@ -32,15 +34,9 @@
     type FrameSettings,
   } from '$lib/frameleaf/frames-api';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { getAssetMediaUrl, getPeopleThumbnailUrl } from '$lib/utils';
+  import { getPeopleThumbnailUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
-  import {
-    AssetMediaSize,
-    getAllAlbums,
-    getPeoplePicker,
-    getRemoteAccess,
-    type PeoplePickerItemDto,
-  } from '@frameleaf/sdk';
+  import { getPeoplePicker, getRemoteAccess, type PeoplePickerItemDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiCellphoneScreenshot,
@@ -112,7 +108,9 @@
   let loadState = $state<'loading' | 'ready' | 'failed'>('loading');
   let devices = $state<FrameDevice[]>([]);
   let settings = $state<FrameSettings>();
-  let albums = $state<FramesPickerOption[]>([]);
+  const albums = $derived<FramesPickerOption[]>(
+    railSession.listed().map(({ id, albumName, assetCount }) => ({ id, name: albumName, count: assetCount })),
+  );
   let people = $state<FramesPickerOption[]>([]);
   /** Known only to administrators (remote access status); for anyone else the line is left out. */
   let noPlan = $state(false);
@@ -153,17 +151,7 @@
   };
 
   const loadPickers = async () => {
-    const [albumList, peopleList] = await Promise.allSettled([getAllAlbums({}), loadPeople()]);
-    if (albumList.status === 'fulfilled') {
-      albums = albumList.value.map((album) => ({
-        id: album.id,
-        name: album.albumName,
-        count: album.assetCount,
-        image: album.albumThumbnailAssetId
-          ? getAssetMediaUrl({ id: album.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })
-          : undefined,
-      }));
-    }
+    const [, peopleList] = await Promise.allSettled([railSession.loadListed(), loadPeople()]);
     if (peopleList.status === 'fulfilled') {
       people = peopleList.value
         .filter((person) => person.name.trim())
@@ -371,8 +359,9 @@
   {:else}
     <ul class="chips">
       {#each chosenOf(options, ids) as option (option.id)}
-        <li>
-          {#if option.image}<img class:round src={option.image} alt="" />{/if}
+        {@const image = round ? option.image : albumCoverUrl(option.id)}
+        <li use:showsCover={round ? undefined : option.id}>
+          {#if image}<img class:round src={image} alt="" />{/if}
           {option.name}
           {#if canManage}
             <button

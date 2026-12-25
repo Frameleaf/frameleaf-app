@@ -1,8 +1,7 @@
 <script lang="ts">
   import AlbumDestinationPicker from '$lib/components/frameleaf/AlbumDestinationPicker.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
-  import { descendantIds } from '$lib/frameleaf/album-tree';
-  import type { AlbumResponseDto } from '@frameleaf/sdk';
+  import { descendantIds, type AnyAlbum } from '$lib/frameleaf/album-tree';
   import { t } from 'svelte-i18n';
 
   /**
@@ -14,9 +13,9 @@
    */
   interface Props {
     /** The albums being moved (one from a menu, several from a selection). */
-    moving: AlbumResponseDto[];
+    moving: AnyAlbum[];
     /** Albums and collections the user may move into (the albums and their own descendants included). */
-    albums: AlbumResponseDto[];
+    albums: AnyAlbum[];
     open?: boolean;
     busy?: boolean;
     onMove: (collectionId: string | null) => void;
@@ -56,7 +55,7 @@
     }
   });
 
-  const refusal = (target: AlbumResponseDto) =>
+  const refusal = (target: AnyAlbum) =>
     movingIds.has(target.id)
       ? $t('frameleaf_boards_move_refuse_self')
       : inside.has(target.id)

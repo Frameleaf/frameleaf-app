@@ -82,11 +82,11 @@ function runOuterServiceSuite() {
   function runMovedSuite_13() {
     it('returns the albums in the order the repository ranks them', async () => {
       mocks.album.getRecentlyAddedIds.mockResolvedValue(['album-2', 'album-1']);
-      mocks.album.getRecentlyUsedIds.mockResolvedValue(['album-3']);
+      mocks.album.getRecentlyUsedIds.mockResolvedValue([]);
 
       await expect(sut.getRecentlyAdded(authStub.admin)).resolves.toEqual({
         albumIds: ['album-2', 'album-1'],
-        usedAlbumIds: ['album-3'],
+        usedAlbumIds: [],
       });
       // authStub.admin has not entered the PIN, so Locked albums stay out of "Used lately"
       expect(mocks.album.getRecentlyUsedIds).toHaveBeenCalledWith(authStub.admin.user.id, {
@@ -97,6 +97,13 @@ function runOuterServiceSuite() {
         authStub.admin.user.id,
         expect.objectContaining({ libraryScope: LibraryScope.Personal }),
       );
+    });
+
+    it('does not rank every album once the account has used one', async () => {
+      mocks.album.getRecentlyUsedIds.mockResolvedValue(['album-3']);
+
+      await expect(sut.getRecentlyAdded(authStub.admin)).resolves.toEqual({ albumIds: [], usedAlbumIds: ['album-3'] });
+      expect(mocks.album.getRecentlyAddedIds).not.toHaveBeenCalled();
     });
 
     it('offers Locked albums in "Used lately" only once the PIN is entered (FL-1814)', async () => {
@@ -404,7 +411,96 @@ function runOuterServiceSuite() {
   describe('getStats (FL-1791)', runMovedSuite_27);
   function runMovedSuite_27() {
     it('reads the stored numbers of the asked albums only, leaving out ones the user cannot read', runCase_16);
+    it('sends the covers the viewer may open, for a picker drawn from the slim list', async () => {
+      const auth = AuthFactory.create();
+      const [open, locked, theirs, notMine] = [newUuid(), newUuid(), newUuid(), newUuid()];
+      const [openCover, lockedCover, hiddenCover] = [newUuid(), newUuid(), newUuid()];
+      const row = (id: string, albumThumbnailAssetId: string, ownerId = auth.user.id) => ({
+        id,
+        albumThumbnailAssetId,
+        albumUsers: [{ role: AlbumUserRole.Owner, user: { id: ownerId } }],
+      });
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([open, locked, theirs]));
+      mocks.album.getCovers.mockResolvedValue([
+        row(open, openCover),
+        row(locked, lockedCover),
+        row(theirs, hiddenCover, newUuid()),
+      ]);
+      mocks.asset.getLockedAssetOwners.mockResolvedValue(new Map([[lockedCover, auth.user.id]]));
+      mocks.album.getSharedViewerCovers.mockResolvedValue(new Map([[theirs, null]]));
+
+      const { albums } = await sut.getStats(auth, { albumIds: [open, locked, theirs, notMine] });
+
+      expect(mocks.album.getCovers).toHaveBeenCalledWith([open, locked, theirs]);
+      expect(albums.map(({ id, albumThumbnailAssetId }) => [id, albumThumbnailAssetId])).toEqual([
+        [open, openCover],
+        [locked, null],
+        [theirs, null],
+      ]);
+    });
   }
+  describe('getRail', () => {
+    it('marks a smart album its owner hid, so pickers leave it out', async () => {
+      const [hidden, shown] = [newUuid(), newUuid()];
+      const row = (id: string) => ({
+        id,
+        albumName: id,
+        parentId: null,
+        kind: 'album',
+        icon: null,
+        color: null,
+        sortOrder: null,
+        isLocked: false,
+        role: AlbumUserRole.Owner,
+        shared: false,
+      });
+      mocks.album.getRail.mockResolvedValue([row(hidden), row(shown)] as never);
+      mocks.smartAlbum.getHiddenAlbumIds.mockResolvedValue(new Set([hidden]));
+
+      const { albums } = await sut.getRail(AuthFactory.create());
+
+      expect(albums.find(({ id }) => id === hidden)).toMatchObject({ isHidden: true });
+      expect(albums.find(({ id }) => id === shown)).not.toHaveProperty('isHidden');
+    });
+
+    it('sends the dates the Albums page sorts and groups by', async () => {
+      const id = newUuid();
+      const date = (day: string) => new Date(`${day}T00:00:00.000Z`);
+      mocks.album.getRail.mockResolvedValue([
+        {
+          id,
+          albumName: 'Trip',
+          parentId: null,
+          kind: 'album',
+          role: AlbumUserRole.Owner,
+          updatedAt: date('2026-03-01'),
+        },
+      ] as never);
+      mocks.albumSummary.getByIds.mockResolvedValue([
+        { albumId: id, assetCount: 3, startDate: date('2026-01-02'), endDate: date('2026-01-09') },
+      ] as never);
+
+      const { albums } = await sut.getRail(AuthFactory.create());
+
+      expect(albums).toEqual([
+        expect.objectContaining({
+          assetCount: 3,
+          updatedAt: '2026-03-01T00:00:00.000Z',
+          startDate: '2026-01-02T00:00:00.000Z',
+          endDate: '2026-01-09T00:00:00.000Z',
+        }),
+      ]);
+    });
+
+    it('reads only shared spaces and other people’s albums for the Sharing page', async () => {
+      mocks.album.getAll.mockResolvedValue([]);
+      await sut.getTree(AuthFactory.create(), { sharedOnly: true });
+      expect(mocks.album.getAll).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ sharedOnly: true }),
+      );
+    });
+  });
 
   describe('getIconCatalogue', runMovedSuite_30);
   function runMovedSuite_30() {
@@ -3078,6 +3174,7 @@ function runOuterServiceSuite() {
         color: null,
         sortOrder: null,
         isLocked,
+        updatedAt: new Date(),
         role: AlbumUserRole.Owner,
         shared: false,
       }));
@@ -3944,6 +4041,7 @@ function runOuterServiceSuite() {
           color: album.color ?? null,
           sortOrder: album.sortOrder,
           isLocked: false,
+          updatedAt: album.updatedAt,
           role,
           shared,
         }),
@@ -3984,6 +4082,7 @@ function runOuterServiceSuite() {
         'assetCount',
         'bookmarkCount',
         'color',
+        'endDate',
         'icon',
         'id',
         'isLocked',
@@ -3994,6 +4093,8 @@ function runOuterServiceSuite() {
         'shared',
         'smartRuleId',
         'sortOrder',
+        'startDate',
+        'updatedAt',
       ]);
       expect(albums.find(({ id }) => id === loose.id)).toMatchObject({
         assetCount: 2,

@@ -26,7 +26,12 @@
 
   <SurfaceTheme theme={surfaceTheme}>
     <div class="albums-surface">
-      <AlbumDirectory tree={data.tree} spaceInvitations={data.spaceInvitations} onRefresh={handleDirectoryRefresh} />
+      <AlbumDirectory
+        tree={data.tree}
+        partial={data.partial}
+        spaceInvitations={data.spaceInvitations}
+        onRefresh={handleDirectoryRefresh}
+      />
     </div>
   </SurfaceTheme>
 </PageShell>

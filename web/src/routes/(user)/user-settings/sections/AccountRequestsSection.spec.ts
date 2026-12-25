@@ -1,6 +1,7 @@
 import {
   AccountKind,
   AlbumKind,
+  AlbumUserRole,
   type AccountRequestResponseDto,
   type AlbumResponseDto,
   type ServerFeaturesDto,
@@ -9,6 +10,7 @@ import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import AccountRequestsSection from './AccountRequestsSection.svelte';
 
@@ -54,7 +56,11 @@ beforeEach(() => {
   vi.spyOn(toastManager, 'primary').mockImplementation(() => {});
   vi.spyOn(toastManager, 'warning').mockImplementation(() => {});
   vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ email: true } as ServerFeaturesDto);
-  sdkMock.getAllAlbums.mockResolvedValue([recipes, album]);
+  railSession.reset();
+  sdkMock.getAlbumRail.mockResolvedValue({
+    albums: [recipes, album].map((item) => ({ ...item, role: AlbumUserRole.Owner })),
+  } as never);
+  sdkMock.getAlbumInfo.mockResolvedValue(recipes);
 });
 
 const show = (props: Partial<{ on: boolean; held: boolean; newSpace: number | null }> = {}) => {

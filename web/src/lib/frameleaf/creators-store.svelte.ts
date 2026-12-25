@@ -4,7 +4,6 @@
  */
 import {
   createMediaSubscription,
-  getAllAlbums,
   getMediaCapabilities,
   getMediaConnections,
   getMediaCreator,
@@ -15,7 +14,6 @@ import {
   MediaImportState,
   MediaInspectionKind,
   previewMediaSubscription,
-  type AlbumResponseDto,
   type MediaCapabilitiesDto,
   type MediaConnectionResponseDto,
   type MediaCreatorItemResponse,
@@ -29,6 +27,7 @@ import {
   pollMediaImport,
   privateMediaParents,
 } from '$lib/components/frameleaf/media/boards-media';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
 export type CreatorsStatus = 'idle' | 'loading' | 'ready' | 'unavailable' | 'failed';
@@ -42,8 +41,6 @@ class CreatorsStore {
   reason = $state<string | null>(null);
   capabilities = $state<MediaCapabilitiesDto>();
   connections = $state<MediaConnectionResponseDto[]>([]);
-  /** Every Boards collection, for the names of the folders creators are filed under. */
-  albums = $state<AlbumResponseDto[]>([]);
   /** The Connected sites sheet, opened from the rail's foot and from a sign-in notice. */
   connectionsOpen = $state(false);
   /** "Add from the web…" asks Home to put the cursor in its box. */
@@ -59,6 +56,11 @@ class CreatorsStore {
   #owner = '';
   #account = () => (authManager.authenticated ? authManager.user.id : '');
   #loading: Promise<void> | undefined;
+
+  /** Every Boards collection, for the names of the folders creators are filed under: the list the sidebar keeps. */
+  get #albums() {
+    return railSession.listed(LibraryViewScope.Design);
+  }
 
   get newCount() {
     return this.creators.reduce((total, creator) => total + creator.newCount, 0);
@@ -76,11 +78,11 @@ class CreatorsStore {
   get folders() {
     const own = new Set(this.creators.map(({ albumId }) => albumId));
     const ownerId = authManager.authenticated ? authManager.user.id : '';
-    return privateMediaParents(this.albums, ownerId).filter(({ id }) => !own.has(id));
+    return privateMediaParents(this.#albums, ownerId).filter(({ id }) => !own.has(id));
   }
 
   folderName(id: string | null) {
-    return id ? this.albums.find((album) => album.id === id)?.albumName : undefined;
+    return id ? this.#albums.find((album) => album.id === id)?.albumName : undefined;
   }
 
   /** Loads once; a second caller (the rail and the page mount together) waits for the same answer. */
@@ -182,12 +184,8 @@ class CreatorsStore {
   }
 
   async loadFolders() {
-    const current = authManager.captureSession();
     try {
-      const albums = await getAllAlbums({ libraryScope: LibraryViewScope.Design });
-      if (current()) {
-        this.albums = albums;
-      }
+      await railSession.loadListed(LibraryViewScope.Design);
     } catch {
       // Without folders a creator is simply not filed under one.
     }
@@ -219,7 +217,6 @@ class CreatorsStore {
     this.reason = null;
     this.capabilities = undefined;
     this.connections = [];
-    this.albums = [];
     this.connectionsOpen = false;
     this.trayOpen = false;
     this.opened = null;

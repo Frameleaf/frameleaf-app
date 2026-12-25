@@ -14,7 +14,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   previewPreservationExport: vi.fn(),
   createPreservationPackage: vi.fn(),
-  getAllAlbums: vi.fn().mockResolvedValue([]),
+  getAlbumRail: vi.fn().mockResolvedValue({ albums: [] }),
 }));
 vi.mock('$lib/frameleaf/search-options', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/frameleaf/search-options')>()),

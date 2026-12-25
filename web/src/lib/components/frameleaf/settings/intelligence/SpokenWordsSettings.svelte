@@ -9,15 +9,15 @@
     updateSpeechSettings,
     retrySpeechIndexing,
     deleteSpeechIndex,
-    getAllAlbums,
     getMlCapabilities,
     MlWorkload,
     MlDestinationKind,
     type SpeechStatusDto,
-    type AlbumResponseDto,
     type HardwareCheckResponseDto,
     type MlCapabilityDestinationDto,
   } from '@frameleaf/sdk';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
   import Row from '$lib/components/frameleaf/settings/kit/Row.svelte';
@@ -40,8 +40,11 @@
     scope = $state<SpeechScope>(SpeechScope.Library),
     albumIds = $state<string[]>([]),
     destinationId = $state('');
-  let albums = $state<AlbumResponseDto[]>([]),
-    workers = $state<MlCapabilityDestinationDto[]>([]),
+  // Editor access never qualifies: only albums this person owns.
+  const albums = $derived(railSession.listed().filter(({ role }) => role === AlbumUserRole.Owner));
+  /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */
+  let rowLimit = $state(rowPage());
+  let workers = $state<MlCapabilityDestinationDto[]>([]),
     hardware = $state<HardwareCheckResponseDto | null>(null);
   const desktopFleet = $derived(desktopFleetFromHardware(hardware));
   let epoch = 0;
@@ -54,7 +57,6 @@
     refreshQueued = false;
     controller?.abort();
     status = undefined;
-    albums = [];
     workers = [];
     supported = false;
     confirmPurge = false;
@@ -82,9 +84,9 @@
         return;
       }
       supported = true;
-      const [value, choices, capabilities, nextHardware] = await Promise.all([
+      const [value, , capabilities, nextHardware] = await Promise.all([
         getSpeechStatus({ signal }),
-        getAllAlbums({ isOwned: true }, { signal }),
+        railSession.loadListed(),
         getMlCapabilities({ signal }),
         // FL-2239: the hardware check is an administrator's; a member's page asks nothing
         readHardwareCheck({ signal }),
@@ -93,12 +95,6 @@
         return;
       }
       hardware = nextHardware;
-      // The server's owner-filtered endpoint is authoritative; editor access never qualifies.
-      albums = choices.filter((album) =>
-        album.albumUsers.some(
-          (member) => member.role === AlbumUserRole.Owner && member.user.id === authManager.user.id,
-        ),
-      );
       workers =
         capabilities.workloads
           .find((item) => item.workload === MlWorkload.StudioAi)
@@ -239,9 +235,21 @@
       {#if scope === 'albums'}
         <fieldset disabled={busy}>
           <legend>{$t('frameleaf_speech_albums')}</legend>
-          {#each albums as album (album.id)}<label
-              ><input type="checkbox" value={album.id} bind:group={albumIds} />{album.albumName}</label
+          <!-- Not bind:group, which would forget the chosen albums that aren't drawn yet. -->
+          {#each albums.slice(0, rowLimit) as album (album.id)}<label
+              ><input
+                type="checkbox"
+                value={album.id}
+                checked={albumIds.includes(album.id)}
+                onchange={(event) =>
+                  (albumIds = event.currentTarget.checked
+                    ? [...albumIds, album.id]
+                    : albumIds.filter((id) => id !== album.id))}
+              />{album.albumName}</label
             >{/each}
+          {#if albums.length > rowLimit}
+            {#key rowLimit}<MoreRows tag="span" onNear={() => (rowLimit += rowPage())} />{/key}
+          {/if}
         </fieldset>
       {/if}
       {#if desktopFleet.length > 0}

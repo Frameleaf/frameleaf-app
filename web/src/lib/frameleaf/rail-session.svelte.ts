@@ -1,11 +1,13 @@
 import {
   getAlbumHierarchy,
   getAlbumRail,
+  getAlbumStats,
   type AlbumHierarchyNode,
   type AlbumRailItemDto,
   type AlbumResponseDto,
   type LibraryViewScope,
 } from '@frameleaf/sdk';
+import { SvelteMap } from 'svelte/reactivity';
 import { buildRailAlbumTree, type FrameleafAlbumTree } from '$lib/frameleaf/album-tree';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -28,13 +30,23 @@ const flatten = (nodes: AlbumHierarchyNode[]): AlbumResponseDto[] =>
  * The tree is read from the slim `GET /albums/rail`. The full albums (members, links, origin), which only
  * the right-click menu's dialogs need, are read from `GET /albums/hierarchy` when one opens, and kept
  * until the tree is read again.
+ *
+ * The album pickers (Add to album, Upload) and the search palette draw from the same kept list, so they
+ * open at once however many albums there are. It lives in memory only, never in browser storage: it names
+ * Locked albums, which must be gone the moment the library locks or the account changes.
  */
 class RailSession {
   albums = $state.raw<Record<string, RailAlbums>>({});
   /** FL-2069: "Show all" was pressed under Your albums; kept while the rail mounts again from page to page. */
   allAlbumsShown = $state(false);
 
+  /** The covers pickers have shown, by album; null for none. Asked for a page of rows at a time (`loadCovers`). */
+  readonly covers = new SvelteMap<string, string | null>();
+  #wantedCovers = new Set<string>();
+
   #albumVersion = new Map<string, number>();
+  /** The newest read of each workspace, for a caller whose own read a newer one replaced. */
+  #newestRead = new Map<string, Promise<void>>();
   #fullAlbums = new Map<string, Promise<AlbumResponseDto[]>>();
   #railJson = new Map<string, string>();
   #generation = 0;
@@ -47,6 +59,9 @@ class RailSession {
     this.#generation++;
     this.albums = {};
     this.allAlbumsShown = false;
+    this.covers.clear();
+    this.#wantedCovers.clear();
+    this.#newestRead.clear();
     this.#fullAlbums.clear();
     this.#railJson.clear();
   }
@@ -65,7 +80,13 @@ class RailSession {
    * read asked after a change never loses to one asked before it. Rejects when the read fails,
    * leaving the last tree in place.
    */
-  async refreshAlbums(scope?: LibraryViewScope): Promise<void> {
+  refreshAlbums(scope?: LibraryViewScope): Promise<void> {
+    const read = this.#readAlbums(scope);
+    this.#newestRead.set(scope ?? '', read);
+    return read;
+  }
+
+  async #readAlbums(scope?: LibraryViewScope): Promise<void> {
     const key = scope ?? '';
     const generation = this.#generation;
     const version = (this.#albumVersion.get(key) ?? 0) + 1;
@@ -90,6 +111,76 @@ class RailSession {
       this.#railJson.set(key, json);
       this.#fullAlbums.delete(key);
       this.albums = { ...this.albums, [key]: { tree: buildRailAlbumTree(response.albums), records: response.albums } };
+    }
+  }
+
+  /**
+   * The workspace's albums, at once when they are kept, otherwise once read. `refresh` also reads kept
+   * ones again behind the answer, for something just opened: a page without the rail doesn't keep them current.
+   * Rejects when nothing is kept and the read fails.
+   */
+  async loadAlbums(scope?: LibraryViewScope, { refresh = false } = {}): Promise<AlbumRailItemDto[]> {
+    const key = scope ?? '';
+    if (Object.hasOwn(this.albums, key)) {
+      if (refresh) {
+        // the kept list stays when the read fails
+        this.refreshAlbums(scope).catch(() => {});
+      }
+    } else {
+      await this.refreshAlbums(scope);
+      // A newer read (the rail's, after a change) replaced this one: its answer is the one kept.
+      await this.#newestRead.get(key);
+    }
+    return this.albums[key]?.records ?? [];
+  }
+
+  /** Read every kept workspace again, after a change made here. A failed read leaves its last list in place. */
+  async refreshKept(): Promise<void> {
+    await Promise.allSettled(
+      Object.keys(this.albums).map((key) => this.refreshAlbums((key || undefined) as LibraryViewScope | undefined)),
+    );
+  }
+
+  /** The kept albums as `GET /albums` lists them: without the smart albums the person hid. Empty until read. */
+  listed(scope?: LibraryViewScope): AlbumRailItemDto[] {
+    return (this.albums[scope ?? '']?.records ?? []).filter(({ isHidden }) => !isHidden);
+  }
+
+  /** `listed`, once there is a list to answer with; kept albums are read again behind the answer. */
+  async loadListed(scope?: LibraryViewScope): Promise<AlbumRailItemDto[]> {
+    await this.loadAlbums(scope, { refresh: true });
+    return this.listed(scope);
+  }
+
+  /** Ask for the cover of an album being drawn. Asks made together go out as one request. */
+  wantCover(albumId: string): void {
+    if (this.#wantedCovers.size === 0) {
+      setTimeout(() => {
+        const ids = [...this.#wantedCovers];
+        this.#wantedCovers.clear();
+        void this.loadCovers(ids);
+      }, 50);
+    }
+    this.#wantedCovers.add(albumId);
+  }
+
+  /** Read the covers of the albums a picker has on screen. Best effort: without one, an album shows its icon. */
+  async loadCovers(albumIds: string[]): Promise<void> {
+    if (albumIds.length === 0) {
+      return;
+    }
+    const generation = this.#generation;
+    const current = authManager.captureSession();
+    try {
+      const { albums } = await getAlbumStats({ albumStatsDto: { albumIds } });
+      if (generation !== this.#generation || !current()) {
+        return;
+      }
+      for (const { id, albumThumbnailAssetId } of albums) {
+        this.covers.set(id, albumThumbnailAssetId ?? null);
+      }
+    } catch {
+      // the icons stay
     }
   }
 

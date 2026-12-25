@@ -5,9 +5,10 @@
   import { Route } from '$lib/route';
   import Theme from '$lib/components/frameleaf/Theme.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { isEnteringViewer, isLeavingViewer } from '$lib/frameleaf/space-viewer';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { PageData } from './$types';
 
   interface Props {
@@ -18,7 +19,10 @@
 
   // Membership changes re-run this route's loader, the pattern the shared
   // spaces workspace and the Albums page both use.
-  const refresh = () => invalidate('space:data');
+  const refresh = () => Promise.all([invalidate('space:data'), railSession.refreshKept()]).then(() => {});
+
+  // Best effort: without the list the space itself still shows.
+  onMount(() => void railSession.loadAlbums(undefined, { refresh: true }).catch(() => {}));
 
   // FL-2320: joining opens the space here; declining goes back to the shared spaces.
   const answered = (accepted: boolean) => (accepted ? refresh() : goto(Route.sharing()));
@@ -93,7 +97,7 @@
       <SharedSpaceDetail
         space={data.space}
         members={data.members}
-        albums={data.albums}
+        albums={railSession.albums['']?.records ?? []}
         linkedAlbums={data.linkedAlbums}
         people={data.people}
         newSince={data.newSince}

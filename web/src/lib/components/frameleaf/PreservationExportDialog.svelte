@@ -56,9 +56,11 @@
   import { Route } from '$lib/route';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { handleError } from '$lib/utils/handle-error';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
   import {
+    AlbumUserRole,
     createPreservationPackage,
-    getAllAlbums,
     previewPreservationExport,
     type AlbumResponseDto,
     type PreservationPackageDto,
@@ -97,7 +99,14 @@
   let scope = $state<ScopeChoice>(emptyScope());
   let name = $state('');
   let includeLocked = $state(false);
-  let albums = $state<AlbumResponseDto[]>([]);
+  const albums = $derived(
+    railSession
+      .listed()
+      .filter(({ role }) => role === AlbumUserRole.Owner)
+      .sort((a, b) => a.albumName.localeCompare(b.albumName)),
+  );
+  /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */
+  let rowLimit = $state(rowPage());
   let albumsLoaded = $state(false);
   let preview = $state<PreservationPreviewResponseDto | null>(null);
   let previewing = $state(false);
@@ -161,7 +170,7 @@
       return;
     }
     try {
-      albums = (await getAllAlbums({ isOwned: true })).sort((a, b) => a.albumName.localeCompare(b.albumName));
+      await railSession.loadListed();
       albumsLoaded = true;
     } catch (error) {
       handleError(error, $t('frameleaf_preservation_albums_error'));
@@ -296,7 +305,7 @@
             <p class="hint">{$t('frameleaf_preservation_scope_no_albums')}</p>
           {:else}
             <ul class="albums" aria-label={$t('frameleaf_preservation_scope_albums')}>
-              {#each albums as album (album.id)}
+              {#each albums.slice(0, rowLimit) as album (album.id)}
                 <li>
                   <label>
                     <input
@@ -309,6 +318,9 @@
                   </label>
                 </li>
               {/each}
+              {#if albums.length > rowLimit}
+                {#key rowLimit}<MoreRows onNear={() => (rowLimit += rowPage())} />{/key}
+              {/if}
             </ul>
           {/if}
         {:else if scope.kind === 'search'}

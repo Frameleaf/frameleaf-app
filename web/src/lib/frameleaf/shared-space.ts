@@ -13,6 +13,7 @@ import {
   type UserResponseDto,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import { roleOf, type AlbumWithRole } from '$lib/frameleaf/album-directory';
 import { createLibrarySession, type LibraryViewState } from '$lib/frameleaf/library-session';
 
 /**
@@ -44,8 +45,8 @@ export const isSpaceOwner = (space: Pick<AlbumResponseDto, 'albumUsers'>, userId
   !!userId && spaceOwner(space)?.id === userId;
 
 /** An editor or the owner may add photos to the space. A viewer may not. */
-export const canContribute = (space: Pick<AlbumResponseDto, 'albumUsers'>, userId?: string): boolean => {
-  const role = spaceRole(space, userId);
+export const canContribute = (space: AlbumWithRole, userId?: string): boolean => {
+  const role = userId ? roleOf(space, userId) : null;
   return role === AlbumUserRole.Owner || role === AlbumUserRole.Editor;
 };
 
@@ -113,7 +114,7 @@ export const spaceAddScope = (source: SpaceAddSource): LibraryViewState => {
 };
 
 /** The albums offered as a source: plain albums only, and never the space itself. */
-export const addSourceOptions = (albums: AlbumResponseDto[], spaceId: string): AlbumResponseDto[] =>
+export const addSourceOptions = <T extends Pick<AlbumResponseDto, 'id' | 'kind'>>(albums: T[], spaceId: string): T[] =>
   albums.filter((album) => album.id !== spaceId && album.kind === AlbumKind.Album);
 
 /* -------------------------------------------------------------------------- */

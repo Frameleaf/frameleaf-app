@@ -1,10 +1,11 @@
 import {
   getMediaImport,
   MediaImportState,
-  type AlbumResponseDto,
   type MediaImportResponseDto,
   type MediaSubscriptionCreateDto,
 } from '@frameleaf/sdk';
+import { isOwner } from '$lib/frameleaf/album-directory';
+import type { AnyAlbum } from '$lib/frameleaf/album-tree';
 import { formatDateTime } from '$lib/frameleaf/date-format';
 import { newRequestKey } from '$lib/frameleaf/enrichment';
 
@@ -66,17 +67,18 @@ export const mediaReceiptKey = (keys: Map<string, string>, payload: object) => {
   return key;
 };
 
-export const privateMediaParents = (albums: AlbumResponseDto[], ownerId: string) => {
+export const privateMediaParents = <T extends AnyAlbum>(albums: T[], ownerId: string): T[] => {
   const byId = new Map(albums.map((album) => [album.id, album]));
   return albums.filter((album) => {
     const seen = new Set<string>();
-    let current: AlbumResponseDto | undefined = album;
+    let current: T | undefined = album;
     while (current) {
       if (
         seen.has(current.id) ||
         current.shared ||
-        current.hasSharedLink ||
-        current.albumUsers[0]?.user.id !== ownerId
+        // the slim list counts a shared link as shared
+        ('hasSharedLink' in current && current.hasSharedLink) ||
+        !isOwner(current, ownerId)
       ) {
         return false;
       }

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { invalidate } from '$app/navigation';
   import SharedSpacesWorkspace from '$lib/components/frameleaf/SharedSpacesWorkspace.svelte';
   import SharedWithYouSection from '$lib/components/frameleaf/SharedWithYouSection.svelte';
   import SurfaceTheme from '$lib/components/frameleaf/Theme.svelte';
   import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
+  import { refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
   import { pollAlbumStats } from '$lib/frameleaf/album-stats-poll.svelte';
   import { Theme as UiTheme, themeManager } from '@frameleaf/ui';
   import type { PageData as SharingPageData } from './$types';
@@ -13,7 +13,7 @@
   const surfaceTheme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
 
   function reloadSpaces() {
-    return invalidate('spaces:data');
+    return refreshAlbumTrees();
   }
 
   pollAlbumStats(() => [...data.spaces, ...data.sharedAlbums.map((entry) => entry.album)], reloadSpaces);

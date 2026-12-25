@@ -1,6 +1,6 @@
 import type { ServerConfigDto, SharedLinkPageResponseDto } from '@frameleaf/sdk';
 import {
-  getAllAlbums,
+  getAlbumRail,
   getSharedLinkById,
   getSharedLinkPage,
   removeSharedLink,
@@ -24,7 +24,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   getSharedLinkPage: vi.fn(),
   getSharedLinkById: vi.fn(),
-  getAllAlbums: vi.fn(),
+  getAlbumRail: vi.fn(),
   removeSharedLink: vi.fn(),
   searchAssets: vi.fn(),
 }));
@@ -462,7 +462,7 @@ describe('SharedLinkList', () => {
 
   it('says so when the albums for a new link cannot be loaded', async () => {
     serverLinks.mockResolvedValue([]);
-    vi.mocked(getAllAlbums).mockRejectedValue(new Error('offline'));
+    vi.mocked(getAlbumRail).mockRejectedValue(new Error('offline'));
     render(SharedLinkList);
     await screen.findByText(en.frameleaf_sharing.empty_links_title);
 

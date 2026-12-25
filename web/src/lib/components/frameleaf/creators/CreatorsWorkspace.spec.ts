@@ -14,6 +14,7 @@ import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -52,7 +53,8 @@ beforeEach(() => {
   sdkMock.getMediaCapabilities.mockResolvedValue(capabilities());
   sdkMock.getMediaCreators.mockResolvedValue({ creators: [creatorFixture()] });
   sdkMock.getMediaConnections.mockResolvedValue({ connections: [] });
-  sdkMock.getAllAlbums.mockResolvedValue([]);
+  railSession.reset();
+  sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
   sdkMock.getNewMediaCreatorItems.mockResolvedValue({ items: [] });
   sdkMock.getMediaDownloads.mockResolvedValue(downloads([]));
 });
