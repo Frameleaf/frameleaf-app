@@ -44,6 +44,9 @@ export type HeldLock = {
 export const getVectorExtension = (_runner?: Kysely<DB>): Promise<VectorExtension> =>
   Promise.resolve(DatabaseExtension.Vector);
 
+/** Rolls back `prewarm`'s transaction once its read is done. */
+const PREWARMED = new Error('prewarmed');
+
 const CLIP_EMBEDDING_TABLES = ['smart_search', 'smart_search_description', 'video_moment_frame_embedding'] as const;
 
 const VECTOR_DIM_SCHEMA = z
@@ -199,8 +202,31 @@ export class DatabaseRepository {
     await sql`CREATE EXTENSION IF NOT EXISTS ${sql.id(extension)} CASCADE`.execute(this.db);
   }
 
-  async prewarm(_index: VectorIndex): Promise<void> {
-    // HNSW pages are loaded on demand by PostgreSQL shared buffers.
+  /**
+   * Reads a vector index into the operating system's cache, so the first searches do not fetch thousands of
+   * scattered pages from disk. An index larger than `effective_cache_size` would only push itself out again.
+   */
+  async prewarm(index: VectorIndex): Promise<void> {
+    try {
+      await this.db.transaction().execute(async (tx) => {
+        await sql`set local statement_timeout = 0`.execute(tx);
+        const { rows } = await sql<{ fits: boolean }>`
+          SELECT pg_relation_size(c.oid) <= pg_size_bytes(current_setting('effective_cache_size')) AS fits
+          FROM pg_class c WHERE c.oid = to_regclass(${`public.${index}`})
+        `.execute(tx);
+        if (!rows[0]?.fits) {
+          return;
+        }
+        // The extension is needed for this one read; rolling back keeps it out of the schema and its backups.
+        await sql`CREATE EXTENSION IF NOT EXISTS pg_prewarm`.execute(tx);
+        await sql`SELECT pg_prewarm(${`public.${index}`}::regclass, 'read')`.execute(tx);
+        throw PREWARMED;
+      });
+    } catch (error) {
+      if (error !== PREWARMED) {
+        this.logger.warn(`Could not load ${index} into memory: ${error}`);
+      }
+    }
   }
 
   async reindexVectorsIfNeeded(names: VectorIndex[]): Promise<void> {

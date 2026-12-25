@@ -332,6 +332,14 @@ const smartRankExample: SmartRankOptions = {
   line: { unrelated: 1, atLeast: 0.95, bestUnder: 0.96 },
 };
 
+/** How many of the nearest photos a first page of smart search ranks. */
+const SMART_SEARCH_LEAD_CANDIDATES = 300;
+
+/** The farthest candidate, when there is one more than the cap. */
+const beyondCap = sql`(
+  select id from candidate order by "visualDistance", id offset ${sql.lit(SMART_SEARCH_COUNT_CAP)} limit 1
+)`;
+
 const VALID_RESULT_LIMIT = z.int().min(1).max(1000);
 
 // ============================================================================
@@ -465,30 +473,57 @@ export class SearchRepository {
       );
   }
 
+  /**
+   * Ranking a photo costs reads all over the vector index, so a first page ranks only the nearest
+   * `SMART_SEARCH_LEAD_CANDIDATES`. When those do not fill it, the full set is ranked, so a search with few
+   * matches still finds photos by their words. Later pages rank the full set less what the first page showed.
+   */
   private async rankSmartSearch<O extends object>(
     trx: Kysely<DB>,
     matched: SelectQueryBuilder<DB, any, O>,
     options: SmartRankOptions,
     { take, skip }: { take: number; skip: number },
   ) {
-    const matches = await this.smartMatches(trx, matched, options, SMART_SEARCH_COUNT_CAP);
-    const items = await matches
-      .selectAll('ranked')
-      .orderBy(sql.ref('ranked.searchDistance'))
-      .orderBy(sql.ref('ranked.id'), 'asc')
-      .limit(take + 1)
-      .offset(skip)
-      .execute();
-    return paginationHelper(items as unknown as Array<O & { visualDistance: number; searchDistance: number }>, take);
+    await configureHnswSession(trx);
+    const rank = async (candidates: number, page: { take: number; skip: number }, shown: string[] = []) => {
+      const items = await this.smartMatches(trx, matched, options, candidates)
+        .selectAll('ranked')
+        .$if(shown.length > 0, (qb) => qb.where(sql<boolean>`not (ranked.id = ${anyUuid(shown)})`))
+        .orderBy(sql.ref('ranked.searchDistance'))
+        .orderBy(sql.ref('ranked.id'), 'asc')
+        .limit(page.take + 1)
+        .offset(page.skip)
+        .execute();
+      return paginationHelper(
+        items as unknown as Array<O & { id: string; visualDistance: number; searchDistance: number }>,
+        page.take,
+      );
+    };
+
+    // every page has the size of the first; one that asks for more than was shown so far cannot have
+    const leadSize = skip === 0 ? take : Math.min(take, skip);
+    if (leadSize < SMART_SEARCH_LEAD_CANDIDATES) {
+      const lead = await rank(SMART_SEARCH_LEAD_CANDIDATES, { take: leadSize, skip: 0 });
+      if (lead.hasNextPage) {
+        return skip === 0
+          ? lead
+          : rank(
+              SMART_SEARCH_COUNT_CAP,
+              { take, skip: skip - leadSize },
+              lead.items.map(({ id }) => id),
+            );
+      }
+    }
+    return rank(SMART_SEARCH_COUNT_CAP, { take, skip });
   }
 
-  private async smartMatches<O extends object>(
+  /** Needs `configureHnswSession` in the same transaction. */
+  private smartMatches<O extends object>(
     trx: Kysely<DB>,
     matched: SelectQueryBuilder<DB, any, O>,
     options: SmartRankOptions,
     candidates: number,
   ) {
-    await configureHnswSession(trx);
     const visualDistance = sql<number>`(smart_search.embedding <=> ${options.embedding})`;
     const { line, queryAssetId } = options;
 
@@ -1273,14 +1308,16 @@ export class SearchRepository {
       );
   }
 
+  /** Ranks one candidate more than the cap: that one only says whether there are more than the count. */
   private async countSmartMatches(trx: Kysely<DB>, matched: SelectQueryBuilder<DB, any, any>, rank: SmartRankOptions) {
-    const count = async (candidates: number) => {
-      const matches = await this.smartMatches(trx, matched.select('asset.id'), rank, candidates);
-      const { total } = await matches.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow();
-      return Number(total);
-    };
-    const total = await count(SMART_SEARCH_COUNT_CAP);
-    return { total, capped: total === SMART_SEARCH_COUNT_CAP && (await count(SMART_SEARCH_COUNT_CAP + 1)) > total };
+    await configureHnswSession(trx);
+    const { total, more } = await this.smartMatches(trx, matched.select('asset.id'), rank, SMART_SEARCH_COUNT_CAP + 1)
+      .select([
+        sql<string>`count(*) filter (where ranked.id is distinct from ${beyondCap})`.as('total'),
+        sql<boolean>`coalesce(bool_or(ranked.id = ${beyondCap}), false)`.as('more'),
+      ])
+      .executeTakeFirstOrThrow();
+    return { total: Number(total), capped: Number(total) === SMART_SEARCH_COUNT_CAP && more };
   }
 
   private getExifField(

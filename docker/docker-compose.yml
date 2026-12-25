@@ -70,9 +70,11 @@ services:
       POSTGRES_USER: '${DB_USERNAME}'
       POSTGRES_DB: '${DB_DATABASE_NAME}'
       POSTGRES_INITDB_ARGS: '--data-checksums'
-    # Tuned defaults for WAL compression, checkpoints, autovacuum throughput, and lock-wait diagnostics.
+    # Tuned defaults for shared memory (raise shared_buffers to about 1/8 of RAM for large libraries), WAL compression, checkpoints, autovacuum throughput, and lock-wait diagnostics.
     command:
       - 'postgres'
+      - '-c'
+      - 'shared_buffers=512MB'
       - '-c'
       - 'wal_compression=zstd'
       - '-c'

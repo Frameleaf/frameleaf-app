@@ -1,7 +1,15 @@
 import { cloneDeep } from 'lodash-es';
 import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { QueueExecution } from 'src/queue/types.js';
-import { AssetFileType, AssetVisibility, FrameleafWorker, JobName, JobStatus, MlWorkload } from 'src/enum.js';
+import {
+  AssetFileType,
+  AssetVisibility,
+  FrameleafWorker,
+  JobName,
+  JobStatus,
+  MlWorkload,
+  VectorIndex,
+} from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable } from 'src/queue/dependency.js';
 import { CustomClipModelRefusedError } from 'src/repositories/machine-learning.repository.js';
@@ -243,6 +251,13 @@ function suiteBlock_1() {
       expect(deps.database.getDimensionSize).not.toHaveBeenCalled();
       expect(deps.database.setDimensionSize).not.toHaveBeenCalled();
       expect(deps.database.deleteAllSearchEmbeddings).not.toHaveBeenCalled();
+      expect(deps.database.prewarm).not.toHaveBeenCalled();
+    });
+
+    it('reads the search index into memory without holding up startup (FL-2439)', async () => {
+      deps.database.prewarm.mockReturnValue(new Promise(() => {}));
+      await service.onConfigInit({ newConfig: systemConfigStub.machineLearningEnabled as SystemConfig });
+      expect(deps.database.prewarm).toHaveBeenCalledExactlyOnceWith(VectorIndex.Clip);
     });
 
     it('logs an error and continues startup when config names an unknown model (FL-2087)', specCase_1);

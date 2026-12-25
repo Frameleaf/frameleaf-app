@@ -1,7 +1,7 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { SMART_SEARCH_COUNT_CAP } from 'src/dtos/search.dto.js';
-import { AssetVisibility, LibraryScope } from 'src/enum.js';
+import { AssetVisibility, LibraryScope, VectorIndex } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -102,6 +102,89 @@ describe('close matches of a search by meaning (FL-1393)', () => {
     expect(items[0].id).toBe(named.id);
     const distances = items.map(({ searchDistance }) => Number(searchDistance));
     expect(distances).toEqual([...distances].sort((a, b) => a - b));
+  });
+
+  describe('a library larger than a first page ranks (FL-2439)', () => {
+    const embedding = query;
+    /** `count` photos, each a little farther than the one before, and one named by its words past them all. */
+    const large = async (count: number) => {
+      const { ctx } = setup();
+      const { user } = await ctx.newUser();
+      const step = 0.1 / count;
+      await sql`
+        with added as (
+          insert into asset ("ownerId", type, "originalPath", "originalFileName", checksum, "checksumAlgorithm",
+            "fileCreatedAt", "fileModifiedAt", "localDateTime")
+          select ${user.id}::uuid, 'IMAGE', '/' || i, i::text, sha256((${user.id} || i)::bytea), 'sha1', now(), now(), now()
+          from generate_series(1, ${count}::int) i returning id, "originalFileName"::int as i
+        ), exif as (
+          insert into asset_exif ("assetId", description) select id, '' from added
+        )
+        insert into smart_search ("assetId", embedding)
+        select id, (array[1 - d, sqrt(1 - (1 - d) ^ 2)] || array_fill(0::float8, array[${DIMENSIONS - 2}::int]))::vector
+        from added cross join lateral (select 0.8 + i * ${step}::float8 as d) distance
+      `.execute(defaultDatabase);
+      const { asset: named } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newExif({ assetId: named.id, description: 'lake house' });
+      await ctx.get(SearchRepository).upsert(named.id, atDistance(0.901));
+      const scope = { userIds: [user.id], lockedOwnerId: user.id, viewingUserId: user.id };
+      return { repository: ctx.get(SearchRepository), scope, namedId: named.id };
+    };
+
+    it('pages through every candidate once, whatever the first page ranked', async () => {
+      const { repository, scope, namedId } = await large(400);
+      const ids: string[] = [];
+      for (let skip = 0, more = true; more; skip += 90) {
+        const page = await repository.searchSmartV3(
+          { take: 90, skip },
+          { filter: {}, embedding, query: 'lake house' },
+          scope,
+        );
+        ids.push(...page.items.map(({ id }) => id));
+        more = page.hasNextPage;
+      }
+
+      expect(ids).toHaveLength(401);
+      expect(new Set(ids).size).toBe(401);
+      // past what the first page ranks, so its words put it first on the next
+      expect(ids[90]).toBe(namedId);
+    });
+
+    it('ranks every candidate when the nearest do not fill the page', async () => {
+      const { repository, scope, namedId } = await large(400);
+      const rank = { embedding, query: 'lake house', line: { unrelated: 0.8, atLeast: 0.81 } };
+
+      const { items, hasNextPage } = await repository.searchSmartV3({ take: 100 }, { filter: {}, ...rank }, scope);
+
+      expect(hasNextPage).toBe(false);
+      expect(items.map(({ id }) => id)).toContain(namedId);
+      await expect(repository.searchSmartCountV3({ filter: {} }, scope, rank)).resolves.toEqual({
+        total: items.length,
+        capped: false,
+      });
+    });
+
+    it('says when there are more matches than it counts', async () => {
+      const { repository, scope } = await large(SMART_SEARCH_COUNT_CAP - 1);
+      const count = () => repository.searchSmartCountV3({ filter: {} }, scope, { embedding });
+      await expect(count()).resolves.toEqual({ total: SMART_SEARCH_COUNT_CAP, capped: false });
+
+      const beyond = await large(SMART_SEARCH_COUNT_CAP);
+      await expect(beyond.repository.searchSmartCountV3({ filter: {} }, beyond.scope, { embedding })).resolves.toEqual({
+        total: SMART_SEARCH_COUNT_CAP,
+        capped: true,
+      });
+    });
+
+    it('reads the index into memory and leaves no extension behind', async () => {
+      const { ctx } = setup();
+      const logger = ctx.getMock(LoggingRepository);
+      await ctx.get(DatabaseRepository).prewarm(VectorIndex.Clip);
+
+      expect(logger.warn).not.toHaveBeenCalled();
+      const { rows } = await sql`select 1 from pg_extension where extname = 'pg_prewarm'`.execute(defaultDatabase);
+      expect(rows).toEqual([]);
+    });
   });
 
   it('measures what an unrelated photo scores, and that splits the lakes from the rest', async () => {
