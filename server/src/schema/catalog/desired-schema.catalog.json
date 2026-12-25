@@ -26009,6 +26009,18 @@
           "where": "((NOT deleted) AND (fields ? '__icloudMissing'::text))",
           "unique": false,
           "synchronize": true
+        },
+        {
+          "name": "icloud_record_unsupported_idx",
+          "definition": "CREATE INDEX icloud_record_unsupported_idx ON public.icloud_record USING btree (\"connectionId\") WHERE ((NOT deleted) AND (fields ? '__icloudUnsupported'::text))",
+          "tableName": "icloud_record",
+          "columnNames": [
+            "connectionId"
+          ],
+          "using": "btree",
+          "where": "((NOT deleted) AND (fields ? '__icloudUnsupported'::text))",
+          "unique": false,
+          "synchronize": true
         }
       ],
       "triggers": [],
@@ -57297,6 +57309,19 @@
           ],
           "using": "btree",
           "where": "(\"pendingJobs\" <> '[]'::jsonb)",
+          "unique": false,
+          "synchronize": true
+        },
+        {
+          "name": "icloud_resource_events_idx",
+          "definition": "CREATE INDEX icloud_resource_events_idx ON public.icloud_resource USING btree (\"connectionId\", id) WHERE ((\"auditRequestId\" IS NULL) AND ((source #> '{_sync,relations,events,0}'::text[]) IS NOT NULL))",
+          "tableName": "icloud_resource",
+          "columnNames": [
+            "connectionId",
+            "id"
+          ],
+          "using": "btree",
+          "where": "((\"auditRequestId\" IS NULL) AND ((source #> '{_sync,relations,events,0}'::text[]) IS NOT NULL))",
           "unique": false,
           "synchronize": true
         },
