@@ -1,6 +1,6 @@
 [project]
 name = "frameleaf-ml"
-version = "1.4.10"
+version = "1.4.11"
 description = "Frameleaf ML inference service and model runtime"
 authors = [{ name = "AJ Taylor", email = "aj@ajtaylor.net" }]
 requires-python = ">=3.12,<4.0"
