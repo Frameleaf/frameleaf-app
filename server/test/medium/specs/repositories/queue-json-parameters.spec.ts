@@ -142,6 +142,10 @@ describe('PostgreSQL queue JSON parameters', () => {
     await inClaim(retry, async () => {
       expect(await repository.prepareCheckpoint('contract', prepare)).toEqual(value);
       expect(await repository.pinDestination('search', 'changed-route')).toBe('original-route');
+      // A computer that cannot do the work gives the job up, and it chooses again.
+      await repository.unpinDestination('search');
+      expect(await repository.pinnedDestination('search')).toBeNull();
+      expect(await repository.pinDestination('search', 'changed-route')).toBe('changed-route');
     });
     expect(prepare).toHaveBeenCalledOnce();
     await expect(inClaim(first, () => repository.prepareCheckpoint('contract', prepare))).rejects.toThrow(

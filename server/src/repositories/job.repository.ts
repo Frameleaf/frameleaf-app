@@ -1909,6 +1909,18 @@ export class JobRepository {
     return row.destination;
   }
 
+  /** Lets this job choose a computer again on its next try: the one it was tied to cannot do the work. */
+  async unpinDestination(workload: string): Promise<void> {
+    const context = queueExecution.getStore();
+    if (!context) {
+      return;
+    }
+    await sql`
+      update job set data = data #- array['_queueDestinations', ${workload}]::text[]
+      where id = ${context.claim.id}::uuid and token = ${context.claim.token}::uuid and state = 'active'
+    `.execute(this.store.db);
+  }
+
   async queueInTransaction(tx: Transaction<DB>, item: JobItem, runId?: string): Promise<void> {
     if (runAdmissionStorage.getStore()) {
       throw new Error('Run admission cannot use an independent transaction');

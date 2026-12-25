@@ -21,6 +21,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { MachineLearningModelRuntimeUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { ImageEnrichmentService, descriptionConfidence } from 'src/services/image-enrichment.service.js';
 import { VIDEO_MOMENT_EXTRACTOR_VERSION, identityHash, sourceFingerprint } from 'src/utils/enrichment-plan.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
@@ -542,6 +543,36 @@ describe(ImageEnrichmentService.name, () => {
       undefined,
     );
   });
+
+  it.each([
+    { approved: 1, reason: 'destination-unavailable', unpinned: 1 },
+    { approved: 0, reason: undefined, unpinned: 0 },
+  ])(
+    'waits for a Desktop when the computer it went to cannot run the model ($approved approved)',
+    async ({ approved, reason, unpinned }) => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        machineLearning: { enabled: true, nsfwDetection: { enabled: false }, imageDescription: { enabled: true } },
+      });
+      mocks.mlDestination.getDesktopCounts.mockResolvedValue({ approved, ready: 0 });
+      mocks.machineLearning.describeImage.mockRejectedValue(
+        new MachineLearningModelRuntimeUnavailableError("names a model this worker can't run"),
+      );
+      const context = {
+        claim: {} as QueueExecution['claim'],
+        signal: new AbortController().signal,
+        progress: () => {},
+        progressUnits: 0,
+        buffering: false,
+        followups: [],
+        adoptions: [],
+      } as QueueExecution;
+
+      await queueExecution.run(context, () => sut.handleImageDescription({ id: assetId }));
+
+      expect(context.dependencyReason).toBe(reason);
+      expect(mocks.job.unpinDestination).toHaveBeenCalledTimes(unpinned);
+    },
+  );
 
   it('should record a configHash on the description metadata when the job succeeds', async () => {
     // No imageDescription override: the merged prompt config equals defaults,

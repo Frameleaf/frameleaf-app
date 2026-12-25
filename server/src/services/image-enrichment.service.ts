@@ -9,11 +9,6 @@ import type { Insertable } from 'kysely';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
-import type {
-  ImageDescriptionResult,
-  MlSelection,
-  NsfwDetectionResult,
-} from 'src/repositories/machine-learning.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import type { ClipEmbedding } from 'src/utils/clip-embedding.js';
 import { JOBS_ASSET_PAGINATION_SIZE } from 'src/constants.js';
@@ -53,6 +48,12 @@ import {
 } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { assertPublicationSource } from 'src/queue/transaction.js';
+import {
+  type ImageDescriptionResult,
+  MachineLearningModelRuntimeUnavailableError,
+  type MlSelection,
+  type NsfwDetectionResult,
+} from 'src/repositories/machine-learning.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { VideoMomentRepository } from 'src/repositories/video-moment.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -1390,6 +1391,17 @@ export class ImageEnrichmentService extends BaseService {
         } catch (primaryError) {
           const asleepMode = !options.planRun ? await this.getDescriptionsAsleepMode() : 'wait';
           const context = queueExecution.getStore();
+          // The computer it went to has no way to run this model, but a Desktop that is away or busy may: the
+          // job waits for it, free to choose a computer again, instead of failing for good.
+          if (
+            context &&
+            !options.planRun &&
+            primaryError instanceof MachineLearningModelRuntimeUnavailableError &&
+            (await this.mlDestinationRepository.getDesktopCounts()).approved > 0
+          ) {
+            await this.jobRepository.unpinDestination(MlWorkload.Enrichment);
+            context.dependencyReason = 'destination-unavailable';
+          }
           const waitingForDesktop =
             asleepMode === 'upgrade' &&
             (context?.dependencyReason === 'destination-unavailable' ||

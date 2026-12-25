@@ -73,6 +73,7 @@ export function newJobRepositoryMock(): Mocked<RepositoryInterface<JobRepository
     previewMayArrive: vi.fn().mockResolvedValue(true),
     pinDestination: vi.fn().mockImplementation((_workload, destinationId) => Promise.resolve(destinationId)),
     pinnedDestination: vi.fn().mockResolvedValue(null),
+    unpinDestination: vi.fn().mockResolvedValue(undefined),
     createRun: vi.fn().mockImplementation(async (_kind, _selection, enqueue) => {
       await enqueue();
       return 'test-run';
