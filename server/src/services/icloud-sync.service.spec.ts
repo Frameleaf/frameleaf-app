@@ -1626,9 +1626,9 @@ describe(ICloudSyncService.name, () => {
       let countsStarted = false;
       (staging as Record<string, unknown>).activeTransfersFor = vi.fn(() => (countsStarted ? [] : [liveTransfer]));
       repository.claim.mockResolvedValueOnce(resource).mockResolvedValue(undefined);
-      repository.counts.mockImplementation(async () => {
+      repository.counts.mockImplementation(() => {
         countsStarted = true;
-        return { resources: 2, pending: 1, finalized: 1 };
+        return Promise.resolve({ resources: 2, pending: 1, finalized: 1 });
       });
       try {
         await sut.run(operation(), 'token');
