@@ -181,6 +181,8 @@ type TransferPool = {
   /** The counts as last read, and how long reading them took: a large library's are not read at every record. */
   counts?: { at: number; took: number; value: Record<string, number> };
   reconciledAt: number;
+  /** When the albums were last found to match iCloud, and how long that took: a large library's are not reread at every step. */
+  albumsMatched?: { at: number; took: number };
   /** When the run last recorded progress; a step's wait ends at the next record, not a fresh interval later. */
   recordedAt: number;
   /** What the run is doing now and since when: fixed words only, for the stall line. */
@@ -1520,7 +1522,7 @@ export class ICloudSyncService {
     }
     pool.reconciledAt = Date.now();
     at(pool, 'reconciling albums, edits and details');
-    const albumsComplete = inventoryComplete && (await this.albums.reconcile(id, connection.ownerId));
+    const albumsComplete = inventoryComplete && (await this.reconcileAlbums(connection, pool));
     const relationsComplete = albumsComplete && (await this.relations.reconcile(id, connection.ownerId));
     const metadataComplete = relationsComplete && (await this.metadata.reconcile(id, connection.ownerId));
     if (metadataComplete && connection.config.importPeopleNames === true && !pool.peopleSeeded) {
@@ -1539,6 +1541,23 @@ export class ICloudSyncService {
       return 'more';
     }
     return (await this.repository.hasPending(id)) ? 'idle' : 'done';
+  }
+
+  /**
+   * Checking every album of a large library takes seconds, even with nothing to change. While photos download, albums
+   * that matched are checked again only after twenty times as long as that check took (a minute at most), so a new
+   * photo can reach its album that much later. With no download running they are always checked: a run never ends
+   * on an old answer.
+   */
+  private async reconcileAlbums(connection: ICloudConnection, pool: TransferPool): Promise<boolean> {
+    const matched = pool.albumsMatched;
+    if (pool.running.size > 0 && matched && Date.now() - matched.at < Math.min(matched.took * 20, 60_000)) {
+      return true;
+    }
+    const started = Date.now();
+    const complete = await this.albums.reconcile(connection.id, connection.ownerId);
+    pool.albumsMatched = complete ? { at: Date.now(), took: Date.now() - started } : undefined;
+    return complete;
   }
 
   /**
