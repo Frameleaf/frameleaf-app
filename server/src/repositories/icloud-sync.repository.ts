@@ -723,7 +723,7 @@ export class ICloudSyncRepository {
     });
   }
   async counts(connectionId: string): Promise<Record<string, number>> {
-    // One round trip, single scan of icloud_resource and single scan of icloud_record.
+    // One round trip, single scan of icloud_resource and single full scan of icloud_record.
     // FL-1955: library totals are shown only once every expected library has its counts checkpoint.
     const { rows } = await sql<{
       grouped: Array<{ status: string; outcome: string | null; count: number }> | string;
@@ -767,10 +767,14 @@ export class ICloudSyncRepository {
       record_agg AS (
         SELECT
           count(*) FILTER (WHERE "recordType" = 'CPLAsset')::int AS discovered,
-          count(*) FILTER (WHERE fields ? '__icloudUnsupported' AND NOT deleted)::int AS unsupported,
           count(*) FILTER (WHERE "recordType" = 'CPLAsset' AND NOT deleted AND "libraryKey" IN (SELECT key FROM expected))::int AS found
         FROM public.icloud_record
         WHERE "connectionId" = ${connectionId}::uuid
+      ),
+      -- on its own index: in the scan above it would unpack the stored fields of every record
+      unsupported_records AS (
+        SELECT count(*)::int AS unsupported FROM public.icloud_record
+        WHERE "connectionId" = ${connectionId}::uuid AND fields ? '__icloudUnsupported' AND NOT deleted
       ),
       res AS MATERIALIZED (
         SELECT
@@ -779,41 +783,43 @@ export class ICloudSyncRepository {
           r.status,
           r.verification->>'outcome' AS outcome,
           r."auditRequestId" IS NULL AS non_audit,
-          coalesce((r.source->>'current')::boolean, true) AS is_current,
+          coalesce(d.current, true) AS is_current,
           (r."stagingPath" IS NOT NULL AND r."reservedBytes" > 0) AS is_staged,
           r."reservedBytes",
           CASE WHEN r."auditRequestId" IS NULL
-            AND coalesce((r.source->>'current')::boolean, true)
-            AND r.source#>>'{_sync,metadata,status}' = 'applied'
+            AND coalesce(d.current, true)
+            AND d._sync#>>'{metadata,status}' = 'applied'
             THEN r."assetId" END AS meta_asset_id,
           CASE WHEN r."auditRequestId" IS NULL
-            AND coalesce((r.source->>'sourceDisappeared')::boolean, false)
+            AND coalesce(d."sourceDisappeared", false)
             AND r."assetId" IS NOT NULL
             AND EXISTS (SELECT 1 FROM public.asset a WHERE a.id = r."assetId" AND a."ownerId" = r."ownerId" AND a."deletedAt" IS NULL)
             THEN r."assetId" END AS removed_asset_id,
           (r."auditRequestId" IS NULL
             AND r.role <> 'motion'
-            AND coalesce((r.source->>'current')::boolean, true)
+            AND coalesce(d.current, true)
             AND NOT coalesce(r.verification ? 'auditValidationInputs', false)
-            AND (r.status = 'needs-review' OR r.source#>>'{_sync,metadata,status}' = 'needs-review'
-              OR r.source#>>'{_sync,relations,status}' = 'needs-review')
+            AND (r.status = 'needs-review' OR d._sync#>>'{metadata,status}' = 'needs-review'
+              OR d._sync#>>'{relations,status}' = 'needs-review')
             AND coalesce(
               CASE WHEN r.status = 'needs-review' THEN r."lastError"
-                WHEN r.source#>>'{_sync,relations,status}' = 'needs-review' THEN r.source#>>'{_sync,relations,reason}'
-                ELSE r.source#>>'{_sync,metadata,reason}' END,
+                WHEN d._sync#>>'{relations,status}' = 'needs-review' THEN d._sync#>>'{relations,reason}'
+                ELSE d._sync#>>'{metadata,reason}' END,
               'unknown'
             ) <> ALL(${ICLOUD_RELEASED_REVIEW_REASONS}::text[])
             AND NOT coalesce(
-              r.source#>'{_sync,acceptedReasons}' ? coalesce(
+              d._sync#>'{acceptedReasons}' ? coalesce(
                 CASE WHEN r.status = 'needs-review' THEN r."lastError"
-                  WHEN r.source#>>'{_sync,relations,status}' = 'needs-review' THEN r.source#>>'{_sync,relations,reason}'
-                  ELSE r.source#>>'{_sync,metadata,reason}' END,
+                  WHEN d._sync#>>'{relations,status}' = 'needs-review' THEN d._sync#>>'{relations,reason}'
+                  ELSE d._sync#>>'{metadata,reason}' END,
                 'unknown'
               ),
               false
             )
           ) AS needs_review
         FROM public.icloud_resource r
+        -- the stored details are large: unpack them once a row, not once per value read
+        CROSS JOIN LATERAL jsonb_to_record(r.source) AS d(current boolean, "sourceDisappeared" boolean, _sync jsonb)
         WHERE r."connectionId" = ${connectionId}::uuid
       ),
       by_status AS (
@@ -858,7 +864,7 @@ export class ICloudSyncRepository {
         rs.metadata_updated,
         (SELECT count(*)::int FROM public.icloud_album WHERE "connectionId" = ${connectionId}::uuid AND "libraryKey" <> '' AND "albumId" IS NOT NULL) AS album_updated,
         rs.source_removed,
-        ra.unsupported,
+        ur.unsupported,
         ba.review_count AS review,
         es.libraries,
         es.counted,
@@ -874,7 +880,7 @@ export class ICloudSyncRepository {
             WHERE k."connectionId" = ${connectionId}::uuid AND k.scope = 'assets:' || e.key AND k.complete
           )
         ) AS listing
-      FROM expected_summary es, record_agg ra, by_asset ba, res_summary rs`.execute(this.db);
+      FROM expected_summary es, record_agg ra, unsupported_records ur, by_asset ba, res_summary rs`.execute(this.db);
     const row = rows[0];
     const grouped: Array<{ status: string; outcome: string | null; count: number }> =
       typeof row?.grouped === 'string' ? JSON.parse(row.grouped) : (row?.grouped ?? []);

@@ -102,6 +102,11 @@ export class ICloudMetadataRepository {
     private readonly db: Kysely<DB>,
   ) {}
   private candidate(db: Kysely<DB>, connectionId: string, ownerId: string, assetId?: string) {
+    // The photo is computed per item, so `a.id` alone reads every item of the account, once per photo processed. It is
+    // always one of these two columns, and both are indexed.
+    const byAsset = assetId
+      ? sql`AND a.id=${assetId}::uuid AND (r."assetId"=${assetId}::uuid OR r.source#>>'{_sync,successor,assetId}'=${assetId}::uuid::text)`
+      : sql``;
     return sql<Candidate>`SELECT DISTINCT ON (r."assetId") r.id,a.id AS "assetId",r."assetId" AS "mappedAssetId",version.signature,baseline.previous
       FROM public.icloud_resource r JOIN asset a ON a.id=${iCloudTargetAssetId('r')}
       JOIN asset_job_status jobs ON jobs."assetId"=a.id AND jobs."metadataExtractedAt" IS NOT NULL
@@ -118,7 +123,7 @@ export class ICloudMetadataRepository {
           OR coalesce(baseline.previous->>'assetId',r."assetId"::text)<>a.id::text)
         AND (a.id=r."assetId" OR NOT EXISTS (SELECT 1 FROM public.icloud_resource o WHERE o."assetId"=a.id
           AND o."ownerId"=${ownerId}::uuid AND o."auditRequestId" IS NULL AND o.role NOT IN ('motion','edited-motion')))
-        ${assetId ? sql`AND a.id=${assetId}::uuid` : sql``}
+        ${byAsset}
       ORDER BY r."assetId",r.id LIMIT 1`
       .execute(db)
       .then(({ rows }) => rows[0]);
