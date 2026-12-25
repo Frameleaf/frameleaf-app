@@ -1441,9 +1441,10 @@ describe(PrintService.name, () => {
       it('keeps an event when another request changed the order before it was recorded', async () => {
         stored = paidOrder({ status: 'shipped' });
         printCloud.pullEvents.mockResolvedValue([event('e1', 'reprint')]);
-        printCloud.getOrder.mockImplementation(() => {
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ status: 'reprint' }));
+        prints.updateOrder.mockImplementationOnce(() => {
           stored = { ...stored, status: 'delivered' };
-          return Promise.resolve(cloudStatus({ status: 'reprint' }));
+          return Promise.resolve(undefined);
         });
         await sut.handleOrderSync();
         expect(stored.status).toBe('delivered');
