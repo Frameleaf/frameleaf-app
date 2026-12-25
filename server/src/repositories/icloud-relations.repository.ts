@@ -182,7 +182,7 @@ export class ICloudRelationsRepository {
     }>`SELECT r.id,r.source#>'{_sync,relations,events,0}' AS event
       FROM public.icloud_resource r JOIN public.icloud_connection c ON c.id=r."connectionId"
       WHERE r."auditRequestId" IS NULL AND r."connectionId"=${connectionId}::uuid AND r."ownerId"=${ownerId}::uuid AND c."ownerId"=${ownerId}::uuid
-        AND c.state='connected' AND jsonb_array_length(coalesce(r.source#>'{_sync,relations,events}','[]'))>0 ORDER BY r.id LIMIT 1`
+        AND c.state='connected' AND r.source#>'{_sync,relations,events,0}' IS NOT NULL ORDER BY r.id LIMIT 1`
       .execute(db)
       .then(({ rows }) => rows[0]);
   }

@@ -275,6 +275,23 @@ describe('iCloud album owner and provenance reconciliation (PostgreSQL)', () => 
     await reconciling;
     expect(await rows(sql`SELECT "assetId" FROM album_asset WHERE "albumId"=${albumId}::uuid`)).toEqual([{ assetId }]);
   });
+  it('does not lock the albums to present them again when nothing changed (FL-2436)', async () => {
+    const context = await arrange();
+    await source(context.connectionId, 'album');
+    await membership(context, 'photo');
+    await finish(context);
+    const repository = new ICloudAlbumRepository(db);
+    const presentation = vi.spyOn(repository as unknown as { presentation: () => Promise<void> }, 'presentation');
+    expect(await repository.reconcile(context.connectionId, context.ownerId)).toBe(true);
+    expect(presentation).not.toHaveBeenCalled();
+
+    await sql`UPDATE public.icloud_album SET source=jsonb_set(source,'{fields}','{"sortType":{"value":1},"sortAscending":{"value":1}}')
+      WHERE "connectionId"=${context.connectionId}::uuid AND "sourceId"='album'`.execute(db);
+    expect(await repository.reconcile(context.connectionId, context.ownerId)).toBe(true);
+    expect(presentation).toHaveBeenCalledTimes(1);
+    const albumId = await mapped(context.connectionId, 'album');
+    expect(await first(sql`SELECT "order" FROM album WHERE id=${albumId}::uuid`)).toEqual({ order: 'asc' });
+  });
   it('leaves manual collision provenance false and preserves manual membership', async () => {
     const context = await arrange();
     await source(context.connectionId, 'album');
