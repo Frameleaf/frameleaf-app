@@ -370,9 +370,14 @@ export class SpeechService {
 
   async drain() {
     await this.cleanupFolders();
-    for (const settings of await this.repository.due()) {
+    const due = await this.repository.due();
+    const speechModel = due.length > 0 ? await this.speechModelName() : undefined;
+    for (const settings of due) {
       try {
-        const identity = await this.machineLearning.transcriptionIdentity(await this.admit(settings.destinationId!));
+        const identity = await this.machineLearning.transcriptionIdentity(
+          await this.admit(settings.destinationId!, null, settings.ownerId),
+          speechModel,
+        );
         if (settings.modelFingerprint !== identity.fingerprint) {
           await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
           this.changed(settings.ownerId);

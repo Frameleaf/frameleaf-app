@@ -188,6 +188,34 @@ describe('the automatic speech model (FL-2375)', () => {
     expect(f.repository.publish).toHaveBeenCalledWith(f.operation, f.claimToken, 'parakeet-auto', 'en');
   });
 
+  it('asks the worker for the same automatic speech model during drain as during run (FL-2435)', async () => {
+    const f = await setup();
+    const ownerId = randomUUID();
+    const generation = randomUUID();
+    const destinationId = randomUUID();
+    const setModel = vi.fn().mockResolvedValue(undefined);
+    const reconcile = vi.fn().mockResolvedValue(undefined);
+    Object.assign(f.repository, {
+      owners: vi.fn().mockResolvedValue([]),
+      due: vi.fn().mockResolvedValue([{ ownerId, generation, destinationId, modelFingerprint: null }]),
+      setModel,
+      reconcile,
+      cleanup: vi.fn().mockResolvedValue(undefined),
+    });
+    Object.assign(f.operations, { claimNext: vi.fn().mockResolvedValue(undefined) });
+    f.ml.transcriptionIdentity.mockResolvedValue(auto);
+
+    await f.service.drain();
+
+    expect(f.ml.selectV3DesktopPool).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ workloadKey: 'speech-transcribe', modelName: 'whisper-small', ownerId }),
+    );
+    expect(f.ml.transcriptionIdentity).toHaveBeenCalledWith(expect.anything(), 'parakeet-auto');
+    expect(setModel).toHaveBeenCalledWith(ownerId, generation, auto.fingerprint);
+    expect(reconcile).toHaveBeenCalledWith(ownerId);
+  });
+
   it('leaves a worker that answers with its own model, and Frameleaf Desktop, as they were', async () => {
     const worker = await setup(true, 601);
     worker.ml.transcribe.mockResolvedValue({
