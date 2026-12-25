@@ -46,7 +46,7 @@ export enum BootstrapEventPriority {
   DatabaseService = -200,
   /** Media storage layout is validated before any background queues enqueue work. */
   StorageService = -195,
-  /** Job handlers are registered before services queue work; workers start once SystemConfig has run. */
+  /** Queue dispatchers start before high-level configuration listeners. */
   JobService = -190,
   /** System configuration loads once foundational services are ready. */
   SystemConfig = 100,
