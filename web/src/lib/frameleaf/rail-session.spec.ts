@@ -1,5 +1,6 @@
 import { AlbumKind, AlbumUserRole, LibraryViewScope } from '@frameleaf/sdk';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { loadCommandCatalogue } from '$lib/frameleaf/command-index';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -149,5 +150,94 @@ describe('railSession', () => {
     // every caller, not only the first
     await expect(first).resolves.toEqual([]);
     await expect(second).resolves.toEqual([]);
+  });
+
+  it('answers from the kept list, and reads it when nothing is kept', async () => {
+    sdkMock.getAlbumRail.mockResolvedValue(rail('Trips') as never);
+    expect((await railSession.loadAlbums()).map(({ id }) => id)).toEqual(['Trips']);
+    await railSession.loadAlbums();
+    expect(sdkMock.getAlbumRail).toHaveBeenCalledOnce();
+
+    railSession.reset();
+    sdkMock.getAlbumRail.mockRejectedValue(new Error('offline'));
+    await expect(railSession.loadAlbums()).rejects.toThrow('offline');
+  });
+
+  it('waits for the newer read that replaced its own', async () => {
+    const before = deferred<never>();
+    const after = deferred<never>();
+    sdkMock.getAlbumRail.mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise);
+    const loaded = railSession.loadAlbums();
+    const newer = railSession.refreshAlbums();
+    before.resolve(rail('Before') as never);
+    after.resolve(rail('After') as never);
+    await newer;
+    expect((await loaded).map(({ id }) => id)).toEqual(['After']);
+  });
+
+  it('reads kept albums again behind the answer when asked to, and keeps them if that fails', async () => {
+    sdkMock.getAlbumRail.mockResolvedValueOnce(rail('Trips') as never);
+    await railSession.loadAlbums();
+    sdkMock.getAlbumRail.mockResolvedValueOnce(rail('Trips', 'New') as never);
+    expect((await railSession.loadAlbums(undefined, { refresh: true })).map(({ id }) => id)).toEqual(['Trips']);
+    await vi.waitFor(() => expect(names()).toEqual(['Trips', 'New']));
+
+    sdkMock.getAlbumRail.mockRejectedValueOnce(new Error('offline'));
+    await railSession.loadAlbums(undefined, { refresh: true });
+    expect(names()).toEqual(['Trips', 'New']);
+  });
+
+  it('forgets covers when library access changes, and drops an answer from before it', async () => {
+    const answer = deferred<never>();
+    sdkMock.getAlbumStats.mockResolvedValueOnce({
+      albums: [{ id: 'Trips', assetCount: 1, albumThumbnailAssetId: 'cover' }],
+    });
+    await railSession.loadCovers(['Trips']);
+    expect(railSession.covers.get('Trips')).toBe('cover');
+
+    sdkMock.getAlbumStats.mockReturnValueOnce(answer.promise);
+    const late = railSession.loadCovers(['Secret']);
+    eventManager.emit('SessionLocked');
+    answer.resolve({ albums: [{ id: 'Secret', assetCount: 1, albumThumbnailAssetId: 'locked-cover' }] } as never);
+    await late;
+    expect(railSession.covers.size).toBe(0);
+  });
+
+  it('lists albums as the pickers do, without the smart albums the person hid', async () => {
+    const { albums } = rail('Trips', 'Hidden');
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [albums[0], { ...albums[1], isHidden: true }] } as never);
+    expect((await railSession.loadListed()).map(({ id }) => id)).toEqual(['Trips']);
+    expect(railSession.listed(LibraryViewScope.Design)).toEqual([]);
+  });
+
+  it('asks for the covers of rows drawn together in one request', async () => {
+    sdkMock.getAlbumStats.mockResolvedValue({ albums: [] });
+    railSession.wantCover('a');
+    railSession.wantCover('b');
+    railSession.wantCover('a');
+    await vi.waitFor(() => expect(sdkMock.getAlbumStats).toHaveBeenCalled());
+    expect(sdkMock.getAlbumStats.mock.calls).toEqual([[{ albumStatsDto: { albumIds: ['a', 'b'] } }]]);
+  });
+
+  it('asks for no cover once the library locked before the request went out', async () => {
+    railSession.wantCover('Secret');
+    eventManager.emit('SessionLocked');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(sdkMock.getAlbumStats).not.toHaveBeenCalled();
+  });
+
+  it('lets the palette find any album by name without reading the list again for each letter', async () => {
+    const many = Array.from({ length: 200 }, (_, index) => `Trip ${index}`);
+    sdkMock.getAlbumRail.mockResolvedValue(rail(...many, 'Zermatt') as never);
+    sdkMock.getAllPeople.mockResolvedValue({ people: [] } as never);
+    sdkMock.searchPerson.mockResolvedValue([]);
+    for (const term of ['', 'z', 'zer']) {
+      await loadCommandCatalogue(term);
+    }
+    const { albums } = await loadCommandCatalogue('zerm');
+    expect(albums[0].albumName).toBe('Zermatt');
+    expect(albums).toHaveLength(60);
+    expect(sdkMock.getAlbumRail).toHaveBeenCalledOnce();
+    expect(sdkMock.getAlbumTree).not.toHaveBeenCalled();
   });
 });

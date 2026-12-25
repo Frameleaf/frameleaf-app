@@ -1,8 +1,9 @@
 import { LibraryViewScope, type AlbumTreeResponseDto } from '@frameleaf/sdk';
 import { invalidate } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { loadAlbumTree, refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
+import { loadAlbumTree, openAlbumDirectory, refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { deferredPromise } from '@test-data/deferred';
 
 vi.mock('$app/navigation', () => ({ invalidate: vi.fn().mockResolvedValue(undefined) }));
 
@@ -13,6 +14,7 @@ describe('album tree cache (FL-1596)', () => {
   beforeEach(() => {
     vi.mocked(invalidate).mockClear();
     sdkMock.getAlbumTree.mockReset();
+    sdkMock.getAlbumRail.mockReset();
     // each test starts empty
     eventManager.emit('AuthLogout');
   });
@@ -87,5 +89,66 @@ describe('album tree cache (FL-1596)', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  describe('the Albums page', () => {
+    const slim = {
+      albums: [
+        {
+          id: 'a',
+          albumName: 'Trip',
+          kind: 'album',
+          parentId: null,
+          role: 'owner',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    } as never;
+
+    it('opens on the slim list, then once more when the full tree arrives', async () => {
+      const full = deferredPromise<AlbumTreeResponseDto>();
+      sdkMock.getAlbumRail.mockResolvedValue(slim);
+      sdkMock.getAlbumTree.mockReturnValue(full.promise);
+
+      const first = await openAlbumDirectory();
+      expect(first).toMatchObject({ partial: true, tree: { albums: [{ id: 'a', albumName: 'Trip' }] } });
+      expect(invalidate).not.toHaveBeenCalled();
+
+      full.resolve(tree('a'));
+      await vi.waitFor(() => expect(invalidate).toHaveBeenCalledExactlyOnceWith('album:data'));
+      await expect(openAlbumDirectory()).resolves.toEqual({ tree: tree('a'), partial: false });
+      expect(sdkMock.getAlbumTree).toHaveBeenCalledOnce();
+    });
+
+    it('waits for the full tree after an edit, and keeps nothing read before it', async () => {
+      const before = deferredPromise<AlbumTreeResponseDto>();
+      sdkMock.getAlbumRail.mockResolvedValue(slim);
+      sdkMock.getAlbumTree.mockReturnValueOnce(before.promise);
+      await openAlbumDirectory();
+
+      sdkMock.getAlbumTree.mockResolvedValue(tree('edited'));
+      await refreshAlbumTrees();
+      before.resolve(tree('before'));
+      await expect(openAlbumDirectory()).resolves.toEqual({ tree: tree('edited'), partial: false });
+      await expect(loadAlbumTree()).resolves.toEqual(tree('edited'));
+    });
+
+    it('waits for the full tree when the slim list cannot be read', async () => {
+      sdkMock.getAlbumRail.mockRejectedValue(new Error('offline'));
+      sdkMock.getAlbumTree.mockResolvedValue(tree('a'));
+      await expect(openAlbumDirectory()).resolves.toEqual({ tree: tree('a'), partial: false });
+    });
+
+    it('never shows names read before the library locked', async () => {
+      const before = deferredPromise<typeof slim>();
+      sdkMock.getAlbumRail.mockReturnValueOnce(before.promise as never);
+      sdkMock.getAlbumTree.mockReturnValueOnce(new Promise(() => {}));
+      const opening = openAlbumDirectory();
+      eventManager.emit('SessionLocked');
+      sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
+      sdkMock.getAlbumTree.mockResolvedValue(tree('locked'));
+      before.resolve(slim);
+      await expect(opening).resolves.toEqual({ tree: tree('locked'), partial: false });
+    });
   });
 });

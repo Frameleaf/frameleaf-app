@@ -21,15 +21,17 @@
   import { bytesOfGb, spaceWords } from '$lib/components/frameleaf/settings/people/space';
   import { groupNames } from '$lib/components/frameleaf/user-groups/user-groups';
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AccountKind,
     AlbumKind,
+    AlbumUserRole,
     approveAccountRequest,
     declineAccountRequest,
     getAccountRequests,
-    getAllAlbums,
+    getAlbumInfo,
     isHttpError,
     type AccountRequestResponseDto,
     type AlbumResponseDto,
@@ -126,8 +128,11 @@
     joining = [];
     approveOpen = true;
     // shared spaces this administrator owns can be offered; the dialog works without them
-    void getAllAlbums({ isOwned: true })
-      .then((albums) => (spaces = albums.filter((album) => album.kind === AlbumKind.Space)))
+    void railSession
+      .loadListed()
+      .then((albums) => albums.filter(({ kind, role }) => kind === AlbumKind.Space && role === AlbumUserRole.Owner))
+      .then((owned) => Promise.all(owned.map(({ id }) => getAlbumInfo({ id }))))
+      .then((found) => (spaces = found))
       .catch(() => (spaces = []));
   };
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { AnyAlbum } from '$lib/frameleaf/album-tree';
   import { goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
@@ -125,7 +126,7 @@
     space: AlbumResponseDto;
     members: SharedSpaceMemberResponseDto[];
     /** Albums the signed-in person can read, offered as bulk-add sources and to link. */
-    albums?: AlbumResponseDto[];
+    albums?: AnyAlbum[];
     linkedAlbums?: SharedSpaceAlbumResponseDto[];
     people?: SharedSpacePeopleResponseDto;
     newSince?: SharedSpaceNewResponseDto | null;

@@ -16,7 +16,7 @@ import type { Insertable } from 'kysely';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { columns } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
-import { AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
+import { AlbumCover, AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AlbumKind, AlbumUserRole, AssetType, AssetVisibility, LibraryScope, type LibraryViewScope } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
@@ -624,6 +624,7 @@ export class AlbumRepository {
         'album.color',
         'album.sortOrder',
         'album.isLocked',
+        'album.updatedAt',
         'album_user.role',
       ])
       .select((eb) =>
@@ -643,6 +644,27 @@ export class AlbumRepository {
       .orderBy('album.sortOrder', sql`asc nulls last`)
       .orderBy('album.createdAt', 'desc')
       .execute();
+  }
+
+  /** The covers of some albums with each album's owner, unfiltered: the caller decides which the viewer may see. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  async getCovers(albumIds: string[]): Promise<AlbumCover[]> {
+    if (albumIds.length === 0) {
+      return [];
+    }
+    const rows = await this.db
+      .selectFrom('album')
+      .innerJoin('album_user', (join) =>
+        join.onRef('album_user.albumId', '=', 'album.id').on('album_user.role', '=', sql.lit(AlbumUserRole.Owner)),
+      )
+      .select(['album.id', 'album.albumThumbnailAssetId', 'album_user.userId'])
+      .where('album.id', '=', anyUuid(albumIds))
+      .execute();
+    return rows.map(({ id, albumThumbnailAssetId, userId }) => ({
+      id,
+      albumThumbnailAssetId,
+      albumUsers: [{ role: AlbumUserRole.Owner, user: { id: userId } }],
+    }));
   }
 
   async getStatistics(
@@ -685,6 +707,8 @@ export class AlbumRepository {
       excludeIds?: string[];
       excludeLocked?: boolean;
       libraryScope?: LibraryViewScope;
+      /** Only shared spaces and albums somebody else owns. */
+      sharedOnly?: boolean;
     } = {},
   ): Promise<MapAlbumDto[]> {
     const rows = await this.selectScopedAlbums(ownerId, options)
@@ -692,6 +716,11 @@ export class AlbumRepository {
       .select(selectAlbumUsers(ownerId))
       .select(selectAlbumSharedLinks)
       .$if(Boolean(options.id), (qb) => qb.where('album.id', '=', options.id!))
+      .$if(options.sharedOnly === true, (qb) =>
+        qb.where((eb) =>
+          eb.or([eb('album.kind', '=', AlbumKind.Space), eb('album_user.role', '!=', AlbumUserRole.Owner)]),
+        ),
+      )
       .$if(Boolean(options.name), (qb) => qb.where('album.albumName', '=', options.name!))
       .$if(options.excludeLocked === true, (qb) => qb.where('album.isLocked', '=', false))
       .$if(Boolean(options.search), (qb) =>

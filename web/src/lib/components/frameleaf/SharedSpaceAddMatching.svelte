@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { AnyAlbum } from '$lib/frameleaf/album-tree';
   import BulkOperationStatus from '$lib/components/frameleaf/BulkOperationStatus.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -31,7 +32,7 @@
   interface Props {
     space: AlbumResponseDto;
     /** Albums the signed-in person can read, offered as sources. */
-    albums?: AlbumResponseDto[];
+    albums?: AnyAlbum[];
     /** Injected in tests; production uses the session-bound controller. */
     controller?: BulkController;
     /**

@@ -26,16 +26,20 @@
     sinceYears,
     type PartnerScopeDraft,
   } from '$lib/frameleaf/partner-scope';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
   import { getAssetMediaUrl, getPeopleThumbnailUrl } from '$lib/utils';
   import {
     AlbumKind,
+    AlbumUserRole,
     AssetMediaSize,
     estimatePartnerScope,
-    getAllAlbums,
+    getAlbumStats,
     getPartnerScope,
     getPeoplePicker,
     getUniqueOriginalPaths,
     PartnerScopeMode,
+    type AlbumStatsItemDto,
     type PartnerScopeUpdateDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -51,6 +55,7 @@
     mdiImageAlbum,
     mdiLockOutline,
   } from '@mdi/js';
+  import { chunk } from 'lodash-es';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
 
@@ -142,6 +147,8 @@
   let lockedShown = $state<number | null>(null);
   let countStatus = $state<'counting' | 'ready' | 'error'>('counting');
   // Not $state: which choice `shown` is for, and which request is the newest.
+  /** Rows drawn so far; more are drawn as the end of the list is scrolled near. */
+  let rowLimit = $state(rowPage());
   let countedKey = '';
   let countRun = 0;
 
@@ -150,8 +157,39 @@
   let savedFolders = $state<string[]>([]);
   let savedAlbums = $state<Option[]>([]);
   let savedPeople = $state<Option[]>([]);
+  /** Each album's dates and cover, which the slim list leaves out: read behind the list, and shown as they come. */
+  let albumStats = $state.raw<ReadonlyMap<string, AlbumStatsItemDto>>(new Map());
+  const readAlbumStats = async (ids: string[]) => {
+    try {
+      for (const albumIds of chunk(ids, 5000)) {
+        const { albums } = await getAlbumStats({ albumStatsDto: { albumIds } });
+        if (!alive) {
+          return;
+        }
+        albumStats = new Map([...albumStats, ...albums.map((item) => [item.id, item] as const)]);
+      }
+    } catch {
+      // the names are enough to choose by
+    }
+  };
+  const withAlbumStats = (option: Option): Option => {
+    const stats = albumStats.get(option.id);
+    return stats
+      ? {
+          ...option,
+          detail:
+            stats.startDate && stats.endDate
+              ? formatDateRange(stats.startDate, stats.endDate, { month: 'short', year: 'numeric' })
+              : undefined,
+          image: stats.albumThumbnailAssetId
+            ? getAssetMediaUrl({ id: stats.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })
+            : undefined,
+        }
+      : option;
+  };
   const optionsOf = (kind: Kind): Option[] => {
-    const options = sources?.[kind] ?? [];
+    const listedOptions = sources?.[kind] ?? [];
+    const options = kind === 'albums' ? listedOptions.map((option) => withAlbumStats(option)) : listedOptions;
     if (sources === null) {
       return options;
     }
@@ -170,32 +208,26 @@
 
   const readSources = async (): Promise<Record<Kind, Option[]>> => {
     const [albums, people, paths] = await Promise.all([
-      getAllAlbums({ isOwned: true }),
+      railSession.loadListed(),
       // every page, so anyone named can be chosen (FL-1803)
       readEveryPage((page) => getPeoplePicker({ withHidden: false, page, size: 1000 })),
       getUniqueOriginalPaths(),
     ]);
     const byName = (a: Option, b: Option) =>
       a.name.localeCompare(b.name, $locale ?? undefined) || a.id.localeCompare(b.id);
+    const own = albums.filter(({ kind, role }) => kind === AlbumKind.Album && role === AlbumUserRole.Owner);
+    void readAlbumStats(own.map(({ id }) => id));
     return {
       folders: paths
         // the server takes folders of the library only, by their whole path
         .filter((path) => path.startsWith('/'))
         .map((path) => ({ id: path, name: folderName(path), detail: path }))
         .sort(byName),
-      albums: albums
-        .filter((album) => album.kind === AlbumKind.Album)
+      albums: own
         .map((album) => ({
           id: album.id,
           name: album.albumName || $t('frameleaf_backup_keeps_untitled'),
-          detail:
-            album.startDate && album.endDate
-              ? formatDateRange(album.startDate, album.endDate, { month: 'short', year: 'numeric' })
-              : undefined,
           count: album.assetCount,
-          image: album.albumThumbnailAssetId
-            ? getAssetMediaUrl({ id: album.albumThumbnailAssetId, size: AssetMediaSize.Thumbnail })
-            : undefined,
         }))
         .sort(byName),
       people: people
@@ -476,7 +508,7 @@
                     <p class="empty">{$t('partner_scope_filter_none')}</p>
                   {:else}
                     <ul class="checklist" aria-label={$t(picker.title)}>
-                      {#each visible as option (option.id)}
+                      {#each visible.slice(0, rowLimit) as option (option.id)}
                         <li>
                           <label class="check">
                             <input
@@ -508,6 +540,9 @@
                           </label>
                         </li>
                       {/each}
+                      {#if visible.length > rowLimit}
+                        {#key rowLimit}<MoreRows onNear={() => (rowLimit += rowPage())} />{/key}
+                      {/if}
                     </ul>
                   {/if}
                 {/if}

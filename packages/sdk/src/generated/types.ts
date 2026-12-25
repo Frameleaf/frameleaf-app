@@ -7535,10 +7535,14 @@ export type AlbumRailItemDto = {
   bookmarkCount: number;
   /** Colour name (grey, green, teal, blue, purple, pink, amber, red) or null */
   color: string | null;
+  /** End date (latest asset) */
+  endDate?: string;
   /** Icon: a Material Design Icons name or legacy key (null = default icon) */
   icon: string | null;
   /** Album ID */
   id: string;
+  /** True for one of your smart albums that you hid from your library; album pickers leave it out */
+  isHidden?: boolean;
   /** The owner chose to lock this album */
   isLocked: boolean;
   /** True when the album is filled by smart album rules */
@@ -7554,12 +7558,16 @@ export type AlbumRailItemDto = {
   smartRuleId: string | null;
   /** Sibling display position. Lower values appear first. */
   sortOrder: number | null;
+  /** Start date (earliest asset) */
+  startDate?: string;
   /** True while this album's count is still being worked out for this viewer; assetCount is 0 until then. */
   statsPending?: boolean;
+  /** Last update date */
+  updatedAt: string;
 };
 
 export type AlbumRecentlyAddedResponseDto = {
-  /** Albums the user may add to, the one that most recently received an item first */
+  /** Albums the user may add to, the one that most recently received an item first. A stand-in until the user has added to an album: empty once usedAlbumIds has any. */
   albumIds: string[];
   /** Albums the user may add to that the user itself last added items to, most recent first */
   usedAlbumIds: string[];
@@ -7585,6 +7593,8 @@ export type AlbumStatsResponseDto = {
 };
 
 export type AlbumStatsItemDto = {
+  /** Cover the user may open, as GET /albums sends it (null = none) */
+  albumThumbnailAssetId?: string | null;
   /** Number of assets */
   assetCount: number;
   /** End date (latest asset) */
@@ -30596,6 +30606,8 @@ export type AlbumMapMarkerDto = {
 
 export type AlbumTreeQueryDto = {
   libraryScope?: LibraryViewScope;
+  /** Return only shared spaces and the albums other people share with you, not the albums you own */
+  sharedOnly?: boolean;
   /** Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty) */
   standaloneLimit?: number;
 };

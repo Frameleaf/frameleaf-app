@@ -7,7 +7,7 @@
   import RuleBuilder from '$lib/components/frameleaf/RuleBuilder.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { defaultIconFor, type AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
-  import { albumColor, type AlbumColor } from '$lib/frameleaf/album-tree';
+  import { albumColor, type AlbumColor, type AnyAlbum } from '$lib/frameleaf/album-tree';
   import { emptyRule, ruleProblem, toCreate, type RuleDraft } from '$lib/frameleaf/classification-rules';
   import { loadRuleSources, type RuleSources } from '$lib/frameleaf/classification-sources';
   import {
@@ -36,7 +36,7 @@
   interface Props {
     kind: AlbumKind;
     /** Collections the user can add to, offered as the album's home. */
-    collections: AlbumResponseDto[];
+    collections: AnyAlbum[];
     defaultParentId?: string | null;
     open?: boolean;
     onCreate: (dto: CreateAlbumDto) => Promise<boolean>;
@@ -157,12 +157,13 @@
   const showParent = $derived(formKind !== AlbumKind.Space && (boards || parents.length > 0) && (!editing || canMove));
   /** The server nests albums up to 32 levels (prototype `NewCollectionDialog`: Create stops there). */
   const MAX_DEPTH = 32;
+  const collectionById = $derived(new Map(collections.map((candidate) => [candidate.id, candidate])));
   const depthOf = (id: string | null) => {
     let depth = 0;
     const seen = new Set<string>();
     for (let current = id; current && !seen.has(current); depth++) {
       seen.add(current);
-      current = collections.find((candidate) => candidate.id === current)?.parentId ?? null;
+      current = collectionById.get(current)?.parentId ?? null;
     }
     return depth;
   };

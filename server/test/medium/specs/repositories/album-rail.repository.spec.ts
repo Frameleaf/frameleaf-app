@@ -57,7 +57,13 @@ describe(AlbumRepository.prototype.getRail.name, () => {
       'role',
       'shared',
       'sortOrder',
+      'updatedAt',
     ]);
+
+    // GET /albums/tree?sharedOnly=true: spaces, and albums of others; never the viewer's own albums
+    const { album: space } = await ctx.newAlbum({ ownerId: owner.id, kind: AlbumKind.Space });
+    const shared = await sut.getAll(owner.id, { libraryScope: LibraryScope.Personal, sharedOnly: true });
+    expect(shared.map(({ id }) => id).toSorted()).toEqual([space.id, theirs.id].toSorted());
 
     const without = await sut.getRail(owner.id, { libraryScope: LibraryScope.Personal, excludeIds: [unplaced.id] });
     expect(without.map(({ id }) => id)).not.toContain(unplaced.id);
@@ -74,5 +80,33 @@ describe(AlbumRepository.prototype.getRail.name, () => {
 
     expect(personal.map(({ id }) => id)).toEqual([library.id]);
     expect(design.map(({ id }) => id)).toEqual([boards.id]);
+  });
+});
+
+describe(AlbumRepository.prototype.getCovers.name, () => {
+  it("reads each asked album's cover once, with its owner", async () => {
+    const { ctx, sut } = setup();
+    const { user: owner } = await ctx.newUser();
+    const { user: friend } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: owner.id });
+    const { album: covered } = await ctx.newAlbum({ ownerId: owner.id, albumThumbnailAssetId: asset.id });
+    const { album: plain } = await ctx.newAlbum({ ownerId: friend.id });
+    await ctx.newAlbum({ ownerId: owner.id });
+    await ctx.newAlbumUser({ albumId: covered.id, userId: friend.id, role: AlbumUserRole.Editor });
+
+    const covers = await sut.getCovers([covered.id, plain.id]);
+
+    expect(covers).toHaveLength(2);
+    expect(covers).toContainEqual({
+      id: covered.id,
+      albumThumbnailAssetId: asset.id,
+      albumUsers: [{ role: AlbumUserRole.Owner, user: { id: owner.id } }],
+    });
+    expect(covers).toContainEqual({
+      id: plain.id,
+      albumThumbnailAssetId: null,
+      albumUsers: [{ role: AlbumUserRole.Owner, user: { id: friend.id } }],
+    });
+    await expect(sut.getCovers([])).resolves.toEqual([]);
   });
 });

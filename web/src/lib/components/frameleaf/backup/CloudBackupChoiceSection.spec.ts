@@ -3,6 +3,7 @@ import { addMessages } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import CloudBackupChoiceSection from '$lib/components/frameleaf/backup/CloudBackupChoiceSection.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import en from '../../../../../../i18n/en.json';
 
 const EVERYTHING = {
@@ -24,10 +25,13 @@ describe('Backup › What Cloud Backup keeps (FL-362)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sdkMock.getOwnCloudBackupSelection.mockResolvedValue(EVERYTHING as never);
-    sdkMock.getAllAlbums.mockResolvedValue([
-      { id: 'album-1', albumName: 'Our wedding', kind: 'album' },
-      { id: 'collection-1', albumName: 'Family', kind: 'collection' },
-    ] as never);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({
+      albums: [
+        { id: 'album-1', albumName: 'Our wedding', kind: 'album' },
+        { id: 'collection-1', albumName: 'Family', kind: 'collection' },
+      ],
+    } as never);
     sdkMock.getPeoplePicker.mockResolvedValue({ people: [{ id: 'person-1', name: 'Emma' }] } as never);
     sdkMock.getAllTags.mockResolvedValue([{ id: 'tag-1', value: 'Travel' }] as never);
     sdkMock.getUniqueOriginalPaths.mockResolvedValue(['/library/me/Trips'] as never);

@@ -1,8 +1,8 @@
 import {
+  LibraryViewScope,
   MediaInspectionKind,
   MediaQuality,
   MediaReachMode,
-  type AlbumResponseDto,
   type MediaSubscriptionResponseDto,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -10,6 +10,7 @@ import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import CreatorsAddBox from './CreatorsAddBox.svelte';
 import { creatorFixture, inspectionFixture } from './creators.fixture';
 
@@ -152,9 +153,10 @@ describe('CreatorsAddBox', () => {
     sdkMock.inspectMedia.mockResolvedValue(
       inspectionFixture({ kind: MediaInspectionKind.Item, creator: null, creatorId: null }),
     );
-    creatorsStore.albums = [
-      { id: 'album-1', albumName: 'Saved', albumUsers: [{ user: { id: '' } }] },
-    ] as unknown as AlbumResponseDto[];
+    sdkMock.getAlbumRail.mockResolvedValue({
+      albums: [{ id: 'album-1', albumName: 'Saved', role: 'owner', parentId: null, shared: false }],
+    } as never);
+    await railSession.refreshAlbums(LibraryViewScope.Design);
     mount(video);
     await screen.findByText('Raising the frame');
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();

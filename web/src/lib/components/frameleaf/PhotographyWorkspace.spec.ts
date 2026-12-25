@@ -19,6 +19,7 @@ import {
   siteRequest,
   workflowRequest,
 } from '$lib/frameleaf/photography/workflow-api';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import PhotographyWorkspace from './PhotographyWorkspace.svelte';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
@@ -43,7 +44,11 @@ vi.mock('@frameleaf/ui', async () => ({
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: { prints: true } } }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
-  authManager: { authenticated: true, user: { id: 'owner', name: 'North Studio' } },
+  authManager: {
+    authenticated: true,
+    user: { id: 'owner', name: 'North Studio' },
+    captureSession: () => () => true,
+  },
 }));
 
 const shoot: Shoot = {
@@ -85,7 +90,8 @@ describe('PhotographyWorkspace', () => {
     vi.mocked(loadWorkflowSummaries).mockResolvedValue({ galleries: [] });
     vi.mocked(ratePhoto).mockResolvedValue();
     vi.mocked(loadBrand).mockReturnValue(new Promise(() => {}));
-    sdkMock.getAllAlbums.mockResolvedValue([]);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
     sdkMock.getDevelopStyle.mockResolvedValue({ availableEdits: 50, learnedEdits: null, trainedAt: null });
     sdkMock.getAssetDevelop.mockResolvedValue({ revisions: [] } as never);
   });

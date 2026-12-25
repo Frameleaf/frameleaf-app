@@ -1,7 +1,6 @@
 import {
   AlbumKind,
   getAlbumInfo,
-  getAlbumTree,
   getSharedSpaceActivity,
   getSharedSpaceAlbums,
   getSharedSpaceMembers,
@@ -12,7 +11,6 @@ import {
   isHttpError,
 } from '@frameleaf/sdk';
 import { error } from '@sveltejs/kit';
-import { directoryAlbums } from '$lib/frameleaf/album-directory';
 import { isSpaceUnavailableStatus } from '$lib/frameleaf/error-page';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
@@ -21,9 +19,10 @@ import type { PageLoad } from './$types';
 /**
  * One shared space (FL-55). The space itself is an album, so it loads through
  * the album endpoints; `getSharedSpaceMembers` adds the invitations nobody has
- * answered, which are not memberships and so are not on the album. The tree
- * supplies the albums offered as sources for "add everything matching" and as
- * albums to link. A bulk "add to album" loads its own destinations.
+ * answered, which are not memberships and so are not on the album. The albums
+ * offered as sources for "add everything matching" and as albums to link come
+ * from the sidebar's list, which the page doesn't wait for. A bulk "add to
+ * album" loads its own destinations.
  *
  * The panels' own data — linked albums, people and what is new since the
  * member's last visit — comes from the shared space endpoints, each of which
@@ -71,7 +70,6 @@ export const load = (async ({ params, url, depends }) => {
   const [
     space,
     { members, canEditDetails = false, editorsCanEditDetails = true, includeInMemories = true },
-    tree,
     { albums: linkedAlbums },
     people,
     newSince,
@@ -80,7 +78,6 @@ export const load = (async ({ params, url, depends }) => {
   ] = await Promise.all([
     getAlbumInfo({ id: params.spaceId }),
     getSharedSpaceMembers({ id: params.spaceId }),
-    getAlbumTree({}),
     getSharedSpaceAlbums({ id: params.spaceId }),
     getSharedSpacePeople({ id: params.spaceId }),
     getSharedSpaceNew({ id: params.spaceId }),
@@ -103,7 +100,6 @@ export const load = (async ({ params, url, depends }) => {
     canEditDetails,
     editorsCanEditDetails,
     includeInMemories,
-    albums: directoryAlbums(tree),
     linkedAlbums,
     people,
     newSince,

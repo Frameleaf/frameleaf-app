@@ -68,6 +68,7 @@
     readEagleLibrary,
     type LibraryEntry,
   } from '$lib/frameleaf/eagle/eagle-library-reader';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { workspaceHref } from '$lib/frameleaf/search-context';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { uploadManager } from '$lib/managers/upload-manager.svelte';
@@ -77,8 +78,6 @@
     AssetUploadAction,
     LibraryViewScope,
     checkBulkUpload,
-    getAllAlbums,
-    type AlbumResponseDto,
     type EagleImportResponseDto,
     type EagleLibraryLocationDto,
   } from '@frameleaf/sdk';
@@ -165,7 +164,7 @@
   let readError = $state<'not-library' | 'unreadable' | undefined>();
   let checking = $state<{ done: number; total: number } | undefined>();
   let checkFailed = $state(false);
-  let albums = $state<AlbumResponseDto[]>([]);
+  const albums = $derived(railSession.listed(LibraryViewScope.Design));
   let albumsFailed = $state(false);
   let target = $state<{ mode: 'inside' | 'top'; inside: string }>({ mode: 'inside', inside: 'new' });
   let picker: HTMLInputElement | undefined = $state();
@@ -474,7 +473,7 @@
   const loadAlbums = async () => {
     albumsFailed = false;
     try {
-      albums = await getAllAlbums({ libraryScope: LibraryViewScope.Design });
+      await railSession.loadListed(LibraryViewScope.Design);
     } catch {
       albumsFailed = true;
     }

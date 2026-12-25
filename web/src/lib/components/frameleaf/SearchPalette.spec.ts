@@ -6,6 +6,7 @@ import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { buildCommandIndex } from '$lib/frameleaf/command-palette';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { FILTER_APPLY_EVENT } from '$lib/frameleaf/search-shortcuts';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -92,7 +93,8 @@ describe('SearchPalette', () => {
     sdkMock.getAllPets.mockResolvedValue([]);
     sdkMock.getAllTags.mockResolvedValue([]);
     sdkMock.getVisitedLandmarks.mockResolvedValue([]);
-    sdkMock.getAllAlbums.mockResolvedValue([{ id: ALBUM, albumName: 'Summer trip' }] as never);
+    railSession.reset();
+    sdkMock.getAlbumRail.mockResolvedValue({ albums: [{ id: ALBUM, albumName: 'Summer trip' }] } as never);
     sdkMock.getSearchSuggestions.mockImplementation(({ $type }) =>
       Promise.resolve($type === 'city' ? ['Banff'] : $type === 'camera-make' ? ['Sony'] : []),
     );

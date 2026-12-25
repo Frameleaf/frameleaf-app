@@ -1,7 +1,14 @@
 <script lang="ts">
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
-  import { albumAncestorNames, albumPickerTree, searchAlbums, type AlbumPickerNode } from '$lib/frameleaf/album-tree';
-  import { LibraryScope, type AlbumResponseDto } from '@frameleaf/sdk';
+  import {
+    albumAncestorNames,
+    albumPickerTree,
+    searchAlbums,
+    type AlbumPickerNode,
+    type AnyAlbum,
+  } from '$lib/frameleaf/album-tree';
+  import { LibraryScope } from '@frameleaf/sdk';
+  import MoreRows, { rowPage } from '$lib/components/frameleaf/MoreRows.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiFolderHomeOutline, mdiMagnify } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -18,14 +25,14 @@
    * the expand buttons sit beside them in the tab order.
    */
   interface Props {
-    albums: AlbumResponseDto[];
+    albums: AnyAlbum[];
     value: string | null;
     onChange: (id: string | null) => void;
     /** Offer "Top level" (null) as the first choice, as moving and creating do. */
     allowTop?: boolean;
     topLabel?: string;
     /** Why an album may not be chosen, or null when it may. */
-    refusal?: (album: AlbumResponseDto) => string | null;
+    refusal?: (album: AnyAlbum) => string | null;
     name?: string;
     label?: string;
     /** These are Boards collections. Told by the albums themselves unless there may be none yet. */
@@ -39,6 +46,8 @@
 
   /** Search results drawn at once; typing more narrows them. */
   const RESULT_LIMIT = 50;
+  /** Top-level rows drawn so far; more are drawn as the end is scrolled near. */
+  let rootLimit = $state(rowPage());
 
   let {
     albums,
@@ -55,7 +64,9 @@
 
   let query = $state('');
   /** Boards files things in collections; everywhere else these are albums (FL-2121). */
-  const boards = $derived(inBoards ?? albums.some(({ libraryScope }) => libraryScope === LibraryScope.Design));
+  const boards = $derived(
+    inBoards ?? albums.some((album) => 'libraryScope' in album && album.libraryScope === LibraryScope.Design),
+  );
   const searchLabel = $derived(
     boards ? $t('frameleaf_boards_find_collection') : $t('frameleaf_album_cleanup_find_album'),
   );
@@ -100,7 +111,7 @@
   const unnamed = $derived($t('unnamed_album'));
 </script>
 
-{#snippet choice(album: AlbumResponseDto, hasChildren: boolean, path: string[] | null)}
+{#snippet choice(album: AnyAlbum, hasChildren: boolean, path: string[] | null)}
   {@const reason = refusal(album)}
   <label class="row" class:chosen={value === album.id} class:blocked={!!reason}>
     <input
@@ -123,7 +134,7 @@
 
 {#snippet branch(nodes: AlbumPickerNode[], level: number)}
   <ul class="tree" role={level === 0 ? undefined : 'group'}>
-    {#each nodes as node (node.album.id)}
+    {#each level === 0 ? nodes.slice(0, rootLimit) : nodes as node (node.album.id)}
       {@const hasChildren = node.children.length > 0}
       {@const expanded = open.has(node.album.id)}
       <li style="--level: {level}">
@@ -151,6 +162,9 @@
         {/if}
       </li>
     {/each}
+    {#if level === 0 && nodes.length > rootLimit}
+      {#key rootLimit}<MoreRows onNear={() => (rootLimit += rowPage())} />{/key}
+    {/if}
   </ul>
 {/snippet}
 
@@ -171,7 +185,7 @@
         </label>
       </div>
     {/if}
-    {#snippet flat(list: AlbumResponseDto[])}
+    {#snippet flat(list: AnyAlbum[])}
       <ul class="tree">
         {#each list as album (album.id)}
           <li>

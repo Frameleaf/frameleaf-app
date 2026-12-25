@@ -341,7 +341,7 @@ export function getAlbumStatistics(opts?: RequestOpts) {
   }));
 }
 
-/** Retrieve the counts and dates of some albums */
+/** Retrieve the counts, dates and covers of some albums */
 export function getAlbumStats({
   albumStatsDto,
 }: {
@@ -359,9 +359,10 @@ export function getAlbumStats({
 
 /** Retrieve the album directory */
 export function getAlbumTree({
-  libraryScope, standaloneLimit,
+  libraryScope, sharedOnly, standaloneLimit,
 }: {
   libraryScope?: LibraryViewScope;
+  sharedOnly?: boolean;
   standaloneLimit?: number;
 }, opts?: RequestOpts) {
   return unwrap(fetchJson<{
@@ -369,6 +370,7 @@ export function getAlbumTree({
     data: AlbumTreeResponseDto;
   }>(`/albums/tree${encodeQuery({
       libraryScope,
+      sharedOnly,
       standaloneLimit,
     })}`, {
     ...opts,

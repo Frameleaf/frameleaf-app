@@ -685,9 +685,7 @@
     bind:open={editDialog.open}
     kind={editDialog.album.kind}
     album={editDialog.album}
-    collections={tree
-      ? moveTargets(tree, editDialog.album, currentUserId).map(({ collection }) => collection)
-      : editableCollections}
+    collections={tree ? moveTargets(directoryAlbums(tree), editDialog.album, currentUserId) : editableCollections}
     canMove={editDialog.album.kind !== AlbumKind.Space && isOwner(editDialog.album, currentUserId)}
     onCreate={createAlbum}
     onSave={saveDetails}

@@ -121,6 +121,23 @@ describe('AlbumDirectory', () => {
     albumDirectoryView.set({ ...defaultAlbumDirectoryView, hideEmpty: false });
   });
 
+  it('opens albums but changes none while only their names are there', async () => {
+    albumDirectoryView.set({ ...defaultAlbumDirectoryView });
+    const props = { tree: { collections: [], albums: [rockies], spaces: [] }, onRefresh: vi.fn() };
+    const { unmount } = renderWithTooltips(AlbumDirectory, { ...props, partial: true });
+    const [link] = screen.getAllByRole('link', { name: /Summer in the Rockies/ });
+    expect(link).toHaveAttribute('href', '/albums/rockies');
+    expect(screen.queryByRole('button', { name: 'Actions for Summer in the Rockies' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Select' })).toBeDisabled();
+    await fireEvent.contextMenu(link);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    unmount();
+    renderWithTooltips(AlbumDirectory, props);
+    expect(screen.getByRole('button', { name: 'Actions for Summer in the Rockies' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select' })).toBeEnabled();
+  });
+
   it('shows the top level grouped by kind, with a collection as one tile that opens in place (FL-1836)', () => {
     renderWithTooltips(AlbumDirectory, { tree, onRefresh: vi.fn() });
 

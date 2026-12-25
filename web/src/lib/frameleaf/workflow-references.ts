@@ -1,4 +1,5 @@
 import {
+  AlbumKind,
   getAllAlbums,
   getDevelopPresets,
   getTagById,
@@ -8,6 +9,8 @@ import {
   searchUsers,
   upsertTags,
 } from '@frameleaf/sdk';
+import { searchAlbums } from '$lib/frameleaf/album-tree';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
@@ -113,12 +116,22 @@ export const searchWorkflowReferences = async (
       .filter((item) => !needle || item.label.toLowerCase().includes(needle))
       .slice(0, WORKFLOW_REFERENCE_RESULTS);
   }
-  // a shared space is an album of the kind "space", and a Board an album kept in Boards; the album
-  // picker still lists every album
+  if (kind === 'SpaceId') {
+    // a shared space is an album of the kind "space": found among all of them, however many albums come first
+    const spaces = (await railSession.loadListed()).filter((album) => album.kind === AlbumKind.Space);
+    return remember(
+      from,
+      kind,
+      searchAlbums(spaces, search ?? '')
+        .slice(0, WORKFLOW_REFERENCE_RESULTS)
+        .map((album) => ({ id: album.id, label: album.albumName })),
+    );
+  }
+  // a Board is an album kept in Boards; the album picker still lists every album
   const albums = await getAllAlbums(
     {
       search,
-      take: kind === 'SpaceId' ? 100 : WORKFLOW_REFERENCE_RESULTS,
+      take: WORKFLOW_REFERENCE_RESULTS,
       ...(kind === 'BoardId' && { libraryScope: LibraryViewScope.Design }),
     },
     { signal },
@@ -126,10 +139,7 @@ export const searchWorkflowReferences = async (
   return remember(
     from,
     kind,
-    albums
-      .filter((album) => kind !== 'SpaceId' || album.kind === 'space')
-      .slice(0, WORKFLOW_REFERENCE_RESULTS)
-      .map((album) => ({ id: album.id, label: album.albumName })),
+    albums.map((album) => ({ id: album.id, label: album.albumName })),
   );
 };
 

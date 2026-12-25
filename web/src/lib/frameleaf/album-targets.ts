@@ -1,10 +1,10 @@
-import { AlbumKind, getAllAlbums, type LibraryViewScope, type AlbumResponseDto } from '@frameleaf/sdk';
-import { canEdit } from '$lib/frameleaf/album-directory';
+import { AlbumKind, type AlbumResponseDto } from '@frameleaf/sdk';
+import { canEdit, type AlbumWithRole } from '$lib/frameleaf/album-directory';
 import { albumSelectionOptions } from '$lib/frameleaf/album-tree';
 
 /**
- * Where "Add to album" may put photos, loaded by the picker itself so it works from every view
- * (Photos, search, the Locked folder, people, pets, spaces, an album) without the caller having to
+ * Where "Add to album" may put photos, read by the picker itself (`rail-session`) so it works from every
+ * view (Photos, search, the Locked folder, people, pets, spaces, an album) without the caller having to
  * pass a list in.
  *
  * Vocabulary: an album holds photos; a collection groups albums one level deep and is not itself a
@@ -42,7 +42,11 @@ export const emptyAlbumTargets = (): AlbumTargetDirectory => ({ albums: [], coll
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
-const toTarget = (album: AlbumResponseDto, kind: AlbumTarget['kind'], unnamed: string): AlbumTarget => ({
+/** An album as either list sends it: the slim rail list (`GET /albums/rail`) or the full one. */
+export type AlbumTargetSource = Pick<AlbumResponseDto, 'id' | 'albumName' | 'assetCount' | 'kind' | 'parentId'> &
+  AlbumWithRole & { isHidden?: boolean };
+
+const toTarget = (album: AlbumTargetSource, kind: AlbumTarget['kind'], unnamed: string): AlbumTarget => ({
   id: album.id,
   name: album.albumName || unnamed,
   count: album.assetCount,
@@ -50,10 +54,10 @@ const toTarget = (album: AlbumResponseDto, kind: AlbumTarget['kind'], unnamed: s
 });
 
 /**
- * Group the flat album list (`GET /albums`: everything the user owns or is a member of) into the
- * picker's shape. An album whose collection is not in the list stands on its own.
+ * Group the flat album list (everything the user owns or is a member of) into the picker's shape. An
+ * album whose collection is not in the list stands on its own; a smart album the user hid is left out.
  */
-export const buildAlbumTargets = (albums: AlbumResponseDto[], userId: string, unnamed = ''): AlbumTargetDirectory => {
+export const buildAlbumTargets = (albums: AlbumTargetSource[], userId: string, unnamed = ''): AlbumTargetDirectory => {
   const paths = new Map(albumSelectionOptions(albums).map(({ value, label }) => [value, label]));
   const byId = new Map(albums.map((album) => [album.id, album]));
   const collections = new Map<string, AlbumTargetCollection>();
@@ -65,7 +69,7 @@ export const buildAlbumTargets = (albums: AlbumResponseDto[], userId: string, un
 
   const directory = emptyAlbumTargets();
   for (const album of albums) {
-    if (album.kind === AlbumKind.Collection || !canEdit(album, userId)) {
+    if (album.kind === AlbumKind.Collection || album.isHidden || !canEdit(album, userId)) {
       continue;
     }
     if (album.kind === AlbumKind.Space) {
@@ -177,11 +181,3 @@ export const albumTargetRows = (
 
   return { rows, hasMore: shown < countAlbumTargets(directory) };
 };
-
-/** Load every album and space the user may add to, straight from the album API. */
-export const loadAlbumTargets = async (
-  userId: string,
-  unnamed = '',
-  libraryScope?: LibraryViewScope,
-): Promise<AlbumTargetDirectory> =>
-  buildAlbumTargets(await getAllAlbums(libraryScope ? { libraryScope } : {}), userId, unnamed);

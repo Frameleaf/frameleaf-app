@@ -390,6 +390,7 @@ select
   "album"."color",
   "album"."sortOrder",
   "album"."isLocked",
+  "album"."updatedAt",
   "album_user"."role",
   (
     exists (
@@ -429,6 +430,18 @@ where
 order by
   "album"."sortOrder" asc nulls last,
   "album"."createdAt" desc
+
+-- AlbumRepository.getCovers
+select
+  "album"."id",
+  "album"."albumThumbnailAssetId",
+  "album_user"."userId"
+from
+  "album"
+  inner join "album_user" on "album_user"."albumId" = "album"."id"
+  and "album_user"."role" = 'owner'
+where
+  "album"."id" = any ($1::uuid[])
 
 -- AlbumRepository.getAll
 select

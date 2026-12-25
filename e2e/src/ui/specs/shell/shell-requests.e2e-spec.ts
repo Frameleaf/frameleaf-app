@@ -73,6 +73,7 @@ const railAlbum = (id: string, albumName: string) => ({
   smartRuleId: null,
   assetCount: 0,
   bookmarkCount: 0,
+  updatedAt: '2026-01-01T00:00:00.000Z',
 });
 
 const json = (body: unknown) => (route: Route) => route.fulfill({ json: body });

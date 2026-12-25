@@ -1,6 +1,8 @@
 import { getAlbumTree, type AlbumTreeResponseDto, type LibraryViewScope } from '@frameleaf/sdk';
 import { invalidate } from '$app/navigation';
+import { directoryFromRail } from '$lib/frameleaf/album-directory';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
 type Entry = {
@@ -12,6 +14,10 @@ type Entry = {
 };
 
 const entries = new Map<string, Entry>();
+/** Reads under way, so a page that asks again waits for the same one. */
+const reading = new Map<string, Promise<AlbumTreeResponseDto>>();
+/** The workspaces whose directory was opened: after that a page waits for the full tree, never goes back to names. */
+const opened = new Set<string>();
 const access = { generation: 0, watching: false };
 
 /**
@@ -23,6 +29,7 @@ const access = { generation: 0, watching: false };
 const forgetAlbumTrees = () => {
   access.generation++;
   entries.clear();
+  reading.clear();
 };
 
 /** Installed on first use, before anything is cached. */
@@ -31,18 +38,35 @@ const watchAccess = () => {
     return;
   }
   access.watching = true;
-  onLibraryAccessChange(forgetAlbumTrees);
+  onLibraryAccessChange(() => {
+    forgetAlbumTrees();
+    opened.clear();
+  });
   // FL-2252: every delete and leave announces itself here, whichever menu or page it came from.
   eventManager.on({ AlbumDelete: forgetAlbumTrees, AlbumUserDelete: forgetAlbumTrees });
 };
 
-const read = async (key: string, libraryScope?: LibraryViewScope) => {
-  const generation = access.generation;
-  const tree = await getAlbumTree({ libraryScope });
-  if (generation === access.generation) {
-    entries.set(key, { tree, json: JSON.stringify(tree) });
+const read = (key: string, libraryScope?: LibraryViewScope) => {
+  const running = reading.get(key);
+  if (running) {
+    return running;
   }
-  return tree;
+  const generation = access.generation;
+  const started = (async () => {
+    try {
+      const tree = await getAlbumTree({ libraryScope });
+      if (generation === access.generation) {
+        entries.set(key, { tree, json: JSON.stringify(tree) });
+      }
+      return tree;
+    } finally {
+      if (generation === access.generation) {
+        reading.delete(key);
+      }
+    }
+  })();
+  reading.set(key, started);
+  return started;
 };
 
 const revalidate = async (key: string, libraryScope: LibraryViewScope | undefined, entry: Entry) => {
@@ -82,8 +106,54 @@ export const loadAlbumTree = async (libraryScope?: LibraryViewScope): Promise<Al
   return entry.tree;
 };
 
-/** After an edit made here: drop every cached tree so the re-run loaders wait for the new one. */
-export const refreshAlbumTrees = () => {
-  entries.clear();
-  return invalidate('album:data');
+/**
+ * The album directory for a page that can open on names alone: the first time in a workspace it answers from the
+ * slim list the sidebar keeps (`partial`), and the full tree re-runs the loaders (`album:data`) when it arrives.
+ * With a full tree already read, or the slim list unreadable, it answers the full tree.
+ */
+export const openAlbumDirectory = async (
+  libraryScope?: LibraryViewScope,
+): Promise<{ tree: AlbumTreeResponseDto; partial: boolean }> => {
+  watchAccess();
+  const key = libraryScope ?? '';
+  if (opened.has(key) || entries.has(key)) {
+    return { tree: await loadAlbumTree(libraryScope), partial: false };
+  }
+  opened.add(key);
+  const generation = access.generation;
+  const full = read(key, libraryScope).then((tree) => ({ tree, partial: false }));
+  const slim = railSession
+    .loadAlbums(libraryScope)
+    .then((records) => ({ tree: directoryFromRail(records), partial: true }))
+    .catch(() => full);
+  const first = await Promise.race([full, slim]);
+  if (generation !== access.generation) {
+    // the library locked or an album went away meanwhile: neither answer may be shown
+    return { tree: await loadAlbumTree(libraryScope), partial: false };
+  }
+  if (first.partial) {
+    const arrived = () => {
+      if (generation !== access.generation) {
+        return;
+      }
+      const entry = entries.get(key);
+      if (entry) {
+        entry.fresh = true;
+      }
+      // after a failed read the loader asks once more, and says so if that fails too
+      void invalidate('album:data');
+    };
+    void full.catch(() => {}).then(arrived);
+  }
+  return first;
+};
+
+/**
+ * After an edit made here: drop every cached tree so the re-run loaders wait for the new one, and read the
+ * slim lists the album page and the pickers draw from again.
+ */
+export const refreshAlbumTrees = async () => {
+  // a read from before the edit may still be under way: its answer is not kept
+  forgetAlbumTrees();
+  await Promise.all([railSession.refreshKept(), invalidate('album:data')]);
 };

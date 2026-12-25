@@ -1,10 +1,14 @@
 import { AlbumKind, AlbumUserRole, type AlbumResponseDto, type AlbumTreeResponseDto } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import {
   albumsSharedWith,
-  albumAncestors,
+  albumAncestorsIn,
+  albumsById,
+  laysOutFromRail,
+  directoryFromRail,
+  directoryAlbums,
   arrangeInGroup,
   browseAlbumDirectory,
   canEdit,
@@ -253,8 +257,8 @@ describe('album directory rules', () => {
     const withOther = tree({
       collections: [...directory.collections, { collection: readOnly, albums: [], albumCount: 0, assetCount: 0 }],
     });
-    expect(moveTargets(withOther, rockies, 'me').map(({ collection }) => collection.id)).toEqual(['family', 'winter']);
-    expect(moveTargets(withOther, family, 'me')).toEqual([]);
+    expect(moveTargets(directoryAlbums(withOther), rockies, 'me').map(({ id }) => id)).toEqual(['family', 'winter']);
+    expect(moveTargets(directoryAlbums(withOther), family, 'me')).toEqual([]);
   });
 
   it('lists the other members for the avatar stack', () => {
@@ -466,19 +470,35 @@ describe('nested album organization', () => {
     collections: [{ collection: child, albums: [leaf], albumCount: 1, assetCount: 0 }],
     albums: [root, other],
   });
+  it('looks through a large library a fixed number of times, not once per album', () => {
+    let reads = 0;
+    const albums = Array.from({ length: 1000 }, (_, index) => {
+      const id = `album-${index}`;
+      return Object.defineProperty(owned({ albumName: id, parentId: index ? 'album-0' : null }), 'id', {
+        get: () => {
+          reads++;
+          return id;
+        },
+      });
+    });
+    expect(moveTargets(albums, albums[999], 'me')).toHaveLength(999);
+    // it was a million and more when each album looked itself up in a new list of all of them
+    expect(reads).toBeLessThan(albums.length * 20);
+  });
+
   it('offers albums as parents but excludes the moving subtree', () => {
-    expect(moveTargets(nested, root, 'me').map(({ collection }) => collection.id)).toEqual(['other']);
+    expect(moveTargets(directoryAlbums(nested), root, 'me').map(({ id }) => id)).toEqual(['other']);
     expect(
-      moveTargets(nested, leaf, 'me')
-        .map(({ collection }) => collection.id)
+      moveTargets(directoryAlbums(nested), leaf, 'me')
+        .map(({ id }) => id)
         .sort(),
     ).toEqual(['child', 'other', 'root']);
     expect(canDropOnCollection(child, other, 'me')).toBe(true);
     expect(canTakeOut(child, 'me')).toBe(true);
   });
   it('builds full breadcrumbs and stops at unavailable ancestors', () => {
-    expect(albumAncestors(nested, leaf).map(({ id }) => id)).toEqual(['root', 'child']);
-    expect(albumAncestors(tree({ albums: [leaf] }), leaf)).toEqual([]);
+    expect(albumAncestorsIn(albumsById(nested), leaf).map(({ id }) => id)).toEqual(['root', 'child']);
+    expect(albumAncestorsIn(albumsById(tree({ albums: [leaf] })), leaf)).toEqual([]);
   });
 });
 
@@ -537,4 +557,60 @@ describe('albums shared with someone (FL-2121)', () => {
     expect(result.map(({ album: { id } }) => id)).toEqual(['newest', 'family', 'filed-by-me']);
     expect(result[1]).toMatchObject({ inside: 1 });
   });
+});
+
+describe('the directory drawn from the slim list', () => {
+  const friend = userAdminFactory.build({ id: 'friend' });
+  const family = owned({ id: 'family', albumName: 'Family', kind: AlbumKind.Collection, assetCount: 0 });
+  const dated = (id: string, day: string, more: Partial<AlbumResponseDto> = {}) =>
+    owned({
+      id,
+      albumName: id,
+      assetCount: 2,
+      startDate: `${day}T00:00:00.000Z`,
+      endDate: `${day}T00:00:00.000Z`,
+      ...more,
+    });
+  const inside = dated('inside', '2024-05-01', { parentId: 'family' });
+  const full = tree({
+    collections: [{ collection: family, albums: [inside], albumCount: 1, assetCount: 2 }],
+    albums: [
+      dated('old', '2020-01-01'),
+      dated('new', '2026-01-01'),
+      dated('empty', '2026-02-01', { assetCount: 0 }),
+      dated('theirs', '2023-01-01', {
+        shared: true,
+        albumUsers: [
+          { user: friend, role: AlbumUserRole.Owner },
+          { user: me, role: AlbumUserRole.Viewer },
+        ],
+      }),
+    ],
+    spaces: [dated('space', '2025-01-01', { kind: AlbumKind.Space })],
+  });
+  const slim = directoryFromRail(railOf(directoryAlbums(full), 'me').albums);
+
+  it.each([
+    { sort: 'date', group: 'kind', filter: 'all' },
+    { sort: 'title', group: 'year', filter: 'owned' },
+    { sort: 'items', group: 'none', filter: 'shared' },
+    { sort: 'modified', group: 'month', filter: 'all' },
+  ] as const)('lays the page out as the full one does: $sort, $group, $filter', (chosen) => {
+    const view = { ...defaultAlbumDirectoryView, ...chosen };
+    expect(laysOutFromRail(view)).toBe(true);
+    const layout = (from: AlbumTreeResponseDto) => {
+      const browse = browseAlbumDirectory(from, { ...view, inside: null, search: '', userId: 'me' });
+      return {
+        groups: browse.groups.map(({ id, albums }) => [id, albums.map((album) => album.id)]),
+        inside: browse.inside,
+        totals: browse.totals,
+      };
+    };
+    expect(layout(slim)).toEqual(layout(full));
+  });
+
+  it.each([{ sort: 'custom' }, { group: 'owner' }, { group: 'source' }, { filter: 'folders' }] as const)(
+    'waits for the full tree when the view needs it: %o',
+    (chosen) => expect(laysOutFromRail({ ...defaultAlbumDirectoryView, ...chosen })).toBe(false),
+  );
 });

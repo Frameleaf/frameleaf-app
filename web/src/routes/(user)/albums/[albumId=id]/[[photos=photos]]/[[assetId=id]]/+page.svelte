@@ -26,14 +26,8 @@
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
-  import {
-    albumAncestors,
-    canEdit,
-    directoryAlbums,
-    isOwner,
-    moveTargets,
-    removalOutcome,
-  } from '$lib/frameleaf/album-directory';
+  import { albumAncestorsIn, canEdit, isOwner, moveTargets, removalOutcome } from '$lib/frameleaf/album-directory';
+  import { descendantIds } from '$lib/frameleaf/album-tree';
   import { refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import {
@@ -48,6 +42,7 @@
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { HERO_PAGE_ATTRIBUTE, HERO_SHARED_ATTRIBUTE } from '$lib/frameleaf/motion';
   import { rememberOpenedAlbum } from '$lib/frameleaf/pinned-albums';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { albumSearchContext } from '$lib/frameleaf/search-context';
   import { loadAllTags } from '$lib/frameleaf/tag-store';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -91,7 +86,7 @@
   } from '@frameleaf/sdk';
   import { CommandPaletteDefaultProvider, Theme as UiTheme, themeManager, toastManager } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiImagePlusOutline } from '@mdi/js';
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData as AlbumPageData } from './$types';
 
@@ -153,8 +148,8 @@
   const isCollectionAlbum = $derived(currentAlbum.kind === AlbumKind.Collection);
   const isSharedSpace = $derived(currentAlbum.kind === AlbumKind.Space);
   const activeSearchQuery = $derived(albumSearchContext(new URL(page.url.href), currentAlbum));
-  const isDesignWorkspace = $derived(activeSearchQuery.filter.libraryScope === LibraryViewScope.Design);
-  const activeWorkspaceTree = $derived(isDesignWorkspace ? data.workspaceTrees[1] : data.workspaceTrees[0]);
+  const workspaceScope = $derived(activeSearchQuery.filter.libraryScope);
+  const isDesignWorkspace = $derived(workspaceScope === LibraryViewScope.Design);
   const surfaceTheme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
 
   const archiveDownloadName = $derived(
@@ -171,20 +166,24 @@
   );
   const hasMultipleMembers = $derived(currentAlbum.albumUsers.length > 1);
 
-  const allDirectoryAlbums = $derived(directoryAlbums(activeWorkspaceTree));
+  /** Every album of this workspace, as the sidebar keeps them: enough for all this page says about other albums. */
+  const allDirectoryAlbums = $derived(railSession.albums[workspaceScope ?? '']?.records ?? []);
+  $effect(() => {
+    void currentAlbumId;
+    const scope = workspaceScope;
+    // Best effort: without the list the album itself still shows.
+    untrack(() => void railSession.loadAlbums(scope, { refresh: true }).catch(() => {}));
+  });
   const nestedChildAlbums = $derived(allDirectoryAlbums.filter((entry) => entry.parentId === currentAlbum.id));
-  const breadcrumbAncestors = $derived(albumAncestors(activeWorkspaceTree, currentAlbum));
+  const breadcrumbAncestors = $derived(
+    albumAncestorsIn(new Map(allDirectoryAlbums.map((entry) => [entry.id, entry])), currentAlbum),
+  );
   const parentAlbum = $derived(breadcrumbAncestors.at(-1));
-  const destinationCollections = $derived(
-    moveTargets(activeWorkspaceTree, currentAlbum, activeUserId).map((target) => target.collection),
-  );
-  const subtreeAlbums = $derived(
-    allDirectoryAlbums.filter(
-      (entry) =>
-        entry.id === currentAlbum.id ||
-        albumAncestors(activeWorkspaceTree, entry).some((ancestor) => ancestor.id === currentAlbum.id),
-    ),
-  );
+  const destinationCollections = $derived(moveTargets(allDirectoryAlbums, currentAlbum, activeUserId));
+  const subtreeAlbums = $derived.by(() => {
+    const below = descendantIds(allDirectoryAlbums, currentAlbum.id);
+    return allDirectoryAlbums.filter(({ id }) => id === currentAlbum.id || below.has(id));
+  });
   const subtreeAssetTotal = $derived(subtreeAlbums.reduce((sum, entry) => sum + entry.assetCount, 0));
 
   const displayedAssetCount = $derived.by(() => {
@@ -695,11 +694,22 @@
     void goto(updatedUrl, { replace: true, reset: false });
   }
 
-  onNavigate(async (navigation) => {
-    const hasNestedInAnyTree = data.workspaceTrees.some((workspaceTree) =>
-      directoryAlbums(workspaceTree).some((entry) => entry.parentId === currentAlbum.id),
-    );
+  /** Whether an album sits inside this one, in either workspace, as the server has it now. Yes when that can't be read. */
+  const mayHoldAlbums = async (albumId: string) => {
+    try {
+      const lists = await Promise.all(
+        [undefined, LibraryViewScope.Design].map(async (scope) => {
+          await railSession.refreshAlbums(scope);
+          return railSession.loadAlbums(scope);
+        }),
+      );
+      return lists.flat().some(({ parentId }) => parentId === albumId);
+    } catch {
+      return true;
+    }
+  };
 
+  onNavigate(async (navigation) => {
     const isAbandonedDraft =
       !pickingPhotosForAlbum &&
       !isAlbumsRoute(navigation.to?.route.id) &&
@@ -708,10 +718,9 @@
       !currentAlbum.albumName &&
       bookmarkTotal === 0 &&
       nestedChildAlbums.length === 0 &&
-      !hasNestedInAnyTree &&
       isOwner(currentAlbum, activeUserId);
 
-    if (isAbandonedDraft) {
+    if (isAbandonedDraft && !(await mayHoldAlbums(currentAlbum.id))) {
       await handleDeleteAlbum(currentAlbum, { notify: false });
     }
   });

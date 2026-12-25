@@ -2,18 +2,11 @@
   import AlbumDestinationPicker from '$lib/components/frameleaf/AlbumDestinationPicker.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { uploadAssetsStore } from '$lib/stores/upload';
   import { fileUploadHandler } from '$lib/utils/file-uploader';
   import { handleError } from '$lib/utils/handle-error';
-  import {
-    addBookmarksToAlbum,
-    createBookmark,
-    getAllAlbums,
-    LibraryScope,
-    LibraryViewScope,
-    previewBookmark,
-    type AlbumResponseDto,
-  } from '@frameleaf/sdk';
+  import { addBookmarksToAlbum, createBookmark, LibraryScope, LibraryViewScope, previewBookmark } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
@@ -40,7 +33,7 @@
   let title = $state('');
   let note = $state('');
   let collection = $state<string | null>(null);
-  let albums = $state<AlbumResponseDto[]>([]);
+  const albums = $derived(railSession.listed(LibraryViewScope.Design));
   let busy = $state(false);
   let touched = $state(false);
   /** What the page gave; `titleEdited` keeps a title the person typed. */
@@ -66,8 +59,8 @@
         if (initialUrl) {
           void read();
         }
-        void getAllAlbums({ libraryScope: LibraryViewScope.Design })
-          .then((loaded) => (albums = loaded))
+        void railSession
+          .loadListed(LibraryViewScope.Design)
           .catch((error: unknown) => handleError(error, $t('frameleaf_boards_save_link_failed')));
       });
     }

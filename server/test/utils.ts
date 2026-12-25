@@ -453,6 +453,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
     write(undefined as never, mocks.album as never),
   );
   mocks.albumSummary.getByIds.mockResolvedValue([]);
+  mocks.album.getCovers.mockResolvedValue([]);
   mocks.albumSummary.getChangedAt.mockResolvedValue([]);
 
   mocks.legacyContact.getContact.mockResolvedValue(undefined);

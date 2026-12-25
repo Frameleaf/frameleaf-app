@@ -15188,7 +15188,7 @@
     },
     "/albums/recently-added": {
       "get": {
-        "description": "Returns the albums the user may add to, the one that most recently received an item first.",
+        "description": "Returns the albums the user last added items to (usedAlbumIds), or, until there are any, the ones that most recently received an item (albumIds).",
         "operationId": "getRecentlyAddedAlbums",
         "parameters": [
           {
@@ -15329,7 +15329,7 @@
             "api_key": []
           }
         ],
-        "summary": "Retrieve the counts and dates of some albums",
+        "summary": "Retrieve the counts, dates and covers of some albums",
         "tags": [
           "Albums"
         ],
@@ -15358,6 +15358,15 @@
             "in": "query",
             "schema": {
               "$ref": "#/components/schemas/LibraryViewScope"
+            }
+          },
+          {
+            "name": "sharedOnly",
+            "required": false,
+            "in": "query",
+            "description": "Return only shared spaces and the albums other people share with you, not the albums you own",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -93722,7 +93731,7 @@
   "info": {
     "title": "Frameleaf",
     "description": "Frameleaf API",
-    "version": "1.4.11",
+    "version": "1.4.12",
     "contact": {}
   },
   "tags": [
@@ -99328,6 +99337,11 @@
             "nullable": true,
             "type": "string"
           },
+          "endDate": {
+            "description": "End date (latest asset)",
+            "format": "date-time",
+            "type": "string"
+          },
           "icon": {
             "description": "Icon: a Material Design Icons name or legacy key (null = default icon)",
             "nullable": true,
@@ -99336,6 +99350,10 @@
           "id": {
             "description": "Album ID",
             "type": "string"
+          },
+          "isHidden": {
+            "description": "True for one of your smart albums that you hid from your library; album pickers leave it out",
+            "type": "boolean"
           },
           "isLocked": {
             "description": "The owner chose to lock this album",
@@ -99372,9 +99390,19 @@
             "nullable": true,
             "type": "number"
           },
+          "startDate": {
+            "description": "Start date (earliest asset)",
+            "format": "date-time",
+            "type": "string"
+          },
           "statsPending": {
             "description": "True while this album's count is still being worked out for this viewer; assetCount is 0 until then.",
             "type": "boolean"
+          },
+          "updatedAt": {
+            "description": "Last update date",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -99391,7 +99419,8 @@
           "role",
           "shared",
           "smartRuleId",
-          "sortOrder"
+          "sortOrder",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -99413,7 +99442,7 @@
       "AlbumRecentlyAddedResponseDto": {
         "properties": {
           "albumIds": {
-            "description": "Albums the user may add to, the one that most recently received an item first",
+            "description": "Albums the user may add to, the one that most recently received an item first. A stand-in until the user has added to an album: empty once usedAlbumIds has any.",
             "items": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -100002,6 +100031,11 @@
       },
       "AlbumStatsItemDto": {
         "properties": {
+          "albumThumbnailAssetId": {
+            "description": "Cover the user may open, as GET /albums sends it (null = none)",
+            "nullable": true,
+            "type": "string"
+          },
           "assetCount": {
             "description": "Number of assets",
             "maximum": 9007199254740991,
@@ -100318,6 +100352,10 @@
         "properties": {
           "libraryScope": {
             "$ref": "#/components/schemas/LibraryViewScope"
+          },
+          "sharedOnly": {
+            "description": "Return only shared spaces and the albums other people share with you, not the albums you own",
+            "type": "boolean"
           },
           "standaloneLimit": {
             "description": "Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)",

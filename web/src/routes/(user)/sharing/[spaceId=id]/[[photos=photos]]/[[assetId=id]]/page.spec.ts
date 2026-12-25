@@ -37,16 +37,9 @@ beforeEach(() => {
   vi.mocked(getSharedSpacePreview).mockResolvedValue(preview(true));
 });
 
-it('knows the collections too, so their owner can share one that is only listed (FL-2070)', async () => {
+it('opens without reading the album directory, which the page takes from the sidebar', async () => {
   const space = albumFactory.build({ id: 'space', kind: AlbumKind.Space });
-  const collection = albumFactory.build({ id: 'collection', kind: AlbumKind.Collection });
-  const inside = albumFactory.build({ id: 'inside', kind: AlbumKind.Album, parentId: 'collection' });
   vi.mocked(getAlbumInfo).mockResolvedValue(space);
-  vi.mocked(getAlbumTree).mockResolvedValue({
-    collections: [{ collection, albums: [inside], albumCount: 1, assetCount: 0 }],
-    albums: [],
-    spaces: [space],
-  });
   vi.mocked(getSharedSpaceAlbums).mockResolvedValue({ albums: [] });
   vi.mocked(getSharedSpaceMembers).mockResolvedValue({ members: [] } as never);
   vi.mocked(getSharedSpacePeople).mockResolvedValue([] as never);
@@ -60,7 +53,8 @@ it('knows the collections too, so their owner can share one that is only listed 
     depends: vi.fn(),
   } as never);
 
-  expect(data!.albums!.map(({ id }) => id)).toEqual(expect.arrayContaining(['collection', 'inside']));
+  expect(data).toMatchObject({ space: { id: 'space' }, linkedAlbums: [] });
+  expect(getAlbumTree).not.toHaveBeenCalled();
 });
 
 it('shows someone invited the invitation, and asks nothing a member would (FL-2320)', async () => {

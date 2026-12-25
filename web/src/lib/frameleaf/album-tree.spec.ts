@@ -265,6 +265,7 @@ describe('buildRailAlbumTree', () => {
     smartRuleId: null,
     assetCount: 2,
     bookmarkCount: 3,
+    updatedAt: '2026-01-01T00:00:00.000Z',
   });
 
   it('nests each album under its parent and splits the roots as the hierarchy does', () => {

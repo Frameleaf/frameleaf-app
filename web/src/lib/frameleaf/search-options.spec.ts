@@ -4,7 +4,7 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { loadFilterPanelOptions, loadPaletteCount, sharedSearchSuggestions } from '$lib/frameleaf/search-options';
 import { invalidateTags } from '$lib/frameleaf/tag-store';
 import { eventManager } from '$lib/managers/event-manager.svelte';
-import { albumFactory } from '@test-data/factories/album-factory';
+import { albumFactory, railOf } from '@test-data/factories/album-factory';
 
 beforeEach(() => {
   // nothing kept from the test before
@@ -13,17 +13,22 @@ beforeEach(() => {
   sdkMock.getAllPeople.mockResolvedValue({ people: [], hasNextPage: false, hidden: 0, total: 0 });
   sdkMock.getAllPets.mockResolvedValue([]);
   sdkMock.getAllTags.mockResolvedValue([]);
-  sdkMock.getAllAlbums.mockResolvedValue([]);
+  sdkMock.getAlbumRail.mockResolvedValue({ albums: [] });
   sdkMock.getSearchSuggestions.mockResolvedValue([]);
   sdkMock.getVisitedLandmarks.mockResolvedValue([]);
 });
 it('loads album vocabulary for the selected workspace with nested names', async () => {
-  sdkMock.getAllAlbums.mockResolvedValue([
-    albumFactory.build({ id: 'root', albumName: 'Brand' }),
-    albumFactory.build({ id: 'child', albumName: 'Packaging', parentId: 'root' }),
-  ]);
+  sdkMock.getAlbumRail.mockResolvedValue(
+    railOf(
+      [
+        albumFactory.build({ id: 'root', albumName: 'Brand' }),
+        albumFactory.build({ id: 'child', albumName: 'Packaging', parentId: 'root' }),
+      ],
+      'me',
+    ),
+  );
   const result = await loadFilterPanelOptions(undefined, LibraryViewScope.Design);
-  expect(sdkMock.getAllAlbums).toHaveBeenCalledWith({ libraryScope: LibraryViewScope.Design });
+  expect(sdkMock.getAlbumRail).toHaveBeenCalledWith({ libraryScope: LibraryViewScope.Design });
   expect(result.albums[1]).toEqual({ value: 'child', label: 'Brand / Packaging' });
 });
 
@@ -34,7 +39,7 @@ describe('filter panel vocabularies kept for the session', () => {
       sdkMock.getAllPeople,
       sdkMock.getAllPets,
       sdkMock.getAllTags,
-      sdkMock.getAllAlbums,
+      sdkMock.getAlbumRail,
       sdkMock.getSearchSuggestions,
       sdkMock.getVisitedLandmarks,
       sdkMock.getUserPlaces,
@@ -56,7 +61,7 @@ describe('filter panel vocabularies kept for the session', () => {
     await loadFilterPanelOptions();
     await loadFilterPanelOptions(undefined, LibraryViewScope.Design);
     await loadFilterPanelOptions(undefined, LibraryViewScope.Design);
-    expect(sdkMock.getAllAlbums.mock.calls).toEqual([[{}], [{ libraryScope: LibraryViewScope.Design }]]);
+    expect(sdkMock.getAlbumRail.mock.calls).toEqual([[{}], [{ libraryScope: LibraryViewScope.Design }]]);
   });
 
   it('reads the tags again after a tag changes, and nothing else', async () => {
@@ -78,20 +83,20 @@ describe('filter panel vocabularies kept for the session', () => {
     await loadFilterPanelOptions();
     change();
     await loadFilterPanelOptions();
-    expect(sdkMock.getAllAlbums).toHaveBeenCalledTimes(albums);
+    expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(albums);
     expect(sdkMock.getAllPeople).toHaveBeenCalledTimes(people);
   });
 
   it('shows what could be read when one vocabulary fails, asks for that one again and keeps the rest', async () => {
     sdkMock.getAllPets.mockRejectedValueOnce(new Error('unavailable'));
-    sdkMock.getAllAlbums.mockResolvedValue([albumFactory.build({ id: 'a', albumName: 'Trips' })]);
+    sdkMock.getAlbumRail.mockResolvedValue(railOf([albumFactory.build({ id: 'a', albumName: 'Trips' })], 'me'));
     const first = await loadFilterPanelOptions();
     expect(first.pets).toEqual([]);
     expect(first.albums).toEqual([{ value: 'a', label: 'Trips' }]);
 
     await loadFilterPanelOptions();
     expect(sdkMock.getAllPets).toHaveBeenCalledTimes(2);
-    expect(sdkMock.getAllAlbums).toHaveBeenCalledTimes(1);
+    expect(sdkMock.getAlbumRail).toHaveBeenCalledTimes(1);
   });
 
   it('gives a caller that has gone its abort, and keeps the answer for the next one', async () => {

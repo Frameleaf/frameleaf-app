@@ -1,11 +1,12 @@
 import {
   AlbumKind,
   AlbumUserRole,
-  type AlbumCollectionResponseDto,
+  type AlbumRailItemDto,
   type AlbumResponseDto,
   type AlbumTreeResponseDto,
   type UserResponseDto,
 } from '@frameleaf/sdk';
+import type { AnyAlbum } from '$lib/frameleaf/album-tree';
 
 /*
  * FL-1836 (approved design 2026-11-27, prototype `src/AlbumsV2.jsx`): one Albums page with one structure at
@@ -693,6 +694,34 @@ export const placeBefore = (ids: string[], albumId: string, targetId: string): s
   return next.every((id, index) => id === ids[index]) ? undefined : next;
 };
 
+/**
+ * The directory drawn from the slim list, to look at until the full one is read: every name, place, count and
+ * date, but no covers, members, descriptions or sources. Nothing may be changed from it.
+ */
+export const directoryFromRail = (records: AlbumRailItemDto[]): AlbumTreeResponseDto => {
+  const albums = records.map((record): AlbumResponseDto => ({
+    ...record,
+    description: '',
+    createdAt: record.updatedAt,
+    albumThumbnailAssetId: null,
+    albumUsers: [],
+    hasSharedLink: false,
+    isActivityEnabled: false,
+  }));
+  return {
+    // the page nests by parentId, so the albums inside need not be repeated here
+    collections: albums
+      .filter(({ kind }) => kind === AlbumKind.Collection)
+      .map((collection) => ({ collection, albums: [], albumCount: 0, assetCount: collection.assetCount })),
+    albums: albums.filter(({ kind }) => kind === AlbumKind.Album),
+    spaces: albums.filter(({ kind }) => kind === AlbumKind.Space),
+  };
+};
+
+/** Whether the page can be laid out from the slim list, which can't tell sources, owners or the custom order. */
+export const laysOutFromRail = ({ sort, group, filter }: AlbumDirectoryView): boolean =>
+  sort !== 'custom' && group !== 'source' && group !== 'owner' && filter !== 'folders';
+
 /** The legacy directory is a flat projection; parent IDs retain the full hierarchy. */
 export const directoryAlbums = (tree: AlbumTreeResponseDto): AlbumResponseDto[] => [
   ...tree.collections.flatMap(({ collection, albums }) => [collection, ...albums]),
@@ -729,14 +758,10 @@ export const albumsSharedWith = (tree: AlbumTreeResponseDto, userId: string): Sh
 /** Every album of a directory by id. Build it once when asking about many albums (`albumAncestorsIn`). */
 export const albumsById = (tree: AlbumTreeResponseDto) => new Map(directoryAlbums(tree).map((item) => [item.id, item]));
 
-export const albumAncestors = (tree: AlbumTreeResponseDto, album: AlbumResponseDto): AlbumResponseDto[] =>
-  albumAncestorsIn(albumsById(tree), album);
+type AlbumPlace = Pick<AlbumResponseDto, 'id' | 'parentId'>;
 
-export const albumAncestorsIn = (
-  visible: Map<string, AlbumResponseDto>,
-  album: AlbumResponseDto,
-): AlbumResponseDto[] => {
-  const ancestors: AlbumResponseDto[] = [];
+export const albumAncestorsIn = <T extends AlbumPlace>(visible: Map<string, T>, album: AlbumPlace): T[] => {
+  const ancestors: T[] = [];
   const visited = new Set([album.id]);
   let parent = album.parentId ? visible.get(album.parentId) : undefined;
   while (parent && !visited.has(parent.id)) {
@@ -763,31 +788,19 @@ export const canDropOnCollection = (
 export const canTakeOut = (album: AlbumResponseDto | undefined, userId: string): boolean =>
   !!album && album.kind !== AlbumKind.Space && album.parentId !== null && isOwner(album, userId);
 
-/** Editable parents, excluding the moving node and all of its visible descendants. */
-export const moveTargets = (
-  tree: AlbumTreeResponseDto,
-  album: AlbumResponseDto,
-  userId: string,
-): AlbumCollectionResponseDto[] => {
-  const all = directoryAlbums(tree);
+/** Editable parents by name, excluding the moving node and all of its visible descendants. */
+export const moveTargets = <T extends AnyAlbum>(all: T[], album: AlbumPlace, userId: string): T[] => {
+  // One lookup for them all: this runs whenever an album opens, over every album there is.
+  const byId = new Map(all.map((item) => [item.id, item]));
   return all
     .filter(
       (candidate) =>
         candidate.kind !== AlbumKind.Space &&
         candidate.id !== album.id &&
         canEdit(candidate, userId) &&
-        albumAncestors(tree, candidate).every(({ id }) => id !== album.id),
+        albumAncestorsIn(byId, candidate).every(({ id }) => id !== album.id),
     )
-    .sort((a, b) => a.albumName.localeCompare(b.albumName))
-    .map((collection) => {
-      const albums = all.filter(({ parentId }) => parentId === collection.id);
-      return {
-        collection,
-        albums,
-        albumCount: albums.length,
-        assetCount: albums.reduce((total, child) => total + child.assetCount, collection.assetCount),
-      };
-    });
+    .sort((a, b) => a.albumName.localeCompare(b.albumName));
 };
 
 /** "Aug 2026", "Jun – Aug 2026" or "2025 – 2026" for a run of capture dates. */

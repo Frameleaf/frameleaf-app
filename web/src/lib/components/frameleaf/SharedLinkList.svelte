@@ -26,13 +26,13 @@
   import { asDirectImageUrl, asUrl } from '$lib/services/shared-link.service';
   import { copyToClipboard } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import {
-    getAllAlbums,
+    AlbumUserRole,
     getSharedLinkById,
     getSharedLinkPage,
     removeSharedLink,
     SharedLinkType,
-    type AlbumResponseDto,
     type SharedLinkResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
@@ -103,7 +103,7 @@
   let deleteOpen = $state(false);
   let pickOpen = $state(false);
 
-  let albums: AlbumResponseDto[] = $state([]);
+  const albums = $derived(railSession.listed().filter(({ role }) => role === AlbumUserRole.Owner));
   let pickAlbumId = $state('');
 
   const PAGE_SIZE = 60;
@@ -334,7 +334,7 @@
     dialog = { kind: 'pick' };
     pickOpen = true;
     try {
-      albums = await getAllAlbums({ isOwned: true });
+      await railSession.loadListed();
       pickAlbumId = albums[0]?.id ?? '';
     } catch (error) {
       pickOpen = false;
@@ -342,11 +342,13 @@
     }
   };
 
-  const startCreateFromAlbum = () => {
+  const startCreateFromAlbum = async () => {
     const album = albums.find((entry) => entry.id === pickAlbumId);
     if (!album) {
       return;
     }
+    await railSession.loadCovers([album.id]);
+    const cover = railSession.covers.get(album.id);
     pickOpen = false;
     dialog = {
       kind: 'create',
@@ -354,7 +356,7 @@
         type: SharedLinkType.Album,
         albumId: album.id,
         name: album.albumName,
-        previewAssetIds: album.albumThumbnailAssetId ? [album.albumThumbnailAssetId] : [],
+        previewAssetIds: cover ? [cover] : [],
         count: album.assetCount,
       },
     };
@@ -629,7 +631,9 @@
   {#snippet actions()}
     <Button onclick={() => (pickOpen = false)}>{$t('cancel')}</Button>
     {#if albums.length}
-      <Button variant="primary" disabled={!pickAlbumId} onclick={startCreateFromAlbum}>{$t('continue')}</Button>
+      <Button variant="primary" disabled={!pickAlbumId} onclick={() => void startCreateFromAlbum()}
+        >{$t('continue')}</Button
+      >
     {/if}
   {/snippet}
 </Dialog>

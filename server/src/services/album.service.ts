@@ -19,6 +19,7 @@ import { OnEvent } from 'src/decorators.js';
 import {
   ALBUM_FOLDER_SECTION_ITEMS,
   AddUsersDto,
+  AlbumCover,
   AlbumDescendantCountResponseDto,
   AlbumFoldersResponseDto,
   AlbumFoldersUpdateDto,
@@ -440,14 +441,20 @@ export class AlbumService extends BaseService {
     const libraryScope = dto.libraryScope ?? LibraryScope.Personal;
     // FL-780 (TM-5): a connected app is never told a Locked album exists
     const locked = auth.oauthApp ? { excludeLocked: true } : {};
-    const [albumIds, usedAlbumIds] = await Promise.all([
-      this.albumRepository.getRecentlyAddedIds(auth.user.id, { ...this.nsfwOptions(auth), libraryScope, ...locked }),
-      // FL-1814: nor does "Used lately" offer a Locked album to a session that has not entered the PIN.
-      this.albumRepository.getRecentlyUsedIds(auth.user.id, {
-        libraryScope,
-        ...(auth.oauthApp || !auth.session?.hasElevatedPermission ? { excludeLocked: true } : {}),
-      }),
-    ]);
+    // FL-1814: nor does "Used lately" offer a Locked album to a session that has not entered the PIN.
+    const usedAlbumIds = await this.albumRepository.getRecentlyUsedIds(auth.user.id, {
+      libraryScope,
+      ...(auth.oauthApp || !auth.session?.hasElevatedPermission ? { excludeLocked: true } : {}),
+    });
+    // The stand-in ranks every item of every album, which is slow in a large library: only when it is needed.
+    const albumIds =
+      usedAlbumIds.length > 0
+        ? []
+        : await this.albumRepository.getRecentlyAddedIds(auth.user.id, {
+            ...this.nsfwOptions(auth),
+            libraryScope,
+            ...locked,
+          });
     return { albumIds, usedAlbumIds };
   }
 
@@ -681,12 +688,13 @@ export class AlbumService extends BaseService {
 
   private async loadDirectory(
     auth: AuthDto,
-    dto: AlbumViewDto,
+    dto: AlbumViewDto & Pick<AlbumTreeQueryDto, 'sharedOnly'>,
   ): Promise<{ tree: AlbumTreeResponseDto; positions: Map<string, number> }> {
     const privacyOptions = this.nsfwOptions(auth);
     const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
     const albums: MapAlbumDto[] = await this.albumRepository.getAll(auth.user.id, {
       libraryScope: dto.libraryScope ?? LibraryScope.Personal,
+      ...(dto.sharedOnly && { sharedOnly: true }),
       ...(hiddenPartnerAlbums.length > 0 ? { excludeIds: hiddenPartnerAlbums } : {}),
     });
     if (albums.length === 0) {
@@ -705,7 +713,7 @@ export class AlbumService extends BaseService {
 
   /**
    * FL-1791: the directory for the library rail. The same albums, parents and order as
-   * `getHierarchy`, read without members, shared links, covers, dates, origins or folder sources.
+   * `getHierarchy`, read without members, shared links, covers, origins or folder sources.
    */
   async getRail(auth: AuthDto, dto: AlbumViewDto = {}): Promise<AlbumRailResponseDto> {
     const hiddenPartnerAlbums = await this.hiddenPartnerAlbumIds(auth.user.id);
@@ -720,15 +728,17 @@ export class AlbumService extends BaseService {
     }
 
     const ids = rows.map(({ id }) => id);
-    const [stored, smartBackedIds, ruleAlbumIds, rules, positions, bookmarkCounts, readable] = await Promise.all([
-      this.readStoredMetadata(ids, this.nsfwOptions(auth)),
-      this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
-      this.classificationRepository.getRuleAlbumIds(ids),
-      this.classificationRepository.getRules(auth.user.id),
-      this.albumRepository.getPositions(auth.user.id),
-      this.albumRepository.getBookmarkCounts(auth, ids),
-      this.readableParents(auth, rows),
-    ]);
+    const [stored, smartBackedIds, ruleAlbumIds, rules, positions, bookmarkCounts, readable, hiddenIds] =
+      await Promise.all([
+        this.readStoredMetadata(ids, this.nsfwOptions(auth)),
+        this.smartAlbumRepository.getSmartBackedAlbumKinds(ids),
+        this.classificationRepository.getRuleAlbumIds(ids),
+        this.classificationRepository.getRules(auth.user.id),
+        this.albumRepository.getPositions(auth.user.id),
+        this.albumRepository.getBookmarkCounts(auth, ids),
+        this.readableParents(auth, rows),
+        this.smartAlbumRepository.getHiddenAlbumIds(auth.user.id),
+      ]);
     // A parent the directory doesn't list can't be named by its children.
     for (const id of hiddenPartnerAlbums) {
       readable.delete(id);
@@ -738,9 +748,13 @@ export class AlbumService extends BaseService {
       ...this.withReadableParent(row, readable),
       kind: asAlbumKind(row.kind),
       assetCount: stored.metadata[row.id]?.assetCount ?? 0,
+      updatedAt: asDateTimeString(row.updatedAt),
+      startDate: asDateTimeString(stored.metadata[row.id]?.startDate ?? undefined),
+      endDate: asDateTimeString(stored.metadata[row.id]?.endDate ?? undefined),
       bookmarkCount: bookmarkCounts.get(row.id) ?? 0,
       isSmart: smartBackedIds.has(row.id) || ruleAlbumIds.has(row.id),
       smartRuleId: ruleByAlbum.get(row.id) ?? null,
+      ...(hiddenIds.has(row.id) && { isHidden: true }),
       ...(stored.pending.has(row.id) && { statsPending: true }),
     }));
     const tree = orderAlbumTree(buildAlbumTree(items), positions);
@@ -748,7 +762,8 @@ export class AlbumService extends BaseService {
   }
 
   /**
-   * FL-1791: the numbers of some albums, so a list waiting on `statsPending` asks for those alone.
+   * FL-1791: the numbers of some albums, so a list waiting on `statsPending` asks for those alone,
+   * and their covers, so a picker drawn from the rail's list asks for the rows on screen alone.
    * Albums the user cannot read are left out rather than refused: one may be deleted between asks.
    */
   async getStats(auth: AuthDto, { albumIds }: AlbumStatsDto): Promise<AlbumStatsResponseDto> {
@@ -762,10 +777,16 @@ export class AlbumService extends BaseService {
       }
     }
     const ids = [...new Set(albumIds)].filter((id) => allowed.has(id));
-    const { metadata, pending } = await this.readStoredMetadata(ids, this.nsfwOptions(auth));
+    const options = this.nsfwOptions(auth);
+    const [{ metadata, pending }, covers] = await Promise.all([
+      this.readStoredMetadata(ids, options),
+      this.albumRepository.getCovers(ids).then((rows) => this.hideNsfwAlbumThumbnails(auth, rows, options)),
+    ]);
+    const coverById = new Map(covers.map((album) => [album.id, album.albumThumbnailAssetId]));
     return {
       albums: ids.map((id) => ({
         id,
+        albumThumbnailAssetId: coverById.get(id) ?? null,
         assetCount: metadata[id]?.assetCount ?? 0,
         startDate: asDateTimeString(metadata[id]?.startDate ?? undefined),
         endDate: asDateTimeString(metadata[id]?.endDate ?? undefined),
@@ -2406,7 +2427,7 @@ export class AlbumService extends BaseService {
     });
   }
 
-  private async hideNsfwAlbumThumbnails<T extends MapAlbumDto>(
+  private async hideNsfwAlbumThumbnails<T extends AlbumCover>(
     auth: AuthDto,
     albums: T[],
     options = this.nsfwOptions(auth),

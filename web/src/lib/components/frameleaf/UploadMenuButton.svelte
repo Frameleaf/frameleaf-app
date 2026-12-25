@@ -2,7 +2,8 @@
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
-  import { flattenAlbumTargets, loadAlbumTargets } from '$lib/frameleaf/album-targets';
+  import { buildAlbumTargets, flattenAlbumTargets } from '$lib/frameleaf/album-targets';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { uploadManager } from '$lib/managers/upload-manager.svelte';
   import { fileUploadHandler, openFilePicker } from '$lib/utils/file-uploader';
@@ -31,9 +32,6 @@
     libraryScope?: LibraryScope;
   } = $props();
 
-  type Target = { id: string; name: string };
-
-  let targets: Target[] = $state([]);
   // Follows the page's album; a pick in the menu overrides it until the page's album changes.
   let target = $derived(defaultAlbumId ?? '');
   let open = $state(false);
@@ -43,7 +41,6 @@
   onDestroy(
     onLibraryAccessChange(() => {
       generation++;
-      targets = [];
       target = '';
       if (authManager.authenticated) {
         accessRevision++;
@@ -51,40 +48,34 @@
     }, authManager.user.id),
   );
   onDestroy(() => generation++);
-  // The albums are read when the menu opens, not with every page: on a large library the list is
-  // one of the biggest responses a page asks for, and most pages never open this menu. They are read
-  // again on each open, and a reading for another scope or lock state is not shown meanwhile.
-  let loadedFor = '';
+  const albumScope = $derived(libraryScope === LibraryScope.Design ? LibraryViewScope.Design : undefined);
+  // Built when the menu opens, not with every page: most pages never open it. The list the sidebar
+  // keeps shows at once and is read again on each open; a lock or another account empties it.
+  const targets = $derived(
+    open
+      ? flattenAlbumTargets(
+          buildAlbumTargets(
+            railSession.albums[albumScope ?? '']?.records ?? [],
+            authManager.user.id,
+            $t('unnamed_album'),
+          ),
+        ).sort((a, b) => a.name.localeCompare(b.name))
+      : [],
+  );
   $effect(() => {
-    const scope = libraryScope;
-    const key = `${scope}:${accessRevision}`;
+    const scope = albumScope;
+    void accessRevision;
     if (!open) {
       return;
     }
     untrack(() => {
       const version = ++generation;
       const current = authManager.captureSession();
-      if (loadedFor !== key) {
-        targets = [];
-      }
-      void loadAlbumTargets(
-        authManager.user.id,
-        $t('unnamed_album'),
-        scope === LibraryScope.Design ? LibraryViewScope.Design : undefined,
-      )
-        .then((directory) => {
-          if (current() && generation === version) {
-            targets = flattenAlbumTargets(directory)
-              .map(({ id, name }) => ({ id, name }))
-              .sort((a, b) => a.name.localeCompare(b.name));
-            loadedFor = key;
-          }
-        })
-        .catch((error) => {
-          if (current() && generation === version) {
-            handleError(error, $t('errors.frameleaf_unable_to_load_albums'));
-          }
-        });
+      railSession.refreshAlbums(scope).catch((error) => {
+        if (current() && generation === version) {
+          handleError(error, $t('errors.frameleaf_unable_to_load_albums'));
+        }
+      });
     });
   });
 

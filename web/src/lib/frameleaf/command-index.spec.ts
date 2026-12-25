@@ -1,3 +1,4 @@
+import { AlbumKind, AlbumUserRole } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
 import { describe, expect, it } from 'vitest';
 import {
@@ -190,14 +191,20 @@ describe('buildCatalogueCommands', () => {
       albums: [
         {
           id: 'a1',
-          name: 'Iceland',
+          albumName: 'Iceland',
+          parentId: null,
+          sortOrder: null,
+          role: AlbumUserRole.Owner,
+          isLocked: false,
+          isSmart: false,
+          smartRuleId: null,
           icon: null,
           color: null,
-          kind: 'album',
+          kind: AlbumKind.Album,
           assetCount: 12,
-          itemCount: 12,
+          bookmarkCount: 0,
+          updatedAt: '2026-01-01T00:00:00.000Z',
           shared: false,
-          children: [],
         },
       ],
       places: [{ field: 'city', value: 'Banff' }],
@@ -214,14 +221,20 @@ describe('buildCatalogueCommands', () => {
       albums: [
         {
           id: 's1',
-          name: 'Family',
+          albumName: 'Family',
+          parentId: null,
+          sortOrder: null,
+          role: AlbumUserRole.Owner,
+          isLocked: false,
+          isSmart: false,
+          smartRuleId: null,
           icon: null,
           color: null,
-          kind: 'space',
+          kind: AlbumKind.Space,
           assetCount: 3,
-          itemCount: 3,
+          bookmarkCount: 0,
+          updatedAt: '2026-01-01T00:00:00.000Z',
           shared: true,
-          children: [],
         },
       ],
     });

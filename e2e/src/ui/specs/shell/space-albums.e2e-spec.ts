@@ -56,8 +56,13 @@ test.describe('Whole albums in a shared space (FL-2070)', () => {
       album.kind === AlbumKind.Space ? all : [{ ...space, id: faker.string.uuid() }, album, ...all.slice(1)];
     await context.route('**/api/albums', json(listed));
     await context.route(`**/api/albums/${album.id}*`, json(album));
+    // a space's members are read from the space itself
+    await context.route(`**/api/albums/${listed[0].id}*`, json(listed[0]));
     await context.route('**/api/albums/tree*', json({ albums: listed.slice(1), collections: [], spaces: [listed[0]] }));
     await context.route('**/api/albums/hierarchy*', json({ roots: [] }));
+    // the slim list, which the Add albums and Shared spaces dialogs choose from
+    const rail = listed.map((item) => ({ ...item, role: AlbumUserRole.Owner, isSmart: false, bookmarkCount: 0 }));
+    await context.route('**/api/albums/rail*', json({ albums: rail }));
     await context.route('**/api/shared-spaces/*/**', (route) => route.fulfill({ json: {} }));
     await context.route('**/api/shared-spaces/*/members*', json({ members: [], invites: [] }));
     await context.route('**/api/shared-spaces/*/albums', (route) => route.fulfill({ json: { albums: links } }));

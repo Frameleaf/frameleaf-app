@@ -1,4 +1,4 @@
-import { AlbumKind, getAlbumInfo, HttpError } from '@frameleaf/sdk';
+import { AlbumKind, getAlbumInfo, getAlbumRail, HttpError } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { load } from './+page';
@@ -6,6 +6,7 @@ import { load } from './+page';
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   getAlbumInfo: vi.fn(),
+  getAlbumRail: vi.fn(),
   getSharedSpaceMembers: vi.fn(),
 }));
 vi.mock('@frameleaf/ui', async (importOriginal) => ({
@@ -18,9 +19,9 @@ vi.mock('@sveltejs/kit', () => ({
   }),
 }));
 vi.mock('$lib/utils/auth', () => ({ authenticate: vi.fn() }));
-vi.mock('$lib/utils/i18n', () => ({ getFormatter: () => Promise.resolve((key: string) => key) }));
-vi.mock('$lib/frameleaf/album-tree-cache', () => ({
-  loadAlbumTree: vi.fn().mockResolvedValue({ albums: [], collections: [], spaces: [] }),
+vi.mock('$lib/utils/i18n', async (original) => ({
+  ...(await original<typeof import('$lib/utils/i18n')>()),
+  getFormatter: () => Promise.resolve((key: string) => key),
 }));
 
 const loadPage = () =>
@@ -60,5 +61,15 @@ describe('album page load', () => {
     vi.mocked(getAlbumInfo).mockResolvedValue(album);
 
     await expect(loadPage()).resolves.toEqual(expect.objectContaining({ album }));
+    // it opens without waiting for the other albums, however many there are
+    expect(getAlbumRail).not.toHaveBeenCalled();
+  });
+
+  it('waits for the album list on a collection, whose page is what is inside it', async () => {
+    vi.mocked(getAlbumRail).mockResolvedValue({ albums: [] });
+    vi.mocked(getAlbumInfo).mockResolvedValue(albumFactory.build({ id: 'album-1', kind: AlbumKind.Collection }));
+
+    await loadPage();
+    expect(getAlbumRail).toHaveBeenCalledOnce();
   });
 });

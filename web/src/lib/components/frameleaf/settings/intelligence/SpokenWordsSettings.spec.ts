@@ -2,6 +2,7 @@ import { MlWorkload, MlDestinationKind } from '@frameleaf/sdk';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { deferredPromise } from '@test-data/deferred';
@@ -42,17 +43,13 @@ beforeEach(() => {
   authManager.setPreferences({} as never);
   sdkMock.getSpeechCapabilities.mockResolvedValue({ version: 1 });
   sdkMock.getSpeechStatus.mockResolvedValue(status as never);
-  sdkMock.getAllAlbums.mockResolvedValue([
-    { id: 'own', albumUsers: [{ role: 'owner', user: { id: 'owner' } }], albumName: 'My album' },
-    {
-      id: 'editor',
-      albumUsers: [
-        { role: 'owner', user: { id: 'other' } },
-        { role: 'editor', user: { id: 'owner' } },
-      ],
-      albumName: 'Shared album',
-    },
-  ] as never);
+  railSession.reset();
+  sdkMock.getAlbumRail.mockResolvedValue({
+    albums: [
+      { id: 'own', role: 'owner', albumName: 'My album' },
+      { id: 'editor', role: 'editor', albumName: 'Shared album' },
+    ],
+  } as never);
   sdkMock.getMlCapabilities.mockResolvedValue({
     workloads: [
       {
@@ -108,7 +105,7 @@ it('hides controls on an older server', async () => {
   render(SpokenWordsSettings);
   await waitFor(() => expect(sdkMock.getSpeechCapabilities).toHaveBeenCalled());
   expect(screen.queryByRole('switch')).not.toBeInTheDocument();
-  expect(sdkMock.getAllAlbums).not.toHaveBeenCalled();
+  expect(sdkMock.getAlbumRail).not.toHaveBeenCalled();
 });
 
 it('keeps the draft and focused control when same-generation progress arrives', async () => {

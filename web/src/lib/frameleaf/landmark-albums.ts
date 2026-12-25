@@ -1,7 +1,6 @@
 import {
   addAssetsToAlbum,
   createAlbum,
-  getAllAlbums,
   searchAssets,
   searchHistogram,
   SearchHistogramGranularity,
@@ -12,6 +11,7 @@ import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { chunk, resolveMatchingIds } from '$lib/frameleaf/bulk-operations';
 import type { LandmarkCard } from '$lib/frameleaf/landmarks';
 import type { LibraryViewState } from '$lib/frameleaf/library-session';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 
 /**
  * A visit to a landmark as an album (FL-356): every item taken there on a run of local days, which is
@@ -126,7 +126,7 @@ export const suggestLandmarkAlbum = async (landmarks: LandmarkCard[]): Promise<L
   if (candidates.length === 0) {
     return null;
   }
-  const albums = await getAllAlbums({});
+  const albums = await railSession.loadListed();
   const taken = new Set(albums.map(({ albumName }) => albumName));
   const notNow = new Set(readNotNow());
   for (const landmark of candidates) {

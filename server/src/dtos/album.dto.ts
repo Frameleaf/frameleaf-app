@@ -227,6 +227,9 @@ const AlbumTreeQuerySchema = AlbumViewSchema.extend({
     .describe(
       'Return only this many standalone albums, ordered by updatedAt descending (collections and spaces are returned empty)',
     ),
+  sharedOnly: stringToBool
+    .optional()
+    .describe('Return only shared spaces and the albums other people share with you, not the albums you own'),
 }).meta({ id: 'AlbumTreeQueryDto' });
 
 const GetAlbumsSchema = z
@@ -534,6 +537,13 @@ const AlbumRailItemSchema = z
       .describe('Your classification rule behind this smart album, when it is one of yours'),
     assetCount: nonNegativeIntField().describe('Number of assets'),
     bookmarkCount: nonNegativeIntField().describe('Number of links (Boards)'),
+    updatedAt: dateTimeStringField().describe('Last update date'),
+    startDate: dateTimeStringField().optional().describe('Start date (earliest asset)'),
+    endDate: dateTimeStringField().optional().describe('End date (latest asset)'),
+    isHidden: z
+      .boolean()
+      .optional()
+      .describe('True for one of your smart albums that you hid from your library; album pickers leave it out'),
     statsPending: z
       .boolean()
       .optional()
@@ -556,6 +566,11 @@ const AlbumStatsItemSchema = z
     startDate: dateTimeStringField().optional().describe('Start date (earliest asset)'),
     endDate: dateTimeStringField().optional().describe('End date (latest asset)'),
     lastModifiedAssetTimestamp: dateTimeStringField().optional().describe('Last modified asset timestamp'),
+    albumThumbnailAssetId: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('Cover the user may open, as GET /albums sends it (null = none)'),
     statsPending: z
       .boolean()
       .optional()
@@ -613,7 +628,9 @@ const AlbumRecentlyAddedResponseSchema = z
   .object({
     albumIds: z
       .array(z.uuidv4())
-      .describe('Albums the user may add to, the one that most recently received an item first'),
+      .describe(
+        'Albums the user may add to, the one that most recently received an item first. A stand-in until the user has added to an album: empty once usedAlbumIds has any.',
+      ),
     usedAlbumIds: z
       .array(z.uuidv4())
       .describe('Albums the user may add to that the user itself last added items to, most recent first'),
@@ -791,6 +808,11 @@ export class AlbumVersionsResponseDto extends createZodDto(AlbumVersionsResponse
 // ============================================================================
 // Mappers
 // ============================================================================
+
+/** What deciding whether a viewer may see an album's cover needs: the cover and whose album it is. */
+export type AlbumCover = Pick<MapAlbumDto, 'id' | 'albumThumbnailAssetId'> & {
+  albumUsers?: { role: AlbumUserRole; user: { id: string } }[];
+};
 
 export type MapAlbumDto = {
   libraryScope?: LibraryScope;

@@ -42,6 +42,7 @@
   } from '$lib/frameleaf/album-directory';
   import { pollAlbumStats } from '$lib/frameleaf/album-stats-poll.svelte';
   import { albumColorStyle } from '$lib/frameleaf/album-tree';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { pendingPins, recentAlbumIds, togglePinned } from '$lib/frameleaf/pinned-albums';
   import { canRevealNearby, createNearbyReveal } from '$lib/frameleaf/reveal-near';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -134,13 +135,18 @@
    */
   interface Props {
     tree: AlbumTreeResponseDto;
+    /**
+     * The tree is only names, counts and dates (`directoryFromRail`) and the full one is on its way: albums can
+     * be opened and searched, but nothing is offered that changes them.
+     */
+    partial?: boolean;
     /** Shared space invitations waiting for this person's answer. */
     spaceInvitations?: number;
     /** Re-fetch the tree after a change; the page owns the loader. */
     onRefresh: () => Promise<void> | void;
   }
 
-  let { tree, spaceInvitations = 0, onRefresh }: Props = $props();
+  let { tree, partial = false, spaceInvitations = 0, onRefresh }: Props = $props();
 
   const currentUserId = $derived(authManager.user.id);
   const view = $derived(normalizeAlbumDirectoryView($albumDirectoryView));
@@ -174,7 +180,12 @@
 
   /** The albums whose tile has been built. */
   const revealed = new SvelteSet<string>();
-  const nearby = createNearbyReveal((id) => revealed.add(id));
+  const nearby = createNearbyReveal((id) => {
+    revealed.add(id);
+    if (partial) {
+      railSession.wantCover(id);
+    }
+  });
   const watchNear = nearby.watch;
   const revealsAll = !canRevealNearby();
   onDestroy(() => nearby.disconnect());
@@ -400,7 +411,7 @@
   };
 
   // New albums, and a library's first load, get their numbers in the background.
-  pollAlbumStats(() => everything, refresh);
+  pollAlbumStats(() => (partial ? [] : everything), refresh);
 
   /** FL-1802: a move or a bulk change announces every album it saved; one read answers the burst. */
   const refreshSoon = debounce(() => void refresh(), 250);
@@ -467,7 +478,8 @@
   /* ---- custom order (FL-52) ---- */
   /** Arranging needs the whole group on screen, in its own order: nothing filtered, hidden, folded or cut short. */
   const reorderable = $derived(
-    view.sort === 'custom' &&
+    !partial &&
+      view.sort === 'custom' &&
       (view.filter === 'all' || pillsHidden) &&
       group === 'none' &&
       !browse.searching &&
@@ -542,7 +554,7 @@
     albumAncestorsIn(byId, target).every(({ id }) => id !== dragged?.id);
   /** In custom order everything can be dragged to arrange it; otherwise only an owner's album, to move it. */
   const canDrag = (album: AlbumResponseDto) =>
-    reorderable || (album.kind !== AlbumKind.Space && isOwner(album, currentUserId));
+    !partial && (reorderable || (album.kind !== AlbumKind.Space && isOwner(album, currentUserId)));
 
   /* ---- drag an album onto a collection shelf; touch uses Move to… ---- */
   const startDrag = (album: AlbumResponseDto) => {
@@ -619,6 +631,9 @@
   let contextMenu = $state<{ id: string; x: number; y: number } | null>(null);
   let section: HTMLElement | undefined = $state();
   const contextHolder = (target: EventTarget | null) => {
+    if (partial) {
+      return null;
+    }
     const holder =
       target instanceof Element && !target.closest('[role="menu"]')
         ? target.closest<HTMLElement>('[data-album-id]')
@@ -641,7 +656,7 @@
   };
   /** Ctrl- or Cmd-click on an album tile starts choosing with it, or adds or removes it. */
   const onClickCapture = (event: MouseEvent) => {
-    if (!(event.metaKey || event.ctrlKey) || event.button !== 0 || !(event.target instanceof Element)) {
+    if (partial || !(event.metaKey || event.ctrlKey) || event.button !== 0 || !(event.target instanceof Element)) {
       return;
     }
     if (event.target.closest('[role="menu"], .menu-root > button')) {
@@ -746,6 +761,12 @@
 </script>
 
 {#snippet menu(album: AlbumResponseDto)}
+  {#if !partial}
+    {@render commands(album)}
+  {/if}
+{/snippet}
+
+{#snippet commands(album: AlbumResponseDto)}
   {@const owner = isOwner(album, currentUserId)}
   {@const editor = canEdit(album, currentUserId)}
   {@const isAlbum = album.kind === AlbumKind.Album}
@@ -876,7 +897,7 @@
   {/if}
   {#if revealsAll || revealed.has(album.id)}
     <AlbumTile
-      {album}
+      album={partial ? { ...album, albumThumbnailAssetId: railSession.covers.get(album.id) ?? null } : album}
       {currentUserId}
       {layout}
       href={openRoute(album)}
@@ -1095,7 +1116,7 @@
               <Icon icon={mdiPlus} size="17" aria-hidden={true} />{$t('frameleaf_albums_new_album_here')}
             </button>
           {/if}
-          {#if isOwner(here, currentUserId) && !isSpace(here)}
+          {#if !partial && isOwner(here, currentUserId) && !isSpace(here)}
             <button type="button" class="fl-control" onclick={() => actions?.openMove(here)}>
               <Icon icon={mdiFolderMoveOutline} size="17" aria-hidden={true} />{$t('frameleaf_albums_move_to')}
             </button>
@@ -1201,6 +1222,7 @@
         <button
           type="button"
           class="select-toggle fl-control"
+          disabled={partial}
           aria-pressed={selecting}
           aria-label={selecting ? $t('done') : $t('select')}
           onclick={() => (selecting ? stopSelecting() : (selecting = true))}
