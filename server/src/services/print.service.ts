@@ -1558,14 +1558,20 @@ export class PrintService extends BaseService {
           ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
           ...(cloudStatus.pickupCode ? { _pickupCode: cloudStatus.pickupCode } : {}),
         };
-        await this.printRepository.updateOrder(order.id, {
-          items,
-          fulfilment: 'submitted',
-          status: nextStatus,
-          events: nextEvents,
-          submittedAt: cloudStatus.submittedAt ? new Date(cloudStatus.submittedAt) : new Date(),
-        });
-        return JobStatus.Success;
+        const submitted = await this.printRepository.updateOrder(
+          order.id,
+          {
+            items,
+            fulfilment: 'submitted',
+            status: nextStatus,
+            events: nextEvents,
+            submittedAt: cloudStatus.submittedAt ? new Date(cloudStatus.submittedAt) : new Date(),
+          },
+          undefined,
+          true,
+        );
+        // Stopped by another request while the files were sent; that request told the owner.
+        return submitted ? JobStatus.Success : JobStatus.Failed;
       }
       if (this.isProduction()) {
         throw new PrintRefusedError('Sandbox print lab is not available in production.');

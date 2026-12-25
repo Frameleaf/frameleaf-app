@@ -1348,8 +1348,9 @@ describe(PrintService.name, () => {
         };
         Object.assign(sut, { printCloud });
         prints.getOrder.mockImplementation(() => Promise.resolve(stored));
-        prints.updateOrder.mockImplementation((_id, patch, from) => {
-          if (from && from !== stored.status) return Promise.resolve(undefined);
+        prints.updateOrder.mockImplementation((_id, patch, from, going) => {
+          if ((from && from !== stored.status) || (going && stored.fulfilment === 'failed'))
+            return Promise.resolve(undefined);
           return Promise.resolve((stored = { ...stored, ...patch } as PrintOrderRow));
         });
         prints.stopOrder.mockImplementation((_id, failure, from) => {
@@ -1397,6 +1398,17 @@ describe(PrintService.name, () => {
         await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
         expect(stored).toMatchObject({ fulfilment: 'failed', failure: 'Refused.' });
         expect(titles()).toEqual(['Your order was stopped']);
+
+        // stopped by the nightly sync while the files were on their way: the late answer does not undo that
+        stored = { ...stored, fulfilment: 'preparing', failure: null };
+        const stopped = { ...stored, fulfilment: 'failed', failure: 'cancelled' } as PrintOrderRow;
+        prints.updateOrder.mockImplementationOnce(() => {
+          stored = stopped;
+          return Promise.resolve(stored);
+        });
+        printCloud.submitFiles.mockResolvedValue(cloudStatus());
+        await expect(sut.handleOrderRender({ id: ORDER })).resolves.toBe(JobStatus.Failed);
+        expect(stored).toMatchObject({ fulfilment: 'failed', failure: 'cancelled' });
       });
 
       it('never calls an order that was sent or delivered failed because it was refunded', async () => {

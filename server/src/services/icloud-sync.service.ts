@@ -1182,6 +1182,10 @@ export class ICloudSyncService {
         for (const item of abandoned) {
           await this.repository.releaseAbandonedPartial(item, () => this.staging.cleanupPartial(item));
         }
+        // the heartbeat below has not started yet, and many pages can outlast the claim
+        if (abandoned.length > 0) {
+          await this.operations.heartbeat(id, claimToken, ICLOUD_LEASE_MS);
+        }
         after = abandoned.at(-1)?.id;
       } while (after);
     }

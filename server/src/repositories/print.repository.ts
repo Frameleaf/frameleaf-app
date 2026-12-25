@@ -252,8 +252,16 @@ export class PrintRepository {
     return rows[0];
   }
 
-  /** With `from`, only while the order still has that status, so one of two requests at once makes the change. */
-  async updateOrder(id: string, patch: PrintOrderPatch, from?: string): Promise<PrintOrderRow | undefined> {
+  /**
+   * With `from`, only while the order still has that status, so one of two requests at once makes the change; with
+   * `going`, only while it was not stopped.
+   */
+  async updateOrder(
+    id: string,
+    patch: PrintOrderPatch,
+    from?: string,
+    going = false,
+  ): Promise<PrintOrderRow | undefined> {
     const sets = Object.entries(patch)
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) =>
@@ -264,9 +272,8 @@ export class PrintRepository {
     if (sets.length === 0) return this.getOrder(id);
     const { rows } = await sql<PrintOrderRow>`
       UPDATE print_order SET ${sql.join(sets)}, "updatedAt" = clock_timestamp()
-      WHERE id = ${id}::uuid AND (${from ?? null}::text IS NULL OR status = ${from ?? null}) RETURNING *`.execute(
-      this.db,
-    );
+      WHERE id = ${id}::uuid AND (${from ?? null}::text IS NULL OR status = ${from ?? null})
+        AND (NOT ${going}::boolean OR fulfilment <> 'failed') RETURNING *`.execute(this.db);
     return rows[0];
   }
 

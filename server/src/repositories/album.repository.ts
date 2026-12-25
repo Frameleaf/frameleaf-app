@@ -1423,8 +1423,8 @@ export class AlbumRepository {
     });
   }
 
-  @Chunked({ chunkSize: 30_000 })
   /** Returns the pairs that were not there yet. */
+  @ChunkedArray({ chunkSize: 30_000 })
   async addAssetIdsToAlbums(
     values: { albumId: string; assetId: string }[],
   ): Promise<{ albumId: string; assetId: string }[]> {

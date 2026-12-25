@@ -29,6 +29,7 @@ import { deferJobAdoption, jobFailed, queueExecution } from 'src/queue/context.j
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
+import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { duplicateDisposalReasons, reviewKindOf } from 'src/utils/duplicate-review.js';
@@ -692,7 +693,11 @@ export class DuplicateService extends BaseService {
           [...shareableKeepers].map((assetId) => ({ albumId, assetId })),
         );
         // passed on after the commit: a copy job that ran before it would not see the item in the album
-        lifecycleJob.placed = await this.albumRepository.addAssetIdsToAlbums(pairs);
+        const placed = await this.albumRepository.addAssetIdsToAlbums(pairs);
+        lifecycleJob.placed = placed;
+        // with the merge itself, so a sync of a followed album can't take the item out before the job runs
+        const albumIds = placed.map(({ albumId }) => albumId);
+        await this.partnerOriginRepository.markOverridden('album', albumIds, [AlbumOriginField.Membership]);
       }
     }
 
