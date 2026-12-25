@@ -575,7 +575,44 @@ const serverHttpsPort = (services?: ServiceOverrides): number | null => {
   const value = services?.['frameleaf-server']?.environment.FRAMELEAF_EDGE_PORT?.trim() ?? '';
   return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535 ? Number(value) : null;
 };
-/** The host port for direct HTTPS: Manager's own setting, else the library's, else the one set on the server container. */
+/** Direct HTTPS was turned off on Manager, or Frameleaf answers this machine only: no port is picked for it. */
+export const httpsPortUnwanted = () => {
+  const bind = process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1';
+  return /^(?:0|false|off|none)$/i.test(process.env.FRAMELEAF_HOST_HTTPS_PORT?.trim() ?? '') ||
+    /^(?:127\.|::ffff:127\.|::1$)/.test(bind);
+};
+const httpsPublication = (port: number, services?: ServiceOverrides) => ({
+  target: serverHttpsPort(services) ?? 2443,
+  published: String(port),
+  host_ip: process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1',
+});
+/**
+ * Adds the HTTPS port to a saved compose.json, so a library installed before Manager picked one, or before the
+ * administrator changed it, gets it on Start. `usable` is asked only about a port the stack does not hold yet;
+ * when it says no the stack stays as it is, so Start never fails over this port. True when the stack has the port.
+ */
+export async function publishHttps(
+  directory: string,
+  port: number,
+  services: ServiceOverrides | undefined,
+  usable: (port: number) => Promise<boolean>,
+): Promise<boolean> {
+  const path = join(directory, 'compose.json');
+  const compose = await readFile(path, 'utf8').then(JSON.parse, () => null);
+  const server = compose?.services?.['frameleaf-server'];
+  if (!server?.ports) return false;
+  const [web, ...others] = server.ports;
+  const wanted = httpsPublication(port, services);
+  const named = server.environment?.FRAMELEAF_HOST_HTTPS_PORT === String(port);
+  const held = others.some((p: any) => p.published === wanted.published && p.target === wanted.target);
+  if (held && named) return true;
+  if (!held && (web.published === wanted.published || !(await usable(port)))) return false;
+  server.ports = [web, wanted];
+  server.environment = { ...server.environment, FRAMELEAF_HOST_HTTPS_PORT: String(port) };
+  await atomicJson(path, compose);
+  return true;
+}
+/** The host port for direct HTTPS: Manager's own setting, else the one set on the server container, else the one Manager picked. */
 export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsPort'> | null, services?: ServiceOverrides): number | null {
   const rawHttpsPort = process.env.FRAMELEAF_HOST_HTTPS_PORT?.trim();
   if (rawHttpsPort) {
@@ -584,7 +621,7 @@ export function resolveDirectHttpsPort(installation?: Pick<Installation, 'httpsP
       return Number(rawHttpsPort);
     }
   }
-  return installation?.httpsPort ?? serverHttpsPort(services);
+  return serverHttpsPort(services) ?? installation?.httpsPort ?? null;
 }
 
 export async function renderCompose(
@@ -735,15 +772,7 @@ export async function renderCompose(
           published: String(installation.port),
           host_ip: bindAddress,
         },
-        ...(httpsPort
-          ? [
-              {
-                target: serverHttpsPort(application.services) ?? 2443,
-                published: String(httpsPort),
-                host_ip: bindAddress,
-              },
-            ]
-          : []),
+        ...(httpsPort ? [httpsPublication(httpsPort, application.services)] : []),
       ],
       depends_on: { database: { condition: 'service_healthy' } },
       stop_grace_period: '60s',

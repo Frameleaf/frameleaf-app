@@ -20,7 +20,7 @@ import { rollbackCommonImport } from './common-import-lifecycle.js';
 import type { ImportPreparationSeal, ImportSourceAuthoritySeal } from './import-source-authority.js';
 import type { AutostartFile } from './unraid-autostart.js';
 import { containerNumber } from './dockerman.js';
-import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, DATABASE_PASSWORD_FILE, OVERRIDABLE_SERVICES, changedAcceleration, detectAcceleration, releaseImages, renderCompose, resolveDirectHttpsPort, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath, type Acceleration } from './compose.js';
+import { ApplicationConfig, changedOutsideManager, checkServiceOverrides, DATABASE_PASSWORD_FILE, OVERRIDABLE_SERVICES, changedAcceleration, detectAcceleration, httpsPortUnwanted, publishHttps, releaseImages, renderCompose, resolveDirectHttpsPort, retuneDatabase, ServiceOverrides, STUDIO_WORKER_TARGET, storagePath, type Acceleration } from './compose.js';
 import { atomicJson, atomicSecret, copyVerified, fileHash } from './files.js';
 import { originPort } from './security.js';
 import { PostgresStorage } from './postgres-storage.js';
@@ -497,6 +497,63 @@ export class Operations {
       : null;
     const address = homeAddressOf(process.env.MANAGER_BIND_ADDRESS ?? '127.0.0.1', host, this.store.get<string>('opened-address'));
     if (address) await this.docker.node(server.Id, REPORT_SCRIPT, [`http://${address}:${installation.port}`]);
+  }
+  /** Those of `ports` nothing on this server uses. None when the host can't be asked: a guess could stop the library from starting. */
+  private async hostPortsFree(ports: number[], installationId?: string): Promise<number[]> {
+    const taken = new Set(
+      (await this.docker.inventory())
+        .filter((c) => !installationId || c.Config.Labels?.['app.frameleaf.manager'] !== installationId)
+        .flatMap((c) => Object.values(c.HostConfig?.PortBindings ?? {}).flatMap((values) => (values ?? []).map((v) => Number(v.HostPort)))),
+    );
+    const wanted = ports.filter((port) => !taken.has(port));
+    const open = await this.probes.hostFreePorts(wanted).catch(() => null);
+    return wanted.filter((port) => open?.includes(port));
+  }
+  /**
+   * The HTTPS port for a library whose administrator set none: 2443, or the next free one. Null when it is turned
+   * off, or when none is known to be free; the library then works as before, without its secure address.
+   */
+  private async pickHttpsPort(port: number, services?: ServiceOverrides, installationId?: string): Promise<number | null> {
+    if (httpsPortUnwanted() || resolveDirectHttpsPort(null, services) !== null) return null;
+    const candidates = Array.from({ length: 20 }, (_, index) => 2443 + index).filter((candidate) => candidate !== port);
+    return (await this.hostPortsFree(candidates, installationId).catch(() => []))[0] ?? null;
+  }
+  private async applyHttpsPort(installation: Installation): Promise<boolean> {
+    const { services } = this.application();
+    const port = httpsPortUnwanted() ? null : resolveDirectHttpsPort(installation, services);
+    if (port === null) return false;
+    const applied = await publishHttps(this.directory(), port, services, async (wanted) => (await this.hostPortsFree([wanted], installation.id).catch(() => [])).length > 0);
+    if (!applied) console.error(`manager: HTTPS port ${port} is in use or could not be checked; the secure home address stays off`);
+    return applied;
+  }
+  /**
+   * A library installed by an earlier Manager publishes no HTTPS port, so its secure address never opens, and a
+   * restart reuses its containers. Once per Manager start: gives a running library its port, which recreates the
+   * server container. A stopped library gets it on its next Start. Returns false to be asked again.
+   */
+  async enableHttps(): Promise<boolean> {
+    if (httpsPortUnwanted()) return true;
+    const current = this.installation();
+    if (!current || this.store.locked()) return false;
+    await this.runningServer();
+    const services = this.application().services;
+    const before = await this.renderedStack();
+    if (!before) return false;
+    let installation = current;
+    if (resolveDirectHttpsPort(current, services) === null) {
+      const httpsPort = await this.pickHttpsPort(current.port, services, current.id);
+      if (httpsPort === null) return true;
+      installation = { ...current, httpsPort };
+    }
+    // The checks above take a while: whatever started meanwhile owns the stack now.
+    if (this.store.locked() || digest(this.installation()) !== digest(current)) return false;
+    if (installation !== current) this.store.set('installation', installation);
+    const port = String(resolveDirectHttpsPort(installation, services));
+    const server = before['frameleaf-server'] as { ports?: { published: string }[]; environment?: Record<string, string> } | undefined;
+    if (server?.ports?.some((p) => p.published === port) && server.environment?.FRAMELEAF_HOST_HTTPS_PORT === port) return true;
+    log(`publishing HTTPS port ${port} for the secure home address`);
+    this.control('start', randomUUID(), installation.id);
+    return true;
   }
   /** A move never lands in a folder given to a container as an external folder: a later Containers save would refuse it. */
   private checkMoveDestination(root: string): void {
@@ -1877,6 +1934,7 @@ export class Operations {
           project: `frameleaf-${id}`,
           release: review.input.tag,
           port: review.input.port,
+          httpsPort: await this.pickHttpsPort(review.input.port, review.input.services),
           ml: review.input.ml,
           origin: sourceFence && operation.kind === 'import' ? 'new_import' : 'new_library',
           // FL-1321: thumbnails chosen on a faster drive are the library's second mount (FL-1320's model).
@@ -2409,11 +2467,13 @@ export class Operations {
       join(path, 'compose.json'),
       await fileHash(join(this.directory(), 'compose.json')),
     );
+    // The HTTPS port belongs to this host and a restore picks its own; earlier Managers refuse a record that names it.
+    const { httpsPort: _, ...installation } = this.installation()!;
     await atomicJson(
       join(path, 'recovery.json'),
       Recovery.parse({
         schemaVersion: 2,
-        installation: this.installation(),
+        installation,
         application: this.application(),
         dumpSha256: receipt.sha256,
         databasePassword: this.store.get('database-password'),
@@ -2475,6 +2535,7 @@ export class Operations {
         console.warn(`manager: kept the saved machine learning image; could not apply the new graphics: ${error?.message ?? error}`);
       });
     if (kind !== 'stop') await retuneDatabase(this.directory());
+    if (kind !== 'stop') await this.applyHttpsPort(installation);
     // `restart` keeps a container's old command, image and devices, so `up` first applies whatever compose.json holds
     // that a container doesn't: the database's tuning, a new ML image, or one an earlier try saved but never started.
     if (kind === 'restart') await this.docker.compose(this.directory(), installation.project, 'up');
@@ -2923,6 +2984,7 @@ export class Operations {
       const installation = {
         ...review.current,
         release: review.release.nas.tag,
+        httpsPort: review.current.httpsPort ?? (await this.pickHttpsPort(review.current.port, this.application().services, review.current.id)),
         ...(moved && { databasePath: moved.to.databasePath }),
       };
       await this.databaseStorage.verify(installation);
@@ -3876,6 +3938,8 @@ export class Operations {
         const databasePath = await this.databaseStorage.allocate(review.databaseRoot, suffix, review.databaseBytes);
         const installation: Installation = {
           ...review.recovery.installation,
+          // Another server, or another library here, may use the port it had.
+          httpsPort: await this.pickHttpsPort(review.recovery.installation.port, review.recovery.application.services, review.current?.id),
           mounts: review.mounts ?? review.recovery.installation.mounts,
           id: suffix,
           project: `frameleaf-${suffix}`,
