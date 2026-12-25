@@ -1230,7 +1230,10 @@ describe(PrintService.name, () => {
       const cloudOrderId = '11111111-1111-4111-8111-111111111111';
       const reported = { events: expect.objectContaining({ _supplyReported: expect.any(String) }) };
       let stored: PrintOrderRow;
-      let printCloud: Record<'link' | 'pullEvents' | 'reportCannotSupply', ReturnType<typeof vi.fn>>;
+      let printCloud: Record<
+        'link' | 'pullEvents' | 'reportCannotSupply',
+        ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>
+      >;
 
       beforeEach(() => {
         // a photo without a file to print from, so the order can never be made
