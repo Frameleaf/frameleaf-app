@@ -421,6 +421,22 @@ export const queueAlbumCopies = async (
 export class PartnerCopyService extends BaseService {
   protected backfillBatchSize = PARTNER_BACKFILL_BATCH_SIZE;
 
+  /** Queue unfinished batched work again: older versions dropped every batch after the first, leaving it stuck. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  async onBootstrapResumeCopyWork(): Promise<void> {
+    const { backfills, removals, spaceSyncs, spaceRemovals } =
+      await this.partnerOriginRepository.listUnfinishedCopyWork();
+    const jobs: JobItem[] = [
+      ...removals.map((data) => ({ name: JobName.PartnerRemoveCopies as const, data })),
+      ...spaceRemovals.map((data) => ({ name: JobName.SharedSpaceRemoveCopies as const, data })),
+      ...backfills.map((data) => ({ name: JobName.PartnerBackfill as const, data })),
+      ...spaceSyncs.map((data) => ({ name: JobName.SharedSpaceSyncBackfill as const, data })),
+    ];
+    if (jobs.length > 0) {
+      await this.jobRepository.queueAll(jobs);
+    }
+  }
+
   /**
    * Copy one source asset into `targetOwnerId`'s library. Returns the copy's id, or undefined when it
    * is skipped: the one-copy rule (the library already holds this content, live or trashed), a target

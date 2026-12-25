@@ -1515,6 +1515,30 @@ export class PartnerOriginRepository {
     `.execute(this.db);
     return rows[0];
   }
+  /** Batched copies and removals that have not finished, so a start-up can queue any whose job was lost. */
+  async listUnfinishedCopyWork() {
+    const unfinished = [CopyCleanupState.Pending, CopyCleanupState.Running];
+    const [backfills, removals, spaceSyncs, spaceRemovals] = await Promise.all([
+      sql<{ sharedById: string; sharedWithId: string }>`
+        SELECT "sharedById", "sharedWithId" FROM public.partner_backfill WHERE state = ANY(${unfinished}::text[])
+      `.execute(this.db),
+      sql<{ ownerId: string; partnerSharedById: string }>`
+        SELECT "ownerId", "partnerSharedById" FROM public.partner_copy_cleanup WHERE state = ANY(${unfinished}::text[])
+      `.execute(this.db),
+      sql<{ spaceId: string; userId: string }>`
+        SELECT "spaceId", "userId" FROM public.shared_space_sync WHERE state = ANY(${unfinished}::text[])
+      `.execute(this.db),
+      sql<{ ownerId: string; sharedSpaceId: string }>`
+        SELECT "ownerId", "sharedSpaceId" FROM public.shared_space_copy_cleanup WHERE state = ANY(${unfinished}::text[])
+      `.execute(this.db),
+    ]);
+    return {
+      backfills: backfills.rows,
+      removals: removals.rows,
+      spaceSyncs: spaceSyncs.rows,
+      spaceRemovals: spaceRemovals.rows,
+    };
+  }
   /** Start (or restart from the beginning) a partnership's backfill. */
   async startBackfill(sharedById: string, sharedWithId: string, total: number): Promise<void> {
     await sql`

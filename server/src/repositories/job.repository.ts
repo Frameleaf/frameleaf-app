@@ -481,7 +481,13 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       return { ...(dedupeKey && { jobId: `push/${dedupeKey}` }), ...(delayMs && { delay: delayMs }) };
     }
     case JobName.PartnerBackfill: {
-      return { deduplication: { id: `partner-backfill/${item.data.sharedById}/${item.data.sharedWithId}` } };
+      // each batch queues the next one while it still runs: that request must be kept, not dropped as a duplicate
+      return {
+        deduplication: {
+          id: `partner-backfill/${item.data.sharedById}/${item.data.sharedWithId}`,
+          keepLastIfActive: true,
+        },
+      };
     }
     case JobName.PartnerCopyAsset: {
       return { deduplication: { id: `partner-copy/${item.data.sourceAssetId}/${item.data.targetOwnerId}` } };
@@ -490,7 +496,12 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       return { deduplication: { id: `partner-album/${item.data.sourceAlbumId}/${item.data.targetOwnerId}` } };
     }
     case JobName.PartnerRemoveCopies: {
-      return { deduplication: { id: `partner-remove-copies/${item.data.ownerId}/${item.data.partnerSharedById}` } };
+      return {
+        deduplication: {
+          id: `partner-remove-copies/${item.data.ownerId}/${item.data.partnerSharedById}`,
+          keepLastIfActive: true,
+        },
+      };
     }
     case JobName.SharedSpaceSyncBackfill: {
       // a restart while a batch runs (an album was linked) must not be dropped
@@ -509,7 +520,12 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       };
     }
     case JobName.SharedSpaceRemoveCopies: {
-      return { deduplication: { id: `space-remove-copies/${item.data.ownerId}/${item.data.sharedSpaceId}` } };
+      return {
+        deduplication: {
+          id: `space-remove-copies/${item.data.ownerId}/${item.data.sharedSpaceId}`,
+          keepLastIfActive: true,
+        },
+      };
     }
     case JobName.LockedSeal:
     case JobName.LockedUnseal:
