@@ -117,7 +117,7 @@
   let useSaved = $state(!!saved);
   let address = $state<PrintAddress>({
     ...blankAddress(catalogue.countryName || catalogue.countries[0] || ''),
-    ...(saved ? {} : kept),
+    ...(!saved && kept),
   });
   let saveAddress = $state(true);
   let speedId = $state<'standard' | 'express'>('standard');

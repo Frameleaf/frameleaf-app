@@ -277,7 +277,7 @@
       {#if catalogue.sample}<p class="pb-muted">{$t('frameleaf_prints_sample_prices')}</p>{/if}
       <Button
         variant="primary"
-        disabled={!catalogue.calendarSizes.some((size) => size.id === calendar?.sizeId)}
+        disabled={catalogue.calendarSizes.every((size) => size.id !== calendar?.sizeId)}
         onclick={addToBasket}
         ><Icon icon={mdiCartOutline} size="18" aria-hidden={true} />{$t('frameleaf_prints_add_to_basket')}</Button
       >
