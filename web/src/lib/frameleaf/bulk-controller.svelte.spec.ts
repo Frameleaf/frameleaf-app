@@ -119,6 +119,29 @@ describe('the bulk controller', () => {
     expect(session.selection).toEqual(['c', 'other']);
   });
 
+  it.each([
+    [{ albumId: 'one' }, false, 'assets_added_to_album_count', { count: 2 }],
+    [{ albumId: 'one' }, true, 'assets_were_part_of_album_count', { count: 2 }],
+    [{ albumIds: ['one', 'two'] }, false, 'assets_added_to_albums_count', { assetTotal: 2, albumTotal: 2 }],
+    [{ albumIds: ['one', 'two'] }, true, 'assets_were_part_of_albums_count', { count: 2 }],
+  ])('confirms an add to %o when items were already there (all of them: %s)', async (payload, all, key, values) => {
+    vi.mocked(toastManager.danger).mockClear();
+    vi.mocked(toastManager.primary).mockClear();
+    translate.mockClear();
+    session = reduceLibrarySession(session, { type: 'selection', ids: ['a', 'b'] });
+    api.addAssetsToAlbum = vi
+      .fn()
+      .mockResolvedValue([
+        all ? { id: 'a', success: false, error: 'duplicate' } : { id: 'a', success: true },
+        { id: 'b', success: false, error: 'duplicate' },
+      ]);
+    await controller.run('add-to-album', ['a', 'b'], payload);
+    expect(toastManager.danger).not.toHaveBeenCalled();
+    expect(toastManager.primary).toHaveBeenCalledOnce();
+    expect(translate).toHaveBeenCalledWith(key, { values });
+    expect(session.selection).toEqual([]);
+  });
+
   // FL-2107: nothing can open Locked without a PIN, so nothing goes in before there is one
   it('locks nothing, and queues nothing, when the person will not set a PIN', async () => {
     vi.mocked(ensureLockedPin).mockResolvedValueOnce(false).mockResolvedValueOnce(false);

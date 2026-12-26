@@ -497,12 +497,10 @@ describe('partial failures are reported per item', () => {
       gateway: api,
       payload: { albumId: 'album-1' },
     });
-    expect(result.succeeded).toEqual(['a']);
-    expect(result.failed.map((outcome) => outcome.reasonKey)).toEqual([
-      'frameleaf_bulk_reason_duplicate',
-      'frameleaf_bulk_reason_no_permission',
-    ]);
-    // Only the items that worked can be undone.
+    // An item already in the album is where it was asked to be, so it is not a failure.
+    expect(result.succeeded).toEqual(['a', 'b']);
+    expect(result.failed.map((outcome) => outcome.reasonKey)).toEqual(['frameleaf_bulk_reason_no_permission']);
+    // Undo takes out only what this run put in.
     expect(result.undo).toEqual({ action: 'remove-from-album', ids: ['a'], payload: { albumId: 'album-1' } });
   });
 
@@ -1210,6 +1208,20 @@ describe('adding to several albums', () => {
     expect(api.removeAssetFromAlbum).toHaveBeenCalledWith({ id: 'one', bulkIdsDto: { ids: ['b'] } });
     expect(api.removeAssetFromAlbum).toHaveBeenCalledWith({ id: 'two', bulkIdsDto: { ids: ['a'] } });
   });
+
+  it.each([{ albumId: 'one' }, { albumId: 'one', albumIds: ['one', 'two'] }])(
+    'succeeds with nothing to undo when every item was already there: %o',
+    async (payload) => {
+      const api = gateway();
+      vi.mocked(api.addAssetsToAlbum).mockImplementation(({ bulkIdsDto }) =>
+        Promise.resolve(bulkIdsDto.ids.map((id) => ({ id, success: false, error: BulkIdErrorReason.Duplicate }))),
+      );
+      const result = await runBulkAction('add-to-album', ['a', 'b'], { gateway: api, payload });
+      expect(result.succeeded).toEqual(['a', 'b']);
+      expect(result.failed).toEqual([]);
+      expect(result.undo).toBeUndefined();
+    },
+  );
 
   it('fails an item any album refused, and a failed undo stays failed', async () => {
     const api = gateway();
