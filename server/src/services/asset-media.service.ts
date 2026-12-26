@@ -158,6 +158,7 @@ export class AssetMediaService extends BaseService {
     const submittedDigest = fromChecksum(checksum);
     const [translated] = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, [submittedDigest]);
     const effectiveDigest = translated?.checksum ?? submittedDigest;
+    await this.partnerOriginRepository.markAddedByOwner(auth.user.id, [effectiveDigest]);
 
     const filterOptions = this.getDuplicateCheckOptions(auth);
     const matchedAssetId = filterOptions
@@ -942,6 +943,7 @@ export class AssetMediaService extends BaseService {
 
       const restored = await this.restoreLostOriginal(auth, dto, file);
       if (restored) {
+        await this.partnerOriginRepository.markAddedByOwner(auth.user.id, candidateChecksums);
         const discardPaths = [...(restored.fileUsed ? [] : [file.originalPath]), sidecarFile?.originalPath].filter(
           (item): item is string => Boolean(item),
         );
@@ -1049,6 +1051,10 @@ export class AssetMediaService extends BaseService {
     if (!isChecksumConflict) {
       this.logger.error(`Error uploading file ${error}`, error?.stack);
       throw error;
+    }
+
+    if (!auth.sharedLink) {
+      await this.partnerOriginRepository.markAddedByOwner(auth.user.id, [file.checksum]);
     }
 
     const filterOptions = this.getDuplicateCheckOptions(auth);
@@ -1924,6 +1930,8 @@ export class AssetMediaService extends BaseService {
     const requestedDigests = dto.assets.map((entry) => fromChecksum(entry.checksum));
     const aliasRecords = await this.forkSchemaRepository.getChecksumTranslations(auth.user.id, requestedDigests);
     const lookupDigests = [...requestedDigests, ...aliasRecords.map((entry) => entry.checksum)];
+    // an app leaves out what the library already holds, so this is all that says the owner has these files too
+    await this.partnerOriginRepository.markAddedByOwner(auth.user.id, lookupDigests);
 
     const filterOptions = this.getDuplicateCheckOptions(auth);
     const matchedAssets = filterOptions

@@ -15,6 +15,7 @@ import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ICloudEditAuthorityRepository } from 'src/repositories/icloud-edit-authority.repository.js';
 import { hasEditConfiguration, withICloudPublicationTransaction } from 'src/repositories/icloud-edit-transaction.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetUploadResourceTable } from 'src/schema/tables/asset-upload-resource.table.js';
 import { ASSET_UPLOAD_LIMITS } from 'src/utils/asset-upload-resource.js';
@@ -332,6 +333,8 @@ export class AssetUploadResourceRepository {
     companions: AssetCompanionFile[] = [],
   ) {
     if (resource.ownerId) {
+      const checksums = [resource.verifiedChecksum, resource.legacyChecksum].filter((checksum) => !!checksum);
+      await new PartnerOriginRepository(tx).markAddedByOwner(resource.ownerId, checksums);
       await this.attachCompanions(tx, resource.ownerId, assetId, companions);
     }
     return tx
@@ -446,6 +449,9 @@ export class AssetUploadResourceRepository {
         .where('id', '=', duplicateId)
         .where('deletedAt', 'is', null)
         .executeTakeFirst());
+    if (duplicateId) {
+      await new PartnerOriginRepository(tx).markAddedByOwner(resource.ownerId, [resource.verifiedChecksum]);
+    }
     let assetId = duplicateId;
     if (!assetId) {
       if (!options.quotaCharged) {

@@ -2445,6 +2445,42 @@ describe(PartnerCopyService.name, () => {
     });
   });
 
+  it('removes received copies but keeps one the recipient also added, as their own photo', async () => {
+    const { sut, ctx, origins } = setup();
+    const { user: alice } = await ctx.newUser();
+    const { user: bob } = await ctx.newUser();
+    const { asset: own } = await ctx.newAsset({ ownerId: bob.id });
+    const { asset: copy } = await ctx.newAsset({ ownerId: bob.id });
+    for (const { id } of [own, copy]) {
+      await origins.createOrigin('asset', {
+        id,
+        sourceId: randomUUID(),
+        ownerId: bob.id,
+        rootOwnerId: alice.id,
+        partnerSharedById: alice.id,
+      });
+    }
+    await origins.markAddedByOwner(bob.id, [own.checksum]);
+    await origins.startPartnerCopyCleanup(bob.id, alice.id, 1);
+
+    await expect(sut.handleRemovePartnerCopies({ ownerId: bob.id, partnerSharedById: alice.id })).resolves.toBe(
+      JobStatus.Success,
+    );
+
+    const rows = await db.selectFrom('asset').select(['id', 'status']).where('ownerId', '=', bob.id).execute();
+    expect(new Map(rows.map(({ id, status }) => [id, status]))).toEqual(
+      new Map([
+        [own.id, AssetStatus.Active],
+        [copy.id, AssetStatus.Deleted],
+      ]),
+    );
+    expect(ctx.getMock(JobRepository).queueAll).toHaveBeenCalledExactlyOnceWith([
+      { name: JobName.AssetDelete, data: { id: copy.id, deleteOnDisk: true } },
+    ]);
+    // no longer a received copy: a later removal cannot select it either
+    expect(await origins.getOrigin('asset', own.id)).toBeUndefined();
+  });
+
   describe('copyToLibrary (FL-837)', () => {
     it("adds an item seen through a shared album as the caller's own row on the same stored file, once", async () => {
       const { sut, ctx, origins } = setup();
