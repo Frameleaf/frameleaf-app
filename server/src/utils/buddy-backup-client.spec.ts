@@ -294,6 +294,12 @@ describe('Buddy peer fetch authentication (FL-310, FC-100)', () => {
     expect(requested).toHaveBeenCalledWith(120_000);
   });
 
+  it('leaves a request limit to the caller outside background work', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 429 }));
+    await expect(fixture.client.request('GET', 'snapshots')).rejects.toMatchObject({ rateLimited: true });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('sends nothing if the source key cannot sign', async () => {
     const { client, source } = fixture;
     vi.spyOn(source, 'sign').mockImplementation(() => {

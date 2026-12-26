@@ -26,6 +26,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { BUDDY_BLOCK_BYTES, BUDDY_SEALED_OVERHEAD } from 'src/utils/buddy-backup-crypto.js';
 import { BuddyJwks, verifyBuddyGrant, verifyBuddyProof } from 'src/utils/buddy-backup-protocol.js';
 import {
+  BUDDY_RATE_LIMITED,
   BUDDY_SCAN_CONTINUES,
   BuddyScanIncomplete,
   BuddyVault,
@@ -188,8 +189,12 @@ export class BuddyBackupPeerService {
       throw new ForbiddenException('Buddy access is unavailable');
     // Counted only once the request names a vault paired with this server, so callers without the
     // pairing cannot spend the buddy's budget; it still guards the Cloud key and grant checks below.
-    if ((await this.rates.hit('buddy:requests', 60)).count > 120)
-      throw new HttpException('Buddy request rate limit reached', 429);
+    const { count, resetSeconds } = await this.rates.hit('buddy:requests', 60);
+    if (count > 120)
+      throw new HttpException(
+        { message: 'Buddy request rate limit reached', retryAfter: resetSeconds, code: BUDDY_RATE_LIMITED },
+        429,
+      );
     if (
       scope === 'write' &&
       (process.env.FRAMELEAF_BUDDY_BACKUP !== 'true' ||

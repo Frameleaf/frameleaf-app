@@ -46,7 +46,7 @@ import { authStub } from 'test/fixtures/auth.stub.js';
 import { makeLicenseSigner } from 'test/fixtures/frameleaf-license.fixture.js';
 import { automock } from 'test/utils.js';
 
-// Only the wait between two commits is skipped.
+// Only the waits between two commits and at the request limit are skipped.
 vi.mock('src/utils/execution-signal.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   executionDelay: () => Promise.resolve(),
@@ -363,6 +363,11 @@ const createRunFixture = async (directory: string) => {
     state,
     fetch,
   };
+};
+
+/** The first request and each of its waited retries are refused. */
+const staysLimited = (fetch: { mockResolvedValueOnce: (response: Response) => unknown }) => {
+  for (let request = 0; request < 4; request++) fetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
 };
 
 describe('Buddy production run controls and checkpoints', () => {
@@ -808,7 +813,7 @@ describe('Buddy production run controls and checkpoints', () => {
 
   it('settles a rate-limited peer into the same durable operation and preserves its capture for recovery', async () => {
     const { worker, operation, fetch, operations, repository, capturePath, captureBytes, release, state } = fixture;
-    fetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    staysLimited(fetch);
     await worker.run(operation, 'first-claim');
     expect(operations.requeue).toHaveBeenCalledExactlyOnceWith(
       operation.id,
@@ -842,14 +847,46 @@ describe('Buddy production run controls and checkpoints', () => {
     expect(await repository.state()).toMatchObject({ run: { id: operation.id, state: 'complete' } });
   });
 
+  it('waits out the request limit and goes on from the same request', async () => {
+    const { worker, operation, fetch, operations, transport } = fixture;
+    const send = fetch.getMockImplementation()!;
+    const seen = new Set<string>();
+    const sent: string[] = [];
+    // every request is refused once, as a sender at the limit is; hosts before this one name no time
+    fetch.mockImplementation((input, options) => {
+      const request = `${options?.method} ${new URL(String(input)).pathname.split('/').slice(6).join('/')}`;
+      sent.push(request);
+      if (seen.has(request) && request !== 'POST reservations') return send(input, options);
+      if (seen.has(request) && sent.at(-2) === request) return send(input, options);
+      seen.add(request);
+      const commit = request === 'POST snapshots';
+      return Promise.resolve(Response.json(commit ? { code: 'buddy_rate_limited' } : {}, { status: 429 }));
+    });
+    await worker.run(operation, 'first-claim');
+    expect(operations.requeue).not.toHaveBeenCalled();
+    expect(operations.complete).toHaveBeenCalledOnce();
+    expect(sent.filter((request) => request === 'POST inventory')).toHaveLength(2);
+    expect(transport.objects.size).toBe(3);
+    expect(transport.commits).toHaveLength(1);
+  });
+
+  it('starts a new pass when the buddy refuses the commit for a damaged object', async () => {
+    const { worker, operation, operations, transport } = fixture;
+    transport.onCommit = () =>
+      Promise.resolve(Response.json({ message: 'incomplete' }, { status: 429, headers: { 'retry-after': '1' } }));
+    await worker.run(operation, 'first-claim');
+    expect(transport.commits).toHaveLength(1);
+    expect(operations.requeue).toHaveBeenCalledOnce();
+  });
+
   it('honors a bounded Retry-After header from a rate-limited peer when requeueing', async () => {
     const { worker, operation, fetch, operations, repository } = fixture;
-    fetch.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '5' } }));
+    fetch.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '600' } }));
     await worker.run(operation, 'first-claim');
     expect(operations.requeue).toHaveBeenCalledExactlyOnceWith(
       operation.id,
       'first-claim',
-      { delayMs: 5000, returnAttempt: true },
+      { delayMs: 600_000, returnAttempt: true },
       expect.any(Function),
     );
     expect(await repository.state()).toMatchObject({
@@ -860,7 +897,7 @@ describe('Buddy production run controls and checkpoints', () => {
   it('does not overwrite a replacement worker status when its rate-limited-peer settlement loses the claim', async () => {
     const { worker, operation, fetch, operations, repository, capturePath, captureBytes, release, state } = fixture;
     operations.requeue.mockResolvedValue(false);
-    fetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    staysLimited(fetch);
     await worker.run(operation, 'first-claim');
     expect(operations.requeue).toHaveBeenCalledTimes(1);
     expect(await repository.state()).toEqual(state);
@@ -881,7 +918,7 @@ describe('Buddy production run controls and checkpoints', () => {
       await oldBarrier;
       return true;
     });
-    fetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    staysLimited(fetch);
     const oldWorker = worker.run(operation, 'first-claim');
     try {
       await settled;

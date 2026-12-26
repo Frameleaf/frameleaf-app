@@ -102,6 +102,26 @@ describe(BuddyBackupPeerService.name, () => {
     ).rejects.toThrow('Buddy access is unavailable');
     expect(hit).not.toHaveBeenCalled();
   });
+
+  it('says how long a sender over the request limit has to wait', async () => {
+    const vaultId = '00000000-0000-4000-8000-000000000000';
+    const service = Object.assign(Object.create(BuddyBackupPeerService.prototype), {
+      rates: { hit: vi.fn().mockResolvedValue({ count: 121, resetSeconds: 17 }) },
+      state: {
+        state: () =>
+          Promise.resolve({
+            settings: {},
+            pairing: { state: 'active', vaults: [{ vaultId, destinationInstanceId: 'here' }] },
+          }),
+      },
+      identity: () => Promise.resolve({ instanceId: 'here' }),
+      deps: () => ({}),
+    }) as BuddyBackupPeerService;
+    const error = await service
+      .authorize({ headers: { authorization: 'DPoP token', dpop: 'proof' } } as never, {} as never, vaultId, 'read')
+      .catch((error: HttpException) => error);
+    expect(error).toMatchObject({ status: 429, response: { retryAfter: 17, code: 'buddy_rate_limited' } });
+  });
 });
 
 describe('live Buddy grant refusal', () => {
