@@ -19,7 +19,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { DB } from 'src/schema/index.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { BuddySettingsSchema } from 'src/dtos/buddy-backup.dto.js';
@@ -43,6 +43,7 @@ describe('Buddy effective configuration file capture', () => {
   let service: BuddyBackupCaptureService;
   let configPath: string;
   let dumpPath: string;
+  let createDatabaseBackup: ReturnType<typeof vi.fn>;
   let referencePaths: unknown[];
   let environment: NodeJS.ProcessEnv;
   let studioProject: Record<string, unknown> | undefined;
@@ -107,9 +108,10 @@ describe('Buddy effective configuration file capture', () => {
     });
     const repository = new BuddyBackupRepository(db, {} as never);
     vi.spyOn(repository, 'root').mockReturnValue(join(directory, 'identity', 'buddy'));
+    createDatabaseBackup = vi.fn().mockResolvedValue(dumpPath);
     service = new BuddyBackupCaptureService(
       repository,
-      { createDatabaseBackup: () => Promise.resolve(dumpPath) } as never,
+      { createDatabaseBackup } as never,
       {} as never,
       { readAll: () => Promise.resolve([]) } as unknown as CloudBackupKeyRepository,
     );
@@ -144,6 +146,28 @@ describe('Buddy effective configuration file capture', () => {
     refuseConnections = true;
     await expect(capture(randomUUID())).rejects.toThrow('synthetic: no connection');
   }, 5000);
+
+  it('captures once more, from a new snapshot, when a table is swapped during the dump (FL-2449)', async () => {
+    createDatabaseBackup.mockRejectedValueOnce(
+      new Error(
+        'pg_dump non-zero exit code (1)\npg_dump: error: query failed: ERROR:  cache lookup failed for index 21708',
+      ),
+    );
+
+    const captured = await capture(randomUUID());
+
+    expect(captured.manifest.library.database).toEqual(expect.objectContaining({ key: basename(dumpPath) }));
+    expect(createDatabaseBackup).toHaveBeenCalledTimes(2);
+    expect(queries.filter((query) => query.includes('pg_export_snapshot'))).toHaveLength(2);
+  });
+
+  it('does not capture again after another dump failure', async () => {
+    createDatabaseBackup.mockRejectedValue(new Error('pg_dump: error: connection refused'));
+
+    await expect(capture(randomUUID())).rejects.toThrow('connection refused');
+
+    expect(createDatabaseBackup).toHaveBeenCalledOnce();
+  });
 
   it('captures ready import lineage and its pinned bytes without operational journal records', async () => {
     const path = join(directory, 'retained.mp4');

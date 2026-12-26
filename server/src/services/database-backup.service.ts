@@ -73,7 +73,10 @@ const RESTRICT_METACOMMAND_PATTERN = /^\\(?:un)?restrict(?:\s+\w+)?\s*$/;
 const FRAMELEAF_LEDGER_PATTERN = /CREATE TABLE (?:public\.)?"?frameleaf_migrations"?\s*\(/;
 const PG19_DUMP_HEADER_PATTERN = /-- Dumped from database version 19(?:[.\s]|beta|rc)/;
 const LEGACY_SCHEMA_PATTERN = /CREATE SCHEMA "?immich_fork"?|CREATE TABLE (?:public\.)?"?kysely_migrations"?\s*\(/;
-const VANISHED_RELATION_PATTERN = /pg_dump[\s\S]*relation "[^"]+" does not exist/;
+// FL-2449: the map place import drops a table and renames its replacement. pg_dump lists tables and indexes from its
+// snapshot but looks some of them up as they are now, so it also reports a dropped one by its number.
+const VANISHED_RELATION_PATTERN =
+  /pg_dump[\s\S]*(?:relation "[^"]+" does not exist|cache lookup failed for (?:index|relation) \d+)/;
 
 const FORBIDDEN_DRILL_STATEMENTS = [
   /\b(?:FROM|TO)\s+PROGRAM\b/i,
@@ -85,7 +88,16 @@ const FORBIDDEN_DRILL_STATEMENTS = [
   /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[\s\S]*\bLANGUAGE\s+(?!sql\b|plpgsql\b)["\w]+/i,
 ];
 
-const isVanishedRelationError = (error: unknown): boolean =>
+interface DatabaseBackupOptions {
+  label?: string;
+  verify?: boolean;
+  snapshot?: string;
+  signal?: AbortSignal;
+  progress?: (bytes: number) => void;
+}
+
+/** pg_dump stopped because a table or index was dropped or replaced while it ran. A dump of a newer view succeeds. */
+export const isVanishedRelationError = (error: unknown): boolean =>
   error instanceof Error && VANISHED_RELATION_PATTERN.test(error.message);
 
 const isAllowedCopyStatement = (statement: string): boolean =>
@@ -311,21 +323,29 @@ export class DatabaseBackupService {
     };
   }
 
-  async createDatabaseBackup(
-    filenamePrefix = '',
+  /** Dumps the database, once more if a table or index was swapped while pg_dump ran (FL-2449). */
+  async createDatabaseBackup(filenamePrefix = '', options: DatabaseBackupOptions = {}): Promise<string> {
+    try {
+      return await this.dumpDatabase(filenamePrefix, options);
+    } catch (error) {
+      // An exported snapshot keeps listing the dropped table, so only its owner can retry, with a new snapshot.
+      if (options.snapshot !== undefined || !isVanishedRelationError(error)) {
+        throw error;
+      }
+      this.logger.warn('A table changed while the database was being backed up; trying once more');
+      return this.dumpDatabase(filenamePrefix, options);
+    }
+  }
+
+  private async dumpDatabase(
+    filenamePrefix: string,
     {
       label,
       verify = true,
       snapshot,
       signal = executionSignal(),
       progress = advanceExecutionProgress,
-    }: {
-      label?: string;
-      verify?: boolean;
-      snapshot?: string;
-      signal?: AbortSignal;
-      progress?: (bytes: number) => void;
-    } = {},
+    }: DatabaseBackupOptions,
   ): Promise<string> {
     this.logger.debug('Database Backup Started');
 
@@ -932,23 +952,14 @@ export class DatabaseBackupService {
   private async createSafetyRestorePoint(): Promise<string> {
     try {
       return await this.createDatabaseBackup('restore-point-');
-    } catch (firstError) {
-      if (!isVanishedRelationError(firstError)) {
-        throw firstError;
+    } catch (error) {
+      if (!isVanishedRelationError(error)) {
+        throw error;
       }
-
-      this.logger.warn('A table changed while the safety copy of the database was being made; trying once more');
-      try {
-        return await this.createDatabaseBackup('restore-point-');
-      } catch (retryError) {
-        if (!isVanishedRelationError(retryError)) {
-          throw retryError;
-        }
-        throw new Error(
-          'The safety copy of the current database could not be made because the server is still setting itself up. Wait a few minutes, then run the restore again.',
-          { cause: retryError },
-        );
-      }
+      throw new Error(
+        'The safety copy of the current database could not be made because the server is still setting itself up. Wait a few minutes, then run the restore again.',
+        { cause: error },
+      );
     }
   }
 }
