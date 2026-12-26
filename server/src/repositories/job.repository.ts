@@ -293,6 +293,10 @@ const buildEditOperationOptions = (operationId?: string): QueueOptions | null =>
 
 const sha256Hex = (value: string): string => createHash('sha256').update(value).digest('hex');
 
+/** One copy job per item and target; a later try has its own key, and may ask for the next one while it runs. */
+const copyOptions = (id: string, delay?: number): QueueOptions =>
+  delay ? { delay, deduplication: { id: `${id}/later`, keepLastIfActive: true } } : { deduplication: { id } };
+
 const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
   if (SIMPLE_DEDUP_JOBS.has(item.name)) {
     return { deduplication: { id: item.name } };
@@ -495,7 +499,7 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       };
     }
     case JobName.PartnerCopyAsset: {
-      return { deduplication: { id: `partner-copy/${item.data.sourceAssetId}/${item.data.targetOwnerId}` } };
+      return copyOptions(`partner-copy/${item.data.sourceAssetId}/${item.data.targetOwnerId}`, item.data.delay);
     }
     case JobName.PartnerCopyAlbum: {
       return { deduplication: { id: `partner-album/${item.data.sourceAlbumId}/${item.data.targetOwnerId}` } };
@@ -515,9 +519,10 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       };
     }
     case JobName.SharedSpaceCopyAsset: {
-      return {
-        deduplication: { id: `space-copy/${item.data.spaceId}/${item.data.sourceAssetId}/${item.data.targetOwnerId}` },
-      };
+      return copyOptions(
+        `space-copy/${item.data.spaceId}/${item.data.sourceAssetId}/${item.data.targetOwnerId}`,
+        item.data.delay,
+      );
     }
     case JobName.SharedSpaceCopyAlbum: {
       return {
