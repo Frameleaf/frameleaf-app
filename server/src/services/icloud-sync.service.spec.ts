@@ -335,6 +335,35 @@ describe(ICloudSyncService.name, () => {
     saved(null);
   });
 
+  it('records a library or Shared Album Apple lists as deleted as deleted (FL-2446)', async () => {
+    repository.checkpoint.mockResolvedValue(undefined);
+    transport.inventory.mockResolvedValue({
+      session: {},
+      records: [
+        { area: 'private', zoneID: { zoneName: 'PrimarySync' } },
+        { area: 'private', zoneID: { zoneName: 'SharedSync-A' }, deleted: true },
+        { area: 'shared', zoneID: { zoneName: 'SharedCollection-B' }, collection: true, deleted: true },
+      ],
+      complete: true,
+    });
+    const enumerate = (sut as unknown as { enumerate(c: typeof connection): Promise<boolean> }).enumerate.bind(sut);
+
+    await expect(enumerate(connection)).resolves.toBe(false);
+    expect(repository.savePage).toHaveBeenCalledWith(
+      'connection',
+      'libraries',
+      '',
+      [
+        expect.objectContaining({ recordType: 'Library', deleted: false }),
+        expect.objectContaining({ recordType: 'Library', deleted: true }),
+        expect.objectContaining({ recordType: 'SharedCollection', deleted: true }),
+      ],
+      undefined,
+      true,
+      undefined,
+    );
+  });
+
   it('records Shared Albums apart from libraries, and asks only a bridge that lists them (FL-1956)', async () => {
     repository.checkpoint.mockImplementation((_id: string, scope: string) =>
       Promise.resolve(scope === 'libraries' ? undefined : { complete: true }),
