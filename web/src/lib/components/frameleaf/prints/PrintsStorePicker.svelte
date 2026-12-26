@@ -27,8 +27,14 @@
   // The stores near the buyer's address show without being asked for, and again when that address changes.
   $effect(() => {
     query = zip;
+    stores = [];
+    searched = false;
     if (zip) {
       void untrack(() => search(zip));
+    } else {
+      // An answer still on its way is for a ZIP code that is gone.
+      searchRequestId++;
+      searching = false;
     }
   });
 

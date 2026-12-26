@@ -17,6 +17,12 @@
     stack?: boolean;
   } = $props();
 
+  /** The one Tab goes to: the choice made, or the first there is when what was chosen is not offered any more. */
+  const entry = $derived.by(() => {
+    const enabled = options.filter((option) => !option.disabled);
+    return (enabled.find((option) => option.value === value) ?? enabled[0])?.value;
+  });
+
   function onkeydown(event: KeyboardEvent) {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (!by) {
@@ -24,7 +30,7 @@
     }
     event.preventDefault();
     const enabled = options.filter((option) => !option.disabled);
-    const at = enabled.findIndex((option) => option.value === value);
+    const at = enabled.findIndex((option) => option.value === entry);
     const next = enabled[(at + by + enabled.length) % enabled.length];
     if (next) {
       onChange(next.value);
@@ -48,7 +54,7 @@
       type="button"
       role="radio"
       aria-checked={value === option.value}
-      tabindex={value === option.value ? 0 : -1}
+      tabindex={entry === option.value ? 0 : -1}
       disabled={option.disabled}
       onclick={() => onChange(option.value)}
     >

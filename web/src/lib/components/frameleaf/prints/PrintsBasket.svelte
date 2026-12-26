@@ -193,7 +193,11 @@
             <dd aria-live="polite">{quote.value ? money(quote.value.totals.subtotal) : '…'}</dd>
           </div>
           <div>
-            <dt>{$t('frameleaf_prints_delivery')}</dt>
+            <dt>
+              {quote.value?.fulfillmentMode === 'pickup'
+                ? $t('frameleaf_prints_provider_walgreens_badge')
+                : $t('frameleaf_prints_delivery')}
+            </dt>
             <dd>
               {#if !quote.value}
                 …

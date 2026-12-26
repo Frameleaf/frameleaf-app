@@ -87,13 +87,19 @@ export function largestGoodSize(photo: PhotoFacts, product: PrintProduct, crop: 
 }
 export const UNPRINTABLE_VIDEO = 'Videos can’t be printed. Save a still from the video first.';
 export const UNPRINTABLE_SMALL = 'This photo is too small to print well at any size.';
+/** The photo shown whole, either way up: what a small photo prints best as. */
+const WHOLE_CROPS: readonly PrintCrop[] = [
+  { ...DEFAULT_CROP, fit: 'fit' },
+  { ...DEFAULT_CROP, fit: 'fit', turn: 90 },
+];
 /** Why a photo can't be printed at all, in words; null when it can (owner decision 13: low resolution only warns). */
 export function unprintableReason(
   photo: PhotoFacts,
   products: readonly PrintProduct[] = PRINT_PRODUCTS,
 ): string | null {
   if (photo.isVideo) return UNPRINTABLE_VIDEO;
-  if (products.every((product) => !largestGoodSize(photo, product))) return UNPRINTABLE_SMALL;
+  const good = products.some((product) => WHOLE_CROPS.some((crop) => largestGoodSize(photo, product, crop)));
+  if (!good) return UNPRINTABLE_SMALL;
   return null;
 }
 

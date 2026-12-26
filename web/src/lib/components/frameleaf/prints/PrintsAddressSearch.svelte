@@ -28,6 +28,8 @@
   let active = $state(0);
   let session = newSession();
   let turn = 0;
+  /** Counted apart from the list's turn: leaving the field hides the list, and an address chosen still fills in. */
+  let choice = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const open = $derived(suggestions.length > 0);
 
@@ -38,10 +40,14 @@
     active = 0;
     return ++turn;
   }
-  onDestroy(close);
+  onDestroy(() => {
+    close();
+    choice++;
+  });
 
   function typed() {
     const mine = close();
+    choice++;
     const input = query.trim();
     if (input.length < MIN_LETTERS) {
       return;
@@ -63,7 +69,8 @@
     if (!chosen) {
       return;
     }
-    const mine = close();
+    close();
+    const mine = ++choice;
     query = [chosen.title, chosen.detail].filter(Boolean).join(', ');
     const sessionToken = session;
     session = newSession();
@@ -71,7 +78,7 @@
       // Written the way the country it goes to writes it, whatever the buyer reads: the lab can't use a translated state.
       const { language } = new Intl.Locale('und', { region: countryCode }).maximize();
       const found = await printsApi.lookupAddress({ id: chosen.id, language, sessionToken });
-      if (mine === turn) {
+      if (mine === choice) {
         onSelect(found);
       }
     } catch {

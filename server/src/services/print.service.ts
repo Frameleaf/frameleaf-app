@@ -266,6 +266,10 @@ export const printNoticeText = (key: PrintNoticeKey, args: Record<string, string
   return renderSystemNotification(template, locale, renderSystemNotification(template, 'en', { title: '', body: '' }));
 };
 
+/** When Cloud expects an order to arrive, once it says; the days it was quoted stay until then. */
+const cloudArrival = ({ arrivesFrom, arrivesTo }: CloudPrintOrderStatus): Record<string, string> =>
+  arrivesFrom && arrivesTo ? { _arrivesFrom: arrivesFrom, _arrivesTo: arrivesTo } : {};
+
 const bookCovers = (softPrice: number | null): ('soft' | 'hard')[] =>
   softPrice === null ? ['hard'] : ['soft', 'hard'];
 
@@ -645,7 +649,8 @@ export class PrintService extends BaseService {
     const country = dto.country ?? (pickup ? 'US' : undefined);
     const quote = await this.priceOrder(auth, dto.items, { country, pickup, speedId: dto.speedId });
     // Nobody chose delivery or pickup yet: what can't be delivered but can all be picked up is priced for that.
-    if (!pickup && !dto.fulfillmentMode && !dto.providerId && quote.lines.some((line) => !line.available)) {
+    const chosen = pickup || dto.fulfillmentMode || dto.providerId || dto.speedId;
+    if (!chosen && quote.lines.some((line) => !line.available)) {
       const profile = resolvePrintCountryProfile(country);
       if (country && profile.pickupAvailable) {
         const inStore = await this.priceOrder(auth, dto.items, { country, pickup: true });
@@ -878,7 +883,7 @@ export class PrintService extends BaseService {
   private async priceProjectLine(auth: AuthDto, line: PrintLine): Promise<PricedLine> {
     const project = await this.ownProject(auth, line.projectId!);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
-    const { unitPrice: price, detail, photoIds } = this.projectFacts(project);
+    const { unitPrice: price, detail, photoIds, made } = this.projectFacts(project);
     return {
       line,
       item: {
@@ -900,17 +905,19 @@ export class PrintService extends BaseService {
       largestGoodSizeId: null,
       warning: null,
       unprintableReason: photoIds.length === 0 ? 'This project has no photos yet.' : null,
-      available: true,
+      available: made,
       photoIds,
     };
   }
 
+  /** `made`: still sold in this size and cover, as far as this server knows. Cloud's own answer goes first. */
   private projectFacts(project: Pick<PrintProjectRow, 'kind' | 'productId' | 'pages'>) {
     if (project.kind === 'book') {
       const book = project.pages as BookDocument;
       const size = bookSizeById(book.sizeId) ?? BOOK_SIZES[0];
       return {
         unitPrice: bookPrice(size, book.cover, book.pages),
+        made: !size.retired && bookCovers(size.soft).includes(book.cover),
         detail: `${size.label}, ${book.cover} cover, ${book.pages} pages`,
         photoIds: [...new Set([...(book.coverId ? [book.coverId] : []), ...book.spreads.flatMap((s) => s.photoIds)])],
       };
@@ -919,6 +926,7 @@ export class PrintService extends BaseService {
     const size = calendarSizeById(calendar.sizeId) ?? CALENDAR_SIZES[0];
     return {
       unitPrice: size.price,
+      made: !size.retired,
       detail: size.label,
       photoIds: [...new Set(calendar.months.flatMap((month) => (month.photoId ? [month.photoId] : [])))],
     };
@@ -1533,6 +1541,7 @@ export class PrintService extends BaseService {
     const events: Record<string, string> = {
       ...preserveMetaEvents(order.events),
       ...(order.events._uploadSlots ? { _uploadSlots: order.events._uploadSlots } : {}),
+      ...cloudArrival(cloud),
       ...cloud.events,
       ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
       ...(cloud.pickupCode ? { _pickupCode: cloud.pickupCode } : {}),
@@ -1716,6 +1725,7 @@ export class PrintService extends BaseService {
         }
         const nextEvents: Record<string, string> = {
           ...preserveMetaEvents(order.events),
+          ...cloudArrival(cloudStatus),
           ...cloudStatus.events,
           ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
           ...(cloudStatus.pickupCode ? { _pickupCode: cloudStatus.pickupCode } : {}),

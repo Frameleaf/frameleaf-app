@@ -181,8 +181,13 @@ describe('PrintsCheckout', () => {
     await fireEvent.click(find);
     expect(await screen.findByRole('radio', { name: /#60601/ })).toBeChecked();
 
-    // Another address moves the stores to it, once its ZIP code is whole.
+    // Another address moves the stores to it, once its ZIP code is whole; the store chosen before is let go at once.
+    await fireEvent.input(screen.getByLabelText(en.frameleaf_prints_pickup_phone), { target: { value: '3125550142' } });
+    const next = screen.getByRole('button', { name: en.frameleaf_prints_continue_to_confirm });
+    expect(next).toBeEnabled();
     await fireEvent.click(screen.getByRole('radio', { name: /different address/i }));
+    expect(next).toBeDisabled();
+    expect(screen.queryByRole('radio', { name: /#60601/ })).not.toBeInTheDocument();
     const postcode = screen.getByLabelText(en.frameleaf_prints_zip_or_postal_code);
     await fireEvent.input(postcode, { target: { value: '1000' } });
     await fireEvent.input(postcode, { target: { value: '10001' } });
@@ -222,6 +227,7 @@ describe('PrintsCheckout', () => {
     await screen.findByRole('option', { name: /1 Main Street/ });
     await fireEvent.keyDown(search, { key: 'ArrowDown' });
     await fireEvent.keyDown(search, { key: 'Enter' });
+    await fireEvent.blur(search);
     await waitFor(() => expect(screen.getByLabelText(en.frameleaf_prints_address)).toHaveValue('1 Main St'));
     expect(screen.getByLabelText(en.frameleaf_prints_city)).toHaveValue('Dallas');
     expect(screen.getByLabelText(en.frameleaf_prints_state_or_province)).toHaveValue('TX');

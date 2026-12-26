@@ -114,7 +114,6 @@
   });
 
   let fulfillmentMode = $state<'delivery' | 'pickup'>('delivery');
-  let selectedStore = $state<PrintPickupStore | null>(null);
   let pickupName = $state(authManager.user?.name ?? saved?.name ?? '');
   let pickupEmail = $state(authManager.user?.email ?? '');
   let pickupPhone = $state(saved?.phone ?? '');
@@ -153,6 +152,11 @@
   /** Pickup starts at the stores near the buyer's address; another ZIP code can be searched for, until that changes. */
   const homeZip = $derived((deliverCode === 'US' && /^\d{5}/.exec((deliverTo.postcode ?? '').trim())?.[0]) || '');
   let storeZip = $derived(homeZip);
+  /** One of the stores near `storeZip`: another ZIP code starts over, so an order never goes to a store left behind. */
+  let selectedStore = $derived.by<PrintPickupStore | null>(() => {
+    void storeZip;
+    return null;
+  });
   const deliverySpeedId = $derived(deliverySpeeds.some((entry) => entry.id === speedId) ? speedId : 'standard');
   const effectiveSpeedId = $derived(isPickup ? 'pickup_1hr' : deliverySpeedId);
   const speed = $derived(catalogue.shippingSpeeds.find((entry) => entry.id === effectiveSpeedId));

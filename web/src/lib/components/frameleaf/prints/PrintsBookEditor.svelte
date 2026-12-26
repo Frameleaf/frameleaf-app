@@ -16,12 +16,12 @@
     addSpread,
     bookPhotoIds,
     bookPrice,
+    bookShape,
     bookSize,
     bookSold,
     layoutFor,
     moveSpread,
     pagesUsed,
-    pageShape,
     patchSpread,
     smallPhotoOn,
     spreadPages,
@@ -86,7 +86,7 @@
   const spread = $derived(book?.spreads.find((entry) => entry.id === selected));
   const spreadIndex = $derived(book && spread ? book.spreads.indexOf(spread) : -1);
   const size = $derived(book ? bookSize(catalogue, book.sizeId) : undefined);
-  const shape = $derived(pageShape(size));
+  const shape = $derived(book ? bookShape(catalogue, book.sizeId) : 1);
   const pricingOf = (doc: BookDocument | null) => (doc ? `${doc.sizeId}|${doc.cover}|${doc.pages}` : '');
   /** The saved book's own quote; the catalogue's estimate while a change is unsaved or its quote is on the way. */
   const quote = new QuoteRequest();
@@ -175,6 +175,11 @@
 
   /** Every edit goes through here: shown at once, saved after a pause. */
   function change(next: BookDocument) {
+    // The server prices what it has stored: no quote speaks for this book until it is saved.
+    if (pricingOf(next) !== pricingOf(book)) {
+      savedPricing = '';
+      quotedPricing = '';
+    }
     book = next;
     autosave?.schedule({ title: next.title, book: $state.snapshot(next) as BookDocument });
     onEdited?.();

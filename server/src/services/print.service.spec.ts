@@ -332,7 +332,11 @@ describe(PrintService.name, () => {
         totals: { shipping: 0 },
       });
       // Asked for delivery, or where there is no pickup, it says the line can't be had.
-      for (const asked of [{ country: 'US', fulfillmentMode: 'delivery' as const }, { country: 'CA' }]) {
+      for (const asked of [
+        { country: 'US', fulfillmentMode: 'delivery' as const },
+        { country: 'US', speedId: 'express' as const },
+        { country: 'CA' },
+      ]) {
         const quote = await sut.quote(auth, { items: [line], ...asked });
         expect(quote).toMatchObject({ fulfillmentMode: 'delivery', lines: [{ available: false }] });
       }
@@ -1623,6 +1627,16 @@ describe(PrintService.name, () => {
         prints.purgeTrashedProjects.mockResolvedValue([]);
         mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
         mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      });
+
+      it('shows the days Cloud expects an order to arrive, and the quoted ones until it says', async () => {
+        const quoted = { _arrivesFrom: '2027-01-08', _arrivesTo: '2027-01-13' };
+        stored = paidOrder({ events: { ordered: at, ...quoted } });
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ arrivesFrom: null, arrivesTo: null }));
+        await expect(sut.syncOrder(stored)).resolves.toMatchObject({ events: quoted });
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ arrivesFrom: '2027-01-11', arrivesTo: '2027-01-15' }));
+        await sut.syncOrder(stored);
+        expect(mapPrintOrder(stored)).toMatchObject({ arrivesFrom: '2027-01-11', arrivesTo: '2027-01-15' });
       });
 
       it.each([

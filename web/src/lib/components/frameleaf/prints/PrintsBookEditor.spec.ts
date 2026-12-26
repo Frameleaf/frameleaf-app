@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import PrintsBookEditor from '$lib/components/frameleaf/prints/PrintsBookEditor.svelte';
 import { PrintError, printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+import { bookShape } from '$lib/frameleaf/prints/editors';
 import en from '../../../../../../i18n/en.json';
 
 vi.mock('$lib/frameleaf/prints/api', async (original) => ({
@@ -128,6 +129,17 @@ describe('PrintsBookEditor', () => {
     ]);
   });
 
+  it('never shows a quote for a book that has changed since it was saved', async () => {
+    let answer = (_: unknown) => {};
+    vi.mocked(printsApi.quote).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    render(PrintsBookEditor, props());
+    await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
+    await fireEvent.click(screen.getByRole('radio', { name: /Hard cover/ }));
+    answer({ lines: [{ unitPrice: 3601 }] });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$46.99');
+  });
+
   it('offers a soft cover only where the size has one', async () => {
     render(PrintsBookEditor, props());
     await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
@@ -137,6 +149,11 @@ describe('PrintsBookEditor', () => {
     expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$59.99');
   });
 
+  it('keeps a book’s own shape when its size is no longer in the catalogue', () => {
+    expect(bookShape(catalogue, '28x21')).toBeCloseTo(28 / 21);
+    expect(bookShape(catalogue, '30x30')).toBe(1);
+  });
+
   it('opens a draft in a size no longer made, but does not sell it', async () => {
     const old = project();
     old.book!.sizeId = '30x30';
@@ -144,6 +161,9 @@ describe('PrintsBookEditor', () => {
     render(PrintsBookEditor, props());
     expect(await screen.findByText(en.frameleaf_prints_size_not_sold)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: en.frameleaf_prints_add_to_basket })).toBeDisabled();
+    // The keyboard still reaches the sizes, though none of them is the book's.
+    expect(screen.getByRole('radio', { name: /28 × 21 cm/ })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('radio', { name: /28 × 21 cm/ })).not.toBeChecked();
     await fireEvent.click(screen.getByRole('radio', { name: /28 × 28 cm/ }));
     expect(screen.getByRole('button', { name: en.frameleaf_prints_add_to_basket })).toBeEnabled();
   });
