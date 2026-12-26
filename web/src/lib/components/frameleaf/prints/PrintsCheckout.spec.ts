@@ -162,6 +162,38 @@ describe('PrintsCheckout', () => {
     expect(screen.queryByRole('radio', { name: /Walgreens/ })).not.toBeInTheDocument();
   });
 
+  it('shows the Walgreens stores near the address, and near another ZIP code when asked', async () => {
+    const store = (storeNumber: string) => ({ storeNumber, name: `Walgreens #${storeNumber}`, distanceMiles: 1 });
+    vi.mocked(printsApi.searchStores).mockImplementation(
+      ({ postcode }) => Promise.resolve({ stores: [store(postcode!)] }) as never,
+    );
+    show();
+    const pickup = screen.getByRole('radio', { name: /Walgreens/ });
+    await waitFor(() => expect(pickup).toBeEnabled());
+    await fireEvent.click(pickup);
+    expect(await screen.findByRole('radio', { name: /#78701/ })).toBeChecked();
+
+    const zip = screen.getByLabelText(en.frameleaf_prints_pickup_search_label);
+    const find = screen.getByRole('button', { name: en.frameleaf_prints_pickup_find_stores });
+    await fireEvent.input(zip, { target: { value: 'Austin' } });
+    expect(find).toBeDisabled();
+    await fireEvent.input(zip, { target: { value: '60601' } });
+    await fireEvent.click(find);
+    expect(await screen.findByRole('radio', { name: /#60601/ })).toBeChecked();
+
+    // Another address moves the stores to it, once its ZIP code is whole.
+    await fireEvent.click(screen.getByRole('radio', { name: /different address/i }));
+    const postcode = screen.getByLabelText(en.frameleaf_prints_zip_or_postal_code);
+    await fireEvent.input(postcode, { target: { value: '1000' } });
+    await fireEvent.input(postcode, { target: { value: '10001' } });
+    expect(await screen.findByRole('radio', { name: /#10001/ })).toBeChecked();
+    expect(vi.mocked(printsApi.searchStores).mock.calls.map(([query]) => query.postcode)).toEqual([
+      '78701',
+      '60601',
+      '10001',
+    ]);
+  });
+
   it('asks for the state a kept address is missing', async () => {
     writeSavedAddress({ ...address, region: '' });
     show();

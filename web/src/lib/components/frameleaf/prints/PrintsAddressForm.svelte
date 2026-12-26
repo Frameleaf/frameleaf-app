@@ -4,7 +4,10 @@
   import type { PrintAddressLookupResponseDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
-  /** A delivery address (mock `AddressForm`). With `searchIn`, a country's code, an address there can be looked up. */
+  /**
+   * A delivery address (mock `AddressForm`). With `searchIn`, a country's code, an address there can be looked up.
+   * `placeOnly` leaves out who it is for.
+   */
   let {
     value = $bindable(),
     countries,
@@ -12,6 +15,7 @@
     searchIn,
     email = $bindable(),
     withEmail = false,
+    placeOnly = false,
   }: {
     value: PrintAddress;
     countries: string[];
@@ -19,6 +23,7 @@
     searchIn?: string;
     email?: string;
     withEmail?: boolean;
+    placeOnly?: boolean;
   } = $props();
 
   // A country the lab doesn't list (an address kept from before) stays visible until another is chosen.
@@ -43,8 +48,10 @@
       /></label
     >
   {/if}
-  <label>{$t('frameleaf_prints_full_name')}<input autocomplete="name" bind:value={value.name} /></label>
-  <label
+  {#if !placeOnly}
+    <label>{$t('frameleaf_prints_full_name')}<input autocomplete="name" bind:value={value.name} /></label>
+  {/if}
+  <label class={placeOnly ? 'is-wide' : undefined}
     >{$t('frameleaf_prints_country')}<select autocomplete="country-name" bind:value={value.country}>
       {#if !value.country}<option value="" disabled>{$t('frameleaf_prints_country_placeholder')}</option>{/if}
       {#each choices as country (country)}<option value={country}>{country}</option>{/each}
@@ -76,7 +83,9 @@
       ? $t('frameleaf_prints_zip_or_postal_code')
       : $t('frameleaf_prints_postcode')}<input autocomplete="postal-code" bind:value={value.postcode} /></label
   >
-  <label class="is-wide"
-    >{$t('frameleaf_prints_phone')}<input type="tel" autocomplete="tel" bind:value={value.phone} /></label
-  >
+  {#if !placeOnly}
+    <label class="is-wide"
+      >{$t('frameleaf_prints_phone')}<input type="tel" autocomplete="tel" bind:value={value.phone} /></label
+    >
+  {/if}
 </div>

@@ -150,6 +150,12 @@
     (deliverCode ?? catalogue.countryCode) === 'US' && !!catalogue.providers?.some((p) => p.id === 'walgreens'),
   );
   const canDeliver = $derived(deliverable(deliverTo, deliverCode));
+  /** Pickup starts at the stores near the buyer's address; another ZIP code can be searched for, until that changes. */
+  const homeZip = $derived((deliverCode === 'US' && /^\d{5}/.exec(deliverTo.postcode.trim())?.[0]) || '');
+  let storeZip = $state('');
+  $effect(() => {
+    storeZip = homeZip;
+  });
   const deliverySpeedId = $derived(deliverySpeeds.some((entry) => entry.id === speedId) ? speedId : 'standard');
   const effectiveSpeedId = $derived(isPickup ? 'pickup_1hr' : deliverySpeedId);
   const speed = $derived(catalogue.shippingSpeeds.find((entry) => entry.id === effectiveSpeedId));
@@ -521,6 +527,53 @@
             {failureDetail || $t('frameleaf_prints_undeliverable_text')}
           </PrintsNotice>
         {/if}
+        <section class="pb-card" aria-labelledby="pb-address">
+          <h2 id="pb-address">{$t('frameleaf_prints_your_address')}</h2>
+          {#if saved}
+            <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_delivery_address')}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={useSaved}
+                class="pb-option"
+                onclick={() => (useSaved = true)}
+              >
+                <span class="pb-radio"></span>
+                <span>
+                  <strong>{$t('frameleaf_prints_saved_address')}</strong>
+                  <small>{addressLines(saved).join(', ')}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!useSaved}
+                class="pb-option"
+                onclick={() => (useSaved = false)}
+              >
+                <span class="pb-radio"></span>
+                <span>
+                  <strong>{$t('frameleaf_prints_different_address')}</strong>
+                  <small>{$t('frameleaf_prints_different_address_hint')}</small>
+                </span>
+              </button>
+            </div>
+          {/if}
+          {#if !useSaved || !saved}
+            <PrintsAddressForm
+              bind:value={address}
+              countries={catalogue.countries}
+              countryCode={deliverCode}
+              searchIn={catalogue.addressSearch ? deliverCode : undefined}
+              placeOnly={isPickup}
+            />
+            {#if !isPickup}
+              <label class="pb-check"
+                ><input type="checkbox" bind:checked={saveAddress} />{$t('frameleaf_prints_save_address')}</label
+              >
+            {/if}
+          {/if}
+        </section>
         {#if hasWalgreens}
           <section class="pb-card" aria-labelledby="pb-fulfillment">
             <h2 id="pb-fulfillment">{$t('frameleaf_prints_how_to_get')}</h2>
@@ -583,7 +636,7 @@
         {/if}
 
         {#if isPickup}
-          <PrintsStorePicker bind:selected={selectedStore} initialQuery={saved?.postcode ?? ''} />
+          <PrintsStorePicker bind:selected={selectedStore} bind:zip={storeZip} />
           <section class="pb-card" aria-labelledby="pb-pickup-contact">
             <h2 id="pb-pickup-contact">{$t('frameleaf_prints_pickup_contact_title')}</h2>
             <p class="pb-muted">{$t('frameleaf_prints_pickup_contact_hint')}</p>
@@ -608,58 +661,14 @@
             </div>
           </section>
         {:else}
-          <section class="pb-card" aria-labelledby="pb-address">
-            <h2 id="pb-address">{$t('frameleaf_prints_deliver_to')}</h2>
-            {#if saved}
-              <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_delivery_address')}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={useSaved}
-                  class="pb-option"
-                  onclick={() => (useSaved = true)}
-                >
-                  <span class="pb-radio"></span>
-                  <span>
-                    <strong>{$t('frameleaf_prints_saved_address')}</strong>
-                    <small>{addressLines(saved).join(', ')}</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={!useSaved}
-                  class="pb-option"
-                  onclick={() => (useSaved = false)}
-                >
-                  <span class="pb-radio"></span>
-                  <span>
-                    <strong>{$t('frameleaf_prints_different_address')}</strong>
-                    <small>{$t('frameleaf_prints_different_address_hint')}</small>
-                  </span>
-                </button>
-              </div>
-            {/if}
-            {#if !useSaved || !saved}
-              <PrintsAddressForm
-                bind:value={address}
-                countries={catalogue.countries}
-                countryCode={deliverCode}
-                searchIn={catalogue.addressSearch ? deliverCode : undefined}
-              />
-              <label class="pb-check"
-                ><input type="checkbox" bind:checked={saveAddress} />{$t('frameleaf_prints_save_address')}</label
-              >
-            {/if}
-            {#if addressComplete(deliverTo) && !canDeliver}
-              <p class="pb-muted">{$t('frameleaf_prints_address_needs')}</p>
-            {/if}
-            <div class="pb-row is-end">
-              <Button variant="primary" disabled={!canDeliver || undelivered} onclick={continueFromFirstStep}
-                >{$t('frameleaf_prints_continue_to_speed')}</Button
-              >
-            </div>
-          </section>
+          {#if addressComplete(deliverTo) && !canDeliver}
+            <p class="pb-muted">{$t('frameleaf_prints_address_needs')}</p>
+          {/if}
+          <div class="pb-row is-end">
+            <Button variant="primary" disabled={!canDeliver || undelivered} onclick={continueFromFirstStep}
+              >{$t('frameleaf_prints_continue_to_speed')}</Button
+            >
+          </div>
         {/if}
       {:else if step === 'shipping'}
         <section class="pb-card" aria-labelledby="pb-speed">

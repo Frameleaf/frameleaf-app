@@ -2849,7 +2849,7 @@ button.pb-slot[aria-pressed='true'] {
   align-items: center;
 }
 .pb-store-search input {
-  flex: 1 1 200px;
+  flex: 0 1 140px;
   width: auto;
 }
 .pb-consent {
