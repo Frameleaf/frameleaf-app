@@ -303,7 +303,7 @@ class MusicOptions(_OptionsBase):
     """Per-request options for Studio music generation."""
 
     prompt: str = Field(min_length=1, max_length=500)
-    duration: float = Field(gt=0, le=180)
+    duration: float = Field(gt=0, le=300)
     seed: int = Field(default=0, ge=0, le=2**31 - 1)
 
 

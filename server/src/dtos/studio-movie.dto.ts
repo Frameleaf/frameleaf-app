@@ -60,7 +60,15 @@ export class StudioMovieCreateDto extends createZodDto(
       lengthSeconds: z
         .union(STUDIO_MOVIE_LENGTHS.map((length) => z.literal(length)))
         .optional()
-        .describe('30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set'),
+        .describe(
+          '30, 60, 180 or 300 seconds; a song shorter than this sets the length. Needed unless `template` is set',
+        ),
+      preferOutdoors: z
+        .boolean()
+        .optional()
+        .describe(
+          'Put moments taken outdoors first, as smart search sees them. Off when left out, and without effect while smart search is off. Not used with `template`',
+        ),
       music: StudioMovieMusicKindSchema.optional().describe('Needed unless `template` is set'),
       mood: StudioMovieMoodSchema.optional().describe('For `generated` music'),
       styleTemplate: StudioMovieStyleTemplateSchema.optional().describe(

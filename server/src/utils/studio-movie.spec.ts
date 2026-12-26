@@ -10,8 +10,10 @@ import {
   StudioMovieMoment,
   buildStudioMovieGraph,
   findStudioMovieBeats,
+  outdoorShare,
   planStudioMovieCuts,
   rankStudioMovieMoments,
+  spreadStudioMovieMoments,
   studioMovieBars,
   studioMovieIds,
   studioMovieLength,
@@ -125,6 +127,118 @@ describe('make a movie', () => {
       const order = (seed: number) => rankStudioMovieMoments(assets, seed).map((item) => item.asset.id);
       expect(order(7)).toEqual(order(7));
       expect(order(7)).not.toEqual(order(8));
+    });
+  });
+
+  describe('outdoor shots (FL-2454)', () => {
+    const places = { outdoors: [1, 0], indoors: [0, 1] };
+    const outside = [0.8, 0.6];
+    const inside = [0.6, 0.8];
+
+    it('tells outdoors by the smart search embedding, and does not guess without one', () => {
+      expect(outdoorShare(asset('a', { embedding: outside }), places)).toBeGreaterThan(0.99);
+      expect(outdoorShare(asset('a', { embedding: inside }), places)).toBeLessThan(0.01);
+      expect(outdoorShare(asset('a'), places)).toBe(0.5);
+      expect(outdoorShare(asset('a', { embedding: [1, 0, 0] }), places)).toBe(0.5);
+    });
+
+    it('puts outdoor moments first when asked, but not above a much better one', () => {
+      const assets = [
+        asset('inside', { embedding: inside, bestScore: 0.6 }),
+        asset('outside', { embedding: outside, bestScore: 0.45 }),
+        asset('treasure', { embedding: [0, 1], bestScore: 1, isFavorite: true, rating: 5 }),
+      ];
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const ranked = rankStudioMovieMoments(assets, seed, places).map((item) => item.asset.id);
+        expect(ranked.indexOf('outside')).toBeLessThan(ranked.indexOf('inside'));
+        expect(ranked[0]).toBe('treasure');
+      }
+    });
+  });
+
+  describe('the whole year (FL-2454)', () => {
+    const month = (item: StudioMovieMoment) => item.asset.takenAt.slice(0, 7);
+    const day = (index: number, of: number) =>
+      new Date(Date.UTC(2026, of, 1 + (index % 28), 12, index % 60)).toISOString();
+
+    it('gives every month its best moment, and busy months more', () => {
+      // July holds the 100 best moments; every other month has 4 weaker ones.
+      const moments = [
+        ...Array.from({ length: 100 }, (_, index) => moment(`jul${index}`, day(index, 6), 'photo', 100 - index / 10)),
+        ...Array.from({ length: 44 }, (_, index) =>
+          moment(`m${index}`, day(index, [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11][index % 11]), 'photo', 50 - index / 10),
+        ),
+      ];
+      const chosen = spreadStudioMovieMoments(moments, 24);
+      expect(chosen).toHaveLength(24);
+      const counts = new Map<string, number>();
+      for (const item of chosen) {
+        counts.set(month(item), (counts.get(month(item)) ?? 0) + 1);
+      }
+      expect(counts.size).toBe(12);
+      expect(Math.max(...counts.values())).toBe(counts.get('2026-07'));
+      expect(chosen[0].asset.id).toBe('jul0');
+      // the best of each month, not just any
+      expect(chosen.map((item) => item.asset.id)).toEqual(
+        expect.arrayContaining(Array.from({ length: 11 }, (_, index) => `m${index}`)),
+      );
+      // still best first
+      expect(chosen.map((item) => item.score)).toEqual(chosen.map((item) => item.score).toSorted((a, b) => b - a));
+    });
+
+    it('shares shots between neighbouring months when there are more months than shots', () => {
+      const moments = Array.from({ length: 12 }, (_, index) => moment(`m${index}`, day(0, index), 'photo', 90 - index));
+      expect(spreadStudioMovieMoments(moments, 4).map((item) => item.asset.id)).toEqual(['m0', 'm3', 'm6', 'm9']);
+      expect(spreadStudioMovieMoments(moments, 50)).toEqual(moments);
+    });
+
+    it('keeps every month of a very large source when ranking', () => {
+      const assets = Array.from({ length: 1900 }, (_, index) =>
+        asset(`p${index}`, {
+          takenAt: day(index, index < 1800 ? 6 : index % 12),
+          bestScore: index < 1800 ? 1 : 0.1,
+        }),
+      );
+      expect(new Set(rankStudioMovieMoments(assets, 3).map((item) => month(item))).size).toBe(12);
+    });
+
+    it('cuts a 5 minute movie from January to December, with bar markers to the end', async () => {
+      const uuid = (index: number) => `0198a1c2-0000-7000-8000-${String(index).padStart(12, '0')}`;
+      const moments = Array.from({ length: 400 }, (_, index) =>
+        moment(uuid(index), day(index, index % 12), 'photo', 100 - index / 10),
+      );
+      // the fastest music gives the most bars, shots and markers
+      const bars = studioMovieBars({ bpm: 180, beats: [], downbeat: 0 }, 300);
+      const shots = planStudioMovieCuts({ moments, bars, length: 300, mood: 'upbeat', bpm: 180 });
+      const months = shots.map((shot) => month(shot.moment));
+      expect(new Set(months).size).toBe(12);
+      expect(months).toEqual(months.toSorted());
+      expect(shots.at(-1)!.end).toBe(300);
+
+      const media = {
+        fileName: 'a.jpg',
+        width: 4000,
+        height: 3000,
+        fps: 0,
+        durationSeconds: 0,
+        frameCount: null,
+        hasAudio: false,
+      };
+      const graph = buildStudioMovieGraph({
+        name: 'Our 2026',
+        title: '',
+        shots: shots.map((shot) => ({ ...shot, media })),
+        music: { importId: uuid(999), fileName: 'Music.m4a', durationSeconds: 300 },
+        length: 300,
+        fadeOutSeconds: 2,
+        transition: 'Cross dissolve',
+        bars,
+        seed: 'movie:1',
+        now: 1_761_480_000_000,
+      });
+      expect(graph.timeline.markers).toHaveLength(bars.length - 1);
+      const { validate } = await loadProtocol();
+      expect(validate(schema, graph)).toEqual([]);
     });
   });
 

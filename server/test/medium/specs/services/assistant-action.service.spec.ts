@@ -227,6 +227,7 @@ const setup = () => {
     unused,
     unused,
     unused,
+    unused,
   );
 
   const sut = new AssistantActionService(

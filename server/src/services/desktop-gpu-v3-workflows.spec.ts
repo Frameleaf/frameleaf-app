@@ -1433,6 +1433,7 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
         } as never,
         movieMocks.machineLearning as never,
         movieMocks.mlDestination as never,
+        { outdoors: vi.fn() } as never,
       );
       await movieSvc.run({ operation: movieOp as never, claimToken: movieClaimToken });
       expect(movieMocks.machineLearning.selectV3DesktopPool).toHaveBeenCalledWith(

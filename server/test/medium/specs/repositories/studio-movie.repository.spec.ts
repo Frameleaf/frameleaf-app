@@ -2,8 +2,10 @@ import type { Kysely } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { StudioMovieRepository } from 'src/repositories/studio-movie.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -84,5 +86,45 @@ describe(StudioMovieRepository.name, () => {
       expect.objectContaining({ day: '2020-06-01', aspect: 2, bestScore: null, eyesOpen: null }),
     );
     expect(candidates[0].face).toEqual({ x: 0.4, y: 0.2, width: expect.closeTo(0.1), height: expect.closeTo(0.4) });
+  });
+
+  it('thins a source over the limit across its months, keeping the best of each (FL-2454)', async () => {
+    const { ctx } = newMediumService(BaseService, {
+      database,
+      real: [AlbumRepository, AssetRepository, MemoryRepository],
+      mock: [LoggingRepository],
+    });
+    const sut = new StudioMovieRepository(database);
+    const { user } = await ctx.newUser();
+    const photo = async (day: string, isFavorite = false) => {
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        type: AssetType.Image,
+        isFavorite,
+        fileCreatedAt: new Date(`${day}T12:00:00.000Z`),
+      });
+      await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+      return asset.id;
+    };
+    const january = [await photo('2026-01-01'), await photo('2026-01-02'), await photo('2026-01-03', true)];
+    const june = await photo('2026-06-10');
+    const december = await photo('2026-12-30');
+    const ids = [...january, june, december];
+    const best = [january[2], june, december];
+
+    const { album } = await ctx.newAlbum({ ownerId: user.id });
+    const { memory } = await ctx.newMemory({ ownerId: user.id });
+    for (const assetId of ids) {
+      await ctx.newAlbumAsset({ albumId: album.id, assetId });
+      await ctx.newMemoryAsset({ memoryId: memory.id, assetId });
+    }
+
+    // the end of the year stays, and the movie's items come back oldest first
+    await expect(sut.getMovieAssets(ids, user.id, {}, 3).then((rows) => rows.map(({ id }) => id))).resolves.toEqual(
+      best,
+    );
+    await expect(sut.getAlbumAssetIds(album.id, 3).then((rows) => rows.toSorted())).resolves.toEqual(best.toSorted());
+    await expect(sut.getMemoryAssetIds(memory.id, 3).then((rows) => rows.toSorted())).resolves.toEqual(best.toSorted());
+    await expect(sut.getAlbumAssetIds(album.id)).resolves.toHaveLength(5);
   });
 });

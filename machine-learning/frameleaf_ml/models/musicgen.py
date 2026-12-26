@@ -41,7 +41,7 @@ HEAD_DIM = 64
 # MusicGen was trained on 30-second pieces; longer music continues from the last 20 seconds.
 WINDOW_FRAMES = 30 * FRAME_RATE
 CONTEXT_FRAMES = 20 * FRAME_RATE
-MAX_SECONDS = 180
+MAX_SECONDS = 300
 GUIDANCE_SCALE = 3.0
 TOP_K = 250
 # -1 dBFS: the loudest the music is written.

@@ -244,6 +244,7 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
       { source: MlProcessingSource.Cloud, destinationId: cloud, desktopPool: false, available: true },
     ]),
   };
+  const seenLabels = { outdoors: vi.fn().mockResolvedValue({ outdoors: [1, 0], indoors: [0, 1] }) };
   vi.mocked(selectMlDestination).mockImplementation((_deps, request) =>
     Promise.resolve({
       destinationId: request.destinationId,
@@ -265,6 +266,7 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     storage as never,
     machineLearning as never,
     mlDestinations as never,
+    seenLabels as never,
   );
   return {
     sut,
@@ -277,6 +279,7 @@ const setup = (snapshot: Record<string, unknown> = snapshotOf()) => {
     storage,
     machineLearning,
     mlDestinations,
+    seenLabels,
     query,
   };
 };
@@ -315,6 +318,19 @@ describe(StudioMovieService.name, () => {
           kept: null,
         },
       });
+    });
+
+    it('keeps the wish for outdoor shots with a 5 minute movie', async () => {
+      const { sut, operations } = setup();
+      const dto = { albumId, lengthSeconds: 300, music: 'generated', mood: 'warm' } as const;
+      await sut.create(owner, { ...dto, preferOutdoors: true });
+      await sut.create(owner, dto);
+      const [wanted, plain] = operations.create.mock.calls.map(([value]) => value);
+      expect(wanted).toMatchObject({
+        settings: { preferOutdoors: true },
+        snapshot: { lengthSeconds: 300, preferOutdoors: true },
+      });
+      expect(plain.snapshot).not.toHaveProperty('preferOutdoors');
     });
 
     it('leaves out the owner’s own items their session does not show', async () => {
@@ -396,6 +412,18 @@ describe(StudioMovieService.name, () => {
   });
 
   describe('run', () => {
+    it('asks smart search about outdoors only when wanted, and makes the movie without it', async () => {
+      const plain = setup();
+      await run(plain);
+      expect(plain.seenLabels.outdoors).not.toHaveBeenCalled();
+
+      const wanted = setup(snapshotOf({ preferOutdoors: true }));
+      wanted.seenLabels.outdoors.mockResolvedValue(undefined);
+      await run(wanted);
+      expect(wanted.seenLabels.outdoors).toHaveBeenCalledOnce();
+      expect(wanted.studio.save).toHaveBeenCalled();
+    });
+
     it('makes music on this server first, keeps it with the project and saves the cut', async () => {
       const context = setup();
       await run(context);

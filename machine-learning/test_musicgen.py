@@ -130,7 +130,7 @@ class TestHelpers:
         }
         for bad in (
             {"prompt": "", "duration": 30},
-            {"prompt": "x", "duration": 181},
+            {"prompt": "x", "duration": 301},
             {"prompt": "x", "duration": 5, "voice": 1},
         ):
             with pytest.raises(ValidationError):
@@ -140,7 +140,7 @@ class TestHelpers:
         assert music_frames(30) == 1500
         assert music_windows(1500) == [1500]
         assert music_windows(music_frames(45)) == [1500, 500, 250]
-        assert sum(music_windows(music_frames(180))) == 9000
+        assert sum(music_windows(music_frames(300))) == 15_000
         assert generation_steps(1500) == 1503
         assert generation_steps(2250) == 1503 + 503 + 253
 
