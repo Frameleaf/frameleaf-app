@@ -115,6 +115,11 @@ describe('the check after publication (FL-1333)', () => {
     );
     await copyFile(path, target);
     await link(target, join(folder, 'second name'));
+    // only where a second name is expected
+    await expect(assertOwnerRestorePath([folder], target, true)).resolves.toBeUndefined();
+    await expect(captureOwnerRestoreFile(target, () => Promise.resolve('hash'), true)).resolves.toMatchObject({
+      sha256: 'hash',
+    });
     await expect(assertOwnerRestorePublished(target, evidence, evidence.sha256!, sha256)).rejects.toThrow(
       'Owner restore destination unavailable',
     );

@@ -213,6 +213,7 @@
     onStreamVideoSize,
     session = null,
     saveStatus = 'saved',
+    saveWork,
     conflict = null,
     access = null,
     onReload,
@@ -343,6 +344,8 @@
     saveStatus?: StudioProjectStatus;
     conflict?: StudioConflict | null;
     access?: StudioProjectAccess | null;
+    /** Stores everything up to the editor's newest edit; true once it is stored. */
+    saveWork?: () => Promise<boolean>;
     /** Discard the draft and load the head. Shown for `conflict`. */
     onReload?: () => void;
     /** Ask for the lease again. Shown for `lease-lost`. */
@@ -1272,6 +1275,7 @@
           {access}
           canRestore={project.hasLease && saveStatus !== 'conflict' && saveStatus !== 'lease-lost'}
           {playhead}
+          {saveWork}
           onClose={closeDrawers}
         />
       </div>

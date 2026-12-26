@@ -1093,7 +1093,9 @@ export class MediaOperationService {
       }
       if (
         revision.status === AssetDevelopRevisionStatus.Queued ||
-        revision.status === AssetDevelopRevisionStatus.Rendering
+        (revision.status === AssetDevelopRevisionStatus.Rendering &&
+          // a render whose worker died and whose job was given up holds nothing any more
+          (await this.develop.failAbandonedRenders(revision.id)).length === 0)
       ) {
         throw new BadRequestException('This version is already being rendered');
       }

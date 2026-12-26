@@ -60,7 +60,11 @@
 
   let snapshot = $state<string>(untrack(() => data.snapshots[0]?.key ?? ''));
   let path = $state<string[]>([]);
-  let entries = $state<Entry[] | null>(null);
+  // What was read, and from where: an answer for another date or folder is never shown as this one's.
+  const at = $derived(JSON.stringify([snapshot, path]));
+  let opened = $state<{ at: string; entries: Entry[] } | null>(null);
+  const entries = $derived(opened?.at === at ? opened.entries : null);
+  let unread = $state('');
   let picked = $state<string[]>([]);
   let destination = $state(false);
   let into = $state<string | null>(null);
@@ -78,6 +82,8 @@
   const measured = $derived(data.folders.some((folder: any) => folder.bytes !== undefined));
   const running = $derived(data.running);
   const failed = $derived(data.last?.state === 'failed');
+  /** The last backup finished without files it couldn't read, so they aren't protected. */
+  const missed = $derived(failed ? 0 : (data.last?.problems ?? 0));
   const checking = $derived(running?.kind === 'verify');
   /** FL-2028: the newest check that ended, for its own row. */
   const checked = $derived(checkRow(data.check, (error) => problem[error] ?? error, (time) => midSentence(when(time))));
@@ -98,9 +104,22 @@
       edited = false;
     });
   function edit(apply: (settings: Settings) => void, save = data.state === 'on') {
+    const before = clone(draft);
+    const wasEdited = edited;
     apply(draft);
     edited = true;
-    if (save) void saveSettings();
+    if (!save) return;
+    void run(async () => {
+      try {
+        change(await api('server-backup-settings', zoned(draft)));
+        edited = false;
+      } catch (e) {
+        // A refused folder must not stay in the draft, or every later save is refused for it too.
+        draft = before;
+        edited = wasEdited;
+        throw e;
+      }
+    });
   }
 
   function begin(which: 'setup' | 'restore', at?: Step) {
@@ -191,17 +210,25 @@
   type Kept = { path: string; kind: 'manager' | 'folder'; files: number; bytes: number; reachable: boolean };
   let kept = $state<Kept[] | null>(null);
   let keptFor = '';
+  let keptLoading = $state(false);
   let wanted = $state<string[]>([]);
   let byFile = $state(false);
   $effect(() => {
     if (step !== 'restore' || !snapshot || keptFor === snapshot) return;
-    keptFor = snapshot;
-    untrack(
-      () =>
-        void api('server-backup-contents', { snapshot })
-          .then((answer) => ((kept = answer.folders), (wanted = (answer.folders ?? []).filter((folder: Kept) => folder.reachable).map((folder: Kept) => folder.path))))
-          .catch(() => (kept = null)),
-    );
+    const asked = (keptFor = snapshot);
+    untrack(() => {
+      // Another date's folders can't be picked while this one's are read.
+      keptLoading = kept !== null;
+      kept = null;
+      wanted = [];
+      const show = (folders: Kept[] | null) => {
+        if (keptFor !== asked) return;
+        kept = folders;
+        keptLoading = false;
+        wanted = (folders ?? []).filter((folder) => folder.reachable).map((folder) => folder.path);
+      };
+      void api('server-backup-contents', { snapshot: asked }).then((answer) => show(answer.folders), () => show(null));
+    });
   });
   const wantedBytes = $derived((kept ?? []).filter((folder) => wanted.includes(folder.path)).reduce((sum, folder) => sum + folder.bytes, 0));
   const want = (path: string) => (wanted = wanted.includes(path) ? wanted.filter((item) => item !== path) : [...wanted, path]);
@@ -259,7 +286,10 @@
       purge = answer.purge;
       change(answer);
     });
-  const keepBackups = () => run(async () => ((purge = null), change(await api('server-backup-keep', {}))));
+  const keepBackups = () => run(async () => {
+      change(await api('server-backup-keep', {}));
+      purge = null;
+    });
   const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
   let disconnecting = $state(false);
   const disconnect = () =>
@@ -299,7 +329,7 @@
       change(await api('server-backup-adopt-key-copy', { passphrase: copyPassphrase }));
       copyPassphrase = '';
       snapshot = data.snapshots[0]?.key ?? '';
-      entries = null;
+      open([]);
       step = 'restore';
     });
   // After a whole-server restore brought back the old Manager's settings copy: its backup settings, to use here.
@@ -328,7 +358,7 @@
       change(await api('server-backup-adopt-key', { key: oldKey }));
       oldKey = '';
       snapshot = data.snapshots[0]?.key ?? '';
-      entries = null;
+      open([]);
       step = 'restore';
     });
   const finishSetup = () =>
@@ -343,18 +373,26 @@
       go('overview');
     });
 
-  async function open(next: string[]) {
+  function open(next: string[]) {
     path = next;
     picked = [];
     destination = false;
-    entries = null;
-    if (!snapshot) return;
-    await run(async () => {
-      entries = (await api('server-backup-browse', { snapshot, path: next })).entries;
-    });
+    unread = '';
   }
+  const browse = () =>
+    run(async () => {
+      const asked = at;
+      try {
+        const answer = await api('server-backup-browse', { snapshot, path });
+        opened = { at: asked, entries: answer.entries };
+      } catch (e) {
+        // Asked again only when the owner says so: this effect would otherwise repeat a failing request for ever.
+        unread = asked;
+        throw e;
+      }
+    });
   $effect(() => {
-    if ((step === 'restore' || (data.state === 'on' && page === 'restore')) && entries === null && snapshot && !busy) void open(path);
+    if ((step === 'restore' || (data.state === 'on' && page === 'restore')) && entries === null && snapshot && !busy && unread !== at) untrack(() => void browse());
   });
   const toggle = (name: string) => (picked = picked.includes(name) ? picked.filter((item) => item !== name) : [...picked, name]);
   const startRestore = () =>
@@ -478,7 +516,7 @@
           {#if entry.type === 'file'}<span class="sb-size">{formatBytes(entry.bytes)}</span>{/if}
         </div>
       {:else}
-        <div class="card-body"><p class="muted">{entries === null ? 'Opening this backup…' : 'This folder was empty.'}</p></div>
+        <div class="card-body">{#if entries === null && unread === at}<p class="muted">This backup couldn’t be opened.</p><button class="button mt16" disabled={busy} onclick={() => (unread = '')}>Try again</button>{:else}<p class="muted">{entries === null ? 'Opening this backup…' : 'This folder was empty.'}</p>{/if}</div>
       {/each}
       <div class="card-footer"><span>{picked.length ? `${picked.length} selected${pickedBytes ? ` · ${formatBytes(pickedBytes)}` : ''}` : 'Nothing selected'}</span><button class="button primary" disabled={!picked.length || !!running} onclick={() => (destination = true)}>Restore…</button></div>
     </section>
@@ -610,13 +648,14 @@
   {:else if step === 'restore'}
     {@render restoringNow()}
     {@render restoredOffer()}
-    {#if kept && !byFile}
+    {#if (kept || keptLoading) && !byFile}
       <section class="card">
-        <div class="list-row sb-first sb-pick-row"><Icon name="clock" /><div class="grow"><strong>As it was on</strong><p>The newest backup is chosen. Earlier dates keep earlier versions of every file.</p></div><select class="sb-pick" aria-label="Backup date" bind:value={snapshot}>{#each data.snapshots as item}<option value={item.key}>{when(item.time)}</option>{/each}</select></div>
+        <div class="list-row sb-first sb-pick-row"><Icon name="clock" /><div class="grow"><strong>As it was on</strong><p>The newest backup is chosen. Earlier dates keep earlier versions of every file.</p></div><select class="sb-pick" aria-label="Backup date" bind:value={snapshot} onchange={() => open([])}>{#each data.snapshots as item}<option value={item.key}>{when(item.time)}</option>{/each}</select></div>
       </section>
       <section class="card mt16">
         <div class="card-header"><h2>What to restore</h2><span class="sb-size">{formatBytes(wantedBytes)}</span></div>
-        {#each kept as folder, index}
+        {#if !kept}<div class="card-body"><p class="muted">Opening this backup…</p></div>{/if}
+        {#each kept ?? [] as folder, index}
           <label class="list-row sb-check" class:sb-first={index === 0}>
             <input type="checkbox" aria-label="Restore {folder.path}" checked={wanted.includes(folder.path)} disabled={!folder.reachable} onchange={() => want(folder.path)} />
             <Icon name={folder.kind === 'manager' ? ownOf(folder).icon : 'folder'} />
@@ -762,9 +801,9 @@
   {@render heading('Server Backup', 'A private, encrypted copy of this server’s other folders.')}
   {#if skipped.length}<div class="notice warning mb16"><Icon name="warning" /><div class="grow"><strong>Some of the old server’s folders aren’t here</strong><p>{skipped.join(', ')}. Share them with Manager, then add them in Folders.</p></div><button class="button quiet" onclick={() => ((skipped = []), go('folders'))}>Open Folders</button></div>{/if}
   {#if !data.key.saved}<div class="notice warning mb16"><Icon name="warning" /><div class="grow"><strong>Save your recovery key</strong><p>Without it nobody can open your backups if this server is lost.</p></div><button class="button" onclick={() => go('key')}>Save it now</button></div>{/if}
-  <section class="card sb-status" data-tone={running ? 'running' : failed ? 'warning' : 'good'} aria-labelledby="sb-status-title">
+  <section class="card sb-status" data-tone={running ? 'running' : failed || missed ? 'warning' : 'good'} aria-labelledby="sb-status-title">
     <div class="sb-status-body">
-      <span class="sb-mark"><Icon name={running ? 'update' : failed ? 'warning' : 'shield'} /></span>
+      <span class="sb-mark"><Icon name={running ? 'update' : failed || missed ? 'warning' : 'shield'} /></span>
       {#if running?.kind === 'backup'}
         <div><span class="sb-eyebrow">Backing up now</span><h2 id="sb-status-title">{running.totalBytes ? `${percent}% · ${formatBytes(running.bytes)} of ${formatBytes(running.totalBytes)}` : 'Looking at your folders…'}</h2><p class="meta">{running.bytesPerSecond ? `${formatBytes(running.bytesPerSecond)} a second` : 'Starting'}{left(running.secondsLeft) ? `, ${left(running.secondsLeft)}` : ''}. The first backup takes the longest.</p></div>
         <button class="button quiet" disabled={busy} onclick={() => act('server-backup-stop')}><Icon name="stop" />Stop</button>
@@ -778,7 +817,7 @@
         <div><span class="sb-eyebrow">Last backup didn’t finish</span><h2 id="sb-status-title">{when(data.last.at)}</h2><p class="meta">{problem[data.last.error] ?? data.last.error ?? 'Something went wrong.'} {data.last.completeAt ? `Last complete backup: ${midSentence(when(data.last.completeAt))}.` : ''}</p></div>
         <button class="button primary" disabled={busy} onclick={() => act('server-backup-run')}><Icon name="refresh" />Try again now</button>
       {:else}
-        <div><span class="sb-eyebrow">Last backup</span><h2 id="sb-status-title">{data.last ? when(data.last.at) : 'None yet'}</h2><p class="meta">{measured ? `${formatBytes(protectedBytes)} protected in ${data.folders.length} places. ` : ''}{data.next ? `Next backup ${nextText(data.next)}.` : ''}</p></div>
+        <div><span class="sb-eyebrow">Last backup</span><h2 id="sb-status-title">{data.last ? when(data.last.at) : 'None yet'}</h2><p class="meta">{missed ? `${missed.toLocaleString()} ${missed === 1 ? 'file' : 'files'} couldn’t be read and ${missed === 1 ? 'isn’t' : 'aren’t'} in this backup. ` : ''}{measured ? `${formatBytes(protectedBytes)} protected in ${data.folders.length} places. ` : ''}{data.next ? `Next backup ${nextText(data.next)}.` : ''}</p></div>
         <button class="button primary" disabled={busy} onclick={() => act('server-backup-run')}><Icon name="shield" />Back up now</button>
       {/if}
     </div>

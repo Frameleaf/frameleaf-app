@@ -183,6 +183,49 @@ it('freezes only selected owned eligible bookmarks and does not add links create
   expect(originals!.package.scope).toMatchObject({ bookmarkIds: [] });
 });
 
+it('restores a link whose picture is in the trash, without the picture', async () => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+  const { user } = await ctx.newUser();
+  const { asset } = await ctx.newAsset({ ownerId: user.id, deletedAt: new Date() });
+  const repo = new PreservationRepository(db);
+  const identity = randomUUID();
+  const restore = await repo.createRestore({
+    ownerId: user.id,
+    packageId: null,
+    packageIdentity: identity,
+    name: 'Import',
+    options: {},
+  });
+  const source = PreservationBookmarkSchema.parse({
+    id: randomUUID(),
+    url: 'https://example.com/reference',
+    title: 'Reference',
+    note: '',
+    rating: null,
+    libraryScope: LibraryScope.Personal,
+    isLocked: false,
+    isArchived: false,
+    previewAssetId: asset.id,
+    albumIds: [],
+    tags: [],
+    source: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  await repo.restoreBookmark(
+    user.id,
+    restore.id,
+    identity,
+    source,
+    { albumIds: [], tagIds: [], previewAssetId: asset.id },
+    false,
+  );
+
+  await expect(
+    db.selectFrom('bookmark').select(['title', 'previewAssetId']).where('ownerId', '=', user.id).execute(),
+  ).resolves.toEqual([{ title: 'Reference', previewAssetId: null }]);
+});
+
 it('refuses foreign bookmark bindings, occupied derived ids and trash without partial writes', async () => {
   const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
   const { user } = await ctx.newUser();

@@ -20,3 +20,15 @@ export function startKey(keys: Map<string, string>, reviewId: string): string {
   }
   return key;
 }
+
+/** Starts without a review of their own: the same body is a new request once the earlier one is over. */
+const repeatable = ['control', 'container-settings', 'photo-app-capture', 'photo-app-folder'];
+
+/**
+ * After a lost response the key stays for a retry. Once nothing holds Manager's operation lock, that start has
+ * either finished or never arrived, so pressing Stop again must be a new request and not the old one's answer.
+ */
+export function forgetEnded(keys: Map<string, string>, operations: { state: string; holdsLock?: boolean }[] = []): void {
+  if (operations.some((item) => item.state !== 'complete' && item.holdsLock !== false)) return;
+  for (const identity of keys.keys()) if (repeatable.includes(JSON.parse(identity)[0])) keys.delete(identity);
+}

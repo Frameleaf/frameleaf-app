@@ -162,7 +162,7 @@
   </div></section>
   <section class="card"><div class="card-body">
     <div class="row mb16"><Icon name="update" /><h2>{!updates.loaded ? 'Updates' : updates.available.length ? 'An update is ready' : 'Up to date'}</h2></div>
-    <p class="muted">{updates.available.length ? `Frameleaf ${updates.available[0].tag.replace(/^frameleaf-v?/, '')} is ready. You’re on ${installation.release.replace(/^frameleaf-v?/, '')}.` : `You’re on Frameleaf ${installation.release.replace(/^frameleaf-v?/, '')}.`} Updates only install when you choose.</p>
+    <p class="muted">{updates.available.length ? `Frameleaf ${updates.available[0].tag.replace(/^frameleaf-v?/, '')} is ready. You’re on ${installation.release.replace(/^frameleaf-v?/, '')}.` : `You’re on Frameleaf ${installation.release.replace(/^frameleaf-v?/, '')}.`} {dashboard.autoUpdate ? 'Manager installs updates by itself.' : 'Updates only install when you choose.'}</p>
     <button class="text-button mt16" onclick={() => go('updates')}>Open Updates</button>
   </div></section>
 </div>

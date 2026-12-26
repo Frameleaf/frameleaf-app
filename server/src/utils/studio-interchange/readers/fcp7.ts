@@ -202,7 +202,14 @@ const transitionEdit = (item: XmlNode, start: number, end: number) => {
   }
 };
 
-const readTrack = (context: Context, track: XmlNode, kind: Track['kind'], name: string): Track[] => {
+/** `nestsHaveSound`: the sequence places its nests' sound on its sound tracks, so a nest's picture brings none. */
+const readTrack = (
+  context: Context,
+  track: XmlNode,
+  kind: Track['kind'],
+  name: string,
+  nestsHaveSound: boolean,
+): Track[] => {
   const transitionNodes = children(track, 'transitionitem');
   const frames = transitionNodes.map((item) => {
     const start = numberOf(item, 'start') ?? 0;
@@ -262,7 +269,9 @@ const readTrack = (context: Context, track: XmlNode, kind: Track['kind'], name: 
       clip = {
         type: 'stack',
         name: clipName,
-        tracks: readSequenceTracks({ ...context, fps: nestedFps }, nested),
+        tracks: readSequenceTracks({ ...context, fps: nestedFps }, nested).filter(
+          (inner) => inner.kind === kind || (kind === 'video' && !nestsHaveSound),
+        ),
         sourceRange: timeRange((numberOf(item, 'in') ?? 0) / nestedFps, duration, context.fps),
       };
     } else {
@@ -293,11 +302,14 @@ const readTrack = (context: Context, track: XmlNode, kind: Track['kind'], name: 
 
 const readSequenceTracks = (context: Context, sequence: XmlNode): Track[] => {
   const media = child(sequence, 'media');
+  const nestsHaveSound = children(child(media, 'audio'), 'track').some((track) =>
+    children(track, 'clipitem').some((item) => child(child(item, 'sequence'), 'media')),
+  );
   const video = children(child(media, 'video'), 'track').flatMap((track, index) =>
-    readTrack(context, track, 'video', `V${index + 1}`),
+    readTrack(context, track, 'video', `V${index + 1}`, nestsHaveSound),
   );
   const audio = children(child(media, 'audio'), 'track').flatMap((track, index) =>
-    readTrack(context, track, 'audio', `A${index + 1}`),
+    readTrack(context, track, 'audio', `A${index + 1}`, nestsHaveSound),
   );
   return [...video, ...audio];
 };

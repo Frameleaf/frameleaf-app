@@ -240,6 +240,8 @@ type BatchRunContext = {
 const HOUR_MS = 60 * 60 * 1000;
 /** How often a long pass looks for waiting runs that can carry on. */
 const WAITING_RUNS_INTERVAL_MS = 60_000;
+/** One pass over the runs in progress: which it has tried, and when it last looked for work that came due. */
+type WorkflowPass = { assertOwned: () => Promise<void>; tried: Set<string>; checkedAt: number };
 /** FL-1976: the hour or day an At most block counts photos over. */
 const limitWindowMs = (config: Record<string, unknown> | null | undefined) =>
   config?.per === 'day' ? 24 * HOUR_MS : HOUR_MS;
@@ -310,105 +312,135 @@ export class WorkflowExecutionService extends BaseService {
 
   async runWorkflowPass() {
     await this.workflowRepository.withRuntimeLock(async (assertOwned) => {
-      const service = BaseService.create(WorkflowService, this);
-      const { timezone } = await service.capabilities();
-      const at = new Date();
-      const workflows = await this.workflowRepository.search({ enabled: true });
-      for (const workflow of workflows) {
-        const definition = workflow.definition;
-        if (!definition?.schedule) continue;
-        try {
-          await assertOwned();
-          const hash = workflowDefinitionHash(definition.schedule);
-          await this.workflowRepository.syncSchedule(
-            workflow.id,
-            `${hash}:${timezone}`,
-            nextWorkflowOccurrence(definition.schedule, workflow.updatedAt, timezone),
-          );
-          const occurrence = await this.workflowRepository.getSchedule(workflow.id);
-          if (!occurrence || occurrence.nextAt > at) continue;
-          await service.runBatch({ user: { id: workflow.ownerId } } as AuthDto, workflow.id, 'schedule');
-          // Coalesce missed ticks into this occurrence; never queue overlapping batches.
-          await this.workflowRepository.advanceSchedule(
-            workflow.id,
-            occurrence.nextAt,
-            nextWorkflowOccurrence(definition.schedule, at, timezone),
-          );
-        } catch (error) {
-          this.logger.warn(`Workflow ${workflow.id} schedule deferred: ${error}`);
-        }
-      }
+      await this.queueDueSchedules(assertOwned);
       // FL-2119: a run asked for while others are worked through is taken in this pass too; one that At most
       // paces is tried once a pass. One asked for in the moment the pass ends waits for the next minute.
-      const tried = new Set<string>();
-      let resumedAt = Date.now();
-      const untried = async () => (await this.workflowRepository.pendingBatches()).find(({ id }) => !tried.has(id));
+      const pass: WorkflowPass = { assertOwned, tried: new Set(), checkedAt: Date.now() };
+      const untried = async () =>
+        (await this.workflowRepository.pendingBatches()).find(({ id }) => !pass.tried.has(id));
       for (let found = await untried(); found; found = await untried()) {
-        let batch = found;
-        tried.add(batch.id);
-        const preparedBranches = new Map<string, Promise<PreparedBranchSource>>();
-        let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
-        while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {
-          await assertOwned();
-          // a run over a whole library takes hours; waits that end meanwhile do not wait for it
-          if (Date.now() - resumedAt >= WAITING_RUNS_INTERVAL_MS) {
-            resumedAt = Date.now();
-            await this.resumeWaitingRuns().catch((error) => this.logger.warn(`Waiting runs not resumed: ${error}`));
-          }
-          batch = (await this.workflowRepository.getBatches(batch.workflowId, batch.id))[0]!;
-          let status: 'completed' | 'skipped' | 'failed' = 'completed';
-          try {
-            // FL-1970: a one-time run on the library keeps going while the workflow is off
-            const current = await this.workflowRepository.getForWorkflowRun(batch.workflowId, {
-              includeOff: batch.reason === 'manual',
-            });
-            if (!current || !isWorkflowDefinition(definitionOf(current), batch.definitionSha256)) {
-              await this.workflowRepository.cancelBatches(batch.workflowId, batch.id);
-              break;
-            }
-            // the run itself checks whether the photo matches, once, as it starts (FL-2192)
-            const source = resolveWorkflowSource(batch.source, batch.snapshotAt);
-            const currentItem = item;
-            const context: BatchRunContext = { snapshotAt: batch.snapshotAt, preparedBranches };
-            const result = await workflowOwnership.run(assertOwned, () =>
-              this.handleAssetTrigger(
-                {
-                  workflowId: batch.workflowId,
-                  assetId: currentItem.assetId,
-                  runId: currentItem.id,
-                  executionId: currentItem.attempt ? getAutomaticRetryExecutionId(currentItem.id) : currentItem.id,
-                  attempt: currentItem.attempt,
-                  fromStepId: currentItem.fromStepId ?? undefined,
-                  batchId: batch.id,
-                  runsWhileOff: batch.reason === 'manual',
-                  definitionSha256: batch.definitionSha256,
-                  source,
-                  embedding: batch.embedding ?? undefined,
-                  embeddingKey: batch.embeddingKey ?? undefined,
-                },
-                context,
-              ),
-            );
-            // FL-1976: At most paces the run: the photo keeps its place and the run goes on next pass
-            if (context.paced) break;
-            if (result === JobStatus.Failed) {
-              const next = await this.workflowRepository.nextBatchItem(batch.id);
-              if (next?.id === item.id && next.attempt > item.attempt) continue;
-              status = 'failed';
-            }
-            if (result === JobStatus.Skipped) status = 'skipped';
-          } catch (error) {
-            status = 'failed';
-            this.logger.warn(`Workflow batch ${batch.id} item failed: ${error}`);
-          }
-          await assertOwned();
-          await this.workflowRepository.finishBatchItem(batch.id, item.id, status);
-        }
-        await this.workflowRepository.finishBatch(batch.id);
+        await this.runPendingBatch(found, pass);
       }
       await assertOwned();
       await this.resumeWaitingRuns();
     });
+  }
+
+  private async queueDueSchedules(assertOwned: () => Promise<void>) {
+    const service = BaseService.create(WorkflowService, this);
+    const { timezone } = await service.capabilities();
+    const at = new Date();
+    const workflows = await this.workflowRepository.search({ enabled: true });
+    for (const workflow of workflows) {
+      const definition = workflow.definition;
+      if (!definition?.schedule) continue;
+      try {
+        await assertOwned();
+        const hash = workflowDefinitionHash(definition.schedule);
+        await this.workflowRepository.syncSchedule(
+          workflow.id,
+          `${hash}:${timezone}`,
+          nextWorkflowOccurrence(definition.schedule, workflow.updatedAt, timezone),
+        );
+        const occurrence = await this.workflowRepository.getSchedule(workflow.id);
+        if (!occurrence || occurrence.nextAt > at) continue;
+        await service.runBatch({ user: { id: workflow.ownerId } } as AuthDto, workflow.id, 'schedule');
+        // Coalesce missed ticks into this occurrence; never queue overlapping batches.
+        await this.workflowRepository.advanceSchedule(
+          workflow.id,
+          occurrence.nextAt,
+          nextWorkflowOccurrence(definition.schedule, at, timezone),
+        );
+      } catch (error) {
+        this.logger.warn(`Workflow ${workflow.id} schedule deferred: ${error}`);
+      }
+    }
+  }
+
+  /**
+   * Once a minute inside a long run: carries on what waited, then works through every scheduled run that is due
+   * before the long run goes on. Still one photo at a time, and a workflow never has two runs. True when any ran.
+   */
+  private async runDueMeanwhile(pass: WorkflowPass): Promise<boolean> {
+    pass.checkedAt = Date.now();
+    await this.resumeWaitingRuns().catch((error) => this.logger.warn(`Waiting runs not resumed: ${error}`));
+    await this.queueDueSchedules(pass.assertOwned).catch((error) =>
+      this.logger.warn(`Due schedules not started: ${error}`),
+    );
+    const due = (await this.workflowRepository.pendingBatches()).filter(
+      ({ id, reason }) => reason === 'schedule' && !pass.tried.has(id),
+    );
+    for (const batch of due) {
+      // a scheduled run that takes over a minute itself lets others in, which may be one of these
+      if (!pass.tried.has(batch.id)) await this.runPendingBatch(batch, pass);
+    }
+    // the long run gets its own minute before schedules are looked at again, or a busy schedule would starve it
+    if (due.length > 0) pass.checkedAt = Date.now();
+    return due.length > 0;
+  }
+
+  private async runPendingBatch(
+    batch: Awaited<ReturnType<WorkflowRepository['pendingBatches']>>[number],
+    pass: WorkflowPass,
+  ) {
+    const { assertOwned } = pass;
+    pass.tried.add(batch.id);
+    const preparedBranches = new Map<string, Promise<PreparedBranchSource>>();
+    let item: Awaited<ReturnType<WorkflowRepository['nextBatchItem']>>;
+    while ((item = await this.workflowRepository.nextBatchItem(batch.id))) {
+      await assertOwned();
+      // a run over a whole library takes hours; waits that end and schedules that come due meanwhile do not wait for it
+      if (Date.now() - pass.checkedAt >= WAITING_RUNS_INTERVAL_MS && (await this.runDueMeanwhile(pass))) continue;
+      batch = (await this.workflowRepository.getBatches(batch.workflowId, batch.id))[0]!;
+      let status: 'completed' | 'skipped' | 'failed' = 'completed';
+      try {
+        // FL-1970: a one-time run on the library keeps going while the workflow is off
+        const current = await this.workflowRepository.getForWorkflowRun(batch.workflowId, {
+          includeOff: batch.reason === 'manual',
+        });
+        if (!current || !isWorkflowDefinition(definitionOf(current), batch.definitionSha256)) {
+          await this.workflowRepository.cancelBatches(batch.workflowId, batch.id);
+          break;
+        }
+        // the run itself checks whether the photo matches, once, as it starts (FL-2192)
+        const source = resolveWorkflowSource(batch.source, batch.snapshotAt);
+        const currentItem = item;
+        const context: BatchRunContext = { snapshotAt: batch.snapshotAt, preparedBranches };
+        const result = await workflowOwnership.run(assertOwned, () =>
+          this.handleAssetTrigger(
+            {
+              workflowId: batch.workflowId,
+              assetId: currentItem.assetId,
+              runId: currentItem.id,
+              executionId: currentItem.attempt ? getAutomaticRetryExecutionId(currentItem.id) : currentItem.id,
+              attempt: currentItem.attempt,
+              fromStepId: currentItem.fromStepId ?? undefined,
+              batchId: batch.id,
+              runsWhileOff: batch.reason === 'manual',
+              definitionSha256: batch.definitionSha256,
+              source,
+              embedding: batch.embedding ?? undefined,
+              embeddingKey: batch.embeddingKey ?? undefined,
+            },
+            context,
+          ),
+        );
+        // FL-1976: At most paces the run: the photo keeps its place and the run goes on next pass
+        if (context.paced) break;
+        if (result === JobStatus.Failed) {
+          const next = await this.workflowRepository.nextBatchItem(batch.id);
+          if (next?.id === item.id && next.attempt > item.attempt) continue;
+          status = 'failed';
+        }
+        if (result === JobStatus.Skipped) status = 'skipped';
+      } catch (error) {
+        status = 'failed';
+        this.logger.warn(`Workflow batch ${batch.id} item failed: ${error}`);
+      }
+      await assertOwned();
+      await this.workflowRepository.finishBatchItem(batch.id, item.id, status);
+    }
+    await this.workflowRepository.finishBatch(batch.id);
   }
 
   /**

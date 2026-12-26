@@ -8,7 +8,7 @@ import {
   AssetDevelopRevisionKind,
   AssetDevelopRevisionStatus,
 } from 'src/dtos/asset-develop.dto.js';
-import { Permission } from 'src/enum.js';
+import { MediaOperationKind, Permission } from 'src/enum.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { countPathReferences, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -16,6 +16,11 @@ import { liveBatchGrant } from 'src/utils/develop-batch-grant.js';
 import { assertRenderableDevelopRecipe, developEnvelope, preserveDevelopEnvelope } from 'src/utils/develop-envelope.js';
 import { hdrRecipeFor } from 'src/utils/develop-hdr-upgrade.js';
 import { developRenderArtifacts } from 'src/utils/develop-recipe.js';
+import {
+  DEVELOP_RENDER_LEASE_MS,
+  MEDIA_OPERATION_LEASE_EXPIRED,
+  TERMINAL_MEDIA_OPERATION_STATUSES,
+} from 'src/utils/media-operation.js';
 import { applySavedDevelop } from 'src/utils/saved-develop.js';
 
 export type AssetDevelopRevision = {
@@ -753,6 +758,45 @@ export class AssetDevelopRepository {
       RETURNING *
     `.execute(this.db);
     return rows[0];
+  }
+  /**
+   * A job cancelled before it ran cancels its version, unless the version finished or another job was queued for it
+   * since. True when the version reads cancelled.
+   */
+  async cancelUnlessQueuedAgain(id: string, operationId: string): Promise<boolean> {
+    const { rows } = await sql`
+      UPDATE ${TABLE} revision
+      SET status = ${AssetDevelopRevisionStatus.Cancelled}, "cancelRequested" = true, progress = 0, "updatedAt" = now()
+      WHERE id = ${id}::uuid
+        AND status IN (${AssetDevelopRevisionStatus.Queued}, ${AssetDevelopRevisionStatus.Rendering},
+          ${AssetDevelopRevisionStatus.Cancelled})
+        AND NOT EXISTS (${this.activeRender(operationId)})
+      RETURNING id
+    `.execute(this.db);
+    return rows.length > 0;
+  }
+  /** The unfinished Activity job rendering `revision`, other than `exceptId`. */
+  private activeRender(exceptId?: string) {
+    return sql`
+      SELECT 1 FROM media_operation operation
+      WHERE operation."revisionId" = revision.id::text AND operation.kind = ${MediaOperationKind.QuickEdit}
+        AND operation.status NOT IN (${sql.join([...TERMINAL_MEDIA_OPERATION_STATUSES])})
+        ${exceptId ? sql`AND operation.id <> ${exceptId}::uuid` : sql``}`;
+  }
+  /** Versions still rendering after the lease without a sign of life and with no job left to recover them. */
+  async failAbandonedRenders(id?: string): Promise<Pick<AssetDevelopRevision, 'id' | 'status'>[]> {
+    const { rows } = await sql<Pick<AssetDevelopRevision, 'id' | 'status'>>`
+      UPDATE ${TABLE} revision
+      SET status = CASE WHEN "cancelRequested" THEN ${AssetDevelopRevisionStatus.Cancelled}
+          ELSE ${AssetDevelopRevisionStatus.Failed} END,
+        error = CASE WHEN "cancelRequested" THEN error ELSE ${MEDIA_OPERATION_LEASE_EXPIRED.error} END, progress = 0, "updatedAt" = now()
+      WHERE status = ${AssetDevelopRevisionStatus.Rendering}
+        AND "updatedAt" < now() - ${DEVELOP_RENDER_LEASE_MS}::double precision * interval '1 millisecond'
+        ${id ? sql`AND id = ${id}::uuid` : sql``}
+        AND NOT EXISTS (${this.activeRender()})
+      RETURNING id, status
+    `.execute(this.db);
+    return rows;
   }
   /**
    * Fails a version that is waiting for its render, in one statement: a cancel that lands meanwhile is kept, and a

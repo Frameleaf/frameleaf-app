@@ -227,6 +227,20 @@ describe('Studio export dialog', () => {
     expect(screen.getByTestId('studio-export-summary')).toHaveTextContent('frameleaf_studio_export_summary');
   });
 
+  it('returns to the chosen video size after trying sound alone', async () => {
+    const row = evidence();
+    row.candidates![0].outputFormats = [...row.candidates![0].outputFormats, StudioExportFormat.AudioWav];
+    render(StudioExportDialog, { open: true, sequenceName: 'Lake trip', renderEvidence: [row], onExport: vi.fn() });
+    const format = screen.getByLabelText<HTMLSelectElement>('frameleaf_studio_export_format');
+    const resolution = screen.getByLabelText<HTMLSelectElement>('frameleaf_studio_export_resolution');
+    const video = format.value;
+    const size = resolution.value;
+    expect(size).not.toBe(StudioExportResolution.$720P);
+    await fireEvent.change(format, { target: { value: StudioExportFormat.AudioWav } });
+    await fireEvent.change(format, { target: { value: video } });
+    expect(resolution.value).toBe(size);
+  });
+
   it('exports sound alone without picture settings or captions (FL-105)', async () => {
     const onExport = vi.fn();
     const row = evidence();

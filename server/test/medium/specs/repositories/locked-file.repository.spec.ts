@@ -215,6 +215,25 @@ describe(LockedFileRepository.name, () => {
       await expect(sut.finishPendingUnlock(asset.id)).resolves.toBe(false);
       expect(await lockRow(asset.id)).toBeDefined();
     });
+
+    it('a stack that locks around an item on its way out keeps it Locked', async () => {
+      const { ctx, sut, assets } = setup();
+      const { user } = await ctx.newUser();
+      await turnOn(user.id);
+      const { asset: leaving } = await ctx.newAsset({ ownerId: user.id, visibility: AssetVisibility.Locked });
+      const { asset: other } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.newStack({ ownerId: user.id }, [leaving.id, other.id]);
+      await db
+        .updateTable('asset_lock')
+        .set({ pendingUnlockAt: new Date() })
+        .where('assetId', '=', leaving.id)
+        .execute();
+
+      await assets.lock([other.id], AssetLockReason.Marked, user.id);
+
+      expect((await lockRow(leaving.id))?.pendingUnlockAt).toBeNull();
+      await expect(sut.finishPendingUnlock(leaving.id)).resolves.toBe(false);
+    });
   });
 
   describe('unshareOriginal (spec §6.1)', () => {

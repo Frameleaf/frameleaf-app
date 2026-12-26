@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { InterchangeMedia, mapInterchangeTimeline } from 'src/utils/studio-interchange/map.js';
-import { Timeline, Track, seconds } from 'src/utils/studio-interchange/model.js';
+import { Clip, Stack, Timeline, Track, seconds } from 'src/utils/studio-interchange/model.js';
 import { readEdl } from 'src/utils/studio-interchange/readers/edl.js';
 import { readFcp7Xml } from 'src/utils/studio-interchange/readers/fcp7.js';
 import { readFcpxml } from 'src/utils/studio-interchange/readers/fcpxml.js';
@@ -13,6 +13,9 @@ import { SEND_BACK_FILES, SendBackFormat, sendBackReport } from 'src/utils/studi
 
 const fixtures = fileURLToPath(new URL('../../../test/fixtures/studio-interchange/', import.meta.url));
 const lake = readFcpxml(readFileSync(join(fixtures, 'lake-day.fcpxml'))).timelines[0];
+
+/** A clip or a nest, read without telling them apart. */
+type Child = Omit<Clip, 'type'> & Omit<Stack, 'type'>;
 
 /** Clip name, start and length on each track, in seconds rounded to frames. */
 const layout = (timeline: Timeline, kind?: Track['kind']) =>
@@ -92,6 +95,94 @@ describe('writers', () => {
     expect(campfire).toMatchObject({ frameleaf: { volumeDb: -6 } });
   });
 
+  /** One 10 s project of the given clips, on V1 (and A1 …). */
+  const project = (tracks: Track[]): Timeline => ({
+    name: 'Made here',
+    rate: { num: 25, den: 1 },
+    canvas: { width: 1920, height: 1080 },
+    tracks,
+  });
+  const range = (start: number, duration: number) => ({
+    startTime: { value: start * 25, rate: 25 },
+    duration: { value: duration * 25, rate: 25 },
+  });
+  const clip = (frameleaf: Clip['frameleaf'], start = 10, name = 'Kayak.mp4'): Clip => ({
+    type: 'clip',
+    name,
+    sourceRange: range(start, 4),
+    mediaReference: { kind: 'external', key: name, name, facts: { kind: 'video' } },
+    frameleaf,
+  });
+  const firstChild = (timeline: Timeline, kind: Track['kind'] = 'video') =>
+    timeline.tracks.find((track) => track.kind === kind)!.children.at(0) as unknown as Child;
+
+  it.each(['otio', 'fcpxml', 'fcp7'] as const)('plays the same part of a retimed or reversed clip in %s', (format) => {
+    for (const speed of [2, 0.5, -1, -2]) {
+      const back = firstChild(
+        readBack[format](
+          SEND_BACK_FILES[format].write(project([{ kind: 'video', name: 'V1', children: [clip({ speed })] }])),
+        ),
+      );
+      expect(back.frameleaf?.speed).toBe(speed);
+      expect(seconds(back.sourceRange.startTime)).toBeCloseTo(10);
+    }
+  });
+
+  it('maps a retimed clip over its own time in Final Cut Pro XML', () => {
+    const xml = SEND_BACK_FILES.fcpxml.write(project([{ kind: 'video', name: 'V1', children: [clip({ speed: 2 })] }]));
+    expect(xml).toContain('<timept time="250/25s" value="250/25s" interp="linear"/>');
+    expect(xml).toContain('<timept time="350/25s" value="450/25s" interp="linear"/>');
+  });
+
+  it.each(['otio', 'fcpxml', 'fcp7'] as const)('keeps a picture move in %s', (format) => {
+    const transform = { scale: 1.2, x: 96, y: -27, rotation: 3, opacity: 0.5 };
+    const written = SEND_BACK_FILES[format].write(
+      project([{ kind: 'video', name: 'V1', children: [clip({ transform })] }]),
+    );
+    const back = firstChild(readBack[format](written)).frameleaf?.transform;
+    expect(back?.x).toBeCloseTo(96);
+    expect(back?.y).toBeCloseTo(-27);
+    expect(back).toMatchObject({ scale: 1.2, rotation: 3, opacity: 0.5 });
+  });
+
+  it('keeps the trim of a nest, and its sound once', () => {
+    const inner = { ...clip(undefined, 0), sourceRange: range(0, 20) };
+    const nest = (kind: Track['kind']): Stack => ({
+      type: 'stack',
+      name: 'Nest',
+      sourceRange: range(5, 4),
+      tracks: [{ kind, name: 'Inner', children: [inner] }],
+    });
+    const back = readFcp7Xml(
+      SEND_BACK_FILES.fcp7.write(
+        project([
+          { kind: 'video', name: 'V1', children: [nest('video')] },
+          { kind: 'audio', name: 'A1', children: [nest('audio')] },
+        ]),
+      ),
+    ).timelines[0];
+    for (const kind of ['video', 'audio'] as const) {
+      const stack = firstChild(back, kind);
+      expect(seconds(stack.sourceRange.startTime)).toBe(5);
+      expect(stack.tracks.map((track) => track.kind)).toEqual([kind]);
+    }
+  });
+
+  it('names the picture moves and sound tracks a file leaves behind', () => {
+    const sound = Array.from({ length: 6 }, (_, index): Track => ({
+      kind: 'audio',
+      name: `A${index + 1}`,
+      children: [clip(undefined, 0, `Sound ${index + 1}.wav`)],
+    }));
+    const timeline = project([{ kind: 'video', name: 'V1', children: [clip({ transform: { x: 9 } })] }, ...sound]);
+    expect(sendBackReport(timeline, 'edl')).toEqual([
+      { code: 'picture-moves', clips: ['Kayak.mp4'] },
+      { code: 'upper-tracks', clips: ['Sound 5.wav', 'Sound 6.wav'] },
+    ]);
+    expect(sendBackReport(timeline, 'otio')).toEqual([{ code: 'picture-moves', clips: ['Kayak.mp4'] }]);
+    expect(sendBackReport(timeline, 'fcpxml')).toEqual([]);
+  });
+
   it('says what each kind of file leaves behind, naming the clips', () => {
     expect(sendBackReport(lake, 'edl')).toEqual(
       expect.arrayContaining([
@@ -101,11 +192,68 @@ describe('writers', () => {
         { code: 'nests', clips: ['Ridge pan'] },
       ]),
     );
-    expect(sendBackReport(lake, 'otio').map((note) => note.code)).toEqual(['effects']);
+    expect(sendBackReport(lake, 'otio').map((note) => note.code)).toEqual(['effects', 'picture-moves']);
   });
 });
 
 describe('unmapStudioGraph', () => {
+  it('sends picture moves, and a nest as its picture and its sound', () => {
+    const window = { from: 0, durationInFrames: 50, sourceStart: 25, sourceFps: 25 };
+    const inner = [
+      { id: 'v', trackId: 'iv', type: 'video', mediaId: 'm', from: 0, durationInFrames: 100 },
+      { id: 'a', trackId: 'ia', type: 'audio', mediaId: 'm', from: 0, durationInFrames: 100 },
+    ];
+    const back = unmapStudioGraph(
+      {
+        metadata: { width: 1920, height: 1080, fps: 25 },
+        timeline: {
+          tracks: [
+            { id: 'v1', kind: 'video', order: 0 },
+            { id: 'v2', kind: 'video', order: 1 },
+            { id: 'a1', kind: 'audio', order: 2 },
+          ],
+          items: [
+            {
+              id: 'moved',
+              trackId: 'v1',
+              type: 'video',
+              mediaId: 'm',
+              from: 0,
+              durationInFrames: 50,
+              sourceWidth: 3840,
+              sourceHeight: 2160,
+              transform: { x: 96, y: -27, width: 2304, height: 1296, rotation: 3 },
+            },
+            { id: 'nest', trackId: 'v2', type: 'composition', compositionId: 'c', linkedGroupId: 'g', ...window },
+            { id: 'sound', trackId: 'a1', type: 'audio', compositionId: 'c', linkedGroupId: 'g', ...window },
+          ],
+          compositions: [
+            {
+              id: 'c',
+              name: 'Nest',
+              items: inner,
+              tracks: [
+                { id: 'iv', kind: 'video', order: 0 },
+                { id: 'ia', kind: 'audio', order: 1 },
+              ],
+            },
+          ],
+        },
+      } as never,
+      () => ({ name: 'Kayak.mp4' }),
+    );
+    const [nest, moved, sound] = back.tracks.map((track) => track.children.at(0) as unknown as Child);
+    expect(moved.frameleaf?.transform).toEqual({ scale: 1.2, x: 96, y: -27, rotation: 3, opacity: 1 });
+    expect(nest).toMatchObject({ type: 'stack', tracks: [{ kind: 'video' }] });
+    expect(sound).toMatchObject({
+      type: 'stack',
+      tracks: [{ kind: 'audio' }],
+      sourceRange: { startTime: { value: 25 } },
+    });
+    expect(nest.tracks).toHaveLength(1);
+    expect(sound.tracks).toHaveLength(1);
+  });
+
   it('turns a Studio project back into the timeline it came from', () => {
     const files: Record<string, InterchangeMedia> = {};
     let next = 1;

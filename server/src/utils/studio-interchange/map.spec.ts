@@ -304,6 +304,48 @@ describe('mapInterchangeTimeline', () => {
     expect(losses).toEqual([expect.objectContaining({ code: 'media-missing', clip: 'Drone.mov', at: 75 })]);
   });
 
+  it('places a nest on a sound track as sound only', async () => {
+    const { graph } = mapInterchangeTimeline(
+      timeline([
+        {
+          kind: 'audio',
+          name: 'A1',
+          children: [
+            {
+              type: 'stack',
+              name: 'Kayak sequence',
+              sourceRange: range(1, 2),
+              tracks: [{ kind: 'audio', name: 'A1', children: [media(kayak, 0, 4)] }],
+            },
+          ],
+        },
+      ]),
+      options,
+    );
+    const { validate } = await loadProtocol();
+    expect(validate(schema, graph)).toEqual([]);
+    expect(graph.timeline.items).toEqual([
+      expect.objectContaining({ type: 'audio', trackId: graph.timeline.tracks[0].id, from: 0, sourceStart: 25 }),
+    ]);
+    expect(graph.timeline.tracks).toHaveLength(1);
+  });
+
+  it('counts a clip from the file’s first frame when the list names the file’s own timecode', () => {
+    const from = (sourceIn: number, startSeconds?: number) => {
+      const clip = media(lake, sourceIn, 2) as Clip;
+      Object.assign(clip.mediaReference, { sourceIsTimecode: true });
+      const { graph } = mapInterchangeTimeline(timeline([{ kind: 'video', name: 'V1', children: [clip] }]), {
+        ...options,
+        resolveMedia: (reference) => ({ ...library[reference.key], startSeconds }),
+      });
+      return graph.timeline.items[0].sourceStart;
+    };
+    expect(from(3605, 3600)).toBe(125);
+    // written by an editor that counts from the first frame
+    expect(from(5, 3600)).toBe(125);
+    expect(from(5)).toBe(125);
+  });
+
   it('gives the same graph for the same file', () => {
     expect(mapInterchangeTimeline(full(), options)).toEqual(mapInterchangeTimeline(full(), options));
   });

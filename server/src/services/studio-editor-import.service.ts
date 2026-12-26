@@ -1056,6 +1056,7 @@ export class StudioEditorImportService {
       fps: 0,
       frameCount: null,
       durationSeconds: known.durationSeconds ?? file?.durationSeconds ?? 0,
+      ...(known.startSeconds && { startSeconds: known.startSeconds }),
     };
     try {
       const facts = await this.catalog.getMediaFacts(auth, known.id);

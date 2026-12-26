@@ -638,6 +638,8 @@ export interface IPartnerBackfillJob {
 
 /** Copies a shared source asset into a partner's library. */
 export interface IPartnerCopyAssetJob {
+  /** Set when the job waits for the deletion of a copy removed before. */
+  delay?: number;
   partnerSharedById: string;
   targetOwnerId: string;
   sourceAssetId: string;
@@ -671,6 +673,8 @@ export interface ISharedSpaceSyncBackfillJob {
 
 /** Copies one eligible asset from a shared space into a synced member's library. */
 export interface ISharedSpaceCopyAssetJob {
+  /** As in `IPartnerCopyAssetJob`. */
+  delay?: number;
   spaceId: string;
   sourceAssetId: string;
   targetOwnerId: string;

@@ -1167,7 +1167,16 @@ export class PreservationWorkerService {
       unexpected: typeof previous.unexpected === 'number' ? previous.unexpected : 0,
     };
 
-    const source = await this.files.openPackage(found.format, found.path);
+    let source: PreservationPackageSource;
+    try {
+      source = await this.files.openPackage(found.format, found.path);
+    } catch (error) {
+      // a cut-off archive does not even open: it must not stay verified from an earlier check
+      if (!(error instanceof PreservationPackageError)) throw error;
+      await this.recordUnreadable(found, operation.id, error.code);
+      await this.finish(operation.id, claimToken, { ...result, phase: 'done', reasonKey: error.code }, 0);
+      return;
+    }
     try {
       if (previous.phase !== 'files') {
         if (!(await this.checkpoint(operation.id, claimToken, result, 0, 0))) {
@@ -1345,7 +1354,20 @@ export class PreservationWorkerService {
     const previous = asRecord(operation.result);
     const result = { phase: 'reading', restoreId: restore.id, packageId: found.id };
 
-    const source = await this.files.openPackage(found.format, found.path);
+    const unreadable = async (error: PreservationPackageError) => {
+      await this.repository.updateRestore(restore.id, {
+        status: 'unreadable',
+        summary: { ...asRecord(restore.summary), reasonKey: error.code },
+      });
+      await this.finish(operation.id, claimToken, { ...result, phase: 'done', reasonKey: error.code }, 0);
+    };
+    let source: PreservationPackageSource;
+    try {
+      source = await this.files.openPackage(found.format, found.path);
+    } catch (error) {
+      if (!(error instanceof PreservationPackageError)) throw error;
+      return unreadable(error);
+    }
     try {
       if (previous.phase !== 'items') {
         if (!(await this.checkpoint(operation.id, claimToken, result, 0, 0))) {
@@ -1381,12 +1403,7 @@ export class PreservationWorkerService {
           });
         } catch (error) {
           if (error instanceof PreservationPackageError) {
-            await this.repository.updateRestore(restore.id, {
-              status: 'unreadable',
-              summary: { ...asRecord(restore.summary), reasonKey: error.code },
-            });
-            await this.finish(operation.id, claimToken, { ...result, phase: 'done', reasonKey: error.code }, 0);
-            return;
+            return unreadable(error);
           }
           throw error;
         }
@@ -1775,8 +1792,10 @@ export class PreservationWorkerService {
       }
 
       if (!assetId) {
-        await this.repository.updateRestoreItem(item.id, { state: 'creating', creatingAt: new Date() });
+        // the intent is recorded once there is something to add: after a copy that failed, a photo the owner adds
+        // themselves must not be taken for this item's
         const file = await extract();
+        await this.repository.updateRestoreItem(item.id, { state: 'creating', creatingAt: new Date() });
         locked ||= await retained();
         const response = await this.assetMedia.uploadAsset(context.auth, dto(), file, undefined, (create) =>
           this.repository.publishRestoreAsset(context.restore.id, item.id, context.ownerId, locked, create),

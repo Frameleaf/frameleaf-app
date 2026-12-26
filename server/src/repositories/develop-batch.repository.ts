@@ -326,7 +326,7 @@ export class DevelopBatchRepository {
         throw new ConflictException({ message: 'Cancel the batch before removing it', code: 'develop_batch_open' });
       const { rows } = await sql<{
         busy: number;
-      }>`SELECT count(*)::int AS busy FROM develop_batch_return r JOIN develop_batch_item item ON item.id=r."itemId" LEFT JOIN asset_develop_revision revision ON revision.id=r."revisionId" WHERE item."batchId"=${id}::uuid AND (r."pendingMasterPath" IS NOT NULL OR revision.status IN ('saved','queued','rendering'))`.execute(
+      }>`SELECT count(*)::int AS busy FROM develop_batch_return r JOIN develop_batch_item item ON item.id=r."itemId" LEFT JOIN asset_develop_revision revision ON revision.id=r."revisionId" WHERE item."batchId"=${id}::uuid AND (r."pendingMasterPath" IS NOT NULL OR revision.status IN ('queued','rendering') OR (revision.status='saved' AND NOT revision."cancelRequested"))`.execute(
         tx,
       );
       if ((rows[0]?.busy ?? 0) > 0)

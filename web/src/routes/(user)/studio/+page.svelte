@@ -9,7 +9,6 @@
    * `StudioHost` into a single element and is handed data and callbacks only — never the
    * SDK, never a token, never the API base URL.
    */
-  import { newRequestKey } from '$lib/frameleaf/request-key';
   import { beforeNavigate, goto, replaceState } from '$app/navigation';
   import { formatFinishedTime } from '$lib/frameleaf/activity';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
@@ -20,7 +19,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import StudioBundleExportDialog from '$lib/components/frameleaf/StudioBundleExportDialog.svelte';
-  import { deliverySubmission, type DeliverySubmission } from '$lib/frameleaf/studio/export-batch';
+  import { deliverySubmission, exportSubmission, type DeliverySubmission } from '$lib/frameleaf/studio/export-batch';
   import StudioExportDialog, {
     type StudioDeliveryChoice,
     type StudioExportChoice,
@@ -698,7 +697,7 @@
       return result.status === 'saved';
     },
     stage: (graph, commandIds, envelopes) => session.stage(graph, commandIds, envelopes),
-    restore: (revision) => session.restore(revision),
+    restore: async (revision) => (await saveWork()) && session.restore(revision),
     engine: engineForCommands,
     history,
   });
@@ -1463,6 +1462,8 @@
   });
   let exporting = $state(false);
   let pendingDeliveries = $state<DeliverySubmission | null>(null);
+  /** The last single export asked for, until it is accepted: asking again reuses its key, so it renders once. */
+  let pendingExport: DeliverySubmission | null = null;
   /** The delivery submission whose caption files were already saved (FL-1120). */
   let sidecarsSavedFor: DeliverySubmission | null = null;
   let deliveryResults = $state<{ shape: string; queued: boolean; error: string | null }[]>([]);
@@ -1731,14 +1732,12 @@
         }
         return;
       }
+      pendingExport = exportSubmission(project.id, { ...choice, expectedRevision: revision }, pendingExport);
       const { operation } = await createStudioExport({
         id: project.id,
-        studioExportCreateDto: {
-          ...choice,
-          expectedRevision: revision,
-          requestKey: newRequestKey(),
-        },
+        studioExportCreateDto: pendingExport.original!,
       });
+      pendingExport = null;
       videoExportOpen = false;
       exportJob = operation;
       followExport(operation.id);
@@ -2096,6 +2095,7 @@
   bind:mode
   unsupportedSources={sessionState?.resources?.unsupportedSources ?? []}
   {session}
+  {saveWork}
   {saveStatus}
   conflict={sessionState?.conflict ?? null}
   access={sessionState?.access ?? null}

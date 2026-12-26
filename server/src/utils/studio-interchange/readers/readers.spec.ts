@@ -271,6 +271,49 @@ describe('readOtio', () => {
     });
   });
 
+  it('counts a clip from the start of its file, not from the file’s timecode', () => {
+    const time = (value: number) => ({ OTIO_SCHEMA: 'RationalTime.1', rate: 25, value });
+    const range = (start: number, duration: number) => ({
+      OTIO_SCHEMA: 'TimeRange.1',
+      start_time: time(start),
+      duration: time(duration),
+    });
+    const read = readOtio(
+      JSON.stringify({
+        OTIO_SCHEMA: 'Timeline.1',
+        tracks: {
+          OTIO_SCHEMA: 'Stack.1',
+          children: [
+            {
+              OTIO_SCHEMA: 'Track.1',
+              kind: 'Video',
+              children: [
+                {
+                  OTIO_SCHEMA: 'Clip.2',
+                  name: 'Lake',
+                  source_range: range(90_125, 50),
+                  markers: [{ OTIO_SCHEMA: 'Marker.2', name: 'Heron', marked_range: range(90_130, 0) }],
+                  media_references: {
+                    DEFAULT_MEDIA: {
+                      OTIO_SCHEMA: 'ExternalReference.1',
+                      target_url: 'Lake.mov',
+                      available_range: range(90_000, 1000),
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(read.timelines[0].tracks[0].children.at(0)).toMatchObject({
+      sourceRange: { startTime: { value: 125 }, duration: { value: 50 } },
+      markers: [{ markedRange: { startTime: { value: 130 } } }],
+      mediaReference: { availableRange: { startTime: { value: 90_000 } } },
+    });
+  });
+
   it('keeps the place of an item it does not know, and says so', () => {
     expect(project.notices).toEqual([expect.objectContaining({ code: 'items-unknown', subject: '1' })]);
   });

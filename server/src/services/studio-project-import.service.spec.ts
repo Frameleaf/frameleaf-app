@@ -6,7 +6,7 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -456,6 +456,32 @@ describe(StudioProjectImportService.name, () => {
       expect.stringMatching(/incoming\/4b0f4b2e-5d3a-4c55-9e0e-6b9f4c7d8e01\.upload$/),
     );
     expect(unlink).not.toHaveBeenCalledWith(expect.stringMatching(/0198a1c2-0000-7000-8000-0000000000aa\.upload$/));
+  });
+
+  it('removes the files of a deleted duplicate, which are hard links to the first project’s', async () => {
+    StorageCore.setMediaLocation(await realpath(directory));
+    const folder = studioImportProjectFolder(OWNER, PROJECT);
+    await mkdir(folder, { recursive: true });
+    const original = join(await realpath(directory), 'original.wav');
+    const path = join(folder, `${IMPORT}.wav`);
+    await writeFile(original, 'sound');
+    await link(original, path);
+    projects.listOrphanImportProjects.mockResolvedValue([{ projectId: PROJECT, ownerId: OWNER }]);
+    projects.deleteImports.mockImplementation(async (projectId, ownerId, remove) => {
+      await remove({
+        projectId,
+        ownerId,
+        id: IMPORT,
+        path,
+        sizeBytes: 5,
+        checksum: createHash('sha256').update('sound').digest('hex'),
+      } as StudioProjectImport);
+    });
+
+    await sut.sweep(new Date());
+
+    await expect(readFile(path)).rejects.toThrow('ENOENT');
+    await expect(readFile(original, 'utf8')).resolves.toBe('sound');
   });
 
   it('leaves journal-owned incoming paths to locked recovery rather than TTL unlink', async () => {

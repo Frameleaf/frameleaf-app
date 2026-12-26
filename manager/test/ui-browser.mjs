@@ -9,7 +9,8 @@ import { chromium } from 'playwright';
 const root = fileURLToPath(new URL('../ui/dist/', import.meta.url));
 const server = createServer(async (req, res) => {
   try {
-    const path = resolve(root, '.' + (req.url === '/' ? '/index.html' : req.url));
+    const { pathname } = new URL(req.url, 'http://127.0.0.1');
+    const path = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     if (!path.startsWith(root)) throw Error('invalid path');
     res.setHeader(
       'Content-Security-Policy',
@@ -172,13 +173,22 @@ const containerSettings = {
   'frameleaf-server': { environment: { TZ: 'America/Toronto' }, mounts: [{ source: '/fixture/archive', target: '/old-archive', readOnly: true }], memory: '4g' },
 };
 let failDashboard = false;
+// Answers a scenario puts in place of the usual ones; one that throws answers 502 instead.
+const answers = new Map();
 await page.route('**/manager-api/**', async (route) => {
   const req = route.request(),
     path = new URL(req.url()).pathname.split('/').at(-1),
     body = req.postDataJSON();
   requests.push({ path, body, headers: req.headers() });
   let value;
-  if (path === 'status') value = { claimed: true };
+  if (answers.has(path)) {
+    try {
+      value = await answers.get(path)(body);
+    } catch (error) {
+      expectedHttpErrors++;
+      return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ code: error.message }) });
+    }
+  } else if (path === 'status') value = { claimed: true };
   // This Manager has nowhere to back up to, so the workspace switch stays hidden.
   else if (path === 'server-backup') value = { state: 'unavailable' };
   else if (path === 'dashboard') {
@@ -1492,6 +1502,106 @@ try {
       Object.assign(dashboard, saved);
       driveReport = storageChecks = null;
     }
+  });
+  await check('what Manager could not read is said so, and is never saved over', async () => {
+    dashboard.installation = installation;
+    dashboard.onboardingFinished = true;
+    dashboard.operations = [];
+    const fail = () => {
+      throw Error('docker_unavailable');
+    };
+    dashboard.externalFolders = { media: '/fixture/media', database: '/fixture/appdata', thumbs: null, backups: '/fixture/backup', manager: '/fixture/manager' };
+    answers.set('releases', fail);
+    await page.goto(origin);
+    await page.getByRole('navigation', { name: 'Manager' }).getByRole('button', { name: 'Services', exact: true }).waitFor();
+    dashboard.autoUpdate = true;
+    await refresh();
+    await page.getByText('Manager installs updates by itself.').waitFor();
+    await nav('Updates');
+    await page.getByRole('heading', { name: 'Couldn’t check for updates' }).waitFor();
+    assert.equal(await page.getByText('You’re on the latest version').count(), 0);
+    answers.delete('releases');
+    await mainButton('Check now').click();
+    await page.getByRole('heading', { name: '3.2.1-1 is ready' }).waitFor();
+
+    answers.set('container-settings', fail);
+    await nav('Services');
+    await page.getByText('Manager couldn’t read the stored settings, so they can’t be changed yet.').waitFor();
+    assert.equal(await mainButton('Add a folder…').count(), 0);
+    await mainButton('Edit Frameleaf server settings').click();
+    await page.getByText('Couldn’t load the container settings').waitFor();
+    answers.delete('container-settings');
+    await mainButton('Try again').click();
+    await page.getByText('Couldn’t load the container settings').waitFor({ state: 'detached' });
+    await nav('Services');
+    await mainButton('Add a folder…').waitFor();
+    delete dashboard.externalFolders;
+  });
+  await check('Server Backup keeps its place when Manager stops answering, and shows only the chosen backup', async () => {
+    const at = Date.now();
+    const settings = { folders: ['/fixture/docs'], exclusions: [], schedule: { time: '02:00', stop: null }, limitMbps: null, retention: { keepLast: 3, keepDays: 90, keepMonthly: 12 } };
+    const view = {
+      state: 'on', cloud: { state: 'linked', account: { label: 'Alex', email: 'alex@example.test' }, locationId: 'one' }, settings, key: { saved: true, savedAt: at },
+      folders: [{ kind: 'folder', path: '/fixture/docs', files: 2, bytes: 10 }], running: null,
+      last: { state: 'done', at, error: null, completeAt: at, problems: 3 }, check: null, next: at, runs: [],
+      snapshots: [{ key: 'new', time: at }, { key: 'old', time: at - 5 * 86_400_000 }],
+    };
+    const fail = () => {
+      throw Error('docker_unavailable');
+    };
+    answers.set('server-backup', () => view);
+    answers.set('server-backup-cloud-purge', () => ({ purge: null }));
+    answers.set('server-backup-cloud-usage', () => ({ bytesCurrent: 1, allowanceBytes: 10 }));
+    await page.goto(origin + '/?ws=backup');
+    await page.getByText('3 files couldn’t be read and aren’t in this backup.').waitFor();
+    await page.getByText('Needs a look').waitFor();
+    // One poll without an answer leaves the page, and its polling, in place.
+    answers.set('server-backup', fail);
+    await page.waitForResponse((response) => response.url().endsWith('/server-backup') && response.status() === 502, { timeout: 20_000 });
+    answers.set('server-backup', () => view);
+    await page.waitForResponse((response) => response.url().endsWith('/server-backup') && response.ok(), { timeout: 20_000 });
+    await page.getByText('Needs a look').waitFor();
+
+    // A folder Manager refuses doesn't stay in the list.
+    answers.set('server-backup-settings', fail);
+    answers.set('folders', () => ({ path: '/fixture/refused', parent: '/fixture', folders: [], truncated: false }));
+    await nav('Folders');
+    await mainButton('Add a folder…').click();
+    await button('Use this folder').click();
+    await page.getByRole('alert').first().waitFor();
+    assert.equal(await page.getByText('/fixture/refused', { exact: true }).count(), 0);
+
+    // A warning about deletion stays until Manager confirms the backups are kept.
+    answers.set('server-backup-cloud-purge', () => ({ purge: { status: 'held', holdUntil: '2027-01-20T00:00:00Z', cancellable: true } }));
+    answers.set('server-backup-keep', fail);
+    await page.goto(origin + '/?ws=backup');
+    await nav('Settings');
+    await mainButton('Keep my backups').click();
+    await page.locator('main[aria-busy="false"]').waitFor();
+    await mainButton('Keep my backups').waitFor();
+
+    // A backup that can't be opened is asked for once, then on request.
+    answers.set('server-backup-browse', fail);
+    await nav('Restore');
+    await page.getByText('This backup couldn’t be opened.').waitFor();
+    const asked = () => requests.filter((r) => r.path === 'server-backup-browse').length;
+    const before = asked();
+    await page.waitForTimeout(1000);
+    assert.equal(asked(), before, 'a failed browse is not repeated by itself');
+    // The newest backup answers late, after the older one was chosen.
+    let release;
+    const gate = new Promise((done) => (release = done));
+    const entry = (name) => ({ entries: [{ name, type: 'file', bytes: 1, modified: at }] });
+    answers.set('server-backup-browse', async (body) => {
+      if (body.snapshot === 'new') await gate;
+      return entry(body.snapshot + '.txt');
+    });
+    await mainButton('Try again').click();
+    await page.getByLabel('Backup date').selectOption('old');
+    release();
+    await page.getByText('old.txt').first().waitFor();
+    assert.equal(await page.getByText('new.txt').count(), 0);
+    answers.clear();
   });
   assert.deepEqual(errors, []);
   console.log('All Manager browser checks passed.');

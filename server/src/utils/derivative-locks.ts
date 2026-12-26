@@ -24,7 +24,7 @@ import { isLocked } from 'src/utils/locked.js';
  * transaction: that update waits for any publication holding those rows, so the versions it
  * committed are seen here. Returns the result assets it locked, so the caller releases their covers
  * and notifies like any other lock. The lock is marked `inherited`, so `releaseDerivedResults` can
- * take it off again; a result that was already locked keeps its own lock.
+ * take it off again; a result that was already locked keeps its own lock, unless that lock was being taken off.
  */
 export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Promise<string[]> => {
   const locked: string[] = [];
@@ -90,7 +90,9 @@ export const lockDerivedResults = async (db: Kysely<DB>, assetIds: string[]): Pr
       INSERT INTO asset_lock ("assetId", reason, "lockedBy", inherited)
       SELECT target.id, target.reason, NULL, true
       FROM unnest(${results}::uuid[], ${results.map((id) => reasons.get(id)!)}::text[]) AS target(id, reason)
-      ON CONFLICT ("assetId") DO NOTHING
+      -- a result still on its way out of Locked stays: its unseal would show it while its source is Locked
+      ON CONFLICT ("assetId") DO UPDATE SET "pendingUnlockAt" = NULL, inherited = true
+        WHERE asset_lock."pendingUnlockAt" IS NOT NULL
       RETURNING "assetId"
     `.execute(db);
     const next = inserted.rows.map((row) => row.assetId);

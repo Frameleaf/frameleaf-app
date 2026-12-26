@@ -157,7 +157,11 @@ import {
   withPlainCopy,
 } from 'src/utils/locked-read.js';
 import { queueLockedSealFor } from 'src/utils/locked-seal-queue.js';
-import { MEDIA_OPERATION_AUTO_RETRIES, MEDIA_OPERATION_AUTO_RETRY_DELAY_MS } from 'src/utils/media-operation.js';
+import {
+  DEVELOP_RENDER_LEASE_MS,
+  MEDIA_OPERATION_AUTO_RETRIES,
+  MEDIA_OPERATION_AUTO_RETRY_DELAY_MS,
+} from 'src/utils/media-operation.js';
 import { getKeyframeCommand } from 'src/utils/media.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
@@ -173,13 +177,6 @@ export const DEVELOP_IMPORT_MAX_BYTES = 2 * 1024 ** 3;
 
 /** Finished formats a developed file may come back in. RAW is what goes out, never what comes back. */
 export const DEVELOP_IMPORT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp', '.heic', '.heif']);
-
-/**
- * A render claimed longer ago than this without a progress write is presumed lost (its worker
- * died or the queue dropped it) and may be claimed again. Progress is written between stages, so
- * a live render refreshes it well inside this window.
- */
-export const DEVELOP_RENDER_LEASE_MS = 10 * 60 * 1000;
 
 /**
  * FL-233: develop artifact bounds. A mask covers the whole original, so it is never larger than the
@@ -405,7 +402,7 @@ export class AssetDevelopService {
     }
     if (
       revision.status === AssetDevelopRevisionStatus.Queued ||
-      revision.status === AssetDevelopRevisionStatus.Rendering
+      (revision.status === AssetDevelopRevisionStatus.Rendering && !(await this.failAbandonedRenders(revision.id)))
     ) {
       return this.toRevisionDto(revision);
     }
@@ -695,12 +692,9 @@ export class AssetDevelopService {
       },
       {
         onCancelled: async () => {
-          await this.assetDevelopRepository.update(id, {
-            status: AssetDevelopRevisionStatus.Cancelled,
-            cancelRequested: true,
-            progress: 0,
-          });
-          await this.releaseCancelledGenerative(id);
+          // Rendered again since: that job settles the version, not this one it left behind.
+          if (await this.assetDevelopRepository.cancelUnlessQueuedAgain(id, operationId!))
+            await this.releaseCancelledGenerative(id);
         },
       },
     );
@@ -1086,6 +1080,20 @@ export class AssetDevelopService {
     await this.jobRepository.queueAll(lost.map(({ id }) => ({ name: JobName.AssetDevelopRender, data: { id } })));
   }
 
+  /**
+   * A worker that died mid-render leaves the version rendering. Its job is recovered or given up elsewhere, but once
+   * no job is left the version reads failed, so it can be rendered again. It is not requeued here: a render that
+   * takes the worker down would do so every hour. Returns how many were settled.
+   */
+  private async failAbandonedRenders(id?: string): Promise<number> {
+    const settled = await this.assetDevelopRepository.failAbandonedRenders(id);
+    for (const revision of settled) {
+      if (revision.status === AssetDevelopRevisionStatus.Cancelled) await this.releaseCancelledGenerative(revision.id);
+      else await this.assetDevelopRepository.failBatchRender(revision.id, 'render_failed');
+    }
+    return settled.length;
+  }
+
   /** FL-1903: hourly, in the background worker: unsaved Generate tries nobody came back to are removed. */
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrapGenerativeCleanup(): void {
@@ -1093,6 +1101,7 @@ export class AssetDevelopService {
       .setInterval(() => {
         handlePromiseError(this.removeAbandonedGenerativeTries(), this.logger);
         handlePromiseError(this.addMissingVersionThumbnails(), this.logger);
+        handlePromiseError(this.failAbandonedRenders(), this.logger);
       }, GENERATIVE_CLEANUP_INTERVAL_MS)
       .unref();
   }
@@ -3222,21 +3231,29 @@ export class AssetDevelopService {
     if (revision.sourceChecksum && !revision.sourceChecksum.equals(sourceChecksum)) {
       throw new DevelopSourceChanged('The original changed after this file was brought back');
     }
-    const onDisk = await this.cryptoRepository.hashFile(revision.masterPath, 'sha256').catch(() => null);
+    const { masterPath } = revision;
+    // FL-721: a Locked photo's master is sealed too. Only a file that is gone counts as missing: this version is
+    // given up for good then, so a file that can't be read now (or a key that isn't loaded) must not look the same.
+    const onDisk = await this.hashPlain(masterPath, null).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
     if (!onDisk?.equals(revision.renditionChecksum)) {
       throw new DevelopSourceChanged('The developed file is missing or no longer matches what was brought back');
     }
     await this.progress(revision.id, 25);
 
-    const { data, info } = await this.mediaRepository.decodeImage(revision.masterPath, {
-      colorspace: image.colorspace,
-      processInvalidImages: false,
-      // An edit brought back from another app must be whole: a cut-off one fails here, it is not shown half grey.
-      ladder: 'strict',
-      size: image.preview.size * 2,
-    });
+    const { data, info, full } = await withPlainCopy(masterPath, async (plain) => ({
+      ...(await this.mediaRepository.decodeImage(plain, {
+        colorspace: image.colorspace,
+        processInvalidImages: false,
+        // An edit brought back from another app must be whole: a cut-off one fails here, it is not shown half grey.
+        ladder: 'strict',
+        size: image.preview.size * 2,
+      })),
+      full: await this.mediaRepository.getOrientedSize(plain),
+    }));
     await this.progress(revision.id, 60);
-    const full = await this.mediaRepository.getOrientedSize(revision.masterPath);
 
     this.storageRepository.mkdirSync(path.dirname(previewPath));
     await this.mediaRepository.encodeDevelopOutput(
@@ -3373,3 +3390,5 @@ export class AssetDevelopService {
     };
   }
 }
+
+export { DEVELOP_RENDER_LEASE_MS } from 'src/utils/media-operation.js';

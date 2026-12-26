@@ -187,6 +187,48 @@ describe(WorkflowRepository.name, () => {
     );
   });
 
+  it('lets nothing of a stopped run go on: no approval to answer, no turn to release', async () => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const workflowId = randomUUID();
+    await sql`
+      INSERT INTO public.workflow (id, "ownerId", trigger, name, "updateId", enabled)
+      VALUES (${workflowId}::uuid, ${user.id}::uuid, 'asset.uploaded', 'Stopped', ${randomUUID()}::uuid, true)
+    `.execute(ctx.database);
+    const park = async (reason: 'ask' | 'limit') => {
+      const row = {
+        id: randomUUID(),
+        workflowId,
+        ownerId: user.id,
+        assetId: asset.id,
+        runId: randomUUID(),
+        stepId: `step-${reason}`,
+        reason,
+        resumeAt: new Date(Date.now() + 60_000),
+        state: {} as never,
+      };
+      await sut.pauseRun(row as never);
+      return row.id;
+    };
+    const ask = await park('ask');
+    const limit = await park('limit');
+    expect(await sut.countWaiting(workflowId)).toBe(2);
+    expect((await sut.getApprovals(user.id)).map(({ id }) => id)).toEqual([ask]);
+    expect(await sut.getWaitingLimits()).toContainEqual({ workflowId, stepId: 'step-limit' });
+
+    // what cancelBatches does to the runs it stops
+    await sut.finishWait(ask);
+    await sut.finishWait(limit);
+
+    expect(await sut.countWaiting(workflowId)).toBe(0);
+    expect(await sut.getApprovals(user.id)).toEqual([]);
+    expect(await sut.answerApproval(user.id, ask, 'yes')).toBe(false);
+    expect(await sut.getWaitingLimits()).not.toContainEqual({ workflowId, stepId: 'step-limit' });
+    expect(await sut.releaseLimitTurns(workflowId, 'step-limit', 5, 60_000)).toEqual([]);
+    expect(await sut.cancelWaiting(workflowId)).toBe(0);
+  });
+
   describe('isWorkflowEligible', () => {
     /**
      * Regression test for R1: the NSFW EXISTS subquery in `utils/database.ts`

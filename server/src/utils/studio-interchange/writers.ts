@@ -167,9 +167,18 @@ export const writeOtio = (timeline: Timeline) => {
 
 /* ---------------------------------------------------------------- Final Cut Pro 7 XML */
 
-type Fcp7Context = { timebase: number; ntsc: boolean; fps: number; files: Map<string, string>; nextId: () => number };
+type Fcp7Context = {
+  canvas: Timeline['canvas'];
+  timebase: number;
+  ntsc: boolean;
+  fps: number;
+  files: Map<string, string>;
+  nextId: () => number;
+};
 const fcp7Rate = (context: Fcp7Context) =>
   `<rate><timebase>${context.timebase}</timebase><ntsc>${context.ntsc ? 'TRUE' : 'FALSE'}</ntsc></rate>`;
+const round4 = (value: number) => Math.round(value * 1e4) / 1e4;
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
 const frames = (secondsValue: number, fps: number) => Math.round(secondsValue * fps);
 
 const fcp7File = (context: Fcp7Context, clip: Clip) => {
@@ -187,6 +196,30 @@ const fcp7File = (context: Fcp7Context, clip: Clip) => {
     ? reference.key
     : `file://localhost/${encodePath(reference.key.replace(/^\/+/, ''))}`;
   return `<file id="${id}"><name>${escape(reference.name)}</name><pathurl>${escape(path)}</pathurl>${fcp7Rate(context)}</file>`;
+};
+
+/** The picture move, in the terms fcp7.ts reads: percent, and the centre as -1..1 of half the frame. */
+const fcp7Motion = (context: Fcp7Context, clip: Clip) => {
+  const move = clip.frameleaf?.transform;
+  if (!move) {
+    return '';
+  }
+  const parameter = (id: string, name: string, value: string | number) =>
+    `<parameter><parameterid>${id}</parameterid><name>${name}</name><value>${value}</value></parameter>`;
+  const filter = (id: string, name: string, parameters: string) =>
+    `<filter><effect><name>${name}</name><effectid>${id}</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>video</mediatype>${parameters}</effect></filter>`;
+  const horiz = (move.x ?? 0) / (context.canvas.width / 2);
+  const vert = (move.y ?? 0) / (context.canvas.height / 2);
+  const opacity = move.opacity ?? 1;
+  return (
+    filter(
+      'basic',
+      'Basic Motion',
+      parameter('scale', 'Scale', round4((move.scale ?? 1) * 100)) +
+        parameter('rotation', 'Rotation', move.rotation ?? 0) +
+        parameter('center', 'Center', `<horiz>${round6(horiz)}</horiz><vert>${round6(vert)}</vert>`),
+    ) + (opacity === 1 ? '' : filter('opacity', 'Opacity', parameter('opacity', 'Opacity', round4(opacity * 100))))
+  );
 };
 
 const fcp7Track = (context: Fcp7Context, track: Track) => {
@@ -210,8 +243,9 @@ const fcp7Track = (context: Fcp7Context, track: Track) => {
     }
     const id = `${track.kind === 'audio' ? 'a' : 'v'}clip-${context.nextId()}-${index}`;
     if (child.type === 'stack') {
+      const nestIn = child.sourceRange ? frames(seconds(child.sourceRange.startTime), context.fps) : 0;
       parts.push(
-        `<clipitem id="${id}"><name>${escape(child.name)}</name><start>${start}</start><end>${end}</end><in>0</in><out>${end - start}</out>${fcp7Sequence(context, child.name, child.tracks, undefined)}</clipitem>`,
+        `<clipitem id="${id}"><name>${escape(child.name)}</name><start>${start}</start><end>${end}</end><in>${nestIn}</in><out>${nestIn + end - start}</out>${fcp7Sequence(context, child.name, child.tracks, undefined)}</clipitem>`,
       );
       continue;
     }
@@ -234,7 +268,7 @@ const fcp7Track = (context: Fcp7Context, track: Track) => {
         ? `<filter><effect><name>Time Remap</name><effectid>timeremap</effectid><effecttype>motion</effecttype><mediatype>video</mediatype><parameter><parameterid>speed</parameterid><value>${Math.round(speed * 100)}</value></parameter><parameter><parameterid>reverse</parameterid><value>${(child.frameleaf?.speed ?? 1) < 0 ? 'TRUE' : 'FALSE'}</value></parameter></effect></filter>`
         : '';
     parts.push(
-      `<clipitem id="${id}"><name>${escape(child.name)}</name>${fcp7Rate(context)}<start>${start}</start><end>${end}</end><in>${sourceIn}</in><out>${sourceOut}</out>${fcp7File(context, child)}${level}${remap}</clipitem>`,
+      `<clipitem id="${id}"><name>${escape(child.name)}</name>${fcp7Rate(context)}<start>${start}</start><end>${end}</end><in>${sourceIn}</in><out>${sourceOut}</out>${fcp7File(context, child)}${level}${track.kind === 'video' ? fcp7Motion(context, child) : ''}${remap}</clipitem>`,
     );
   }
   return `<track>${parts.join('')}</track>`;
@@ -266,6 +300,7 @@ export const writeFcp7Xml = (timeline: Timeline) => {
   const fps = timeline.rate.num / timeline.rate.den;
   let counter = 1;
   const context: Fcp7Context = {
+    canvas: timeline.canvas,
     timebase: Math.round(fps),
     ntsc: timeline.rate.den === 1001,
     fps,
@@ -334,13 +369,21 @@ export const writeFcpxml = (timeline: Timeline) => {
         }
         const speed = child.frameleaf?.speed ?? 1;
         const start = seconds(child.sourceRange.startTime);
+        // the map runs over the clip's own time, which begins at `start`; backwards, from the end of the media used
+        const from = speed < 0 ? start - duration * speed : start;
         const retime =
           speed !== 1
-            ? `<timeMap><timept time="0s" value="0s" interp="linear"/><timept time="${time(duration)}" value="${time(duration * speed)}" interp="linear"/></timeMap>`
+            ? `<timeMap><timept time="${time(start)}" value="${time(from)}" interp="linear"/><timept time="${time(start + duration)}" value="${time(from + duration * speed)}" interp="linear"/></timeMap>`
             : '';
+        const move = track.kind === 'video' ? child.frameleaf?.transform : undefined;
+        // Percent of the frame's height, up positive; rotation anticlockwise.
+        const percent = (value = 0) => round4((value / timeline.canvas.height) * 100);
+        const motion = move
+          ? `<adjust-transform position="${percent(move.x)} ${percent(-(move.y ?? 0))}" scale="${move.scale ?? 1} ${move.scale ?? 1}" rotation="${-(move.rotation ?? 0)}"/>${(move.opacity ?? 1) === 1 ? '' : `<adjust-blend amount="${move.opacity}"/>`}`
+          : '';
         const volume = child.frameleaf?.volumeDb ? `<adjust-volume amount="${child.frameleaf.volumeDb}dB"/>` : '';
         parts.push(
-          `<asset-clip ref="${asset.id}" name="${escape(child.name)}" offset="${offset}" start="${time(start)}" duration="${time(duration)}"${track.kind === 'audio' ? ' audioRole="dialogue"' : ''}>${retime}${volume}</asset-clip>`,
+          `<asset-clip ref="${asset.id}" name="${escape(child.name)}" offset="${offset}" start="${time(start)}" duration="${time(duration)}"${track.kind === 'audio' ? ' audioRole="dialogue"' : ''}>${retime}${motion}${volume}</asset-clip>`,
         );
       }
     }
@@ -379,6 +422,9 @@ export const writeFcpxml = (timeline: Timeline) => {
 
 /* ---------------------------------------------------------------- EDL */
 
+/** The sound tracks a CMX 3600 list holds. */
+const EDL_SOUND_TRACKS = 4;
+
 const timecode = (frameCount: number, fps: number) => {
   const base = Math.round(fps);
   const total = Math.max(0, Math.round(frameCount));
@@ -402,7 +448,7 @@ export const writeEdl = (timeline: Timeline) => {
       .map((track) => ({ track, label: 'V' })),
     ...timeline.tracks
       .filter((track) => track.kind === 'audio')
-      .slice(0, 4)
+      .slice(0, EDL_SOUND_TRACKS)
       .map((track, index) => ({ track, label: index === 0 ? 'A' : `A${index + 1}` })),
   ];
   for (const { track, label } of tracks) {
@@ -467,6 +513,7 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
     notes.set(code, names);
   };
   const firstVideo = timeline.tracks.find((track) => track.kind === 'video');
+  const edlSound = new Set(timeline.tracks.filter((track) => track.kind === 'audio').slice(0, EDL_SOUND_TRACKS));
   const visit = (tracks: Track[], nested: boolean) => {
     for (const track of tracks) {
       for (const child of track.children) {
@@ -495,10 +542,10 @@ export const sendBackReport = (timeline: Timeline, format: SendBackFormat): Send
         if (title && format === 'edl') {
           add('titles', child.name);
         }
-        if (format === 'edl' && !nested && track.kind === 'video' && track !== firstVideo) {
+        if (format === 'edl' && !nested && track !== firstVideo && !edlSound.has(track)) {
           add('upper-tracks', child.name);
         }
-        if (format === 'edl' && child.frameleaf?.transform) {
+        if ((format === 'edl' || format === 'otio') && child.frameleaf?.transform) {
           add('picture-moves', child.name);
         }
       }

@@ -1,4 +1,5 @@
 import { type LockedKeyFile, isKeyFileFormat, isLockedFile, keyId, readHeader } from '@frameleaf/locked-crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { LockedEncryptionRepository } from 'src/repositories/locked-encryption.repository.js';
@@ -21,6 +22,20 @@ const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
  * files: the backups' pre-flight and the start-up sweep (`LockedSealService.removeStaleTemp`) share it.
  */
 export const LOCKED_TEMP_NAME = /^(.+?)(?:\.[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})?\.fllk\.tmp$/;
+
+/** What `.<uuid>.fllk.tmp` adds to a file's name, and the longest name file systems take, both in bytes. */
+const LOCKED_TEMP_ENDING_BYTES = 46;
+const MAX_NAME_BYTES = 255;
+
+/** The name a file's temporary file starts with, group 1 of `LOCKED_TEMP_NAME`: its own, or a hash when it is too long. */
+export const lockedTempBase = (name: string) =>
+  Buffer.byteLength(name) + LOCKED_TEMP_ENDING_BYTES <= MAX_NAME_BYTES
+    ? name
+    : `long-${createHash('sha256').update(name).digest('hex')}`;
+
+/** A new temporary file beside `path`, as `LOCKED_TEMP_NAME` finds it. */
+export const lockedTempPath = (path: string) =>
+  join(dirname(path), `${lockedTempBase(basename(path))}.${randomUUID()}.fllk.tmp`);
 
 const isMissing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code ?? '');
 
@@ -63,7 +78,7 @@ export async function pathsBeingReplaced(paths: Iterable<string>): Promise<Set<s
   for (const path of paths) {
     const folder = dirname(path);
     const names = folders.get(folder) ?? new Map<string, string>();
-    names.set(basename(path), path);
+    names.set(lockedTempBase(basename(path)), path);
     folders.set(folder, names);
   }
   const busy = new Set<string>();

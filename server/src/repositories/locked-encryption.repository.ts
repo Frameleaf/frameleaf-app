@@ -114,6 +114,26 @@ export class LockedEncryptionRepository {
       .executeTakeFirstOrThrow();
   }
 
+  /** Every Locked item is encrypted: `on`, unless turning off began since the caller looked. */
+  async finishTurningOn(userId: string): Promise<boolean> {
+    const updated = await this.db
+      .updateTable('locked_encryption')
+      .set({ status: 'on' })
+      .where('userId', '=', asUuid(userId))
+      .where('status', '=', 'encrypting')
+      .returning('userId')
+      .execute();
+    return updated.length > 0;
+  }
+
+  /** The files in Unused files, of everyone: only a file's header says whose key opens it. */
+  async getTrashedOriginalPaths(): Promise<string[]> {
+    const { rows } = await sql<{ path: string }>`select path from public.physical_file_trash order by path`.execute(
+      this.db,
+    );
+    return rows.map(({ path }) => path);
+  }
+
   /**
    * FL-721: the original and `asset_file` paths of the person's items that are no longer Locked, on
    * storage Frameleaf owns. A seal or unseal that stopped before its rename may have left a `.fllk.tmp`
