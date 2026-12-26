@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
-import { AssetLockReason } from 'src/enum.js';
+import { AssetLockReason, AssetVisibility } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PartnerLockedNoticeService } from 'src/services/partner-locked-notice.service.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -12,6 +12,11 @@ export type PartnerLockInput = {
   /** The recipient's copy. */
   targetAssetId: string;
   targetOwnerId: string;
+  /**
+   * Shared Space copies: a sensitive source locks its copy even without a lock of its own ("hide flagged photos" is
+   * off). A partner's copy of one stays as visible as the source and only keeps the sensitive flag.
+   */
+  lockSensitive?: boolean;
 };
 
 /**
@@ -23,7 +28,8 @@ export type PartnerLockInput = {
  * A copy is locked when its source is:
  * - locked (an `asset_lock` record): the copy gets the same reason;
  * - hidden by the partner's Locked rules (suppressed people and tags): the copy is locked as `marked`,
- *   because the rule is the partner's preference and never becomes the recipient's.
+ *   because the rule is the partner's preference and never becomes the recipient's;
+ * - sensitive, for a Shared Space copy only (`lockSensitive`): the copy is locked as `detected`.
  *
  * While the copy follows its source (its owner never changed its visibility), a later lock or unlock of
  * the source carries over (`mirrorLockedState` from propagation). A recipient without a PIN cannot open
@@ -36,10 +42,23 @@ export class PartnerLockService extends BaseService {
    * already locked (never visible without the recipient's PIN, even for a moment or after a failed step).
    */
   async getCopyLockReason(
-    input: Pick<PartnerLockInput, 'sourceAssetId' | 'sourceOwnerId'>,
+    input: Pick<PartnerLockInput, 'sourceAssetId' | 'sourceOwnerId' | 'lockSensitive'>,
   ): Promise<AssetLockReason | undefined> {
-    const [source] = await this.assetRepository.getLockReasons([input.sourceAssetId]);
-    return source?.reason ?? ((await this.isHiddenByRules(input)) ? AssetLockReason.Marked : undefined);
+    const [lock] = await this.assetRepository.getLockReasons([input.sourceAssetId]);
+    if (lock) {
+      return lock.reason;
+    }
+    if (await this.isHiddenByRules(input)) {
+      return AssetLockReason.Marked;
+    }
+    if (!input.lockSensitive) {
+      return;
+    }
+    const source = await this.assetRepository.getById(input.sourceAssetId);
+    if (source?.is_nsfw) {
+      return AssetLockReason.Detected;
+    }
+    return source?.visibility === AssetVisibility.Locked ? AssetLockReason.Marked : undefined;
   }
 
   /** Flag the recipient's one-time "set a PIN" notice for a copy that arrived locked. */
@@ -48,12 +67,10 @@ export class PartnerLockService extends BaseService {
   }
 
   async mirrorLockedState(input: PartnerLockInput): Promise<'locked' | 'unlocked' | 'unchanged'> {
-    const { sourceAssetId, targetAssetId, targetOwnerId } = input;
-    const reasons = await this.assetRepository.getLockReasons([sourceAssetId, targetAssetId]);
-    const sourceReason = reasons.find(({ assetId }) => assetId === sourceAssetId)?.reason;
-    const targetLocked = reasons.some(({ assetId }) => assetId === targetAssetId);
-
-    const reason = sourceReason ?? ((await this.isHiddenByRules(input)) ? AssetLockReason.Marked : undefined);
+    const { targetAssetId, targetOwnerId } = input;
+    const targetLocks = await this.assetRepository.getLockReasons([targetAssetId]);
+    const targetLocked = targetLocks.some(({ assetId }) => assetId === targetAssetId);
+    const reason = await this.getCopyLockReason(input);
     if (reason && !targetLocked) {
       await this.assetRepository.lock([targetAssetId], reason, null);
       await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [targetAssetId] });
