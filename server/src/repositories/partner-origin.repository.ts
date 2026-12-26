@@ -24,9 +24,10 @@ import { lockAssetRowsForExif } from 'src/utils/database.js';
 import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
-import { lockedAssetIdExists } from 'src/utils/locked.js';
+import { isNotLocked, lockedAssetIdExists } from 'src/utils/locked.js';
 import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { activeScopes, inScope, partnerScopePredicate } from 'src/utils/partner-scope.js';
+import { archivedAllowedInPeople } from 'src/utils/people-visibility.js';
 import { savedDevelopId } from 'src/utils/saved-develop.js';
 /** What kind of copy an origin row describes (FL-326, spec §4.2). */
 export type OriginKind = 'asset' | 'album';
@@ -879,6 +880,129 @@ export class PartnerOriginRepository {
     `.execute(this.db);
     return rows;
   }
+  /**
+   * Gives `ownerId`'s copied people the thumbnail file of the person each was copied from, so nobody renders the same
+   * face twice. Only when that face is on a photo the recipient holds a copy of (visible, neither trashed nor Locked)
+   * and they have no other featured face. Their featured face becomes their own copy of it.
+   *
+   * Returns every person that now shares the file, with the path each named before. Rows another transaction holds are
+   * left out rather than waited for: that one may be waiting for the path locked here.
+   */
+  async shareSourceThumbnails(
+    ownerId: string,
+    personGroupIds: string[],
+  ): Promise<Array<{ personGroupId: string; path: string; previousPath: string }>> {
+    if (personGroupIds.length === 0) {
+      return [];
+    }
+    return this.db.transaction().execute(async (trx) => {
+      const find = async () => {
+        const { rows } = await sql<{ personGroupId: string; faceId: string; path: string; previousPath: string }>`
+          SELECT DISTINCT ON (person."personGroupId") person."personGroupId", face.id AS "faceId",
+            source."thumbnailPath" AS path, person."thumbnailPath" AS "previousPath"
+          FROM public.person_origin origin
+          JOIN person ON person."ownerId" = origin."ownerId" AND person."personGroupId" = origin."personGroupId"
+          JOIN person source ON source."ownerId" = origin."sourceOwnerId"
+            AND source."personGroupId" = origin."sourcePersonGroupId" AND source."thumbnailPath" <> ''
+          JOIN asset_face source_face ON source_face.id = source."faceAssetId" AND source_face."deletedAt" IS NULL
+          JOIN public.asset_origin photo ON photo."sourceAssetId" = source_face."assetId"
+            AND photo."ownerId" = person."ownerId"
+          JOIN asset ON asset.id = photo."assetId" AND asset."deletedAt" IS NULL AND asset.status = ${AssetStatus.Active}
+          JOIN asset_face face ON face."assetId" = asset.id AND face."personGroupId" = person."personGroupId"
+            AND face."deletedAt" IS NULL AND face."isVisible"
+            AND face."boundingBoxX1" = source_face."boundingBoxX1" AND face."boundingBoxY1" = source_face."boundingBoxY1"
+            AND face."boundingBoxX2" = source_face."boundingBoxX2" AND face."boundingBoxY2" = source_face."boundingBoxY2"
+          WHERE person."ownerId" = ${ownerId}::uuid AND person."personGroupId" = ANY(${personGroupIds}::uuid[])
+            AND (person."faceAssetId" IS NULL OR person."faceAssetId" = face.id)
+            AND ${isNotLocked()} AND ${archivedAllowedInPeople(sql.ref('person.ownerId'))}
+          ORDER BY person."personGroupId", face.id
+        `.execute(trx);
+        return rows;
+      };
+      const locked = new Set((await find()).map(({ path }) => path));
+      if (locked.size === 0) {
+        return [];
+      }
+      // the paths gain references: a concurrent FileDelete must not count them unreferenced in between
+      for (const path of [...locked].toSorted()) {
+        await lockFilePath(trx, path);
+      }
+      const shared: Array<{ personGroupId: string; path: string; previousPath: string }> = [];
+      for (const { personGroupId, faceId, path, previousPath } of await find()) {
+        // replaced while its lock was awaited: whoever replaced it passes the new one on
+        if (!locked.has(path)) {
+          continue;
+        }
+        const { rows } = await sql`
+          UPDATE person SET "thumbnailPath" = ${path}, "faceAssetId" = ${faceId}::uuid
+          WHERE ("ownerId", "personGroupId") IN (
+            SELECT "ownerId", "personGroupId" FROM person
+            WHERE "ownerId" = ${ownerId}::uuid AND "personGroupId" = ${personGroupId}::uuid
+              AND "thumbnailPath" = ${previousPath} AND "thumbnailPath" <> ${path}
+              AND ("faceAssetId" IS NULL OR "faceAssetId" = ${faceId}::uuid)
+            FOR UPDATE SKIP LOCKED
+          )
+          RETURNING "personGroupId"
+        `.execute(trx);
+        if (rows.length > 0 || previousPath === path) {
+          shared.push({ personGroupId, path, previousPath });
+        }
+      }
+      return shared;
+    });
+  }
+
+  /**
+   * Of `ownerId`'s copied people, those whose source is still to hand its thumbnail over: the source has none yet, or
+   * its featured face is on a photo (`coverAssetId`) not copied here so far. Whether that photo is coming at all is
+   * for the caller to check against what the partnership or space sends.
+   */
+  async getPeopleAwaitingSourceThumbnail(
+    ownerId: string,
+    personGroupIds: string[],
+  ): Promise<
+    Array<{
+      personGroupId: string;
+      partnerSharedById: string | null;
+      sharedSpaceId: string | null;
+      coverAssetId: string | null;
+    }>
+  > {
+    if (personGroupIds.length === 0) {
+      return [];
+    }
+    const { rows } = await sql<{
+      personGroupId: string;
+      partnerSharedById: string | null;
+      sharedSpaceId: string | null;
+      coverAssetId: string | null;
+    }>`
+      SELECT origin."personGroupId", origin."partnerSharedById", origin."sharedSpaceId",
+        CASE WHEN copied.present THEN NULL ELSE cover.id END AS "coverAssetId"
+      FROM public.person_origin origin
+      JOIN person source ON source."ownerId" = origin."sourceOwnerId"
+        AND source."personGroupId" = origin."sourcePersonGroupId"
+      LEFT JOIN asset_face face ON face.id = source."faceAssetId" AND face."deletedAt" IS NULL
+      LEFT JOIN asset cover ON cover.id = face."assetId"
+      CROSS JOIN LATERAL (SELECT EXISTS (
+        SELECT 1 FROM public.asset_origin photo
+        WHERE photo."sourceAssetId" = cover.id AND photo."ownerId" = origin."ownerId"
+      ) AS present) copied
+      WHERE origin."ownerId" = ${ownerId}::uuid AND origin."personGroupId" = ANY(${personGroupIds}::uuid[])
+        AND origin.following
+        AND CASE
+          WHEN cover.id IS NULL OR copied.present THEN source."thumbnailPath" = ''
+          ELSE cover."deletedAt" IS NULL AND cover.status = ${AssetStatus.Active}
+            AND cover."libraryId" IS NULL AND NOT cover."isExternal" AND NOT cover."isOffline"
+            AND ${isNotLocked('cover')} AND (origin."sharedSpaceId" IS NULL OR NOT cover.is_nsfw)
+            AND NOT EXISTS (
+              SELECT 1 FROM asset own WHERE own."ownerId" = origin."ownerId" AND own.checksum = cover.checksum
+            )
+        END
+    `.execute(this.db);
+    return rows;
+  }
+
   /** FL-842: every live person `ownerId` holds as a copy of one of `sourceOwnerId`'s people. */
   async getPersonCopies(ownerId: string, sourceOwnerId: string): Promise<PersonOriginRow[]> {
     const { rows } = await sql<PersonOriginRow>`

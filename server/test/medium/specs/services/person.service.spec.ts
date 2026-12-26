@@ -483,21 +483,24 @@ describe(PersonService.name, () => {
       await expect(sut.delete(factory.auth(), factory.uuid())).rejects.toThrow('Person not found');
     });
 
-    it('removes a single person record and unlinks its stored thumbnail', async () => {
+    it('removes a single person record and queues its stored thumbnail for deletion', async () => {
       const { sut, ctx } = createPersonServiceHarness();
       const personRepo = ctx.get(PersonRepository);
       const storageMock = ctx.getMock(StorageRepository);
       const { user } = await ctx.newUser();
       const { person } = await ctx.newPerson({ ownerId: user.id });
       const auth = factory.auth({ user });
-      storageMock.unlink.mockResolvedValue();
 
       await expect(personRepo.getByGroupId(person)).resolves.toEqual(
         expect.objectContaining({ personGroupId: person.personGroupId }),
       );
       await expect(sut.delete(auth, person.personGroupId)).resolves.toBeUndefined();
       await expect(personRepo.getByGroupId(person)).resolves.toBeUndefined();
-      expect(storageMock.unlink).toHaveBeenCalledWith(person.thumbnailPath);
+      expect(storageMock.unlink).not.toHaveBeenCalled();
+      expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
+        name: JobName.FileDelete,
+        data: { files: [person.thumbnailPath] },
+      });
     });
 
     it('rejects bulk person deletion when caller lacks access', async () => {
@@ -507,7 +510,7 @@ describe(PersonService.name, () => {
       );
     });
 
-    it('removes all requested people and unlinks each stored thumbnail', async () => {
+    it('removes all requested people and queues each stored thumbnail for deletion', async () => {
       const { sut, ctx } = createPersonServiceHarness();
       const storageMock = ctx.getMock(StorageRepository);
       const personRepo = ctx.get(PersonRepository);
@@ -515,7 +518,6 @@ describe(PersonService.name, () => {
       const { person: firstPerson } = await ctx.newPerson({ ownerId: user.id });
       const { person: secondPerson } = await ctx.newPerson({ ownerId: user.id });
       const auth = factory.auth({ user });
-      storageMock.unlink.mockResolvedValue();
 
       await expect(
         sut.deleteAll(auth, { ids: [firstPerson.personGroupId, secondPerson.personGroupId] }),
@@ -523,9 +525,11 @@ describe(PersonService.name, () => {
       await expect(personRepo.getByGroupId(firstPerson)).resolves.toBeUndefined();
       await expect(personRepo.getByGroupId(secondPerson)).resolves.toBeUndefined();
 
-      expect(storageMock.unlink).toHaveBeenCalledTimes(2);
-      expect(storageMock.unlink).toHaveBeenCalledWith(firstPerson.thumbnailPath);
-      expect(storageMock.unlink).toHaveBeenCalledWith(secondPerson.thumbnailPath);
+      expect(storageMock.unlink).not.toHaveBeenCalled();
+      expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
+        name: JobName.FileDelete,
+        data: { files: expect.arrayContaining([firstPerson.thumbnailPath, secondPerson.thumbnailPath]) },
+      });
     });
   });
 

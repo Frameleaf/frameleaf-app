@@ -3229,7 +3229,8 @@ describe('MediaService', () => {
       await queueExecution.run(context, () =>
         sut.handleGeneratePersonThumbnail({ ownerId: person.ownerId, personGroupId: person.personGroupId }),
       );
-      expect(context.adoptions).toHaveLength(1);
+      // the new path, then handing it to copies of the person
+      expect(context.adoptions).toHaveLength(2);
       expect(mocks.job.queue).not.toHaveBeenCalled();
       const query = {
         select: vi.fn(),

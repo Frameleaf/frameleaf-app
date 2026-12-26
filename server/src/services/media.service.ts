@@ -83,6 +83,7 @@ import { assertPublicationSource } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { getAssetFile, getDimensions } from 'src/utils/asset.util.js';
 import { DesignPreviewUnavailableError } from 'src/utils/design-preview.js';
 import { desktopAssistancePolicySchema } from 'src/utils/desktop-assistance-policy.js';
@@ -1393,6 +1394,13 @@ export class MediaService extends BaseService {
     personGroupId,
     selectionFaceId,
   }: JobOf<JobName.PersonGenerateThumbnail> & { selectionFaceId?: string }): Promise<JobStatus> {
+    // a copied person shows their source's picture until the recipient picks another face
+    const copies = BaseService.create(PartnerPeopleService, this);
+    if ((await copies.shareSourceThumbnails(ownerId, [personGroupId])).shared.length > 0) {
+      this.logger.debug(`Skipping person thumbnail for ${personGroupId}: shares the file of its source`);
+      return JobStatus.Skipped;
+    }
+
     const { image } = await this.getConfig({ withCache: true });
     const person = queueExecution.getStore()
       ? await this.personRepository.getByGroupId({ personGroupId, ownerId })
@@ -1533,6 +1541,7 @@ export class MediaService extends BaseService {
     ) {
       await this.personRepository.update({ ownerId, personGroupId, thumbnailPath });
     }
+    await publishJobResult(() => copies.passOnThumbnail(ownerId, personGroupId));
 
     return JobStatus.Success;
   }

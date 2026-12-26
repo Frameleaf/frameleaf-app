@@ -8,7 +8,7 @@ Partner sharing gives another account on your Frameleaf server its own live copi
 
 ## How partner copies work
 
-Every shared item belongs to its recipient while referencing the same underlying media file on disk, avoiding duplicate storage, re-uploads, or repeated ML analysis. A recipient's library holds at most one copy of identical content (counting items in trash). External-library assets and Hidden items are omitted, except that Live Photos include their hidden motion clip.
+Every shared item belongs to its recipient while referencing the same underlying media file on disk, avoiding duplicate storage, re-uploads, or repeated ML analysis. Thumbnails, previews, and the face pictures of copied people are shared the same way: Frameleaf makes new ones for the recipient only when they edit a copy, choose another face, or do not have the photo a face picture came from. A recipient's library holds at most one copy of identical content (counting items in trash). External-library assets and Hidden items are omitted, except that Live Photos include their hidden motion clip.
 
 Copies inherit metadata, tags, face assignments, and snapshots of photo edits or Studio develop versions. Stacks and duplicate groups are maintained independently per recipient, and favorites and trash always stay private to each person.
 

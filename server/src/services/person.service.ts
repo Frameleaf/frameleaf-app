@@ -1624,7 +1624,11 @@ export class PersonService extends BaseService {
   }
 
   private async forgetRemovedPeople(removed: Array<{ thumbnailPath: string }>, ownerId?: string): Promise<void> {
-    await Promise.all(removed.map((row) => this.storageRepository.unlink(row.thumbnailPath)));
+    // never unlinked here: a copy of the person may show the same file, which FileDelete then keeps
+    const files = removed.map((row) => row.thumbnailPath).filter(Boolean);
+    if (files.length > 0) {
+      await this.jobRepository.queue({ name: JobName.FileDelete, data: { files } });
+    }
     await this.reanchorMergeVerdicts(ownerId);
     this.logger.debug(`Deleted ${removed.length} people`);
   }
@@ -2737,7 +2741,14 @@ export class PersonService extends BaseService {
       return jobFailed('This person was removed before their files were moved');
     }
 
+    // a file shared with a copy of the person stays where it is: the others name it there
+    if (existing.thumbnailPath && (await this.personRepository.isThumbnailShared(existing))) {
+      return JobStatus.Skipped;
+    }
+
     await this.storageCore.movePersonFile(existing, PersonPathType.Face);
+    // a copy that took the file up while it moved follows it
+    await BaseService.create(PartnerPeopleService, this).passOnThumbnail(existing.ownerId, existing.personGroupId);
     return JobStatus.Success;
   }
 
