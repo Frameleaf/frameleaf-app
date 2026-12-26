@@ -687,7 +687,7 @@
 
           {#key isPickup}
             <PrintsConsentStep
-              bind:accepted={consentAccepted}
+              onAccepted={(accepted) => (consentAccepted = accepted)}
               {photoCount}
               partnerName={isPickup
                 ? $t('frameleaf_prints_partner_walgreens')

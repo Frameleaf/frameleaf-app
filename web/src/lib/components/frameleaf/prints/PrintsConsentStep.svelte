@@ -6,12 +6,13 @@
   import { t } from 'svelte-i18n';
 
   let {
-    accepted = $bindable(false),
+    onAccepted,
     photoCount,
     partnerName,
     isPickup = false,
   }: {
-    accepted?: boolean;
+    /** Told whether everything is accepted, at once and on every change. */
+    onAccepted: (accepted: boolean) => void;
     photoCount: number;
     partnerName: string;
     isPickup?: boolean;
@@ -21,9 +22,7 @@
   let rights = $state(false);
   let terms = $state(false);
   // Also clears an earlier acceptance when the step opens again: every order is agreed to on its own.
-  $effect(() => {
-    accepted = sharing && rights && terms;
-  });
+  $effect(() => onAccepted(sharing && rights && terms));
 </script>
 
 <section class="pb-consent" aria-labelledby="pb-consent-title">
