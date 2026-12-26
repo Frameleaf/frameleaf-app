@@ -98,6 +98,8 @@ export function unprintableReason(
   products: readonly PrintProduct[] = PRINT_PRODUCTS,
 ): string | null {
   if (photo.isVideo) return UNPRINTABLE_VIDEO;
+  // Nothing sold here says nothing about the photo.
+  if (products.length === 0) return null;
   const good = products.some((product) => WHOLE_CROPS.some((crop) => largestGoodSize(photo, product, crop)));
   if (!good) return UNPRINTABLE_SMALL;
   return null;

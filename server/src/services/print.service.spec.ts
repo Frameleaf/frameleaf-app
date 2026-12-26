@@ -272,6 +272,32 @@ describe(PrintService.name, () => {
       expect(catalogue.addressSearch).toBe(true);
     });
 
+    it('takes the smallest size when none is named, in whatever order Cloud lists them', async () => {
+      const [prints] = stock.products;
+      const sizes = [
+        { id: '20x25', long: 25, short: 20, price: 900 },
+        { id: '10x15', long: 15, short: 10, price: 100 },
+      ];
+      const catalogue = vi.fn().mockResolvedValue({ ...stock, products: [{ ...prints, sizes }] });
+      Object.assign(sut, { printCloud: linkedCloud({ catalogue }) });
+      const quote = await sut.quote(auth, { items: [{ ...line, sizeId: undefined }], country: 'CA' });
+      expect(quote.lines[0]).toMatchObject({ sizeId: '10x15', largestGoodSizeId: '20x25' });
+    });
+
+    it('says a photo can’t be had, not that it is too small, where Cloud sells no photo sizes', async () => {
+      const deliver = linkedCloud({}).quote;
+      const printCloud = linkedCloud({
+        catalogue: vi.fn().mockResolvedValue({ ...stock, products: [] }),
+        quote: vi.fn(async (body: CloudPrintQuoteRequest) => {
+          const quote = await deliver(body);
+          return { ...quote, lines: quote.lines.map((priced) => ({ ...priced, available: false })) };
+        }),
+      });
+      Object.assign(sut, { printCloud });
+      const quote = await sut.quote(auth, { items: [line], country: 'CA' });
+      expect(quote.lines[0]).toMatchObject({ available: false, unprintableReason: null });
+    });
+
     it('looks up addresses through Cloud only', async () => {
       const search = { input: '151 N State', countryCode: 'US', sessionToken: '0123456789abcdef' };
       await expect(sut.searchAddresses(auth, search)).rejects.toMatchObject({ response: { code: 'unreachable' } });
@@ -340,6 +366,15 @@ describe(PrintService.name, () => {
         const quote = await sut.quote(auth, { items: [line], ...asked });
         expect(quote).toMatchObject({ fulfillmentMode: 'delivery', lines: [{ available: false }] });
       }
+      // Nor does a pickup price that can't be had take the delivery answer away.
+      const answer = printCloud.quote.getMockImplementation()!;
+      printCloud.quote.mockImplementation((body) =>
+        body.fulfillmentMode === 'pickup' ? Promise.reject(new Error('down')) : answer(body),
+      );
+      await expect(sut.quote(auth, { items: [line], country: 'US' })).resolves.toMatchObject({
+        fulfillmentMode: 'delivery',
+        lines: [{ available: false }],
+      });
     });
 
     it.each([

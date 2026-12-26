@@ -413,7 +413,10 @@ export class PrintService extends BaseService {
       products: stock.products.flatMap((product) => {
         const known = productById(product.id);
         if (!known) return [];
-        const sizes = product.sizes.filter((size) => sizeById(known, size.id));
+        // Smallest first, whatever order Cloud lists them in: the first is the default, the last good one the largest.
+        const sizes = product.sizes
+          .filter((size) => sizeById(known, size.id))
+          .toSorted((a, b) => a.long * a.short - b.long * b.short);
         return [{ ...product, sizes, available: product.available && sizes.length > 0 }];
       }),
       bookSizes: stock.bookSizes.filter((size) => bookSizeById(size.id)),
@@ -653,8 +656,9 @@ export class PrintService extends BaseService {
     if (!chosen && quote.lines.some((line) => !line.available)) {
       const profile = resolvePrintCountryProfile(country);
       if (country && profile.pickupAvailable) {
-        const inStore = await this.priceOrder(auth, dto.items, { country, pickup: true });
-        if (inStore.lines.every((line) => line.available)) return this.quoteResponse(inStore);
+        // Only an offer: when it can't be priced, the delivery quote still says what can't be had.
+        const inStore = await this.priceOrder(auth, dto.items, { country, pickup: true }).catch(() => null);
+        if (inStore?.lines.every((line) => line.available)) return this.quoteResponse(inStore);
       }
     }
     return this.quoteResponse(quote);
