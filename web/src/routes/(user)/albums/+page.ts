@@ -18,7 +18,7 @@ export const load: AlbumsIndexLoad = async (event) => {
   const [directory, spaceInviteList, translate] = await Promise.all([
     namesFirst
       ? openAlbumDirectory(activeScope)
-      : loadAlbumTree(activeScope).then((tree) => ({ tree, partial: false })),
+      : loadAlbumTree(activeScope).then((tree) => ({ tree, partial: false, complete: undefined })),
     getSharedSpaceInvitations().catch(() => []),
     getFormatter(),
   ]);

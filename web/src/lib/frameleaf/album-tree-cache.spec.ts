@@ -114,8 +114,28 @@ describe('album tree cache (FL-1596)', () => {
       expect(first).toMatchObject({ partial: true, tree: { albums: [{ id: 'a', albumName: 'Trip' }] } });
       expect(invalidate).not.toHaveBeenCalled();
 
+      const completed = first.complete?.();
       full.resolve(tree('a'));
-      await vi.waitFor(() => expect(invalidate).toHaveBeenCalledExactlyOnceWith('album:data'));
+      await completed;
+      expect(invalidate).toHaveBeenCalledExactlyOnceWith('album:data');
+      await expect(openAlbumDirectory()).resolves.toEqual({ tree: tree('a'), partial: false });
+      expect(sdkMock.getAlbumTree).toHaveBeenCalledOnce();
+    });
+
+    it('asks for the re-run only once the page is on screen, when the full tree arrived before that', async () => {
+      const full = deferredPromise<AlbumTreeResponseDto>();
+      sdkMock.getAlbumRail.mockResolvedValue(slim);
+      sdkMock.getAlbumTree.mockReturnValue(full.promise);
+
+      const first = await openAlbumDirectory();
+      full.resolve(tree('a'));
+      await full.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // the loader is still running here: SvelteKit would drop this re-run
+      expect(invalidate).not.toHaveBeenCalled();
+
+      await first.complete?.();
+      expect(invalidate).toHaveBeenCalledExactlyOnceWith('album:data');
       await expect(openAlbumDirectory()).resolves.toEqual({ tree: tree('a'), partial: false });
       expect(sdkMock.getAlbumTree).toHaveBeenCalledOnce();
     });

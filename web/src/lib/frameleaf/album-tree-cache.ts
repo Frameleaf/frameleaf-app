@@ -108,12 +108,14 @@ export const loadAlbumTree = async (libraryScope?: LibraryViewScope): Promise<Al
 
 /**
  * The album directory for a page that can open on names alone: the first time in a workspace it answers from the
- * slim list the sidebar keeps (`partial`), and the full tree re-runs the loaders (`album:data`) when it arrives.
+ * slim list the sidebar keeps (`partial`), and `complete` re-runs the loaders (`album:data`) with the full tree.
+ * The page calls `complete` once it is on screen: SvelteKit drops an `invalidate` made while its loader still runs,
+ * and a full tree that arrived that early left the page on names, without menus.
  * With a full tree already read, or the slim list unreadable, it answers the full tree.
  */
 export const openAlbumDirectory = async (
   libraryScope?: LibraryViewScope,
-): Promise<{ tree: AlbumTreeResponseDto; partial: boolean }> => {
+): Promise<{ tree: AlbumTreeResponseDto; partial: boolean; complete?: () => Promise<void> }> => {
   watchAccess();
   const key = libraryScope ?? '';
   if (opened.has(key) || entries.has(key)) {
@@ -126,13 +128,20 @@ export const openAlbumDirectory = async (
     .loadAlbums(libraryScope)
     .then((records) => ({ tree: directoryFromRail(records), partial: true }))
     .catch(() => full);
+  // a failed read is answered by `complete`, which may come later
+  full.catch(() => {});
   const first = await Promise.race([full, slim]);
   if (generation !== access.generation) {
     // the library locked or an album went away meanwhile: neither answer may be shown
     return { tree: await loadAlbumTree(libraryScope), partial: false };
   }
-  if (first.partial) {
-    const arrived = () => {
+  if (!first.partial) {
+    return first;
+  }
+  return {
+    ...first,
+    complete: async () => {
+      await full.catch(() => {});
       if (generation !== access.generation) {
         return;
       }
@@ -141,11 +150,9 @@ export const openAlbumDirectory = async (
         entry.fresh = true;
       }
       // after a failed read the loader asks once more, and says so if that fails too
-      void invalidate('album:data');
-    };
-    void full.catch(() => {}).then(arrived);
-  }
-  return first;
+      await invalidate('album:data');
+    },
+  };
 };
 
 /**
