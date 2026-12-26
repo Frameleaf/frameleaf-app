@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import z from 'zod';
+import type { PrintPickupStore } from 'src/utils/print-lab.js';
 import {
   type PrintAddressLookupDto,
   PrintAddressLookupResponseSchema,
@@ -12,7 +13,6 @@ import {
   type PrintStock,
   PrintStockSchema,
 } from 'src/dtos/print.dto.js';
-import type { PrintPickupStore } from 'src/utils/print-lab.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
