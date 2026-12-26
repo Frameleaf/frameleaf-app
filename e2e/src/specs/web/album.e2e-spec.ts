@@ -553,7 +553,8 @@ test.describe('Albums and collections', () => {
     // the page's loader waits for the invitations, so the full directory is always there first
     const directory = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/albums/tree');
     await page.route('**/api/shared-spaces/invitations', async (route) => {
-      await (await directory).finished();
+      const directoryResponse = await directory;
+      await directoryResponse.finished();
       await new Promise((resolve) => setTimeout(resolve, 500));
       await route.continue();
     });
