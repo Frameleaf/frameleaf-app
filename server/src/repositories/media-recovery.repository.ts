@@ -784,6 +784,18 @@ export class MediaRecoveryRepository {
               })
               .execute();
           }
+          // A second photo with these bytes may already hold the SHA-256, which one owner can store only once. The
+          // repaired photo then keeps its SHA-1, as `promoteToSha256` leaves it; without this every retry failed.
+          const sha256Taken =
+            candidate &&
+            (await trx
+              .selectFrom('asset')
+              .select('id')
+              .where('ownerId', '=', input.ownerId)
+              .where('libraryId', 'is', null)
+              .where('checksum', '=', final.sha256)
+              .where('id', '!=', assetId)
+              .executeTakeFirst());
           await trx
             .withSchema('public')
             .updateTable('asset')
@@ -791,8 +803,9 @@ export class MediaRecoveryRepository {
               originalPath: promotedPath,
               // FL-417: the recovered file is the photo's own
               libraryPath: libraryPathOnRelink(promotedPath, true),
-              checksum: final.sha256,
-              checksumAlgorithm: ChecksumAlgorithm.sha256File,
+              ...(sha256Taken
+                ? { checksum: final.sha1, checksumAlgorithm: ChecksumAlgorithm.sha1File }
+                : { checksum: final.sha256, checksumAlgorithm: ChecksumAlgorithm.sha256File }),
               isOffline: false,
               isExternal: false,
               libraryId: null,

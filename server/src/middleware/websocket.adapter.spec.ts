@@ -152,6 +152,11 @@ describe(PostgresSocketTransport.name, () => {
     expect(action).not.toHaveBeenCalled();
   });
 
+  it('sends as an attachment every message PostgreSQL would refuse as a notification (8000 bytes or more)', () => {
+    void new PostgresSocketTransport({} as ConfigRepository).attach(server(), false).catch(() => {});
+    expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.payloadThreshold).toBeLessThan(8000);
+  });
+
   describe('teardown of the real adapter', () => {
     const NOTIFY = 'SELECT pg_notify($1, $2)';
     beforeEach(async () => {

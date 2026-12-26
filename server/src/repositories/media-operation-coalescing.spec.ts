@@ -1,5 +1,5 @@
 import type { QueueExecution } from 'src/queue/types.js';
-import { DatabaseLock, MediaOperationDestination, MediaOperationKind } from 'src/enum.js';
+import { DatabaseLock, MediaOperationDestination, MediaOperationKind, MediaOperationStatus } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { MEDIA_OPERATION_CHANNEL, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
@@ -243,5 +243,21 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
       sut.disableIdleCoalescing();
       await db.destroy();
     }
+  });
+
+  it('saves progress again after a lost lock wait instead of failing the operation', async () => {
+    const errors = [Object.assign(new Error('lock timeout'), { code: '55P03' })];
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      const error = sql.startsWith('update "media_operation"') ? errors.shift() : undefined;
+      if (error) throw error;
+      return { rows: [{ id: 'operation', ownerId: 'owner' }] };
+    });
+    const sut = new MediaOperationRepository(db);
+    const progress = { status: MediaOperationStatus.Rendering, processedUnits: 1, totalUnits: 2, progress: 50 };
+
+    await expect(sut.reportProgress('operation', 'claim', progress)).resolves.toBe(true);
+
+    expect(queries.filter(({ sql }) => sql.startsWith('update "media_operation"'))).toHaveLength(2);
+    expect(queries.some(({ sql }) => sql === 'rollback')).toBe(true);
   });
 });

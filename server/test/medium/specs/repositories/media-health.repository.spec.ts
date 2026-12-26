@@ -130,6 +130,18 @@ describe(MediaHealthRepository.name, () => {
       expect(await other.sut.getRecentlyVerified([other.asset.id])).toEqual(new Set());
     });
 
+    it('records nothing, without an error, for a photo being deleted at that moment', async () => {
+      const { asset, sut } = await arrange();
+      let recorded: Promise<void> | undefined;
+      await defaultDatabase.transaction().execute(async (trx) => {
+        await trx.deleteFrom('asset').where('id', '=', asset.id).execute();
+        recorded = sut.recordVerified(asset, 'ab');
+        recorded.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      await expect(recorded).resolves.toBeUndefined();
+    });
+
     it('records nothing for a photo that moved since it was read', async () => {
       const { asset, sut } = await arrange();
       await sut.recordVerified({ ...asset, originalPath: '/elsewhere.jpg' }, 'ab');
