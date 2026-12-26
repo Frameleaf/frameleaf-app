@@ -1246,6 +1246,7 @@ export class MediaHealthRepository {
       SELECT a.id, a."originalPath", a.checksum, a."checksumAlgorithm", ${actualSha256}, 'passed' FROM asset a
       WHERE a.id = ${asset.id}::uuid AND a."originalPath" = ${asset.originalPath} AND a.checksum = ${asset.checksum}
         AND a."checksumAlgorithm" IS NOT DISTINCT FROM ${asset.checksumAlgorithm}
+      FOR KEY SHARE OF a -- a photo being deleted right now is skipped, not a foreign key error
       ON CONFLICT ("assetId") DO UPDATE SET "originalPath"=excluded."originalPath","expectedChecksum"=excluded."expectedChecksum",
         "checksumAlgorithm"=excluded."checksumAlgorithm","actualSha256"=excluded."actualSha256",result=excluded.result,
         "checkedAt"=clock_timestamp()`.execute(this.db);

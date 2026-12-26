@@ -12,6 +12,7 @@ import {
   MediaOperationStatus,
   RenderWorkerStatus,
 } from 'src/enum.js';
+import { retryLockContention } from 'src/queue/catalogue.js';
 import { queueExecution } from 'src/queue/context.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { DerivativePrivacyRepository } from 'src/repositories/derivative-privacy.repository.js';
@@ -406,9 +407,12 @@ export class MediaOperationRepository {
     }
     return snapshot;
   }
-  /** Execute the write in a database transaction. */
+  /**
+   * Execute the write in a database transaction. A lost lock wait rolled it back whole, so it runs again: a busy
+   * database must not fail the operation, or lose the report that it failed.
+   */
   private write<T>(query: (db: Kysely<DB>) => Promise<T>): Promise<T> {
-    return this.db.transaction().execute(query);
+    return retryLockContention(undefined, () => this.db.transaction().execute(query));
   }
   /** The optional lease predicate must be evaluated AFTER any operation-row wait, in this transaction. */
   private async lockWorkerSettlement(db: Kysely<DB>, id: string, claimToken: string) {

@@ -204,6 +204,35 @@ describe(MediaRecoveryRepository.name, () => {
       ),
     ).toBe(bytes.length);
   });
+  it('repairs a photo whose twin already holds the SHA-256 and leaves both in the library', async () => {
+    const context = await arrange();
+    const { asset: twin } = await ctx.newAsset({
+      ownerId: context.authority.ownerId,
+      checksum: verified.sha256,
+      checksumAlgorithm: ChecksumAlgorithm.sha256File,
+      type: AssetType.Image,
+    });
+
+    await expect(sut.commit(context.commitInput)).resolves.toEqual({
+      outcome: 'repaired-missing',
+      assetId: context.assetId,
+    });
+
+    const stored = await db
+      .selectFrom('asset')
+      .select(['id', 'checksum', 'checksumAlgorithm', 'isOffline'])
+      .where('id', 'in', [context.assetId, twin.id])
+      .execute();
+    expect(stored.find(({ id }) => id === context.assetId)).toMatchObject({
+      checksum: verified.sha1,
+      checksumAlgorithm: ChecksumAlgorithm.sha1File,
+      isOffline: false,
+    });
+    expect(stored.find(({ id }) => id === twin.id)).toMatchObject({ checksum: verified.sha256 });
+    // the next run finds it repaired instead of fetching the file again
+    await expect(sut.commit(context.commitInput)).resolves.toMatchObject({ outcome: 'reused' });
+  });
+
   it('imports once with canonical privacy/enrichment and quota bookkeeping', async () => {
     const { commitInput, authority } = await arrange(false);
     const result = await sut.commit(commitInput);

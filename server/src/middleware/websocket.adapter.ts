@@ -74,6 +74,8 @@ export class PostgresSocketTransport {
         channelPrefix: SOCKET_CHANNEL_PREFIX,
         tableName: 'public.socket_io_attachments',
         cleanupInterval: 30_000,
+        // PostgreSQL refuses a NOTIFY of 8000 bytes or more; the adapter's default still sends exactly 8000
+        payloadThreshold: 7999,
         heartbeatInterval: WORKER_HEARTBEAT_MS,
         heartbeatTimeout: 5000,
         errorHandler: (error) => console.error('PostgreSQL websocket transport failed:', error.message),

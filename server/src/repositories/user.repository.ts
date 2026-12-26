@@ -3,13 +3,15 @@ import { type ExpressionBuilder, type Insertable, type Kysely, type Transaction,
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { StoredPinnedCollection } from 'src/dtos/pinned-collection.dto.js';
 import type { UserMetadata, UserMetadataItem } from 'src/types.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, AssetStatus, AssetType, AssetVisibility, UserMetadataKey, UserStatus } from 'src/enum.js';
 import { canRedeemImportedAccountClaim } from 'src/library-import/account-claim-policy.js';
-import { publicationDatabase } from 'src/queue/transaction.js';
+import { retryLockContention } from 'src/queue/catalogue.js';
+import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
 import { UTILITY_ACTIVITY_RETENTION_DAYS } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
 import { UserGuardianTables } from 'src/schema/tables/user-guardian.table.js';
@@ -106,6 +108,11 @@ const hasAuthorityFieldChange = (dto: Updateable<UserTable>): boolean =>
 
 @Injectable()
 export class UserRepository {
+  private readonly waitingUsage = new Map<string, { delta: number; saved: Promise<void> }>();
+  private readonly savingUsage = new Map<string, Promise<void>>();
+  /** A shared write must not be cancelled with the one job that happened to start it. */
+  private readonly outsideJobs = AsyncLocalStorage.snapshot();
+
   constructor(
     @InjectKysely()
     private db: Kysely<DB>,
@@ -1228,8 +1235,40 @@ export class UserRepository {
     return Number(row.count);
   }
 
+  /**
+   * Add to an owner's storage total. One write per owner runs at a time and the changes that arrive meanwhile are
+   * added together in the next one: deleting many photos otherwise queues every job on the same row until the lock
+   * wait times out. It resolves once the change is saved.
+   */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.NUMBER] })
   async updateUsage(id: string, delta: number): Promise<void> {
+    if (publicationTransaction.getStore()) {
+      return this.addUsage(id, delta);
+    }
+    const waiting = this.waitingUsage.get(id);
+    if (waiting) {
+      waiting.delta += delta;
+      return waiting.saved;
+    }
+    const batch = { delta, saved: Promise.resolve() };
+    const previous = this.savingUsage.get(id) ?? Promise.resolve();
+    this.waitingUsage.set(id, batch);
+    batch.saved = this.outsideJobs(async () => {
+      await previous.catch(() => {});
+      this.waitingUsage.delete(id);
+      try {
+        await retryLockContention(undefined, () => this.addUsage(id, batch.delta));
+      } finally {
+        if (this.savingUsage.get(id) === batch.saved) {
+          this.savingUsage.delete(id);
+        }
+      }
+    });
+    this.savingUsage.set(id, batch.saved);
+    return batch.saved;
+  }
+
+  private async addUsage(id: string, delta: number): Promise<void> {
     await this.db
       .updateTable('user')
       .set({ quotaUsageInBytes: sql`"quotaUsageInBytes" + ${delta}`, updatedAt: new Date() })
