@@ -136,7 +136,7 @@ describe('PrintsBookEditor', () => {
     await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
     await fireEvent.click(screen.getByRole('radio', { name: /Hard cover/ }));
     answer({ lines: [{ unitPrice: 3601 }] });
-    await new Promise((resolve) => setTimeout(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$46.99');
   });
 
