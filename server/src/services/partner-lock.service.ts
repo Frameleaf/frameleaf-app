@@ -69,15 +69,20 @@ export class PartnerLockService extends BaseService {
   async mirrorLockedState(input: PartnerLockInput): Promise<'locked' | 'unlocked' | 'unchanged'> {
     const { targetAssetId, targetOwnerId } = input;
     const targetLocks = await this.assetRepository.getLockReasons([targetAssetId]);
-    const targetLocked = targetLocks.some(({ assetId }) => assetId === targetAssetId);
+    const targetLock = targetLocks.find(({ assetId }) => assetId === targetAssetId);
     const reason = await this.getCopyLockReason(input);
-    if (reason && !targetLocked) {
+    if (reason && !targetLock) {
       await this.assetRepository.lock([targetAssetId], reason, null);
       await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [targetAssetId] });
       await BaseService.create(PartnerLockedNoticeService, this).noteLockedCopy(targetOwnerId);
       return 'locked';
     }
-    if (!reason && targetLocked) {
+    // a lock somebody made is theirs, also one a stack they locked passed on to the copy
+    if (!reason && targetLock && !targetLock.lockedBy) {
+      // the copy's own sensitive verdict outlives a source that has none
+      if (input.lockSensitive && (await this.assetRepository.getById(targetAssetId))?.is_nsfw) {
+        return 'unchanged';
+      }
       await this.assetRepository.unlock([targetAssetId]);
       await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [targetAssetId] });
       return 'unlocked';

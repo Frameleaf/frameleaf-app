@@ -172,7 +172,7 @@ describe(PartnerPeopleService.name, () => {
         mocks.partnerOrigin.getCopyId.mockResolvedValue(TARGET_ASSET);
         mocks.partnerOrigin.getFollowingAlbumCopiesHolding.mockResolvedValue([]);
         mocks.asset.getLockReasons.mockResolvedValue([
-          { assetId: SOURCE_ASSET, reason: AssetLockReason.Marked, lockedAt: new Date() },
+          { assetId: SOURCE_ASSET, reason: AssetLockReason.Marked, lockedAt: new Date(), lockedBy: null },
         ]);
         mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set());
         mocks.user.getMetadata.mockResolvedValue([]);

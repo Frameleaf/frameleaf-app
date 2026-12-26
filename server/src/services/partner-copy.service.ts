@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { chunk } from 'lodash-es';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import type {
@@ -44,6 +45,9 @@ import { upsertTags } from 'src/utils/tag.js';
 
 /** Assets copied per backfill batch before the job re-queues itself (and records its cursor). */
 export const PARTNER_BACKFILL_BATCH_SIZE = 100;
+
+/** Items whose shared space copies are locked at start, queued at a time. */
+const SPACE_LOCK_PAGE_SIZE = 1000;
 
 /** Ends a removal of copies where it is. */
 const SETTLED = { cursor: null, processed: 0, state: CopyCleanupState.Done };
@@ -671,12 +675,8 @@ export class PartnerCopyService extends BaseService {
     const rootOwnerId =
       (await this.partnerOriginRepository.getOrigin('asset', source.id))?.rootOwnerId ?? source.ownerId;
     const locks = BaseService.create(PartnerLockService, this);
-    const allowLocked =
-      Boolean(partnerSharedById) ||
-      (Boolean(sharedSpaceId) &&
-        (await this.partnerOriginRepository.isSpaceLockedSyncEnabled(sharedSpaceId!, source.ownerId)));
     const lockInput = { sourceAssetId: source.id, sourceOwnerId: source.ownerId, lockSensitive: !partnerSharedById };
-    const lockReason = allowLocked ? await locks.getCopyLockReason(lockInput) : undefined;
+    const lockReason = await locks.getCopyLockReason(lockInput);
     if (source.livePhotoVideoId) {
       const motionId = await this.copyMotionPart(
         source.livePhotoVideoId,
@@ -722,8 +722,8 @@ export class PartnerCopyService extends BaseService {
           // a copy whose own owner did not leave the folder out finds its own faces
           detectOwnFaces = excluded.has(source.id) && !excluded.has(copyId);
         }
-        // Partner copies and opted-in shared-space copies mirror Locked state; non-opted-in spaces never do.
-        if (allowLocked && !origin.overriddenFields.includes(AssetOriginField.Visibility)) {
+        // also in a space the owner does not share Locked items with: it may have become Locked since the check
+        if (!origin.overriddenFields.includes(AssetOriginField.Visibility)) {
           await locks.mirrorLockedState({ ...lockInput, targetAssetId: copyId, targetOwnerId });
         }
         return detectOwnFaces;
@@ -1022,6 +1022,21 @@ export class PartnerCopyService extends BaseService {
     ]);
   }
 
+  /** FL-2445: copies in a synced space from before they were locked with their item are locked at the next start. */
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  async onBootstrapLockSpaceCopies() {
+    try {
+      const sourceIds = await this.partnerOriginRepository.getSourceIdsOfUnlockedSpaceCopies();
+      for (const ids of chunk(sourceIds, SPACE_LOCK_PAGE_SIZE)) {
+        await propagateAssetFields({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, ids, [
+          AssetOriginField.Visibility,
+        ]);
+      }
+    } catch (error) {
+      this.logger.error(`Could not lock shared space copies of Locked items: ${error}`);
+    }
+  }
+
   /** FL-774: an edit can bring items into a partnership's scope. */
   @OnEvent({ name: 'AssetsChanged' })
   async onAssetsChanged({ assetIds }: ArgOf<'AssetsChanged'>) {
@@ -1081,9 +1096,22 @@ export class PartnerCopyService extends BaseService {
               follower.sharedSpaceId!,
               sourceAsset!.ownerId,
             )));
-        // Non-opted-in shared-space copies never mirror Sensitive or Locked state, and stay unlocked: nothing
-        // about a source that is Locked or sensitive now may reach them.
+        // Nothing about a source that is Locked or sensitive now may reach the copies in a space its owner does not
+        // share those with. A copy already there is only locked too (FL-2445), and so are its own copies.
         if (!allowLocked && (!sourceAsset || (await this.getSpaceLockReason(sourceAsset)))) {
+          if (sourceAsset && !follower.overriddenFields.includes(AssetOriginField.Visibility)) {
+            await BaseService.create(PartnerLockService, this).mirrorLockedState({
+              sourceAssetId: sourceId,
+              sourceOwnerId: sourceAsset.ownerId,
+              targetAssetId: follower.id,
+              targetOwnerId: follower.ownerId,
+              lockSensitive: true,
+            });
+            onward.push({
+              name: JobName.PartnerPropagate,
+              data: { kind, sourceId: follower.id, fields: [AssetOriginField.Visibility] },
+            });
+          }
           return;
         }
         let apply = (!allowLocked && mayUnlock ? CATCH_UP_FIELDS : fields).filter(
@@ -1130,10 +1158,8 @@ export class PartnerCopyService extends BaseService {
         }
         // spec §4.9: a lock or unlock carries over while the copy's visibility is followed, including one a
         // tag or face edit causes by bringing the source under (or out of) the sharer's Locked rules.
-        // Partner copies and opted-in shared-space copies mirror Locked state; non-opted-in spaces never do.
         const lockSourceOwnerId = follower.partnerSharedById ?? sourceAsset?.ownerId;
         if (
-          allowLocked &&
           lockSourceOwnerId &&
           !follower.overriddenFields.includes(AssetOriginField.Visibility) &&
           LOCK_RELEVANT_FIELDS.some((field) => apply.includes(field))

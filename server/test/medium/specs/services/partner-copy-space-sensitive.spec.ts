@@ -29,6 +29,7 @@ import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
+import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
@@ -71,6 +72,7 @@ const setup = async () => {
       PersonRepository,
       PhysicalFileRepository,
       SearchRepository,
+      SessionRepository,
       SystemMetadataRepository,
       TagRepository,
       UserRepository,
@@ -383,13 +385,91 @@ describe('a sensitive verdict that changes after the item was copied (FL-2444)',
     await expect(t.flag(copyId)).resolves.toBe(true);
   });
 
-  it('leaves a copy alone when its owner does not share Locked items with the space', async () => {
-    const t = await setupLive();
-    await t.ctx.get(PartnerOriginRepository).setSpaceLockedSync(t.spaceId, t.owner.id, false);
-    const source = await t.newItem();
-    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
-    await t.detect(source.id, true);
-    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
-    await expect(t.flag(copyId)).resolves.toBe(false);
+  describe('when the owner does not share Locked items with the space (FL-2445)', () => {
+    const setupPrivate = async () => {
+      const t = await setupLive();
+      await t.ctx.get(PartnerOriginRepository).setSpaceLockedSync(t.spaceId, t.owner.id, false);
+      const source = await t.newItem();
+      const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+      const describe = (description: string) =>
+        db.updateTable('asset_exif').set({ description }).where('assetId', '=', source.id).execute();
+      const description = async () =>
+        (await db.selectFrom('asset_exif').select('description').where('assetId', '=', copyId).executeTakeFirst())
+          ?.description;
+      return { ...t, source, copyId, describe, description };
+    };
+
+    it('locks a delivered copy, sends nothing else, and unlocks and catches up once the item is safe', async () => {
+      const t = await setupPrivate();
+      await t.describe('before');
+      await t.propagate(t.source.id, AssetOriginField.Description);
+      await t.detect(t.source.id, true);
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([AssetLockReason.Detected]);
+      await expect(t.flag(t.copyId)).resolves.toBe(false);
+      await t.describe('while sensitive');
+      await t.propagate(t.source.id, AssetOriginField.Description);
+      await expect(t.description()).resolves.toBe('before');
+
+      await t.enrichment.updateAssetEnrichment(t.ownerAuth, t.source.id, {
+        action: AssetImageEnrichmentAction.MarkSafe,
+      });
+      await t.runQueued();
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
+      await expect(t.description()).resolves.toBe('while sensitive');
+    });
+
+    it('follows a lock the owner makes and removes, on to a copy of the copy', async () => {
+      const t = await setupPrivate();
+      const { user: third } = await t.ctx.newUser();
+      await t.ctx.newPartner({ sharedById: t.friend.id, sharedWithId: third.id });
+      const onwardId = (await t.sut.copyAsset(t.copyId, third.id, t.friend.id))!;
+      await t.assetService.lock(t.ownerAuth, { ids: [t.source.id] });
+      await t.runQueued();
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([AssetLockReason.Marked]);
+      await expect(t.lockReasons(onwardId)).resolves.toEqual([AssetLockReason.Marked]);
+      await t.enrichment.unlockAssets(t.ownerAuth, { ids: [t.source.id] });
+      await t.runQueued();
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
+      await expect(t.lockReasons(onwardId)).resolves.toEqual([]);
+    });
+
+    it('still never delivers a sensitive item', async () => {
+      const t = await setupPrivate();
+      const other = await t.newSensitiveItem();
+      await expect(t.sut.copySpaceAsset(t.spaceId, other.id, t.friend.id)).resolves.toBeUndefined();
+    });
+
+    it("leaves a copy the member unlocked, and never removes the member's own lock", async () => {
+      const t = await setupPrivate();
+      await t.detect(t.source.id, true);
+      await t.enrichment.unlockAssets(t.friendAuth, { ids: [t.copyId] });
+      await t.runQueued();
+      await t.propagate(t.source.id, AssetOriginField.Tags);
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
+
+      // as a copy joining a stack its member had locked: their lock, without an edit of the copy's own visibility
+      const second = await t.newItem();
+      const secondCopyId = (await t.sut.copySpaceAsset(t.spaceId, second.id, t.friend.id))!;
+      await t.assets.lock([secondCopyId], AssetLockReason.Marked, t.friend.id);
+      await t.propagate(second.id, AssetOriginField.Tags);
+      await expect(t.lockReasons(secondCopyId)).resolves.toEqual([AssetLockReason.Marked]);
+    });
+
+    it('locks copies delivered before the upgrade when the server starts, once', async () => {
+      const t = await setupPrivate();
+      await t.setSensitive(t.source.id, true);
+      const queueAll = t.ctx.getMock(JobRepository).queueAll;
+      const queued = () =>
+        queueAll.mock.calls
+          .flatMap(([items]) => items)
+          .filter(({ data }) => (data as { sourceId?: string }).sourceId === t.source.id);
+      queueAll.mockClear();
+      await t.sut.onBootstrapLockSpaceCopies();
+      expect(queued()).toHaveLength(1);
+      await t.runQueued();
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([AssetLockReason.Detected]);
+      await t.sut.onBootstrapLockSpaceCopies();
+      expect(queued()).toEqual([]);
+    });
   });
 });

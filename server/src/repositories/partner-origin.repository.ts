@@ -408,6 +408,27 @@ export class PartnerOriginRepository {
     `.execute(this.db);
     return rows;
   }
+  /**
+   * Sensitive or Locked items with a shared space copy that follows them but is not Locked. A copy whose member set
+   * its visibility is theirs.
+   */
+  async getSourceIdsOfUnlockedSpaceCopies(): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT source.id
+      FROM public.asset_origin origin
+      JOIN asset source ON source.id = origin."sourceAssetId"
+      JOIN asset copy ON copy.id = origin."assetId"
+      WHERE origin."sharedSpaceId" IS NOT NULL AND origin."partnerSharedById" IS NULL AND origin.following
+        AND NOT ${AssetOriginField.Visibility} = ANY(origin."overriddenFields")
+        AND (
+          source.is_nsfw OR source.visibility = ${AssetVisibility.Locked}
+          OR EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = source.id)
+        )
+        AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = copy.id)
+      ORDER BY source.id
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
   /** The live copies made directly from `sourceAssetId`, followed or not: they show its picture. */
   async getLiveCopyIds(sourceAssetId: string): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
