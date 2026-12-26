@@ -364,9 +364,9 @@ describe(StudioResourceService.name, () => {
         { ...legacy, isLocked: true },
       ]);
       mocks.asset.getLockReasons.mockResolvedValue([
-        { assetId: marked.id, reason: AssetLockReason.Marked, lockedAt: new Date() },
-        { assetId: detected.id, reason: AssetLockReason.Detected, lockedAt: new Date() },
-        { assetId: legacy.id, reason: AssetLockReason.FrameleafLockedFolder, lockedAt: new Date() },
+        { assetId: marked.id, reason: AssetLockReason.Marked, lockedAt: new Date(), lockedBy: null },
+        { assetId: detected.id, reason: AssetLockReason.Detected, lockedAt: new Date(), lockedBy: null },
+        { assetId: legacy.id, reason: AssetLockReason.FrameleafLockedFolder, lockedAt: new Date(), lockedBy: null },
       ]);
       allowOwned(marked.id, detected.id, legacy.id);
       const elevated: AuthDto = { ...auth, session: { id: 'sid', hasElevatedPermission: true } as AuthSession };
@@ -384,7 +384,7 @@ describe(StudioResourceService.name, () => {
       const marked = ownedVideo({ visibility: AssetVisibility.Timeline });
       mocks.asset.getByIds.mockResolvedValue([{ ...marked, isLocked: true }]);
       mocks.asset.getLockReasons.mockResolvedValue([
-        { assetId: marked.id, reason: AssetLockReason.Marked, lockedAt: new Date() },
+        { assetId: marked.id, reason: AssetLockReason.Marked, lockedAt: new Date(), lockedBy: null },
       ]);
       allowOwned(marked.id);
 

@@ -331,7 +331,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       const copyFaces = vi.fn().mockResolvedValue(undefined);
       const createSpy = vi.spyOn(BaseService, 'create').mockImplementation((cls: unknown) => {
         if (cls === PartnerLockService) {
-          return { getCopyLockReason: copyLockReason } as never;
+          return { getCopyLockReason: copyLockReason, mirrorLockedState: vi.fn() } as never;
         }
         if (cls === PartnerPeopleService) {
           return { copyFaces } as never;
@@ -386,7 +386,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       mocks.user.isGuardian.mockResolvedValue(false);
       const copyLockReason = vi.fn().mockResolvedValue(AssetLockReason.Marked);
       const noteLockedCopy = vi.fn().mockResolvedValue(undefined);
-      const mirrorLockedState = vi.fn().mockResolvedValue('unchanged');
+      const mirrorLockedState = vi.fn();
       const copyFaces = vi.fn().mockResolvedValue(undefined);
       const createSpy = vi.spyOn(BaseService, 'create').mockImplementation((cls: unknown) => {
         if (cls === PartnerLockService) {
@@ -620,7 +620,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
   });
 
   describe('handlePropagate for shared space copies', () => {
-    it('never mirrors Sensitive or Locked state onto shared-space copies and respects overriddenFields', async () => {
+    it('never sends the sensitive flag to shared-space copies and respects overriddenFields', async () => {
       mocks.asset.getById.mockResolvedValue(getForAsset(AssetFactory.create({ id: ASSET_1, ownerId: SHARER_ID })));
       mocks.partnerOrigin.getFollowers.mockResolvedValue([
         {
@@ -665,7 +665,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         { allowLockedVisibility: false },
       );
 
-      // whatever may have unlocked it sends the edits held back meanwhile, never the lock state itself
+      // whatever may have unlocked it sends the edits held back meanwhile
       vi.spyOn(sut as unknown as { copyTags: () => Promise<void> }, 'copyTags').mockResolvedValue();
       mocks.person.getFaceFolderExcludedAssetIds.mockResolvedValue(new Set([ASSET_1]));
       await sut.handlePropagate({ kind: 'asset', sourceId: ASSET_1, fields: [AssetOriginField.Visibility] });
@@ -675,7 +675,8 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
           .filter((field) => field !== AssetOriginField.Sensitive && field !== AssetOriginField.Description)
           .toSorted(),
       );
-      expect(mirrorLockedState).not.toHaveBeenCalled();
+      // the copy was locked with its source (FL-2445): the source may be shown again, so it unlocks
+      expect(mirrorLockedState).toHaveBeenCalledTimes(1);
       createSpy.mockRestore();
     });
 
@@ -683,7 +684,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       ['Locked', { visibility: AssetVisibility.Locked }, undefined],
       ['sensitive', { is_nsfw: true }, undefined],
       ['hidden by a rule', {}, AssetLockReason.Detected],
-    ])('sends nothing about a %s item whose owner does not share Locked items', async (_, source, reason) => {
+    ])('only locks the copy of a %s item whose owner does not share Locked items', async (_, source, reason) => {
       mocks.asset.getById.mockResolvedValue({
         ...getForAsset(AssetFactory.create({ id: ASSET_1, ownerId: SHARER_ID })),
         ...source,
@@ -703,8 +704,14 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       mocks.asset.getLockReasons.mockResolvedValue([]);
       const createSpy = vi.spyOn(BaseService, 'create');
       if (reason) {
-        createSpy.mockReturnValue({ getCopyLockReason: vi.fn().mockResolvedValue(reason) } as never);
+        createSpy.mockReturnValue({
+          getCopyLockReason: vi.fn().mockResolvedValue(reason),
+          mirrorLockedState: async () => void (await mocks.asset.lock([COPY_1], reason, null)),
+        } as never);
       }
+      mocks.asset.lock.mockResolvedValue([COPY_1]);
+      mocks.user.getMetadata.mockResolvedValue([]);
+      mocks.user.hasPinCode.mockResolvedValue(true);
 
       await sut.handlePropagate({
         kind: 'asset',
@@ -713,7 +720,11 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       });
 
       expect(mocks.partnerOrigin.applyAssetFields).not.toHaveBeenCalled();
-      expect(mocks.job.queueAll).not.toHaveBeenCalled();
+      expect(mocks.asset.lock).toHaveBeenCalledWith([COPY_1], expect.any(String), null);
+      // the copy's own copies are locked with it
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([
+        { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: COPY_1, fields: ['visibility'] } },
+      ]);
       createSpy.mockRestore();
     });
 
@@ -744,7 +755,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
           overriddenFields: [],
         });
       });
-      const mirrorLockedState = vi.fn().mockResolvedValue('locked');
+      const mirrorLockedState = vi.fn();
       const createSpy = vi.spyOn(BaseService, 'create').mockReturnValue({ mirrorLockedState } as never);
 
       await sut.handlePropagate({

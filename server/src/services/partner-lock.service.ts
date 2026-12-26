@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { AssetLockReason, AssetVisibility } from 'src/enum.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
+import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { PartnerLockedNoticeService } from 'src/services/partner-locked-notice.service.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -18,6 +20,9 @@ export type PartnerLockInput = {
    */
   lockSensitive?: boolean;
 };
+
+/** What a mirrored lock or unlock changed, with every item locked or unlocked together with the copy. */
+export type MirroredLock = { state: 'locked' | 'unlocked'; assetIds: string[]; ownerId: string };
 
 /**
  * Locked sharing for partner copies (FL-326, spec §4.9). Replaces the FL-137 partner-sync path that sent
@@ -66,27 +71,84 @@ export class PartnerLockService extends BaseService {
     await BaseService.create(PartnerLockedNoticeService, this).noteLockedCopy(targetOwnerId);
   }
 
-  async mirrorLockedState(input: PartnerLockInput): Promise<'locked' | 'unlocked' | 'unchanged'> {
+  /**
+   * Lock or unlock the copy as its source is now. Returns what changed, for the caller to announce once its
+   * transaction is committed; nothing when both agreed or the lock is somebody's own.
+   */
+  async mirrorLockedState(input: PartnerLockInput): Promise<MirroredLock | undefined> {
     const { targetAssetId, targetOwnerId } = input;
     const targetLocks = await this.assetRepository.getLockReasons([targetAssetId]);
-    const targetLocked = targetLocks.some(({ assetId }) => assetId === targetAssetId);
+    const targetLock = targetLocks.find(({ assetId }) => assetId === targetAssetId);
     const reason = await this.getCopyLockReason(input);
-    if (reason && !targetLocked) {
-      await this.assetRepository.lock([targetAssetId], reason, null);
-      await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [targetAssetId] });
+    if (reason && !targetLock) {
+      const assetIds = await this.assetRepository.lock([targetAssetId], reason, null);
       await BaseService.create(PartnerLockedNoticeService, this).noteLockedCopy(targetOwnerId);
-      return 'locked';
+      return { state: 'locked', assetIds, ownerId: targetOwnerId };
     }
-    if (!reason && targetLocked) {
+    // a lock somebody made is theirs, also one a stack they locked passed on to the copy
+    if (!reason && targetLock && !targetLock.lockedBy) {
       // the copy's own sensitive verdict outlives a source that has none
       if (input.lockSensitive && (await this.assetRepository.getById(targetAssetId))?.is_nsfw) {
-        return 'unchanged';
+        return;
       }
-      await this.assetRepository.unlock([targetAssetId]);
-      await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [targetAssetId] });
-      return 'unlocked';
+      if (await this.isGroupLockNeeded(targetAssetId)) {
+        return;
+      }
+      const unlocked = await this.assetRepository.unlock([targetAssetId]);
+      return { state: 'unlocked', assetIds: unlocked.map(({ assetId }) => assetId), ownerId: targetOwnerId };
     }
-    return 'unchanged';
+  }
+
+  /**
+   * Unlocking an item unlocks its whole stack. Whether another item of it must stay Locked: somebody locked it, it is
+   * sensitive itself, or it is a copy whose own source is still Locked.
+   */
+  private async isGroupLockNeeded(targetAssetId: string): Promise<boolean> {
+    const tx = publicationTransaction.getStore();
+    if (tx) {
+      // a detection locking the stack meanwhile is waited for, or waits for this unlock
+      await this.assetRepository.lockGroupRows([targetAssetId], tx);
+    }
+    const groupIds = await this.assetRepository.findLockGroupIds([targetAssetId]);
+    const others = groupIds.filter((id) => id !== targetAssetId);
+    if (others.length === 0) {
+      return false;
+    }
+    const locks = await this.assetRepository.getLockReasons(others);
+    if (locks.some(({ lockedBy }) => lockedBy)) {
+      return true;
+    }
+    for (const asset of await this.assetRepository.getByIds(others)) {
+      // the video of a Live Photo is Locked with its photo, never for itself
+      if (asset.visibility === AssetVisibility.Hidden) {
+        continue;
+      }
+      const origin = await this.partnerOriginRepository.getOrigin('asset', asset.id);
+      if (!origin?.following || !origin.sourceId) {
+        if (asset.is_nsfw) {
+          return true;
+        }
+        continue;
+      }
+      if (origin.overriddenFields.includes(AssetOriginField.Visibility)) {
+        // whoever set its visibility decided, whatever its source is
+        if (locks.some(({ assetId }) => assetId === asset.id)) {
+          return true;
+        }
+        continue;
+      }
+      const lockSensitive = !origin.partnerSharedById && !origin.overriddenFields.includes(AssetOriginField.Sensitive);
+      const source = await this.assetRepository.getById(origin.sourceId);
+      const sourceOwnerId = origin.partnerSharedById ?? source?.ownerId;
+      if (
+        (lockSensitive && asset.is_nsfw) ||
+        (sourceOwnerId &&
+          (await this.getCopyLockReason({ sourceAssetId: origin.sourceId, sourceOwnerId, lockSensitive })))
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Whether the source owner's Locked rules hide the source item. */

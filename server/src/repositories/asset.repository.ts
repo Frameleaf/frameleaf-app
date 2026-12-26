@@ -901,7 +901,7 @@ export class AssetRepository {
     }
     return this.db
       .selectFrom('asset_lock')
-      .select(['asset_lock.assetId', 'asset_lock.reason', 'asset_lock.lockedAt'])
+      .select(['asset_lock.assetId', 'asset_lock.reason', 'asset_lock.lockedAt', 'asset_lock.lockedBy'])
       .where('asset_lock.assetId', '=', anyUuid(ids))
       .execute();
   }
