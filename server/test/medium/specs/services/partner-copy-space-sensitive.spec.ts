@@ -88,6 +88,7 @@ const setup = async () => {
   });
   ctx.getMock(JobRepository).queue.mockResolvedValue();
   ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+  ctx.getMock(JobRepository).queueInTransaction.mockResolvedValue();
   ctx.getMock(EventRepository).emit.mockResolvedValue();
 
   const origins = ctx.get(PartnerOriginRepository);
@@ -221,9 +222,12 @@ describe('a sensitive verdict that changes after the item was copied (FL-2444)',
       );
     /** Runs the propagation that was queued, and what that queues in turn. */
     const runQueued = async () => {
-      const queueAll = ctx.getMock(JobRepository).queueAll;
-      while (queueAll.mock.calls.length > 0) {
-        const items = queueAll.mock.calls.splice(0).flatMap(([items]) => items);
+      const { queueAll, queueInTransaction } = ctx.getMock(JobRepository);
+      while (queueAll.mock.calls.length + queueInTransaction.mock.calls.length > 0) {
+        const items = [
+          ...queueInTransaction.mock.calls.splice(0).map(([, item]) => item),
+          ...queueAll.mock.calls.splice(0).flatMap(([items]) => items),
+        ];
         for (const item of items) {
           if (item.name === JobName.PartnerPropagate) {
             await sut.handlePropagate(item.data);
@@ -375,6 +379,124 @@ describe('a sensitive verdict that changes after the item was copied (FL-2444)',
     await expect(t.verdict(copyId)).resolves.toMatchObject({ review: { isNsfw: false } });
   });
 
+  it('keeps the copy Locked when an update runs after a failed check cleared the source', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.detect(source.id, true);
+    await t.detect(source.id, new Error('model unavailable'));
+    for (const field of [AssetOriginField.Sensitive, AssetOriginField.Tags]) {
+      await t.propagate(source.id, field);
+      await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+      await expect(t.flag(copyId)).resolves.toBe(true);
+    }
+  });
+
+  it('keeps a safe verdict the member accepted for their copy', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.enrichment.updateAssetEnrichment(t.friendAuth, copyId, {
+      action: AssetImageEnrichmentAction.AcceptNsfwResult,
+    });
+    await expect(t.overridden(copyId)).resolves.toEqual([AssetOriginField.Sensitive]);
+
+    await t.detect(source.id, true);
+    await t.propagate(source.id, AssetOriginField.Tags);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.verdict(copyId)).resolves.toMatchObject({ review: { isNsfw: false } });
+  });
+
+  it('keeps the inherited verdict when the copy saves its own description bookkeeping', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const nude = {
+      status: 'success',
+      modelName: 'test',
+      updatedAt: new Date().toISOString(),
+      result: {
+        description: 'A nude portrait',
+        tags: [],
+        safety: { is_nsfw_likely: true, confidence: 'high', indicators: ['nudity'], reason: '' },
+      },
+    };
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    // both were described before, and only the copy still holds the description once the owner removes it
+    for (const id of [source.id, copyId]) {
+      await t.assets.upsertMetadata(id, [{ key: AssetMetadataKey.MlEnrichment, value: { description: nude } }]);
+    }
+    await t.assetService.deleteMetadataByKey(t.ownerAuth, source.id, AssetMetadataKey.MlEnrichment);
+    await t.runQueued();
+    await expect(t.flag(copyId)).resolves.toBe(false);
+    await t.enrichment.updateAssetEnrichment(t.friendAuth, copyId, {
+      action: AssetImageEnrichmentAction.ClearGeneratedTags,
+    });
+    await expect(t.flag(copyId)).resolves.toBe(false);
+  });
+
+  it("leaves the copy's own record of applied tags alone", async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    const result = (applied: string) => ({
+      status: 'success',
+      modelName: 'test',
+      updatedAt: new Date().toISOString(),
+      result: { isNsfw: true, score: 0.99, labels: {} },
+      appliedTagHash: applied,
+      appliedTagValues: [applied],
+    });
+    const write = (id: string, applied: string) =>
+      t.assets.upsertMetadata(id, [{ key: AssetMetadataKey.MlEnrichment, value: { nsfwDetection: result(applied) } }]);
+    await write(source.id, 'of-the-source');
+    await t.propagate(source.id, AssetOriginField.Sensitive);
+    await expect(t.verdict(copyId)).resolves.not.toHaveProperty('appliedTagValues');
+    await write(copyId, 'of-the-copy');
+    await t.propagate(source.id, AssetOriginField.Sensitive);
+    await expect(t.verdict(copyId)).resolves.toMatchObject({
+      result: { isNsfw: true },
+      appliedTagHash: 'of-the-copy',
+      appliedTagValues: ['of-the-copy'],
+    });
+  });
+
+  it('saves a verdict only together with the update its copies need', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    const jobs = t.ctx.getMock(JobRepository);
+    const items = [
+      {
+        key: AssetMetadataKey.MlEnrichment,
+        value: { nsfwDetection: { status: 'success', result: { isNsfw: true, score: 0.99, labels: {} } } },
+      },
+    ];
+    const failQueue = () => {
+      jobs.queueAll.mockRejectedValueOnce(new Error('queue down'));
+      jobs.queueInTransaction.mockRejectedValueOnce(new Error('queue down'));
+    };
+    const reset = () => {
+      jobs.queueAll.mockReset().mockResolvedValue();
+      jobs.queueInTransaction.mockReset().mockResolvedValue();
+    };
+
+    failQueue();
+    await expect(t.assetService.upsertMetadata(t.ownerAuth, source.id, { items })).rejects.toThrow('queue down');
+    await expect(t.flag(source.id)).resolves.toBe(false);
+
+    reset();
+    failQueue();
+    t.ctx
+      .getMock(MachineLearningRepository)
+      .detectNsfw.mockResolvedValueOnce({ isNsfw: true, score: 0.99, labels: {} });
+    await expect(t.enrichment.detectLockedContent(source.id)).rejects.toThrow('queue down');
+    await expect(t.flag(source.id)).resolves.toBe(false);
+
+    reset();
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+  });
+
   it("gives a partner's copy the flag without locking it", async () => {
     const t = await setupLive();
     await t.ctx.newPartner({ sharedById: t.owner.id, sharedWithId: t.friend.id });
@@ -431,6 +553,15 @@ describe('a sensitive verdict that changes after the item was copied (FL-2444)',
       await t.runQueued();
       await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
       await expect(t.lockReasons(onwardId)).resolves.toEqual([]);
+    });
+
+    it('leaves a copy alone that its member accepted as safe', async () => {
+      const t = await setupPrivate();
+      await t.enrichment.updateAssetEnrichment(t.friendAuth, t.copyId, {
+        action: AssetImageEnrichmentAction.AcceptNsfwResult,
+      });
+      await t.detect(t.source.id, true);
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
     });
 
     it('still never delivers a sensitive item', async () => {
