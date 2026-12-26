@@ -359,6 +359,7 @@ class MemoryStore {
   /**
    * FL-83 (MPY-1): removes the active asset from its memory immediately on the server and offers an
    * Undo toast. Emptied memories leave the list immediately and are deleted once the Undo window ends.
+   * The player stays in the memory while it still has items (FL-2453).
    */
   async removeCurrentAsset(): Promise<void> {
     const active = this.current;
@@ -372,7 +373,6 @@ class MemoryStore {
       return;
     }
 
-    const { nextHref, previousHref } = active;
     const isCurrentSession = authManager.captureSession();
     const removedAsset = memory.assets[assetIndex];
 
@@ -384,19 +384,33 @@ class MemoryStore {
       throw new Error('Unable to remove the item from this memory');
     }
 
-    this.#editSeq += 1;
-    memory.assets.splice(assetIndex, 1);
-    memory.slimAssets = memory.slimAssets.filter(({ id }) => id !== removedAsset.id);
-
-    const memoryIndex = this.#memories.indexOf(memory);
-    const emptied = memory.slimAssets.length === 0;
-    if (emptied) {
-      this.#memories = this.#memories.filter((item) => item !== memory);
+    // FL-2453: move on before the item leaves the list. A player with no current item closes itself, and
+    // that redirect would win over this move. Nothing to do when playback already moved on or was closed.
+    if (this.current?.memory.id === memory.id && this.current.asset.id === removedAsset.id) {
+      const index = memory.slimAssets.findIndex(({ id }) => id === removedAsset.id);
+      const stayHref = this.#buildMemoryHref(memory, memory.slimAssets[index + 1] ?? memory.slimAssets[index - 1]);
+      const { nextHref, previousHref } = this.current;
+      await this.#navigate(stayHref ?? nextHref ?? previousHref ?? this.memoriesHref);
+      if (!isCurrentSession()) {
+        return;
+      }
     }
 
-    await this.#navigate(nextHref ?? previousHref ?? this.memoriesHref);
-    if (!isCurrentSession()) {
-      return;
+    this.#editSeq += 1;
+    // A reload during the request may have listed this memory anew, or kept its full items to reuse
+    // (`#preservedFullItems` holds the same array): drop the item from both, in place.
+    for (const entry of new Set([memory, this.#findMemory(memory.id) ?? memory])) {
+      const index = entry.assets.findIndex(({ id }) => id === removedAsset.id);
+      if (index !== -1) {
+        entry.assets.splice(index, 1);
+      }
+      entry.slimAssets = entry.slimAssets.filter(({ id }) => id !== removedAsset.id);
+    }
+
+    const memoryIndex = this.#memories.findIndex(({ id }) => id === memory.id);
+    const emptied = memory.slimAssets.length === 0;
+    if (emptied) {
+      this.#memories = this.#memories.filter(({ id }) => id !== memory.id);
     }
 
     const translate = get(t);

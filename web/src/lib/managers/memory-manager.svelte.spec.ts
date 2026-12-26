@@ -12,6 +12,7 @@ import {
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { handleError } from '$lib/utils/handle-error';
 import { deferredPromise } from '@test-data/deferred';
 import { MEMORY_REMOVE_UNDO_TIMEOUT_MS, memoryManager } from './memory-manager.svelte';
@@ -149,6 +150,77 @@ describe('memoryManager.removeCurrentAsset', () => {
     expect(addMemoryAssets).toHaveBeenCalledWith({ id: 'memory-1', bulkIdsDto: { ids: ['asset-1'] } });
     expect(memoryManager.memories).toHaveLength(1);
     expect(memoryManager.memories[0].assets.map((asset) => asset.id)).toEqual(['asset-1']);
+  });
+});
+
+describe('memoryManager.removeCurrentAsset keeps the player in the memory (FL-2453)', () => {
+  const item = (id: string) => ({ ...memory().assets[0], id });
+  const other = () =>
+    ({
+      ...memory(),
+      id: 'memory-2',
+      memoryAt: '2026-10-15T00:00:00Z',
+      data: { year: 2020 },
+      assets: [item('other')],
+    }) as unknown as MemoryResponseDto;
+  const follow = () => {
+    const seen: string[][] = [];
+    vi.mocked(goto).mockImplementation((href) => {
+      // What the player still lists while the page moves on: the removed item must not be gone yet.
+      seen.push(memoryManager.current?.memory.assets.map(({ id }) => id) ?? []);
+      navigation.url!.href = new URL(String(href), 'http://localhost').href;
+      return Promise.resolve();
+    });
+    return seen;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(removeMemoryAssets).mockImplementation(({ bulkIdsDto }) =>
+      Promise.resolve(bulkIdsDto.ids.map((id) => ({ id, success: true }))),
+    );
+  });
+  afterEach(() => {
+    vi.mocked(goto).mockReset().mockResolvedValue(undefined);
+    vi.mocked(removeMemoryAssets)
+      .mockReset()
+      .mockResolvedValue([{ id: 'asset-1', success: true }]);
+    navigation.url!.href = 'http://localhost/memories/memory-1?assetId=asset-1';
+  });
+
+  it.each([
+    ['goes on to the next item', 'asset-1', 'asset-2'],
+    ['goes back to the previous item after removing the last one', 'asset-2', 'asset-1'],
+  ])('%s', async (_, removed, shown) => {
+    navigation.url!.searchParams.set('assetId', removed);
+    memoryManager.memories = [
+      { ...memory(), memoryAt: '2026-10-15T00:00:00Z', assets: [item('asset-1'), item('asset-2')] },
+      other(),
+    ];
+    const seen = follow();
+
+    await memoryManager.removeCurrentAsset();
+
+    expect(goto).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`/memories/memory-1?assetId=${shown}`), {
+      replace: true,
+      reset: false,
+    });
+    expect(seen).toEqual([['asset-1', 'asset-2']]);
+    expect(memoryManager.current?.asset.id).toBe(shown);
+    expect(memoryManager.memories[0].assets.map(({ id }) => id)).toEqual([shown]);
+  });
+
+  it('does not move when playback already went on while the server answered', async () => {
+    memoryManager.memories = [{ ...memory(), assets: [item('asset-1'), item('asset-2')] }];
+    const response = deferredPromise<Awaited<ReturnType<typeof removeMemoryAssets>>>();
+    vi.mocked(removeMemoryAssets).mockReturnValueOnce(response.promise);
+    const removing = memoryManager.removeCurrentAsset();
+    navigation.url!.searchParams.set('assetId', 'asset-2');
+    response.resolve([{ id: 'asset-1', success: true }]);
+    await removing;
+
+    expect(goto).not.toHaveBeenCalled();
+    expect(memoryManager.memories[0].assets.map(({ id }) => id)).toEqual(['asset-2']);
   });
 });
 
@@ -555,4 +627,58 @@ describe('memoryManager slim list', () => {
     await expect(memoryManager.loadMemory('memory-1')).resolves.toMatchObject({ id: 'memory-1' });
     expect(memoryManager.current?.asset.id).toBe('asset-1');
   });
+});
+
+// Last: a reload leaves the shared manager's paging at the end of its list.
+describe('memoryManager.removeCurrentAsset during a reload (FL-2453)', () => {
+  const item = (id: string) => ({ ...memory().assets[0], id });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    navigation.url!.href = 'http://localhost/memories/memory-1?assetId=asset-1';
+  });
+  afterEach(() => {
+    vi.mocked(searchMemories).mockReset().mockResolvedValue([]);
+  });
+
+  it.each(['before', 'after'] as const)(
+    'does not bring the item back from a reload that lists it %s the removal is answered',
+    async (order) => {
+      const listed = () =>
+        ({ ...memory(), assets: [item('asset-1'), item('asset-2')] }) as unknown as MemoryResponseDto;
+      memoryManager.memories = [listed()];
+      const removal = deferredPromise<Awaited<ReturnType<typeof removeMemoryAssets>>>();
+      const list = deferredPromise<MemoryResponseDto[]>();
+      vi.mocked(removeMemoryAssets).mockReturnValueOnce(removal.promise);
+      // The list was read before the removal; the memory's own full read comes after it.
+      vi.mocked(searchMemories).mockImplementation((query) =>
+        query?.id ? Promise.resolve([{ ...listed(), assets: [item('asset-2')] }]) : list.promise,
+      );
+      vi.mocked(memoriesStatistics).mockResolvedValueOnce({ total: 1 });
+
+      const removing = memoryManager.removeCurrentAsset();
+      memoryManager.setFilters({ isSaved: order === 'before' });
+      const reloading = memoryManager.refresh();
+      const answer = {
+        removal: async () => {
+          removal.resolve([{ id: 'asset-1', success: true }]);
+          await removing;
+        },
+        list: async () => {
+          const { assets, ...slim } = listed();
+          list.resolve([{ ...slim, assets: [], slimAssets: assets } as unknown as MemoryResponseDto]);
+          await reloading;
+        },
+      };
+      if (order === 'before') {
+        await answer.list();
+        await answer.removal();
+      } else {
+        await answer.removal();
+        await answer.list();
+      }
+
+      await vi.waitFor(() => expect(memoryManager.memories[0].assets.map(({ id }) => id)).toEqual(['asset-2']));
+    },
+  );
 });
