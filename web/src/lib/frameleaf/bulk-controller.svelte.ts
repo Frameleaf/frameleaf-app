@@ -5,7 +5,7 @@ import {
   type MediaOperationDto,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
-import type { Translations } from 'svelte-i18n';
+import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { activitySession } from '$lib/frameleaf/activity-session.svelte';
 import {
   isCurrentSession,
@@ -166,6 +166,20 @@ export class BulkController {
     return removesFromView(action, this.#context().view) ? result.succeeded : [];
   }
 
+  /** Every item is in the album now. No undo means nothing was new: they were all there already. */
+  #addedToAlbum(translate: MessageFormatter, result: BulkResult, payload?: BulkPayload): string {
+    const count = result.succeeded.length;
+    const albumTotal = payload?.albumIds?.length ?? 1;
+    if (albumTotal > 1) {
+      return result.undo
+        ? translate('assets_added_to_albums_count', { values: { assetTotal: count, albumTotal } })
+        : translate('assets_were_part_of_albums_count', { values: { count } });
+    }
+    return translate(result.undo ? 'assets_added_to_album_count' : 'assets_were_part_of_album_count', {
+      values: { count },
+    });
+  }
+
   async #report(action: BulkActionId, result: BulkResult, payload?: BulkPayload) {
     const translate = await getFormatter();
     const { key, values } = bulkResultSummary(result);
@@ -175,7 +189,9 @@ export class BulkController {
       action === 'delete' && key === 'frameleaf_bulk_summary_done'
         ? // what stayed in Boards only left Photos, so it is not counted as trashed
           translate('frameleaf_bulk_trash_done', { values: { count: values.count - kept } })
-        : `${translate(`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations)}: ${translate(key, { values })}`;
+        : action === 'add-to-album' && key === 'frameleaf_bulk_summary_done'
+          ? this.#addedToAlbum(translate, result, payload)
+          : `${translate(`frameleaf_bulk_${action.replaceAll('-', '_')}` as Translations)}: ${translate(key, { values })}`;
     const message =
       kept === 0
         ? done

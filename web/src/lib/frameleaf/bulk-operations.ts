@@ -945,18 +945,13 @@ export const runBulkAction = async (
             // An album that refuses an item fails that item, so it stays selected for a retry,
             // even when another album took it. Already being in an album is not a refusal.
             const refused = new Map<string, BulkOutcome>();
-            const duplicate = new Map<string, BulkOutcome>();
-            const accepted = new Set<string>();
             for (const albumId of payload!.albumIds!) {
               try {
                 const responses = await gateway.addAssetsToAlbum({ id: albumId, bulkIdsDto: { ids: batch } });
                 for (const [index, outcome] of fromBulkIdResponses(responses).entries()) {
                   if (responses[index].success) {
                     added[albumId].push(outcome.id);
-                    accepted.add(outcome.id);
-                  } else if (responses[index].error === BulkIdErrorReason.Duplicate) {
-                    duplicate.set(outcome.id, outcome);
-                  } else if (!refused.has(outcome.id)) {
+                  } else if (responses[index].error !== BulkIdErrorReason.Duplicate && !refused.has(outcome.id)) {
                     refused.set(outcome.id, outcome);
                   }
                 }
@@ -968,24 +963,27 @@ export const runBulkAction = async (
                 }
               }
             }
-            return batch.map(
-              (id) => refused.get(id) ?? (accepted.has(id) ? ok(id) : (duplicate.get(id) ?? failed(id, undefined))),
-            );
+            return batch.map((id) => refused.get(id) ?? ok(id));
           }),
           // Undo covers every item an album took, including one another album refused.
-          () => ({
-            action: 'remove-from-album',
-            ids: [...new Set(Object.values(added).flat())],
-            payload: { addedByAlbum: added },
-          }),
+          () => {
+            const ids = distinct(Object.values(added).flat());
+            return ids.length > 0 ? { action: 'remove-from-album', ids, payload: { addedByAlbum: added } } : undefined;
+          },
         );
       }
       const albumId = requirePayload(payload, 'albumId');
+      // Already in the album is a success, but Undo must not take those items out.
+      const added: string[] = [];
       return finish(
-        await runInChunks(runner, async (batch) =>
-          fromBulkIdResponses(await gateway.addAssetsToAlbum({ id: albumId, bulkIdsDto: { ids: batch } })),
-        ),
-        (succeeded) => ({ action: 'remove-from-album', ids: succeeded, payload: { albumId } }),
+        await runInChunks(runner, async (batch) => {
+          const responses = await gateway.addAssetsToAlbum({ id: albumId, bulkIdsDto: { ids: batch } });
+          added.push(...responses.filter(({ success }) => success).map(({ id }) => id));
+          return responses.map((response) =>
+            response.error === BulkIdErrorReason.Duplicate ? ok(response.id) : fromBulkIdResponses([response])[0],
+          );
+        }),
+        () => (added.length > 0 ? { action: 'remove-from-album', ids: added, payload: { albumId } } : undefined),
       );
     }
     case 'remove-from-album': {
