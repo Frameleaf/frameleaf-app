@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '$lib/components/frameleaf/Button.svelte';
   import type { PrintCatalogue, PrintProject } from '$lib/frameleaf/prints/api';
+  import { bookPrice, bookSold } from '$lib/frameleaf/prints/editors';
   import { formatDay } from '$lib/frameleaf/prints/prints';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
@@ -19,6 +20,14 @@
 
   const coverId = $derived(
     project.book?.coverId ?? project.calendar?.months.find((month) => month.photoId)?.photoId ?? null,
+  );
+  /** What the shop asks for it now; null for a size it no longer sells. */
+  const price = $derived(
+    project.book
+      ? bookSold(catalogue, project.book)
+        ? bookPrice(catalogue, project.book)
+        : null
+      : (catalogue.calendarSizes.find((entry) => entry.id === project.calendar?.sizeId)?.price ?? null),
   );
   const detail = $derived.by(() => {
     if (project.book) {
@@ -62,11 +71,10 @@
       >{project.kind === 'calendar' ? $t('frameleaf_prints_calendar') : $t('frameleaf_prints_photo_book')} · {detail}</small
     >
     <small
-      >{$t('frameleaf_prints_project_edited', { values: { date: formatDay(project.updatedAt, $locale) } })} · {formatMoney(
-        project.price,
-        project.currency,
-        $locale,
-      )}</small
+      >{$t('frameleaf_prints_project_edited', { values: { date: formatDay(project.updatedAt, $locale) } })}{price ===
+      null
+        ? ''
+        : ` · ${formatMoney(price, catalogue.currency, $locale)}`}</small
     >
   </div>
   <div class="pb-row">

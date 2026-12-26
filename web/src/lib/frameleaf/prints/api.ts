@@ -14,11 +14,13 @@ import {
   getPrintStore,
   getPrintStoreOrders,
   isHttpError,
+  lookupPrintAddress,
   orderPrintsAgain,
   quotePrints,
   renderPrintProject,
   reportPrintProblem,
   restorePrintProject,
+  searchPrintAddresses,
   searchPrintStores,
   trashPrintProject,
   updatePrintPriceList,
@@ -29,6 +31,8 @@ import {
   type GalleryPrintOrderResponseDto,
   type GalleryPrintProductsResponseDto,
   type PrintAddressDto,
+  type PrintAddressLookupDto,
+  type PrintAddressSearchDto,
   type PrintCatalogueResponseDto,
   type PrintOrderCreateDto,
   type PrintOrderItemDto,
@@ -158,12 +162,14 @@ type QuoteRequest = {
 
 /* ---------- What the pages read (the SDK's responses) ---------- */
 
-export type PrintCatalogue = PrintCatalogueResponseDto;
+export type BookSize = Omit<PrintCatalogueResponseDto['bookSizes'][number], 'covers'> & {
+  covers: BookDocument['cover'][];
+};
+export type PrintCatalogue = Omit<PrintCatalogueResponseDto, 'bookSizes'> & { bookSizes: BookSize[] };
 export type PrintProduct = PrintProductDto;
 export type PrintSize = PrintProductDto['sizes'][number];
 export type PrintOption = PrintProductDto['options'][number];
 export type PrintSpeed = PrintShippingSpeedDto;
-export type BookSize = PrintCatalogueResponseDto['bookSizes'][number];
 export type CalendarSize = PrintCatalogueResponseDto['calendarSizes'][number];
 export type SpreadLayout = PrintCatalogueResponseDto['layouts'][number];
 export type PrintTotals = PrintTotalsDto;
@@ -248,6 +254,8 @@ const sdkBody = <T>(body: unknown) => body as T;
 export const printsApi = {
   catalogue: (country?: string): Promise<PrintCatalogue> => call(getPrintCatalogue({ country })),
   searchStores: (query: StoreSearchQuery): Promise<PrintStoreSearchResponse> => call(searchPrintStores(query)),
+  searchAddresses: (body: PrintAddressSearchDto) => call(searchPrintAddresses({ printAddressSearchDto: body })),
+  lookupAddress: (body: PrintAddressLookupDto) => call(lookupPrintAddress({ printAddressLookupDto: body })),
   quote: (body: QuoteRequest, signal?: AbortSignal): Promise<PrintQuote> =>
     call(quotePrints({ printQuoteDto: sdkBody<PrintQuoteDto>(body) }, { signal })),
   createOrder: (body: OrderCreate): Promise<PrintOrder> =>

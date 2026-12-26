@@ -10,6 +10,7 @@ import { PrintBasket, BASKET_KEY } from '$lib/frameleaf/prints/basket.svelte';
 import { CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
 import {
   addressComplete,
+  deliverable,
   blankAddress,
   cropFrame,
   isSafeCheckoutUrl,
@@ -106,6 +107,14 @@ describe('the basket and saved address (FL-1066)', () => {
     expect(addressComplete(address)).toBe(true);
     writeSavedAddress(address, storage);
     expect(readSavedAddress(storage)).toEqual(address);
+  });
+
+  it('needs a postcode, and a state or province where parcels can’t go without one', () => {
+    const address = { ...blankAddress('Canada'), name: 'Me', line1: '1 Main St', city: 'Calgary', postcode: 'T2P 1A1' };
+    expect(deliverable(address, 'DE')).toBe(true);
+    expect(deliverable({ ...address, postcode: '' }, 'DE')).toBe(false);
+    expect(deliverable(address, 'CA')).toBe(false);
+    expect(deliverable({ ...address, region: 'AB' }, 'CA')).toBe(true);
   });
 });
 

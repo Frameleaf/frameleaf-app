@@ -19,6 +19,10 @@ import type { NextFunction, Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
+  PrintAddressLookupDto,
+  PrintAddressLookupResponseDto,
+  PrintAddressSearchDto,
+  PrintAddressSearchResponseDto,
   PrintCatalogueQueryDto,
   PrintCatalogueResponseDto,
   PrintOrderCreateDto,
@@ -79,6 +83,37 @@ export class PrintController {
     @Query() query: PrintStoreSearchQueryDto,
   ): Promise<PrintStoreSearchResponseDto> {
     return this.service.searchStores(auth, query);
+  }
+
+  @Post('addresses/search')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated()
+  @Endpoint({
+    summary: 'Suggest delivery addresses',
+    description:
+      'Addresses that match what is typed so far, in one country. Frameleaf Cloud asks Google Maps, which receives the typed text and nothing about the person. The catalogue’s `addressSearch` says whether it answers.',
+    history: history(),
+  })
+  searchPrintAddresses(
+    @Auth() auth: AuthDto,
+    @Body() dto: PrintAddressSearchDto,
+  ): Promise<PrintAddressSearchResponseDto> {
+    return this.service.searchAddresses(auth, dto);
+  }
+
+  @Post('addresses/lookup')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated()
+  @Endpoint({
+    summary: 'The parts of a suggested address',
+    description: 'Street, city, region, postcode and country of one suggestion; a part that is not known is empty.',
+    history: history(),
+  })
+  lookupPrintAddress(
+    @Auth() auth: AuthDto,
+    @Body() dto: PrintAddressLookupDto,
+  ): Promise<PrintAddressLookupResponseDto> {
+    return this.service.lookupAddress(auth, dto);
   }
 
   @Post('quote')

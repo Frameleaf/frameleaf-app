@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import walgreensLogo from '$lib/assets/frameleaf/partners/walgreens.svg?url';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import PrintsAddressForm from '$lib/components/frameleaf/prints/PrintsAddressForm.svelte';
@@ -10,6 +11,7 @@
   import PrintsStorePicker from '$lib/components/frameleaf/prints/PrintsStorePicker.svelte';
   import {
     payErrorCode,
+    PrintError,
     printsApi,
     type PrintAddress,
     type PrintCatalogue,
@@ -30,6 +32,7 @@
     blankAddress,
     blankCard,
     cardComplete,
+    deliverable,
     formatWindow,
     isSafeCheckoutUrl,
     resolveSpeedName,
@@ -72,37 +75,62 @@
     | 'price_changed'
     | 'request_failed';
 
-  const PICKUP_ALLOWED = new Set(['prints:10x15', 'prints:13x18', 'prints:20x25', 'canvas:30x30', 'canvas:40x60']);
   /** One key per checkout attempt, kept over a reload: a retry never places a second order. */
   const attempt = new CheckoutAttempt(localStorage, userKey(ATTEMPT_KEY));
 
   const basket = printBasket();
-  const saved = readSavedAddress();
+  const countryCodeOf = (country: string) =>
+    catalogue.countryList?.find(
+      (entry) =>
+        entry.code.toUpperCase() === country.trim().toUpperCase() ||
+        entry.name.toLowerCase() === country.trim().toLowerCase(),
+    )?.code;
+  const kept = readSavedAddress();
+  // One kept before a state or postcode was asked for opens in the form, to be completed.
+  const saved = kept && deliverable(kept, countryCodeOf(kept.country)) ? kept : undefined;
   const step = $derived((['shipping', 'payment', 'done'] as const).find((name) => name === route.step) ?? 'address');
   const money = (cents: number) =>
     formatMoney(cents, placed?.currency ?? quote.value?.currency ?? catalogue.currency, $locale);
 
-  const hasWalgreens = $derived(catalogue.providers?.some((p) => p.id === 'walgreens') ?? false);
+  /** The basket at each speed: delivery costs what these items cost to send, and pickup sells only some of them. */
+  const quotes = { standard: new QuoteRequest(), express: new QuoteRequest(), pickup_1hr: new QuoteRequest() };
+
   const basketPickupEligible = $derived(
     basket.lines.length > 0 &&
-      basket.lines.every((line) => !line.projectId && PICKUP_ALLOWED.has(`${line.productId}:${line.sizeId ?? ''}`)),
+      basket.lines.every((line) => !line.projectId) &&
+      !!quotes.pickup_1hr.value?.lines.every((line) => line.available && !line.unprintableReason),
   );
-  const deliverySpeeds = $derived(catalogue.shippingSpeeds.filter((entry) => entry.id !== 'pickup_1hr'));
+  /** Express is offered only where it is quoted and is not just standard under another name. */
+  const deliverySpeeds = $derived.by(() => {
+    const standard = quotes.standard.value;
+    const express = quotes.express.failed ? undefined : quotes.express.value;
+    const faster =
+      !!standard &&
+      !!express &&
+      (express.totals.shipping !== standard.totals.shipping ||
+        express.arrivesFrom !== standard.arrivesFrom ||
+        express.arrivesTo !== standard.arrivesTo);
+    return catalogue.shippingSpeeds.filter(({ id }) => id === 'standard' || (id === 'express' && faster));
+  });
 
   let fulfillmentMode = $state<'delivery' | 'pickup'>('delivery');
-  let selectedStore = $state<PrintPickupStore | null>(null);
   let pickupName = $state(authManager.user?.name ?? saved?.name ?? '');
   let pickupEmail = $state(authManager.user?.email ?? '');
   let pickupPhone = $state(saved?.phone ?? '');
   let consentAccepted = $state(false);
 
   let useSaved = $state(!!saved);
-  let address = $state<PrintAddress>(blankAddress(catalogue.countryName || catalogue.countries[0] || ''));
+  let address = $state<PrintAddress>({
+    ...blankAddress(catalogue.countryName || catalogue.countries[0] || ''),
+    ...(!saved && kept),
+  });
   let saveAddress = $state(true);
-  let speedId = $state(deliverySpeeds[0]?.id ?? catalogue.shippingSpeeds[0]?.id ?? 'standard');
+  let speedId = $state<'standard' | 'express'>('standard');
   let card = $state(blankCard());
   let paying = $state(false);
   let failure = $state<Failure | null>(null);
+  /** The server's own words for an address that can't be delivered to: they name the line to change. */
+  let failureDetail = $state('');
   let placed = $state<PrintOrder>();
 
   // If the user switches away from US or adds a book/calendar, fall back to home delivery.
@@ -115,7 +143,22 @@
   const isPickup = $derived(fulfillmentMode === 'pickup');
   const useUnifiedCloudStore = $derived(!isPickup && catalogue.cloudLinked && !catalogue.sample);
   const deliverTo = $derived(useSaved && saved ? saved : address);
-  const effectiveSpeedId = $derived(isPickup ? 'pickup_1hr' : speedId);
+  const deliverCode = $derived(countryCodeOf(deliverTo.country));
+  /** Walgreens is only for people in the US: not where the shop's country is another one, nor the buyer's address. */
+  const hasWalgreens = $derived(
+    (deliverCode ?? catalogue.countryCode) === 'US' && !!catalogue.providers?.some((p) => p.id === 'walgreens'),
+  );
+  const canDeliver = $derived(deliverable(deliverTo, deliverCode));
+  /** Pickup starts at the stores near the buyer's address; another ZIP code can be searched for, until that changes. */
+  const homeZip = $derived((deliverCode === 'US' && /^\d{5}/.exec((deliverTo.postcode ?? '').trim())?.[0]) || '');
+  let storeZip = $derived(homeZip);
+  /** One of the stores near `storeZip`: another ZIP code starts over, so an order never goes to a store left behind. */
+  let selectedStore = $derived.by<PrintPickupStore | null>(() => {
+    void storeZip;
+    return null;
+  });
+  const deliverySpeedId = $derived(deliverySpeeds.some((entry) => entry.id === speedId) ? speedId : 'standard');
+  const effectiveSpeedId = $derived(isPickup ? 'pickup_1hr' : deliverySpeedId);
   const speed = $derived(catalogue.shippingSpeeds.find((entry) => entry.id === effectiveSpeedId));
   const photoCount = $derived(
     Math.max(
@@ -127,18 +170,35 @@
     pickupName.trim().length > 0 && pickupPhone.trim().length >= 7 && selectedStore !== null,
   );
 
-  const quote = new QuoteRequest();
+  const quote = $derived(quotes[effectiveSpeedId]);
+  /** Something in the basket can't be delivered to this country. */
+  const undelivered = $derived(!isPickup && (quote.value?.lines ?? []).some((line) => !line.available));
   $effect(() => {
-    if (step !== 'done') {
-      quote.ask({
-        items: basket.lines.map((line) => toPrintLine(line)),
-        speedId: effectiveSpeedId,
-        country: isPickup ? 'US' : deliverTo.country || catalogue.countryCode || undefined,
-        providerId: isPickup ? 'walgreens' : 'delivery',
-        fulfillmentMode,
+    if (step === 'done') {
+      return;
+    }
+    const items = basket.lines.map((line) => toPrintLine(line));
+    const country = deliverCode ?? catalogue.countryCode;
+    for (const id of ['standard', 'express'] as const) {
+      if (catalogue.shippingSpeeds.some((entry) => entry.id === id)) {
+        quotes[id].ask({ items, speedId: id, country, providerId: 'delivery', fulfillmentMode: 'delivery' });
+      }
+    }
+    if (hasWalgreens) {
+      quotes.pickup_1hr.ask({
+        items,
+        speedId: 'pickup_1hr',
+        country: 'US',
+        providerId: 'walgreens',
+        fulfillmentMode: 'pickup',
       });
     }
   });
+  const askAgain = () => {
+    for (const each of Object.values(quotes)) {
+      each.retry();
+    }
+  };
 
   // A placed order opened again (a reload of the done step) is read from the server.
   $effect(() => {
@@ -151,6 +211,9 @@
   });
 
   function continueFromFirstStep() {
+    if (failure === 'undeliverable') {
+      failure = null;
+    }
     if (isPickup) {
       if (!pickupContactComplete) {
         return;
@@ -158,14 +221,11 @@
       go({ view: 'checkout', step: 'payment' });
       return;
     }
-    if (!addressComplete(deliverTo)) {
+    if (!canDeliver || undelivered) {
       return;
     }
     if (!useSaved && saveAddress) {
       writeSavedAddress(address);
-    }
-    if (failure === 'undeliverable') {
-      failure = null;
     }
     go({ view: 'checkout', step: 'shipping' });
   }
@@ -177,7 +237,7 @@
     if (isPickup) {
       return pickupContactComplete;
     }
-    if (!addressComplete(deliverTo)) {
+    if (!canDeliver || undelivered) {
       return false;
     }
     return useUnifiedCloudStore || cardComplete(card);
@@ -191,11 +251,6 @@
     failure = null;
     try {
       const items = basket.lines.map((line) => toPrintLine(line));
-      const matchedCountry = catalogue.countryList?.find(
-        (c) =>
-          c.code.toUpperCase() === deliverTo.country.trim().toUpperCase() ||
-          c.name.toLowerCase() === deliverTo.country.trim().toLowerCase(),
-      );
       const returnUrl =
         typeof window !== 'undefined' ? `${location.origin}${Route.prints({ view: 'orders' })}` : undefined;
 
@@ -227,7 +282,7 @@
           })
         : await printsApi.createOrder({
             items,
-            speedId,
+            speedId: deliverySpeedId,
             providerId: 'delivery',
             fulfillmentMode: 'delivery',
             consentAccepted: true,
@@ -236,7 +291,7 @@
             address: {
               ...blankAddress(),
               ...deliverTo,
-              countryCode: matchedCountry?.code,
+              countryCode: deliverCode,
               email: authManager.user?.email || undefined,
             },
             paymentToken: useUnifiedCloudStore ? null : sandboxPaymentToken(card.number),
@@ -284,10 +339,13 @@
             : 'request_failed'
       ) as Failure;
       if (failure === 'price_changed') {
-        quote.retry();
+        askAgain();
       } else if (failure === 'undeliverable') {
-        useSaved = false;
-        address = { ...blankAddress(), ...deliverTo };
+        failureDetail = (error instanceof PrintError && error.detail) || '';
+        if (!isPickup) {
+          address = { ...blankAddress(), ...deliverTo };
+          useSaved = false;
+        }
         go({ view: 'checkout', step: 'address' });
       }
     } finally {
@@ -311,7 +369,7 @@
     <div class="pb-card">
       <h2>{$t('frameleaf_prints_your_order')}</h2>
       {#if step !== 'done' && quote.failed}
-        <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={() => quote.retry()} />
+        <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={askAgain} />
       {/if}
       <ul class="pb-summary-lines">
         {#if placed && step === 'done'}
@@ -320,7 +378,9 @@
           {/each}
         {:else}
           {#each quote.value?.lines ?? [] as line, index (index)}
-            <li><span>{line.quantity} × {line.title}</span><b>{money(line.lineTotal)}</b></li>
+            <li>
+              <span>{line.quantity} × {line.title}</span><b>{line.available ? money(line.lineTotal) : '—'}</b>
+            </li>
           {/each}
         {/if}
       </ul>
@@ -451,7 +511,70 @@
   />
   <div class="pb-two">
     <div class="pb-main">
+      {#if undelivered}
+        <PrintsNotice tone="warning" title={$t('frameleaf_prints_order_unavailable_title')}>
+          {quote
+            .value!.lines.filter((line) => !line.available)
+            .map((line) => line.title)
+            .join(', ')}: {$t('frameleaf_prints_not_delivered')}
+          {#snippet action()}
+            <Button onclick={() => go({ view: 'basket' })}>{$t('frameleaf_prints_basket')}</Button>
+          {/snippet}
+        </PrintsNotice>
+      {/if}
       {#if step === 'address'}
+        {#if failure === 'undeliverable'}
+          <PrintsNotice tone="danger" title={$t('frameleaf_prints_undeliverable_title')}>
+            {failureDetail || $t('frameleaf_prints_undeliverable_text')}
+          </PrintsNotice>
+        {/if}
+        <section class="pb-card" aria-labelledby="pb-address">
+          <h2 id="pb-address">{$t('frameleaf_prints_your_address')}</h2>
+          {#if saved}
+            <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_delivery_address')}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={useSaved}
+                class="pb-option"
+                onclick={() => (useSaved = true)}
+              >
+                <span class="pb-radio"></span>
+                <span>
+                  <strong>{$t('frameleaf_prints_saved_address')}</strong>
+                  <small>{addressLines(saved).join(', ')}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!useSaved}
+                class="pb-option"
+                onclick={() => (useSaved = false)}
+              >
+                <span class="pb-radio"></span>
+                <span>
+                  <strong>{$t('frameleaf_prints_different_address')}</strong>
+                  <small>{$t('frameleaf_prints_different_address_hint')}</small>
+                </span>
+              </button>
+            </div>
+          {/if}
+          {#if !useSaved || !saved}
+            <PrintsAddressForm
+              bind:value={address}
+              countries={catalogue.countries}
+              countryCode={deliverCode}
+              searchIn={catalogue.addressSearch ? deliverCode : undefined}
+              placeOnly={isPickup}
+            />
+            {#if !isPickup}
+              <label class="pb-check"
+                ><input type="checkbox" bind:checked={saveAddress} />{$t('frameleaf_prints_save_address')}</label
+              >
+            {/if}
+          {/if}
+        </section>
         {#if hasWalgreens}
           <section class="pb-card" aria-labelledby="pb-fulfillment">
             <h2 id="pb-fulfillment">{$t('frameleaf_prints_how_to_get')}</h2>
@@ -459,49 +582,62 @@
               <button
                 type="button"
                 role="radio"
-                aria-checked={fulfillmentMode === 'pickup'}
+                aria-checked={isPickup}
                 disabled={!basketPickupEligible}
                 class="pb-provider"
                 onclick={() => (fulfillmentMode = 'pickup')}
               >
                 <span class="pb-provider-head">
-                  <strong>
-                    <Icon icon={mdiStoreOutline} size="18" aria-hidden={true} />
-                    {$t('frameleaf_prints_provider_walgreens_name')}
-                  </strong>
-                  <span class="pb-provider-badge">{$t('frameleaf_prints_provider_walgreens_badge')}</span>
+                  <span class="pb-radio"></span>
+                  <span class="pb-partner-logo">
+                    <img src={walgreensLogo} alt={$t('frameleaf_prints_provider_walgreens_name')} />
+                  </span>
+                  {#if basketPickupEligible && quotes.pickup_1hr.value}
+                    <b>{money(quotes.pickup_1hr.value.totals.total)}</b>
+                  {/if}
                 </span>
+                <strong>{$t('frameleaf_prints_provider_walgreens_badge')}</strong>
                 <small>{$t('frameleaf_prints_provider_walgreens_desc')}</small>
               </button>
               <button
                 type="button"
                 role="radio"
-                aria-checked={fulfillmentMode === 'delivery'}
+                aria-checked={!isPickup}
                 class="pb-provider"
                 onclick={() => (fulfillmentMode = 'delivery')}
               >
                 <span class="pb-provider-head">
-                  <strong>
-                    <Icon icon={mdiTruckDeliveryOutline} size="18" aria-hidden={true} />
-                    {$t('frameleaf_prints_provider_delivery_name')}
-                  </strong>
-                  <span class="pb-provider-badge">{$t('frameleaf_prints_provider_delivery_badge')}</span>
+                  <span class="pb-radio"></span>
+                  <Icon icon={mdiTruckDeliveryOutline} size="28" aria-hidden={true} />
+                  {#if quotes.standard.value}<b>{money(quotes.standard.value.totals.total)}</b>{/if}
                 </span>
+                <strong>{$t('frameleaf_prints_provider_delivery_name')}</strong>
                 <small>
-                  {$t('frameleaf_prints_provider_delivery_desc', {
-                    values: { country: catalogue.countryName || catalogue.countryCode || 'US' },
-                  })}
+                  {quotes.standard.value
+                    ? $t('frameleaf_prints_speed_arrives', {
+                        values: {
+                          speed: resolveSpeedName('standard', catalogue.shippingSpeeds, ''),
+                          window: formatWindow(
+                            quotes.standard.value.arrivesFrom,
+                            quotes.standard.value.arrivesTo,
+                            $locale,
+                          ),
+                        },
+                      })
+                    : $t('frameleaf_prints_provider_delivery_badge')}
                 </small>
               </button>
             </div>
-            {#if !basketPickupEligible}
+            {#if quotes.pickup_1hr.failed}
+              <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={askAgain} />
+            {:else if quotes.pickup_1hr.value && !basketPickupEligible}
               <p class="pb-muted">{$t('frameleaf_prints_pickup_items_unavailable')}</p>
             {/if}
           </section>
         {/if}
 
         {#if isPickup}
-          <PrintsStorePicker bind:selected={selectedStore} initialQuery={saved?.postcode ?? ''} />
+          <PrintsStorePicker bind:selected={selectedStore} bind:zip={storeZip} />
           <section class="pb-card" aria-labelledby="pb-pickup-contact">
             <h2 id="pb-pickup-contact">{$t('frameleaf_prints_pickup_contact_title')}</h2>
             <p class="pb-muted">{$t('frameleaf_prints_pickup_contact_hint')}</p>
@@ -511,8 +647,8 @@
                 <input autocomplete="name" bind:value={pickupName} />
               </label>
               <label>
-                {$t('frameleaf_prints_phone')}
-                <input type="tel" autocomplete="tel" bind:value={pickupPhone} />
+                {$t('frameleaf_prints_pickup_phone')}
+                <input type="tel" autocomplete="tel" required bind:value={pickupPhone} />
               </label>
               <label>
                 {$t('frameleaf_prints_email_receipt')}
@@ -526,55 +662,14 @@
             </div>
           </section>
         {:else}
-          <section class="pb-card" aria-labelledby="pb-address">
-            <h2 id="pb-address">{$t('frameleaf_prints_deliver_to')}</h2>
-            {#if failure === 'undeliverable'}
-              <PrintsNotice tone="danger" title={$t('frameleaf_prints_undeliverable_title')}>
-                {$t('frameleaf_prints_undeliverable_text')}
-              </PrintsNotice>
-            {/if}
-            {#if saved}
-              <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_delivery_address')}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={useSaved}
-                  class="pb-option"
-                  onclick={() => (useSaved = true)}
-                >
-                  <span class="pb-radio"></span>
-                  <span>
-                    <strong>{$t('frameleaf_prints_saved_address')}</strong>
-                    <small>{addressLines(saved).join(', ')}</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={!useSaved}
-                  class="pb-option"
-                  onclick={() => (useSaved = false)}
-                >
-                  <span class="pb-radio"></span>
-                  <span>
-                    <strong>{$t('frameleaf_prints_different_address')}</strong>
-                    <small>{$t('frameleaf_prints_different_address_hint')}</small>
-                  </span>
-                </button>
-              </div>
-            {/if}
-            {#if !useSaved || !saved}
-              <PrintsAddressForm bind:value={address} countries={catalogue.countries} />
-              <label class="pb-check"
-                ><input type="checkbox" bind:checked={saveAddress} />{$t('frameleaf_prints_save_address')}</label
-              >
-            {/if}
-            <div class="pb-row is-end">
-              <Button variant="primary" disabled={!addressComplete(deliverTo)} onclick={continueFromFirstStep}
-                >{$t('frameleaf_prints_continue_to_speed')}</Button
-              >
-            </div>
-          </section>
+          {#if addressComplete(deliverTo) && !canDeliver}
+            <p class="pb-muted">{$t('frameleaf_prints_address_needs')}</p>
+          {/if}
+          <div class="pb-row is-end">
+            <Button variant="primary" disabled={!canDeliver || undelivered} onclick={continueFromFirstStep}
+              >{$t('frameleaf_prints_continue_to_speed')}</Button
+            >
+          </div>
         {/if}
       {:else if step === 'shipping'}
         <section class="pb-card" aria-labelledby="pb-speed">
@@ -582,23 +677,27 @@
           <p class="pb-muted">{$t('frameleaf_prints_printing_takes')}</p>
           <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_step_speed')}>
             {#each deliverySpeeds as entry (entry.id)}
+              {@const priced = quotes[entry.id as 'standard' | 'express'].value}
               <button
                 type="button"
                 role="radio"
-                aria-checked={speedId === entry.id}
+                aria-checked={deliverySpeedId === entry.id}
                 class="pb-option"
-                onclick={() => (speedId = entry.id)}
+                onclick={() => (speedId = entry.id as 'standard' | 'express')}
               >
                 <span class="pb-radio"></span>
                 <span>
                   <strong
                     >{$t('frameleaf_prints_speed_arrives', {
-                      values: { speed: entry.name, window: formatWindow(entry.arrivesFrom, entry.arrivesTo, $locale) },
+                      values: {
+                        speed: entry.name,
+                        window: formatWindow(priced?.arrivesFrom ?? null, priced?.arrivesTo ?? null, $locale),
+                      },
                     })}</strong
                   >
                   <small>{entry.note}</small>
                 </span>
-                <b>{money(entry.price)}</b>
+                <b>{priced ? money(priced.totals.shipping) : '…'}</b>
               </button>
             {/each}
           </div>
@@ -677,7 +776,7 @@
                 <dt>{$t('frameleaf_prints_arrives_label')}</dt>
                 <dd>
                   <span
-                    >{formatWindow(speed?.arrivesFrom ?? null, speed?.arrivesTo ?? null, $locale)} ({speed?.name ??
+                    >{formatWindow(quote.value?.arrivesFrom ?? null, quote.value?.arrivesTo ?? null, $locale)} ({speed?.name ??
                       ''})</span
                   >
                 </dd>

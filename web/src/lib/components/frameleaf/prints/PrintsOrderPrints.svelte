@@ -127,9 +127,11 @@
   const printable = $derived((photos ?? []).filter((photo) => !blocked.includes(photo)));
   const low = $derived((photos ?? []).filter((_, index) => selectionQuote.value?.lines[index]?.quality === 'low'));
   const unavailable = $derived(catalogue.products.filter((entry) => !entry.available));
+  /** This size or finish can be neither delivered nor picked up here. */
+  const notSold = $derived((selectionQuote.value?.lines ?? []).some((line) => !line.available));
   const productSubtotal = $derived(
     (selectionQuote.value?.lines ?? [])
-      .filter((line) => !line.unprintableReason)
+      .filter((line) => !line.unprintableReason && line.available)
       .reduce((sum, line) => sum + line.lineTotal, 0),
   );
 
@@ -320,6 +322,9 @@
               detail: entry.add ? `+${money(entry.add)}` : $t('frameleaf_prints_included'),
             }))}
           />
+          {#if notSold}
+            <PrintsNotice tone="warning" title={$t('frameleaf_prints_not_delivered')} />
+          {/if}
           {#if low.length > 0 && size}
             {@const good = product.sizes.find(
               (entry) => entry.id === quoteLine(selectionQuote.value, photos?.indexOf(low[0]) ?? -1)?.largestGoodSizeId,
@@ -356,7 +361,7 @@
         <p class="pb-muted">{$t('frameleaf_prints_change_each_next')}</p>
         <Button
           variant="primary"
-          disabled={printable.length === 0 || !product?.available || !selectionQuote.current}
+          disabled={printable.length === 0 || !product?.available || notSold || !selectionQuote.current}
           onclick={start}>{$t('frameleaf_prints_next_crop')}</Button
         >
       </div>
@@ -448,6 +453,12 @@
                 <span>
                   <strong>{photo?.name}</strong>
                   <small>{entry.quantity} × {entrySize?.label}</small>
+                  {#if entryQuote && !entryQuote.available}
+                    <small class="pb-warn"
+                      ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+                      {$t('frameleaf_prints_not_delivered')}</small
+                    >
+                  {/if}
                   {#if entryQuote?.quality === 'low'}
                     <small class="pb-warn"
                       ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
@@ -466,7 +477,10 @@
             <dd aria-live="polite">{linesQuote.value ? money(linesQuote.value.totals.subtotal) : '…'}</dd>
           </div>
         </dl>
-        <Button variant="primary" onclick={addToBasket}
+        <Button
+          variant="primary"
+          disabled={(linesQuote.value?.lines ?? []).some((entry) => !entry.available)}
+          onclick={addToBasket}
           ><Icon icon={mdiCartOutline} size="18" aria-hidden={true} />{$t('frameleaf_prints_add_to_basket')}</Button
         >
         <Button onclick={() => go({ ...route, step: 'product' })}>{$t('frameleaf_prints_back_to_product')}</Button>

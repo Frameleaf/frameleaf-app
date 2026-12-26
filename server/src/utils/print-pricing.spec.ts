@@ -31,6 +31,11 @@ describe('print quality', () => {
     expect(unprintableReason({ width: 4000, height: 3000, isVideo: true })).toMatch(/Videos/);
     expect(unprintableReason({ width: 300, height: 200, isVideo: false })).toMatch(/too small/);
     expect(unprintableReason({ width: 4000, height: 3000, isVideo: false })).toBeNull();
+    // Too soft at 20 × 25 when it fills the paper, good when it is shown whole.
+    const wide = { width: 2000, height: 600, isVideo: false };
+    const large = [{ ...prints, sizes: [size('20x25')] }];
+    expect(largestGoodSize(wide, large[0])).toBeUndefined();
+    expect(unprintableReason(wide, large)).toBeNull();
   });
 });
 
@@ -43,7 +48,7 @@ describe('totals', () => {
   it('prices a book from its cover and pages', () => {
     const square = BOOK_SIZES[0];
     expect(bookPrice(square, 'hard', 24)).toBe(square.hard);
-    expect(bookPrice(square, 'soft', 30)).toBe(square.soft + 6 * square.extraPage);
+    expect(bookPrice(square, 'soft', 30)).toBe(square.soft! + 6 * square.extraPage);
   });
 
   it('counts delivery in working days', () => {

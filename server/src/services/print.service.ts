@@ -23,6 +23,10 @@ import {
   BookDocumentSchema,
   CalendarDocumentSchema,
   type PrintAddress,
+  PrintAddressLookupDto,
+  PrintAddressLookupResponseDto,
+  PrintAddressSearchDto,
+  PrintAddressSearchResponseDto,
   PrintCatalogueResponseDto,
   type PrintLine,
   PrintOrderCreateDto,
@@ -35,6 +39,7 @@ import {
   PrintProjectUpdateDto,
   PrintQuoteDto,
   PrintQuoteResponseDto,
+  type PrintStock,
   PrintStoreSearchQueryDto,
   PrintStoreSearchResponseDto,
 } from 'src/dtos/print.dto.js';
@@ -60,6 +65,7 @@ import {
 import { BaseService } from 'src/services/base.service.js';
 import { PhotographyWorkflowService } from 'src/services/photography-workflow.service.js';
 import {
+  type CloudPrintItem,
   type CloudPrintOrderCreated,
   type CloudPrintOrderStatus,
   type CloudPrintUploadSlot,
@@ -90,6 +96,7 @@ import {
   PRINT_PROJECT_TRASH_DAYS,
   PRINT_TAX_RATE,
   type PrintCountryProfile,
+  type PrintProduct,
   SHIPPING_SPEEDS,
   findPrintCountryProfile,
   resolvePrintCountryProfile,
@@ -114,6 +121,7 @@ import {
 } from 'src/utils/print-layout.js';
 import {
   DEFAULT_CROP,
+  type PrintTotals,
   bookPrice,
   bookSizeById,
   calendarSizeById,
@@ -145,6 +153,15 @@ export type PricedLine = {
   available: boolean;
   /** Photos a project prints (for the access check before ordering). */
   photoIds: string[];
+};
+/** Lines worked out together: what the buyer is shown is what an order is made from. */
+type PricedOrder = {
+  lines: PricedLine[];
+  pickup: boolean;
+  currency: string;
+  totals: PrintTotals;
+  arrivesFrom: string;
+  arrivesTo: string;
 };
 
 type PrintNoticeKey =
@@ -249,12 +266,22 @@ export const printNoticeText = (key: PrintNoticeKey, args: Record<string, string
   return renderSystemNotification(template, locale, renderSystemNotification(template, 'en', { title: '', body: '' }));
 };
 
+/** When Cloud expects an order to arrive, once it says; the days it was quoted stay until then. */
+const cloudArrival = ({ arrivesFrom, arrivesTo }: CloudPrintOrderStatus): Record<string, string> =>
+  arrivesFrom && arrivesTo ? { _arrivesFrom: arrivesFrom, _arrivesTo: arrivesTo } : {};
+
+const bookCovers = (softPrice: number | null): ('soft' | 'hard')[] =>
+  softPrice === null ? ['hard'] : ['soft', 'hard'];
+
 export const mapPrintOrder = (order: PrintOrderRow): PrintOrderResponse => {
   const window = ['delivered', 'problem', 'reprint'].includes(order.status)
     ? null
     : deliveryWindow(order.speedId, order.submittedAt ?? order.createdAt);
   const address = order.address as PrintAddress;
   const rawEvents = (order.events ?? {}) as Record<string, string>;
+  // Cloud's own days when it gave them; the sample's otherwise.
+  const arrives =
+    window && rawEvents._arrivesFrom ? { from: rawEvents._arrivesFrom, to: rawEvents._arrivesTo } : window;
   let pickupStore: PrintPickupStore | null = null;
   if (rawEvents._pickupStore) {
     try {
@@ -308,8 +335,8 @@ export const mapPrintOrder = (order: PrintOrderRow): PrintOrderResponse => {
     tracking: order.tracking,
     problem: order.problem,
     reprint: order.reprint,
-    arrivesFrom: window?.from ?? null,
-    arrivesTo: window?.to ?? null,
+    arrivesFrom: arrives?.from ?? null,
+    arrivesTo: arrives?.to ?? null,
     providerId: rawEvents._providerId ?? 'delivery',
     fulfillmentMode: rawEvents._fulfillmentMode ?? 'delivery',
     checkoutMode: rawEvents._checkoutMode ?? 'cloud_store',
@@ -353,6 +380,48 @@ export class PrintService extends BaseService {
       message: 'Ordering goes through Frameleaf Cloud. Link this server to Frameleaf Cloud to order.',
       code: 'cloud_unlinked',
     });
+  }
+
+  private unreachable() {
+    return new ServiceUnavailableException({
+      message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
+      code: 'unreachable',
+    });
+  }
+
+  /** The Cloud this server is linked to; null when it is not linked, and shows the sample catalogue. */
+  private async linkedCloud() {
+    return this.printCloud && (await this.printCloud.link()) ? this.printCloud : null;
+  }
+
+  /**
+   * What Cloud sells in one country, without the products and sizes this version can't make the files of; null when
+   * this server is not linked.
+   */
+  private async cloudStock(countryCode: string): Promise<PrintStock | null> {
+    const cloud = await this.linkedCloud();
+    if (!cloud) return null;
+    let stock: PrintStock;
+    try {
+      stock = await cloud.catalogue(countryCode);
+    } catch (error) {
+      this.logger.warn(`Cloud print catalogue failed: ${error}`);
+      throw this.unreachable();
+    }
+    return {
+      ...stock,
+      products: stock.products.flatMap((product) => {
+        const known = productById(product.id);
+        if (!known) return [];
+        // Smallest first, whatever order Cloud lists them in: the first is the default, the last good one the largest.
+        const sizes = product.sizes
+          .filter((size) => sizeById(known, size.id))
+          .toSorted((a, b) => a.long * a.short - b.long * b.short);
+        return [{ ...product, sizes, available: product.available && sizes.length > 0 }];
+      }),
+      bookSizes: stock.bookSizes.filter((size) => bookSizeById(size.id)),
+      calendarSizes: stock.calendarSizes.filter((size) => calendarSizeById(size.id)),
+    };
   }
 
   private async cloudLinked() {
@@ -462,6 +531,25 @@ export class PrintService extends BaseService {
     };
   }
 
+  async searchAddresses(auth: AuthDto, dto: PrintAddressSearchDto): Promise<PrintAddressSearchResponseDto> {
+    return (await this.addressCloud(auth)).searchAddresses(dto).catch(() => {
+      throw this.unreachable();
+    });
+  }
+
+  async lookupAddress(auth: AuthDto, dto: PrintAddressLookupDto): Promise<PrintAddressLookupResponseDto> {
+    return (await this.addressCloud(auth)).lookupAddress(dto).catch(() => {
+      throw this.unreachable();
+    });
+  }
+
+  private async addressCloud(auth: AuthDto) {
+    this.requireUser(auth);
+    const cloud = await this.linkedCloud();
+    if (!cloud) throw this.unreachable();
+    return cloud;
+  }
+
   async getCatalogue(auth: AuthDto, country?: string): Promise<PrintCatalogueResponseDto> {
     this.requireUser(auth);
     const profile = resolvePrintCountryProfile(country);
@@ -469,6 +557,7 @@ export class PrintService extends BaseService {
     const now = new Date();
     const speeds = SHIPPING_SPEEDS.filter((s) => s.id !== 'pickup_1hr' || profile.pickupAvailable);
     const linked = await this.cloudLinked();
+    const stock = await this.cloudStock(profile.code);
     return {
       sample: !linked,
       countryCode: profile.code,
@@ -515,17 +604,18 @@ export class PrintService extends BaseService {
         };
       }),
       countries: [...PRINT_COUNTRIES],
-      bookSizes: BOOK_SIZES.map((size) => ({
+      bookSizes: BOOK_SIZES.filter((size) => !size.retired).map((size) => ({
         id: size.id,
         label: size.label,
-        softPrice: country ? this.scaleAmount(size.soft, profile) : size.soft,
+        covers: bookCovers(size.soft),
+        softPrice: country ? this.scaleAmount(size.soft ?? size.hard, profile) : (size.soft ?? size.hard),
         hardPrice: country ? this.scaleAmount(size.hard, profile) : size.hard,
         extraPagePrice: country ? this.scaleAmount(size.extraPage, profile) : size.extraPage,
         fullPagePixels: size.fullPagePixels,
         page: { ...size.page },
       })),
       bookPages: { ...BOOK_PAGES, included: BOOK_PAGES.min },
-      calendarSizes: CALENDAR_SIZES.map((size) => ({
+      calendarSizes: CALENDAR_SIZES.filter((size) => !size.retired).map((size) => ({
         id: size.id,
         label: size.label,
         price: country ? this.scaleAmount(size.price, profile) : size.price,
@@ -538,6 +628,17 @@ export class PrintService extends BaseService {
         slots: layout.slots.map((slot) => [...slot]),
         text: layout.text === true,
       })),
+      addressSearch: false,
+      ...(stock && {
+        ...stock,
+        countries: stock.countries.map(({ name }) => name),
+        countryList: stock.countries,
+        bookSizes: stock.bookSizes.map((size) => ({
+          ...size,
+          covers: bookCovers(size.softPrice),
+          softPrice: size.softPrice ?? size.hardPrice,
+        })),
+      }),
     };
   }
 
@@ -547,32 +648,119 @@ export class PrintService extends BaseService {
 
   async quote(auth: AuthDto, dto: PrintQuoteDto): Promise<PrintQuoteResponseDto> {
     this.requireUser(auth);
-    const isPickup = dto.fulfillmentMode === 'pickup' || dto.providerId === 'walgreens' || dto.speedId === 'pickup_1hr';
-    const countryInput = dto.country ?? (isPickup ? 'US' : undefined);
-    const profile = countryInput ? resolvePrintCountryProfile(countryInput) : undefined;
-    const lines = await this.priceLines(auth, dto.items, countryInput, { pickup: isPickup, profile });
-    return this.quoteResponse(lines, isPickup ? 'pickup_1hr' : dto.speedId, { pickup: isPickup, profile });
+    const pickup = dto.fulfillmentMode === 'pickup' || dto.providerId === 'walgreens' || dto.speedId === 'pickup_1hr';
+    const country = dto.country ?? (pickup ? 'US' : undefined);
+    const quote = await this.priceOrder(auth, dto.items, { country, pickup, speedId: dto.speedId });
+    // Nobody chose delivery or pickup yet: what can't be delivered but can all be picked up is priced for that.
+    const chosen = pickup || dto.fulfillmentMode || dto.providerId || dto.speedId;
+    if (!chosen && quote.lines.some((line) => !line.available)) {
+      const profile = resolvePrintCountryProfile(country);
+      if (country && profile.pickupAvailable) {
+        // Only an offer: when it can't be priced, the delivery quote still says what can't be had.
+        const inStore = await this.priceOrder(auth, dto.items, { country, pickup: true }).catch(() => null);
+        if (inStore?.lines.every((line) => line.available)) return this.quoteResponse(inStore);
+      }
+    }
+    return this.quoteResponse(quote);
   }
 
-  private quoteResponse(
-    lines: PricedLine[],
-    speedId?: string,
-    opts?: { pickup?: boolean; profile?: PrintCountryProfile },
-  ): PrintQuoteResponseDto {
+  /** Prices lines for one delivery or pickup: at Cloud's prices when this server is linked, else the sample's. */
+  private async priceOrder(
+    auth: AuthDto,
+    items: PrintLine[],
+    { country, pickup, speedId }: { country?: string | null; pickup: boolean; speedId?: string },
+  ): Promise<PricedOrder> {
+    const profile = country ? resolvePrintCountryProfile(country) : undefined;
+    const speed = pickup ? 'pickup_1hr' : speedId;
+    const stock = await this.cloudStock((profile ?? resolvePrintCountryProfile()).code);
+    const lines = await this.priceLines(auth, items, country, { pickup, profile, products: stock?.products });
+    const cloud = stock && (await this.linkedCloud());
+    if (cloud) return this.cloudPrices(cloud, lines, (profile ?? resolvePrintCountryProfile()).code, pickup, speed);
+
     const subtotal = lines
       .filter((line) => line.available && !line.unprintableReason)
       .reduce((sum, line) => sum + line.item.unitPrice * line.item.quantity, 0);
-    const window = deliveryWindow(speedId, new Date());
-    const profile = opts?.profile;
-    const rawTotals = printTotals(subtotal, speedId);
+    const rawTotals = printTotals(subtotal, speed);
     const shipping = profile ? this.scaleAmount(rawTotals.shipping, profile) : rawTotals.shipping;
-    const taxRate = profile ? profile.taxRate : PRINT_TAX_RATE;
-    const tax = Math.round((subtotal + shipping) * taxRate);
+    const tax = Math.round((subtotal + shipping) * (profile ? profile.taxRate : PRINT_TAX_RATE));
+    const window = deliveryWindow(speed, new Date());
     return {
+      lines,
+      pickup,
       currency: profile ? profile.currency : PRINT_CURRENCY,
-      providerId: opts?.pickup ? 'walgreens' : 'delivery',
-      fulfillmentMode: opts?.pickup ? 'pickup' : 'delivery',
-      checkoutMode: opts?.pickup ? 'pay_in_store' : 'cloud_store',
+      totals: { subtotal, shipping, tax, total: subtotal + shipping + tax },
+      arrivesFrom: window.from,
+      arrivesTo: window.to,
+    };
+  }
+
+  /** The lines as Cloud prices them; one that can't be printed is left out of the question, and of the totals. */
+  private async cloudPrices(
+    cloud: PrintCloudService,
+    lines: PricedLine[],
+    countryCode: string,
+    pickup: boolean,
+    speedId = 'standard',
+  ): Promise<PricedOrder> {
+    const asked = lines.filter((line) => !line.unprintableReason);
+    const today = new Date().toISOString().slice(0, 10);
+    const nothing = {
+      currency: resolvePrintCountryProfile(countryCode).currency,
+      totals: { subtotal: 0, shipping: 0, tax: 0, total: 0 },
+      arrivesFrom: today,
+      arrivesTo: today,
+      lines: [],
+    };
+    const { lines: prices, ...rest } =
+      asked.length === 0
+        ? nothing
+        : await cloud
+            .quote({
+              countryCode,
+              providerId: pickup ? 'walgreens' : 'delivery',
+              fulfillmentMode: pickup ? 'pickup' : 'delivery',
+              speedId,
+              items: asked.map((line) => this.cloudItem(line.item)),
+            })
+            .catch((error) => {
+              this.logger.warn(`Cloud print quote failed: ${error}`);
+              throw this.unreachable();
+            });
+    return {
+      ...rest,
+      pickup,
+      lines: lines.map((line) => {
+        const price = prices[asked.indexOf(line)];
+        return {
+          ...line,
+          item: { ...line.item, unitPrice: price?.unitPrice ?? 0 },
+          available: price?.available ?? line.available,
+        };
+      }),
+    };
+  }
+
+  private cloudItem({ productId, sizeId, optionId, quantity, document }: PrintOrderItem): CloudPrintItem {
+    const pages = productId === 'book' ? (document as BookDocument | undefined)?.pages : undefined;
+    return { productId, sizeId, optionId, quantity, ...(pages ? { pages } : {}) };
+  }
+
+  /** Lines as an order sends them to Cloud: priced as in the quote, with their names. */
+  private cloudOrderItems(lines: PricedLine[]) {
+    return lines.map(({ item }) => ({
+      ...this.cloudItem(item),
+      title: item.title,
+      detail: item.detail,
+      contentType: item.projectId ? 'application/pdf' : 'image/jpeg',
+    }));
+  }
+
+  private quoteResponse({ lines, pickup, ...priced }: PricedOrder): PrintQuoteResponseDto {
+    return {
+      ...priced,
+      providerId: pickup ? 'walgreens' : 'delivery',
+      fulfillmentMode: pickup ? 'pickup' : 'delivery',
+      checkoutMode: pickup ? 'pay_in_store' : 'cloud_store',
       lines: lines.map((line) => ({
         assetId: line.item.assetId,
         projectId: line.item.projectId,
@@ -591,10 +779,7 @@ export class PrintService extends BaseService {
         unprintableReason: line.unprintableReason,
         available: line.available,
       })),
-      totals: { subtotal, shipping, tax, total: subtotal + shipping + tax },
       taxEstimated: true,
-      arrivesFrom: window.from,
-      arrivesTo: window.to,
     };
   }
 
@@ -606,7 +791,7 @@ export class PrintService extends BaseService {
     auth: AuthDto,
     lines: PrintLine[],
     country?: string | null,
-    opts?: { pickup?: boolean; profile?: PrintCountryProfile },
+    opts?: { pickup?: boolean; profile?: PrintCountryProfile; products?: PrintProduct[] },
   ): Promise<PricedLine[]> {
     const assetIds = [...new Set(lines.flatMap((line) => (line.assetId ? [line.assetId] : [])))];
     const facts = await this.printableFacts(auth, assetIds);
@@ -623,14 +808,20 @@ export class PrintService extends BaseService {
         priced.push(proj);
         continue;
       }
-      const product = productById(line.productId);
-      const size = product && sizeById(product, line.sizeId);
-      const option = product && optionById(product, line.optionId);
+      // What Cloud sells here when linked; something it doesn't is still named from the built-in list, and refused by it.
+      const sold = opts?.products?.find(({ id, sizes }) => id === line.productId && sizes.length > 0);
+      const known = productById(line.productId);
+      const product = sold ?? known;
+      const size = product && (sizeById(product, line.sizeId) ?? (known && sizeById(known, line.sizeId)));
+      const option = product && (optionById(product, line.optionId) ?? (known && optionById(known, line.optionId)));
       if (!product || !size || !option)
         throw new BadRequestException(`Unknown product, size or option: ${line.productId}`);
       const photo = facts.get(line.assetId!)!;
       const crop = line.crop ?? DEFAULT_CROP;
-      const reason = unprintableReason(photo);
+      const reason = unprintableReason(
+        photo,
+        opts?.products?.filter(({ sizes }) => sizes.length > 0),
+      );
       const quality = printQuality(photo, size, crop);
       const best = largestGoodSize(photo, product, crop);
       const rawPrice = unitPrice(size, option);
@@ -696,7 +887,7 @@ export class PrintService extends BaseService {
   private async priceProjectLine(auth: AuthDto, line: PrintLine): Promise<PricedLine> {
     const project = await this.ownProject(auth, line.projectId!);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
-    const { unitPrice: price, detail, photoIds } = this.projectFacts(project);
+    const { unitPrice: price, detail, photoIds, made } = this.projectFacts(project);
     return {
       line,
       item: {
@@ -718,17 +909,19 @@ export class PrintService extends BaseService {
       largestGoodSizeId: null,
       warning: null,
       unprintableReason: photoIds.length === 0 ? 'This project has no photos yet.' : null,
-      available: true,
+      available: made,
       photoIds,
     };
   }
 
+  /** `made`: still sold in this size and cover, as far as this server knows. Cloud's own answer goes first. */
   private projectFacts(project: Pick<PrintProjectRow, 'kind' | 'productId' | 'pages'>) {
     if (project.kind === 'book') {
       const book = project.pages as BookDocument;
       const size = bookSizeById(book.sizeId) ?? BOOK_SIZES[0];
       return {
         unitPrice: bookPrice(size, book.cover, book.pages),
+        made: !size.retired && bookCovers(size.soft).includes(book.cover),
         detail: `${size.label}, ${book.cover} cover, ${book.pages} pages`,
         photoIds: [...new Set([...(book.coverId ? [book.coverId] : []), ...book.spreads.flatMap((s) => s.photoIds)])],
       };
@@ -737,6 +930,7 @@ export class PrintService extends BaseService {
     const size = calendarSizeById(calendar.sizeId) ?? CALENDAR_SIZES[0];
     return {
       unitPrice: size.price,
+      made: !size.retired,
       detail: size.label,
       photoIds: [...new Set(calendar.months.flatMap((month) => (month.photoId ? [month.photoId] : [])))],
     };
@@ -766,7 +960,8 @@ export class PrintService extends BaseService {
     const countryInput = isPickup ? 'US' : (dto.address.countryCode ?? dto.address.country);
     const profile = findPrintCountryProfile(countryInput);
     const speedId = isPickup ? 'pickup_1hr' : dto.speedId;
-    const lines = await this.priceLines(auth, dto.items, countryInput, { pickup: isPickup, profile });
+    const priced = await this.priceOrder(auth, dto.items, { country: profile?.code, pickup: isPickup, speedId });
+    const { lines, totals, currency } = priced;
     const inProjects = await this.printableFacts(auth, [...new Set(lines.flatMap((line) => line.photoIds))]);
     if (inProjects.values().some((photo) => photo.isVideo)) {
       throw new ConflictException({ message: 'A book or calendar has a video in it', code: 'unprintable' });
@@ -792,14 +987,7 @@ export class PrintService extends BaseService {
         dto.address,
       );
     }
-    const subtotal = lines.reduce((sum, line) => sum + line.item.unitPrice * line.item.quantity, 0);
-    const rawTotals = printTotals(subtotal, speedId);
-    const shipping = profile ? this.scaleAmount(rawTotals.shipping, profile) : rawTotals.shipping;
-    const taxRate = profile ? profile.taxRate : PRINT_TAX_RATE;
-    const tax = Math.round((subtotal + shipping) * taxRate);
-    const totals = { subtotal, shipping, tax, total: subtotal + shipping + tax };
     this.requireExpectedTotal(totals.total, dto.expectedTotal);
-    const currency = profile ? profile.currency : PRINT_CURRENCY;
     const nowIso = new Date().toISOString();
     const orderInput: NewPrintOrder = {
       ownerId: auth.user.id,
@@ -813,6 +1001,7 @@ export class PrintService extends BaseService {
       client: null,
     };
     const cloudLink = this.printCloud ? await this.printCloud.link() : null;
+    const arrives = { _arrivesFrom: priced.arrivesFrom, _arrivesTo: priced.arrivesTo };
 
     // Walgreens US 1-hour pickup: pay in store (no upfront card required).
     if (isPickup) {
@@ -843,15 +1032,7 @@ export class PrintService extends BaseService {
           address: { ...dto.address, countryCode: 'US' },
           pickupStore: dto.pickupStore,
           returnUrl,
-          items: lines.map((l) => ({
-            productId: l.item.productId,
-            sizeId: l.item.sizeId,
-            optionId: l.item.optionId,
-            quantity: l.item.quantity,
-            title: l.item.title,
-            detail: l.item.detail,
-            contentType: l.item.projectId ? 'application/pdf' : 'image/jpeg',
-          })),
+          items: this.cloudOrderItems(lines),
         });
         cloudOrderId = cloudOrder.cloudOrderId;
         pickupCode = cloudOrder.pickupCode ?? null;
@@ -870,6 +1051,7 @@ export class PrintService extends BaseService {
         _checkoutMode: 'pay_in_store',
         ...(pickupCode ? { _pickupCode: pickupCode } : {}),
         _pickupStore: JSON.stringify(dto.pickupStore),
+        ...arrives,
         _consentAcceptedAt: nowIso,
         ...(uploadSlotsJson ? { _uploadSlots: uploadSlotsJson } : {}),
       };
@@ -905,15 +1087,7 @@ export class PrintService extends BaseService {
         consentPhotoCount: photoCount,
         address: { ...dto.address, countryCode: profile?.code ?? 'CA' },
         returnUrl,
-        items: lines.map((l) => ({
-          productId: l.item.productId,
-          sizeId: l.item.sizeId,
-          optionId: l.item.optionId,
-          quantity: l.item.quantity,
-          title: l.item.title,
-          detail: l.item.detail,
-          contentType: l.item.projectId ? 'application/pdf' : 'image/jpeg',
-        })),
+        items: this.cloudOrderItems(lines),
       });
       const metaEvents: Record<string, string> = {
         ...order.events,
@@ -923,6 +1097,7 @@ export class PrintService extends BaseService {
         _checkoutMode: 'cloud_store',
         ...(cloudOrder.checkoutUrl ? { _checkoutUrl: cloudOrder.checkoutUrl } : {}),
         ...(cloudOrder.uploadSlots.length > 0 ? { _uploadSlots: JSON.stringify(cloudOrder.uploadSlots) } : {}),
+        ...arrives,
         _consentAcceptedAt: nowIso,
       };
       const updated = await this.printRepository.updateOrder(order.id, {
@@ -973,34 +1148,32 @@ export class PrintService extends BaseService {
     payload: Record<string, unknown>,
   ): Promise<CloudPrintOrderCreated> {
     try {
-      return await this.printCloud!.createOrder(ownerId, payload);
+      const created = await this.printCloud!.createOrder(ownerId, payload);
+      // Cloud's price changed since it was asked a moment ago. Its order stays unpaid and runs out. A pickup order is
+      // already placed by now, and paid for in the store.
+      if (created.checkoutMode !== 'pay_in_store') {
+        this.requireExpectedTotal(created.totals.total, order.totals.total);
+      }
+      return created;
     } catch (error) {
       if (!isCloudOrderId(order.cloudOrderId)) {
         await this.printRepository.setPayment(order.id, 'failed').catch(() => {});
       }
-      if (error instanceof FrameleafCloudError) {
-        this.logger.warn(`Cloud createOrder failed for print order ${order.id}: ${error.message}`);
-        throw new ServiceUnavailableException({
-          message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
-          code: 'unreachable',
-        });
-      }
-      if (error instanceof HttpException) {
-        if (error.getStatus() >= 500) {
-          this.logger.warn(`Cloud createOrder unavailable for print order ${order.id}: ${error.message}`);
-          throw new ServiceUnavailableException({
-            message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
-            code: 'unreachable',
-          });
-        }
-        throw error;
-      }
-      this.logger.warn(`Unexpected Cloud createOrder error for print order ${order.id}: ${error}`);
-      throw new ServiceUnavailableException({
-        message: "We couldn't reach Frameleaf Cloud. Nothing was charged and your basket is kept.",
-        code: 'unreachable',
-      });
+      this.logger.warn(`Cloud createOrder failed for print order ${order.id}: ${error}`);
+      if (error instanceof FrameleafCloudError) throw this.cloudRefusal(error) ?? this.unreachable();
+      if (error instanceof HttpException && error.getStatus() < 500) throw error;
+      throw this.unreachable();
     }
+  }
+
+  /** Cloud's own words for an address it can't deliver to, or something it doesn't sell there; null for the rest. */
+  private cloudRefusal({ status, message, envelope }: FrameleafCloudError) {
+    const reason = envelope?.data?.reason;
+    if (status === 422 || (status === 409 && reason === 'undeliverable')) {
+      return new ConflictException({ message, code: 'undeliverable' });
+    }
+    if (status === 409 && reason === 'unavailable') return new ConflictException({ message, code: 'unavailable' });
+    return null;
   }
 
   /** The buyer pays what they were shown, or is asked again. */
@@ -1273,9 +1446,10 @@ export class PrintService extends BaseService {
       order.speedId === 'pickup_1hr';
     const address = order.address as PrintAddress;
     const countryInput = isPickup ? 'US' : (address?.countryCode ?? address?.country);
-    const profile = countryInput ? findPrintCountryProfile(countryInput) : undefined;
-    const priced = await this.priceLines(auth, lines, countryInput, { pickup: isPickup, profile });
-    return this.quoteResponse(priced, isPickup ? 'pickup_1hr' : order.speedId, { pickup: isPickup, profile });
+    const country = findPrintCountryProfile(countryInput)?.code;
+    return this.quoteResponse(
+      await this.priceOrder(auth, lines, { country, pickup: isPickup, speedId: order.speedId }),
+    );
   }
 
   private lastSynced = new Map<string, number>();
@@ -1371,6 +1545,7 @@ export class PrintService extends BaseService {
     const events: Record<string, string> = {
       ...preserveMetaEvents(order.events),
       ...(order.events._uploadSlots ? { _uploadSlots: order.events._uploadSlots } : {}),
+      ...cloudArrival(cloud),
       ...cloud.events,
       ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
       ...(cloud.pickupCode ? { _pickupCode: cloud.pickupCode } : {}),
@@ -1554,6 +1729,7 @@ export class PrintService extends BaseService {
         }
         const nextEvents: Record<string, string> = {
           ...preserveMetaEvents(order.events),
+          ...cloudArrival(cloudStatus),
           ...cloudStatus.events,
           ...(order.events.ordered ? { ordered: order.events.ordered } : {}),
           ...(cloudStatus.pickupCode ? { _pickupCode: cloudStatus.pickupCode } : {}),

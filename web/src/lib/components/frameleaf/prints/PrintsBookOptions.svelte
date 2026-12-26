@@ -4,7 +4,7 @@
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
   import PrintsSaveStatus from '$lib/components/frameleaf/prints/PrintsSaveStatus.svelte';
   import type { BookDocument, PrintCatalogue } from '$lib/frameleaf/prints/api';
-  import { bookSize, pagesUsed, pageShape } from '$lib/frameleaf/prints/editors';
+  import { bookSize, bookSold, pagesUsed, pageShape } from '$lib/frameleaf/prints/editors';
   import type { AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
@@ -34,6 +34,12 @@
 
   const money = (cents: number) => formatMoney(cents, catalogue.currency, $locale);
   const size = $derived(bookSize(catalogue, book.sizeId));
+  const sold = $derived(bookSold(catalogue, book));
+  const covers = $derived(size?.covers ?? []);
+  function pickSize(sizeId: string) {
+    const next = catalogue.bookSizes.find((entry) => entry.id === sizeId);
+    onChange({ ...book, sizeId, cover: next?.covers.includes(book.cover) ? book.cover : 'hard' });
+  }
   const shapeName = (shape: number) =>
     Math.abs(shape - 1) < 0.02
       ? $t('frameleaf_prints_book_square')
@@ -52,7 +58,7 @@
         label={$t('frameleaf_prints_size')}
         wrap
         value={book.sizeId}
-        onChange={(sizeId) => onChange({ ...book, sizeId })}
+        onChange={pickSize}
         options={catalogue.bookSizes.map((entry) => ({
           value: entry.id,
           label: entry.label,
@@ -67,10 +73,11 @@
         stack
         value={book.cover}
         onChange={(cover) => onChange({ ...book, cover })}
-        options={[
-          { value: 'soft', label: $t('frameleaf_prints_book_soft_cover'), detail: size ? money(size.softPrice) : '' },
-          { value: 'hard', label: $t('frameleaf_prints_book_hard_cover'), detail: size ? money(size.hardPrice) : '' },
-        ]}
+        options={covers.map((cover) => ({
+          value: cover,
+          label: $t(cover === 'soft' ? 'frameleaf_prints_book_soft_cover' : 'frameleaf_prints_book_hard_cover'),
+          detail: size ? money(cover === 'soft' ? size.softPrice : size.hardPrice) : '',
+        }))}
       />
     </div>
     <div class="pb-field is-row">
@@ -98,12 +105,15 @@
     <dl class="pb-sums">
       <div class="is-total">
         <dt>{$t('frameleaf_prints_price')}</dt>
-        <dd aria-live="polite">{money(price)}</dd>
+        <dd aria-live="polite">{sold ? money(price) : '—'}</dd>
       </div>
     </dl>
     {@render children?.()}
     <PrintsSaveStatus {status} {onRetry} />
   </div>
+  {#if !sold}
+    <PrintsNotice tone="warning" title={$t('frameleaf_prints_size_not_sold')} />
+  {/if}
   {#each warnings as warning (warning.id)}
     <PrintsNotice tone="warning" title={warning.title}>{warning.text}</PrintsNotice>
   {/each}

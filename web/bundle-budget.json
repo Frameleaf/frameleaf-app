@@ -112,7 +112,7 @@
     "messages/boards": 5449,
     "messages/clients": 30324,
     "messages/core": 255803,
-    "messages/prints": 9781,
+    "messages/prints": 9985,
     "messages/rest": 45509,
     "messages/settings": 334734,
     "messages/studio": 16954
@@ -1068,6 +1068,17 @@
       "removed": 0,
       "routes": {
         "messages/core": 5267
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 204,
+      "date": "2026-12-26",
+      "raised": 1,
+      "reason": "FL-1064: checkout address search, state and ZIP labels, and catalogue messages, next to the new printing terms",
+      "removed": 0,
+      "routes": {
+        "messages/prints": 204
       }
     }
   ]

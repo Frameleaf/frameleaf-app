@@ -14,12 +14,12 @@ import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
  */
 
 /** A page's shape (width ÷ height): the server's page size when sent, else read from the label ("28 × 21 cm"). */
-export function pageShape(size: BookSize | undefined): number {
+export function pageShape(size: Partial<BookSize> | undefined): number {
   const page = size?.page;
   if (page?.width && page.height) {
     return page.width / page.height;
   }
-  const match = size?.label.match(/(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)/);
+  const match = size?.label?.match(/(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)/);
   const number = (value: string) => Number(value.replace(',', '.'));
   return match && number(match[2]) > 0 ? number(match[1]) / number(match[2]) : 1;
 }
@@ -27,7 +27,15 @@ export function pageShape(size: BookSize | undefined): number {
 export const bookSize = (catalogue: PrintCatalogue, sizeId: string): BookSize | undefined =>
   catalogue.bookSizes.find((size) => size.id === sizeId) ?? catalogue.bookSizes[0];
 
-/** The book's price from the catalogue: the cover's price, then each page after the included ones. */
+/** A book's page shape. A size no longer in the catalogue is read from its id (`30x30`), never borrowed from another size. */
+export const bookShape = (catalogue: PrintCatalogue, sizeId: string): number =>
+  pageShape(catalogue.bookSizes.find((size) => size.id === sizeId) ?? { label: sizeId });
+
+/** True while this size is made with this cover; a draft may be older than what is sold now. */
+export const bookSold = (catalogue: PrintCatalogue, { sizeId, cover }: Pick<BookDocument, 'sizeId' | 'cover'>) =>
+  catalogue.bookSizes.some((size) => size.id === sizeId && size.covers.includes(cover));
+
+/** About what the book costs, from the catalogue: the cover, then each page after the included ones. A quote is exact. */
 export function bookPrice(catalogue: PrintCatalogue, book: Pick<BookDocument, 'sizeId' | 'cover' | 'pages'>): number {
   const size = bookSize(catalogue, book.sizeId);
   if (!size) {

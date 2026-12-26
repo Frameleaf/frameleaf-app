@@ -55,11 +55,6 @@
   const indexOf = (line: BasketLine) => basket.lines.indexOf(line);
   const edited = $derived(basket.lines.find((line) => line.id === editing));
   const editedProduct = $derived(catalogue.products.find((product) => product.id === edited?.productId));
-  const cheapestSpeed = $derived.by(() => {
-    const deliverySpeeds = catalogue.shippingSpeeds.filter((speed) => speed.id !== 'pickup_1hr');
-    const pool = deliverySpeeds.length > 0 ? deliverySpeeds : catalogue.shippingSpeeds;
-    return pool.length > 0 ? Math.min(...pool.map((speed) => speed.price)) : 0;
-  });
   const paperFor = (line: BasketLine) =>
     catalogue.products.find((product) => product.id === line.productId)?.sizes.find((size) => size.id === line.sizeId);
   const coverOf = (project: PrintProject | undefined) =>
@@ -106,6 +101,12 @@
             <div class="pb-line-text">
               <strong>{lineQuote?.title ?? line.name}</strong>
               <small>{lineQuote?.detail ?? ''}</small>
+              {#if lineQuote && !lineQuote.available}
+                <small class="pb-warn"
+                  ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
+                  {$t('frameleaf_prints_not_delivered')}</small
+                >
+              {/if}
               <div class="pb-row">
                 <button
                   type="button"
@@ -158,7 +159,7 @@
                   ><Icon icon={mdiAlertOutline} size="14" aria-hidden={true} />
                   {lineQuote.available
                     ? $t('frameleaf_prints_unprintable_small')
-                    : $t('frameleaf_prints_product_unavailable_short')}</small
+                    : $t('frameleaf_prints_not_delivered')}</small
                 >
               {/if}
               <div class="pb-row">
@@ -192,8 +193,20 @@
             <dd aria-live="polite">{quote.value ? money(quote.value.totals.subtotal) : '…'}</dd>
           </div>
           <div>
-            <dt>{$t('frameleaf_prints_delivery')}</dt>
-            <dd>{$t('frameleaf_prints_from', { values: { price: money(cheapestSpeed) } })}</dd>
+            <dt>
+              {quote.value?.fulfillmentMode === 'pickup'
+                ? $t('frameleaf_prints_provider_walgreens_badge')
+                : $t('frameleaf_prints_delivery')}
+            </dt>
+            <dd>
+              {#if !quote.value}
+                …
+              {:else if quote.value.fulfillmentMode === 'pickup'}
+                {$t('frameleaf_prints_free_pickup')}
+              {:else}
+                {$t('frameleaf_prints_from', { values: { price: money(quote.value.totals.shipping) } })}
+              {/if}
+            </dd>
           </div>
           <div>
             <dt>{$t('frameleaf_prints_tax')}</dt>

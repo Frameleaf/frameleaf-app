@@ -9,9 +9,10 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { PrintStock } from 'src/dtos/print.dto.js';
 import { JobName, JobStatus, MlAdmissionRefusal } from 'src/enum.js';
 import { type PrintAssetFacts, type PrintOrderRow, PrintRepository } from 'src/repositories/print.repository.js';
-import { PrintUploadHttpError } from 'src/services/print-cloud.service.js';
+import { type CloudPrintQuoteRequest, PrintUploadHttpError } from 'src/services/print-cloud.service.js';
 import { PrintService, mapPrintOrder } from 'src/services/print.service.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
@@ -78,6 +79,62 @@ const orderRow = (overrides: Partial<PrintOrderRow> = {}): PrintOrderRow => ({
   ...overrides,
 });
 const line = { assetId: PHOTO, productId: 'prints', sizeId: '13x18', optionId: 'lustre', quantity: 2 };
+
+/** Cloud's catalogue: no 13 × 18 lustre extras, a size and a product this server has never heard of. */
+const stock: PrintStock = {
+  countryName: 'Canada',
+  unitSystem: 'metric',
+  currency: 'CAD',
+  taxRate: 0.05,
+  providers: [
+    { id: 'delivery', name: 'Home delivery', kind: 'delivery', payInStore: false, description: '', logoUrl: null },
+  ] as never,
+  countries: [{ code: 'CA', name: 'Canada', currency: 'CAD', unitSystem: 'metric', pickupAvailable: false }] as never,
+  products: [
+    {
+      id: 'prints',
+      name: 'Photo prints',
+      blurb: '',
+      optionLabel: 'Paper',
+      options: [{ id: 'lustre', label: 'Matte', add: 0 }],
+      sizes: [
+        { id: '13x18', long: 18, short: 13, price: 325 },
+        { id: '99x99', long: 99, short: 99, price: 1 },
+      ],
+    },
+    { id: 'mug', name: 'Mug', blurb: '', optionLabel: '', options: [], sizes: [] },
+  ] as never,
+  shippingSpeeds: [{ id: 'standard', name: 'Standard', minDays: 5, maxDays: 8, price: 899 }] as never,
+  bookSizes: [
+    { id: '28x21', label: '28 × 21 cm', softPrice: null, hardPrice: 6100, extraPagePrice: 80 },
+    { id: '20x20', label: '20 × 20 cm', softPrice: 3100, hardPrice: 4100, extraPagePrice: 60 },
+  ].map((size) => ({ ...size, fullPagePixels: 1650, page: { width: 28, height: 21 } })),
+  bookPages: { min: 24, max: 120, step: 2, included: 26 },
+  addressSearch: true,
+  calendarSizes: [{ id: 'wall-a4', label: 'Wall', price: 2600, page: { width: 21, height: 30 } }] as never,
+};
+/** A linked Cloud that prices every line at 325 and adds 899 delivery and 5% tax, plus what a test gives it. */
+const linkedCloud = <T extends object>(overrides: T) => ({
+  link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+  catalogue: vi.fn().mockResolvedValue(stock),
+  quote: vi.fn(({ items, fulfillmentMode }: CloudPrintQuoteRequest) => {
+    const subtotal = items.reduce((sum, { quantity }) => sum + 325 * quantity, 0);
+    const shipping = fulfillmentMode === 'pickup' ? 0 : 899;
+    const tax = Math.round((subtotal + shipping) * 0.05);
+    return Promise.resolve({
+      currency: 'CAD',
+      arrivesFrom: '2027-01-08',
+      arrivesTo: '2027-01-13',
+      lines: items.map(() => ({ unitPrice: 325, available: true })),
+      totals: { subtotal, shipping, tax, total: subtotal + shipping + tax },
+    });
+  }),
+  ...overrides,
+});
+/** Two prints at 325, delivered. */
+const CLOUD_TOTALS = { subtotal: 650, shipping: 899, tax: 77, total: 1626 };
+/** One book at 325, delivered. */
+const BOOK_TOTALS = { subtotal: 325, shipping: 899, tax: 61, total: 1285 };
 
 describe(PrintService.name, () => {
   let sut: PrintService;
@@ -167,6 +224,174 @@ describe(PrintService.name, () => {
     it('refuses photos hidden from this session', async () => {
       prints.getHiddenFromSession.mockResolvedValue(new Set([PHOTO]));
       await expect(sut.quote(auth, { items: [line] })).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('linked to Frameleaf Cloud', () => {
+    const order = {
+      items: [line],
+      speedId: 'standard' as const,
+      address,
+      consentAccepted: true,
+      paymentToken: null,
+      expectedTotal: CLOUD_TOTALS.total,
+      idempotencyKey: KEY,
+    };
+    const created = {
+      cloudOrderId: '11111111-1111-4111-8111-111111111111',
+      checkoutUrl: 'https://account.frameleaf.app/store?printCheckout=1',
+      checkoutMode: 'cloud_store',
+      totals: CLOUD_TOTALS,
+      uploadSlots: [],
+    };
+    const refusal = (status: number, message: string, reason?: string) =>
+      new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, status, message, {
+        code: 'invalid_request',
+        message,
+        retryable: false,
+        refusal: null,
+        detail: null,
+        data: reason ? { reason } : null,
+        requestId: null,
+      });
+
+    it('offers only what Cloud sells and this server can make', async () => {
+      Object.assign(sut, { printCloud: linkedCloud({}) });
+      const catalogue = await sut.getCatalogue(auth, 'CA');
+      expect(catalogue.sample).toBe(false);
+      expect(catalogue.products.map(({ id, sizes }) => [id, sizes.map((size) => size.id)])).toEqual([
+        ['prints', ['13x18']],
+      ]);
+      expect(catalogue.bookSizes.map(({ id, covers, softPrice }) => [id, covers, softPrice])).toEqual([
+        ['28x21', ['hard'], 6100],
+        ['20x20', ['soft', 'hard'], 3100],
+      ]);
+      expect(catalogue.calendarSizes.map(({ id }) => id)).toEqual(['wall-a4']);
+      expect(catalogue.shippingSpeeds.map(({ id }) => id)).toEqual(['standard']);
+      expect(catalogue.countries).toEqual(['Canada']);
+      expect(catalogue.addressSearch).toBe(true);
+    });
+
+    it('takes the smallest size when none is named, in whatever order Cloud lists them', async () => {
+      const [prints] = stock.products;
+      const sizes = [
+        { id: '20x25', long: 25, short: 20, price: 900 },
+        { id: '10x15', long: 15, short: 10, price: 100 },
+      ];
+      const catalogue = vi.fn().mockResolvedValue({ ...stock, products: [{ ...prints, sizes }] });
+      Object.assign(sut, { printCloud: linkedCloud({ catalogue }) });
+      const quote = await sut.quote(auth, { items: [{ ...line, sizeId: undefined }], country: 'CA' });
+      expect(quote.lines[0]).toMatchObject({ sizeId: '10x15', largestGoodSizeId: '20x25' });
+    });
+
+    it('says a photo can’t be had, not that it is too small, where Cloud sells no photo sizes', async () => {
+      const deliver = linkedCloud({}).quote;
+      const printCloud = linkedCloud({
+        catalogue: vi.fn().mockResolvedValue({ ...stock, products: [] }),
+        quote: vi.fn(async (body: CloudPrintQuoteRequest) => {
+          const quote = await deliver(body);
+          return { ...quote, lines: quote.lines.map((priced) => ({ ...priced, available: false })) };
+        }),
+      });
+      Object.assign(sut, { printCloud });
+      const quote = await sut.quote(auth, { items: [line], country: 'CA' });
+      expect(quote.lines[0]).toMatchObject({ available: false, unprintableReason: null });
+    });
+
+    it('looks up addresses through Cloud only', async () => {
+      const search = { input: '151 N State', countryCode: 'US', sessionToken: '0123456789abcdef' };
+      await expect(sut.searchAddresses(auth, search)).rejects.toMatchObject({ response: { code: 'unreachable' } });
+      const found = { suggestions: [{ id: 'a1', title: '151 N State St', detail: 'Chicago, IL' }] };
+      Object.assign(sut, { printCloud: linkedCloud({ searchAddresses: vi.fn().mockResolvedValue(found) }) });
+      await expect(sut.searchAddresses(auth, search)).resolves.toEqual(found);
+    });
+
+    it('never falls back to sample products or prices when Cloud does not answer', async () => {
+      Object.assign(sut, { printCloud: linkedCloud({ catalogue: vi.fn().mockRejectedValue(new Error('down')) }) });
+      await expect(sut.getCatalogue(auth, 'CA')).rejects.toMatchObject({ response: { code: 'unreachable' } });
+      await expect(sut.quote(auth, { items: [line] })).rejects.toMatchObject({ response: { code: 'unreachable' } });
+    });
+
+    it('charges at checkout what it quoted', async () => {
+      const printCloud = linkedCloud({ createOrder: vi.fn().mockResolvedValue(created) });
+      Object.assign(sut, { printCloud });
+      const quote = await sut.quote(auth, { items: [line], country: 'CA', speedId: 'standard' });
+      expect(quote.totals).toEqual(CLOUD_TOTALS);
+      expect(quote.lines[0]).toMatchObject({ unitPrice: 325, lineTotal: 650, available: true });
+      const placed = await sut.createOrder(auth, { ...order, expectedTotal: quote.totals.total });
+      expect(placed.totals).toEqual(quote.totals);
+      expect([placed.arrivesFrom, placed.arrivesTo]).toEqual(['2027-01-08', '2027-01-13']);
+    });
+
+    it('tells Cloud how many pages a book has, in the quote and in the order', async () => {
+      prints.getProject.mockResolvedValue({
+        id: 'book-1',
+        ownerId: ME,
+        kind: 'book',
+        title: 'Summer',
+        productId: '20x20',
+        pages: { sizeId: '20x20', cover: 'hard', pages: 40, coverId: PHOTO, title: 'Summer', spreads: [] },
+        trashedAt: null,
+      } as never);
+      const printCloud = linkedCloud({ createOrder: vi.fn().mockResolvedValue({ ...created, totals: BOOK_TOTALS }) });
+      Object.assign(sut, { printCloud });
+      const items = [{ projectId: 'book-1', productId: 'book', quantity: 1 }] as never;
+      await sut.quote(auth, { items });
+      await sut.createOrder(auth, { ...order, items, expectedTotal: BOOK_TOTALS.total });
+      const book = { productId: 'book', sizeId: '20x20', optionId: 'hard', quantity: 1, pages: 40 };
+      expect(printCloud.quote.mock.calls[0][0].items).toEqual([book]);
+      expect(printCloud.createOrder.mock.calls[0][1].items).toEqual([expect.objectContaining(book)]);
+    });
+
+    it('prices for pickup what can only be picked up', async () => {
+      const deliver = linkedCloud({}).quote;
+      const printCloud = linkedCloud({
+        quote: vi.fn(async (body: CloudPrintQuoteRequest) => {
+          const quote = await deliver(body);
+          const available = body.fulfillmentMode === 'pickup';
+          return { ...quote, lines: quote.lines.map((priced) => ({ ...priced, available })) };
+        }),
+      });
+      Object.assign(sut, { printCloud });
+      await expect(sut.quote(auth, { items: [line], country: 'US' })).resolves.toMatchObject({
+        fulfillmentMode: 'pickup',
+        totals: { shipping: 0 },
+      });
+      // Asked for delivery, or where there is no pickup, it says the line can't be had.
+      for (const asked of [
+        { country: 'US', fulfillmentMode: 'delivery' as const },
+        { country: 'US', speedId: 'express' as const },
+        { country: 'CA' },
+      ]) {
+        const quote = await sut.quote(auth, { items: [line], ...asked });
+        expect(quote).toMatchObject({ fulfillmentMode: 'delivery', lines: [{ available: false }] });
+      }
+      // Nor does a pickup price that can't be had take the delivery answer away.
+      const answer = printCloud.quote.getMockImplementation()!;
+      printCloud.quote.mockImplementation((body) =>
+        body.fulfillmentMode === 'pickup' ? Promise.reject(new Error('down')) : answer(body),
+      );
+      await expect(sut.quote(auth, { items: [line], country: 'US' })).resolves.toMatchObject({
+        fulfillmentMode: 'delivery',
+        lines: [{ available: false }],
+      });
+    });
+
+    it.each([
+      [refusal(422, 'Add a state or province.'), 'undeliverable', 'Add a state or province.'],
+      [refusal(409, 'No delivery there.', 'undeliverable'), 'undeliverable', 'No delivery there.'],
+      [refusal(409, 'Not sold there.', 'unavailable'), 'unavailable', 'Not sold there.'],
+    ])('passes on why Cloud refused: %s', async (error, code, message) => {
+      Object.assign(sut, { printCloud: linkedCloud({ createOrder: vi.fn().mockRejectedValue(error) }) });
+      await expect(sut.createOrder(auth, order)).rejects.toMatchObject({ status: 409, response: { code, message } });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'failed');
+    });
+
+    it('asks again when Cloud’s checkout costs more than the quote', async () => {
+      const createOrder = vi.fn().mockResolvedValue({ ...created, totals: { ...CLOUD_TOTALS, total: 9999 } });
+      Object.assign(sut, { printCloud: linkedCloud({ createOrder }) });
+      await expect(sut.createOrder(auth, order)).rejects.toMatchObject({ response: { code: 'price_changed' } });
+      expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'failed');
     });
   });
 
@@ -644,8 +869,7 @@ describe(PrintService.name, () => {
     });
 
     it('hands off delivery checkout to Frameleaf Cloud unified Store when linked without sandbox token', async () => {
-      const printCloud = {
-        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+      const printCloud = linkedCloud({
         createOrder: vi.fn().mockResolvedValue({
           cloudOrderId: '11111111-1111-4111-8111-111111111111',
           checkoutId: '22222222-2222-4222-8222-222222222222',
@@ -657,7 +881,7 @@ describe(PrintService.name, () => {
           status: 'awaiting_payment',
           paymentStatus: 'pending',
           currency: 'USD',
-          totals: { subtotal: 192, shipping: 521, tax: 57, total: 770 },
+          totals: CLOUD_TOTALS,
           uploadSlots: [],
         }),
         getOrder: vi.fn().mockResolvedValue({
@@ -674,7 +898,7 @@ describe(PrintService.name, () => {
           pickupCode: null,
           pickupStore: null,
           currency: 'USD',
-          totals: { subtotal: 192, shipping: 521, tax: 57, total: 770 },
+          totals: CLOUD_TOTALS,
           events: { ordered: '2026-12-21T15:00:00.000Z' },
           tracking: null,
           problem: null,
@@ -684,7 +908,7 @@ describe(PrintService.name, () => {
           arrivesFrom: null,
           arrivesTo: null,
         }),
-      };
+      });
       Object.assign(sut, { printCloud });
 
       const usQuote = await sut.quote(auth, { items: [line], country: 'US', speedId: 'standard' });
@@ -894,12 +1118,11 @@ describe(PrintService.name, () => {
     });
 
     it('maps FrameleafCloudError in createOrder to 503 unreachable and marks local pending row failed', async () => {
-      const printCloud = {
-        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+      const printCloud = linkedCloud({
         createOrder: vi
           .fn()
           .mockRejectedValue(new FrameleafCloudError(MlAdmissionRefusal.CloudUnavailable, 503, 'upstream down')),
-      };
+      });
       Object.assign(sut, { printCloud });
 
       await expect(
@@ -909,7 +1132,7 @@ describe(PrintService.name, () => {
           address,
           consentAccepted: true,
           paymentToken: null,
-          expectedTotal: 1005,
+          expectedTotal: CLOUD_TOTALS.total,
           idempotencyKey: KEY,
         }),
       ).rejects.toMatchObject({ status: 503, response: { code: 'unreachable' } });
@@ -918,8 +1141,7 @@ describe(PrintService.name, () => {
     });
 
     it('does not fabricate a local WG pickup code for live Cloud Walgreens pickup orders', async () => {
-      const printCloud = {
-        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+      const printCloud = linkedCloud({
         createOrder: vi.fn().mockResolvedValue({
           cloudOrderId: '33333333-3333-4333-8333-333333333333',
           checkoutId: '44444444-4444-4444-8444-444444444444',
@@ -934,7 +1156,7 @@ describe(PrintService.name, () => {
           totals: { subtotal: 186, shipping: 0, tax: 13, total: 199 },
           uploadSlots: [],
         }),
-      };
+      });
       Object.assign(sut, { printCloud });
       const pickupQuote = await sut.quote(auth, {
         items: [line],
@@ -982,8 +1204,7 @@ describe(PrintService.name, () => {
     });
 
     it('enforces idempotency integrity and restores failed -> pending on Cloud Store retry', async () => {
-      const printCloud = {
-        link: vi.fn().mockResolvedValue({ cloudUrl: 'https://account.frameleaf.app', instanceId: 'inst-1' }),
+      const printCloud = linkedCloud({
         createOrder: vi.fn().mockResolvedValue({
           cloudOrderId: '11111111-1111-4111-8111-111111111111',
           checkoutId: '22222222-2222-4222-8222-222222222222',
@@ -995,10 +1216,10 @@ describe(PrintService.name, () => {
           status: 'awaiting_payment',
           paymentStatus: 'pending',
           currency: 'CAD',
-          totals: { subtotal: 258, shipping: 699, tax: 48, total: 1005 },
+          totals: CLOUD_TOTALS,
           uploadSlots: [],
         }),
-      };
+      });
       Object.assign(sut, { printCloud });
 
       // Mismatched order on existing failed key is rejected with 409 idempotency.
@@ -1015,7 +1236,7 @@ describe(PrintService.name, () => {
           address,
           consentAccepted: true,
           paymentToken: null,
-          expectedTotal: 1005,
+          expectedTotal: CLOUD_TOTALS.total,
           idempotencyKey: KEY,
         }),
       ).rejects.toMatchObject({ status: 409, response: { code: 'idempotency' } });
@@ -1034,7 +1255,7 @@ describe(PrintService.name, () => {
         address,
         consentAccepted: true,
         paymentToken: null,
-        expectedTotal: 1005,
+        expectedTotal: CLOUD_TOTALS.total,
         idempotencyKey: KEY,
       });
       expect(prints.setPayment).toHaveBeenCalledWith(ORDER, 'pending');
@@ -1441,6 +1662,16 @@ describe(PrintService.name, () => {
         prints.purgeTrashedProjects.mockResolvedValue([]);
         mocks.user.get.mockResolvedValue({ id: ME, metadata: [] } as never);
         mocks.notification.create.mockResolvedValue({ id: 'n' } as never);
+      });
+
+      it('shows the days Cloud expects an order to arrive, and the quoted ones until it says', async () => {
+        const quoted = { _arrivesFrom: '2027-01-08', _arrivesTo: '2027-01-13' };
+        stored = paidOrder({ events: { ordered: at, ...quoted } });
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ arrivesFrom: null, arrivesTo: null }));
+        await expect(sut.syncOrder(stored)).resolves.toMatchObject({ events: quoted });
+        printCloud.getOrder.mockResolvedValue(cloudStatus({ arrivesFrom: '2027-01-11', arrivesTo: '2027-01-15' }));
+        await sut.syncOrder(stored);
+        expect(mapPrintOrder(stored)).toMatchObject({ arrivesFrom: '2027-01-11', arrivesTo: '2027-01-15' });
       });
 
       it.each([

@@ -70,7 +70,11 @@
 <div class="pb-line-options">
   <label for="{ids}-size"
     >{$t('frameleaf_prints_size')}
-    <select id="{ids}-size" value={size?.id} onchange={(event) => onChange({ sizeId: event.currentTarget.value })}>
+    <select
+      id="{ids}-size"
+      value={line.sizeId ?? size?.id}
+      onchange={(event) => onChange({ sizeId: event.currentTarget.value })}
+    >
       {#each product.sizes as entry (entry.id)}
         <option value={entry.id}>{entry.label} · {money(entry.price)}</option>
       {/each}
