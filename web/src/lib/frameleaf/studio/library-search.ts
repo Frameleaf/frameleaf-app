@@ -46,8 +46,14 @@ import type {
 
 /** One page of results. The bin grid is small; a person refines rather than scrolls far. */
 export const STUDIO_LIBRARY_PAGE_SIZE = 60;
-/** How many people and places the filters offer: favourite and named people first, places most used first. */
+/** How many people and places the filters offer: people in the picker's order, places most used first. */
 export const STUDIO_LIBRARY_FACET_LIMIT = 24;
+/**
+ * How many people are read to find the named ones: the picker's largest page. It lists favourites first,
+ * named or not, so a page of `STUDIO_LIBRARY_FACET_LIMIT` could be all unnamed favourites.
+ * ponytail: one page; read further pages if anyone ever has close to 1,000 unnamed favourites.
+ */
+const PEOPLE_PICKER_SIZE = 1000;
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -146,7 +152,7 @@ export const histogramMonths = (response: SearchHistogramResponseDto) =>
 
 /**
  * What the filters offer: named people only (an unnamed face cannot be told apart in a row of avatars),
- * places and months. People come from the People picker, which lists named people first: a search facet
+ * places and months. People come from the People picker, which lists favourites, then named people: a search facet
  * ranks unnamed faces with them, so in a large library those could use up every place.
  *
  * Each list is read on its own. One that cannot be read is left empty and reported through
@@ -165,7 +171,7 @@ export const studioLibraryFacets = async ({
 }): Promise<StudioLibraryFacets> => {
   const scope = { visibility: AssetVisibility.Timeline };
   const [people, places, months] = await Promise.allSettled([
-    api.getPeoplePicker({ size: STUDIO_LIBRARY_FACET_LIMIT }, { signal }),
+    api.getPeoplePicker({ size: PEOPLE_PICKER_SIZE }, { signal }),
     api.searchFacets(
       {
         searchFacetsDto: { ...scope, facets: [SearchFacetField.City], facetLimit: STUDIO_LIBRARY_FACET_LIMIT },
@@ -188,6 +194,7 @@ export const studioLibraryFacets = async ({
       people.status === 'fulfilled'
         ? people.value.people
             .filter((person) => UUID.test(person.id) && !!person.name.trim())
+            .slice(0, STUDIO_LIBRARY_FACET_LIMIT)
             .map((person) => ({
               id: person.id,
               name: person.name.trim(),

@@ -200,8 +200,26 @@ describe('FL-636 Studio library search', () => {
       },
       { signal: undefined },
     );
-    // the picker lists named people first, so unnamed faces cannot use up the places
-    expect(sdk.getPeoplePicker).toHaveBeenCalledWith({ size: 24 }, { signal: undefined });
+  });
+
+  it('offers up to 24 named people, however many unnamed favourites the picker lists before them', async () => {
+    const person = (index: number, name: string) => ({
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+      name,
+      updatedAt: '2026-07-01T00:00:00.000Z',
+      assetCount: 1,
+    });
+    const everyone = [
+      ...Array.from({ length: 30 }, (_, index) => person(index, '')),
+      ...Array.from({ length: 30 }, (_, index) => person(100 + index, `Person ${index}`)),
+    ];
+    const sdk = api({
+      getPeoplePicker: vi.fn(({ size = 500 }: { size?: number }) =>
+        Promise.resolve({ people: everyone.slice(0, size), hasNextPage: everyone.length > size }),
+      ),
+    });
+    const { people } = await studioLibraryFacets({ api: sdk as never, personThumbnailUrl: (id) => id });
+    expect(people.map(({ name }) => name)).toEqual(Array.from({ length: 24 }, (_, index) => `Person ${index}`));
   });
 
   it('still offers people when places or months cannot be read, and asks again next time', async () => {
