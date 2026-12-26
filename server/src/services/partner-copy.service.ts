@@ -652,8 +652,6 @@ export class PartnerCopyService extends BaseService {
       id: string;
       ownerId: string;
       livePhotoVideoId: string | null;
-      is_nsfw?: boolean | null;
-      visibility?: AssetVisibility;
     },
     copyId: string,
     targetOwnerId: string,
@@ -668,14 +666,8 @@ export class PartnerCopyService extends BaseService {
       Boolean(partnerSharedById) ||
       (Boolean(sharedSpaceId) &&
         (await this.partnerOriginRepository.isSpaceLockedSyncEnabled(sharedSpaceId!, source.ownerId)));
-    const lockReason = allowLocked
-      ? ((await locks.getCopyLockReason({ sourceAssetId: source.id, sourceOwnerId: source.ownerId })) ??
-        (source.is_nsfw
-          ? AssetLockReason.Detected
-          : source.visibility === AssetVisibility.Locked
-            ? AssetLockReason.Marked
-            : undefined))
-      : undefined;
+    const lockInput = { sourceAssetId: source.id, sourceOwnerId: source.ownerId, lockSensitive: !partnerSharedById };
+    const lockReason = allowLocked ? await locks.getCopyLockReason(lockInput) : undefined;
     if (source.livePhotoVideoId) {
       const motionId = await this.copyMotionPart(
         source.livePhotoVideoId,
@@ -723,12 +715,7 @@ export class PartnerCopyService extends BaseService {
         }
         // Partner copies and opted-in shared-space copies mirror Locked state; non-opted-in spaces never do.
         if (allowLocked && !origin.overriddenFields.includes(AssetOriginField.Visibility)) {
-          await locks.mirrorLockedState({
-            sourceAssetId: source.id,
-            sourceOwnerId: source.ownerId,
-            targetAssetId: copyId,
-            targetOwnerId,
-          });
+          await locks.mirrorLockedState({ ...lockInput, targetAssetId: copyId, targetOwnerId });
         }
         return detectOwnFaces;
       },
@@ -1150,6 +1137,7 @@ export class PartnerCopyService extends BaseService {
             sourceOwnerId: lockSourceOwnerId,
             targetAssetId: follower.id,
             targetOwnerId: follower.ownerId,
+            lockSensitive: !isPartnerCopy,
           });
         }
         if (apply.length > 0) {
@@ -1406,24 +1394,12 @@ export class PartnerCopyService extends BaseService {
   /* ------------------------------------------------------------------------ */
 
   /** Why an item may reach only members its owner shares Locked items with: Locked, sensitive or hidden by a rule. */
-  private async getSpaceLockReason(source: {
-    id: string;
-    ownerId: string;
-    is_nsfw: boolean;
-    visibility: AssetVisibility;
-  }): Promise<AssetLockReason | undefined> {
-    const reason = await BaseService.create(PartnerLockService, this).getCopyLockReason({
+  private getSpaceLockReason(source: { id: string; ownerId: string }): Promise<AssetLockReason | undefined> {
+    return BaseService.create(PartnerLockService, this).getCopyLockReason({
       sourceAssetId: source.id,
       sourceOwnerId: source.ownerId,
+      lockSensitive: true,
     });
-    return (
-      reason ??
-      (source.is_nsfw
-        ? AssetLockReason.Detected
-        : source.visibility === AssetVisibility.Locked
-          ? AssetLockReason.Marked
-          : undefined)
-    );
   }
 
   /**

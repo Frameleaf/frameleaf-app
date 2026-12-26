@@ -964,6 +964,19 @@ describe(ImageEnrichmentService.name, () => {
     expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SidecarWrite, data: { id: assetId } });
   });
 
+  it('sends a safe review to the copies of a sensitive item that has no lock of its own', async () => {
+    mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+    mocks.asset.getById.mockResolvedValue({ id: assetId, ownerId, exifInfo: { description: '' }, tags: [] } as never);
+    mocks.asset.unlock.mockResolvedValue([]);
+    mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([assetId]);
+
+    await sut.updateAssetEnrichment(authStub.admin, assetId, { action: AssetImageEnrichmentAction.MarkSafe });
+
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([
+      { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: assetId, fields: ['sensitive'] } },
+    ]);
+  });
+
   describe('the sensitive mark is the lock (FL-34)', () => {
     it.each([AssetImageEnrichmentAction.MarkNsfw, AssetImageEnrichmentAction.AcceptNsfwResult])(
       'admits manual %s before metadata writes',

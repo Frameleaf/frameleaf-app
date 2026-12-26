@@ -682,9 +682,11 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
           overriddenFields: [],
         },
       ]);
-      const createSpy = vi
-        .spyOn(BaseService, 'create')
-        .mockReturnValue({ getCopyLockReason: vi.fn().mockResolvedValue(reason) } as never);
+      mocks.asset.getLockReasons.mockResolvedValue([]);
+      const createSpy = vi.spyOn(BaseService, 'create');
+      if (reason) {
+        createSpy.mockReturnValue({ getCopyLockReason: vi.fn().mockResolvedValue(reason) } as never);
+      }
 
       await sut.handlePropagate({
         kind: 'asset',
@@ -744,6 +746,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
         sourceOwnerId: SHARER_ID,
         targetAssetId: COPY_1,
         targetOwnerId: MEMBER_ID,
+        lockSensitive: true,
       });
       createSpy.mockRestore();
     });

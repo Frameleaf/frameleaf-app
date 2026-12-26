@@ -733,6 +733,13 @@ export class ImageEnrichmentService extends BaseService {
     await this.clearSafeReviewTags(reviewed);
     await this.notifyAssetsUpdated(unlocked, auth.user.id);
     await this.recordPartnerUnlock(auth, unlocked);
+    // a sensitive item without a lock of its own still locks its Shared Space copies: they follow the review too
+    await recordAssetEdit(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      auth.user.id,
+      reviewed.map((member) => member.id).filter((memberId) => !unlocked.includes(memberId)),
+      [AssetOriginField.Sensitive],
+    );
     await this.afterAssetsUnlocked(unlocked, auth.user.id);
   }
   /**
