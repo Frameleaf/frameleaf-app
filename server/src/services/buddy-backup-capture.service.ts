@@ -27,7 +27,7 @@ import { CloudBackupKeyRepository } from 'src/repositories/cloud-backup-key.repo
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { BUDDY_CAPTURE_LOCK, lockFilePath } from 'src/repositories/physical-file.repository.js';
-import { DatabaseBackupService } from 'src/services/database-backup.service.js';
+import { DatabaseBackupService, isVanishedRelationError } from 'src/services/database-backup.service.js';
 import { companionFileName } from 'src/utils/asset-companion.js';
 import {
   BUDDY_BLOCK_BYTES,
@@ -117,6 +117,16 @@ export type BuddyCapture = {
 
 type PinnedOriginal = NonNullable<IDeleteFilesJob['original']>;
 type DerivedBackupPath = { path: string; role: string; assetId: string | null };
+interface BuddyCaptureOptions {
+  runId: string;
+  instanceId: string;
+  sequence: number;
+  previous: string | null;
+  ring: BuddyKeyring;
+  settings: BuddySettings;
+  checkpoint: () => Promise<void>;
+}
+
 /** One asset's records from the exported snapshot, read before any of its files. */
 type AssetPlan = {
   asset: CloudBackupAsset;
@@ -270,15 +280,19 @@ export class BuddyBackupCaptureService {
     return staged;
   }
 
-  async capture(options: {
-    runId: string;
-    instanceId: string;
-    sequence: number;
-    previous: string | null;
-    ring: BuddyKeyring;
-    settings: BuddySettings;
-    checkpoint: () => Promise<void>;
-  }): Promise<BuddyCapture> {
+  async capture(options: BuddyCaptureOptions): Promise<BuddyCapture> {
+    try {
+      return await this.captureSnapshot(options);
+    } catch (error) {
+      // FL-2449: the snapshot still lists a table replaced since, so its dump can never succeed. Start from a new one;
+      // like a resumed run, it reuses the blocks and references already kept for this run.
+      if (!isVanishedRelationError(error)) throw error;
+      this.logger.warn(`Buddy capture ${options.runId}: a table changed during the database dump; trying once more`);
+      return this.captureSnapshot(options);
+    }
+  }
+
+  private async captureSnapshot(options: BuddyCaptureOptions): Promise<BuddyCapture> {
     const previousCapture = await this.readCapture(options.runId);
     if (previousCapture) {
       if (options.settings.includeDerived && previousCapture.derivedInventoryVersion !== 1)

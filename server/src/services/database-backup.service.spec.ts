@@ -260,6 +260,47 @@ const runDatabaseBackupSpecs = () => {
       expect(mocks.storage.rename).not.toHaveBeenCalled();
     });
 
+    describe('a table or index swapped while pg_dump runs (FL-2449)', () => {
+      const pgDumpCalls = () =>
+        mocks.process.spawnDuplexStream.mock.calls.filter(([command]) => command.endsWith('/pg_dump'));
+      const failFirstDump = (stderr: string) => {
+        let failed = false;
+        mocks.process.spawnDuplexStream.mockImplementation((command) => {
+          if (command === 'gzip') return createGzip();
+          if (failed) return mockDuplex()(command, 0, completeDump, '');
+          failed = true;
+          return mockDuplex()('pg_dump', 1, 'partial', stderr);
+        });
+      };
+
+      it.each([
+        'ERROR:  cache lookup failed for index 21708',
+        'ERROR:  cache lookup failed for relation 21700',
+        'ERROR:  relation "public.geodata_places" does not exist',
+      ])('takes a routine backup once more and leaves no partial file: %s', async (reason) => {
+        failFirstDump(`pg_dump: error: query failed: ${reason}`);
+
+        await sut.handleBackupDatabase();
+
+        expect(pgDumpCalls()).toHaveLength(2);
+        expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\.sql\.gz\.tmp$/));
+        const files = await leftFiles();
+        expect(files).toEqual([expect.stringMatching(/\.sql\.gz$/)]);
+        await expect(sut.verifyDatabaseBackup(local(files[0]))).resolves.toBeUndefined();
+      });
+
+      it('does not repeat a dump of an exported snapshot, which would fail the same way', async () => {
+        failFirstDump('pg_dump: error: query failed: ERROR:  cache lookup failed for index 21708');
+
+        await expect(sut.createDatabaseBackup('buddy-', { snapshot: '00000003-00000002-1' })).rejects.toThrow(
+          'cache lookup failed for index 21708',
+        );
+
+        expect(pgDumpCalls()).toHaveLength(1);
+        expect(await leftFiles()).toEqual([]);
+      });
+    });
+
     it('fails and leaves no backup file when the dump stops before its end (FL-298)', testTruncatedDump);
     async function testTruncatedDump() {
       mocks.process.spawnDuplexStream.mockImplementation((command) =>
