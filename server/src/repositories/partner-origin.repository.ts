@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Kysely, Transaction, sql } from 'kysely';
+import { omit, pick } from 'lodash-es';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash } from 'node:crypto';
 import {
@@ -24,6 +25,7 @@ import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { lockedAssetIdExists } from 'src/utils/locked.js';
+import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { activeScopes, inScope, partnerScopePredicate } from 'src/utils/partner-scope.js';
 import { savedDevelopId } from 'src/utils/saved-develop.js';
 /** What kind of copy an origin row describes (FL-326, spec §4.2). */
@@ -534,23 +536,45 @@ export class PartnerOriginRepository {
   }
   /**
    * The source's sensitive flag and the verdict and review behind it, or none when it has none. The copy's generated
-   * description stays its own: a copy without one is still described later.
+   * description and its record of the tags applied to it stay its own: a copy without a description is still described
+   * later. A failed check says nothing about the item, so the copy keeps the verdict it had.
    */
   private async copySensitiveVerdict(trx: Kysely<DB>, sourceAssetId: string, copyAssetId: string) {
+    const read = async (assetId: string) => {
+      const { rows } = await sql<{ isNsfw: boolean; metadata: { nsfwDetection?: Record<string, unknown> } | null }>`
+        SELECT asset.is_nsfw AS "isNsfw", m.value AS metadata FROM asset
+        LEFT JOIN asset_metadata m ON m."assetId" = asset.id AND m.key = ${AssetMetadataKey.MlEnrichment}
+        WHERE asset.id = ${assetId}::uuid
+      `.execute(trx);
+      return rows[0];
+    };
+    const source = await read(sourceAssetId);
+    const copy = await read(copyAssetId);
+    const verdict = source?.metadata?.nsfwDetection;
+    if (!source || !copy || (!source.isNsfw && verdict?.status === 'failed' && !verdict.review)) {
+      return;
+    }
+    const { nsfwDetection: own, ...rest } = copy.metadata ?? {};
+    const applied = ['appliedTagHash', 'appliedTagValues'];
+    const nsfwDetection = {
+      ...omit(verdict, applied, 'sourceIsNsfw'),
+      ...(verdict?.status === 'success' && pick(own, applied)),
+    };
+    const next = { ...rest, ...(verdict && { nsfwDetection }) };
+    if ((deriveIsNsfwFromMetadata(next) ?? false) !== source.isNsfw) {
+      // the copy's own description says otherwise, and a later save would bring that back
+      Object.assign(next, { nsfwDetection: { ...nsfwDetection, sourceIsNsfw: source.isNsfw } });
+    }
+    if (copy.metadata || Object.keys(next).length > 0) {
+      const value = JSON.stringify(next);
+      await sql`
+        INSERT INTO asset_metadata ("assetId", key, value)
+        VALUES (${copyAssetId}::uuid, ${AssetMetadataKey.MlEnrichment}, ${value}::text::jsonb)
+        ON CONFLICT ("assetId", key) DO UPDATE SET value = excluded.value
+      `.execute(trx);
+    }
     await sql`
-      UPDATE asset_metadata SET value = value - 'nsfwDetection'
-      WHERE "assetId" = ${copyAssetId}::uuid AND key = ${AssetMetadataKey.MlEnrichment}
-    `.execute(trx);
-    await sql`
-      INSERT INTO asset_metadata ("assetId", key, value)
-      SELECT ${copyAssetId}::uuid, key, jsonb_build_object('nsfwDetection', value -> 'nsfwDetection')
-      FROM asset_metadata
-      WHERE "assetId" = ${sourceAssetId}::uuid AND key = ${AssetMetadataKey.MlEnrichment} AND value ? 'nsfwDetection'
-      ON CONFLICT ("assetId", key) DO UPDATE SET value = asset_metadata.value || excluded.value
-    `.execute(trx);
-    await sql`
-      UPDATE asset copy SET is_nsfw = source.is_nsfw FROM asset source
-      WHERE source.id = ${sourceAssetId}::uuid AND copy.id = ${copyAssetId}::uuid AND copy.is_nsfw <> source.is_nsfw
+      UPDATE asset SET is_nsfw = ${source.isNsfw} WHERE id = ${copyAssetId}::uuid AND is_nsfw <> ${source.isNsfw}
     `.execute(trx);
   }
   /** FL-1287: the live source a copy shares its generated files with. A copy whose source is gone or trashed has none. */
