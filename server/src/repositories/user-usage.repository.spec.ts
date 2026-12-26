@@ -16,7 +16,7 @@ describe('UserRepository.updateUsage', () => {
     await Promise.all([sut.updateUsage(owner, -5), sut.updateUsage(owner, -7), sut.updateUsage(other, 3)]);
     await sut.updateUsage(owner, 2);
 
-    expect(deltas(queries).toSorted()).toEqual([-12, 2, 3].toSorted());
+    expect(deltas(queries).toSorted((a, b) => Number(a) - Number(b))).toEqual([-12, 2, 3]);
   });
 
   it('adds changes that arrive during a write into the next one', async () => {
