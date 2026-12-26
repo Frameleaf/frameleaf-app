@@ -4,6 +4,7 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { PersonCopyUndo, PersonOriginRow } from 'src/repositories/partner-origin.repository.js';
 import type { FaceCorrection, PartnerPersonLink } from 'src/repositories/person.repository.js';
 import { JobName } from 'src/enum.js';
+import { afterJobCommit } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
 import { asDateString } from 'src/utils/date.js';
 import {
@@ -439,10 +440,89 @@ export class PartnerPeopleService extends BaseService {
     return personGroupId;
   }
 
-  /** Select only after face writes settle; the recipient's existing featured face stays their choice. */
-  private async queueMissingThumbnails(ownerId: string, personGroupIds: string[]) {
+  /**
+   * Shows copied people with the picture their source already has. Returns the ones that share it now, and of those
+   * the ones that did not before.
+   */
+  async shareSourceThumbnails(ownerId: string, personGroupIds: string[]) {
+    const shared = await this.partnerOriginRepository.shareSourceThumbnails(ownerId, personGroupIds);
+    const changed = shared.filter(({ path, previousPath }) => path !== previousPath);
+    const files = changed.map(({ previousPath }) => previousPath).filter(Boolean);
+    if (files.length > 0) {
+      await this.jobRepository.collectFollowups(() =>
+        this.jobRepository.queue({ name: JobName.FileDelete, data: { files } }),
+      );
+    }
+    if (changed.length > 0) {
+      await afterJobCommit(() => {
+        for (const { personGroupId } of changed) {
+          this.websocketRepository.clientSend('on_person_thumbnail', ownerId, personGroupId);
+        }
+        return Promise.resolve();
+      });
+    }
+    return {
+      shared: shared.map(({ personGroupId }) => personGroupId),
+      changed: changed.map(({ personGroupId }) => personGroupId),
+    };
+  }
+
+  /** A person's thumbnail was made: their copies, and the copies of those (A to B to C), show the same file. */
+  async passOnThumbnail(ownerId: string, personGroupId: string): Promise<void> {
+    const seen = new Set<string>([`${ownerId}/${personGroupId}`]);
+    const queue = [{ ownerId, personGroupId }];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const followers = await this.partnerOriginRepository.getPersonFollowers(current.ownerId, current.personGroupId);
+      for (const follower of followers) {
+        const key = `${follower.ownerId}/${follower.personGroupId}`;
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        const changed = await this.queueMissingThumbnails(follower.ownerId, [follower.personGroupId]);
+        if (changed.length > 0) {
+          queue.push({ ownerId: follower.ownerId, personGroupId: follower.personGroupId });
+        }
+      }
+    }
+  }
+
+  /**
+   * The people among `personGroupIds` whose source will still hand its thumbnail over: when it is made, or with the
+   * photo it is from. ponytail: should neither ever come, the nightly "Missing" scan renders one from the photos here.
+   */
+  private async getPeopleAwaitingThumbnail(ownerId: string, personGroupIds: string[]): Promise<Set<string>> {
+    const awaiting = new Set<string>();
+    const rows = await this.partnerOriginRepository.getPeopleAwaitingSourceThumbnail(ownerId, personGroupIds);
+    for (const { personGroupId, partnerSharedById, sharedSpaceId, coverAssetId } of rows) {
+      const coming =
+        !coverAssetId ||
+        (sharedSpaceId
+          ? await this.partnerOriginRepository.isAssetInSpace(sharedSpaceId, coverAssetId)
+          : !!partnerSharedById &&
+            (await this.partnerOriginRepository.isInPartnerScope(coverAssetId, partnerSharedById, ownerId)));
+      if (coming) {
+        awaiting.add(personGroupId);
+      }
+    }
+    return awaiting;
+  }
+
+  /**
+   * Shares the source's thumbnail where there is one, and queues a render only for people who will not get it. Select
+   * only after face writes settle; the recipient's existing featured face stays their choice.
+   */
+  private async queueMissingThumbnails(ownerId: string, mappedIds: string[]): Promise<string[]> {
+    if (mappedIds.length === 0) {
+      return [];
+    }
+    const { shared, changed } = await this.shareSourceThumbnails(ownerId, mappedIds);
+    const unshared = mappedIds.filter((id) => !shared.includes(id));
+    const awaiting = await this.getPeopleAwaitingThumbnail(ownerId, unshared);
+    const personGroupIds = unshared.filter((id) => !awaiting.has(id));
     if (personGroupIds.length === 0) {
-      return;
+      return changed;
     }
     const selected = await this.personRepository
       .selectionForThumbnails(false, ownerId)
@@ -454,6 +534,7 @@ export class PartnerPeopleService extends BaseService {
         this.jobRepository.queueAll(selected.map(({ data }) => ({ name: JobName.PersonGenerateThumbnail, data }))),
       );
     }
+    return changed;
   }
 
   /** FL-856: the recipient's own person linked to the same account as the partner's person, if any. */
