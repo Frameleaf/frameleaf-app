@@ -27,6 +27,15 @@ export function writeSavedAddress(address: PrintAddress, storage: Storage | unde
   }
 }
 
+/**
+ * What the consent step of a household checkout asks; Frameleaf Cloud keeps it with the order. Change it
+ * whenever the wording changes. v1 asked only to share the files; v2 adds the Photo Printing Terms, the
+ * right to print the photos and, for pickup, the Walgreens licence and terms.
+ */
+export const PRINT_CONSENT_VERSION = 'prints-share-v2';
+export const PRINT_TERMS_URL = 'https://frameleaf.app/legal/photo-printing-terms';
+export const WALGREENS_TERMS_URL = 'https://www.walgreens.com/topic/help/generalhelp/termsofuse.jsp';
+
 /** What a client gallery order may hold (the server refuses more). */
 export const GALLERY_MAX_LINES = 50;
 export const GALLERY_MAX_COPIES = 20;

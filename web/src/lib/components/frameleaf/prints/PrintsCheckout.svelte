@@ -17,7 +17,13 @@
     type PrintPickupStore,
   } from '$lib/frameleaf/prints/api';
   import { printBasket, toPrintLine, userKey } from '$lib/frameleaf/prints/basket.svelte';
-  import { ATTEMPT_KEY, CheckoutAttempt, readSavedAddress, writeSavedAddress } from '$lib/frameleaf/prints/checkout';
+  import {
+    ATTEMPT_KEY,
+    CheckoutAttempt,
+    PRINT_CONSENT_VERSION,
+    readSavedAddress,
+    writeSavedAddress,
+  } from '$lib/frameleaf/prints/checkout';
   import {
     addressComplete,
     addressLines,
@@ -201,7 +207,7 @@
             fulfillmentMode: 'pickup',
             pickupStore: selectedStore,
             consentAccepted: true,
-            consentVersion: 'prints-share-v1',
+            consentVersion: PRINT_CONSENT_VERSION,
             returnUrl,
             address: {
               name: pickupName.trim(),
@@ -225,7 +231,7 @@
             providerId: 'delivery',
             fulfillmentMode: 'delivery',
             consentAccepted: true,
-            consentVersion: 'prints-share-v1',
+            consentVersion: PRINT_CONSENT_VERSION,
             returnUrl,
             address: {
               ...blankAddress(),
@@ -679,12 +685,16 @@
             {/if}
           </dl>
 
-          <PrintsConsentStep
-            bind:accepted={consentAccepted}
-            {photoCount}
-            partnerName={isPickup ? $t('frameleaf_prints_partner_walgreens') : $t('frameleaf_prints_partner_delivery')}
-            {isPickup}
-          />
+          {#key isPickup}
+            <PrintsConsentStep
+              bind:accepted={consentAccepted}
+              {photoCount}
+              partnerName={isPickup
+                ? $t('frameleaf_prints_partner_walgreens')
+                : $t('frameleaf_prints_partner_delivery')}
+              {isPickup}
+            />
+          {/key}
 
           {#if isPickup}
             <p class="pb-muted">
