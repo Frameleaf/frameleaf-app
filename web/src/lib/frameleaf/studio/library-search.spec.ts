@@ -49,6 +49,7 @@ const api = (overrides: Record<string, unknown> = {}) => ({
   searchAssets: vi.fn().mockResolvedValue(page([asset('recent')])),
   searchFacets: vi.fn().mockResolvedValue({ facets: [], total: 0 }),
   searchHistogram: vi.fn().mockResolvedValue({ buckets: [], granularity: SearchHistogramGranularity.Month, total: 0 }),
+  getPeoplePicker: vi.fn().mockResolvedValue({ people: [], hasNextPage: false }),
   ...overrides,
 });
 
@@ -160,18 +161,16 @@ describe('FL-636 Studio library search', () => {
 
   it('offers named people only, with places and months newest first', async () => {
     const sdk = api({
+      getPeoplePicker: vi.fn().mockResolvedValue({
+        people: [
+          { id: PERSON, name: ' Jamie ', updatedAt: '2026-07-01T00:00:00.000Z', assetCount: 4 },
+          { id: '22222222-2222-4222-8222-222222222222', name: '', updatedAt: null, assetCount: 9 },
+        ],
+        hasNextPage: false,
+      }),
       searchFacets: vi.fn().mockResolvedValue({
         total: 9,
-        facets: [
-          {
-            fieldName: SearchFacetField.People,
-            counts: [
-              { value: PERSON, label: 'Jamie', count: 4 },
-              { value: '22222222-2222-4222-8222-222222222222', label: '', count: 9 },
-            ],
-          },
-          { fieldName: SearchFacetField.City, counts: [{ value: 'Banff', count: 3 }] },
-        ],
+        facets: [{ fieldName: SearchFacetField.City, counts: [{ value: 'Banff', count: 3 }] }],
       }),
       searchHistogram: vi.fn().mockResolvedValue({
         granularity: SearchHistogramGranularity.Month,
@@ -196,11 +195,51 @@ describe('FL-636 Studio library search', () => {
       {
         searchFacetsDto: expect.objectContaining({
           visibility: AssetVisibility.Timeline,
-          facets: [SearchFacetField.People, SearchFacetField.City],
+          facets: [SearchFacetField.City],
         }),
       },
       { signal: undefined },
     );
+    // the picker lists named people first, so unnamed faces cannot use up the places
+    expect(sdk.getPeoplePicker).toHaveBeenCalledWith({ size: 24 }, { signal: undefined });
+  });
+
+  it('still offers people when places or months cannot be read, and asks again next time', async () => {
+    const sdk = api({
+      getPeoplePicker: vi.fn().mockResolvedValue({
+        people: [{ id: PERSON, name: 'Jamie', updatedAt: '2026-07-01T00:00:00.000Z', assetCount: 4 }],
+        hasNextPage: false,
+      }),
+      searchHistogram: vi.fn().mockRejectedValue(new Error('timed out')),
+    });
+    const services = createStudioLibraryServices({
+      language: () => 'en',
+      elevated: () => false,
+      offered: () => [],
+      adopt: () => Promise.resolve(),
+      personThumbnailUrl: (id) => `/people/${id}`,
+      api: sdk as never,
+    });
+    const first = await services.libraryFacets();
+    expect(first.people.map((person) => person.name)).toEqual(['Jamie']);
+    expect(first.months).toEqual([]);
+
+    sdk.searchHistogram.mockResolvedValue({
+      granularity: SearchHistogramGranularity.Month,
+      total: 5,
+      buckets: [{ date: '2026-07-01', count: 5 }],
+    });
+    const second = await services.libraryFacets();
+    expect(second.months).toEqual([{ value: '2026-07', count: 5 }]);
+    // everything was read, so the answer is kept
+    await services.libraryFacets();
+    expect(sdk.searchHistogram).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails when nothing the filters offer can be read', async () => {
+    const down = () => vi.fn().mockRejectedValue(new Error('offline'));
+    const sdk = api({ getPeoplePicker: down(), searchFacets: down(), searchHistogram: down() });
+    await expect(studioLibraryFacets({ api: sdk as never, personThumbnailUrl: (id) => id })).rejects.toThrow('offline');
   });
 
   it('turns a month into its exact range and ignores empty histogram months', () => {
@@ -311,7 +350,7 @@ describe('FL-636 adopting library results into the session', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValue({ facets: [], total: 0 });
     const { services } = setup(api({ searchFacets }));
-    await expect(services.libraryFacets()).rejects.toThrow('offline');
+    expect((await services.libraryFacets()).places).toEqual([]);
     await services.libraryFacets();
     await services.libraryFacets();
     expect(searchFacets).toHaveBeenCalledTimes(2);
