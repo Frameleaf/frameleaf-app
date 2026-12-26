@@ -1241,16 +1241,19 @@ export class PreservationRepository {
         .where('id', '=', anyUuid(tagIds))
         .where('userId', '=', ownerId)
         .execute();
+      // only a picture beside the link: one in the trash (or gone again since) leaves the link without it
       const preview = bindings.previewAssetId
         ? await db
             .selectFrom('asset')
-            .select('id')
+            .select(['id', 'ownerId', 'deletedAt'])
             .where('id', '=', bindings.previewAssetId)
-            .where('ownerId', '=', ownerId)
-            .where('deletedAt', 'is', null)
             .executeTakeFirst()
         : null;
-      if (albums.length !== albumIds.length || tags.length !== tagIds.length || (bindings.previewAssetId && !preview))
+      if (
+        albums.length !== albumIds.length ||
+        tags.length !== tagIds.length ||
+        (preview && preview.ownerId !== ownerId)
+      )
         throw new PreservationPackageError('bookmark_bindings_unavailable', 'Bookmark organization is unavailable');
       let existing = await db
         .selectFrom('bookmark')
@@ -1277,7 +1280,7 @@ export class PreservationRepository {
         libraryScope: source.libraryScope,
         isArchived: source.isArchived,
         isLocked: source.isLocked,
-        previewAssetId: bindings.previewAssetId,
+        previewAssetId: preview && !preview.deletedAt ? preview.id : null,
         source: source.source ? jsonb(source.source) : null,
       };
       assertExecutionActive();

@@ -1882,6 +1882,39 @@ describe(StudioExportRepository.name, () => {
       expect(version!.privacy).toEqual(expect.objectContaining({ lockReason: AssetLockReason.Marked }));
     });
 
+    it('keeps a result Locked when its source locks again before the result is decrypted', async () => {
+      const context = setup();
+      const { user } = await context.ctx.newUser();
+      await defaultDatabase
+        .insertInto('locked_encryption')
+        .values({ userId: user.id, mode: 'pin', status: 'on', recoveryKeyCreatedAt: new Date() })
+        .execute();
+      const sources = [await ownSource(context.ctx, user.id)];
+      const staged = await stagedExport(context, user.id, sources);
+      const resultId = (await context.sut.publish(publication(staged, sources))).createdAssetId!;
+      const pending = async () =>
+        (
+          await defaultDatabase
+            .selectFrom('asset_lock')
+            .select('pendingUnlockAt')
+            .where('assetId', '=', resultId)
+            .executeTakeFirst()
+        )?.pendingUnlockAt;
+
+      await context.assets.lock([sources[0].id], AssetLockReason.Marked, user.id);
+      // the source has left Locked; the result is still waiting for its files to be decrypted
+      await defaultDatabase.deleteFrom('asset_lock').where('assetId', '=', sources[0].id).execute();
+      await defaultDatabase
+        .updateTable('asset_lock')
+        .set({ pendingUnlockAt: new Date() })
+        .where('assetId', '=', resultId)
+        .execute();
+      expect(await pending()).toBeInstanceOf(Date);
+
+      await context.assets.lock([sources[0].id], AssetLockReason.Marked, user.id);
+      expect(await pending()).toBeNull();
+    });
+
     it('unlocks the results again once their last locked source is unlocked (FL-195 follow-up)', async () => {
       const context = setup();
       const { user } = await context.ctx.newUser();

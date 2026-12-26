@@ -103,6 +103,22 @@ describe('waitable editor relink commit', () => {
     await session.dispose();
   });
 
+  it('accepts the save when the lease is renewed while it is under way', async () => {
+    const { session, api, pending } = await fixture();
+    const save = deferred<{ revision: number; digest: string; lease: typeof lease }>();
+    api.save.mockReturnValue(save.promise);
+    const commit = session.commitEditorDraft(graphB, 3, session.state.project.graphVersion!);
+    const renewed = { ...lease, expiresAt: '2100-01-01T00:01:00Z' };
+    api.acquireLease.mockResolvedValue(renewed);
+    for (const timer of pending) {
+      timer();
+    }
+    await vi.waitFor(() => expect(session.state.project.leaseExpiresAt).toBe(renewed.expiresAt));
+    save.resolve({ revision: 4, digest: 'c'.repeat(64), lease: renewed });
+    await expect(commit).resolves.toMatchObject({ status: 'saved', revision: 4 });
+    await session.dispose();
+  });
+
   it('reconciles a lost save response through the existing read path without resubmitting B', async () => {
     const { session, api } = await fixture();
     api.save.mockRejectedValue(new Error('response lost'));

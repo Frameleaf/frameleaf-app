@@ -678,14 +678,14 @@ export class WorkflowRepository {
       workflowId: string;
       stepId: string;
     }>`SELECT DISTINCT w."workflowId",w."stepId" FROM workflow_run_wait w JOIN workflow f ON f.id=w."workflowId" AND f.enabled
-      WHERE w.reason='limit' AND w."resumedAt" IS NULL`.execute(this.db);
+      WHERE w.reason='limit' AND w."resumedAt" IS NULL AND w."finishedAt" IS NULL`.execute(this.db);
     return rows;
   }
 
   /** Releases the oldest queued rate-limit turns up to the remaining capacity in `windowMs`. */
   async releaseLimitTurns(workflowId: string, stepId: string, count: number, windowMs: number) {
     const { rows } = await sql<WorkflowRunWait>`UPDATE workflow_run_wait SET "resumedAt"=now() WHERE id IN (
-        SELECT id FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "stepId"=${stepId} AND reason='limit' AND "resumedAt" IS NULL
+        SELECT id FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "stepId"=${stepId} AND reason='limit' AND "resumedAt" IS NULL AND "finishedAt" IS NULL
         ORDER BY "createdAt" LIMIT GREATEST(0, ${count}::int - (SELECT count(*) FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid
           AND "stepId"=${stepId} AND reason='limit' AND "resumedAt" > now() - ${windowMs}::double precision * interval '1 millisecond'))
       ) RETURNING *`.execute(this.db);
@@ -726,7 +726,7 @@ export class WorkflowRepository {
       resumeAt: Date;
     }>`SELECT w.id,w."workflowId",f.name AS "workflowName",w."assetId",w."createdAt",w."resumeAt" FROM workflow_run_wait w
       JOIN workflow f ON f.id=w."workflowId"
-      WHERE w."ownerId"=${ownerId}::uuid AND w.reason='ask' AND w."resumedAt" IS NULL AND w.answer IS NULL
+      WHERE w."ownerId"=${ownerId}::uuid AND w.reason='ask' AND w."resumedAt" IS NULL AND w."finishedAt" IS NULL AND w.answer IS NULL
       ORDER BY w."createdAt" LIMIT ${limit}::int`.execute(this.db);
     return rows;
   }
@@ -735,7 +735,9 @@ export class WorkflowRepository {
   async answerApproval(ownerId: string, id: string, answer: 'yes' | 'no'): Promise<boolean> {
     const { rows } =
       await sql`UPDATE workflow_run_wait SET answer=${answer} WHERE id=${id}::uuid AND "ownerId"=${ownerId}::uuid
-      AND reason='ask' AND "resumedAt" IS NULL AND answer IS NULL RETURNING id`.execute(this.db);
+      AND reason='ask' AND "resumedAt" IS NULL AND "finishedAt" IS NULL AND answer IS NULL RETURNING id`.execute(
+        this.db,
+      );
     return rows.length > 0;
   }
 
@@ -743,7 +745,7 @@ export class WorkflowRepository {
   async countWaiting(workflowId: string): Promise<number> {
     const { rows } = await sql<{
       count: string;
-    }>`SELECT count(*) AS count FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "resumedAt" IS NULL`.execute(
+    }>`SELECT count(*) AS count FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "resumedAt" IS NULL AND "finishedAt" IS NULL`.execute(
       this.db,
     );
     return Number(rows[0]?.count ?? 0);
@@ -752,7 +754,7 @@ export class WorkflowRepository {
   /** Deletes all unresumed waiting runs for `workflowId` and returns how many were removed. */
   async cancelWaiting(workflowId: string): Promise<number> {
     const { rows } =
-      await sql`DELETE FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "resumedAt" IS NULL RETURNING id`.execute(
+      await sql`DELETE FROM workflow_run_wait WHERE "workflowId"=${workflowId}::uuid AND "resumedAt" IS NULL AND "finishedAt" IS NULL RETURNING id`.execute(
         this.db,
       );
     return rows.length;

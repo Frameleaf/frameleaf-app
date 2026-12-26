@@ -66,7 +66,7 @@ import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { MediaService } from 'src/services/media.service.js';
-import { PartnerCopyService, recordAssetEdit } from 'src/services/partner-copy.service.js';
+import { COPY_AFTER_DELETION_MS, PartnerCopyService, recordAssetEdit } from 'src/services/partner-copy.service.js';
 import { PartnerService } from 'src/services/partner.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { checkAccess } from 'src/utils/access.js';
@@ -1088,6 +1088,42 @@ describe(PartnerCopyService.name, () => {
           data: { sourceAlbumId: copyId, targetOwnerId: carol.id, partnerSharedById: bob.id },
         },
       ]);
+    });
+
+    it('copies again once the copy removed before is deleted, however late that is', async () => {
+      const { sut, ctx } = setup();
+      const { user: alice } = await ctx.newUser();
+      const { user: bob } = await ctx.newUser();
+      const source = await newSourceAsset(ctx, alice.id);
+      await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+      const copyId = (await sut.copyAsset(source.id, bob.id, alice.id))!;
+      // as `handleRemovePartnerCopies` leaves it until its AssetDelete job has run
+      await db.updateTable('asset').set({ status: AssetStatus.Deleted }).where('id', '=', copyId).execute();
+      await sql`DELETE FROM asset_origin WHERE "assetId" = ${copyId}::uuid`.execute(db);
+      const { queue } = ctx.getMock(JobRepository);
+      const job = { sourceAssetId: source.id, targetOwnerId: bob.id, partnerSharedById: alice.id };
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        queue.mockClear();
+        await expect(sut.handleCopyAsset(job)).resolves.toBe('skipped');
+        expect(queue).toHaveBeenCalledExactlyOnceWith({
+          name: JobName.PartnerCopyAsset,
+          data: { ...job, delay: COPY_AFTER_DELETION_MS },
+        });
+      }
+
+      await db.deleteFrom('asset').where('id', '=', copyId).execute();
+      queue.mockClear();
+      await expect(sut.handleCopyAsset(job)).resolves.toBe('success');
+      const copies = await db.selectFrom('asset').select('id').where('ownerId', '=', bob.id).execute();
+      expect(copies).toHaveLength(1);
+
+      // Bob deletes this one: it is neither waited for nor made again, while it is being deleted or after
+      await db.updateTable('asset').set({ status: AssetStatus.Deleted }).where('id', '=', copies[0].id).execute();
+      await expect(sut.handleCopyAsset(job)).resolves.toBe('skipped');
+      await db.deleteFrom('asset').where('id', '=', copies[0].id).execute();
+      await expect(sut.handleCopyAsset(job)).resolves.toBe('skipped');
+      expect(queue).not.toHaveBeenCalled();
     });
 
     it('stops following when the partnership ends; the partner keeps every copy', async () => {

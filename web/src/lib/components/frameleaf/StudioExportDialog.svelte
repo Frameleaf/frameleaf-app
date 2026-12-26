@@ -253,8 +253,11 @@
   const photo = $derived(STUDIO_STILL_FORMATS.includes(format));
   /** FL-105: the project's sound alone; it has no picture settings and no captions. */
   const audioOnly = $derived(STUDIO_AUDIO_FORMATS.includes(format));
+  /** The video size to return to after trying sound alone, which has none. */
+  let sizeBeforeAudio: StudioExportResolution | null = null;
   $effect(() => {
     if (photo) {
+      sizeBeforeAudio = null;
       color = StudioExportColor.Preserve;
       resolution = StudioExportResolution.Original;
       quality = StudioExportQuality.High;
@@ -262,11 +265,18 @@
       smoothFactor = null;
     } else if (audioOnly) {
       color = StudioExportColor.Preserve;
+      sizeBeforeAudio ??= untrack(() => resolution);
       resolution = StudioExportResolution.$720P;
       declarePqMastering = false;
       smoothFactor = null;
-    } else if (resolution === StudioExportResolution.Original) {
-      resolution = fittingSizes[0];
+    } else {
+      if (sizeBeforeAudio) {
+        resolution = sizeBeforeAudio;
+        sizeBeforeAudio = null;
+      }
+      if (resolution === StudioExportResolution.Original) {
+        resolution = fittingSizes[0];
+      }
     }
   });
   let color = $state<StudioExportColor>(StudioExportColor.Preserve);
@@ -458,6 +468,7 @@
 
     chosen = false;
     const start = startingChoice();
+    sizeBeforeAudio = null;
     format = start.format;
     color = StudioExportColor.Preserve;
     resolution = start.resolution;
@@ -816,6 +827,7 @@
   );
   const applyPreset = (preset: (typeof presets)[number]) => {
     chosen = true;
+    sizeBeforeAudio = null;
     format = preset.format;
     color = StudioExportColor.Preserve;
     resolution = presetResolution(preset);

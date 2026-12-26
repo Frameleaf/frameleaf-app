@@ -15,6 +15,7 @@ import {
 } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import {
+  COPY_AFTER_DELETION_MS,
   PartnerCopyService,
   endSpaceMemberSync,
   startPartnerBackfill,
@@ -305,6 +306,23 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       mocks.person.getFaceFolderExcludedAssetIds.mockResolvedValue(new Set());
       mocks.person.lockOwnerFaceWrites.mockResolvedValue(undefined);
       mocks.person.withMergeWrite.mockImplementation(async (fn) => fn());
+    });
+
+    it('tries a space copy again later while the copy removed before is still being deleted', async () => {
+      const data = { spaceId: SPACE_ID, sourceAssetId: ASSET_1, targetOwnerId: MEMBER_ID };
+      mocks.partnerOrigin.getSpaceSync.mockResolvedValue({ ...activeSync, syncAlbums: false });
+      vi.spyOn(sut, 'copySpaceAsset').mockResolvedValue(undefined);
+
+      await sut.handleSpaceCopyAsset(data);
+      expect(mocks.job.queue).not.toHaveBeenCalled();
+
+      mocks.partnerOrigin.getSourceIdsAwaitingDeletion.mockResolvedValue([ASSET_1]);
+      await sut.handleSpaceCopyAsset(data);
+      expect(mocks.partnerOrigin.getSourceIdsAwaitingDeletion).toHaveBeenLastCalledWith([ASSET_1], MEMBER_ID);
+      expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith({
+        name: JobName.SharedSpaceCopyAsset,
+        data: { ...data, delay: COPY_AFTER_DELETION_MS },
+      });
     });
 
     it('copies an eligible space asset with sharedSpaceId and copies faces with person names', async () => {

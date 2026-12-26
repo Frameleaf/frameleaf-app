@@ -35,6 +35,8 @@ export class BuddyScanIncomplete extends Error {
 }
 /** `code` of a 429 to a commit: the host verified more of the snapshot and wants the same commit again. */
 export const BUDDY_SCAN_CONTINUES = 'buddy_scan_continues';
+/** `code` of a 429 to any request: too many a minute, so the same request is sent again after `Retry-After`. */
+export const BUDDY_RATE_LIMITED = 'buddy_rate_limited';
 /** Longer than a day, so a sender limited to a nightly window keeps its scan until the next night. */
 const SCAN_KEPT_MS = 2 * 86_400_000;
 type BuddyPublicKey = { kty: 'OKP'; crv: 'Ed25519'; x: string };

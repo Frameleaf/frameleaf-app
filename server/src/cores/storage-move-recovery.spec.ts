@@ -1,3 +1,8 @@
+import { encryptFile, generateKeyPair } from '@frameleaf/locked-crypto';
+import { randomBytes } from 'node:crypto';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Stats } from 'node:fs';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetFileType, AssetPathType, PersonPathType } from 'src/enum.js';
@@ -71,6 +76,74 @@ it.each([
     }
   },
 );
+
+describe('an encrypted original (FL-721)', () => {
+  const checksum = Buffer.alloc(20, 1);
+  let folder: string;
+  let sealed: string;
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'locked-move-'));
+    sealed = join(folder, 'sealed.jpg');
+    await writeFile(join(folder, 'plain.jpg'), randomBytes(64));
+    await encryptFile(
+      join(folder, 'plain.jpg'),
+      sealed,
+      [{ publicKey: generateKeyPair().publicKey }],
+      { assetId: 'asset', kind: 'original', originalFileName: 'photo.jpg', mime: 'image/jpeg' },
+      { verify: true },
+    );
+  });
+  afterEach(() => rm(folder, { recursive: true, force: true }));
+
+  it.each([
+    { sizeInBytes: 64, moved: true },
+    { sizeInBytes: 63, moved: false },
+  ])('finishes an interrupted move by the length of the photo in it ($sizeInBytes)', async ({ sizeInBytes, moved }) => {
+    const { core, mocks } = setup();
+    const move = {
+      id: 'move',
+      entityId: 'asset',
+      pathType: AssetPathType.Original,
+      oldPath: '/old/photo.jpg',
+      newPath: sealed,
+    };
+    mocks.move.getByEntity.mockResolvedValue(move as never);
+    mocks.move.update.mockResolvedValue(move as never);
+    mocks.storage.checkFileExists.mockImplementation((path) => Promise.resolve(path === sealed));
+
+    await expect(core.moveFile({ ...move, assetInfo: { sizeInBytes, checksum } })).resolves.toBe(moved);
+  });
+
+  it('compares a copy to another drive with the encrypted file, not with the photo', async () => {
+    const { core, mocks } = setup();
+    const newPath = join(folder, 'photo.jpg');
+    mocks.move.getByEntity.mockResolvedValue(void 0);
+    mocks.move.create.mockResolvedValue({
+      id: 'move',
+      entityId: 'asset',
+      pathType: AssetPathType.Original,
+      oldPath: sealed,
+      newPath,
+    } as never);
+    mocks.storage.link.mockRejectedValueOnce(Object.assign(new Error('EXDEV'), { code: 'EXDEV' }));
+    mocks.storage.copyFile.mockImplementation((from, to) => copyFile(from as string, to as string) as never);
+    mocks.storage.checkFileExists.mockResolvedValue(true);
+    mocks.storage.stat.mockResolvedValue({ size: 500, atime: new Date(), mtime: new Date() } as Stats);
+    mocks.crypto.hashFile.mockResolvedValue(Buffer.alloc(32, 7));
+
+    await expect(
+      core.moveFile({
+        entityId: 'asset',
+        pathType: AssetPathType.Original,
+        oldPath: sealed,
+        newPath,
+        assetInfo: { sizeInBytes: 64, checksum },
+      }),
+    ).resolves.toBe(true);
+    expect(mocks.crypto.hashFileMatching).not.toHaveBeenCalled();
+  });
+});
 
 describe('a move never replaces an original or a sidecar (FL-1333)', () => {
   const oldPath = '/upload/user/ab/cd/photo.jpg';

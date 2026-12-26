@@ -109,6 +109,33 @@ describe('Studio review drawer', () => {
     expect(toast.toastUndo).toHaveBeenCalledTimes(1);
   });
 
+  it('stores the newest edits before going back, and offers Undo to the version that holds them', async () => {
+    const session = sessionWith();
+    const saveWork = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(StudioHistoryPanel, { ...props(session), saveWork });
+    saveWork.mockImplementationOnce(async () => {
+      await rerender({ revision: 4 });
+      return true;
+    });
+    await fireEvent.click(screen.getByRole('radio', { name: 'frameleaf_studio_tab_versions' }));
+    const back = await screen.findAllByRole('button', { name: 'frameleaf_studio_history_restore' });
+    await fireEvent.click(back[0]);
+    await waitFor(() => expect(toast.toastUndo).toHaveBeenCalledTimes(1));
+    (toast.toastUndo.mock.calls[0][1] as () => void)();
+    await waitFor(() => expect(session.restore).toHaveBeenLastCalledWith(4));
+  });
+
+  it('does not go back while the newest edits cannot be stored', async () => {
+    const session = sessionWith();
+    const saveWork = vi.fn().mockResolvedValue(false);
+    render(StudioHistoryPanel, { ...props(session), saveWork });
+    await fireEvent.click(screen.getByRole('radio', { name: 'frameleaf_studio_tab_versions' }));
+    const back = await screen.findAllByRole('button', { name: 'frameleaf_studio_history_restore' });
+    await fireEvent.click(back[0]);
+    await waitFor(() => expect(saveWork).toHaveBeenCalled());
+    expect(session.restore).not.toHaveBeenCalled();
+  });
+
   it('says a failed read failed and asks again on Try again', async () => {
     const session = sessionWith({ history: vi.fn().mockRejectedValueOnce(new Error('offline')) });
     render(StudioHistoryPanel, props(session));

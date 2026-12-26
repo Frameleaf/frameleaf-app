@@ -13,7 +13,7 @@ import {
   verifyFile,
 } from '@frameleaf/locked-crypto';
 import { Injectable } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { type Stats, createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -40,7 +40,7 @@ import { LockedKeyRepository } from 'src/repositories/locked-key.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { holidayPhotoPath } from 'src/utils/holiday-photos.js';
-import { LOCKED_TEMP_NAME, matchLockedEncryptionRow } from 'src/utils/locked-backup.js';
+import { LOCKED_TEMP_NAME, lockedTempBase, lockedTempPath, matchLockedEncryptionRow } from 'src/utils/locked-backup.js';
 import { lockedKeys } from 'src/utils/locked-key-holder.js';
 import {
   assertLockedTmpIsTmpfs,
@@ -53,8 +53,6 @@ import { queueLockedPartnerChecks } from 'src/utils/locked-seal-queue.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 
-/** The ending of the temporary file (`<path>.<uuid>.fllk.tmp`) a seal, unseal or rewrap writes beside the file it replaces (spec §7.1). */
-export const LOCKED_TEMP_SUFFIX = '.fllk.tmp';
 /** `<name>.<uuid>.fllk.tmp` (and the older `<name>.fllk.tmp`): group 1 is the file it was replacing. */
 const STALE_TEMP = LOCKED_TEMP_NAME;
 /** How long after a seal or unseal the sweep checks whether turning on or off has finished. */
@@ -257,7 +255,7 @@ export class LockedSealService {
     const folders = new Map<string, Set<string>>();
     const add = (path: string) => {
       const names = folders.get(dirname(path)) ?? new Set<string>();
-      names.add(basename(path));
+      names.add(lockedTempBase(basename(path)));
       folders.set(dirname(path), names);
     };
     // FL-1364: a Library care folder's entries named after one item (`<assetId>-…`) are that item's kept files
@@ -391,8 +389,9 @@ export class LockedSealService {
         pass = await this.sealFiles(state, await this.lockedFileRepository.filesOf(id), recipients);
       }
       if (pass !== 'done') {
-        if (pass === 'busy') {
-          // another job is replacing a file this item shares; a later sweep looks again
+        if (pass === 'busy' || (pass === 'moved' && state.status === 'encrypting')) {
+          // another job is replacing a file this item shares, or a file is gone and the rest are sealed;
+          // a later sweep looks again
           await this.queueFinishCheck(state.ownerId);
         }
         return JobStatus.Skipped;
@@ -440,7 +439,9 @@ export class LockedSealService {
     return moved;
   }
 
+  /** `moved` when a file isn't where the registry says; the item's other files are sealed all the same. */
   private async sealFiles(state: LockedSealState, files: LockedFileRef[], recipients: Recipient[]): Promise<Pass> {
+    let moved = false;
     for (const ref of files) {
       let sealed: boolean;
       try {
@@ -456,7 +457,8 @@ export class LockedSealService {
         if (!isMissing(error)) {
           throw error;
         }
-        return 'moved';
+        moved = true;
+        continue;
       }
       if (sealed) {
         continue;
@@ -473,15 +475,16 @@ export class LockedSealService {
         this.keptFileSkipped(state.id, 'encrypt', error);
         continue;
       }
-      if (outcome === 'moved' && isKeptFile(ref)) {
-        // gone since the registry looked: nothing to seal
+      if (outcome === 'moved') {
+        // a kept file gone since the registry looked: nothing to seal
+        moved ||= !isKeptFile(ref);
         continue;
       }
       if (outcome !== 'done') {
         return outcome;
       }
     }
-    return 'done';
+    return moved ? 'moved' : 'done';
   }
 
   /** FL-1364: a kept Library care file couldn't be handled this time; logged without its path. */
@@ -538,7 +541,9 @@ export class LockedSealService {
    *
    * 1. `write` fills a temporary file of this job's own (`<path>.<uuid>.fllk.tmp`, created exclusively)
    *    and checks it; it returns false when the file is already as wanted;
-   * 2. the temporary file gets the source's mode and is synced;
+   * 2. the temporary file gets the source's mode and, unless this is a rewrap, its modified date (which
+   *    metadata extraction reads; a seal or unseal changes the size, so backups still see the change),
+   *    and is synced;
    * 3. under the owner's per-user lock in shared mode (never while turning off or an unlock is being
    *    finished): the item's state is read again, the source must be the same file as when `write`
    *    started, then the rename and the folder sync.
@@ -552,10 +557,11 @@ export class LockedSealService {
     stillMeant: (state: LockedSealState | undefined) => boolean,
     write: (temporary: string) => Promise<boolean>,
     othersRead?: (trx: Kysely<DB>) => Promise<boolean>,
+    keepDate = true,
   ): Promise<Pass> {
     const { path } = ref;
     const outcome = await this.lockedFileRepository.withFileLock(path, state.ownerId, async (commit) => {
-      const temporary = `${path}.${randomUUID()}${LOCKED_TEMP_SUFFIX}`;
+      const temporary = lockedTempPath(path);
       try {
         let before: Stats;
         try {
@@ -570,6 +576,9 @@ export class LockedSealService {
           return 'done' as const;
         }
         await fs.chmod(temporary, before.mode & 0o7777);
+        if (keepDate) {
+          await fs.utimes(temporary, before.atime, before.mtime);
+        }
         await syncFile(temporary);
         return await commit(async (trx) => {
           // on the lock's own connection: a job never holds a second one while it holds the path (N1)
@@ -733,7 +742,7 @@ export class LockedSealService {
    * file of its own and its folder synced.
    */
   private async decryptTo(from: string, to: string, privateKey: Buffer, publish = true) {
-    const temporary = publish ? `${to}.${randomUUID()}${LOCKED_TEMP_SUFFIX}` : to;
+    const temporary = publish ? lockedTempPath(to) : to;
     try {
       const { plaintextLength } = await readHeader(from);
       await decryptFile(from, temporary, privateKey);
@@ -748,6 +757,71 @@ export class LockedSealService {
       await fs.rm(temporary, { force: true });
       throw error;
     }
+  }
+
+  /** The files in Unused files that this person's key opens: put back once the key is gone, nothing could. */
+  private async trashedSealedTo(userId: string): Promise<LockedFileRef[]> {
+    const file = await this.readKeyFile(userId);
+    if (!file) {
+      return [];
+    }
+    const own = keyId(Buffer.from(file.publicKey, 'base64'));
+    const paths = await this.lockedEncryptionRepository.getTrashedOriginalPaths();
+    const files = await this.fileStates(
+      paths.map((path) => ({ path, table: 'physical_file_trash', kind: 'original' as const, optional: true })),
+    );
+    return files.filter((entry) => entry.state === 'sealed' && entry.keyIds[0]?.equals(own)).map(({ ref }) => ref);
+  }
+
+  /** Turning off: decrypts those files where they are. Returns how many are still sealed. */
+  private async unsealTrashed(userId: string): Promise<number> {
+    const sealed = await this.trashedSealedTo(userId);
+    const privateKey = sealed.length > 0 ? this.ownerKey(userId) : null;
+    if (!privateKey) {
+      return sealed.length;
+    }
+    let left = 0;
+    try {
+      for (const { path } of sealed) {
+        try {
+          // the same path lock that restoring and deleting an unused file take
+          const outcome = await this.lockedFileRepository.withFileLock(path, userId, async (commit) => {
+            const temporary = lockedTempPath(path);
+            try {
+              const before = await fs.stat(path);
+              await this.decryptTo(path, temporary, privateKey, false);
+              await fs.chmod(temporary, before.mode & 0o7777);
+              await fs.utimes(temporary, before.atime, before.mtime);
+              await syncFile(temporary);
+              await commit(async () => {
+                if (!sameFile(before, await fs.stat(path))) {
+                  throw new Error('The file changed while it was being decrypted');
+                }
+                await fs.rename(temporary, path);
+                await syncDirectory(dirname(path));
+              });
+            } finally {
+              await fs.rm(temporary, { force: true });
+            }
+          });
+          if (outcome === LOCKED_PATH_BUSY) {
+            left++;
+          }
+        } catch (error) {
+          if (isMissing(error)) {
+            // restored or deleted since it was listed; the next look finds it where it is now
+            continue;
+          }
+          left++;
+          this.logger.warn(
+            `Turning off Locked encryption for user ${userId} waits: a file in Unused files could not be decrypted (${(error as Error).name})`,
+          );
+        }
+      }
+    } finally {
+      privateKey.fill(0);
+    }
+    return left;
   }
 
   // ---- Rewrap ----
@@ -807,14 +881,21 @@ export class LockedSealService {
   ): Promise<Pass> {
     const wanted = recipients.map(({ publicKey }) => keyId(publicKey));
     try {
-      return await this.replaceFile(state, ref, meantToBeSealed, async (temporary) => {
-        if (!(await isLockedFile(ref.path)) || this.sameRecipients((await readHeader(ref.path)).keyIds, wanted)) {
-          return false;
-        }
-        await rewrapFile(ref.path, temporary, privateKey, recipients);
-        await verifyFile(temporary, privateKey);
-        return true;
-      });
+      return await this.replaceFile(
+        state,
+        ref,
+        meantToBeSealed,
+        async (temporary) => {
+          if (!(await isLockedFile(ref.path)) || this.sameRecipients((await readHeader(ref.path)).keyIds, wanted)) {
+            return false;
+          }
+          await rewrapFile(ref.path, temporary, privateKey, recipients);
+          await verifyFile(temporary, privateKey);
+          return true;
+        },
+        undefined,
+        false,
+      );
     } catch (error) {
       if (error instanceof WrongSecretError) {
         this.logger.warn(`Left a file of Locked item ${state.id} as it is: it isn't sealed to its owner's key`);
@@ -922,6 +1003,10 @@ export class LockedSealService {
       }
     }
 
+    if (turningOff) {
+      sealedLeft += await this.unsealTrashed(userId);
+    }
+
     if (rewrapWaits) {
       // spec §6.2: the re-wrap runs on the owner's next unlock, whenever that is
       this.rewrapWaiting.add(userId);
@@ -936,8 +1021,9 @@ export class LockedSealService {
     }
 
     if (row?.status === 'encrypting' && plainLeft === 0) {
-      await this.lockedEncryptionRepository.update(userId, { status: 'on' });
-      this.logger.log(`Locked encryption is on for user ${userId}: every Locked item is encrypted`);
+      if (await this.lockedEncryptionRepository.finishTurningOn(userId)) {
+        this.logger.log(`Locked encryption is on for user ${userId}: every Locked item is encrypted`);
+      }
     } else if (row?.status === 'decrypting' && sealedLeft === 0) {
       await this.finishTurnOff(userId);
     }
@@ -978,6 +1064,10 @@ export class LockedSealService {
           );
           return false;
         }
+      }
+      if ((await this.trashedSealedTo(userId)).length > 0) {
+        this.logger.log(`Turning off Locked encryption for user ${userId} waits: a file in Unused files is sealed`);
+        return false;
       }
       let file: LockedKeyFile | null | undefined;
       try {

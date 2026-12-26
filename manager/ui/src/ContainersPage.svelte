@@ -62,6 +62,7 @@
     draft = $state<Record<ContainerId, Draft>>(empty()),
     outside = $state<Partial<Record<ContainerId, Draft>>>({}),
     loaded = $state(false),
+    failed = $state(false),
     adding = $state(false),
     picking = $state(false),
     reviewing = $state(false),
@@ -74,8 +75,10 @@
     stack = $state<Record<string, any> | null>(null),
     composeOpen = $state(false);
 
-  onMount(async () => {
-    const answer = await api('container-settings');
+  async function load() {
+    failed = false;
+    const answer = await api('container-settings').catch(() => null);
+    if (!answer) return void (failed = true);
     const read = (services: Record<string, ApiOverride> = {}) =>
       Object.fromEntries(CONTAINERS.map((c) => [c.id, fromApi(services[c.id])])) as Record<ContainerId, Draft>;
     saved = read(answer.services);
@@ -84,7 +87,8 @@
     // Settings found on the running containers that Manager didn't write: someone changed them in Docker or Unraid.
     outside = Object.fromEntries(Object.entries(answer.outside ?? {}).map(([id, o]) => [id, fromApi(o as ApiOverride)]));
     loaded = true;
-  });
+  }
+  onMount(load);
 
   const host = $derived(hostOf(rawHost));
   const current = $derived(draft[tab]);
@@ -183,7 +187,9 @@
 </script>
 
 <div class="cs">
-  {#if !loaded}
+  {#if failed}
+    <div class="notice warning" role="alert"><Icon name="warning" /><div class="grow"><strong>Couldn’t load the container settings</strong><p>Nothing was changed.</p></div><button class="button" onclick={load}>Try again</button></div>
+  {:else if !loaded}
     <p class="meta">Loading container settings…</p>
   {:else}
     {#if found && (found.environment.length || found.mounts.length)}

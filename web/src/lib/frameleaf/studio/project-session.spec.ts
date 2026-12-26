@@ -444,6 +444,79 @@ describe('studio project session', () => {
       expect(last()).toMatchObject({ status: 'saved', project: { revision: 4 } });
     });
 
+    describe('a save whose answer was lost', () => {
+      it('is sent again with its own key before a newer edit, which then follows it', async () => {
+        api.save
+          .mockRejectedValueOnce(new Error('network'))
+          .mockResolvedValueOnce({ ...saved(4), replayed: true })
+          .mockResolvedValueOnce(saved(5));
+        const session = create();
+        await session.open();
+        session.stage({ step: 1 }, ['clip.add']);
+        await session.flush();
+        session.stage({ step: 2 }, ['clip.move']);
+        await session.flush();
+
+        const [first, again, next] = api.save.mock.calls.map(([, dto]) => dto);
+        expect(again).toEqual(first);
+        expect(next).toMatchObject({
+          expectedRevision: 4,
+          envelope: { graph: { step: 2 } },
+          summary: { counts: { 'clip.move': 1 }, total: 1 },
+        });
+        expect(last()).toMatchObject({
+          status: 'saved',
+          hasDraft: false,
+          project: { revision: 5, graph: { step: 2 } },
+        });
+      });
+
+      it('goes on with the newer edit when the earlier document is refused', async () => {
+        api.save
+          .mockRejectedValueOnce(new Error('network'))
+          .mockRejectedValueOnce(httpError(400, { message: 'refused' }))
+          .mockResolvedValueOnce(saved(4));
+        const session = create();
+        await session.open();
+        session.stage({ step: 1 });
+        await session.flush();
+        session.stage({ step: 2 });
+        await session.flush();
+        expect(api.save.mock.calls[2][1]).toMatchObject({ expectedRevision: 3, envelope: { graph: { step: 2 } } });
+        expect(last()).toMatchObject({ status: 'saved', project: { revision: 4 } });
+      });
+
+      it('is no conflict with itself when the lease comes back', async () => {
+        api.save.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ...saved(4), replayed: true });
+        const session = create();
+        await session.open();
+        session.stage({ step: 1 });
+        await session.flush();
+        api.acquireLease.mockRejectedValueOnce(
+          httpError(409, { reason: 'lease-lost', currentRevision: 4, lease: null }),
+        );
+        await timers.fire((timer) => timer.ms === 30_000);
+        expect(last().status).toBe('lease-lost');
+        api.get.mockResolvedValue(detail({ revision: 4 }));
+        await session.reacquire();
+        expect(last().status).toBe('dirty');
+        await session.flush();
+        expect(last()).toMatchObject({ status: 'saved', project: { revision: 4 } });
+      });
+    });
+
+    it('still waits for Reacquire or Take over when asking for the lease fails', async () => {
+      api.acquireLease.mockRejectedValueOnce(httpError(409, { reason: 'lease-held', currentRevision: 3, lease: null }));
+      const session = create();
+      await session.open();
+      expect(last().status).toBe('lease-lost');
+      api.acquireLease.mockRejectedValueOnce(new Error('network'));
+      await expect(session.takeOver()).resolves.toBe(false);
+      expect(last()).toMatchObject({ status: 'lease-lost', project: { hasLease: false } });
+      await expect(session.takeOver()).resolves.toBe(true);
+      expect(last().status).toBe('saved');
+    });
+
     describe('a save there is no room for (413)', () => {
       const refusedSession = async () => {
         api.save.mockRejectedValueOnce(httpError(413, { message: 'Over the storage quota' }));
@@ -1661,6 +1734,21 @@ describe('studio project session', () => {
         revision: 1,
       });
       expect(last()).toMatchObject({ status: 'saved', project: { revision: 5, graph: { old: true } } });
+    });
+
+    it('takes no edit while the restore is under way, and takes them again after it', async () => {
+      let finish!: (value: StudioProjectSaveResponseDto) => void;
+      api.restore.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      const session = create();
+      await session.open();
+      const restoring = session.restore(1);
+      await flushPromises();
+      expect(session.stage({ step: 9 })).toBe('ignored');
+      api.get.mockResolvedValue(detail({ revision: 4 }));
+      finish(saved(4));
+      await expect(restoring).resolves.toBe(true);
+      expect(last()).toMatchObject({ status: 'saved', hasDraft: false });
+      expect(session.stage({ step: 10 })).toBe('staged');
     });
 
     it('refuses to restore without the lease', async () => {

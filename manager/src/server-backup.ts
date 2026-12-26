@@ -852,7 +852,7 @@ export class ServerBackup {
             secondsLeft: running.kind !== 'verify' && progress && perSecond > 0 && progress.totalBytes > progress.bytes ? Math.round((progress.totalBytes - progress.bytes) / perSecond) : null,
           }
         : null,
-      last: lastBackup ? { state: lastBackup.state, at: lastBackup.finishedAt ?? lastBackup.startedAt, error: lastBackup.error, completeAt: lastComplete?.finishedAt ?? null } : null,
+      last: lastBackup ? { state: lastBackup.state, at: lastBackup.finishedAt ?? lastBackup.startedAt, error: lastBackup.error, completeAt: lastComplete?.finishedAt ?? null, problems: lastBackup.outcome?.kind === 'backup' ? lastBackup.outcome.problems : 0 } : null,
       check: this.lastChecks(),
       next: saved.on ? due.getTime() : null,
       runs: runs.map(({ id, kind, trigger, state, startedAt, finishedAt, outcome, error }) => ({ id, kind, trigger, state, startedAt, finishedAt, outcome, error })),

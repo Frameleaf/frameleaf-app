@@ -483,7 +483,13 @@ function Connect.createAlbum(conn, name, collectionId, folder, parentAlbumId)
     workspace = 'photo',
   }
   if parentAlbumId and parentAlbumId ~= '' then body.parentAlbumId = parentAlbumId end
-  local album = Connect.api(conn, 'POST', 'albums', body)
+  local ok, album = LrTasks.pcall(Connect.api, conn, 'POST', 'albums', body)
+  if not ok and Connect.kindOf(album) == 'conflict' then
+    -- The album this ID made was deleted in Frameleaf, which never makes it again for the same ID: ask as a new request.
+    body.requestId = body.requestId .. '-' .. LrUUID.generateUUID():sub(1, 8)
+    ok, album = LrTasks.pcall(Connect.api, conn, 'POST', 'albums', body)
+  end
+  if not ok then error(album, 0) end
   if type(album) ~= 'table' or not album.id then fail(serverMessage(500, album)) end
   return album
 end

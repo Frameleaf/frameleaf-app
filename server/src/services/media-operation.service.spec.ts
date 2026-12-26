@@ -70,14 +70,22 @@ describe(MediaOperationService.name, () => {
   let jobs: { queue: ReturnType<typeof vi.fn> };
   let preservation: Record<string, ReturnType<typeof vi.fn>>;
   let archiveOperations: { relinkJob: ReturnType<typeof vi.fn> };
-  let develop: { get: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  let develop: {
+    failAbandonedRenders: ReturnType<typeof vi.fn>;
+    get: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     mocks = getMocks();
     icloud = { queueOperation: vi.fn(), endRun: vi.fn() };
     jobs = { queue: vi.fn().mockResolvedValue(undefined) };
     archiveOperations = { relinkJob: vi.fn().mockResolvedValue(true) };
-    develop = { get: vi.fn(), update: vi.fn().mockResolvedValue(undefined) };
+    develop = {
+      failAbandonedRenders: vi.fn().mockResolvedValue([]),
+      get: vi.fn(),
+      update: vi.fn().mockResolvedValue(undefined),
+    };
     preservation = {
       activeOperation: vi.fn().mockResolvedValue(undefined),
       restrictedPackageIds: vi.fn().mockResolvedValue(new Set()),

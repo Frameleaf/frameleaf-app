@@ -1928,6 +1928,75 @@ describe(WorkflowExecutionService.name, () => {
         expect(mocks.workflow.claimDueWaits).toHaveBeenCalledTimes(2);
       });
 
+      it('starts a schedule that comes due during a long run once, then goes on with the long run', async () => {
+        const long = { id: newUuid(), workflowId, reason: 'manual', status: 'running', source: { filter: {} } };
+        const due = { ...long, id: newUuid(), workflowId: newUuid(), reason: 'schedule' };
+        const start = Date.parse('2026-12-01T08:58:30.000Z');
+        const nextAt = new Date('2026-12-01T09:00:00.000Z');
+        const later = new Date('2026-12-02T09:00:00.000Z');
+        let clock = start;
+        let occurrence = nextAt;
+        const pending = [long];
+        const order: string[] = [];
+        mocks.workflow.withRuntimeLock.mockImplementation(async (run) => run(async () => {}));
+        mocks.workflow.getWaitingLimits.mockResolvedValue([]);
+        mocks.workflow.claimDueWaits.mockResolvedValue([]);
+        mocks.workflow.syncSchedule.mockResolvedValue();
+        mocks.workflow.getSchedule.mockImplementation((() => Promise.resolve({ nextAt: occurrence })) as never);
+        mocks.workflow.advanceSchedule.mockImplementation((() => {
+          occurrence = later;
+          return Promise.resolve();
+        }) as never);
+        mocks.workflow.search.mockResolvedValue([
+          {
+            id: due.workflowId,
+            ownerId: newUuid(),
+            updatedAt: new Date(start),
+            definition: { schedule: { cron: '0 9 * * *' } },
+          },
+        ] as never);
+        const runBatch = vi.spyOn(WorkflowService.prototype, 'runBatch').mockImplementation((() => {
+          pending.push(due);
+          return Promise.resolve();
+        }) as never);
+        mocks.workflow.pendingBatches.mockImplementation((() => Promise.resolve([...pending])) as never);
+        mocks.workflow.getBatches.mockImplementation(((_: string, id: string) =>
+          Promise.resolve([id === due.id ? due : long])) as never);
+        const left = new Map([
+          [long.id, 5],
+          [due.id, 1],
+        ]);
+        mocks.workflow.nextBatchItem.mockImplementation(((id: string) =>
+          Promise.resolve(
+            left.get(id) ? { id: newUuid(), assetId, attempt: 0, fromStepId: null } : undefined,
+          )) as never);
+        mocks.workflow.getForWorkflowRun.mockRejectedValue(new Error('not under test'));
+        mocks.workflow.finishBatchItem.mockImplementation(((id: string) => {
+          order.push(id === due.id ? 'due' : 'long');
+          left.set(id, left.get(id)! - 1);
+          clock += 40_000;
+          return Promise.resolve();
+        }) as never);
+        mocks.workflow.finishBatch.mockResolvedValue();
+        vi.useFakeTimers({ toFake: ['Date'], now: start });
+        const now = vi.spyOn(Date, 'now').mockImplementation(() => {
+          vi.setSystemTime(clock);
+          return clock;
+        });
+        try {
+          await sut.runWorkflowPass();
+        } finally {
+          now.mockRestore();
+          vi.useRealTimers();
+        }
+        // looked for at 80 s (not due yet), and again at 160 s
+        expect(order).toEqual(['long', 'long', 'long', 'long', 'due', 'long']);
+        expect(runBatch).toHaveBeenCalledOnce();
+        expect(mocks.workflow.advanceSchedule).toHaveBeenCalledExactlyOnceWith(due.workflowId, nextAt, later);
+        expect(mocks.workflow.finishBatch.mock.calls).toEqual([[due.id], [long.id]]);
+        runBatch.mockRestore();
+      });
+
       it('still skips a run that does not belong to a one-time run on the library', async () => {
         switchedOff();
 

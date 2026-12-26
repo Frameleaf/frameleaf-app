@@ -30,6 +30,7 @@
   import {
     createStudioEditorImport,
     getStudioEditorImport,
+    isHttpError,
     MediaOperationStatus,
     startStudioEditorImport,
     uploadStudioEditorImportFile,
@@ -108,6 +109,8 @@
   let mediaInput = $state<HTMLInputElement>();
   let movieInput = $state<HTMLInputElement>();
   let stopped = false;
+  /** Counts openings: work begun in one that was closed no longer changes what the dialog shows. */
+  let opening = 0;
 
   onDestroy(() => {
     stopped = true;
@@ -134,6 +137,8 @@
   const title = $derived(tr(`frameleaf_studio_editor_import_title_${step === 'progress' ? 'progress' : step}`));
 
   const reset = () => {
+    opening++;
+    busy = false;
     step = 'pick';
     project = null;
     sidecars = [];
@@ -185,13 +190,19 @@
   };
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  /** Follow a job until it settles, reporting each reading. */
+  /** Follow a job until it settles, reporting each reading. A read that fails says nothing about the job. */
   const follow = async (id: string, onRead?: (job: StudioEditorImportDto) => void) => {
     for (;;) {
-      const job = await getStudioEditorImport({ id });
-      onRead?.(job);
-      if (TERMINAL.has(job.status) || stopped) {
-        return job;
+      try {
+        const job = await getStudioEditorImport({ id });
+        onRead?.(job);
+        if (TERMINAL.has(job.status) || stopped) {
+          return job;
+        }
+      } catch (error) {
+        if (stopped || (isHttpError(error) && error.status >= 400 && error.status < 500 && error.status !== 429)) {
+          throw error;
+        }
       }
       await sleep(POLL_MS);
     }
@@ -207,11 +218,15 @@
       return;
     }
     busy = true;
+    const mine = opening;
     try {
       const upload = await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file: project } });
       const sidecarIds: string[] = [];
       for (const file of sidecars) {
         sidecarIds.push((await uploadStudioEditorImportFile({ studioBundleUploadCreateDto: { file } })).id);
+      }
+      if (mine !== opening) {
+        return;
       }
       step = 'check';
       const queued = await createStudioEditorImport({
@@ -221,8 +236,14 @@
           ...(isEdl && { frameRate }),
         },
       });
+      if (mine !== opening) {
+        return;
+      }
       checkId = queued.id;
       const job = await follow(queued.id);
+      if (mine !== opening) {
+        return;
+      }
       if (!job.check) {
         return fail();
       }
@@ -231,7 +252,9 @@
       uses = defaultEditorImportUses(job.check.media);
       busy = false;
     } catch {
-      fail();
+      if (mine === opening) {
+        fail();
+      }
     }
   };
 
@@ -247,6 +270,8 @@
     const timelines = [...picks];
     const chosenUses = new Set(uses);
     const album = albumName;
+    const mine = opening;
+    const shown = () => mine === opening;
     busy = true;
     step = 'progress';
     phase = 2;
@@ -254,13 +279,18 @@
     try {
       const sent = new Map<string, string>();
       if (files.size > 0) {
-        const keyOf = new Map([...files].map(([key, file]) => [file, key]));
+        // Two of the project's paths can name one file; it is sent once and stands for both.
+        const keysOf = new Map<File, string[]>();
+        for (const [key, file] of files) {
+          keysOf.set(file, [...(keysOf.get(file) ?? []), key]);
+        }
         await fileUploadHandler({
-          files: [...files.values()],
+          files: [...keysOf.keys()],
           onResult: (file, result) => {
-            const key = keyOf.get(file);
-            if (key) {
+            for (const key of keysOf.get(file) ?? []) {
               sent.set(key, result.id);
+            }
+            if (shown()) {
               percent = Math.round((sent.size / files.size) * 40);
             }
           },
@@ -272,7 +302,9 @@
             .then(({ id }) => id)
             .catch(() => undefined)
         : undefined;
-      phase = 3;
+      if (shown()) {
+        phase = 3;
+      }
       const { jobs } = await startStudioEditorImport({
         id: importId,
         studioEditorImportStartDto: {
@@ -287,6 +319,9 @@
         jobs.map((job) =>
           follow(job.id, (read) => {
             progress.set(job.id, read.progress);
+            if (!shown()) {
+              return;
+            }
             let total = 0;
             for (const value of progress.values()) {
               total += value;
@@ -296,16 +331,24 @@
           }),
         ),
       );
-      builds = results.flatMap((job) => (job.build ? [job.build] : []));
-      buildFailures = results.length - builds.length;
+      const built = results.flatMap((job) => (job.build ? [job.build] : []));
+      if (built.length > 0) {
+        onImported?.();
+      }
+      if (!shown()) {
+        return;
+      }
+      builds = built;
+      buildFailures = results.length - built.length;
       busy = false;
-      if (builds.length === 0) {
+      if (built.length === 0) {
         return fail();
       }
-      onImported?.();
       step = 'report';
     } catch {
-      fail();
+      if (shown()) {
+        fail();
+      }
     }
   };
 

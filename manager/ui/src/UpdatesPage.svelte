@@ -5,10 +5,13 @@
   import { libraryCheckSummary, releaseNotesText, type LibraryCheckFinding } from './presentation';
   import { when } from './OverviewPage.svelte';
 
-  let { current, available, checkedAt, autoUpdate, autoUpdateFailure, disabled, check, review, setAuto, rollback = null, goBack }: {
+  let { current, available, checkedAt, loaded, failed, autoUpdate, autoUpdateFailure, disabled, check, review, setAuto, rollback = null, goBack }: {
     current: string;
     available: { tag: string; publishedAt: string; notes?: string }[];
     checkedAt: number | null;
+    /** Whether the list of versions has been read at all, and whether the newest try at it failed. */
+    loaded: boolean;
+    failed: boolean;
     autoUpdate: boolean;
     autoUpdateFailure: string | null;
     disabled: boolean;
@@ -33,12 +36,12 @@
   const others = $derived(available.slice(1));
 </script>
 
-<section class="card up-status" data-tone={next ? 'info' : 'good'} aria-labelledby="up-status-title">
+<section class="card up-status" data-tone={next ? 'info' : loaded && !failed ? 'good' : failed ? 'warning' : 'info'} aria-labelledby="up-status-title">
   <div class="up-status-body">
-    <span class="up-mark"><Icon name={next ? 'update' : 'check'} /></span>
+    <span class="up-mark"><Icon name={next ? 'update' : failed ? 'warning' : loaded ? 'check' : 'update'} /></span>
     <div>
       <span class="up-eyebrow">Frameleaf on this server</span>
-      <h2 id="up-status-title">{next ? `${version(next.tag)} is ready` : `You’re on the latest version`}</h2>
+      <h2 id="up-status-title">{next ? `${version(next.tag)} is ready` : failed ? 'Couldn’t check for updates' : loaded ? 'You’re on the latest version' : 'Checking for updates…'}</h2>
       <p class="meta">You’re on {version(current)}.{checkedAt ? ` Checked ${when(checkedAt).replace(/^(Just now|Today|Last night|Yesterday)/, (w) => w.toLowerCase())}.` : ''}</p>
     </div>
     <button class="button quiet" {disabled} onclick={check}><Icon name="refresh" />Check now</button>

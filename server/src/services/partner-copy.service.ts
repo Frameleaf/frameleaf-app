@@ -55,6 +55,9 @@ const SPACE_REPAIR_PAGE_SIZE = 1000;
 /** Ends a removal of copies where it is. */
 const SETTLED = { cursor: null, processed: 0, state: CopyCleanupState.Done };
 
+/** How long a copy waits before it looks again whether the copy removed before is deleted. */
+export const COPY_AFTER_DELETION_MS = 5 * 60_000;
+
 type BackfillRepositories = { partnerOrigin: PartnerOriginRepository; job: JobRepository };
 
 /** Start copying a new partnership's library (spec §4.7). */
@@ -1124,11 +1127,26 @@ export class PartnerCopyService extends BaseService {
     }
     const copyId = await this.copyAsset(sourceAssetId, targetOwnerId, partnerSharedById);
     if (!copyId) {
+      await this.copyAfterDeletion({
+        name: JobName.PartnerCopyAsset,
+        data: { sourceAssetId, targetOwnerId, partnerSharedById },
+      });
       return JobStatus.Skipped;
     }
     // A→B→C (spec §1): what B receives goes on to everyone B shares with
     await this.queueOnward(targetOwnerId, [copyId]);
     return JobStatus.Success;
+  }
+
+  /** The copy removed before is not deleted yet and keeps the new one out: try again until it is gone. */
+  private async copyAfterDeletion(
+    job: Extract<JobItem, { name: JobName.PartnerCopyAsset | JobName.SharedSpaceCopyAsset }>,
+  ): Promise<void> {
+    const { sourceAssetId, targetOwnerId } = job.data;
+    const waiting = await this.partnerOriginRepository.getSourceIdsAwaitingDeletion([sourceAssetId], targetOwnerId);
+    if (waiting.length > 0) {
+      await this.jobRepository.queue({ ...job, data: { ...job.data, delay: COPY_AFTER_DELETION_MS } } as JobItem);
+    }
   }
 
   /**
@@ -1757,6 +1775,10 @@ export class PartnerCopyService extends BaseService {
       }
     }
     if (!copyId) {
+      await this.copyAfterDeletion({
+        name: JobName.SharedSpaceCopyAsset,
+        data: { spaceId, sourceAssetId, targetOwnerId },
+      });
       return JobStatus.Skipped;
     }
     await this.queueOnward(targetOwnerId, [copyId]);

@@ -3,8 +3,14 @@ import { finished } from 'node:stream/promises';
 import type z from 'zod';
 import { BUDDY_BLOCK_BYTES, BUDDY_SEALED_OVERHEAD } from 'src/utils/buddy-backup-crypto.js';
 import { verifyBuddyResponse } from 'src/utils/buddy-backup-protocol.js';
-import { BUDDY_SCAN_CONTINUES, BuddyVault } from 'src/utils/buddy-backup-vault.js';
-import { advanceExecutionProgress, assertExecutionActive, executionTimeout } from 'src/utils/execution-signal.js';
+import { BUDDY_RATE_LIMITED, BUDDY_SCAN_CONTINUES, BuddyVault } from 'src/utils/buddy-backup-vault.js';
+import {
+  advanceExecutionProgress,
+  assertExecutionActive,
+  executionDelay,
+  executionSignal,
+  executionTimeout,
+} from 'src/utils/execution-signal.js';
 import { BuddyGrantResponse } from 'src/utils/frameleaf-buddy.js';
 import { type FrameleafKeySigner, createDpopProof } from 'src/utils/frameleaf-dpop.js';
 
@@ -15,6 +21,8 @@ export class BuddyPeerUnavailable extends Error {
     readonly retryAfterMs?: number,
     /** The host is still verifying this snapshot, got further, and wants the same commit again. */
     readonly scanning = false,
+    /** Only too many requests a minute: the same request is taken once the minute is over. */
+    readonly rateLimited = false,
   ) {
     super(message);
   }
@@ -24,6 +32,12 @@ export class BuddyExecutionError extends Error {}
 
 /** A commit asks for a grant that outlives the host's scan of one request, with the envelope's upload before it. */
 const COMMIT_GRANT_MS = 120_000;
+
+/** The host counts requests by the minute; hosts before 2026-12 do not say how much of it is left. */
+const RATE_WINDOW_MS = 60_000;
+/** Longer or more waits than these are left to the run's own requeue. */
+const RATE_WAIT_MAX_MS = 2 * RATE_WINDOW_MS;
+const RATE_WAITS = 3;
 
 /** The refusal's `code`, from a body no larger than a refusal needs. */
 const refusalCode = async (response: Response): Promise<unknown> => {
@@ -50,7 +64,21 @@ export class BuddyBackupClient {
     private throttle: (bytes: number, direction: 'upload' | 'download') => Promise<void>,
   ) {}
 
+  /** Background work waits out the host's requests-a-minute limit here, so it goes on from the same request. */
   async request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, block?: Buffer): Promise<T> {
+    for (let waits = 0; ; waits++) {
+      try {
+        return await this.send<T>(method, path, body, block);
+      } catch (error) {
+        if (!(error instanceof BuddyPeerUnavailable) || !error.rateLimited || !executionSignal()) throw error;
+        const waitMs = error.retryAfterMs ?? RATE_WINDOW_MS;
+        if (waits >= RATE_WAITS || waitMs > RATE_WAIT_MAX_MS) throw error;
+        await executionDelay(waitMs);
+      }
+    }
+  }
+
+  private async send<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, block?: Buffer): Promise<T> {
     // every route is a fixed word or a hex/uuid id, so the path can never leave the vault's routes
     if (!/^[\w-]+(?:\/[\w-]+)*$/.test(path)) throw new BuddyExecutionError('Invalid Buddy route');
     assertExecutionActive();
@@ -121,8 +149,8 @@ export class BuddyBackupClient {
             continue;
           }
           if (!response.ok) {
-            const scanning =
-              commit && response.status === 429 && (await refusalCode(response)) === BUDDY_SCAN_CONTINUES;
+            // A commit is also answered 429 when a damaged object has to be uploaded first: only the code tells.
+            const code = commit && response.status === 429 ? await refusalCode(response) : undefined;
             if (!response.bodyUsed) await response.body?.cancel();
             if (![401, 403, 429, 507].includes(response.status)) throw new BuddyExecutionError('Buddy transfer failed');
             const retryAfter = response.status === 429 ? response.headers.get('retry-after')?.trim() : undefined;
@@ -139,7 +167,8 @@ export class BuddyBackupClient {
                   ? 'Buddy authorization needs renewal'
                   : 'Buddy transfer is waiting',
               retryAfterMs,
-              scanning,
+              code === BUDDY_SCAN_CONTINUES,
+              response.status === 429 && (!commit || code === BUDDY_RATE_LIMITED),
             );
           }
           const binary = response.headers.get('content-type')?.startsWith('application/octet-stream');

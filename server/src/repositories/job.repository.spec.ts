@@ -310,6 +310,21 @@ describe(JobRepository.name, () => {
     ]);
   });
 
+  it('lets a copy job ask for a later try of itself while it runs', async () => {
+    const partner = { sourceAssetId: 'asset', targetOwnerId: 'bob', partnerSharedById: 'alice' };
+    const space = { sourceAssetId: 'asset', targetOwnerId: 'bob', spaceId: 'space' };
+    await sut.queue({ name: JobName.PartnerCopyAsset, data: partner });
+    await sut.queue({ name: JobName.PartnerCopyAsset, data: { ...partner, delay: 300_000 } });
+    await sut.queue({ name: JobName.SharedSpaceCopyAsset, data: space });
+    await sut.queue({ name: JobName.SharedSpaceCopyAsset, data: { ...space, delay: 300_000 } });
+    expect(enqueue.mock.calls.map(([items]) => items[0].options)).toEqual([
+      { deduplication: { id: 'partner-copy/asset/bob' } },
+      { delay: 300_000, deduplication: { id: 'partner-copy/asset/bob/later', keepLastIfActive: true } },
+      { deduplication: { id: 'space-copy/space/asset/bob' } },
+      { delay: 300_000, deduplication: { id: 'space-copy/space/asset/bob/later', keepLastIfActive: true } },
+    ]);
+  });
+
   it('keeps one waiting Locked encryption job per item and step, and one sweep per person (FL-721)', async () => {
     await sut.queue({ name: JobName.LockedSeal, data: { id: 'asset' } });
     await sut.queue({ name: JobName.LockedUnseal, data: { id: 'asset' } });

@@ -248,6 +248,7 @@ export const readEdl = (bytes: Buffer | string, options: { rate?: Rate } = {}): 
             kind: 'external',
             key,
             name: fileNameOf(key),
+            sourceIsTimecode: true,
             ...(kindFromName(key) && { facts: { kind: kindFromName(key) } }),
           },
       ...(((speed !== undefined && speed !== 1) || cdl?.slope || event.effect) && {

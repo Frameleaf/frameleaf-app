@@ -20,8 +20,8 @@ import {
   MediaIntegrityService,
   type PrecomputedMediaDigests,
   unchangedSince,
+  validateInTurn,
 } from 'src/services/media-integrity.service.js';
-import { executionDelay, executionSignal } from 'src/utils/execution-signal.js';
 
 export type MediaRecoveryInput = RecoveryAuthority & {
   stagedPath: string;
@@ -48,31 +48,8 @@ export class MediaRecoveryService {
     @Optional() private scheduledStaging?: ICloudScheduledStagingService,
   ) {}
 
-  /**
-   * More transfers run at once (FL-1724) than the integrity service reads files, so a transfer waits its turn.
-   * Owner 2026-12-05: work that is going fine is never ended by a time limit. The wait used to give up after a
-   * minute and count a failed try against the photo, and one large video holds a turn for an hour.
-   */
-  private async validate(input: MediaIntegrityInput): Promise<MediaIntegrityResult> {
-    for (;;) {
-      const result = await this.integrity.validate(input);
-      if (!(result.status === 'transient' && result.reason === 'validation_busy')) {
-        return result;
-      }
-      // stops with the job: wakes as soon as any validation slot frees, or after 100 ms fallback
-      if (typeof this.integrity.waitForSlot === 'function') {
-        const signal = executionSignal();
-        const wake = new AbortController();
-        const combined = signal ? AbortSignal.any([signal, wake.signal]) : wake.signal;
-        try {
-          await Promise.race([this.integrity.waitForSlot(combined), executionDelay(100)]);
-        } finally {
-          wake.abort();
-        }
-      } else {
-        await executionDelay(100);
-      }
-    }
+  private validate(input: MediaIntegrityInput): Promise<MediaIntegrityResult> {
+    return validateInTurn(this.integrity, input);
   }
 
   private unchanged(path: string) {

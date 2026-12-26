@@ -407,3 +407,16 @@ export const mediaOperationProgress = (processedUnits: number, totalUnits: numbe
   const percent = (processedUnits / totalUnits) * 100;
   return Math.min(100, Math.max(0, Math.round(percent * 100) / 100));
 };
+
+/** What a job whose worker vanished and that has no retry left is reported with. */
+export const MEDIA_OPERATION_LEASE_EXPIRED = {
+  errorCode: 'lease_expired',
+  error: 'The worker stopped responding before the job finished and it ran out of attempts',
+} as const;
+
+/**
+ * A render claimed longer ago than this without a progress write is presumed lost (its worker
+ * died or the queue dropped it) and may be claimed again. Progress is written between stages, so
+ * a live render refreshes it well inside this window.
+ */
+export const DEVELOP_RENDER_LEASE_MS = 10 * 60 * 1000;

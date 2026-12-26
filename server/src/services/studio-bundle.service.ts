@@ -108,7 +108,7 @@ import {
 
 /** How often the worker looks for queued bundle jobs. */
 export const STUDIO_BUNDLE_TICK_MS = 5000;
-/** The claim lease. Extended with every progress write; a worker that stops writing loses the job. */
+/** The claim lease, renewed while the job runs. */
 export const STUDIO_BUNDLE_LEASE_MS = 2 * 60_000;
 
 /** The folder, under the owner's private exports, that holds bundle files and staging. */
@@ -706,6 +706,12 @@ export class StudioBundleService {
    */
   async run(job: RunningJob): Promise<void> {
     const { operation, claimToken } = job;
+    // Hashing or writing one large video outlasts the lease between two progress writes, so it is renewed on a timer
+    // too. Cancel and claim loss are still settled at the next progress write.
+    const renewal = setInterval(() => {
+      this.operations.heartbeat(operation.id, claimToken, STUDIO_BUNDLE_LEASE_MS).catch(() => {});
+    }, STUDIO_BUNDLE_LEASE_MS / 4);
+    renewal.unref();
     try {
       await (operation.kind === MediaOperationKind.StudioBundleExport ? this.runExport(job) : this.runImport(job));
     } catch (error) {
@@ -723,6 +729,8 @@ export class StudioBundleService {
       } else {
         this.logger.warn(`Studio bundle job ${operation.id} failed after its claim was lost: ${failure.error}`);
       }
+    } finally {
+      clearInterval(renewal);
     }
   }
 

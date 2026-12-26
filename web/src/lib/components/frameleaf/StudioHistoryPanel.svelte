@@ -51,6 +51,7 @@
     access,
     canRestore,
     playhead = null,
+    saveWork = () => Promise.resolve(true),
     onClose,
   }: {
     session: StudioProjectSession;
@@ -62,6 +63,8 @@
     canRestore: boolean;
     /** Where a new comment is pinned; the start of the sequence when the engine reports none. */
     playhead?: Rational | null;
+    /** Stores everything up to the editor's newest edit, so going back never drops one. */
+    saveWork?: () => Promise<boolean>;
     onClose: () => void;
   } = $props();
 
@@ -148,10 +151,13 @@
    * still in the list. That makes it safe to do at once, with Undo: undoing goes back to the version
    * they were on, the same way.
    */
-  const goBackTo = async (target: number, undoTo: number | null) => {
+  const goBackTo = async (target: number, undoable: boolean) => {
     busyRevision = target;
     try {
-      const ok = await session.restore(target);
+      const saved = await saveWork();
+      // Read after saving: that is the version the person leaves.
+      const undoTo = undoable ? revision : null;
+      const ok = saved && (await session.restore(target));
       if (!ok) {
         toastManager.danger($t('frameleaf_studio_restore_failed'));
         return;
@@ -160,7 +166,7 @@
       if (undoTo === null) {
         toastManager.primary(message);
       } else {
-        toastUndo(message, () => void goBackTo(undoTo, null));
+        toastUndo(message, () => void goBackTo(undoTo, false));
       }
       scroller?.scrollTo({ top: 0, behavior: motionScrollBehavior() });
     } finally {
@@ -316,7 +322,7 @@
                   <Button
                     variant="quiet"
                     disabled={busyRevision !== null}
-                    onclick={() => goBackTo(item.revision, revision)}
+                    onclick={() => goBackTo(item.revision, true)}
                   >
                     {$t('frameleaf_studio_history_restore')}
                   </Button>

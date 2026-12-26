@@ -9,6 +9,7 @@ import {
   MediaOperationKind,
   MediaOperationStatus,
 } from 'src/enum.js';
+import { AssetDevelopRepository } from 'src/repositories/asset-develop.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
@@ -61,6 +62,67 @@ beforeAll(async () => {
  */
 afterEach(async () => {
   await defaultDatabase.deleteFrom('media_operation').execute();
+});
+
+describe('photo versions and the jobs that render them', () => {
+  const version = async (status: string, minutesAgo: number, cancelRequested = false) => {
+    const { ctx, sut } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const id = randomUUID();
+    await sql`INSERT INTO asset_develop_revision (id,"assetId","ownerId",revision,kind,recipe,"recipeVersion",status,"cancelRequested","updatedAt")
+      VALUES (${id}::uuid,${asset.id}::uuid,${user.id}::uuid,1,'recipe','{}'::jsonb,1,${status},${cancelRequested},now() - ${minutesAgo}::int * interval '1 minute')`.execute(
+      defaultDatabase,
+    );
+    const job = () =>
+      sut.create(
+        editOperationCreate({
+          ownerId: user.id,
+          edit: EditOperationEdit.PhotoVersion,
+          assetId: asset.id,
+          label: 'IMG_0001.jpg',
+          revisionId: id,
+          job: { name: JobName.AssetDevelopRender, data: { id } },
+        } as never),
+      );
+    return { id, job, develop: new AssetDevelopRepository(defaultDatabase) };
+  };
+  const statusOf = async (develop: AssetDevelopRepository, id: string) => (await develop.get(id))?.status;
+
+  it('a cancelled job never cancels a version queued again, or one that finished', async () => {
+    const { id, job, develop } = await version('queued', 0);
+    const old = await job();
+    const again = await job();
+    await expect(develop.cancelUnlessQueuedAgain(id, old.id)).resolves.toBe(false);
+    expect(await statusOf(develop, id)).toBe('queued');
+    await defaultDatabase.deleteFrom('media_operation').where('id', '=', again.id).execute();
+    await expect(develop.cancelUnlessQueuedAgain(id, old.id)).resolves.toBe(true);
+    expect(await statusOf(develop, id)).toBe('cancelled');
+
+    const finished = await version('rendered', 0);
+    await expect(finished.develop.cancelUnlessQueuedAgain(finished.id, old.id)).resolves.toBe(false);
+    expect(await statusOf(finished.develop, finished.id)).toBe('rendered');
+  });
+
+  it('settles a version left rendering only after its lease, with no job left', async () => {
+    const live = await version('rendering', 1);
+    await expect(live.develop.failAbandonedRenders(live.id)).resolves.toEqual([]);
+
+    const recovering = await version('rendering', 11);
+    const job = await recovering.job();
+    await expect(recovering.develop.failAbandonedRenders(recovering.id)).resolves.toEqual([]);
+    await defaultDatabase.deleteFrom('media_operation').where('id', '=', job.id).execute();
+    const stopping = await version('rendering', 11, true);
+
+    const settled = await recovering.develop.failAbandonedRenders();
+    expect(settled).toEqual(
+      expect.arrayContaining([
+        { id: recovering.id, status: 'failed' },
+        { id: stopping.id, status: 'cancelled' },
+      ]),
+    );
+    expect(settled.map(({ id }) => id)).not.toContain(live.id);
+  });
 });
 
 describe(MediaOperationRepository.name, () => {

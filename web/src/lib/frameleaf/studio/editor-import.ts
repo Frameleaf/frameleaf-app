@@ -146,26 +146,56 @@ export type EditorImportMediaItem = {
   carried: boolean;
 };
 
+/** How many trailing parts (file name, folder, folder above it…) a project's path and a chosen file share. */
+const sharedTail = (key: string, file: File) => {
+  let path = key;
+  try {
+    path = decodeURIComponent(key);
+  } catch {
+    // Not a URL: a file name may hold a bare percent sign.
+  }
+  const wanted = path.toLowerCase().split(/[/\\]/);
+  const given = (file.webkitRelativePath || file.name).toLowerCase().split('/');
+  let shared = 0;
+  while (shared < given.length && shared < wanted.length && wanted.at(-1 - shared) === given.at(-1 - shared)) {
+    shared++;
+  }
+  return shared;
+};
+
 /**
  * The files of a chosen folder that the import needs: those not in the library, and likely matches
  * the person did not use. Matched by file name, without regard to case; other files are left alone.
+ * Cameras reuse names, so where the project or the folder holds a name twice the folders around it must
+ * tell which is which; a file they cannot tell stays missing rather than being replaced by another.
  */
 export const filesForMissingMedia = (
   media: readonly EditorImportMediaItem[],
   uses: ReadonlySet<string>,
   folder: readonly File[],
 ) => {
-  const byName = new Map<string, File>();
+  const byName = new Map<string, File[]>();
   for (const file of folder) {
     const name = nameOf(file).toLowerCase();
-    if (!byName.has(name)) {
-      byName.set(name, file);
-    }
+    byName.set(name, [...(byName.get(name) ?? []), file]);
   }
+  const fileFor = (item: EditorImportMediaItem) => {
+    const files = byName.get(item.name.toLowerCase()) ?? [];
+    const items = media.filter((other) => other.name.toLowerCase() === item.name.toLowerCase());
+    if (files.length <= 1 && items.length === 1) {
+      return files[0];
+    }
+    const best = Math.max(...files.map((file) => sharedTail(item.key, file)));
+    const closest = files.filter((file) => sharedTail(item.key, file) === best);
+    // The folder must agree too, and no other file of the project may fit this one better.
+    return best > 1 && closest.length === 1 && items.every((other) => sharedTail(other.key, closest[0]) <= best)
+      ? closest[0]
+      : undefined;
+  };
   const needed = new Map<string, File>();
   for (const item of media) {
     const unresolved = item.match === 'missing' || (item.match !== 'found' && !uses.has(item.key));
-    const file = unresolved && !item.carried ? byName.get(item.name.toLowerCase()) : undefined;
+    const file = unresolved && !item.carried ? fileFor(item) : undefined;
     if (file) {
       needed.set(item.key, file);
     }

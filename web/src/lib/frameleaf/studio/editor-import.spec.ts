@@ -82,6 +82,32 @@ describe('media plan', () => {
     expect([...sending.keys()]).toEqual(['c', 'd']);
   });
 
+  describe('names a camera used twice', () => {
+    const clip = (key: string): EditorImportMediaItem => ({
+      key,
+      name: 'C0001.MP4',
+      match: 'missing',
+      assetId: null,
+      carried: false,
+    });
+    const first = clip('file://localhost/Volumes/Trip/Card%201/C0001.MP4');
+    const second = clip(String.raw`D:\Trip\Card 2\C0001.MP4`);
+    const one = file('C0001.MP4', 10, 'Trip/Card 1');
+    const two = file('C0001.MP4', 20, 'Trip/Card 2');
+
+    it('are told apart by their folders', () => {
+      const sending = filesForMissingMedia([first, second], new Set(), [two, one]);
+      expect(sending.get(first.key)).toBe(one);
+      expect(sending.get(second.key)).toBe(two);
+    });
+
+    it('stay missing when the folder chosen does not hold them or cannot tell', () => {
+      expect([...filesForMissingMedia([first, second], new Set(), [one]).keys()]).toEqual([first.key]);
+      expect(filesForMissingMedia([first, second], new Set(), [file('C0001.MP4')]).size).toBe(0);
+      expect(filesForMissingMedia([clip('/elsewhere/C0001.MP4')], new Set(), [one, two]).size).toBe(0);
+    });
+  });
+
   it('always adds up: found + matched + added + carried + placeholders = files', () => {
     const uses = new Set(['b']);
     const sending = filesForMissingMedia(media, uses, [file('Campfire.wav', 300)]);

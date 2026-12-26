@@ -101,6 +101,7 @@ test('a backup protects the chosen folders and Manager’s recovery points, and 
   const view = service.view()!;
   assert.equal(view.snapshots.length, 1);
   assert.equal(view.last?.state, 'done');
+  assert.equal(view.last?.problems, 0);
   assert.deepEqual(view.folders.map((folder) => [folder.kind, folder.files]), [['manager', 1], ['manager', 1], ['manager', 1], ['folder', 2], ['folder', 1]]);
 
   const stored = (await readdir(at('repository'), { recursive: true })).join('\n');

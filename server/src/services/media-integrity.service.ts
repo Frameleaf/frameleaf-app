@@ -10,7 +10,7 @@ import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { designFileHasSignature } from 'src/utils/design-preview.js';
-import { executionSignal } from 'src/utils/execution-signal.js';
+import { executionDelay, executionSignal } from 'src/utils/execution-signal.js';
 import { JPEG_MARKER_WINDOW, findJpegMarker, isJpegFileName } from 'src/utils/file-problem.js';
 import { hasFontSignature } from 'src/utils/font-file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
@@ -138,6 +138,32 @@ export const unchangedSince =
       Object.entries(identity).every(([key, value]) => now[key as keyof MediaIntegrityIdentity] === value)
     );
   };
+
+/**
+ * `validate`, waiting its turn while every slot is taken: more work runs at once (FL-1724) than files are read.
+ * Owner 2026-12-05: work that is going fine is never ended by a time limit. The wait used to give up after a
+ * minute and count a failed try against the photo, and one large video holds a turn for an hour.
+ */
+export const validateInTurn = async (
+  integrity: Pick<MediaIntegrityService, 'validate'> & Partial<Pick<MediaIntegrityService, 'waitForSlot'>>,
+  input: MediaIntegrityInput,
+): Promise<MediaIntegrityResult> => {
+  for (;;) {
+    const result = await integrity.validate(input);
+    if (!(result.status === 'transient' && result.reason === 'validation_busy')) {
+      return result;
+    }
+    // stops with the job: wakes as soon as any validation slot frees, or after 100 ms fallback
+    const signal = executionSignal();
+    const wake = new AbortController();
+    const combined = signal ? AbortSignal.any([signal, wake.signal]) : wake.signal;
+    try {
+      await Promise.race([...(integrity.waitForSlot ? [integrity.waitForSlot(combined)] : []), executionDelay(100)]);
+    } finally {
+      wake.abort();
+    }
+  }
+};
 
 @Injectable()
 export class MediaIntegrityService {
