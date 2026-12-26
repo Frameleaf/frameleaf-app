@@ -95,17 +95,22 @@ export class PartnerLockService extends BaseService {
     sourceAssetId,
     sourceOwnerId,
   }: Pick<PartnerLockInput, 'sourceAssetId' | 'sourceOwnerId'>): Promise<boolean> {
-    const metadata = (await this.userRepository.getMetadata(sourceOwnerId)) ?? [];
+    const hidden = await this.getHiddenByRules(sourceOwnerId, [sourceAssetId]);
+    return hidden.has(sourceAssetId);
+  }
+
+  /** Which of an owner's items their Locked rules hide. */
+  async getHiddenByRules(ownerId: string, assetIds: string[]): Promise<Set<string>> {
+    const metadata = (await this.userRepository.getMetadata(ownerId)) ?? [];
     const suppression = getPreferences(metadata).privacy.suppression;
     const filter: HiddenContentFilter = {
-      userId: sourceOwnerId,
+      userId: ownerId,
       includeNsfw: false,
       tagIds: suppression.tagIds,
       personIds: suppression.personIds,
       petIds: suppression.petIds,
       scope: suppression.scope,
     };
-    const hidden = await this.assetRepository.getHiddenContentAssetIds([sourceAssetId], { hiddenContent: filter });
-    return hidden.has(sourceAssetId);
+    return this.assetRepository.getHiddenContentAssetIds(assetIds, { hiddenContent: filter });
   }
 }
