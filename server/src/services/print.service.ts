@@ -189,6 +189,15 @@ const RENDER_GIVE_UP_MS = 3 * DAY_MS;
 const UNPAID_KEEP_MS = 30 * DAY_MS;
 /** Statuses after which the lab has the files: ours are removed. */
 const FILES_DONE = new Set(['shipped', 'delivered', 'problem', 'reprint']);
+/** Walgreens' paper in cm: it prints in inches, and 5 × 7" is a little wider than our 13 × 18 cm. */
+const PICKUP_PAPER: Partial<Record<string, { long: number; short: number }>> = {
+  'prints:10x15': { long: 6 * 2.54, short: 4 * 2.54 },
+  'prints:13x18': { long: 7 * 2.54, short: 5 * 2.54 },
+  'prints:20x25': { long: 10 * 2.54, short: 8 * 2.54 },
+};
+/** Walgreens takes 20 copies of a photo at most, and 540 × 360 pixels for 4 × 6", 630 × 450 for 5 × 7" and so on. */
+const withinPickupLimits = (copies: number, ppi: number | null) => copies <= 20 && (ppi ?? 90) >= 90;
+
 const PHOTO_GONE =
   'A photo in this order was locked, hidden, unshared or moved to the trash after it was ordered. Nothing was sent to the print lab.';
 /** Why an order can never be made, in words; anything else that stops it is tried again. */
@@ -734,7 +743,8 @@ export class PrintService extends BaseService {
         return {
           ...line,
           item: { ...line.item, unitPrice: price?.unitPrice ?? 0 },
-          available: price?.available ?? line.available,
+          available:
+            (price?.available ?? line.available) && (!pickup || withinPickupLimits(line.item.quantity, line.ppi)),
         };
       }),
     };
@@ -826,7 +836,10 @@ export class PrintService extends BaseService {
       const best = largestGoodSize(photo, product, crop);
       const rawPrice = unitPrice(size, option);
       const scaledPrice = profile ? this.scaleAmount(rawPrice, profile) : rawPrice;
-      const itemAvailable = pickup ? pickupAllowed.has(`${product.id}:${size.id}`) : !unavailable.includes(product.id);
+      const ppi = photo.isVideo ? null : printPpi(photo, size, crop);
+      const itemAvailable = pickup
+        ? pickupAllowed.has(`${product.id}:${size.id}`) && withinPickupLimits(line.quantity, ppi)
+        : !unavailable.includes(product.id);
       priced.push({
         line,
         item: {
@@ -842,7 +855,7 @@ export class PrintService extends BaseService {
           detail: `${product.optionLabel}: ${option.label}`,
           unitPrice: scaledPrice,
         },
-        ppi: photo.isVideo ? null : printPpi(photo, size, crop),
+        ppi,
         quality: reason ? 'unprintable' : quality,
         largestGoodSizeId: best?.id ?? null,
         warning:
@@ -962,8 +975,18 @@ export class PrintService extends BaseService {
     const speedId = isPickup ? 'pickup_1hr' : dto.speedId;
     const priced = await this.priceOrder(auth, dto.items, { country: profile?.code, pickup: isPickup, speedId });
     const { lines, totals, currency } = priced;
-    const inProjects = await this.printableFacts(auth, [...new Set(lines.flatMap((line) => line.photoIds))]);
-    if (inProjects.values().some((photo) => photo.isVideo)) {
+    const photos = await this.printableFacts(auth, [
+      ...new Set(lines.flatMap(({ item, photoIds }) => (item.assetId ? [item.assetId] : photoIds))),
+    ]);
+    // Read after pricing: an edit finished in between makes the priced version an old one too.
+    const outdated = lines.some(({ item }) => item.assetId && photos.get(item.assetId)?.revisionId !== item.revisionId);
+    if (outdated || photos.values().some((photo) => photo.editPending)) {
+      throw new ConflictException({
+        message: 'The latest edit of a photo is still being made. Try again in a moment.',
+        code: 'edit_pending',
+      });
+    }
+    if (lines.some((line) => line.photoIds.some((id) => photos.get(id)?.isVideo))) {
       throw new ConflictException({ message: 'A book or calendar has a video in it', code: 'unprintable' });
     }
     if (isPickup) {
@@ -1868,13 +1891,14 @@ export class PrintService extends BaseService {
     );
   }
 
-  private async renderPhotoFile(order: Pick<PrintOrderRow, 'shootId'>, item: PrintOrderItem, out: string) {
+  private async renderPhotoFile(order: Pick<PrintOrderRow, 'shootId' | 'speedId'>, item: PrintOrderItem, out: string) {
     const product = productById(item.productId);
     const size = product && sizeById(product, item.sizeId ?? undefined);
     if (!size) throw new Error(`Unknown size ${item.productId}:${item.sizeId}`);
     const source = await this.printRepository.getPrintSource(item.assetId!, item.revisionId, !!order.shootId);
     if (!source) throw new PrintRefusedError('A photo in this order has no file to print from.');
-    const print = { out, size, crop: item.crop ?? DEFAULT_CROP, ppi: this.lab.filePpi() };
+    const paper = (order.speedId === 'pickup_1hr' && PICKUP_PAPER[`${item.productId}:${size.id}`]) || size;
+    const print = { out, size: paper, crop: item.crop ?? DEFAULT_CROP, ppi: this.lab.filePpi() };
     await this.picture(source.path, null)((file) => renderPrintFile({ ...print, source: file }));
     return out;
   }
@@ -1917,6 +1941,8 @@ export class PrintService extends BaseService {
     const photos = new Map<string, PrintPicture>();
     for (const id of photoIds) {
       const fact = facts.get(id);
+      // Tried again later, rather than printed as it was before the edit.
+      if (complete && fact?.editPending && !fact.revisionId) throw new Error(`The edit of photo ${id} is not ready`);
       const source =
         fact && !fact.isVideo && allowed.has(id)
           ? await this.printRepository.getPrintSource(id, fact.revisionId)

@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type PrintOrderPatch, PrintRepository } from 'src/repositories/print.repository.js';
@@ -70,5 +70,52 @@ describe(PrintRepository.name, () => {
     const stopped = await add({ fulfilment: 'submitted' });
     await sut.stopOrder(stopped, 'refunded', 'ordered'); // by Cloud, which knows
     expect((await sut.getUnreportedFailedOrders()).map(({ id }) => id)).toEqual([owed]);
+  });
+
+  it('prints the ordered edit or nothing, and knows when a newer edit is not ready', async () => {
+    const sut = new PrintRepository(db);
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const facts = async () => (await sut.getAssetFacts([asset.id]))[0];
+    let revision = 0;
+    const edit = async (status: string, isCurrent: boolean, masterPath: string | null = null) => {
+      const { rows } = await sql<{ id: string }>`INSERT INTO public.asset_develop_revision
+        ("assetId", "ownerId", revision, recipe, status, "isCurrent", "masterPath")
+        VALUES (${asset.id}::uuid, ${user.id}::uuid, ${++revision}, '{}'::jsonb, ${status}, ${isCurrent}, ${masterPath})
+        RETURNING id`.execute(db);
+      return rows[0].id;
+    };
+    const set = (id: string, change: ReturnType<typeof sql>) =>
+      sql`UPDATE public.asset_develop_revision SET ${change} WHERE id = ${id}::uuid`.execute(db);
+
+    expect(await facts()).toMatchObject({ revisionId: null, editPending: false });
+    await expect(sut.getPrintSource(asset.id, null)).resolves.toMatchObject({ path: asset.originalPath });
+
+    const first = await edit('rendered', true, '/develop/first.jpg');
+    expect(await facts()).toMatchObject({ revisionId: first, editPending: false });
+    await expect(sut.getPrintSource(asset.id, first)).resolves.toEqual({
+      path: '/develop/first.jpg',
+      revisionId: first,
+    });
+
+    const second = await edit('rendering', false);
+    expect(await facts()).toMatchObject({ revisionId: first, editPending: true });
+    await set(second, sql`"cancelRequested" = true`);
+    expect(await facts()).toMatchObject({ editPending: false });
+    await set(second, sql`"cancelRequested" = false, "styleBatchId" = gen_random_uuid()`); // a try-out, never current by itself
+    expect(await facts()).toMatchObject({ editPending: false });
+    await set(second, sql`"styleBatchId" = NULL, status = 'failed'`);
+    expect(await facts()).toMatchObject({ revisionId: first, editPending: false });
+
+    // the current edit made again: it is not the original meanwhile
+    await set(first, sql`status = 'queued'`);
+    expect(await facts()).toMatchObject({ revisionId: null, editPending: true });
+    await set(first, sql`status = 'failed'`);
+    expect(await facts()).toMatchObject({ revisionId: null, editPending: true });
+
+    // removed after it was ordered: never the original in its place
+    await sql`DELETE FROM public.asset_develop_revision WHERE id = ${first}::uuid`.execute(db);
+    await expect(sut.getPrintSource(asset.id, first)).resolves.toBeUndefined();
   });
 });
