@@ -24,7 +24,7 @@ import {
 } from 'src/utils/studio-graph-build.js';
 
 /** The lengths the sheet offers, in seconds. */
-export const STUDIO_MOVIE_LENGTHS = [30, 60, 180] as const;
+export const STUDIO_MOVIE_LENGTHS = [30, 60, 180, 300] as const;
 export type StudioMovieLength = (typeof STUDIO_MOVIE_LENGTHS)[number];
 
 export const STUDIO_MOVIE_MOODS = ['calm', 'warm', 'upbeat', 'big'] as const;
@@ -250,8 +250,10 @@ const MIN_VIDEO_SECONDS = 2;
 const TRANSITION_FRAMES = 15;
 /** At most this many candidates are kept after ranking: far more than the longest movie uses. */
 const RANKED_LIMIT = 400;
-/** At most this many bar markers go on the ruler. */
-const MAX_MARKERS = 120;
+/** At most this many bar markers go on the ruler: every bar of the longest movie at the fastest tempo. */
+const MAX_MARKERS = 240;
+/** What a shot surely taken outdoors gains when the person prefers those: as much as half the Best Photos score. */
+const OUTDOOR_POINTS = 30;
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -320,6 +322,21 @@ export const momentScore = (asset: StudioMovieAsset, random: () => number): numb
   Math.min(asset.faceCount, 3) * 4 +
   random() * 18;
 
+/** What outdoors and indoors look like to the smart search model (`SeenLabelsService.outdoors`). */
+export type StudioMovieOutdoors = { outdoors: readonly number[]; indoors: readonly number[] };
+
+/**
+ * How surely an asset was taken outdoors, 0..1: which of the two its smart search embedding is closer to, at
+ * the scale CLIP models are trained with (100). An asset smart search has not read, or read with another
+ * model, is in between.
+ */
+export const outdoorShare = ({ embedding }: StudioMovieAsset, { outdoors, indoors }: StudioMovieOutdoors): number => {
+  if (!embedding || embedding.length !== outdoors.length || embedding.length !== indoors.length) {
+    return 0.5;
+  }
+  return 1 / (1 + Math.exp(-100 * (cosine(embedding, outdoors) - cosine(embedding, indoors))));
+};
+
 /** The moments of one asset: a photo is one; a video is one or two, the best frame first. */
 const momentsOf = (asset: StudioMovieAsset, score: number): StudioMovieMoment[] => {
   if (asset.type === 'IMAGE') {
@@ -362,17 +379,64 @@ const cosine = (a: readonly number[], b: readonly number[]): number => {
 };
 
 /**
+ * The `count` moments to use of `moments` (best first), from the whole time they cover (FL-2454). Every month
+ * with a moment gives its best one; the rest are shared out by the square root of how much each month has, so
+ * a busy month gets more shots without crowding out the quiet ones. With more months than shots, neighbouring
+ * months share one. The order stays best first.
+ */
+export const spreadStudioMovieMoments = (moments: readonly StudioMovieMoment[], count: number): StudioMovieMoment[] => {
+  if (moments.length <= count) {
+    return [...moments];
+  }
+  // ponytail: months are UTC, so a photo taken at midnight on the 1st may count for the month beside it.
+  const monthOf = (moment: StudioMovieMoment) => moment.asset.takenAt.slice(0, 7);
+  const months = [...new Set(moments.map((moment) => monthOf(moment)))].toSorted();
+  const periods = Math.min(months.length, count);
+  const periodOf = new Map(months.map((month, index) => [month, Math.floor((index * periods) / months.length)]));
+  const groups = Array.from({ length: periods }, (): StudioMovieMoment[] => []);
+  for (const moment of moments) {
+    groups[periodOf.get(monthOf(moment))!].push(moment);
+  }
+  const taken = groups.map(() => 0);
+  const chosen = new Set<StudioMovieMoment>();
+  while (chosen.size < count) {
+    let pick = -1;
+    let pickClaim = -1;
+    for (const [index, group] of groups.entries()) {
+      const claim = taken[index] < group.length ? Math.sqrt(group.length) / taken[index] : -1;
+      if (claim > pickClaim) {
+        pick = index;
+        pickClaim = claim;
+      }
+    }
+    chosen.add(groups[pick][taken[pick]++]);
+  }
+  return moments.filter((moment) => chosen.has(moment));
+};
+
+/**
  * Every moment of the source, best first. Scores come from Best Photos, favourites, ratings and the
  * people in each; a near-duplicate of a moment already ranked (smart search similarity above 0.9)
  * loses up to 30 points, so a burst of the same scene does not fill the movie. `seed` changes the
- * small nudge that makes "Try another version" pick differently.
+ * small nudge that makes "Try another version" pick differently. `outdoors` puts moments taken outside first;
+ * a much better one taken inside still wins.
  */
-export const rankStudioMovieMoments = (assets: readonly StudioMovieAsset[], seed: number): StudioMovieMoment[] => {
+export const rankStudioMovieMoments = (
+  assets: readonly StudioMovieAsset[],
+  seed: number,
+  outdoors: StudioMovieOutdoors | null = null,
+): StudioMovieMoment[] => {
   const random = seededRandom(seed);
-  const pool = assets
-    .flatMap((asset) => momentsOf(asset, momentScore(asset, random)))
-    .toSorted((a, b) => b.score - a.score || a.asset.id.localeCompare(b.asset.id) || a.anchorSeconds - b.anchorSeconds)
-    .slice(0, RANKED_LIMIT);
+  const scoreOf = (asset: StudioMovieAsset) =>
+    momentScore(asset, random) + (outdoors ? OUTDOOR_POINTS * outdoorShare(asset, outdoors) : 0);
+  const pool = spreadStudioMovieMoments(
+    assets
+      .flatMap((asset) => momentsOf(asset, scoreOf(asset)))
+      .toSorted(
+        (a, b) => b.score - a.score || a.asset.id.localeCompare(b.asset.id) || a.anchorSeconds - b.anchorSeconds,
+      ),
+    RANKED_LIMIT,
+  );
   const ranked: StudioMovieMoment[] = [];
   // Highest similarity of each remaining moment to anything already ranked.
   const similarity = pool.map(() => 0);
@@ -599,9 +663,9 @@ export type StudioMovieCutOptions = {
 export const baseBarsPerShot = (mood: StudioMovieMood | null, bpm: number) => (mood !== null || bpm >= 110 ? 2 : 3);
 
 /**
- * Cut the movie on the bars. The best moments are chosen, then put back in the order they were
- * taken so the movie tells the story in sequence. Every shot starts on a bar; the last runs to the
- * end. A short source makes the shots longer rather than repeat a moment.
+ * Cut the movie on the bars. The best moments of every month are chosen (`spreadStudioMovieMoments`), then
+ * put back in the order they were taken so the movie tells the story in sequence. Every shot starts on a bar;
+ * the last runs to the end. A short source makes the shots longer rather than repeat a moment.
  */
 export const planStudioMovieCuts = ({
   moments,
@@ -640,14 +704,12 @@ export const planStudioMovieCuts = ({
       quicker = false;
     }
   }
-  const chosen = moments
-    .slice(0, shotCount)
-    .toSorted(
-      (a, b) =>
-        a.asset.takenAt.localeCompare(b.asset.takenAt) ||
-        a.asset.id.localeCompare(b.asset.id) ||
-        a.anchorSeconds - b.anchorSeconds,
-    );
+  const chosen = spreadStudioMovieMoments(moments, shotCount).toSorted(
+    (a, b) =>
+      a.asset.takenAt.localeCompare(b.asset.takenAt) ||
+      a.asset.id.localeCompare(b.asset.id) ||
+      a.anchorSeconds - b.anchorSeconds,
+  );
   const shots: StudioMovieShot[] = [];
   let barIndex = 0;
   for (const [index, moment] of chosen.entries()) {

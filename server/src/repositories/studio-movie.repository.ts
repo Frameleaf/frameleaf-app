@@ -18,7 +18,7 @@ import {
 } from 'src/utils/studio-movie-years.js';
 import { STUDIO_MOVIE_BEAT_SAMPLE_RATE, StudioMovieAsset } from 'src/utils/studio-movie.js';
 
-/** A movie is made from at most this many photos and videos; the best of a larger set are used. */
+/** A movie is made from at most this many photos and videos; a larger set gives the best of each month. */
 export const STUDIO_MOVIE_MAX_SOURCE = 2000;
 /** Videos offered as songs must run at least this long. */
 export const STUDIO_MOVIE_MIN_SONG_SECONDS = 20;
@@ -30,6 +30,15 @@ export type StudioMovieSong = {
   durationSeconds: number;
   originalPath: string;
 };
+
+/**
+ * The order a source over the limit is thinned in (FL-2454): the best item of each month, then each month's
+ * second, and so on, so no part of a long source is dropped. Needs `asset` and `asset_best_photo_score`.
+ */
+const monthTurn = sql<number>`row_number() over (
+  partition by date_trunc('month', asset."fileCreatedAt" at time zone 'UTC')
+  order by asset."isFavorite" desc, asset_best_photo_score.score desc nulls last, asset.id
+)`;
 
 const parseEmbedding = (value: unknown): number[] | null => {
   if (typeof value !== 'string' || !value.startsWith('[')) {
@@ -76,30 +85,34 @@ const nameOf = (fileName: string) => fileName.replace(/\.[^./]+$/, '') || fileNa
 export class StudioMovieRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
-  /** The album's items, oldest first. */
-  async getAlbumAssetIds(albumId: string): Promise<string[]> {
+  /** The album's items; of a very large album, the best of each month. */
+  async getAlbumAssetIds(albumId: string, limit = STUDIO_MOVIE_MAX_SOURCE * 2): Promise<string[]> {
     const rows = await this.db
       .selectFrom('album_asset')
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
       .select('asset.id')
       .where('album_asset.albumId', '=', albumId)
       .where('asset.deletedAt', 'is', null)
-      .orderBy('asset.fileCreatedAt', 'asc')
-      .limit(STUDIO_MOVIE_MAX_SOURCE * 2)
+      .orderBy(monthTurn)
+      .orderBy('asset.id')
+      .limit(limit)
       .execute();
     return rows.map(({ id }) => id);
   }
 
-  /** The memory's items, oldest first. */
-  async getMemoryAssetIds(memoryId: string): Promise<string[]> {
+  /** The memory's items; of a very large memory, the best of each month. */
+  async getMemoryAssetIds(memoryId: string, limit = STUDIO_MOVIE_MAX_SOURCE * 2): Promise<string[]> {
     const rows = await this.db
       .selectFrom('memory_asset')
       .innerJoin('asset', 'asset.id', 'memory_asset.assetId')
+      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
       .select('asset.id')
       .where('memory_asset.memoriesId', '=', memoryId)
       .where('asset.deletedAt', 'is', null)
-      .orderBy('asset.fileCreatedAt', 'asc')
-      .limit(STUDIO_MOVIE_MAX_SOURCE * 2)
+      .orderBy(monthTurn)
+      .orderBy('asset.id')
+      .limit(limit)
       .execute();
     return rows.map(({ id }) => id);
   }
@@ -110,12 +123,14 @@ export class StudioMovieRepository {
    * embedding. Locked items, hidden items, other people's items their owner's Locked rules hide from
    * `viewerId`, and anything in the trash are left out (owner decisions FL-195, FL-446). `options`
    * (`getHiddenContentQueryOptions`) also leaves out the viewer's own items their session does not show:
-   * those their own Locked rules hide, and sensitive items, while the session is not unlocked.
+   * those their own Locked rules hide, and sensitive items, while the session is not unlocked. Oldest first;
+   * past `limit`, the best of each month.
    */
   async getMovieAssets(
     ids: string[],
     viewerId: string,
     options: HiddenContentQueryOptions = {},
+    limit = STUDIO_MOVIE_MAX_SOURCE,
   ): Promise<StudioMovieAsset[]> {
     if (ids.length === 0) {
       return [];
@@ -151,12 +166,13 @@ export class StudioMovieRepository {
       .where('asset.type', 'in', [AssetType.Image, AssetType.Video])
       .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
       .where(isNotLocked('asset'))
-      .orderBy('asset.fileCreatedAt', 'asc')
-      .limit(STUDIO_MOVIE_MAX_SOURCE);
+      .orderBy(monthTurn)
+      .orderBy('asset.id')
+      .limit(limit);
     const rows = await withHiddenContentFilter(query, { ...options, othersRulesViewerId: viewerId }).execute();
-    return rows.map((row) => ({
+    const assets = rows.map((row) => ({
       id: row.id,
-      type: row.type === AssetType.Video ? 'VIDEO' : 'IMAGE',
+      type: row.type === AssetType.Video ? ('VIDEO' as const) : ('IMAGE' as const),
       fileName: row.originalFileName,
       takenAt: new Date(row.fileCreatedAt as unknown as string).toISOString(),
       isFavorite: !!row.isFavorite,
@@ -167,6 +183,7 @@ export class StudioMovieRepository {
       faceCount: Number(row.faceCount ?? 0),
       embedding: parseEmbedding(row.embedding),
     }));
+    return assets.toSorted((a, b) => a.takenAt.localeCompare(b.takenAt) || a.id.localeCompare(b.id));
   }
 
   /** Through the years (FL-1026): one of the viewer's people, with the date of birth as `YYYY-MM-DD` and whether it is a guess (FL-1814). */

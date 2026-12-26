@@ -27220,8 +27220,8 @@ export type StudioMovieCreateDto = {
   albumId?: string;
   /** Make the movie from these photos and videos */
   assetIds?: string[];
-  /** 30, 60 or 180 seconds; a song shorter than this sets the length. Needed unless `template` is set */
-  lengthSeconds?: 30 | 60 | 180;
+  /** 30, 60, 180 or 300 seconds; a song shorter than this sets the length. Needed unless `template` is set */
+  lengthSeconds?: 30 | 60 | 180 | 300;
   /** Make the movie from this memory */
   memoryId?: string;
   /** For `generated` music */
@@ -27230,6 +27230,8 @@ export type StudioMovieCreateDto = {
   music?: StudioMovieMusicKind;
   /** Make the movie from photos of this person, one of your people; needs `template` */
   personId?: string;
+  /** Put moments taken outdoors first, as smart search sees them. Off when left out, and without effect while smart search is off. Not used with `template` */
+  preferOutdoors?: boolean;
   /** Try another version: the earlier job. Its project gets the new cut as a new revision, so the current one stays in its history. */
   previousId?: string;
   /** For `song`: an audio file, or a video whose soundtrack is used */

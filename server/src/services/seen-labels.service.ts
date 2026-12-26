@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BaseService } from 'src/services/base.service.js';
+import { parseEmbedding } from 'src/utils/embedding.js';
 import { isSmartSearchEnabled } from 'src/utils/misc.js';
 
 /**
@@ -42,6 +43,9 @@ export const SEEN_LABELS = {
 } as const;
 export type SeenLabelId = keyof typeof SEEN_LABELS;
 
+/** FL-2454: the two places "Prefer outdoor shots" tells apart when a movie is made. */
+const PLACES = { outdoors: 'outdoors in nature or on a street', indoors: 'indoors in a room' } as const;
+
 const cache = new Map<string, Promise<Array<{ id: string; embedding: string }>>>();
 const ENCODE_CONCURRENCY = 6;
 
@@ -52,30 +56,45 @@ export class SeenLabelsService extends BaseService {
    * memory. Undefined when visual search is off or the computer that encodes text doesn't answer, so
    * the report simply goes without the panel.
    */
-  async labels(): Promise<Array<{ id: string; embedding: string }> | undefined> {
+  labels() {
+    return this.encoded('What the AI sees', SEEN_LABELS);
+  }
+
+  /** What outdoors and indoors look like to the server's current CLIP model; undefined as for `labels`. */
+  async outdoors(): Promise<{ outdoors: number[]; indoors: number[] } | undefined> {
+    const places = await this.encoded('Prefer outdoor shots', PLACES);
+    const vector = (id: keyof typeof PLACES) => parseEmbedding(places?.find((place) => place.id === id)?.embedding);
+    const [outdoors, indoors] = [vector('outdoors'), vector('indoors')];
+    return outdoors && indoors ? { outdoors: [...outdoors], indoors: [...indoors] } : undefined;
+  }
+
+  private async encoded(
+    feature: string,
+    phrases: Readonly<Record<string, string>>,
+  ): Promise<Array<{ id: string; embedding: string }> | undefined> {
     const { machineLearning } = await this.getConfig({ withCache: true });
     if (!isSmartSearchEnabled(machineLearning)) {
       return undefined;
     }
     const modelName = machineLearning.clip.modelName;
     try {
-      const key = `${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}`;
+      const key = `${feature}\u{0}${modelName}\u{0}${await this.machineLearningRepository.clipCacheKey(modelName)}`;
       let labels = cache.get(key);
       if (!labels) {
-        labels = this.encode(modelName);
+        labels = this.encode(modelName, phrases);
         cache.set(key, labels);
         labels.catch(() => cache.delete(key));
       }
       return await labels;
     } catch (error) {
-      this.logger.warn(`What the AI sees is unavailable: ${String(error)}`);
+      this.logger.warn(`${feature} is unavailable: ${String(error)}`);
       return undefined;
     }
   }
 
-  private async encode(modelName: string) {
+  private async encode(modelName: string, phrases: Readonly<Record<string, string>>) {
     const selection = await this.selectClipTextDestination();
-    const entries = Object.entries(SEEN_LABELS);
+    const entries = Object.entries(phrases);
     const labels: Array<{ id: string; embedding: string }> = [];
     for (let index = 0; index < entries.length; index += ENCODE_CONCURRENCY) {
       const batch = await Promise.all(

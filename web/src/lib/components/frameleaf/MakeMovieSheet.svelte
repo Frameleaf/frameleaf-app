@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * Make a movie (FL-561): the approved mock's sheet (`MakeMovieSheet` in the prototype's
-   * `StudioUpgrades.jsx`, styles `studio-upgrades.css` `.flu-*`). Three choices (length, music,
-   * title), then progress, then the movie with "Try another version" and "Edit in Studio".
+   * `StudioUpgrades.jsx`, styles `studio-upgrades.css` `.flu-*`). The choices (length, shots, style,
+   * music, title), then progress, then the movie with "Try another version" and "Edit in Studio".
    *
    * The server makes the movie (`POST /studio/movies`): it picks the moments, makes the music or reads
    * the song, cuts on the beat and saves a Studio project. The sheet follows the job, which Activity
@@ -32,6 +32,7 @@
     mdiMovieOpenPlayOutline,
     mdiMusicNoteOutline,
     mdiPause,
+    mdiPineTreeVariantOutline,
     mdiPlay,
     mdiProgressClock,
     mdiShuffleVariant,
@@ -44,6 +45,7 @@
   import { t } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import Switch from '$lib/components/frameleaf/settings/kit/Switch.svelte';
   import { STUDIO_TEMPLATES, studioTemplateById, type StudioTemplateId } from '$lib/frameleaf/memory-intelligence';
   import {
     isBarBeat,
@@ -62,6 +64,7 @@
     type MovieLength,
     type MovieMood,
   } from '$lib/frameleaf/studio/make-movie';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl, getStudioProjectImportUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -86,6 +89,7 @@
 
   let step = $state<'choose' | 'progress' | 'result' | 'failed'>('choose');
   let lengthSeconds = $state<MovieLength>(60);
+  let preferOutdoors = $state(false);
   let music = $state<'generated' | 'song'>('generated');
   let mood = $state<MovieMood>('calm');
   let styleTemplate = $state<StudioTemplateId | null>(null);
@@ -222,6 +226,8 @@
     radios?.[nextIndex]?.focus();
   };
 
+  // Smart search is what tells outdoors from indoors, so without it there is no choice to offer.
+  const canPreferOutdoors = $derived(featureFlagsManager.value.smartSearch);
   const musicOptions = ['generated', 'song'] as const;
   const selectMood = (id: MovieMood) => {
     mood = id;
@@ -291,6 +297,7 @@
       const queued = await createStudioMovie({
         studioMovieCreateDto: movieRequest(source, {
           lengthSeconds,
+          preferOutdoors: canPreferOutdoors && preferOutdoors,
           music,
           mood,
           styleTemplate,
@@ -447,6 +454,25 @@
           {/each}
         </div>
       </fieldset>
+
+      {#if canPreferOutdoors}
+        <fieldset class="group">
+          <legend>{$t('frameleaf_movie_fact_shots')}</legend>
+          <label class="toggle">
+            <Icon icon={mdiPineTreeVariantOutline} size="20" aria-hidden={true} />
+            <span>
+              <b>{$t('frameleaf_movie_outdoors')}</b>
+              <small id="{fieldId}-outdoors">{$t('frameleaf_movie_outdoors_note')}</small>
+            </span>
+            <Switch
+              label={$t('frameleaf_movie_outdoors')}
+              describedBy="{fieldId}-outdoors"
+              checked={preferOutdoors}
+              onChange={(checked) => (preferOutdoors = checked)}
+            />
+          </label>
+        </fieldset>
+      {/if}
 
       <fieldset class="group">
         <legend>{$t('frameleaf_movie_style_template')}</legend>
@@ -846,6 +872,21 @@
     gap: var(--fl-space-3);
     padding: var(--fl-space-3) var(--fl-space-4);
   }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    padding: var(--fl-space-3) var(--fl-space-4);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    cursor: pointer;
+  }
+  .toggle > span {
+    flex: 1;
+  }
+  .toggle > span,
   .choice > span,
   .song > span {
     display: flex;

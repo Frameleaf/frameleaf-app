@@ -31,6 +31,16 @@ describe(SeenLabelsService.name, () => {
     expect(mocks.machineLearning.encodeText.mock.calls.length).toBe(calls);
   });
 
+  it('reads outdoors and indoors as vectors, apart from the subjects', async () => {
+    mocks.machineLearning.clipCacheKey.mockResolvedValue('model-c');
+    mocks.machineLearning.encodeText.mockImplementation((_selection, text) =>
+      Promise.resolve(text.includes('outdoors') ? '[1,0]' : '[0,1]'),
+    );
+    await expect(sut.outdoors()).resolves.toEqual({ outdoors: [1, 0], indoors: [0, 1] });
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2);
+    expect(await sut.labels()).toHaveLength(Object.keys(SEEN_LABELS).length);
+  });
+
   it('goes without when the text cannot be encoded', async () => {
     mocks.machineLearning.clipCacheKey.mockResolvedValue('model-b');
     mocks.machineLearning.encodeText.mockRejectedValue(new Error('not answering'));

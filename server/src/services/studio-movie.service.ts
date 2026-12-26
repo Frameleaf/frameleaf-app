@@ -33,6 +33,7 @@ import { MlDestinationRepository } from 'src/repositories/ml-destination.reposit
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioMovieRepository } from 'src/repositories/studio-movie.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { SeenLabelsService } from 'src/services/seen-labels.service.js';
 import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
 import {
   StudioProjectImportService,
@@ -116,6 +117,7 @@ type MovieSnapshot = {
   /** Null only for a Through the years movie made without music. */
   music: MusicChoice | null;
   styleTemplate?: StudioMovieStyleTemplate | null;
+  preferOutdoors?: boolean;
   years?: YearsSnapshot;
   version: number;
   /** The project the earlier version is saved in; null for a first version. */
@@ -167,7 +169,7 @@ const musicKey = (
  * their own audio files or videos) and an earlier version to replace, and queues a durable job that
  * Activity follows. A worker on this server claims it and:
  *
- * 1. ranks the source's moments from what the server already knows (Best Photos scores and best video
+ * 1. ranks the source's moments, taking the best of every month (and those outdoors first when asked), from what the server already knows (Best Photos scores and best video
  *    frames, favourites, ratings, faces, smart search embeddings);
  * 2. makes the music: new music from MusicGen small on the first place in the processing order ("Where
  *    work runs") that can make it, or the song's sound; keeps it with the project as an audio import,
@@ -198,6 +200,7 @@ export class StudioMovieService {
     private storage: StorageRepository,
     private machineLearning: MachineLearningRepository,
     private mlDestinations: MlDestinationRepository,
+    private seenLabels: SeenLabelsService,
   ) {
     this.logger.setContext(StudioMovieService.name);
   }
@@ -271,6 +274,7 @@ export class StudioMovieService {
       lengthSeconds,
       music,
       ...(dto.styleTemplate && { styleTemplate: dto.styleTemplate }),
+      ...(dto.preferOutdoors && { preferOutdoors: true }),
       version,
       projectId,
       kept,
@@ -293,6 +297,7 @@ export class StudioMovieService {
         music: dto.music,
         mood: dto.mood ?? null,
         ...(dto.styleTemplate && { styleTemplate: dto.styleTemplate }),
+        ...(dto.preferOutdoors && { preferOutdoors: true }),
       },
       estimate: null,
       totalUnits: 100,
@@ -556,7 +561,9 @@ export class StudioMovieService {
         throw new BadRequestException('The photos and videos of this movie are no longer available');
       }
       const years = snapshot.years;
-      const ranked = years ? [] : rankStudioMovieMoments(assets, snapshot.seed);
+      // Without smart search there is nothing to tell outdoors by: the movie is made as if nobody asked.
+      const outdoors = snapshot.preferOutdoors ? await this.seenLabels.outdoors() : undefined;
+      const ranked = years ? [] : rankStudioMovieMoments(assets, snapshot.seed, outdoors);
 
       // The project first: the music is kept with it.
       const name = snapshot.title || snapshot.sourceName;
