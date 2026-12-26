@@ -45,6 +45,9 @@ import { upsertTags } from 'src/utils/tag.js';
 /** Assets copied per backfill batch before the job re-queues itself (and records its cursor). */
 export const PARTNER_BACKFILL_BATCH_SIZE = 100;
 
+/** Items the repair of shared space copies looks up at a time. */
+const SPACE_REPAIR_PAGE_SIZE = 1000;
+
 /** Ends a removal of copies where it is. */
 const SETTLED = { cursor: null, processed: 0, state: CopyCleanupState.Done };
 
@@ -465,6 +468,111 @@ export class PartnerCopyService extends BaseService {
     if (jobs.length > 0) {
       await this.jobRepository.queueAll(jobs);
     }
+  }
+
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  async onBootstrapRepairSpaceCopies(): Promise<void> {
+    await this.repairSpaceCopies();
+  }
+
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyRepairSpaceCopies(): Promise<void> {
+    await this.repairSpaceCopies();
+  }
+
+  /**
+   * FL-2442: whatever adds an item to an album saves that first and queues the copies for members syncing a space
+   * after, so a queue failure or a stop in between loses them. The album itself says what is owed: queue what a member
+   * never got, and bring the album copies in line. Never fails the start or the nightly run.
+   */
+  private async repairSpaceCopies(): Promise<void> {
+    try {
+      for (const sync of await this.partnerOriginRepository.getDoneSpaceSyncs()) {
+        try {
+          await this.repairSpaceSync(sync);
+        } catch (error) {
+          this.logger.error(`Could not repair the sync of shared space ${sync.spaceId} for ${sync.userId}: ${error}`);
+        }
+      }
+      // items a member already had need no copy, only their place in the album copy
+      await propagateAlbumFields(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        await this.partnerOriginRepository.getSpaceSyncedAlbumIds(),
+        [AlbumOriginField.Membership],
+      );
+    } catch (error) {
+      this.logger.error(`Could not check for missing shared space copies: ${error}`);
+    }
+  }
+
+  private async repairSpaceSync({
+    spaceId,
+    userId,
+    syncAlbums,
+  }: {
+    spaceId: string;
+    userId: string;
+    syncAlbums: boolean;
+  }): Promise<void> {
+    let queued = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const missing = await this.partnerOriginRepository.getMissingSpaceCopies(
+        spaceId,
+        userId,
+        cursor,
+        SPACE_REPAIR_PAGE_SIZE,
+      );
+      const hidden = await this.getHiddenFromSpace(missing);
+      const jobs = missing
+        .filter(({ id }) => !hidden.has(id))
+        .map(({ id }) => ({
+          name: JobName.SharedSpaceCopyAsset as const,
+          data: { spaceId, sourceAssetId: id, targetOwnerId: userId },
+        }));
+      if (jobs.length > 0) {
+        await this.jobRepository.queueAll(jobs);
+        queued += jobs.length;
+      }
+      if (missing.length < SPACE_REPAIR_PAGE_SIZE) {
+        break;
+      }
+      cursor = missing.at(-1)!.id;
+    }
+    if (queued > 0) {
+      this.logger.log(`Queued ${queued} copies from shared space ${spaceId} that ${userId} had not received`);
+    }
+    // the job skips an album they were ever given, so one they deleted does not come back
+    const albumIds = syncAlbums ? await this.partnerOriginRepository.getSpaceLinkedAlbumIds(spaceId) : [];
+    if (albumIds.length > 0) {
+      await this.jobRepository.queueAll(
+        albumIds.map((sourceAlbumId) => ({
+          name: JobName.SharedSpaceCopyAlbum as const,
+          data: { spaceId, sourceAlbumId, targetOwnerId: userId },
+        })),
+      );
+    }
+  }
+
+  /** Items their owner's Locked rules hide, where that owner does not share Locked items with the space. */
+  private async getHiddenFromSpace(
+    items: { id: string; ownerId: string; sharesLocked: boolean }[],
+  ): Promise<Set<string>> {
+    const locks = BaseService.create(PartnerLockService, this);
+    const hidden = new Set<string>();
+    const byOwner = Map.groupBy(
+      items.filter(({ sharesLocked }) => !sharesLocked),
+      ({ ownerId }) => ownerId,
+    );
+    for (const [ownerId, owned] of byOwner) {
+      for (const id of await locks.getHiddenByRules(
+        ownerId,
+        owned.map(({ id }) => id),
+      )) {
+        hidden.add(id);
+      }
+    }
+    return hidden;
   }
 
   /**
