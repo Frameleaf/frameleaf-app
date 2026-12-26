@@ -130,7 +130,7 @@ describe('album tree cache (FL-1596)', () => {
       const first = await openAlbumDirectory();
       full.resolve(tree('a'));
       await full.promise;
-      await new Promise((resolve) => setTimeout(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       // the loader is still running here: SvelteKit would drop this re-run
       expect(invalidate).not.toHaveBeenCalled();
 
