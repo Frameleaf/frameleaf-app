@@ -170,34 +170,37 @@ it.runIf(isLinux).each(sourceKinds.flatMap((kind) => [4, 5].map((version) => ({ 
   },
 );
 
-it.runIf(isLinux)('retains a compatible password capability privately with its explicit owner and operation binding', async () => {
-  const value = input();
-  const password = 'Synthetic migrated account password';
-  const credential = await ImportedPassword.fromSource(
-    {
-      operationId: value.operationId,
-      sourceUserId: value.plan.owners[0].sourceId,
-      destinationUserId: value.plan.owners[0].destinationId,
-    },
-    'bcrypt',
-    await hash(password, 4),
-  );
-  const owners = [
-    { intent: { ...value.owners[0].intent, disposition: { kind: 'preserve' } }, credential },
-    value.owners[1],
-  ];
-  const result = await writeLibraryImportBundle({ ...value, owners });
-  expect(JSON.stringify(result)).not.toContain(credential.forImport());
-  expect(JSON.stringify(result)).not.toContain(password);
-  const bundle = await load(value, result.bundleDirectory);
-  const restored = bundle.owners.find(
-    (owner) => owner.intent.sourceUserId === value.plan.owners[0].sourceId,
-  )!.credential!;
-  expect(restored.forImport()).toBe(credential.forImport());
-  expect(await verifyImportedPassword(password, restored.forImport())).toBe(true);
-  expect(await verifyImportedPassword('wrong', restored.forImport())).toBe(false);
-  expect(JSON.stringify(bundle.owners)).not.toContain(credential.forImport());
-});
+it.runIf(isLinux)(
+  'retains a compatible password capability privately with its explicit owner and operation binding',
+  async () => {
+    const value = input();
+    const password = 'Synthetic migrated account password';
+    const credential = await ImportedPassword.fromSource(
+      {
+        operationId: value.operationId,
+        sourceUserId: value.plan.owners[0].sourceId,
+        destinationUserId: value.plan.owners[0].destinationId,
+      },
+      'bcrypt',
+      await hash(password, 4),
+    );
+    const owners = [
+      { intent: { ...value.owners[0].intent, disposition: { kind: 'preserve' } }, credential },
+      value.owners[1],
+    ];
+    const result = await writeLibraryImportBundle({ ...value, owners });
+    expect(JSON.stringify(result)).not.toContain(credential.forImport());
+    expect(JSON.stringify(result)).not.toContain(password);
+    const bundle = await load(value, result.bundleDirectory);
+    const restored = bundle.owners.find(
+      (owner) => owner.intent.sourceUserId === value.plan.owners[0].sourceId,
+    )!.credential!;
+    expect(restored.forImport()).toBe(credential.forImport());
+    expect(await verifyImportedPassword(password, restored.forImport())).toBe(true);
+    expect(await verifyImportedPassword('wrong', restored.forImport())).toBe(false);
+    expect(JSON.stringify(bundle.owners)).not.toContain(credential.forImport());
+  },
+);
 
 it.each([
   'missing owner',
