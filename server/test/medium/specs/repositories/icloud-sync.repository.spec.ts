@@ -943,6 +943,40 @@ describe(ICloudSyncRepository.name, () => {
       expect((await repository.inventory(connection.id)).libraries.map(({ id }) => id)).toEqual(['new-private']);
     });
 
+    it('never lists a library or Shared Album that Apple says is deleted (FL-2446)', async () => {
+      const zone = (name: string, recordType: string, gone: boolean, deleted = gone) => ({
+        recordName: name,
+        recordType,
+        fields: { zoneID: { zoneName: name }, ...(gone && { deleted: true }) },
+        deleted,
+      });
+      const listed = async () => {
+        const { libraries, collections } = await repository.inventory(connection.id);
+        return [...libraries, ...collections].map(({ id }) => id);
+      };
+      const save = (...zones: ReturnType<typeof zone>[]) =>
+        repository.savePage(connection.id, 'libraries', '', zones, null, true);
+
+      // stored as live by a server from before the fix, whose waiting run does not ask for the libraries again
+      await save(
+        zone('a-gone', 'Library', true, false),
+        zone('b-gone', 'SharedCollection', true, false),
+        zone('primary', 'Library', false),
+      );
+      expect(await listed()).toEqual(['primary']);
+
+      await save(
+        zone('a-gone', 'Library', true),
+        zone('b-gone', 'SharedCollection', true),
+        zone('primary', 'Library', false),
+      );
+      expect(await listed()).toEqual(['primary']);
+
+      // listed as live again, it is back
+      await save(zone('a-gone', 'Library', false), zone('primary', 'Library', false));
+      expect(await listed()).toEqual(['a-gone', 'primary']);
+    });
+
     it('starts a fresh pass when the unfinished listing has not moved for a day', async () => {
       await repository.startRun(connection);
       await repository.savePage(connection.id, 'assets:library', 'library', [asset, master], 'page-2', false);

@@ -135,6 +135,8 @@ export type ICloudLibrary = {
   /** FL-1956: a Shared Album's zone (SharedCollection), with its title when the bridge could read it. */
   collection?: boolean;
   title?: string;
+  /** FL-2446: Apple still lists the zone, but it was deleted in iCloud. */
+  deleted?: boolean;
 };
 /** FL-1956: a Shared Album this account made, one it joined, or one that ended in iCloud (kept, not synced). */
 export type ICloudSharedAlbum = 'made' | 'joined' | 'ended';
@@ -2119,11 +2121,14 @@ export class ICloudSyncRepository {
     });
   }
   async inventory(connectionId: string, transaction?: Kysely<DB>) {
+    // FL-2446: `fields` is checked too, for a deleted zone an earlier version stored as live: a run waiting to
+    // retry does not list the libraries again
     const libraries = await sql<{
       id: string;
       fields: ICloudLibrary;
     }>`SELECT "recordId" AS id, fields
       FROM public.icloud_record WHERE "connectionId" = ${connectionId}::uuid AND "recordType" = 'Library' AND NOT deleted
+        AND fields->>'deleted' IS DISTINCT FROM 'true'
       ORDER BY "recordId" LIMIT 101`
       .execute(transaction ?? this.db)
       .then((result) => result.rows);
@@ -2147,6 +2152,7 @@ export class ICloudSyncRepository {
       fields: ICloudLibrary;
     }>`SELECT "recordId" AS id, fields
       FROM public.icloud_record WHERE "connectionId" = ${connectionId}::uuid AND "recordType" = 'SharedCollection' AND NOT deleted
+        AND fields->>'deleted' IS DISTINCT FROM 'true'
       ORDER BY "recordId" LIMIT 1000`
       .execute(transaction ?? this.db)
       .then((result) => result.rows);

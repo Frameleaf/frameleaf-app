@@ -2055,6 +2055,8 @@ export class ICloudSyncService {
                   recordName: id,
                   recordType: zone.collection === true ? 'SharedCollection' : 'Library',
                   fields: zone as unknown as Record<string, unknown>,
+                  // FL-2446: Apple keeps listing a zone that was deleted, and answers nothing else about it
+                  deleted: zone.deleted === true,
                 };
               });
 
