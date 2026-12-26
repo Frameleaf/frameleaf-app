@@ -341,7 +341,7 @@ export type CssFilterInfo = {
 export function cssFilterFor(recipe: DevelopSource): CssFilterInfo {
   const { params: p, look } = effectiveDevelop(recipe);
   const brightness =
-    2 ** p.exposure *
+    2 ** (p.exposure / 2.2) * // the server brightens linear light; this works on encoded values
     (1 + (p.whites / 100) * 0.12) *
     (1 + (p.shadows / 100) * 0.06) *
     (1 + (p.highlights / 100) * 0.05) *
