@@ -546,6 +546,22 @@ test.describe('Albums and collections', () => {
     await expect(marker).toBeVisible();
   });
 
+  test('offers the album menus when every album arrived before the page opened', async ({ context, page }) => {
+    await utils.setAuthCookies(context, owner.accessToken);
+    await utils.createAlbum(owner.accessToken, { albumName: 'Early album' });
+
+    // the page's loader waits for the invitations, so the full directory is always there first
+    const directory = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/albums/tree');
+    await page.route('**/api/shared-spaces/invitations', async (route) => {
+      await (await directory).finished();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.continue();
+    });
+    await page.goto('/albums');
+
+    await expect(await openAlbumCardMenu(page, 'Early album')).toBeVisible();
+  });
+
   test('renames, shares via Link tab, and deletes an album using Frameleaf dialogs', async ({ context, page }) => {
     await utils.setAuthCookies(context, owner.accessToken);
     await utils.createAlbum(owner.accessToken, { albumName: 'Dialogs album' });

@@ -14,6 +14,10 @@
 
   const surfaceTheme = $derived(themeManager.value === UiTheme.Dark ? 'dark' : 'light');
 
+  $effect(() => {
+    void data.complete?.();
+  });
+
   function handleDirectoryRefresh() {
     return refreshAlbumTrees();
   }
