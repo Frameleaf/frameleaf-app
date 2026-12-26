@@ -25,6 +25,9 @@ vi.mock('$app/state', async () => {
     },
   };
 });
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { smartSearch: true } },
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
     authenticated: false,

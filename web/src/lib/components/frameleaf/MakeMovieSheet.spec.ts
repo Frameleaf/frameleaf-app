@@ -6,7 +6,9 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import MakeMovieSheet from './MakeMovieSheet.svelte';
 
 const goto = vi.hoisted(() => vi.fn());
+const flags = vi.hoisted(() => ({ smartSearch: true }));
 vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: flags } }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { params: {} } }));
 
 const album = { kind: 'album' as const, albumId: 'album-1', name: 'Lake weekend', itemCount: 24 };
@@ -58,6 +60,7 @@ describe('MakeMovieSheet', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    flags.smartSearch = true;
     sdkMock.getMlCapabilities.mockResolvedValue({
       workloads: [],
       studio: { generationWorker: true },
@@ -79,7 +82,7 @@ describe('MakeMovieSheet', () => {
 
     expect(await screen.findByText('Lake weekend')).toBeInTheDocument();
     expect(screen.getByText(/24 items · Frameleaf picks the best moments/)).toBeInTheDocument();
-    for (const label of ['30 sec', '1 min', '3 min', 'Calm', 'Warm', 'Upbeat', 'Big moments']) {
+    for (const label of ['30 sec', '1 min', '3 min', '5 min', 'Calm', 'Warm', 'Upbeat', 'Big moments']) {
       expect(screen.getByRole('radio', { name: new RegExp(label) })).toBeInTheDocument();
     }
     expect(screen.getByRole('radio', { name: '1 min' })).toHaveAttribute('aria-checked', 'true');
@@ -102,6 +105,29 @@ describe('MakeMovieSheet', () => {
     expect(await screen.findByText('Chose the best moments')).toBeInTheDocument();
     expect(screen.getByText('Writing upbeat music for your movie…')).toBeInTheDocument();
     expect(screen.getByText(/appears in Activity/)).toBeInTheDocument();
+  });
+
+  it('makes a 5 minute movie that prefers outdoor shots (FL-2454)', async () => {
+    render(MakeMovieSheet, { open: true, source: album });
+    await fireEvent.click(await screen.findByRole('radio', { name: '5 min' }));
+    const outdoors = screen.getByRole('switch', { name: 'Prefer outdoor shots' });
+    expect(outdoors).toHaveAttribute('aria-checked', 'false');
+    // the whole row turns it on, once
+    await fireEvent.click(screen.getByText('Picks moments taken outside first'));
+    expect(outdoors).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(screen.getByRole('button', { name: 'Make movie' }));
+    expect(sdkMock.createStudioMovie.mock.calls[0][0].studioMovieCreateDto).toMatchObject({
+      lengthSeconds: 300,
+      preferOutdoors: true,
+    });
+  });
+
+  it('leaves outdoor shots out while smart search is off', async () => {
+    flags.smartSearch = false;
+    render(MakeMovieSheet, { open: true, source: album });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Make movie' }));
+    expect(screen.queryByRole('switch', { name: 'Prefer outdoor shots' })).not.toBeInTheDocument();
+    expect(sdkMock.createStudioMovie.mock.calls[0][0].studioMovieCreateDto).not.toHaveProperty('preferOutdoors');
   });
 
   it('picks a song from the library and follows its beat', async () => {
@@ -186,8 +212,9 @@ describe('MakeMovieSheet', () => {
     expect(thirtySec).toHaveFocus();
 
     await fireEvent.keyDown(thirtySec, { key: 'End' });
-    expect(threeMin).toHaveAttribute('aria-checked', 'true');
-    expect(threeMin).toHaveFocus();
+    const fiveMin = screen.getByRole('radio', { name: '5 min' });
+    expect(fiveMin).toHaveAttribute('aria-checked', 'true');
+    expect(fiveMin).toHaveFocus();
   });
 
   it('clears the debounced song search timer when unmounted mid-search', async () => {

@@ -57,6 +57,7 @@ export const movieLengths = [
   { seconds: 30, label: 'frameleaf_movie_length_30' },
   { seconds: 60, label: 'frameleaf_movie_length_60' },
   { seconds: 180, label: 'frameleaf_movie_length_180' },
+  { seconds: 300, label: 'frameleaf_movie_length_300' },
 ] as const satisfies ReadonlyArray<{ seconds: number; label: Translations }>;
 export type MovieLength = (typeof movieLengths)[number]['seconds'];
 
@@ -120,6 +121,7 @@ export const movieRequest = (
   source: MakeMovieSource,
   choice: {
     lengthSeconds: MovieLength;
+    preferOutdoors?: boolean;
     music: 'generated' | 'song';
     mood: MovieMood;
     styleTemplate?: StudioTemplateId | null;
@@ -132,6 +134,7 @@ export const movieRequest = (
   ...(source.kind === 'memory' && { memoryId: source.memoryId }),
   ...(source.kind === 'selection' && { assetIds: [...source.assetIds] }),
   lengthSeconds: choice.lengthSeconds,
+  ...(choice.preferOutdoors && { preferOutdoors: true }),
   // The SDK's enums carry exactly these values.
   music: choice.music as StudioMovieMusicKind,
   ...(choice.music === 'generated'
