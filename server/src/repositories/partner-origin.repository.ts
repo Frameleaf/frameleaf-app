@@ -475,7 +475,8 @@ export class PartnerOriginRepository {
         : []),
       ...(fields.includes(AssetOriginField.Visibility) ? ['visibility'] : []),
     ];
-    if (exifColumns.length === 0 && assetColumns.length === 0) {
+    const sensitive = fields.includes(AssetOriginField.Sensitive);
+    if (exifColumns.length === 0 && assetColumns.length === 0 && !sensitive) {
       return;
     }
     const assignments = (columns: string[]) =>
@@ -484,6 +485,11 @@ export class PartnerOriginRepository {
         sql`, `,
       );
     await this.db.transaction().execute(async (trx) => {
+      if (sensitive) {
+        // first, as every metadata writer takes this lock before the asset's row
+        await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${copyAssetId})::int)`.execute(trx);
+        await this.copySensitiveVerdict(trx, sourceAssetId, copyAssetId);
+      }
       if (exifColumns.length > 0) {
         // FL-2046: the copy's asset row before its exif row, as metadata extraction takes them
         await lockAssetRowsForExif(trx, [copyAssetId]);
@@ -503,6 +509,27 @@ export class PartnerOriginRepository {
         `.execute(trx);
       }
     });
+  }
+  /**
+   * The source's sensitive flag and the verdict and review behind it, or none when it has none. The copy's generated
+   * description stays its own: a copy without one is still described later.
+   */
+  private async copySensitiveVerdict(trx: Kysely<DB>, sourceAssetId: string, copyAssetId: string) {
+    await sql`
+      UPDATE asset_metadata SET value = value - 'nsfwDetection'
+      WHERE "assetId" = ${copyAssetId}::uuid AND key = ${AssetMetadataKey.MlEnrichment}
+    `.execute(trx);
+    await sql`
+      INSERT INTO asset_metadata ("assetId", key, value)
+      SELECT ${copyAssetId}::uuid, key, jsonb_build_object('nsfwDetection', value -> 'nsfwDetection')
+      FROM asset_metadata
+      WHERE "assetId" = ${sourceAssetId}::uuid AND key = ${AssetMetadataKey.MlEnrichment} AND value ? 'nsfwDetection'
+      ON CONFLICT ("assetId", key) DO UPDATE SET value = asset_metadata.value || excluded.value
+    `.execute(trx);
+    await sql`
+      UPDATE asset copy SET is_nsfw = source.is_nsfw FROM asset source
+      WHERE source.id = ${sourceAssetId}::uuid AND copy.id = ${copyAssetId}::uuid AND copy.is_nsfw <> source.is_nsfw
+    `.execute(trx);
   }
   /** FL-1287: the live source a copy shares its generated files with. A copy whose source is gone or trashed has none. */
   async getLiveSourceId(copyAssetId: string): Promise<string | undefined> {

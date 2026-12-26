@@ -304,6 +304,23 @@ export const getAssetEditFields = (dto: {
   ];
 };
 
+/** Every copy that follows one of these items receives these fields of it. Not an edit by anyone: nothing is overridden. */
+export const propagateAssetFields = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  assetIds: string[],
+  fields: string[],
+) => {
+  const sources = await partnerOrigin.getIdsWithFollowers('asset', assetIds);
+  if (sources.length > 0) {
+    await job.queueAll(
+      sources.map((sourceId) => ({
+        name: JobName.PartnerPropagate as const,
+        data: { kind: 'asset' as const, sourceId, fields },
+      })),
+    );
+  }
+};
+
 /**
  * An owner edited these fields of their items (spec §4.6): on their copies the fields become theirs
  * (no longer followed), and every copy that follows one of the items receives the change.
@@ -319,15 +336,7 @@ export const recordAssetEdit = async (
     return;
   }
   await partnerOrigin.markOverridden('asset', assetIds, tracked, ownerId);
-  const sources = await partnerOrigin.getIdsWithFollowers('asset', assetIds);
-  if (sources.length > 0) {
-    await job.queueAll(
-      sources.map((sourceId) => ({
-        name: JobName.PartnerPropagate as const,
-        data: { kind: 'asset' as const, sourceId, fields: tracked },
-      })),
-    );
-  }
+  await propagateAssetFields({ partnerOrigin, job }, assetIds, tracked);
 };
 
 const TRACKED_ALBUM_FIELDS = new Set<string>(Object.values(AlbumOriginField));
@@ -1008,15 +1017,9 @@ export class PartnerCopyService extends BaseService {
    */
   @OnEvent({ name: 'AssetLocked' })
   async onAssetLocked({ assetIds }: ArgOf<'AssetLocked'>) {
-    const sources = await this.partnerOriginRepository.getIdsWithFollowers('asset', assetIds);
-    if (sources.length > 0) {
-      await this.jobRepository.queueAll(
-        sources.map((sourceId) => ({
-          name: JobName.PartnerPropagate as const,
-          data: { kind: 'asset' as const, sourceId, fields: [AssetOriginField.Visibility] },
-        })),
-      );
-    }
+    await propagateAssetFields({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, assetIds, [
+      AssetOriginField.Visibility,
+    ]);
   }
 
   /** FL-774: an edit can bring items into a partnership's scope. */
@@ -1085,7 +1088,10 @@ export class PartnerCopyService extends BaseService {
         }
         let apply = (!allowLocked && mayUnlock ? CATCH_UP_FIELDS : fields).filter(
           (field) =>
-            !follower.overriddenFields.includes(field) && (allowLocked || field !== AssetOriginField.Sensitive),
+            !follower.overriddenFields.includes(field) &&
+            // whoever set the copy's own visibility may have reviewed it: their verdict stays
+            (field !== AssetOriginField.Sensitive ||
+              (allowLocked && !follower.overriddenFields.includes(AssetOriginField.Visibility))),
         );
         if (apply.length === 0) {
           return;

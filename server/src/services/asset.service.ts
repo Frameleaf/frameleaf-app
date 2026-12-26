@@ -82,7 +82,12 @@ import { MediaHealthRepository } from 'src/repositories/media-health.repository.
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
-import { PartnerCopyService, getAssetEditFields, recordAssetEdit } from 'src/services/partner-copy.service.js';
+import {
+  PartnerCopyService,
+  getAssetEditFields,
+  propagateAssetFields,
+  recordAssetEdit,
+} from 'src/services/partner-copy.service.js';
 import { requireAccess, requireElevatedPermission } from 'src/utils/access.js';
 import { collectAllMetadata } from 'src/utils/all-metadata.js';
 import { getAssetFiles, getDimensions, getLivePhotoMotion, isPanorama } from 'src/utils/asset.util.js';
@@ -1168,6 +1173,39 @@ export class AssetService extends BaseService {
     );
   }
 
+  /** Writes metadata, with the lock a sensitive verdict in it makes, and sends the verdict on to the item's copies. */
+  private async writeSensitiveMetadata<T>(
+    auth: AuthDto,
+    items: { assetId: string; key: string; value: unknown }[],
+    write: () => Promise<T>,
+  ): Promise<T> {
+    const result = await this.lockSensitiveMetadata(auth, items, write);
+    // also when it made no lock (FL-2444); only a review is the owner's own edit
+    const verdicts = items.filter(({ key }) => key === AssetMetadataKey.MlEnrichment);
+    const isReview = ({ value }: { value: unknown }) =>
+      typeof (value as { nsfwDetection?: { review?: { isNsfw?: unknown } } } | null)?.nsfwDetection?.review?.isNsfw ===
+      'boolean';
+    await recordAssetEdit(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      auth.user.id,
+      verdicts.filter((item) => isReview(item)).map(({ assetId }) => assetId),
+      [AssetOriginField.Sensitive],
+    );
+    await this.propagateSensitive(verdicts.filter((item) => !isReview(item)));
+    return result;
+  }
+
+  /** A sensitive verdict nobody reviewed was written or removed: the copies of these items follow it. */
+  private async propagateSensitive(items: { assetId: string }[]) {
+    if (items.length > 0) {
+      await propagateAssetFields(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        items.map(({ assetId }) => assetId),
+        [AssetOriginField.Sensitive],
+      );
+    }
+  }
+
   /**
    * A sensitive verdict written through the metadata API locks the asset like the detector's own
    * (FL-34): an owner's review marking it sensitive is their lock (`marked`); a detection result locks
@@ -1949,7 +1987,7 @@ export class AssetService extends BaseService {
       seenKeys.add(compositeKey);
     }
 
-    return this.lockSensitiveMetadata(auth, dto.items, () => this.assetRepository.upsertBulkMetadata(dto.items));
+    return this.writeSensitiveMetadata(auth, dto.items, () => this.assetRepository.upsertBulkMetadata(dto.items));
   }
 
   async upsertMetadata(auth: AuthDto, id: string, dto: AssetMetadataUpsertDto): Promise<AssetMetadataResponseDto[]> {
@@ -1964,7 +2002,7 @@ export class AssetService extends BaseService {
     }
 
     const scopedItems = dto.items.map((entry) => ({ assetId: id, ...entry }));
-    return this.lockSensitiveMetadata(auth, scopedItems, () => this.assetRepository.upsertMetadata(id, dto.items));
+    return this.writeSensitiveMetadata(auth, scopedItems, () => this.assetRepository.upsertMetadata(id, dto.items));
   }
 
   async getMetadataByKey(auth: AuthDto, id: string, key: string): Promise<AssetMetadataResponseDto> {
@@ -1984,12 +2022,14 @@ export class AssetService extends BaseService {
       throw new BadRequestException('Metadata key is reserved');
     }
     await this.assetRepository.deleteMetadataByKey(id, key);
+    await this.propagateSensitive(key === AssetMetadataKey.MlEnrichment ? [{ assetId: id }] : []);
   }
 
   async deleteBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkDeleteDto): Promise<void> {
     const targetIds = dto.items.map((entry) => entry.assetId);
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: targetIds });
     await this.assetRepository.deleteBulkMetadata(dto.items);
+    await this.propagateSensitive(dto.items.filter(({ key }) => key === AssetMetadataKey.MlEnrichment));
   }
 
   async run(auth: AuthDto, dto: AssetJobsDto): Promise<void> {

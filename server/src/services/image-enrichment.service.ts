@@ -62,7 +62,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
 import { IdentityPostValidator } from 'src/services/identity-post-validator.service.js';
 import { LockedKeyUnavailableException } from 'src/services/locked-encryption.service.js';
-import { recordAssetEdit } from 'src/services/partner-copy.service.js';
+import { propagateAssetFields, recordAssetEdit } from 'src/services/partner-copy.service.js';
 import { ImageDescriptionPromptAssembler, KnownPerson, VideoContext } from 'src/services/prompt-assembler.service.js';
 import { SmartAlbumService } from 'src/services/smart-album.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
@@ -86,6 +86,7 @@ import {
   isSmartSearchEnabled,
 } from 'src/utils/misc.js';
 import { cloudRouteAllows, routedMlDestinationId } from 'src/utils/ml-destination.js';
+import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { upsertTags } from 'src/utils/tag.js';
 import { withTemporaryFrames } from 'src/utils/video-moment-frames.js';
 
@@ -549,7 +550,7 @@ export class ImageEnrichmentService extends BaseService {
         { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
         auth.user.id,
         visibilityIds,
-        [AssetOriginField.Visibility],
+        [AssetOriginField.Visibility, AssetOriginField.Sensitive],
       );
     // Phase 2 (no lock): tag application + finalize. These are idempotent on
     // their applied-hash bookkeeping, so the brief unlocked window between
@@ -648,15 +649,15 @@ export class ImageEnrichmentService extends BaseService {
   }
 
   /**
-   * FL-326: unlocking a partner copy makes its visibility the owner's; copies of these items follow the
-   * unlock (spec §4.9).
+   * FL-326: unlocking a partner copy makes its visibility and its safe review the owner's; copies of these
+   * items follow the unlock and the review (spec §4.9).
    */
   private async recordPartnerUnlock(auth: AuthDto, assetIds: string[]) {
     await recordAssetEdit(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
       auth.user.id,
       assetIds,
-      [AssetOriginField.Visibility],
+      [AssetOriginField.Visibility, AssetOriginField.Sensitive],
     );
   }
   /**
@@ -863,6 +864,23 @@ export class ImageEnrichmentService extends BaseService {
     }
     return this.assetRepository.lock([id], AssetLockReason.Detected, null, trx);
   }
+  /**
+   * A new result changed whether `id` is sensitive: its copies follow, also when no lock was made ("hide sensitive
+   * detections" is off), since a Shared Space copy is locked by the flag alone. Never recorded as the owner's edit.
+   * A failed check erases the verdict without anyone having found the item safe, so nothing is sent then, and the
+   * next result always is.
+   */
+  private async propagateSensitiveChange(id: string, before: EnrichmentMetadata, after: EnrichmentMetadata) {
+    const failed = [before.nsfwDetection, before.description].some((task) => task?.status === 'failed');
+    const [was, is] = [before, after].map((metadata) => deriveIsNsfwFromMetadata(metadata) ?? false);
+    if (failed || was !== is) {
+      await propagateAssetFields(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        [id],
+        [AssetOriginField.Sensitive],
+      );
+    }
+  }
   @OnJob({ name: JobName.ImageDescriptionQueueAll, queue: QueueName.ImageDescription })
   async handleQueueImageDescription({ force }: JobOf<JobName.ImageDescriptionQueueAll>): Promise<JobStatus> {
     const { machineLearning, libraryCare, frameleafCloud } = await this.getConfig({ withCache: false });
@@ -988,11 +1006,12 @@ export class ImageEnrichmentService extends BaseService {
       if (!current || current.previewFile !== asset.previewFile || !this.isEligibleImage(current)) {
         throw new Error('Detection source changed before publication');
       }
-      const { metadata, locked } = await this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
+      const { before, metadata, locked } = await this.databaseRepository.withAssetMetadataLock(id, async (trx) => {
         if (isNsfwHidingEnabled(machineLearning)) {
           await this.lockGroupRows(id, trx);
         }
         const m = await this.getEnrichmentMetadata(id, trx);
+        const before = { ...m };
         const appliedTagHash = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagHash : undefined;
         const appliedTagValues = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagValues : undefined;
         // FL-34: the owner's review outlives every later detection, so a new result never erases it
@@ -1009,8 +1028,9 @@ export class ImageEnrichmentService extends BaseService {
         };
         await this.saveEnrichmentMetadata(id, m, trx);
         const locked = await this.lockIfDetected(id, m, isNsfwHidingEnabled(machineLearning), trx);
-        return { metadata: m, locked };
+        return { before, metadata: m, locked };
       });
+      await this.propagateSensitiveChange(id, before, metadata);
       if (queueExecution.getStore()) {
         await this.jobRepository.queue({ name: JobName.ImageEnrichmentPostprocess, data: { id, lockedIds: locked } });
       } else {
@@ -1599,6 +1619,7 @@ export class ImageEnrichmentService extends BaseService {
           await this.lockGroupRows(id, trx);
         }
         const m = await this.getEnrichmentMetadata(id, trx);
+        const before = { ...m };
         const previousDescription =
           m.description?.status === 'success' && m.description.appliedDescriptionHash
             ? m.description.result.description
@@ -1629,7 +1650,7 @@ export class ImageEnrichmentService extends BaseService {
         await this.saveEnrichmentMetadata(id, m, trx);
         // a sensitive verdict from either the detector or the description locks it (FL-34)
         const locked = await this.lockIfDetected(id, m, isNsfwHidingEnabled(machineLearning), trx);
-        return { metadata: m, previousDescription, previousTagValues, locked };
+        return { before, metadata: m, previousDescription, previousTagValues, locked };
       });
       if (typeof published === 'string') {
         this.logger.debug(`The people in asset ${id} changed while it was described; describing it again`);
@@ -1639,7 +1660,8 @@ export class ImageEnrichmentService extends BaseService {
         }
         return { status: options.planRun ? JobStatus.Failed : JobStatus.Skipped, reasonKey: published };
       }
-      const { metadata, previousDescription, previousTagValues, locked } = published;
+      const { before, metadata, previousDescription, previousTagValues, locked } = published;
+      await this.propagateSensitiveChange(id, before, metadata);
       if (!queueExecution.getStore()) {
         await this.afterSensitiveLock(locked);
       }
