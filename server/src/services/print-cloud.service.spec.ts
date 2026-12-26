@@ -196,6 +196,85 @@ describe(PrintCloudService.name, () => {
     });
   });
 
+  describe('catalogue and quote', () => {
+    const body = {
+      countryCode: 'CA',
+      providerId: 'delivery' as const,
+      fulfillmentMode: 'delivery' as const,
+      speedId: 'standard',
+      items: [{ productId: 'prints', sizeId: '13x18', optionId: 'lustre', quantity: 1 }],
+    };
+    const quote = {
+      currency: 'CAD',
+      arrivesFrom: '2027-01-08',
+      arrivesTo: '2027-01-13',
+      lines: [{ unitPrice: 325, available: true }],
+      totals: { subtotal: 325, shipping: 899, tax: 61, total: 1285 },
+    };
+
+    it('keeps a country’s catalogue for five minutes', async () => {
+      vi.useFakeTimers();
+      const stock = {
+        countryName: 'Canada',
+        unitSystem: 'metric',
+        currency: 'CAD',
+        taxRate: 0.05,
+        providers: [],
+        countries: [],
+        products: [],
+        shippingSpeeds: [],
+        bookSizes: [
+          {
+            id: '28x21',
+            label: '28 × 21 cm',
+            softPrice: null,
+            hardPrice: 6100,
+            extraPagePrice: 80,
+            fullPagePixels: 1650,
+            page: { width: 28, height: 21 },
+          },
+        ],
+        bookPages: { min: 24, max: 120, step: 2, included: 26 },
+        calendarSizes: [],
+      };
+      frameleafCloudRepository.requestJson.mockResolvedValue(stock);
+      await expect(sut.catalogue('CA')).resolves.toEqual(stock);
+      await sut.catalogue('CA');
+      expect(frameleafCloudRepository.requestJson).toHaveBeenCalledOnce();
+      expect(frameleafCloudRepository.requestJson.mock.calls[0][1]).toMatchObject({
+        url: 'https://api.frameleaf.cloud/v1/instance/prints/catalogue?country=CA',
+      });
+      await sut.catalogue('US');
+      vi.advanceTimersByTime(5 * 60_000);
+      await sut.catalogue('CA');
+      expect(frameleafCloudRepository.requestJson).toHaveBeenCalledTimes(3);
+      vi.useRealTimers();
+    });
+
+    it('asks Cloud for addresses in the body, so none is in a URL', async () => {
+      const search = { input: '151 N State', countryCode: 'US', sessionToken: '0123456789abcdef' };
+      const suggestions = [{ id: 'a1', title: '151 N State St', detail: 'Chicago, IL' }];
+      frameleafCloudRepository.requestJson.mockResolvedValue({ suggestions });
+      await expect(sut.searchAddresses(search)).resolves.toEqual({ suggestions });
+      expect(frameleafCloudRepository.requestJson.mock.calls[0][1]).toMatchObject({
+        url: 'https://api.frameleaf.cloud/v1/instance/prints/addresses/search',
+        method: 'POST',
+        body: search,
+      });
+    });
+
+    it('asks Cloud for a quote, and refuses one that misses a line', async () => {
+      frameleafCloudRepository.requestJson.mockResolvedValue(quote);
+      await expect(sut.quote(body)).resolves.toEqual(quote);
+      expect(frameleafCloudRepository.requestJson.mock.calls[0][1]).toMatchObject({
+        method: 'POST',
+        url: 'https://api.frameleaf.cloud/v1/instance/prints/quotes',
+      });
+      frameleafCloudRepository.requestJson.mockResolvedValue({ ...quote, lines: [] });
+      await expect(sut.quote(body)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
   describe('createOrder checkoutUrl validation', () => {
     const baseResponse = {
       cloudOrderId: '11111111-1111-4111-8111-111111111111',

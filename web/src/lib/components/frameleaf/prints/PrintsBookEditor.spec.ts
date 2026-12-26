@@ -6,7 +6,7 @@ import en from '../../../../../../i18n/en.json';
 
 vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
-  printsApi: { project: vi.fn(), saveProject: vi.fn() },
+  printsApi: { project: vi.fn(), saveProject: vi.fn(), quote: vi.fn() },
 }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 // The library helpers are not needed here (and pull in the whole asset layer).
@@ -32,7 +32,24 @@ const catalogue = {
     },
   ],
   bookSizes: [
-    { id: '28x21', label: '28 × 21 cm', softPrice: 3499, hardPrice: 4699, extraPagePrice: 75, fullPagePixels: 1650 },
+    {
+      id: '28x21',
+      label: '28 × 21 cm',
+      covers: ['soft', 'hard'],
+      softPrice: 3499,
+      hardPrice: 4699,
+      extraPagePrice: 75,
+      fullPagePixels: 1650,
+    },
+    {
+      id: '28x28',
+      label: '28 × 28 cm',
+      covers: ['hard'],
+      softPrice: 5999,
+      hardPrice: 5999,
+      extraPagePrice: 99,
+      fullPagePixels: 1650,
+    },
   ],
   bookPages: { min: 24, max: 120, step: 2, included: 24 },
 } as unknown as PrintCatalogue;
@@ -72,6 +89,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   addMessages('dev', en);
   vi.mocked(printsApi.project).mockResolvedValue(project());
+  vi.mocked(printsApi.quote).mockRejectedValue(new PrintError('unreachable', 503));
 });
 
 describe('PrintsBookEditor', () => {
@@ -99,6 +117,35 @@ describe('PrintsBookEditor', () => {
       title: 'Summer',
       book: { cover: 'soft' },
     });
+  });
+
+  it('shows the saved book’s own quote over the catalogue’s estimate', async () => {
+    vi.mocked(printsApi.quote).mockResolvedValue({ lines: [{ unitPrice: 4812 }] } as never);
+    render(PrintsBookEditor, props());
+    await waitFor(() => expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$48.12'));
+    expect(vi.mocked(printsApi.quote).mock.calls[0][0].items).toEqual([
+      { projectId: 'b1', productId: 'book', quantity: 1 },
+    ]);
+  });
+
+  it('offers a soft cover only where the size has one', async () => {
+    render(PrintsBookEditor, props());
+    await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
+    await fireEvent.click(screen.getByRole('radio', { name: /28 × 28 cm/ }));
+    expect(screen.queryByRole('radio', { name: /Soft cover/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Hard cover/ })).toBeChecked();
+    expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$59.99');
+  });
+
+  it('opens a draft in a size no longer made, but does not sell it', async () => {
+    const old = project();
+    old.book!.sizeId = '30x30';
+    vi.mocked(printsApi.project).mockResolvedValue(old);
+    render(PrintsBookEditor, props());
+    expect(await screen.findByText(en.frameleaf_prints_size_not_sold)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.frameleaf_prints_add_to_basket })).toBeDisabled();
+    await fireEvent.click(screen.getByRole('radio', { name: /28 × 28 cm/ }));
+    expect(screen.getByRole('button', { name: en.frameleaf_prints_add_to_basket })).toBeEnabled();
   });
 
   it('does not put a book in the basket that could not be saved', async () => {

@@ -4,6 +4,14 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import z from 'zod';
+import {
+  type PrintAddressLookupDto,
+  PrintAddressLookupResponseSchema,
+  type PrintAddressSearchDto,
+  PrintAddressSearchResponseSchema,
+  type PrintStock,
+  PrintStockSchema,
+} from 'src/dtos/print.dto.js';
 import type { PrintPickupStore } from 'src/utils/print-lab.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -16,6 +24,8 @@ import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-g
 import { FrameleafCloudError, cloudAddressProblem } from 'src/utils/frameleaf-cloud.js';
 
 const BASE = '/v1/instance/prints';
+/** Cloud's list of products changes with its releases; the prices people pay come from a quote, which is never kept. */
+const CATALOGUE_KEEP_MS = 5 * 60_000;
 /** 10-minute transfer ceiling matching Frameleaf Cloud ML uploads for large photo-book PDFs. */
 export const PRINT_UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -63,6 +73,14 @@ const totalsSchema = z.object({
   shipping: z.number().int(),
   tax: z.number().int(),
   total: z.number().int(),
+});
+
+const quoteResponseSchema = z.object({
+  currency: z.string(),
+  arrivesFrom: z.string(),
+  arrivesTo: z.string(),
+  lines: z.array(z.object({ unitPrice: z.number().int(), available: z.boolean() })),
+  totals: totalsSchema,
 });
 
 const orderCreateResponseSchema = z.object({
@@ -153,6 +171,22 @@ const eventsResponseSchema = z.object({
   ),
 });
 
+/** One line as Cloud prices it; a book costs what its pages do. */
+export type CloudPrintItem = {
+  productId: string;
+  sizeId: string | null;
+  optionId: string | null;
+  quantity: number;
+  pages?: number;
+};
+export type CloudPrintQuoteRequest = {
+  countryCode: string;
+  providerId: 'delivery' | 'walgreens';
+  fulfillmentMode: 'delivery' | 'pickup';
+  speedId: string;
+  items: CloudPrintItem[];
+};
+export type CloudPrintQuote = z.infer<typeof quoteResponseSchema>;
 export type CloudPrintUploadSlot = z.infer<typeof uploadSlotSchema>;
 export type CloudPrintOrderCreated = z.infer<typeof orderCreateResponseSchema>;
 export type CloudPrintOrderStatus = z.infer<typeof orderStatusSchema>;
@@ -254,6 +288,35 @@ export class PrintCloudService {
       sandbox: true,
       stores: this.sandboxWalgreensStores(query.postcode ?? '', query.city ?? ''),
     };
+  }
+
+  searchAddresses(body: PrintAddressSearchDto) {
+    return this.request(PrintAddressSearchResponseSchema, '/addresses/search', null, { method: 'POST', body });
+  }
+
+  lookupAddress(body: PrintAddressLookupDto) {
+    return this.request(PrintAddressLookupResponseSchema, '/addresses/lookup', null, { method: 'POST', body });
+  }
+
+  private catalogues = new Map<string, { at: number; stock: PrintStock }>();
+
+  /** What Cloud sells in one country, kept for a few minutes. */
+  async catalogue(countryCode: string): Promise<PrintStock> {
+    const key = `${(await this.link())?.cloudUrl}:${countryCode}`;
+    const kept = this.catalogues.get(key);
+    if (kept && Date.now() - kept.at < CATALOGUE_KEEP_MS) return kept.stock;
+    const stock = await this.request(PrintStockSchema, `/catalogue?country=${encodeURIComponent(countryCode)}`, null);
+    this.catalogues.set(key, { at: Date.now(), stock });
+    return stock;
+  }
+
+  /** What Cloud charges for these lines now: the same sums as its checkout. */
+  async quote(body: CloudPrintQuoteRequest): Promise<CloudPrintQuote> {
+    const quote = await this.request(quoteResponseSchema, '/quotes', null, { method: 'POST', body });
+    if (quote.lines.length !== body.items.length) {
+      throw new ServiceUnavailableException('Frameleaf Cloud did not price every line');
+    }
+    return quote;
   }
 
   async createOrder(ownerId: string, body: Record<string, unknown>): Promise<CloudPrintOrderCreated> {

@@ -43,7 +43,7 @@ describe('totals', () => {
   it('prices a book from its cover and pages', () => {
     const square = BOOK_SIZES[0];
     expect(bookPrice(square, 'hard', 24)).toBe(square.hard);
-    expect(bookPrice(square, 'soft', 30)).toBe(square.soft + 6 * square.extraPage);
+    expect(bookPrice(square, 'soft', 30)).toBe(square.soft! + 6 * square.extraPage);
   });
 
   it('counts delivery in working days', () => {

@@ -17,6 +17,7 @@
     bookPhotoIds,
     bookPrice,
     bookSize,
+    bookSold,
     layoutFor,
     moveSpread,
     pagesUsed,
@@ -30,6 +31,7 @@
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { loadPhotosById, loadSourcePhotos } from '$lib/frameleaf/prints/pool';
   import { ProjectAutosave, type AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
+  import { QuoteRequest } from '$lib/frameleaf/prints/quote.svelte';
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { Icon } from '@frameleaf/ui';
   import { mdiCartOutline, mdiImageOffOutline } from '@mdi/js';
@@ -85,10 +87,32 @@
   const spreadIndex = $derived(book && spread ? book.spreads.indexOf(spread) : -1);
   const size = $derived(book ? bookSize(catalogue, book.sizeId) : undefined);
   const shape = $derived(pageShape(size));
-  /** The price from the catalogue while a change is unsaved; the server's once it has saved that book. */
-  let savedPricing = $state('');
-  const pricing = $derived(book ? `${book.sizeId}|${book.cover}|${book.pages}` : '');
-  const price = $derived(book && project ? (pricing === savedPricing ? project.price : bookPrice(catalogue, book)) : 0);
+  const pricingOf = (doc: BookDocument | null) => (doc ? `${doc.sizeId}|${doc.cover}|${doc.pages}` : '');
+  /** The saved book's own quote; the catalogue's estimate while a change is unsaved or its quote is on the way. */
+  const quote = new QuoteRequest();
+  let savedPricing = '';
+  let quotedPricing = $state('');
+  const price = $derived(
+    book && quote.current && quotedPricing === pricingOf(book)
+      ? (quote.value?.lines[0]?.unitPrice ?? 0)
+      : book
+        ? bookPrice(catalogue, book)
+        : 0,
+  );
+  function priceSaved(doc: BookDocument | null) {
+    if (!doc || pricingOf(doc) === savedPricing || !bookSold(catalogue, doc)) {
+      return;
+    }
+    savedPricing = pricingOf(doc);
+    quotedPricing = savedPricing;
+    // The same question each time: it is the book behind it that changed.
+    quote.ask({
+      country: catalogue.countryCode,
+      fulfillmentMode: 'delivery',
+      items: [{ projectId, productId: 'book', quantity: 1 }],
+    });
+    quote.retry();
+  }
 
   function remember(photo: PrintPhoto) {
     if (!photos.has(photo.id)) {
@@ -116,7 +140,7 @@
   function open(next: PrintProject) {
     project = next;
     book = next.book;
-    savedPricing = next.book ? `${next.book.sizeId}|${next.book.cover}|${next.book.pages}` : '';
+    priceSaved(next.book);
     void loadPhotos(next);
   }
 
@@ -132,9 +156,7 @@
         load: () => printsApi.project(projectId),
         onSaved: (saved) => {
           project = saved;
-          if (saved.book) {
-            savedPricing = `${saved.book.sizeId}|${saved.book.cover}|${saved.book.pages}`;
-          }
+          priceSaved(saved.book);
         },
         onStatus: (next) => (status = next),
       });
@@ -345,7 +367,7 @@
       onRetry={() => void autosave?.retry()}
     >
       {#if catalogue.sample}<p class="pb-muted">{$t('frameleaf_prints_sample_prices')}</p>{/if}
-      <Button variant="primary" onclick={addToBasket}
+      <Button variant="primary" disabled={!bookSold(catalogue, book)} onclick={addToBasket}
         ><Icon icon={mdiCartOutline} size="18" aria-hidden={true} />{$t('frameleaf_prints_add_to_basket')}</Button
       >
       {#if !phone.current}

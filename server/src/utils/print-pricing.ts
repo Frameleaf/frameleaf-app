@@ -88,9 +88,12 @@ export function largestGoodSize(photo: PhotoFacts, product: PrintProduct, crop: 
 export const UNPRINTABLE_VIDEO = 'Videos can’t be printed. Save a still from the video first.';
 export const UNPRINTABLE_SMALL = 'This photo is too small to print well at any size.';
 /** Why a photo can't be printed at all, in words; null when it can (owner decision 13: low resolution only warns). */
-export function unprintableReason(photo: PhotoFacts): string | null {
+export function unprintableReason(
+  photo: PhotoFacts,
+  products: readonly PrintProduct[] = PRINT_PRODUCTS,
+): string | null {
   if (photo.isVideo) return UNPRINTABLE_VIDEO;
-  if (PRINT_PRODUCTS.every((product) => !largestGoodSize(photo, product))) return UNPRINTABLE_SMALL;
+  if (products.every((product) => !largestGoodSize(photo, product))) return UNPRINTABLE_SMALL;
   return null;
 }
 
@@ -100,7 +103,7 @@ export function unprintableReason(photo: PhotoFacts): string | null {
 export const unitPrice = (size: PrintSize, option: PrintOption) => size.price + option.add;
 /** A book's price: the cover price covers the first 24 pages, then each extra page adds a little. */
 export function bookPrice(size: BookSize, cover: 'soft' | 'hard', pages: number) {
-  return (cover === 'soft' ? size.soft : size.hard) + Math.max(0, pages - BOOK_PAGES.min) * size.extraPage;
+  return ((cover === 'soft' ? size.soft : null) ?? size.hard) + Math.max(0, pages - BOOK_PAGES.min) * size.extraPage;
 }
 export type PrintTotals = { subtotal: number; shipping: number; tax: number; total: number };
 /** Subtotal, delivery (none for an empty basket), the estimated tax on both, and the total. */

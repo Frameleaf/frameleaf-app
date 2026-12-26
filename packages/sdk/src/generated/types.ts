@@ -183,6 +183,7 @@ import type {
   ContentType,
   Coordinates,
   CoverTreatment,
+  Covers,
   Crv,
   Currency,
   DataRegion,
@@ -23728,7 +23729,45 @@ export type PreservationUploadCreateDto = {
   file: Blob;
 };
 
+export type PrintAddressLookupDto = {
+  /** The `id` of a suggestion */
+  id: string;
+  /** The language to answer in, such as `fr` or `pt-BR` */
+  language?: string;
+  /** One random value per address, from the first letter typed to the address chosen */
+  sessionToken: string;
+};
+
+export type PrintAddressLookupResponseDto = {
+  city: string;
+  countryCode: string;
+  line1: string;
+  line2: string;
+  postcode: string;
+  region: string;
+};
+
+export type PrintAddressSearchDto = {
+  countryCode: string;
+  /** What the person has typed so far */
+  input: string;
+  /** The language to answer in, such as `fr` or `pt-BR` */
+  language?: string;
+  /** One random value per address, from the first letter typed to the address chosen */
+  sessionToken: string;
+};
+
+export type PrintAddressSearchResponseDto = {
+  suggestions: ({
+    detail: string;
+    id: string;
+    title: string;
+  })[];
+};
+
 export type PrintCatalogueResponseDto = {
+  /** Whether Frameleaf Cloud can look up a delivery address while it is typed */
+  addressSearch: boolean;
   bookPages: {
     included: number;
     max: number;
@@ -23736,7 +23775,9 @@ export type PrintCatalogueResponseDto = {
     step: number;
   };
   bookSizes: ({
-    /** Each page after the first 24 */
+    /** The covers this size is sold with */
+    covers: Covers[];
+    /** About what each page after the included ones adds; a quote has the exact price */
     extraPagePrice: number;
     /** The long edge a photo needs to fill one page without looking soft */
     fullPagePixels: number;
@@ -23748,6 +23789,7 @@ export type PrintCatalogueResponseDto = {
       height: number;
       width: number;
     };
+    /** The hard cover price when this size has no soft cover */
     softPrice: number;
   })[];
   calendarSizes: ({

@@ -40,9 +40,8 @@
   const none = $derived(regions[0] ?? 'No holidays');
   // What the person is typing in Holidays; it follows the calendar until they type.
   let typed = $derived(calendar.region === none ? '' : calendar.region);
-  const size = $derived(
-    catalogue.calendarSizes.find((entry) => entry.id === calendar.sizeId) ?? catalogue.calendarSizes[0],
-  );
+  /** Undefined for a draft in a size that is no longer sold. */
+  const size = $derived(catalogue.calendarSizes.find((entry) => entry.id === calendar.sizeId));
   const borrowed = $derived(calendar.months.filter((entry) => entry.borrowed));
   const list = (names: string[]) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names);
 
@@ -123,12 +122,15 @@
     <dl class="pb-sums">
       <div class="is-total">
         <dt>{$t('frameleaf_prints_price')}</dt>
-        <dd aria-live="polite">{money((size?.price ?? 0) * copies)}</dd>
+        <dd aria-live="polite">{size ? money(size.price * copies) : '—'}</dd>
       </div>
     </dl>
     {@render children?.()}
     <PrintsSaveStatus {status} {onRetry} />
   </div>
+  {#if !size}
+    <PrintsNotice tone="warning" title={$t('frameleaf_prints_size_not_sold')} />
+  {/if}
   {#if borrowed.length > 0}
     <PrintsNotice
       tone="info"

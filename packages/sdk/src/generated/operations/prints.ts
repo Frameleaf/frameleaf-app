@@ -15,6 +15,10 @@ import type {
   GalleryPrintOrderCreateDto,
   GalleryPrintOrderResponseDto,
   GalleryPrintProductsResponseDto,
+  PrintAddressLookupDto,
+  PrintAddressLookupResponseDto,
+  PrintAddressSearchDto,
+  PrintAddressSearchResponseDto,
   PrintCatalogueResponseDto,
   PrintOrderCreateDto,
   PrintOrderListResponseDto,
@@ -169,6 +173,38 @@ export function updatePrintStoreShoot({
     ...opts,
     method: "PUT",
     body: printStoreShootUpdateDto,
+  })));
+}
+
+/** The parts of a suggested address */
+export function lookupPrintAddress({
+  printAddressLookupDto,
+}: {
+  printAddressLookupDto: PrintAddressLookupDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintAddressLookupResponseDto;
+  }>("/prints/addresses/lookup", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: printAddressLookupDto,
+  })));
+}
+
+/** Suggest delivery addresses */
+export function searchPrintAddresses({
+  printAddressSearchDto,
+}: {
+  printAddressSearchDto: PrintAddressSearchDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PrintAddressSearchResponseDto;
+  }>("/prints/addresses/search", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: printAddressSearchDto,
   })));
 }
 

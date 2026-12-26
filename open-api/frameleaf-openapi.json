@@ -64889,6 +64889,106 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/prints/addresses/lookup": {
+      "post": {
+        "description": "Street, city, region, postcode and country of one suggestion; a part that is not known is empty.",
+        "operationId": "lookupPrintAddress",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintAddressLookupDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintAddressLookupResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "The parts of a suggested address",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
+    "/prints/addresses/search": {
+      "post": {
+        "description": "Addresses that match what is typed so far, in one country. Frameleaf Cloud asks Google Maps, which receives the typed text and nothing about the person. The catalogue’s `addressSearch` says whether it answers.",
+        "operationId": "searchPrintAddresses",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintAddressSearchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintAddressSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Suggest delivery addresses",
+        "tags": [
+          "Prints"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ]
+      }
+    },
     "/prints/catalogue": {
       "get": {
         "description": "Products, sizes, finishes, delivery speeds, providers, book and calendar sizes, and spread layouts.",
@@ -183867,6 +183967,124 @@
         ],
         "type": "object"
       },
+      "PrintAddressLookupDto": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The `id` of a suggestion",
+            "pattern": "^[A-Za-z0-9_-]{1,512}$",
+            "type": "string"
+          },
+          "language": {
+            "description": "The language to answer in, such as `fr` or `pt-BR`",
+            "maxLength": 35,
+            "type": "string"
+          },
+          "sessionToken": {
+            "description": "One random value per address, from the first letter typed to the address chosen",
+            "pattern": "^[A-Za-z0-9_-]{16,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionToken"
+        ],
+        "type": "object"
+      },
+      "PrintAddressLookupResponseDto": {
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string"
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": "string"
+          },
+          "postcode": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "city",
+          "countryCode",
+          "line1",
+          "line2",
+          "postcode",
+          "region"
+        ],
+        "type": "object"
+      },
+      "PrintAddressSearchDto": {
+        "additionalProperties": false,
+        "properties": {
+          "countryCode": {
+            "maxLength": 2,
+            "minLength": 2,
+            "type": "string"
+          },
+          "input": {
+            "description": "What the person has typed so far",
+            "maxLength": 200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "language": {
+            "description": "The language to answer in, such as `fr` or `pt-BR`",
+            "maxLength": 35,
+            "type": "string"
+          },
+          "sessionToken": {
+            "description": "One random value per address, from the first letter typed to the address chosen",
+            "pattern": "^[A-Za-z0-9_-]{16,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "countryCode",
+          "input",
+          "sessionToken"
+        ],
+        "type": "object"
+      },
+      "PrintAddressSearchResponseDto": {
+        "properties": {
+          "suggestions": {
+            "items": {
+              "properties": {
+                "detail": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "type": "object"
+      },
       "PrintBackResponseDto": {
         "properties": {
           "backAssetId": {
@@ -184095,6 +184313,10 @@
       },
       "PrintCatalogueResponseDto": {
         "properties": {
+          "addressSearch": {
+            "description": "Whether Frameleaf Cloud can look up a delivery address while it is typed",
+            "type": "boolean"
+          },
           "bookPages": {
             "properties": {
               "included": {
@@ -184129,8 +184351,19 @@
           "bookSizes": {
             "items": {
               "properties": {
+                "covers": {
+                  "description": "The covers this size is sold with",
+                  "items": {
+                    "enum": [
+                      "soft",
+                      "hard"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "extraPagePrice": {
-                  "description": "Each page after the first 24",
+                  "description": "About what each page after the included ones adds; a quote has the exact price",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": "integer"
@@ -184171,6 +184404,7 @@
                   "type": "object"
                 },
                 "softPrice": {
+                  "description": "The hard cover price when this size has no soft cover",
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": "integer"
@@ -184179,6 +184413,7 @@
               "required": [
                 "id",
                 "label",
+                "covers",
                 "softPrice",
                 "hardPrice",
                 "extraPagePrice",
@@ -184326,6 +184561,7 @@
           }
         },
         "required": [
+          "addressSearch",
           "bookPages",
           "bookSizes",
           "calendarSizes",

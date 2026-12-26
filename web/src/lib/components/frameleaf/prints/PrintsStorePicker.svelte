@@ -3,7 +3,7 @@
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import { printsApi, type PrintPickupStore } from '$lib/frameleaf/prints/api';
   import { Icon } from '@frameleaf/ui';
-  import { mdiMapMarkerOutline, mdiStoreOutline } from '@mdi/js';
+  import { mdiMapMarkerOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   let {
@@ -96,10 +96,7 @@
         >
           <span class="pb-radio"></span>
           <span>
-            <strong>
-              <Icon icon={mdiStoreOutline} size="16" aria-hidden={true} />
-              {store.name}
-            </strong>
+            <strong>{store.name}</strong>
             <small>{store.address}, {store.city}, {store.state} {store.postcode}</small>
             {#if store.hours || store.readyEstimate}
               <small>

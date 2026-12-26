@@ -118,6 +118,13 @@ export const blankAddress = (country = ''): PrintAddress => ({
 });
 export const addressComplete = (address: PrintAddress) =>
   [address.name, address.line1, address.city, address.country].every((value) => (value ?? '').trim().length > 0);
+/** Where the print partner can't deliver without a state or province. */
+const REGION_COUNTRIES = new Set(['US', 'CA', 'AU']);
+/** True when a parcel can be sent there: a complete address with its postcode, and a state or province where needed. */
+export const deliverable = (address: PrintAddress, countryCode?: string) =>
+  addressComplete(address) &&
+  !!address.postcode?.trim() &&
+  (!REGION_COUNTRIES.has(countryCode ?? '') || !!address.region?.trim());
 /** An address as the lines on an envelope. */
 export function addressLines(address: PrintAddress): string[] {
   return [

@@ -222,6 +222,9 @@
   color: var(--fl-muted);
   font-weight: var(--fl-weight-medium);
 }
+.pb-card > h2 {
+  font-weight: var(--fl-weight-semibold);
+}
 .pb-card > .button {
   justify-self: stretch;
   min-height: 40px;
@@ -427,25 +430,58 @@
   justify-content: space-between;
   gap: var(--fl-space-3);
 }
-.pb-card label,
-.pb-form label,
-.pb-dialog-body label {
+/*
+ * A field: its name above a box that looks like one. The prototype had this from its page-wide form styles, which the
+ * app has none of. `:where` keeps it weaker than every class, so the switches, searches and checkboxes keep their own.
+ */
+:where(.pb-card, .pb-form, .pb-dialog-body) :where(label:not([class]), label.is-wide) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fl-space-2);
+  min-width: 0;
   margin: 0;
+  font-weight: var(--fl-weight-medium);
 }
-.pb-card select,
-.pb-card input:not([type='checkbox']),
-.pb-form input,
-.pb-dialog-body select {
-  min-height: 40px;
+:where(.pb-card, .pb-form, .pb-dialog-body)
+  :where(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'])) {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--fl-space-2) var(--fl-space-3);
+  border: 1px solid var(--fl-border-strong);
+  border-radius: var(--fl-radius-control);
+  background-color: var(--fl-panel);
+  color: var(--fl-text);
+  font: inherit;
+  font-weight: var(--fl-weight-regular);
+}
+:where(.pb-card, .pb-form, .pb-dialog-body) :where(select) {
+  padding-inline-end: var(--fl-space-8);
+  appearance: none;
+  background-image: var(--fl-select-chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--fl-space-3) center;
+  background-size: 16px;
+}
+[dir='rtl'] :where(.pb-card, .pb-form, .pb-dialog-body) :where(select) {
+  background-position-x: var(--fl-space-3);
+}
+:where(.pb-card, .pb-form, .pb-dialog-body) :where(input, select, textarea)::placeholder {
+  color: var(--fl-muted);
+}
+:where(.pb-card, .pb-form, .pb-dialog-body) :where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--fl-focus);
+  outline-offset: 1px;
 }
 .pb-card .pb-check,
 .pb-check {
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: var(--fl-space-2);
   color: var(--fl-text);
 }
 .pb-check input {
+  accent-color: var(--fl-accent);
   width: 18px;
   height: 18px;
   flex: none;
@@ -1251,7 +1287,8 @@
   border-radius: 50%;
   border: 2px solid var(--fl-border-strong);
 }
-.pb-option[aria-checked='true'] .pb-radio {
+.pb-option[aria-checked='true'] .pb-radio,
+.pb-provider[aria-checked='true'] .pb-radio {
   border-color: var(--fl-accent);
   background: radial-gradient(var(--fl-accent) 0 45%, transparent 50%);
 }
@@ -2290,7 +2327,7 @@ button.pb-slot[aria-pressed='true'] {
   font-variant-numeric: tabular-nums;
 }
 .pb-store-markup select {
-  width: 64px;
+  width: 80px;
   min-height: 40px;
 }
 .pb-store-markup .pb-choice button {
@@ -2687,14 +2724,15 @@ button.pb-slot[aria-pressed='true'] {
 }
 .pb-providers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--fl-space-3);
 }
 .pb-provider {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--fl-space-1);
   padding: var(--fl-space-4);
-  border: 1px solid var(--fl-border);
+  border: 1px solid var(--fl-border-strong);
   border-radius: var(--fl-radius-md);
   background: var(--fl-panel);
   color: var(--fl-text);
@@ -2703,7 +2741,14 @@ button.pb-slot[aria-pressed='true'] {
   cursor: pointer;
 }
 .pb-provider:hover {
-  border-color: var(--fl-border-strong);
+  border-color: var(--fl-accent);
+}
+.pb-provider:disabled {
+  border-color: var(--fl-border);
+  cursor: not-allowed;
+}
+.pb-provider:disabled > :not(.pb-provider-head) {
+  color: var(--fl-muted);
 }
 .pb-provider[aria-checked='true'] {
   border-color: var(--fl-accent);
@@ -2713,16 +2758,84 @@ button.pb-slot[aria-pressed='true'] {
 .pb-provider-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--fl-space-3);
+  min-height: 44px;
+  margin-bottom: var(--fl-space-2);
+}
+.pb-provider-head b {
+  margin-inline-start: auto;
+  font-size: var(--fl-font-lg);
+  font-weight: var(--fl-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.pb-provider strong {
+  font-weight: var(--fl-weight-semibold);
+}
+.pb-partner-logo img {
+  display: block;
+  width: auto;
+  height: 28px;
+}
+.pb-address-search {
+  position: relative;
+  display: grid;
   gap: var(--fl-space-2);
 }
-.pb-provider-badge {
-  font-size: var(--fl-font-xs);
-  font-weight: var(--fl-weight-semibold);
-  padding: var(--fl-space-half) var(--fl-space-2);
-  border-radius: 999px;
-  background: var(--fl-raised);
-  color: var(--fl-accent-strong);
+.pb-address-search-box {
+  position: relative;
+  display: block;
+}
+.pb-address-search-box > :first-child {
+  position: absolute;
+  inset-block-start: 12px; /* fl-tokens-allow: centres a 20px icon in the 44px box */
+  inset-inline-start: var(--fl-space-3);
+  color: var(--fl-muted);
+  pointer-events: none;
+}
+.pb-address-search-box input {
+  padding-inline-start: var(--fl-space-10);
+}
+.pb-address-list {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% + var(--fl-space-1));
+  inset-inline: 0;
+  padding: var(--fl-space-1);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-panel);
+  box-shadow: var(--fl-shadow-2);
+}
+.pb-address-list[hidden] {
+  display: none;
+}
+.pb-address-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-address-list li {
+  display: grid;
+  gap: var(--fl-space-half);
+  padding: var(--fl-space-2) var(--fl-space-3);
+  border-radius: var(--fl-radius-control);
+  cursor: pointer;
+}
+.pb-address-list li[aria-selected='true'] {
+  background: var(--fl-accent-soft);
+}
+.pb-address-list strong {
+  font-weight: var(--fl-weight-medium);
+}
+.pb-address-list small,
+.pb-address-list p {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-sm);
+}
+.pb-address-list p {
+  margin: 0;
+  padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-1);
+  text-align: end;
 }
 .pb-provider small {
   color: var(--fl-muted);
@@ -2737,13 +2850,7 @@ button.pb-slot[aria-pressed='true'] {
 }
 .pb-store-search input {
   flex: 1 1 200px;
-  min-height: 40px;
-  padding: 0 var(--fl-space-3);
-  border: 1px solid var(--fl-border);
-  border-radius: var(--fl-radius-control);
-  background: var(--fl-panel);
-  color: var(--fl-text);
-  font: inherit;
+  width: auto;
 }
 .pb-consent {
   display: grid;

@@ -120,6 +120,47 @@ const PrintStoreSearchResponseSchema = z
   })
   .meta({ id: 'PrintStoreSearchResponseDto' });
 
+const AddressSession = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,64}$/)
+  .describe('One random value per address, from the first letter typed to the address chosen');
+const AddressLanguage = z.string().max(35).optional().describe('The language to answer in, such as `fr` or `pt-BR`');
+
+const PrintAddressSearchSchema = z
+  .strictObject({
+    input: z.string().trim().min(3).max(200).describe('What the person has typed so far'),
+    countryCode: z.string().trim().length(2),
+    language: AddressLanguage,
+    sessionToken: AddressSession,
+  })
+  .meta({ id: 'PrintAddressSearchDto' });
+
+export const PrintAddressSearchResponseSchema = z
+  .object({ suggestions: z.array(z.object({ id: z.string(), title: z.string(), detail: z.string() })) })
+  .meta({ id: 'PrintAddressSearchResponseDto' });
+
+const PrintAddressLookupSchema = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,512}$/)
+      .describe('The `id` of a suggestion'),
+    language: AddressLanguage,
+    sessionToken: AddressSession,
+  })
+  .meta({ id: 'PrintAddressLookupDto' });
+
+export const PrintAddressLookupResponseSchema = z
+  .object({
+    line1: z.string(),
+    line2: z.string(),
+    city: z.string(),
+    region: z.string(),
+    postcode: z.string(),
+    countryCode: z.string(),
+  })
+  .meta({ id: 'PrintAddressLookupResponseDto' });
+
 const PrintQuoteSchema = z
   .strictObject({
     items: z.array(PrintLineSchema).min(1).max(200),
@@ -228,9 +269,10 @@ const PrintSpeedResponse = z
 const BookSizeResponse = z.object({
   id: z.string(),
   label: z.string(),
-  softPrice: Cents,
+  covers: z.array(z.enum(['soft', 'hard'])).describe('The covers this size is sold with'),
+  softPrice: Cents.describe('The hard cover price when this size has no soft cover'),
   hardPrice: Cents,
-  extraPagePrice: Cents.describe('Each page after the first 24'),
+  extraPagePrice: Cents.describe('About what each page after the included ones adds; a quote has the exact price'),
   fullPagePixels: z.int().describe('The long edge a photo needs to fill one page without looking soft'),
   page: z
     .object({ width: z.number().meta({ format: 'double' }), height: z.number().meta({ format: 'double' }) })
@@ -266,6 +308,24 @@ const PrintCountryOptionResponse = z
   })
   .meta({ id: 'PrintCountryOptionDto' });
 
+/** What Frameleaf Cloud's print catalogue says it sells in one country; the rest of it is left out. */
+export const PrintStockSchema = z.object({
+  countryName: z.string(),
+  unitSystem: z.string(),
+  currency: z.string(),
+  taxRate: z.number(),
+  providers: z.array(PrintProviderResponse),
+  countries: z.array(PrintCountryOptionResponse),
+  products: z.array(PrintProductResponse),
+  shippingSpeeds: z.array(PrintSpeedResponse),
+  // Cloud says null where there is no soft cover; apps already out there need a number (see `covers`).
+  bookSizes: z.array(BookSizeResponse.omit({ covers: true }).extend({ softPrice: Cents.nullable() })),
+  bookPages: z.object({ min: z.int(), max: z.int(), step: z.int(), included: z.int() }),
+  calendarSizes: z.array(CalendarSizeResponse),
+  addressSearch: z.boolean().default(false),
+});
+export type PrintStock = z.infer<typeof PrintStockSchema>;
+
 const PrintCatalogueSchema = z
   .object({
     sample: z.boolean().describe('True while using sandbox fulfillment instead of live lab credentials'),
@@ -292,6 +352,7 @@ const PrintCatalogueSchema = z
       .record(z.string(), z.record(z.string(), z.string()))
       .describe('Each region’s holidays by `MM-DD` (a province’s include its country’s); a region with none is empty'),
     layouts: z.array(LayoutResponse),
+    addressSearch: z.boolean().describe('Whether Frameleaf Cloud can look up a delivery address while it is typed'),
   })
   .meta({ id: 'PrintCatalogueResponseDto' });
 
@@ -499,6 +560,10 @@ const PrintProjectListSchema = z
 export class PrintCatalogueQueryDto extends createZodDto(PrintCatalogueQuerySchema) {}
 export class PrintStoreSearchQueryDto extends createZodDto(PrintStoreSearchQuerySchema) {}
 export class PrintStoreSearchResponseDto extends createZodDto(PrintStoreSearchResponseSchema) {}
+export class PrintAddressSearchDto extends createZodDto(PrintAddressSearchSchema) {}
+export class PrintAddressSearchResponseDto extends createZodDto(PrintAddressSearchResponseSchema) {}
+export class PrintAddressLookupDto extends createZodDto(PrintAddressLookupSchema) {}
+export class PrintAddressLookupResponseDto extends createZodDto(PrintAddressLookupResponseSchema) {}
 export class PrintQuoteDto extends createZodDto(PrintQuoteSchema) {}
 export class PrintOrderCreateDto extends createZodDto(PrintOrderCreateSchema) {}
 export class PrintProblemDto extends createZodDto(PrintProblemSchema) {}

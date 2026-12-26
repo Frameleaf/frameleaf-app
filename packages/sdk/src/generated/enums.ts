@@ -5562,6 +5562,11 @@ export enum PreservationRestoreItemState {
   Skipped = "skipped",
 }
 
+export enum Covers {
+  Soft = "soft",
+  Hard = "hard",
+}
+
 export enum ProviderId {
   Walgreens = "walgreens",
 }

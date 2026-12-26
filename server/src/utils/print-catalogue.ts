@@ -6,6 +6,9 @@
  * the countries and the Frameleaf fee below are SAMPLE values, matching the approved mock (FL-857,
  * `src/prints-data.mjs` in the prototype). Nothing here names a lab or a payment provider. Amounts are whole cents
  * in the sample currency.
+ *
+ * FL-1064: a server linked to Frameleaf Cloud sells what Cloud's catalogue lists, at Cloud's prices. The lists here are
+ * then only what this server can draw (each size's paper), and the sample an unlinked server shows.
  */
 
 /** SAMPLE: the household's local currency. */
@@ -83,8 +86,8 @@ export const PRINT_PRODUCTS: readonly PrintProduct[] = [
     blurb: 'Printed on aluminium for deep colour. Wall mount included.',
     optionLabel: 'Surface',
     options: [
+      { id: 'satin', label: 'Matte', add: 0 },
       { id: 'gloss', label: 'Gloss', add: 0 },
-      { id: 'satin', label: 'Satin', add: 0 },
     ],
     sizes: [
       { id: '20x30', long: 30, short: 20, price: 5900 },
@@ -353,13 +356,16 @@ export type BookSize = {
   id: string;
   label: string;
   shape: number;
-  soft: number;
+  /** Null: this size has no soft cover. */
+  soft: number | null;
   hard: number;
   extraPage: number;
   /** The long edge, in pixels, a photo needs to fill one page without looking soft. */
   fullPagePixels: number;
   /** One page, in centimetres. */
   page: { width: number; height: number };
+  /** No longer made: drafts of this size still open, but it is not offered. */
+  retired?: true;
 };
 /** SAMPLE book sizes and prices: the cover price covers the first 24 pages, then each extra page adds `extraPage`. */
 export const BOOK_SIZES: readonly BookSize[] = [
@@ -377,14 +383,25 @@ export const BOOK_SIZES: readonly BookSize[] = [
     id: '28x21',
     label: '28 × 21 cm',
     shape: 28 / 21,
-    soft: 3499,
+    soft: null,
     hard: 4699,
     extraPage: 75,
     fullPagePixels: 1650,
     page: { width: 28, height: 21 },
   },
   {
+    id: '28x28',
+    label: '28 × 28 cm',
+    shape: 1,
+    soft: null,
+    hard: 5999,
+    extraPage: 99,
+    fullPagePixels: 1650,
+    page: { width: 28, height: 28 },
+  },
+  {
     id: '30x30',
+    retired: true,
     label: '30 × 30 cm',
     shape: 1,
     soft: 4999,
@@ -396,12 +413,18 @@ export const BOOK_SIZES: readonly BookSize[] = [
 ];
 export const BOOK_PAGES = { min: 24, max: 120, step: 2 } as const;
 
-export type CalendarSize = { id: string; label: string; price: number; page: { width: number; height: number } };
+export type CalendarSize = {
+  id: string;
+  label: string;
+  price: number;
+  page: { width: number; height: number };
+  retired?: true;
+};
 /** SAMPLE calendar sizes and prices. */
 export const CALENDAR_SIZES: readonly CalendarSize[] = [
   { id: 'wall-a4', label: 'Wall, 21 × 30 cm', price: 2499, page: { width: 21, height: 30 } },
   { id: 'wall-a3', label: 'Wall, 30 × 42 cm', price: 3499, page: { width: 30, height: 42 } },
-  { id: 'desk', label: 'Desk, 21 × 10 cm', price: 1999, page: { width: 21, height: 10 } },
+  { id: 'desk', label: 'Desk, 21 × 10 cm', price: 1999, page: { width: 21, height: 10 }, retired: true },
 ];
 
 /** The regions a calendar can show holidays for ("No holidays" shows none). */
