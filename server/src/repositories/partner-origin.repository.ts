@@ -2216,9 +2216,9 @@ export class PartnerOriginRepository {
   }
 
   /** Every finished sync of a shared space. */
-  async getDoneSpaceSyncs(): Promise<{ spaceId: string; userId: string }[]> {
-    const { rows } = await sql<{ spaceId: string; userId: string }>`
-      SELECT "spaceId", "userId" FROM public.shared_space_sync
+  async getDoneSpaceSyncs(): Promise<{ spaceId: string; userId: string; syncAlbums: boolean }[]> {
+    const { rows } = await sql<{ spaceId: string; userId: string; syncAlbums: boolean }>`
+      SELECT "spaceId", "userId", "syncAlbums" FROM public.shared_space_sync
       WHERE state = ${PartnerBackfillState.Done}
       ORDER BY "spaceId", "userId"
     `.execute(this.db);

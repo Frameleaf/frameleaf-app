@@ -102,14 +102,28 @@ const setup = async () => {
     const queued = job.queueAll.mock.calls.flatMap(([items]) => items);
     // the repair looks at every space, the ones earlier tests left here included
     const items = queued.filter(
-      (item) => item.name !== JobName.SharedSpaceCopyAsset || item.data.targetOwnerId === friend.id,
+      (item) =>
+        (item.name !== JobName.SharedSpaceCopyAsset && item.name !== JobName.SharedSpaceCopyAlbum) ||
+        item.data.targetOwnerId === friend.id,
     );
     job.queueAll.mockClear();
     for (const item of items) {
-      if (item.name === JobName.SharedSpaceCopyAsset) {
-        await sut.handleSpaceCopyAsset(item.data);
-      } else if (item.name === JobName.PartnerPropagate) {
-        await sut.handlePropagate(item.data);
+      switch (item.name) {
+        case JobName.SharedSpaceCopyAsset: {
+          await sut.handleSpaceCopyAsset(item.data);
+          break;
+        }
+        case JobName.SharedSpaceCopyAlbum: {
+          await sut.handleSpaceCopyAlbum(item.data);
+          break;
+        }
+        case JobName.PartnerPropagate: {
+          await sut.handlePropagate(item.data);
+          break;
+        }
+        default: {
+          break;
+        }
       }
     }
     job.queueAll.mockClear();
@@ -242,6 +256,51 @@ describe('shared space copies that were never queued (FL-2442)', () => {
     for (const { id } of [locked, hidden]) {
       await expect(assets.getLockReasons(await copies(id))).resolves.toHaveLength(1);
     }
+  });
+
+  it('makes an album copy that was never made, but not one the member deleted', async () => {
+    const { sut, ctx, origins, owner, friend, spaceId, newItem, run } = await setup();
+    const { album } = await ctx.newAlbum({ ownerId: owner.id }, [(await newItem()).id]);
+    await ctx
+      .get(AlbumUserRepository)
+      .createLinkedAlbum({ albumId: spaceId, linkedAlbumId: album.id, userId: owner.id, includeSubAlbums: false });
+
+    await sut.onNightlyRepairSpaceCopies();
+    await run();
+    const copyId = (await origins.getCopyId('album', album.id, friend.id))!;
+    await expect(origins.getAlbumAssetIds(copyId)).resolves.toHaveLength(1);
+
+    await ctx.get(AlbumRepository).delete(copyId);
+    await sut.onNightlyRepairSpaceCopies();
+    await run();
+    await expect(origins.getCopyId('album', album.id, friend.id)).resolves.toBeUndefined();
+  });
+
+  it('repairs the other syncs and the album copies when one sync fails', async () => {
+    // syncs are repaired in the order of their spaces
+    const [failing, other] = [await setup(), await setup()].toSorted((a, b) => a.spaceId.localeCompare(b.spaceId));
+    const owed = await failing.newItem();
+    await failing.ctx.newAlbumAsset({ albumId: failing.albumId, assetId: owed.id });
+    const item = await other.newItem();
+    await other.ctx.newAlbumAsset({ albumId: other.albumId, assetId: item.id });
+    const held = await other.newItem();
+    const { asset: own } = await other.ctx.newAsset({ ownerId: other.friend.id, checksum: held.checksum });
+    await other.ctx.newAlbumAsset({ albumId: other.albumId, assetId: held.id });
+    let failures = 0;
+    other.job.queueAll.mockImplementation((items) => {
+      if (items.some(({ data }) => (data as { targetOwnerId?: string })?.targetOwnerId === failing.friend.id)) {
+        failures++;
+        return Promise.reject(new Error('queue unavailable'));
+      }
+      return Promise.resolve();
+    });
+
+    await other.sut.onNightlyRepairSpaceCopies();
+    expect(failures).toBe(1);
+    await expect(other.run()).resolves.toBe(1);
+    const [copyId] = await other.copies(item.id);
+    const inCopy = await other.origins.getAlbumAssetIds(other.albumCopyId);
+    expect(inCopy).toEqual(expect.arrayContaining([copyId, own.id]));
   });
 
   it('never fails the start or the nightly run', async () => {

@@ -487,35 +487,12 @@ export class PartnerCopyService extends BaseService {
    */
   private async repairSpaceCopies(): Promise<void> {
     try {
-      let queued = 0;
-      for (const { spaceId, userId } of await this.partnerOriginRepository.getDoneSpaceSyncs()) {
-        let cursor: string | null = null;
-        for (;;) {
-          const missing = await this.partnerOriginRepository.getMissingSpaceCopies(
-            spaceId,
-            userId,
-            cursor,
-            SPACE_REPAIR_PAGE_SIZE,
-          );
-          const hidden = await this.getHiddenFromSpace(missing);
-          const jobs = missing
-            .filter(({ id }) => !hidden.has(id))
-            .map(({ id }) => ({
-              name: JobName.SharedSpaceCopyAsset as const,
-              data: { spaceId, sourceAssetId: id, targetOwnerId: userId },
-            }));
-          if (jobs.length > 0) {
-            await this.jobRepository.queueAll(jobs);
-            queued += jobs.length;
-          }
-          if (missing.length < SPACE_REPAIR_PAGE_SIZE) {
-            break;
-          }
-          cursor = missing.at(-1)!.id;
+      for (const sync of await this.partnerOriginRepository.getDoneSpaceSyncs()) {
+        try {
+          await this.repairSpaceSync(sync);
+        } catch (error) {
+          this.logger.error(`Could not repair the sync of shared space ${sync.spaceId} for ${sync.userId}: ${error}`);
         }
-      }
-      if (queued > 0) {
-        this.logger.log(`Queued ${queued} shared space copies that members had not received`);
       }
       // items a member already had need no copy, only their place in the album copy
       await propagateAlbumFields(
@@ -525,6 +502,55 @@ export class PartnerCopyService extends BaseService {
       );
     } catch (error) {
       this.logger.error(`Could not check for missing shared space copies: ${error}`);
+    }
+  }
+
+  private async repairSpaceSync({
+    spaceId,
+    userId,
+    syncAlbums,
+  }: {
+    spaceId: string;
+    userId: string;
+    syncAlbums: boolean;
+  }): Promise<void> {
+    let queued = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const missing = await this.partnerOriginRepository.getMissingSpaceCopies(
+        spaceId,
+        userId,
+        cursor,
+        SPACE_REPAIR_PAGE_SIZE,
+      );
+      const hidden = await this.getHiddenFromSpace(missing);
+      const jobs = missing
+        .filter(({ id }) => !hidden.has(id))
+        .map(({ id }) => ({
+          name: JobName.SharedSpaceCopyAsset as const,
+          data: { spaceId, sourceAssetId: id, targetOwnerId: userId },
+        }));
+      if (jobs.length > 0) {
+        await this.jobRepository.queueAll(jobs);
+        queued += jobs.length;
+      }
+      if (missing.length < SPACE_REPAIR_PAGE_SIZE) {
+        break;
+      }
+      cursor = missing.at(-1)!.id;
+    }
+    if (queued > 0) {
+      this.logger.log(`Queued ${queued} copies from shared space ${spaceId} that ${userId} had not received`);
+    }
+    // the job skips an album they were ever given, so one they deleted does not come back
+    const albumIds = syncAlbums ? await this.partnerOriginRepository.getSpaceLinkedAlbumIds(spaceId) : [];
+    if (albumIds.length > 0) {
+      await this.jobRepository.queueAll(
+        albumIds.map((sourceAlbumId) => ({
+          name: JobName.SharedSpaceCopyAlbum as const,
+          data: { spaceId, sourceAlbumId, targetOwnerId: userId },
+        })),
+      );
     }
   }
 
