@@ -100,6 +100,7 @@ describe('PrintsCheckout', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     authManager.reset();
   });
 
@@ -174,6 +175,7 @@ describe('PrintsCheckout', () => {
 
   it('fills in the address that was looked up', async () => {
     localStorage.clear();
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('ja');
     vi.mocked(printsApi.searchAddresses).mockResolvedValue({
       suggestions: [
         { id: 'a1', title: '1 Main Road', detail: 'Austin, TX' },
@@ -193,9 +195,10 @@ describe('PrintsCheckout', () => {
     expect(screen.getByLabelText(en.frameleaf_prints_state_or_province)).toHaveValue('TX');
     expect(screen.getByLabelText(en.frameleaf_prints_zip_or_postal_code)).toHaveValue('75201');
     const [asked] = vi.mocked(printsApi.searchAddresses).mock.calls[0];
-    expect(asked).toMatchObject({ input: '1 main', countryCode: 'US' });
+    expect(asked).toMatchObject({ input: '1 main', countryCode: 'US', language: 'ja' });
     expect(vi.mocked(printsApi.lookupAddress).mock.calls[0][0]).toMatchObject({
       id: 'a2',
+      language: 'en',
       sessionToken: asked.sessionToken,
     });
   });

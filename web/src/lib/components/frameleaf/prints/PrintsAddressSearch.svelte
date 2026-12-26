@@ -68,7 +68,9 @@
     const sessionToken = session;
     session = newSession();
     try {
-      const found = await printsApi.lookupAddress({ id: chosen.id, language: navigator.language, sessionToken });
+      // Written the way the country it goes to writes it, whatever the buyer reads: the lab can't use a translated state.
+      const { language } = new Intl.Locale('und', { region: countryCode }).maximize();
+      const found = await printsApi.lookupAddress({ id: chosen.id, language, sessionToken });
       if (mine === turn) {
         onSelect(found);
       }
