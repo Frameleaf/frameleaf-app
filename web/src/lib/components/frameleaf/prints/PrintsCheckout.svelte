@@ -151,7 +151,7 @@
   );
   const canDeliver = $derived(deliverable(deliverTo, deliverCode));
   /** Pickup starts at the stores near the buyer's address; another ZIP code can be searched for, until that changes. */
-  const homeZip = $derived((deliverCode === 'US' && /^\d{5}/.exec(deliverTo.postcode.trim())?.[0]) || '');
+  const homeZip = $derived((deliverCode === 'US' && /^\d{5}/.exec((deliverTo.postcode ?? '').trim())?.[0]) || '');
   let storeZip = $state('');
   $effect(() => {
     storeZip = homeZip;

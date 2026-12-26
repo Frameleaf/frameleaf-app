@@ -1071,11 +1071,11 @@
       }
     },
     {
-      "date": "2026-12-26",
-      "reason": "FL-1064: checkout address search, state and ZIP labels, and catalogue messages, next to the new printing terms",
-      "raised": 1,
-      "bytes": 204,
       "added": 0,
+      "bytes": 204,
+      "date": "2026-12-26",
+      "raised": 1,
+      "reason": "FL-1064: checkout address search, state and ZIP labels, and catalogue messages, next to the new printing terms",
       "removed": 0,
       "routes": {
         "messages/prints": 204
