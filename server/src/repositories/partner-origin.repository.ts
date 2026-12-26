@@ -257,6 +257,28 @@ const TABLES: Record<
   asset: { table: 'public.asset_origin', key: 'assetId', source: 'sourceAssetId', copy: 'asset' },
   album: { table: 'public.album_origin', key: 'albumId', source: 'sourceAlbumId', copy: 'album' },
 };
+
+/** Whether item `a` of a shared space may be copied to a member syncing it: a Locked one only when its owner shares those. */
+const spaceSyncEligible = (spaceId: string, userId: string) => sql<boolean>`(
+  a."ownerId" <> ${userId}::uuid
+  AND a."deletedAt" IS NULL
+  AND a.status = ${AssetStatus.Active}
+  AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+  AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
+  AND a.visibility <> ${AssetVisibility.Hidden}
+  AND (
+      (
+        a.visibility <> ${AssetVisibility.Locked}
+        AND NOT a.is_nsfw
+        AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
+      )
+      OR EXISTS (
+        SELECT 1 FROM public.shared_space_locked_sync ssls
+        WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
+      )
+    )
+)`;
+
 const selectOrigin = (kind: OriginKind) => {
   const { key, source } = TABLES[kind];
   return sql`origin.${sql.id(key)} AS id, origin.${sql.id(source)} AS "sourceId", origin."ownerId",
@@ -2196,23 +2218,7 @@ export class PartnerOriginRepository {
       FROM album_asset aa
       JOIN asset a ON a.id = aa."assetId"
       WHERE aa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
-        AND a."ownerId" <> ${userId}::uuid
-        AND a."deletedAt" IS NULL
-        AND a.status = ${AssetStatus.Active}
-        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
-        AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
-        AND a.visibility <> ${AssetVisibility.Hidden}
-        AND (
-          (
-            a.visibility <> ${AssetVisibility.Locked}
-            AND NOT a.is_nsfw
-            AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
-          )
-          OR EXISTS (
-            SELECT 1 FROM public.shared_space_locked_sync ssls
-            WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
-          )
-        )
+        AND ${spaceSyncEligible(spaceId, userId)}
     `.execute(this.db);
     return rows[0]?.count ?? 0;
   }
@@ -2228,26 +2234,70 @@ export class PartnerOriginRepository {
       FROM album_asset aa
       JOIN asset a ON a.id = aa."assetId"
       WHERE aa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
-        AND a."ownerId" <> ${userId}::uuid
-        AND a."deletedAt" IS NULL
-        AND a.status = ${AssetStatus.Active}
-        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
-        AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
-        AND a.visibility <> ${AssetVisibility.Hidden}
-        AND (
-          (
-            a.visibility <> ${AssetVisibility.Locked}
-            AND NOT a.is_nsfw
-            AND NOT EXISTS (SELECT 1 FROM asset_lock l WHERE l."assetId" = a.id)
-          )
-          OR EXISTS (
-            SELECT 1 FROM public.shared_space_locked_sync ssls
-            WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
-          )
+        AND ${spaceSyncEligible(spaceId, userId)}
+        ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
+      ORDER BY a.id
+      LIMIT ${limit}
+    `.execute(this.db);
+    return rows.map(({ id }) => id);
+  }
+
+  /** Every finished sync of a shared space. */
+  async getDoneSpaceSyncs(): Promise<{ spaceId: string; userId: string; syncAlbums: boolean }[]> {
+    const { rows } = await sql<{ spaceId: string; userId: string; syncAlbums: boolean }>`
+      SELECT "spaceId", "userId", "syncAlbums" FROM public.shared_space_sync
+      WHERE state = ${PartnerBackfillState.Done}
+      ORDER BY "spaceId", "userId"
+    `.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * Items of a synced space this member never got: not in their library in any state, and never copied to them, so a
+   * copy they deleted does not come back. `sharesLocked`: the owner lets Locked items reach the members of this space.
+   */
+  async getMissingSpaceCopies(
+    spaceId: string,
+    userId: string,
+    cursor: string | null,
+    limit: number,
+  ): Promise<{ id: string; ownerId: string; sharesLocked: boolean }[]> {
+    const { rows } = await sql<{ id: string; ownerId: string; sharesLocked: boolean }>`
+      SELECT a.id, a."ownerId", EXISTS (
+        SELECT 1 FROM public.shared_space_locked_sync ssls
+        WHERE ssls."spaceId" = ${spaceId}::uuid AND ssls."userId" = a."ownerId"
+      ) AS "sharesLocked"
+      FROM asset a
+      WHERE a.id IN (
+          SELECT aa."assetId" FROM album_asset aa WHERE aa."albumId" IN ${albumContentIds(sql`${spaceId}::uuid`)}
+        )
+        AND ${spaceSyncEligible(spaceId, userId)}
+        AND NOT EXISTS (SELECT 1 FROM asset own WHERE own."ownerId" = ${userId}::uuid AND own.checksum = a.checksum)
+        AND NOT EXISTS (
+          SELECT 1 FROM public.asset_origin copied
+          WHERE copied."sourceAssetId" = a.id AND copied."ownerId" = ${userId}::uuid
+        )
+        -- a copy of the member's own item never goes back to them
+        AND NOT EXISTS (
+          SELECT 1 FROM public.asset_origin origin
+          WHERE origin."assetId" = a.id AND origin."rootOwnerId" = ${userId}::uuid
         )
         ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
       ORDER BY a.id
       LIMIT ${limit}
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** Albums whose items still follow into the album copy of a member syncing a space. */
+  async getSpaceSyncedAlbumIds(): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT DISTINCT origin."sourceAlbumId" AS id
+      FROM public.album_origin origin
+      JOIN public.shared_space_sync s ON s."spaceId" = origin."sharedSpaceId" AND s."userId" = origin."ownerId"
+      WHERE s.state = ${PartnerBackfillState.Done} AND s."syncAlbums"
+        AND origin.following AND origin."sourceAlbumId" IS NOT NULL
+        AND NOT ${AlbumOriginField.Membership} = ANY(origin."overriddenFields")
     `.execute(this.db);
     return rows.map(({ id }) => id);
   }
@@ -2354,7 +2404,7 @@ export class PartnerOriginRepository {
    */
   async getSpaceAlbumAssetCopyIds(spaceId: string, sourceAlbumId: string, ownerId: string): Promise<string[]> {
     const { rows } = await sql<{ id: string }>`
-      WITH eligible AS (
+      WITH RECURSIVE eligible AS (
         SELECT DISTINCT a.id, a."ownerId", a.checksum
         FROM album_asset sa
         JOIN album_asset la ON la."assetId" = sa."assetId" AND la."albumId" = ${sourceAlbumId}::uuid

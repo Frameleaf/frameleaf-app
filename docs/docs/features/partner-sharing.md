@@ -49,4 +49,5 @@ Any member of a Shared Space can enable **Sync to my library** (under **Members 
 - With **Sync albums** enabled, albums linked in the space are copied into your Albums and kept up to date automatically as items or album details change.
 - Metadata, tags, album details, and person names follow source edits until you edit a field yourself; your edits stay private to your copy without affecting the sharer.
 - When an item is flagged sensitive after it was copied, the copy becomes Locked if its contributor shares Locked items with the space, and unlocks once the flag is cleared. If the contributor does not share them, a copy you already have stays as it is and stops receiving changes while the item is flagged.
+- If the server stops or a background job is lost before a new item is copied, the server finds the missing copy at its next start or during nightly cleanup. Copies you deleted are not made again.
 - Turning off sync leaves existing copies in your library detached from future updates, and **Remove synced copies** removes only your copies from that space so it can be re-synced cleanly later.
