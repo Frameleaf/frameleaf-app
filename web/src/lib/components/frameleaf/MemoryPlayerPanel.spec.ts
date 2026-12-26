@@ -5,7 +5,7 @@ import {
   type MemoryExportResponseDto,
   type MemoryResponseDto,
 } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import type { SvelteURL } from 'svelte/reactivity';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +53,9 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   }),
   getVideoMoments: vi.fn().mockResolvedValue({ coverTimestampMs: null, frames: [] }),
   updateMemory: vi.fn(),
+  removeMemoryAssets: vi.fn(({ bulkIdsDto }: { bulkIdsDto: { ids: string[] } }) =>
+    Promise.resolve(bulkIdsDto.ids.map((id) => ({ id, success: true }))),
+  ),
 }));
 
 const asset = (id: string) => ({
@@ -107,6 +110,29 @@ describe('MemoryPlayerPanel (FL-62)', () => {
     expect(within(header).getByText(/3 items/)).toBeInTheDocument();
     const progress = screen.getByRole('group', { name: 'Memory progress' });
     expect(within(progress).getByRole('link', { name: 'Go to item 2 of 3' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('stays in the memory when an item is removed, instead of leaving for Memories (FL-2453)', async () => {
+    const url = page.url as SvelteURL;
+    const before = url.href;
+    vi.mocked(goto).mockImplementation(async (href) => {
+      await Promise.resolve();
+      url.href = new URL(String(href), url).href;
+    });
+    render(MemoryPlayerPanel);
+    try {
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove from memory' }));
+
+      const progress = await screen.findByRole('group', { name: 'Memory progress' });
+      await waitFor(() => expect(within(progress).getAllByRole('link')).toHaveLength(2));
+      expect(vi.mocked(goto).mock.calls.map(([href]) => String(href))).toEqual([
+        expect.stringContaining('/memories/memory-1?assetId=asset-3'),
+      ]);
+      expect(memoryManager.current?.asset.id).toBe('asset-3');
+    } finally {
+      vi.mocked(goto).mockReset().mockResolvedValue(undefined);
+      url.href = before;
+    }
   });
 
   it('toggles the gallery with G and the soundtrack with M (MPY-5, MPY-6, MPY-7)', async () => {
