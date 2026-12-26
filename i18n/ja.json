@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "エフェクト",
   "frameleaf_editor_group_history": "元に戻すとやり直し",
   "frameleaf_editor_group_light": "軽量",
+  "frameleaf_editor_hdr_color_note": "この写真はHDRのため、カーブと個別の色の調整はまだ表示できません。",
   "frameleaf_editor_histogram_approximate": "概算",
   "frameleaf_editor_histogram_from_render": "厳密",
   "frameleaf_editor_histogram_hdr": "HDR ヒストグラム: 基準白に対する絞り段数",

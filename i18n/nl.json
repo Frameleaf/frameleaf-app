@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effecten",
   "frameleaf_editor_group_history": "Ongedaan maken en opnieuw doen",
   "frameleaf_editor_group_light": "Licht",
+  "frameleaf_editor_hdr_color_note": "Deze foto is HDR, dus de curve en afzonderlijke kleuren kunnen nog niet worden getoond.",
   "frameleaf_editor_histogram_approximate": "Bij benadering",
   "frameleaf_editor_histogram_from_render": "Exact",
   "frameleaf_editor_histogram_hdr": "HDR-histogram: stops ten opzichte van referentiewit",

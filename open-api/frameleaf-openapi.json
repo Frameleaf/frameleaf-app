@@ -127841,6 +127841,74 @@
         ],
         "type": "object"
       },
+      "DevelopPresetColour": {
+        "properties": {
+          "curve": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "description": "Input",
+                  "format": "double",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "y": {
+                  "description": "Output",
+                  "format": "double",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          },
+          "hsl": {
+            "items": {
+              "properties": {
+                "hue": {
+                  "default": 0,
+                  "description": "Hue adjustment",
+                  "format": "double",
+                  "maximum": 100,
+                  "minimum": -100,
+                  "type": "number"
+                },
+                "luminance": {
+                  "default": 0,
+                  "description": "Luminance adjustment",
+                  "format": "double",
+                  "maximum": 100,
+                  "minimum": -100,
+                  "type": "number"
+                },
+                "saturation": {
+                  "default": 0,
+                  "description": "Saturation adjustment",
+                  "format": "double",
+                  "maximum": 100,
+                  "minimum": -100,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 8,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "DevelopPresetCreateDto": {
         "properties": {
           "name": {
@@ -128083,6 +128151,10 @@
             "minimum": -100,
             "type": "number"
           },
+          "imported": {
+            "$ref": "#/components/schemas/DevelopPresetColour",
+            "description": "Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both."
+          },
           "masks": {
             "default": [],
             "description": "Radial and linear selective adjustments, applied in order after the global develop",
@@ -128238,6 +128310,10 @@
             "maximum": 100,
             "minimum": -100,
             "type": "number"
+          },
+          "imported": {
+            "$ref": "#/components/schemas/DevelopPresetColour",
+            "description": "Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both."
           },
           "masks": {
             "description": "Radial and linear selective adjustments, applied in order after the global develop",

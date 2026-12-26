@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "效果",
   "frameleaf_editor_group_history": "撤销与重做",
   "frameleaf_editor_group_light": "轻量",
+  "frameleaf_editor_hdr_color_note": "这张照片是 HDR，因此暂时无法显示其曲线和单色调整。",
   "frameleaf_editor_histogram_approximate": "近似",
   "frameleaf_editor_histogram_from_render": "精确",
   "frameleaf_editor_histogram_hdr": "HDR 直方图：相对于参考白色的档位",

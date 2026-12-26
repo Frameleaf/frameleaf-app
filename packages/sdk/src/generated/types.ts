@@ -13678,6 +13678,8 @@ export type DevelopPresetSettingsDto = {
   grain?: number;
   /** Highlight recovery (negative) or lift (positive) */
   highlights?: number;
+  /** Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both. */
+  imported?: DevelopPresetColour;
   /** Radial and linear selective adjustments, applied in order after the global develop */
   masks?: DevelopPresetMask[];
   native?: DarktableDevelopRecipe;
@@ -13702,6 +13704,23 @@ export type DevelopPresetSettingsDto = {
   vignette?: number;
   /** White point */
   whites?: number;
+};
+
+export type DevelopPresetColour = {
+  curve?: ({
+    /** Input */
+    x: number;
+    /** Output */
+    y: number;
+  })[];
+  hsl?: ({
+    /** Hue adjustment */
+    hue?: number;
+    /** Luminance adjustment */
+    luminance?: number;
+    /** Saturation adjustment */
+    saturation?: number;
+  })[];
 };
 
 export type DevelopPresetMask = {
@@ -13887,6 +13906,8 @@ export type DevelopPresetSettingsUpdateDto = {
   grain?: number;
   /** Highlight recovery (negative) or lift (positive) */
   highlights?: number;
+  /** Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both. */
+  imported?: DevelopPresetColour;
   /** Radial and linear selective adjustments, applied in order after the global develop */
   masks?: DevelopPresetMask[];
   native?: DarktableDevelopRecipe;

@@ -105,7 +105,9 @@ export class PhotoToolsService {
 /** The preset keys of a normalized recipe: clamped, defaults filled, geometry never included. */
 export function normalizePresetSettings(settings: Partial<DevelopPresetSettings> | null | undefined) {
   const recipe = normalizeDevelopRecipe(settings ?? {});
+  const { curve, hsl } = settings?.imported ?? {};
   const picked: DevelopPresetSettings = {
+    ...((curve || hsl) && { imported: { ...(curve && { curve }), ...(hsl && { hsl }) } }),
     ...(settings?.native && { native: NativeDevelopPresetSchema.parse(settings.native) }),
     ...(Object.fromEntries(STILL_SLIDER_KEYS.map((key) => [key, recipe[key]])) as Pick<
       DevelopPresetSettings,
@@ -135,8 +137,10 @@ export function mergePresetSettings(
   const base = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
   const sent = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
   const known = normalizePresetSettings({ ...base, ...sent } as Partial<DevelopPresetSettings>);
+  // sent empty, the curve and colours are taken off; sent at all, they replace the stored ones
+  const { imported: _imported, ...rest } = base;
   return {
-    ...base,
+    ...rest,
     ...known,
     // masks left out stay exactly as stored, nested properties a newer client wrote included
     ...(sent.masks === undefined && Array.isArray(base.masks) && { masks: base.masks }),

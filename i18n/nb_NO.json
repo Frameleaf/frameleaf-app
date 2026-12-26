@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effekter",
   "frameleaf_editor_group_history": "Angre og gjør om",
   "frameleaf_editor_group_light": "Lys",
+  "frameleaf_editor_hdr_color_note": "Dette bildet er i HDR, så kurven og enkeltfargene kan ikke vises ennå.",
   "frameleaf_editor_histogram_approximate": "Omtrentlig",
   "frameleaf_editor_histogram_from_render": "Nøyaktig",
   "frameleaf_editor_histogram_hdr": "HDR-histogram: blendertrinn i forhold til referansehvitt",

@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "효과",
   "frameleaf_editor_group_history": "실행 취소 및 다시 실행",
   "frameleaf_editor_group_light": "가벼움",
+  "frameleaf_editor_hdr_color_note": "이 사진은 HDR이므로 곡선과 개별 색상 조정을 아직 표시할 수 없습니다.",
   "frameleaf_editor_histogram_approximate": "근사치",
   "frameleaf_editor_histogram_from_render": "정확히 일치",
   "frameleaf_editor_histogram_hdr": "HDR 히스토그램: 기준 흰색 대비 스톱",

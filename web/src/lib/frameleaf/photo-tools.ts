@@ -12,6 +12,7 @@ import {
   type AssetDevelopMask,
   type AssetDevelopMaskAdjustments,
   type AssetDevelopRecipeDto,
+  type DevelopPresetColour,
   type DevelopPresetSettingsDto,
 } from '@frameleaf/sdk';
 import { DEVELOP_KEYS, clampParam, toneOnlyRecipe, type DevelopKey } from '$lib/frameleaf/develop';
@@ -242,6 +243,35 @@ const PRESET_KEYS: ReadonlySet<string> = new Set([...DEVELOP_KEYS, 'preset', 'pr
  */
 export const presetExtras = (settings: DevelopPresetSettingsDto): Record<string, unknown> =>
   Object.fromEntries(Object.entries(settings).filter(([key]) => !PRESET_KEYS.has(key)));
+
+type Imported = NonNullable<AssetDevelopRecipeDto['imported']>;
+
+/** The part of a recipe's imported settings a preset keeps: its curve and single colours. */
+export const presetColour = (imported: unknown): Pick<Imported, 'curve' | 'hsl'> => {
+  const { curve, hsl } = (imported ?? {}) as Imported;
+  return { ...(curve && { curve }), ...(hsl && { hsl }) };
+};
+
+/** `imported` once a preset is applied: its curve and colours, or none, beside the photo's own sidecar settings. */
+export const withPresetColour = (imported: unknown, preset: unknown): Imported | undefined => {
+  const next: Imported = { ...(imported as Imported) };
+  delete next.curve;
+  delete next.hsl;
+  Object.assign(next, presetColour(preset));
+  return Object.keys(next).length > 0 ? next : undefined;
+};
+
+/** Whether two recipes' curve and colours are the same, whatever order their keys were stored in. */
+export const samePresetColour = (a: unknown, b: unknown) => {
+  const plain = (imported: unknown) => {
+    const { curve, hsl }: DevelopPresetColour = presetColour(imported);
+    return JSON.stringify([
+      curve?.map(({ x, y }) => [x, y]),
+      hsl?.map(({ hue, saturation, luminance }) => [hue, saturation, luminance]),
+    ]);
+  };
+  return plain(a) === plain(b);
+};
 
 /** True when the draft already carries exactly the preset's settings (so the preset shows as applied). */
 /**

@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Efeitos",
   "frameleaf_editor_group_history": "Anular e refazer",
   "frameleaf_editor_group_light": "Luz",
+  "frameleaf_editor_hdr_color_note": "Esta foto é HDR, por isso a curva e as cores individuais ainda não podem ser mostradas.",
   "frameleaf_editor_histogram_approximate": "Aproximado",
   "frameleaf_editor_histogram_from_render": "Exato",
   "frameleaf_editor_histogram_hdr": "Histograma HDR: stops relativos ao branco de referência",

@@ -79,9 +79,19 @@ export const DEVELOP_RENDERER_VERSION = 'frameleaf-develop/5';
  */
 export const DEVELOP_REDACT_RENDERER_VERSION = 'frameleaf-develop/6';
 
+/**
+ * Renderer v7 draws a negative clarity, which softens local contrast as the HDR renderer does; earlier
+ * renderers left it out. Only a recipe that holds one is rendered as v7 (Redact included).
+ */
+export const DEVELOP_SOFTEN_RENDERER_VERSION = 'frameleaf-develop/7';
+
 /** The renderer an ordinary (version 1) recipe renders with. */
 export const developRendererVersion = (recipe: Record<string, unknown>) =>
-  hasDevelopRedact(recipe.cleanup) ? DEVELOP_REDACT_RENDERER_VERSION : DEVELOP_RENDERER_VERSION;
+  finite(recipe.clarity, 0) < 0
+    ? DEVELOP_SOFTEN_RENDERER_VERSION
+    : hasDevelopRedact(recipe.cleanup)
+      ? DEVELOP_REDACT_RENDERER_VERSION
+      : DEVELOP_RENDERER_VERSION;
 
 export const FULL_CROP: AssetDevelopCrop = { x: 0, y: 0, w: 1, h: 1 };
 
@@ -925,13 +935,14 @@ export type DevelopDetailPlan = {
   sharpen?: { sigma: number; m1: number; m2: number };
   /** Large-radius unsharp mask for clarity (local midtone contrast); undefined skips it. */
   clarity?: { sigma: number; m1: number; m2: number };
+  /** Negative clarity: how far (0 to 1) midtone luminance moves to its surroundings; undefined skips it. */
+  soften?: { sigma: number; amount: number };
 };
 
 /**
  * Convolution stages that run after the tone pass. Clarity uses a radius proportional to the
  * frame so the effect reads the same on a phone photo and a 60 megapixel scan. Negative
- * clarity (a softening) has no lossless convolution equivalent and is rendered as zero;
- * the recipe keeps the value so a later renderer can honour it.
+ * clarity softens instead (`softenLocalContrast`), over the same radius.
  */
 export function planDevelopDetail(
   params: DevelopSliders,
@@ -945,13 +956,29 @@ export function planDevelopDetail(
     const amount = params.sharpen / 100;
     plan.sharpen = { sigma: round(0.8 + amount * 1.2, 2), m1: round(amount * 1, 2), m2: round(amount * 2.2, 2) };
   }
-  if (params.clarity > 0) {
-    const amount = params.clarity / 100;
+  if (params.clarity) {
+    const amount = Math.abs(params.clarity) / 100;
     const minEdge = Math.max(1, Math.min(output.width, output.height));
     // sharp's sharpen() rejects sigma above 10, so frames with a short edge over 1600 px share the 10 px radius
-    plan.clarity = { sigma: round(clamp(minEdge / 160, 2, 10), 2), m1: 0, m2: round(amount * 1.4, 2) };
+    const sigma = round(clamp(minEdge / 160, 2, 10), 2);
+    if (params.clarity > 0) plan.clarity = { sigma, m1: 0, m2: round(amount * 1.4, 2) };
+    else plan.soften = { sigma, amount };
   }
   return plan;
+}
+
+/**
+ * Moves each pixel's luminance towards the blurred copy's, most in the midtones and not at all at black and
+ * white, keeping its hue: the HDR renderer's negative clarity on display values. Changes `data` in place.
+ */
+export function softenLocalContrast(data: Uint8Array, blurred: Uint8Array, channels: number, amount: number) {
+  for (let i = 0; i + 2 < data.length; i += channels) {
+    const luma = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+    if (luma <= 0) continue;
+    const around = (0.2126 * blurred[i] + 0.7152 * blurred[i + 1] + 0.0722 * blurred[i + 2]) / 255;
+    const gain = 1 - ((luma - around) * amount * 4 * luma * (1 - luma)) / luma;
+    for (let c = 0; c < 3; c++) data[i + c] = Math.round(clamp(data[i + c] * gain, 0, 255));
+  }
 }
 
 /** Imported colour controls approximate the external edit in the existing SDR working space. */

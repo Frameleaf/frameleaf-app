@@ -6,6 +6,7 @@ import {
   buildToneLuts,
   createNoise,
   defaultDevelopRecipe,
+  developRendererVersion,
   effectiveDevelop,
   identityMaskMapping,
   isActiveMask,
@@ -16,6 +17,7 @@ import {
   normalizeDevelopRecipe,
   planDevelopDetail,
   planDevelopGeometry,
+  softenLocalContrast,
   straightenScale,
 } from 'src/utils/develop-recipe.js';
 
@@ -205,7 +207,7 @@ describe('develop recipe', () => {
       });
     });
 
-    it('scales the clarity radius with the frame and ignores negative clarity', () => {
+    it('scales the clarity radius with the frame and softens for negative clarity', () => {
       const params = effectiveDevelop({
         ...defaultDevelopRecipe(),
         clarity: 50,
@@ -224,6 +226,20 @@ describe('develop recipe', () => {
         height: 300,
       });
       expect(soft.clarity).toBeUndefined();
+      expect(soft.soften).toEqual({ sigma: 2, amount: 0.4 });
+    });
+
+    it('softens midtone contrast, keeps black, white and hue, and names its own renderer', () => {
+      const data = new Uint8Array([150, 100, 50, 0, 0, 0, 255, 255, 255]);
+      const blurred = new Uint8Array([90, 60, 30, 128, 128, 128, 128, 128, 128]);
+      softenLocalContrast(data, blurred, 3, 1);
+      expect(data[0]).toBeLessThan(150);
+      expect(data[0]).toBeGreaterThan(90);
+      expect(data[0] / data[2]).toBeCloseTo(3, 1);
+      expect([...data.slice(3)]).toEqual([0, 0, 0, 255, 255, 255]);
+      expect(developRendererVersion({ clarity: -1 })).toBe('frameleaf-develop/7');
+      expect(developRendererVersion({ clarity: 0 })).toBe('frameleaf-develop/5');
+      expect(developRendererVersion({ clarity: 40 })).toBe('frameleaf-develop/5');
     });
   });
   describe('selective masks (FL-64)', () => {

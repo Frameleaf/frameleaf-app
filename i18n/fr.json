@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effets",
   "frameleaf_editor_group_history": "Annuler et rétablir",
   "frameleaf_editor_group_light": "Lumière",
+  "frameleaf_editor_hdr_color_note": "Cette photo est en HDR : sa courbe et ses couleurs individuelles ne peuvent pas encore être affichées.",
   "frameleaf_editor_histogram_approximate": "Approximatif",
   "frameleaf_editor_histogram_from_render": "Exact",
   "frameleaf_editor_histogram_hdr": "Histogramme HDR : diaphragmes par rapport au blanc de référence",

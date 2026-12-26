@@ -10,7 +10,12 @@ import { compose, flipX, flipY, identity, rotate } from 'transformation-matrix';
 import { extractPalette } from '../utils/asset-palette.js';
 import { applyDevelopCleanup } from '../utils/develop-cleanup.js';
 import { perspectiveFor, warpPerspective } from '../utils/develop-perspective.js';
-import { developRenderArtifacts, isActiveMask, planDevelopGeometry } from '../utils/develop-recipe.js';
+import {
+  developRenderArtifacts,
+  isActiveMask,
+  planDevelopGeometry,
+  softenLocalContrast,
+} from '../utils/develop-recipe.js';
 import { FONT_SPECIMEN } from '../utils/font-specimen.js';
 import { JPEG_EOI, type JpegRepairResult, jpegRepairCandidates } from '../utils/jpeg-repair.js';
 import { HASH_GRID } from '../utils/video-fingerprint.js';
@@ -1237,7 +1242,7 @@ export class SharpOperations {
     let info = raw;
     const open = () => sharp(data, { raw: info, limitInputPixels: this.maxPixels, unlimited: true });
     const { detail } = options;
-    if (detail.median > 0 || detail.clarity) {
+    if (detail.median > 0 || detail.clarity || detail.soften) {
       let pipeline = open();
       if (detail.median > 0) {
         pipeline = pipeline.median(detail.median);
@@ -1249,6 +1254,13 @@ export class SharpOperations {
       this.progress();
       data = result.data;
       info = this.toRawInfo(result.info);
+    }
+    if (detail.soften && info.channels >= 3) {
+      const blurred = await open().blur(detail.soften.sigma).raw().toBuffer();
+      // the caller encodes the same pixels again for the preview, so they are never changed in place
+      data = Buffer.from(data);
+      softenLocalContrast(data, blurred, info.channels, detail.soften.amount);
+      this.progress();
     }
     let pipeline = open();
     if (detail.sharpen) {

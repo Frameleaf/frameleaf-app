@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "เอฟเฟกต์",
   "frameleaf_editor_group_history": "เลิกทำและทำซ้ำ",
   "frameleaf_editor_group_light": "เบา",
+  "frameleaf_editor_hdr_color_note": "ภาพนี้เป็น HDR จึงยังแสดงเส้นโค้งและการปรับสีแต่ละสีไม่ได้",
   "frameleaf_editor_histogram_approximate": "โดยประมาณ",
   "frameleaf_editor_histogram_from_render": "แม่นยำ",
   "frameleaf_editor_histogram_hdr": "ฮิสโตแกรม HDR: ค่าสต็อปเทียบกับสีขาวอ้างอิง",

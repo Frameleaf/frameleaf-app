@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "ইফেক্টস",
   "frameleaf_editor_group_history": "আনডু এবং রিডু",
   "frameleaf_editor_group_light": "হালকা",
+  "frameleaf_editor_hdr_color_note": "এই ছবিটি HDR, তাই এর কার্ভ ও আলাদা রঙের পরিবর্তন এখনও দেখানো যাচ্ছে না।",
   "frameleaf_editor_histogram_approximate": "আনুমানিক",
   "frameleaf_editor_histogram_from_render": "হুবহু",
   "frameleaf_editor_histogram_hdr": "HDR হিস্টোগ্রাম: রেফারেন্স হোয়াইটের সাপেক্ষে স্টপস",

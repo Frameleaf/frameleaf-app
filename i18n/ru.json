@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Эффекты",
   "frameleaf_editor_group_history": "Отменить и повторить",
   "frameleaf_editor_group_light": "Щадящий",
+  "frameleaf_editor_hdr_color_note": "Это фото в HDR, поэтому кривую и отдельные цвета пока нельзя показать.",
   "frameleaf_editor_histogram_approximate": "Приблизительно",
   "frameleaf_editor_histogram_from_render": "Точный",
   "frameleaf_editor_histogram_hdr": "HDR-гистограмма: ступени относительно опорного белого",

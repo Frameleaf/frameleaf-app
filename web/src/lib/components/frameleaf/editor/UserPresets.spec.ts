@@ -66,7 +66,7 @@ describe('UserPresets', () => {
 
     await waitFor(() =>
       expect(createDevelopPreset).toHaveBeenCalledWith({
-        developPresetCreateDto: { name: 'Golden hour', settings: toPresetDto(warm) },
+        developPresetCreateDto: { name: 'Golden hour', settings: { ...toPresetDto(warm), imported: {} } },
       }),
     );
     expect(await screen.findByRole('button', { name: 'Golden hour' })).toHaveAttribute('aria-pressed', 'true');
@@ -99,6 +99,36 @@ describe('UserPresets', () => {
     expect(button).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('saves and applies the curve and colours, and leaves the sidecar settings with their photo', async () => {
+    const curve = [
+      { x: 0, y: 0.1 },
+      { x: 1, y: 0.9 },
+    ];
+    const curved = { ...stored, settings: { ...toPresetDto(warm), imported: { curve } } };
+    const lightroom = { Exposure2012: 1 };
+    vi.mocked(getDevelopPresets).mockResolvedValue([curved]);
+    vi.mocked(updateDevelopPreset).mockResolvedValue(curved);
+    const onApply = vi.fn();
+    const { rerender } = render(UserPresets, { current: warm, carried: { imported: { lightroom } }, onApply });
+
+    const button = await screen.findByRole('button', { name: 'Golden hour' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await fireEvent.click(button);
+    expect(onApply).toHaveBeenCalledWith(warm, { imported: { lightroom, curve } });
+
+    // the server may hand the points back with their keys in another order
+    const reordered = curve.map(({ x, y }) => ({ y, x }));
+    await rerender({ current: warm, carried: { imported: { lightroom, curve: reordered } }, onApply });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_preset_update' }));
+    await waitFor(() =>
+      expect(updateDevelopPreset).toHaveBeenCalledWith({
+        id: stored.id,
+        developPresetUpdateDto: { settings: { ...toPresetDto(warm), imported: { curve: reordered } } },
+      }),
+    );
+  });
+
   it('replaces a preset with the current settings', async () => {
     vi.mocked(getDevelopPresets).mockResolvedValue([stored]);
     const cooler = presetSettingsFrom({ temperature: -20 });
@@ -109,7 +139,7 @@ describe('UserPresets', () => {
     await waitFor(() =>
       expect(updateDevelopPreset).toHaveBeenCalledWith({
         id: stored.id,
-        developPresetUpdateDto: { settings: toPresetDto(cooler) },
+        developPresetUpdateDto: { settings: { ...toPresetDto(cooler), imported: {} } },
       }),
     );
   });

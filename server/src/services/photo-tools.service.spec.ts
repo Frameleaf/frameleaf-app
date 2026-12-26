@@ -3,7 +3,7 @@ import type { Mock } from 'vitest';
 import { AssetDevelopMaskKind, AssetDevelopPreset } from 'src/dtos/asset-develop.dto.js';
 import { DEVELOP_PRESET_MAX, DevelopPresetUpdateDto } from 'src/dtos/photo-tools.dto.js';
 import { type DevelopPreset, PhotoToolsRepository } from 'src/repositories/photo-tools.repository.js';
-import { PhotoToolsService, normalizePresetSettings } from 'src/services/photo-tools.service.js';
+import { PhotoToolsService, mergePresetSettings, normalizePresetSettings } from 'src/services/photo-tools.service.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { getMocks } from 'test/utils.js';
 
@@ -75,6 +75,21 @@ describe(PhotoToolsService.name, () => {
     expect(stored).not.toHaveProperty('crop');
     expect(stored.masks[0].adjustments).toMatchObject({ exposure: -0.5, contrast: 0 });
     expect(result.settings.exposure).toBe(2);
+  });
+
+  it('keeps a curve and single colours, and never the sidecar settings beside them', () => {
+    const curve = [
+      { x: 0, y: 0.1 },
+      { x: 1, y: 0.9 },
+    ];
+    const hsl = Array.from({ length: 8 }, () => ({ hue: 0, saturation: 10, luminance: 0 }));
+    const stored = normalizePresetSettings({ imported: { curve, hsl, lightroom: { a: 1 } } as never });
+    expect(stored.imported).toEqual({ curve, hsl });
+    expect(normalizePresetSettings({})).not.toHaveProperty('imported');
+    // left out: kept. Sent: replaces both. Sent empty: taken off.
+    expect(mergePresetSettings(stored, { exposure: 1 }).imported).toEqual({ curve, hsl });
+    expect(mergePresetSettings(stored, { imported: { curve } }).imported).toEqual({ curve });
+    expect(mergePresetSettings(stored, { imported: {} })).not.toHaveProperty('imported');
   });
 
   it('keeps Brilliance and leaves brush and bitmap masks and Clean Up out of a preset (FL-233)', () => {

@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effekte",
   "frameleaf_editor_group_history": "Rückgängig und Wiederholen",
   "frameleaf_editor_group_light": "Licht",
+  "frameleaf_editor_hdr_color_note": "Dieses Foto ist HDR. Kurve und einzelne Farben können deshalb noch nicht angezeigt werden.",
   "frameleaf_editor_histogram_approximate": "Ungefähr",
   "frameleaf_editor_histogram_from_render": "Exakt",
   "frameleaf_editor_histogram_hdr": "HDR-Histogramm: Blenden relativ zu Referenzweiß",

@@ -3,10 +3,10 @@ import {
   developSourceSize,
   restoredAspect,
   ASPECT_IDS,
-  AUTO_TONE,
   DEVELOP_KEYS,
   DEVELOP_PARAMS,
   aspectRatioValue,
+  autoTone,
   autoToneApplied,
   clampParam,
   cssFilterFor,
@@ -50,9 +50,33 @@ describe('develop', () => {
       expect(groupReset('detail')).toEqual({ sharpen: 0, noiseReduction: 0 });
     });
 
-    it('recognises the auto tone recipe', () => {
-      expect(autoToneApplied({ ...developDefaults(), ...AUTO_TONE })).toBe(true);
-      expect(autoToneApplied(developDefaults())).toBe(false);
+    const ramp = (from: number, to: number, tone = [1, 1, 1]) =>
+      new Uint8ClampedArray(
+        Array.from({ length: 1000 }, (_, i) => {
+          const level = from + ((to - from) * i) / 999;
+          return [level * tone[0], level * tone[1], level * tone[2], 255];
+        }).flat(),
+      );
+
+    it('reads Auto from the photo: a dull dark one is stretched and brightened', () => {
+      const auto = autoTone(ramp(40, 120))!;
+      expect(auto.blacks).toBeLessThan(0);
+      expect(auto.whites).toBeGreaterThan(0);
+      expect(auto.contrast).toBeGreaterThan(0);
+      expect(autoToneApplied({ ...developDefaults(), ...auto }, auto)).toBe(true);
+      expect(autoToneApplied(developDefaults(), auto)).toBe(false);
+      expect(autoToneApplied(developDefaults(), null)).toBe(false);
+    });
+
+    it('leaves a photo that already uses the whole range almost alone', () => {
+      expect(autoTone(ramp(0, 255))).toMatchObject({ blacks: 0, whites: 0, contrast: 0, temperature: 0, tint: 0 });
+      expect(Math.abs(autoTone(ramp(0, 255))!.exposure!)).toBeLessThanOrEqual(0.1);
+      expect(autoTone(new Uint8ClampedArray())).toBeNull();
+    });
+
+    it('takes most of a warm cast out, and cools a blue one the other way', () => {
+      expect(autoTone(ramp(20, 240, [1, 0.95, 0.88]))!.temperature).toBeLessThan(0);
+      expect(autoTone(ramp(20, 240, [0.88, 0.95, 1]))!.temperature).toBeGreaterThan(0);
     });
   });
 

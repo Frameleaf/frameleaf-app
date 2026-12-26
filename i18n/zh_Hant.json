@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "效果",
   "frameleaf_editor_group_history": "復原與重做",
   "frameleaf_editor_group_light": "輕量",
+  "frameleaf_editor_hdr_color_note": "這張相片是 HDR，因此暫時無法顯示其曲線和單色調整。",
   "frameleaf_editor_histogram_approximate": "近似值",
   "frameleaf_editor_histogram_from_render": "精確",
   "frameleaf_editor_histogram_hdr": "HDR 直方圖：相對於參考白色的級數",

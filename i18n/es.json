@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Efectos",
   "frameleaf_editor_group_history": "Deshacer y rehacer",
   "frameleaf_editor_group_light": "Luz",
+  "frameleaf_editor_hdr_color_note": "Esta foto es HDR, así que su curva y sus colores individuales aún no se pueden mostrar.",
   "frameleaf_editor_histogram_approximate": "Aproximado",
   "frameleaf_editor_histogram_from_render": "Exacto",
   "frameleaf_editor_histogram_hdr": "Histograma HDR: pasos relativos al blanco de referencia",
