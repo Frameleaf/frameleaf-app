@@ -1,12 +1,29 @@
 import { Kysely } from 'kysely';
 import { randomUUID } from 'node:crypto';
-import { AlbumKind, AlbumUserRole, AssetLockReason, AssetVisibility, UserMetadataKey } from 'src/enum.js';
+import { defaults } from 'src/config.js';
+import { AssetImageEnrichmentAction } from 'src/dtos/asset.dto.js';
+import {
+  AlbumKind,
+  AlbumUserRole,
+  AssetFileType,
+  AssetLockReason,
+  AssetMetadataKey,
+  AssetVisibility,
+  JobName,
+  JobStatus,
+  UserMetadataKey,
+} from 'src/enum.js';
+import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
+import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { AssetOriginField, PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
@@ -17,8 +34,13 @@ import { TagRepository } from 'src/repositories/tag.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { DB } from 'src/schema/index.js';
+import { AssetService } from 'src/services/asset.service.js';
+import { BaseService } from 'src/services/base.service.js';
+import { ImageEnrichmentService } from 'src/services/image-enrichment.service.js';
 import { PartnerCopyService } from 'src/services/partner-copy.service.js';
+import { useRealJobPublication } from 'test/fixtures/job-publication.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 /**
@@ -38,9 +60,12 @@ const setup = async () => {
   const { sut, ctx } = newMediumService(PartnerCopyService, {
     database: db,
     real: [
+      AccessRepository,
       AlbumRepository,
+      AssetJobRepository,
       AssetRepository,
       ConfigRepository,
+      DatabaseRepository,
       PartnerOriginRepository,
       PartnerRepository,
       PersonRepository,
@@ -50,10 +75,18 @@ const setup = async () => {
       TagRepository,
       UserRepository,
     ],
-    mock: [EventRepository, JobRepository, LoggingRepository, WebsocketRepository],
+    mock: [
+      EventRepository,
+      JobRepository,
+      LoggingRepository,
+      MachineLearningRepository,
+      MlDestinationRepository,
+      WebsocketRepository,
+    ],
   });
   ctx.getMock(JobRepository).queue.mockResolvedValue();
   ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+  ctx.getMock(JobRepository).queueInTransaction.mockResolvedValue();
   ctx.getMock(EventRepository).emit.mockResolvedValue();
 
   const origins = ctx.get(PartnerOriginRepository);
@@ -162,5 +195,323 @@ describe('shared space copies of a sensitive item without a lock record (FL-2443
     await propagate(source.id, AssetOriginField.Tags);
     await expect(lockReasons(copyId)).resolves.toEqual([]);
     await expect(lockReasons(copy!.livePhotoVideoId!)).resolves.toEqual([]);
+  });
+});
+
+describe('a sensitive verdict that changes after the item was copied (FL-2444)', () => {
+  /** Detection, the metadata API and reviews as they run on a server that does not hide flagged photos. */
+  const setupLive = async () => {
+    const base = await setup();
+    const { sut, ctx, owner } = base;
+    const config = structuredClone(defaults);
+    config.machineLearning.enabled = true;
+    config.machineLearning.nsfwDetection.enabled = true;
+    config.machineLearning.nsfwDetection.hideFromLibrary = false;
+    const enrichment = BaseService.create(ImageEnrichmentService, sut);
+    const assetService = BaseService.create(AssetService, sut);
+    for (const service of [enrichment, assetService]) {
+      vi.spyOn(service, 'getConfig').mockResolvedValue(config);
+    }
+    useRealJobPublication(db, ctx.getMock(JobRepository), [enrichment]);
+    ctx
+      .getMock(EventRepository)
+      .emit.mockImplementation(async (...[event, args]: unknown[]) =>
+        event === 'AssetLocked' ? sut.onAssetLocked(args as { assetIds: string[] }) : undefined,
+      );
+    /** Runs the propagation that was queued, and what that queues in turn. */
+    const runQueued = async () => {
+      const { queueAll, queueInTransaction } = ctx.getMock(JobRepository);
+      while (queueAll.mock.calls.length + queueInTransaction.mock.calls.length > 0) {
+        const items = [
+          ...queueInTransaction.mock.calls.splice(0).map(([, item]) => item),
+          ...queueAll.mock.calls.splice(0).flatMap(([items]) => items),
+        ];
+        for (const item of items) {
+          if (item.name === JobName.PartnerPropagate) {
+            await sut.handlePropagate(item.data);
+          }
+        }
+      }
+    };
+    const detect = async (id: string, isNsfw: boolean | Error) => {
+      const detector = ctx.getMock(MachineLearningRepository).detectNsfw;
+      if (isNsfw instanceof Error) {
+        detector.mockRejectedValueOnce(isNsfw);
+      } else {
+        detector.mockResolvedValueOnce({ isNsfw, score: 0.99, labels: {} });
+      }
+      await expect(enrichment.handleNsfwDetection({ id })).resolves.toBe(
+        isNsfw instanceof Error ? JobStatus.Failed : JobStatus.Success,
+      );
+      await runQueued();
+    };
+    const newItem = async () => {
+      const item = await base.newSensitiveItem();
+      await base.setSensitive(item.id, false);
+      await ctx.newAssetFile({ assetId: item.id, type: AssetFileType.Preview, path: `/data/thumbs/${item.id}.webp` });
+      return item;
+    };
+    const authOf = (userId: string) => factory.auth({ user: { id: userId }, session: { hasElevatedPermission: true } });
+    const flag = async (id: string) => (await base.assets.getById(id))?.is_nsfw;
+    const verdict = async (id: string) =>
+      (
+        (await base.assets.getMetadataByKey(id, AssetMetadataKey.MlEnrichment))?.value as
+          { nsfwDetection?: { review?: { isNsfw: boolean }; result?: { isNsfw: boolean } } } | undefined
+      )?.nsfwDetection;
+    const overridden = async (id: string) =>
+      (await ctx.get(PartnerOriginRepository).getOrigin('asset', id))?.overriddenFields;
+    return {
+      ...base,
+      enrichment,
+      assetService,
+      runQueued,
+      detect,
+      newItem,
+      ownerAuth: authOf(owner.id),
+      friendAuth: authOf(base.friend.id),
+      flag,
+      verdict,
+      overridden,
+    };
+  };
+
+  it('locks the copy when detection flags the source, and unlocks it when the source is marked safe', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(source.id)).resolves.toEqual([]);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+    await expect(t.flag(copyId)).resolves.toBe(true);
+    // the model's verdict is nobody's edit: the copy still follows
+    await expect(t.overridden(copyId)).resolves.toEqual([]);
+
+    await t.enrichment.updateAssetEnrichment(t.ownerAuth, source.id, { action: AssetImageEnrichmentAction.MarkSafe });
+    await t.runQueued();
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.flag(copyId)).resolves.toBe(false);
+    await expect(t.verdict(copyId)).resolves.toMatchObject({ review: { isNsfw: false } });
+  });
+
+  it('follows a later detection that finds nothing, but never a failed one', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.detect(source.id, true);
+    await t.detect(source.id, new Error('model unavailable'));
+    await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+    await t.detect(source.id, false);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.flag(copyId)).resolves.toBe(false);
+  });
+
+  it('follows a verdict written, reviewed and removed through the metadata API', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    const detected = { status: 'success', result: { isNsfw: true, score: 0.99, labels: {} } };
+    const write = async (nsfwDetection: object) => {
+      const items = [{ key: AssetMetadataKey.MlEnrichment, value: { nsfwDetection } }];
+      await t.assetService.upsertMetadata(t.ownerAuth, source.id, { items });
+      await t.runQueued();
+    };
+
+    await write(detected);
+    await expect(t.lockReasons(source.id)).resolves.toEqual([]);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+    await write({ ...detected, review: { isNsfw: false } });
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+
+    await write(detected);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+    await t.assetService.deleteMetadataByKey(t.ownerAuth, source.id, AssetMetadataKey.MlEnrichment);
+    await t.runQueued();
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.flag(copyId)).resolves.toBe(false);
+    await expect(t.verdict(copyId)).resolves.toBeUndefined();
+  });
+
+  it('reaches a copy of the copy in another space', async () => {
+    const t = await setupLive();
+    const { user: third } = await t.ctx.newUser();
+    const { id: nextSpaceId } = await t.ctx
+      .get(AlbumRepository)
+      .create(
+        { albumName: 'next', kind: AlbumKind.Space },
+        [],
+        [{ userId: t.friend.id, role: AlbumUserRole.Owner }],
+        t.friend.id,
+      );
+    await t.ctx.newAlbumUser({ albumId: nextSpaceId, userId: third.id, role: AlbumUserRole.Viewer });
+    const origins = t.ctx.get(PartnerOriginRepository);
+    await origins.startSpaceSync(nextSpaceId, third.id, false, 0);
+    await origins.setSpaceLockedSync(nextSpaceId, t.friend.id, true);
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.ctx.newAlbumAsset({ albumId: nextSpaceId, assetId: copyId });
+    const onwardId = (await t.sut.copySpaceAsset(nextSpaceId, copyId, third.id))!;
+
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(onwardId)).resolves.toEqual([AssetLockReason.Detected]);
+    await t.enrichment.updateAssetEnrichment(t.ownerAuth, source.id, { action: AssetImageEnrichmentAction.MarkSafe });
+    await t.runQueued();
+    await expect(t.lockReasons(onwardId)).resolves.toEqual([]);
+    await expect(t.flag(onwardId)).resolves.toBe(false);
+  });
+
+  it("keeps the member's own review of their copy", async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.detect(source.id, true);
+    await t.enrichment.unlockAssets(t.friendAuth, { ids: [copyId] });
+    await t.runQueued();
+    await expect(t.verdict(copyId)).resolves.toMatchObject({ review: { isNsfw: false } });
+
+    await t.detect(source.id, false);
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.flag(copyId)).resolves.toBe(false);
+    await expect(t.verdict(copyId)).resolves.toMatchObject({ review: { isNsfw: false } });
+  });
+
+  it('keeps the copy Locked when an update runs after a failed check cleared the source', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.detect(source.id, true);
+    await t.detect(source.id, new Error('model unavailable'));
+    for (const field of [AssetOriginField.Sensitive, AssetOriginField.Tags]) {
+      await t.propagate(source.id, field);
+      await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+      await expect(t.flag(copyId)).resolves.toBe(true);
+    }
+  });
+
+  it('keeps a safe verdict the member accepted for their copy', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.enrichment.updateAssetEnrichment(t.friendAuth, copyId, {
+      action: AssetImageEnrichmentAction.AcceptNsfwResult,
+    });
+    await expect(t.overridden(copyId)).resolves.toEqual([AssetOriginField.Sensitive]);
+
+    await t.detect(source.id, true);
+    await t.propagate(source.id, AssetOriginField.Tags);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.verdict(copyId)).resolves.toMatchObject({ review: { isNsfw: false } });
+  });
+
+  it('keeps the inherited verdict when the copy saves its own description bookkeeping', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const nude = {
+      status: 'success',
+      modelName: 'test',
+      updatedAt: new Date().toISOString(),
+      result: {
+        description: 'A nude portrait',
+        tags: [],
+        safety: { is_nsfw_likely: true, confidence: 'high', indicators: ['nudity'], reason: '' },
+      },
+    };
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    // both were described before, and only the copy still holds the description once the owner removes it
+    for (const id of [source.id, copyId]) {
+      await t.assets.upsertMetadata(id, [{ key: AssetMetadataKey.MlEnrichment, value: { description: nude } }]);
+    }
+    await t.assetService.deleteMetadataByKey(t.ownerAuth, source.id, AssetMetadataKey.MlEnrichment);
+    await t.runQueued();
+    await expect(t.flag(copyId)).resolves.toBe(false);
+    await t.enrichment.updateAssetEnrichment(t.friendAuth, copyId, {
+      action: AssetImageEnrichmentAction.ClearGeneratedTags,
+    });
+    await expect(t.flag(copyId)).resolves.toBe(false);
+  });
+
+  it("leaves the copy's own record of applied tags alone", async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    const result = (applied: string) => ({
+      status: 'success',
+      modelName: 'test',
+      updatedAt: new Date().toISOString(),
+      result: { isNsfw: true, score: 0.99, labels: {} },
+      appliedTagHash: applied,
+      appliedTagValues: [applied],
+    });
+    const write = (id: string, applied: string) =>
+      t.assets.upsertMetadata(id, [{ key: AssetMetadataKey.MlEnrichment, value: { nsfwDetection: result(applied) } }]);
+    await write(source.id, 'of-the-source');
+    await t.propagate(source.id, AssetOriginField.Sensitive);
+    await expect(t.verdict(copyId)).resolves.not.toHaveProperty('appliedTagValues');
+    await write(copyId, 'of-the-copy');
+    await t.propagate(source.id, AssetOriginField.Sensitive);
+    await expect(t.verdict(copyId)).resolves.toMatchObject({
+      result: { isNsfw: true },
+      appliedTagHash: 'of-the-copy',
+      appliedTagValues: ['of-the-copy'],
+    });
+  });
+
+  it('saves a verdict only together with the update its copies need', async () => {
+    const t = await setupLive();
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    const jobs = t.ctx.getMock(JobRepository);
+    const items = [
+      {
+        key: AssetMetadataKey.MlEnrichment,
+        value: { nsfwDetection: { status: 'success', result: { isNsfw: true, score: 0.99, labels: {} } } },
+      },
+    ];
+    const failQueue = () => {
+      jobs.queueAll.mockRejectedValueOnce(new Error('queue down'));
+      jobs.queueInTransaction.mockRejectedValueOnce(new Error('queue down'));
+    };
+    const reset = () => {
+      jobs.queueAll.mockReset().mockResolvedValue();
+      jobs.queueInTransaction.mockReset().mockResolvedValue();
+    };
+
+    failQueue();
+    await expect(t.assetService.upsertMetadata(t.ownerAuth, source.id, { items })).rejects.toThrow('queue down');
+    await expect(t.flag(source.id)).resolves.toBe(false);
+
+    reset();
+    failQueue();
+    t.ctx
+      .getMock(MachineLearningRepository)
+      .detectNsfw.mockResolvedValueOnce({ isNsfw: true, score: 0.99, labels: {} });
+    await expect(t.enrichment.detectLockedContent(source.id)).rejects.toThrow('queue down');
+    await expect(t.flag(source.id)).resolves.toBe(false);
+
+    reset();
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([AssetLockReason.Detected]);
+  });
+
+  it("gives a partner's copy the flag without locking it", async () => {
+    const t = await setupLive();
+    await t.ctx.newPartner({ sharedById: t.owner.id, sharedWithId: t.friend.id });
+    const source = await t.newItem();
+    const copyId = (await t.sut.copyAsset(source.id, t.friend.id, t.owner.id))!;
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.flag(copyId)).resolves.toBe(true);
+  });
+
+  it('leaves a copy alone when its owner does not share Locked items with the space', async () => {
+    const t = await setupLive();
+    await t.ctx.get(PartnerOriginRepository).setSpaceLockedSync(t.spaceId, t.owner.id, false);
+    const source = await t.newItem();
+    const copyId = (await t.sut.copySpaceAsset(t.spaceId, source.id, t.friend.id))!;
+    await t.detect(source.id, true);
+    await expect(t.lockReasons(copyId)).resolves.toEqual([]);
+    await expect(t.flag(copyId)).resolves.toBe(false);
   });
 });

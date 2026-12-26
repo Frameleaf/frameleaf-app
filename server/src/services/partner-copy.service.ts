@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import type { Kysely, Transaction } from 'kysely';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { DB } from 'src/schema/index.js';
 import type { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
 import type {
   IPartnerBackfillJob,
@@ -27,6 +29,7 @@ import {
   LibraryScope,
   QueueName,
 } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import {
@@ -311,6 +314,32 @@ export const getAssetEditFields = (dto: {
 };
 
 /**
+ * Every copy that follows one of these items receives these fields of it. Not an edit by anyone: nothing is overridden.
+ * With `tx`, the jobs commit with the change they pass on. A job that is
+ * publishing its result already commits its follow-ups with it.
+ */
+export const propagateAssetFields = async (
+  { partnerOrigin, job }: BackfillRepositories,
+  assetIds: string[],
+  fields: string[],
+  tx?: Kysely<DB>,
+) => {
+  const sources = await partnerOrigin.getIdsWithFollowers('asset', assetIds);
+  if (sources.length > 0) {
+    const jobs = sources.map((sourceId) => ({
+      name: JobName.PartnerPropagate as const,
+      data: { kind: 'asset' as const, sourceId, fields },
+    }));
+    if (!tx || queueExecution.getStore()?.buffering) {
+      return job.queueAll(jobs);
+    }
+    for (const item of jobs) {
+      await job.queueInTransaction(tx as Transaction<DB>, item);
+    }
+  }
+};
+
+/**
  * An owner edited these fields of their items (spec §4.6): on their copies the fields become theirs
  * (no longer followed), and every copy that follows one of the items receives the change.
  */
@@ -319,21 +348,16 @@ export const recordAssetEdit = async (
   ownerId: string,
   assetIds: string[],
   fields: string[],
+  tx?: Kysely<DB>,
 ) => {
   const tracked = fields.filter((field) => TRACKED_ASSET_FIELDS.has(field));
   if (tracked.length === 0 || assetIds.length === 0) {
     return;
   }
-  await partnerOrigin.markOverridden('asset', assetIds, tracked, ownerId);
-  const sources = await partnerOrigin.getIdsWithFollowers('asset', assetIds);
-  if (sources.length > 0) {
-    await job.queueAll(
-      sources.map((sourceId) => ({
-        name: JobName.PartnerPropagate as const,
-        data: { kind: 'asset' as const, sourceId, fields: tracked },
-      })),
-    );
-  }
+  await (tx
+    ? partnerOrigin.markOverridden('asset', assetIds, tracked, ownerId, tx)
+    : partnerOrigin.markOverridden('asset', assetIds, tracked, ownerId));
+  await propagateAssetFields({ partnerOrigin, job }, assetIds, tracked, tx);
 };
 
 const TRACKED_ALBUM_FIELDS = new Set<string>(Object.values(AlbumOriginField));
@@ -1134,15 +1158,9 @@ export class PartnerCopyService extends BaseService {
    */
   @OnEvent({ name: 'AssetLocked' })
   async onAssetLocked({ assetIds }: ArgOf<'AssetLocked'>) {
-    const sources = await this.partnerOriginRepository.getIdsWithFollowers('asset', assetIds);
-    if (sources.length > 0) {
-      await this.jobRepository.queueAll(
-        sources.map((sourceId) => ({
-          name: JobName.PartnerPropagate as const,
-          data: { kind: 'asset' as const, sourceId, fields: [AssetOriginField.Visibility] },
-        })),
-      );
-    }
+    await propagateAssetFields({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, assetIds, [
+      AssetOriginField.Visibility,
+    ]);
   }
 
   /** FL-774: an edit can bring items into a partnership's scope. */
@@ -1211,7 +1229,10 @@ export class PartnerCopyService extends BaseService {
         }
         let apply = (!allowLocked && mayUnlock ? CATCH_UP_FIELDS : fields).filter(
           (field) =>
-            !follower.overriddenFields.includes(field) && (allowLocked || field !== AssetOriginField.Sensitive),
+            !follower.overriddenFields.includes(field) &&
+            // whoever set the copy's own visibility may have reviewed it: their verdict stays
+            (field !== AssetOriginField.Sensitive ||
+              (allowLocked && !follower.overriddenFields.includes(AssetOriginField.Visibility))),
         );
         if (apply.length === 0) {
           return;
@@ -1263,7 +1284,8 @@ export class PartnerCopyService extends BaseService {
             sourceOwnerId: lockSourceOwnerId,
             targetAssetId: follower.id,
             targetOwnerId: follower.ownerId,
-            lockSensitive: !isPartnerCopy,
+            // a member who reviewed their copy decides what its sensitive flag is
+            lockSensitive: !isPartnerCopy && !follower.overriddenFields.includes(AssetOriginField.Sensitive),
           });
         }
         if (apply.length > 0) {

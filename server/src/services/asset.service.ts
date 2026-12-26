@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { sql } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import { isNumber, isUndefined, omitBy } from 'lodash-es';
 import { DateTime, Duration } from 'luxon';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -80,9 +80,15 @@ import {
 } from 'src/repositories/content-credential.repository.js';
 import { MediaHealthRepository } from 'src/repositories/media-health.repository.js';
 import { AssetOriginField } from 'src/repositories/partner-origin.repository.js';
+import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { LockedEncryptionService } from 'src/services/locked-encryption.service.js';
-import { PartnerCopyService, getAssetEditFields, recordAssetEdit } from 'src/services/partner-copy.service.js';
+import {
+  PartnerCopyService,
+  getAssetEditFields,
+  propagateAssetFields,
+  recordAssetEdit,
+} from 'src/services/partner-copy.service.js';
 import { requireAccess, requireElevatedPermission } from 'src/utils/access.js';
 import { collectAllMetadata } from 'src/utils/all-metadata.js';
 import { getAssetFiles, getDimensions, getLivePhotoMotion, isPanorama } from 'src/utils/asset.util.js';
@@ -1168,16 +1174,48 @@ export class AssetService extends BaseService {
     );
   }
 
+  /** A sensitive verdict nobody reviewed was written or removed: the copies of these items follow it. */
+  private propagateSensitive(assetIds: string[], tx?: Kysely<DB>) {
+    return propagateAssetFields(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      assetIds,
+      [AssetOriginField.Sensitive],
+      tx,
+    );
+  }
+
+  /** Removes metadata; the copies of items that lose a sensitive verdict follow, committed together. */
+  private async deleteSensitiveMetadata(items: { assetId: string; key: string }[], remove: () => Promise<void>) {
+    const ids = [
+      ...new Set(items.filter(({ key }) => key === AssetMetadataKey.MlEnrichment).map(({ assetId }) => assetId)),
+    ];
+    if (ids.length === 0) return remove();
+    await this.partnerOriginRepository.withOriginEdit('asset', ids, [], async (tx) => {
+      await remove();
+      await this.propagateSensitive(ids, tx);
+    });
+  }
+
   /**
    * A sensitive verdict written through the metadata API locks the asset like the detector's own
    * (FL-34): an owner's review marking it sensitive is their lock (`marked`); a detection result locks
    * it as `detected` when "hide sensitive detections" is on. Nothing is ever unlocked here.
+   *
+   * FL-2444: a verdict also goes to the item's copies when it makes no lock, and only a review is the owner's own
+   * edit. That commits with the verdict, so no update from the source comes in between.
    */
-  private async lockSensitiveMetadata<T>(
+  private async writeSensitiveMetadata<T>(
     auth: AuthDto,
     items: { assetId: string; key: string; value: unknown }[],
     write: () => Promise<T>,
   ): Promise<T> {
+    const verdicts = items.filter(({ key }) => key === AssetMetadataKey.MlEnrichment);
+    if (verdicts.length === 0) return write();
+    const isReview = ({ value }: { value: unknown }) =>
+      typeof (value as { nsfwDetection?: { review?: { isNsfw?: unknown } } } | null)?.nsfwDetection?.review?.isNsfw ===
+      'boolean';
+    const reviewedIds = verdicts.filter((item) => isReview(item)).map(({ assetId }) => assetId);
+    const unreviewedIds = verdicts.filter((item) => !isReview(item)).map(({ assetId }) => assetId);
     const marked: string[] = [];
     const detected: string[] = [];
     for (const { assetId, key, value } of items) {
@@ -1196,9 +1234,11 @@ export class AssetService extends BaseService {
     const hideDetections =
       detected.length > 0 && isNsfwHidingEnabled((await this.getConfig({ withCache: true })).machineLearning);
     const lockIds = [...marked, ...(hideDetections ? detected : [])];
-    if (lockIds.length === 0) return write();
     const originIds = [
-      ...new Set([...items.map(({ assetId }) => assetId), ...(await this.assetRepository.findLockGroupIds(lockIds))]),
+      ...new Set([
+        ...items.map(({ assetId }) => assetId),
+        ...(lockIds.length > 0 ? await this.assetRepository.findLockGroupIds(lockIds) : []),
+      ]),
     ];
     const admitted = new Set(originIds);
     const { result, markedLocked, detectedLocked, visibilityIds } = await this.partnerOriginRepository.withOriginEdit(
@@ -1207,8 +1247,8 @@ export class AssetService extends BaseService {
       [],
       () =>
         this.databaseRepository.withAssetMetadataLocks(originIds, async (trx) => {
-          await this.assetRepository.lockGroupRows(lockIds, trx);
-          const currentGroup = await this.assetRepository.findLockGroupIds(lockIds);
+          if (lockIds.length > 0) await this.assetRepository.lockGroupRows(lockIds, trx);
+          const currentGroup = lockIds.length > 0 ? await this.assetRepository.findLockGroupIds(lockIds) : [];
           if (currentGroup.some((id) => !admitted.has(id)))
             throw new ConflictException('Lock group changed; retry the update');
           const visibilityIds = marked.length > 0 ? await this.assetRepository.findLockGroupIds(marked) : [];
@@ -1226,6 +1266,14 @@ export class AssetService extends BaseService {
               auth.user.id,
               trx,
             );
+          await recordAssetEdit(
+            { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+            auth.user.id,
+            reviewedIds,
+            [AssetOriginField.Sensitive],
+            trx,
+          );
+          if (unreviewedIds.length > 0) await this.propagateSensitive(unreviewedIds, trx);
           return { result, markedLocked, detectedLocked, visibilityIds };
         }),
     );
@@ -1949,7 +1997,7 @@ export class AssetService extends BaseService {
       seenKeys.add(compositeKey);
     }
 
-    return this.lockSensitiveMetadata(auth, dto.items, () => this.assetRepository.upsertBulkMetadata(dto.items));
+    return this.writeSensitiveMetadata(auth, dto.items, () => this.assetRepository.upsertBulkMetadata(dto.items));
   }
 
   async upsertMetadata(auth: AuthDto, id: string, dto: AssetMetadataUpsertDto): Promise<AssetMetadataResponseDto[]> {
@@ -1964,7 +2012,7 @@ export class AssetService extends BaseService {
     }
 
     const scopedItems = dto.items.map((entry) => ({ assetId: id, ...entry }));
-    return this.lockSensitiveMetadata(auth, scopedItems, () => this.assetRepository.upsertMetadata(id, dto.items));
+    return this.writeSensitiveMetadata(auth, scopedItems, () => this.assetRepository.upsertMetadata(id, dto.items));
   }
 
   async getMetadataByKey(auth: AuthDto, id: string, key: string): Promise<AssetMetadataResponseDto> {
@@ -1983,13 +2031,13 @@ export class AssetService extends BaseService {
     if (key === PHOTOGRAPHY_INTAKE_CREDITS_KEY) {
       throw new BadRequestException('Metadata key is reserved');
     }
-    await this.assetRepository.deleteMetadataByKey(id, key);
+    await this.deleteSensitiveMetadata([{ assetId: id, key }], () => this.assetRepository.deleteMetadataByKey(id, key));
   }
 
   async deleteBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkDeleteDto): Promise<void> {
     const targetIds = dto.items.map((entry) => entry.assetId);
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: targetIds });
-    await this.assetRepository.deleteBulkMetadata(dto.items);
+    await this.deleteSensitiveMetadata(dto.items, () => this.assetRepository.deleteBulkMetadata(dto.items));
   }
 
   async run(auth: AuthDto, dto: AssetJobsDto): Promise<void> {

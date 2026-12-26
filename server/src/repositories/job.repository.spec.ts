@@ -1,6 +1,7 @@
 import { generateKeyPair } from '@frameleaf/locked-crypto';
 import { ModuleRef } from '@nestjs/core';
 import { Kysely } from 'kysely';
+import type { JobItem } from 'src/types.js';
 import { JobName, JobStatus, QueueName } from 'src/enum.js';
 import { QUEUE_EXECUTION_CAPACITY, queueAdmission } from 'src/queue/admission.js';
 import { queueExecution } from 'src/queue/context.js';
@@ -658,7 +659,8 @@ describe(JobRepository.name, () => {
       { name: JobName.AssetDetectFaces, data: { id: 'asset' } },
       { name: JobName.SmartSearchQueueAll, data: { force: true } },
       { name: JobName.PartnerBackfill, data: { sharedById: 'owner', sharedWithId: 'partner' } },
-    ] as const) {
+      { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: 'asset', fields: ['sensitive'] } },
+    ] satisfies JobItem[]) {
       await sut.queue(item);
       expect(enqueue.mock.lastCall?.[0][0].safeToRetry).toBe(true);
     }

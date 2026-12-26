@@ -78,6 +78,10 @@ export class PartnerLockService extends BaseService {
       return 'locked';
     }
     if (!reason && targetLocked) {
+      // the copy's own sensitive verdict outlives a source that has none
+      if (input.lockSensitive && (await this.assetRepository.getById(targetAssetId))?.is_nsfw) {
+        return 'unchanged';
+      }
       await this.assetRepository.unlock([targetAssetId]);
       await this.eventRepository.emit('HouseholdFeedAssets', { assetIds: [targetAssetId] });
       return 'unlocked';

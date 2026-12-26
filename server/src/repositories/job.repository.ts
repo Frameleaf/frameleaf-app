@@ -218,6 +218,7 @@ const IDEMPOTENT_JOBS = new Set<JobName>([
   JobName.AlbumSuggestionOutfit,
   JobName.IdenticalFilesCheck,
   JobName.PartnerBackfill,
+  JobName.PartnerPropagate,
   JobName.PartnerRemoveCopies,
   JobName.SharedSpaceSyncBackfill,
   JobName.SharedSpaceRemoveCopies,

@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Kysely, Transaction, sql } from 'kysely';
+import { omit, pick } from 'lodash-es';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash } from 'node:crypto';
 import {
@@ -24,6 +25,7 @@ import { isInOwnerFolder, ownLibraryPath } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { onStacksJoined } from 'src/utils/locked-stacks.js';
 import { lockedAssetIdExists } from 'src/utils/locked.js';
+import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { activeScopes, inScope, partnerScopePredicate } from 'src/utils/partner-scope.js';
 import { savedDevelopId } from 'src/utils/saved-develop.js';
 /** What kind of copy an origin row describes (FL-326, spec §4.2). */
@@ -497,7 +499,8 @@ export class PartnerOriginRepository {
         : []),
       ...(fields.includes(AssetOriginField.Visibility) ? ['visibility'] : []),
     ];
-    if (exifColumns.length === 0 && assetColumns.length === 0) {
+    const sensitive = fields.includes(AssetOriginField.Sensitive);
+    if (exifColumns.length === 0 && assetColumns.length === 0 && !sensitive) {
       return;
     }
     const assignments = (columns: string[]) =>
@@ -506,6 +509,11 @@ export class PartnerOriginRepository {
         sql`, `,
       );
     await this.db.transaction().execute(async (trx) => {
+      if (sensitive) {
+        // first, as every metadata writer takes this lock before the asset's row
+        await sql`SELECT pg_advisory_xact_lock(-1, hashtext(${copyAssetId})::int)`.execute(trx);
+        await this.copySensitiveVerdict(trx, sourceAssetId, copyAssetId);
+      }
       if (exifColumns.length > 0) {
         // FL-2046: the copy's asset row before its exif row, as metadata extraction takes them
         await lockAssetRowsForExif(trx, [copyAssetId]);
@@ -525,6 +533,49 @@ export class PartnerOriginRepository {
         `.execute(trx);
       }
     });
+  }
+  /**
+   * The source's sensitive flag and the verdict and review behind it, or none when it has none. The copy's generated
+   * description and its record of the tags applied to it stay its own: a copy without a description is still described
+   * later. A failed check says nothing about the item, so the copy keeps the verdict it had.
+   */
+  private async copySensitiveVerdict(trx: Kysely<DB>, sourceAssetId: string, copyAssetId: string) {
+    const read = async (assetId: string) => {
+      const { rows } = await sql<{ isNsfw: boolean; metadata: { nsfwDetection?: Record<string, unknown> } | null }>`
+        SELECT asset.is_nsfw AS "isNsfw", m.value AS metadata FROM asset
+        LEFT JOIN asset_metadata m ON m."assetId" = asset.id AND m.key = ${AssetMetadataKey.MlEnrichment}
+        WHERE asset.id = ${assetId}::uuid
+      `.execute(trx);
+      return rows[0];
+    };
+    const source = await read(sourceAssetId);
+    const copy = await read(copyAssetId);
+    const verdict = source?.metadata?.nsfwDetection;
+    if (!source || !copy || (!source.isNsfw && verdict?.status === 'failed' && !verdict.review)) {
+      return;
+    }
+    const { nsfwDetection: own, ...rest } = copy.metadata ?? {};
+    const applied = ['appliedTagHash', 'appliedTagValues'];
+    const nsfwDetection = {
+      ...omit(verdict, applied, 'sourceIsNsfw'),
+      ...(verdict?.status === 'success' && pick(own, applied)),
+    };
+    const next = { ...rest, ...(verdict && { nsfwDetection }) };
+    if ((deriveIsNsfwFromMetadata(next) ?? false) !== source.isNsfw) {
+      // the copy's own description says otherwise, and a later save would bring that back
+      Object.assign(next, { nsfwDetection: { ...nsfwDetection, sourceIsNsfw: source.isNsfw } });
+    }
+    if (copy.metadata || Object.keys(next).length > 0) {
+      const value = JSON.stringify(next);
+      await sql`
+        INSERT INTO asset_metadata ("assetId", key, value)
+        VALUES (${copyAssetId}::uuid, ${AssetMetadataKey.MlEnrichment}, ${value}::text::jsonb)
+        ON CONFLICT ("assetId", key) DO UPDATE SET value = excluded.value
+      `.execute(trx);
+    }
+    await sql`
+      UPDATE asset SET is_nsfw = ${source.isNsfw} WHERE id = ${copyAssetId}::uuid AND is_nsfw <> ${source.isNsfw}
+    `.execute(trx);
   }
   /** FL-1287: the live source a copy shares its generated files with. A copy whose source is gone or trashed has none. */
   async getLiveSourceId(copyAssetId: string): Promise<string | undefined> {

@@ -426,8 +426,16 @@ describe(ImageEnrichmentService.name, () => {
       },
     });
 
+    mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([assetId]);
+
     await expect(sut.handleImageDescription({ id: assetId })).resolves.toBe(JobStatus.Success);
 
+    // no lock is made while detections are not hidden, but the copies follow the flag; it is not the owner's edit
+    expect(mocks.asset.lock).not.toHaveBeenCalled();
+    expect(mocks.job.queueAll).toHaveBeenCalledWith([
+      { name: JobName.PartnerPropagate, data: { kind: 'asset', sourceId: assetId, fields: ['sensitive'] } },
+    ]);
+    expect(mocks.partnerOrigin.markOverridden).not.toHaveBeenCalled();
     expect(mocks.tag.upsertValue).toHaveBeenCalledWith(expect.objectContaining({ userId: ownerId, value: 'nsfw' }));
     expect(mocks.tag.upsertValue).toHaveBeenCalledWith(expect.objectContaining({ userId: ownerId, value: 'nudity' }));
     expect(mocks.tag.upsertValue).toHaveBeenCalledWith(expect.objectContaining({ userId: ownerId, value: 'naked' }));

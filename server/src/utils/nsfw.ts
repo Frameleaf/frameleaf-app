@@ -11,11 +11,13 @@
  * Rule precedence (matches `ImageEnrichmentService.getEffectiveNsfw` /
  * `isDescriptionNsfwLikely`):
  *   1. `nsfwDetection.review.isNsfw` — manual override wins
- *   2. `nsfwDetection.result.isNsfw` — model says NSFW
- *   3. `description.result.safety` — high-confidence NSFW + (strong indicator
+ *   2. `nsfwDetection.sourceIsNsfw` — a copy's verdict from the item it follows, kept where the copy's own
+ *      description says otherwise
+ *   3. `nsfwDetection.result.isNsfw` — model says NSFW
+ *   4. `description.result.safety` — high-confidence NSFW + (strong indicator
  *      OR strong text-pattern match) on the description side
- *   4. nsfwDetection succeeded but classified safe → false
- *   5. otherwise undefined (caller treats as "do not change")
+ *   5. nsfwDetection succeeded but classified safe → false
+ *   6. otherwise undefined (caller treats as "do not change")
  */
 
 const HIGH_CONFIDENCE = 'high';
@@ -107,6 +109,11 @@ export const deriveIsNsfwFromMetadata = (value?: unknown): boolean | undefined =
     if (reviewedIsNsfw !== undefined) {
       return reviewedIsNsfw;
     }
+  }
+
+  const sourceIsNsfw = nsfwDetection ? getBoolean(nsfwDetection.sourceIsNsfw) : undefined;
+  if (sourceIsNsfw !== undefined) {
+    return sourceIsNsfw;
   }
 
   const nsfwStatus = nsfwDetection ? getString(nsfwDetection.status) : undefined;

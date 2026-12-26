@@ -62,7 +62,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { ClassificationService } from 'src/services/classification.service.js';
 import { IdentityPostValidator } from 'src/services/identity-post-validator.service.js';
 import { LockedKeyUnavailableException } from 'src/services/locked-encryption.service.js';
-import { recordAssetEdit } from 'src/services/partner-copy.service.js';
+import { propagateAssetFields, recordAssetEdit } from 'src/services/partner-copy.service.js';
 import { ImageDescriptionPromptAssembler, KnownPerson, VideoContext } from 'src/services/prompt-assembler.service.js';
 import { SmartAlbumService } from 'src/services/smart-album.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
@@ -86,6 +86,7 @@ import {
   isSmartSearchEnabled,
 } from 'src/utils/misc.js';
 import { cloudRouteAllows, routedMlDestinationId } from 'src/utils/ml-destination.js';
+import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { upsertTags } from 'src/utils/tag.js';
 import { withTemporaryFrames } from 'src/utils/video-moment-frames.js';
 
@@ -130,6 +131,8 @@ type DescriptionEnrichmentTask =
     };
 type NsfwEnrichmentTask = EnrichmentTask<NsfwDetectionResult> & {
   review?: EnrichmentReview;
+  /** On a copy whose own description says otherwise: the verdict of the item it follows. */
+  sourceIsNsfw?: boolean;
 };
 type EnrichmentMetadata = {
   description?: DescriptionEnrichmentTask;
@@ -539,6 +542,16 @@ export class ImageEnrichmentService extends BaseService {
               auth.user.id,
               trx,
             );
+          // the review itself, also one that locks nothing: what the source says later never replaces it
+          if (locksGroup) {
+            await recordAssetEdit(
+              { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+              auth.user.id,
+              [id],
+              [AssetOriginField.Sensitive],
+              trx,
+            );
+          }
           return { metadata: m, locked, visibilityIds };
         }),
     );
@@ -625,6 +638,7 @@ export class ImageEnrichmentService extends BaseService {
             auth.user.id,
             trx,
           );
+          await this.recordSafeReviews(auth, [...unlocked, ...reviewed.map((member) => member.id)], trx);
           return { unlocked, reviewed };
         }),
       );
@@ -648,9 +662,20 @@ export class ImageEnrichmentService extends BaseService {
   }
 
   /**
-   * FL-326: unlocking a partner copy makes its visibility the owner's; copies of these items follow the
-   * unlock (spec §4.9).
+   * A safe review is the owner's, committed with the review itself, and the copies of these items follow it: a
+   * sensitive item without a lock of its own still locks its Shared Space copies.
    */
+  private recordSafeReviews(auth: AuthDto, assetIds: string[], trx: Kysely<DB>) {
+    return recordAssetEdit(
+      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+      auth.user.id,
+      [...new Set(assetIds)],
+      [AssetOriginField.Sensitive],
+      trx,
+    );
+  }
+
+  /** FL-326: unlocking a partner copy makes its visibility the owner's; copies of these items follow (spec §4.9). */
   private async recordPartnerUnlock(auth: AuthDto, assetIds: string[]) {
     await recordAssetEdit(
       { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
@@ -727,19 +752,13 @@ export class ImageEnrichmentService extends BaseService {
           auth.user.id,
           trx,
         );
+        await this.recordSafeReviews(auth, [...unlocked, ...reviewed.map((member) => member.id)], trx);
         return { unlocked, reviewed };
       }),
     );
     await this.clearSafeReviewTags(reviewed);
     await this.notifyAssetsUpdated(unlocked, auth.user.id);
     await this.recordPartnerUnlock(auth, unlocked);
-    // a sensitive item without a lock of its own still locks its Shared Space copies: they follow the review too
-    await recordAssetEdit(
-      { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
-      auth.user.id,
-      reviewed.map((member) => member.id).filter((memberId) => !unlocked.includes(memberId)),
-      [AssetOriginField.Sensitive],
-    );
     await this.afterAssetsUnlocked(unlocked, auth.user.id);
   }
   /**
@@ -862,6 +881,30 @@ export class ImageEnrichmentService extends BaseService {
       return [];
     }
     return this.assetRepository.lock([id], AssetLockReason.Detected, null, trx);
+  }
+  /**
+   * A new result changed whether `id` is sensitive: its copies follow, also when no lock was made ("hide sensitive
+   * detections" is off), since a Shared Space copy is locked by the flag alone. Never recorded as the owner's edit.
+   * A failed check erases the verdict without anyone having found the item safe, so nothing is sent then, and the
+   * next result always is. Runs in the transaction `trx` that saves the result: a retry would find the result saved,
+   * and never send it.
+   */
+  private async propagateSensitiveChange(
+    id: string,
+    before: EnrichmentMetadata,
+    after: EnrichmentMetadata,
+    trx: Kysely<DB>,
+  ) {
+    const failed = [before.nsfwDetection, before.description].some((task) => task?.status === 'failed');
+    const [was, is] = [before, after].map((metadata) => deriveIsNsfwFromMetadata(metadata) ?? false);
+    if (failed || was !== is) {
+      await propagateAssetFields(
+        { partnerOrigin: this.partnerOriginRepository, job: this.jobRepository },
+        [id],
+        [AssetOriginField.Sensitive],
+        trx,
+      );
+    }
   }
   @OnJob({ name: JobName.ImageDescriptionQueueAll, queue: QueueName.ImageDescription })
   async handleQueueImageDescription({ force }: JobOf<JobName.ImageDescriptionQueueAll>): Promise<JobStatus> {
@@ -993,6 +1036,7 @@ export class ImageEnrichmentService extends BaseService {
           await this.lockGroupRows(id, trx);
         }
         const m = await this.getEnrichmentMetadata(id, trx);
+        const before = { ...m };
         const appliedTagHash = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagHash : undefined;
         const appliedTagValues = m.nsfwDetection?.status === 'success' ? m.nsfwDetection.appliedTagValues : undefined;
         // FL-34: the owner's review outlives every later detection, so a new result never erases it
@@ -1009,6 +1053,7 @@ export class ImageEnrichmentService extends BaseService {
         };
         await this.saveEnrichmentMetadata(id, m, trx);
         const locked = await this.lockIfDetected(id, m, isNsfwHidingEnabled(machineLearning), trx);
+        await this.propagateSensitiveChange(id, before, m, trx);
         return { metadata: m, locked };
       });
       if (queueExecution.getStore()) {
@@ -1599,6 +1644,7 @@ export class ImageEnrichmentService extends BaseService {
           await this.lockGroupRows(id, trx);
         }
         const m = await this.getEnrichmentMetadata(id, trx);
+        const before = { ...m };
         const previousDescription =
           m.description?.status === 'success' && m.description.appliedDescriptionHash
             ? m.description.result.description
@@ -1626,9 +1672,13 @@ export class ImageEnrichmentService extends BaseService {
           provenance,
           ...(identityFlags && { identityFlags }),
         };
+        if (this.isDescriptionNsfwLikely(result)) {
+          delete m.nsfwDetection?.sourceIsNsfw;
+        }
         await this.saveEnrichmentMetadata(id, m, trx);
         // a sensitive verdict from either the detector or the description locks it (FL-34)
         const locked = await this.lockIfDetected(id, m, isNsfwHidingEnabled(machineLearning), trx);
+        await this.propagateSensitiveChange(id, before, m, trx);
         return { metadata: m, previousDescription, previousTagValues, locked };
       });
       if (typeof published === 'string') {
@@ -2234,6 +2284,9 @@ export class ImageEnrichmentService extends BaseService {
     const nsfw = metadata.nsfwDetection;
     if (nsfw?.review) {
       return nsfw.review.isNsfw;
+    }
+    if (nsfw?.sourceIsNsfw !== undefined) {
+      return nsfw.sourceIsNsfw;
     }
     if (nsfw?.status === 'success' && nsfw.result.isNsfw) {
       return true;
