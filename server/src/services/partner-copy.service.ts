@@ -42,7 +42,7 @@ import {
 } from 'src/repositories/partner-origin.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { PartnerLockService } from 'src/services/partner-lock.service.js';
+import { type MirroredLock, PartnerLockService } from 'src/services/partner-lock.service.js';
 import { type PartnerFaceCopyInput, PartnerPeopleService } from 'src/services/partner-people.service.js';
 import { upsertTags } from 'src/utils/tag.js';
 
@@ -816,6 +816,7 @@ export class PartnerCopyService extends BaseService {
     const maxDistance = !overriddenFields.includes(AssetOriginField.Faces)
       ? (await this.getConfig({ withCache: true })).machineLearning.facialRecognition.maxDistance
       : undefined;
+    let mirrored: MirroredLock | undefined;
     const detectCopyFaces = await this.partnerOriginRepository.withFollowingOrigin(
       'asset',
       source.id,
@@ -847,11 +848,12 @@ export class PartnerCopyService extends BaseService {
         }
         // also in a space the owner does not share Locked items with: it may have become Locked since the check
         if (!origin.overriddenFields.includes(AssetOriginField.Visibility)) {
-          await locks.mirrorLockedState({ ...lockInput, targetAssetId: copyId, targetOwnerId });
+          mirrored = await locks.mirrorLockedState({ ...lockInput, targetAssetId: copyId, targetOwnerId });
         }
         return detectOwnFaces;
       },
     );
+    await this.announceMirroredLock(mirrored);
     // FL-934: queued once the copy is committed, so the job finds it
     if (detectCopyFaces) {
       await this.jobRepository.queue({ name: JobName.AssetDetectFaces, data: { id: copyId } });
@@ -1202,6 +1204,33 @@ export class PartnerCopyService extends BaseService {
   }
 
   /**
+   * What follows any lock or unlock, once a mirrored one is committed: open sessions and Studio previews stop (or
+   * start) showing the items, covers and sealing catch up, and the items' own copies follow. The lock already holds,
+   * so a failure here is only logged.
+   */
+  private async announceMirroredLock(mirrored: MirroredLock | undefined) {
+    if (!mirrored || mirrored.assetIds.length === 0) {
+      return;
+    }
+    const { state, assetIds, ownerId } = mirrored;
+    const finish = async () => {
+      if (state === 'locked') {
+        await this.afterAssetsLocked(assetIds);
+        return;
+      }
+      await this.afterAssetsUnlocked(assetIds, ownerId);
+      await propagateAssetFields({ partnerOrigin: this.partnerOriginRepository, job: this.jobRepository }, assetIds, [
+        AssetOriginField.Visibility,
+      ]);
+    };
+    for (const result of await Promise.allSettled([finish(), this.notifyAssetsUpdated(assetIds, ownerId)])) {
+      if (result.status === 'rejected') {
+        this.logger.error(`Could not announce that copies ${assetIds.join(', ')} were ${state}: ${result.reason}`);
+      }
+    }
+  }
+
+  /**
    * Push a source's changed fields into each copy that still follows it, skipping every field the
    * copy's owner has changed, then on to the copies of those copies (A→B→C). Copies form a tree (each
    * has one source and the one-copy rule never revisits a library), so this always ends.
@@ -1224,6 +1253,7 @@ export class PartnerCopyService extends BaseService {
       : undefined;
     const onward: JobItem[] = [];
     for (const selected of followers) {
+      let mirrored: MirroredLock | undefined;
       await this.partnerOriginRepository.withFollowingOrigin('asset', sourceId, selected.id, async (follower) => {
         const isPartnerCopy = Boolean(follower.partnerSharedById);
         const allowLocked =
@@ -1238,7 +1268,7 @@ export class PartnerCopyService extends BaseService {
         // share those with. A copy already there is only locked too (FL-2445), and so are its own copies.
         if (!allowLocked && (!sourceAsset || (await this.getSpaceLockReason(sourceAsset)))) {
           if (sourceAsset && !follower.overriddenFields.includes(AssetOriginField.Visibility)) {
-            await BaseService.create(PartnerLockService, this).mirrorLockedState({
+            mirrored = await BaseService.create(PartnerLockService, this).mirrorLockedState({
               sourceAssetId: sourceId,
               sourceOwnerId: sourceAsset.ownerId,
               targetAssetId: follower.id,
@@ -1303,7 +1333,7 @@ export class PartnerCopyService extends BaseService {
           !follower.overriddenFields.includes(AssetOriginField.Visibility) &&
           LOCK_RELEVANT_FIELDS.some((field) => apply.includes(field))
         ) {
-          await BaseService.create(PartnerLockService, this).mirrorLockedState({
+          mirrored = await BaseService.create(PartnerLockService, this).mirrorLockedState({
             sourceAssetId: sourceId,
             sourceOwnerId: lockSourceOwnerId,
             targetAssetId: follower.id,
@@ -1316,6 +1346,7 @@ export class PartnerCopyService extends BaseService {
           onward.push({ name: JobName.PartnerPropagate, data: { kind, sourceId: follower.id, fields: apply } });
         }
       });
+      await this.announceMirroredLock(mirrored);
     }
     if (onward.length > 0) {
       await this.jobRepository.queueAll(onward);

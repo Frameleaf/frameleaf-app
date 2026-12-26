@@ -562,6 +562,66 @@ describe('a sensitive verdict that changes after the item was copied (FL-2444)',
       });
       await t.detect(t.source.id, true);
       await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
+
+      // the review is about the sensitive flag only: the owner's lock still wins
+      await t.assetService.lock(t.ownerAuth, { ids: [t.source.id] });
+      await t.runQueued();
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([AssetLockReason.Marked]);
+    });
+
+    it("keeps a stack Locked for another item's own sensitive verdict", async () => {
+      const t = await setupPrivate();
+      const { asset: own } = await t.ctx.newAsset({ ownerId: t.friend.id });
+      await t.ctx.newExif({ assetId: own.id, fileSizeInByte: 1234 });
+      await t.ctx.newStack({ ownerId: t.friend.id }, [own.id, t.copyId]);
+      await t.setSensitive(own.id, true);
+      await t.assets.lock([own.id], AssetLockReason.Detected, null);
+
+      await t.sut.copySpaceAsset(t.spaceId, t.source.id, t.friend.id);
+      await t.propagate(t.source.id, AssetOriginField.Tags);
+      await expect(t.lockReasons(own.id)).resolves.toEqual([AssetLockReason.Detected]);
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([AssetLockReason.Detected]);
+    });
+
+    it('unlocks a stack of copies only once every source may be shown', async () => {
+      const t = await setupPrivate();
+      const second = await t.newItem();
+      const secondCopyId = (await t.sut.copySpaceAsset(t.spaceId, second.id, t.friend.id))!;
+      await t.ctx.newStack({ ownerId: t.friend.id }, [t.copyId, secondCopyId]);
+      await t.detect(second.id, true);
+      await expect(t.lockReasons(t.copyId)).resolves.toHaveLength(1);
+
+      await t.propagate(t.source.id, AssetOriginField.Tags);
+      await expect(t.lockReasons(secondCopyId)).resolves.toHaveLength(1);
+
+      await t.detect(second.id, false);
+      await expect(t.lockReasons(t.copyId)).resolves.toEqual([]);
+      await expect(t.lockReasons(secondCopyId)).resolves.toEqual([]);
+    });
+
+    it('tells open sessions and Studio once the lock is committed, and open sessions about the unlock', async () => {
+      const t = await setupPrivate();
+      const { emit } = t.ctx.getMock(EventRepository);
+      const websocket = t.ctx.getMock(WebsocketRepository);
+      const locked: { ids: string[]; committed: boolean }[] = [];
+      emit.mockImplementation(async (...[event, args]: unknown[]) => {
+        if (event === 'AssetLocked') {
+          const { assetIds } = args as { assetIds: string[] };
+          locked.push({ ids: assetIds, committed: (await t.lockReasons(t.copyId)).length > 0 });
+        }
+      });
+
+      await t.detect(t.source.id, true);
+      expect(locked).toEqual([{ ids: [t.copyId], committed: true }]);
+      expect(websocket.clientSendExcept).toHaveBeenCalledWith('on_asset_hidden', t.friend.id, [], t.copyId);
+      expect(websocket.clientSend).not.toHaveBeenCalledWith('on_asset_update', t.friend.id, expect.anything());
+
+      await t.detect(t.source.id, false);
+      expect(websocket.clientSend).toHaveBeenCalledWith(
+        'on_asset_update',
+        t.friend.id,
+        expect.objectContaining({ id: t.copyId }),
+      );
     });
 
     it('still never delivers a sensitive item', async () => {

@@ -386,7 +386,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       mocks.user.isGuardian.mockResolvedValue(false);
       const copyLockReason = vi.fn().mockResolvedValue(AssetLockReason.Marked);
       const noteLockedCopy = vi.fn().mockResolvedValue(undefined);
-      const mirrorLockedState = vi.fn().mockResolvedValue('unchanged');
+      const mirrorLockedState = vi.fn();
       const copyFaces = vi.fn().mockResolvedValue(undefined);
       const createSpy = vi.spyOn(BaseService, 'create').mockImplementation((cls: unknown) => {
         if (cls === PartnerLockService) {
@@ -706,7 +706,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
       if (reason) {
         createSpy.mockReturnValue({
           getCopyLockReason: vi.fn().mockResolvedValue(reason),
-          mirrorLockedState: () => mocks.asset.lock([COPY_1], reason, null),
+          mirrorLockedState: async () => void (await mocks.asset.lock([COPY_1], reason, null)),
         } as never);
       }
       mocks.asset.lock.mockResolvedValue([COPY_1]);
@@ -755,7 +755,7 @@ describe('PartnerCopyService (partner cleanup & shared space library sync)', () 
           overriddenFields: [],
         });
       });
-      const mirrorLockedState = vi.fn().mockResolvedValue('locked');
+      const mirrorLockedState = vi.fn();
       const createSpy = vi.spyOn(BaseService, 'create').mockReturnValue({ mirrorLockedState } as never);
 
       await sut.handlePropagate({

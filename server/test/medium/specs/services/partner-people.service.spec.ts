@@ -512,7 +512,7 @@ describe('PartnerLockService (FL-326)', () => {
 
     const locks = BaseService.create(PartnerLockService, base);
     const input = { sourceAssetId: source.id, sourceOwnerId: alice.id, targetAssetId: copy.id, targetOwnerId: bob.id };
-    await expect(locks.mirrorLockedState(input)).resolves.toBe('locked');
+    await expect(locks.mirrorLockedState(input)).resolves.toMatchObject({ state: 'locked' });
     await expect(ctx.get(AssetRepository).getLockReasons([copy.id])).resolves.toEqual([
       expect.objectContaining({ assetId: copy.id, reason: AssetLockReason.Marked }),
     ]);
@@ -520,7 +520,7 @@ describe('PartnerLockService (FL-326)', () => {
     expect(metadata.find(({ key }) => key === UserMetadataKey.PartnerLockedNotice)).toBeDefined();
 
     await ctx.get(AssetRepository).unlock([source.id]);
-    await expect(locks.mirrorLockedState(input)).resolves.toBe('unlocked');
+    await expect(locks.mirrorLockedState(input)).resolves.toMatchObject({ state: 'unlocked' });
     await expect(ctx.get(AssetRepository).getLockReasons([copy.id])).resolves.toEqual([]);
   });
 });
