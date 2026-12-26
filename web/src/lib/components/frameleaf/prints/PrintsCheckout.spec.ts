@@ -110,7 +110,9 @@ describe('PrintsCheckout', () => {
     expect(express).toHaveTextContent('$19.99');
     await fireEvent.click(express);
     await at('payment');
-    await fireEvent.click(screen.getByRole('checkbox'));
+    for (const box of screen.getAllByRole('checkbox')) {
+      await fireEvent.click(box);
+    }
     vi.mocked(printsApi.createOrder).mockRejectedValue(new PrintError('price_changed', 409));
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_continue_to_store }));
     expect(vi.mocked(printsApi.createOrder).mock.calls[0][0]).toMatchObject({
@@ -216,7 +218,9 @@ describe('PrintsCheckout', () => {
   it('says what Cloud wants changed in the address', async () => {
     const { go, at } = show('payment');
     await screen.findAllByText('$15.49');
-    await fireEvent.click(screen.getByRole('checkbox'));
+    for (const box of screen.getAllByRole('checkbox')) {
+      await fireEvent.click(box);
+    }
     const said = 'Shorten the street to two lines of 35 characters.';
     vi.mocked(printsApi.createOrder).mockRejectedValue(new PrintError('undeliverable', 409, said));
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_continue_to_store }));

@@ -2025,7 +2025,7 @@ function suiteBlock_1() {
 
   describe('person cleanup job (handlePersonCleanup)', suiteBlock_44);
   function suiteBlock_44() {
-    it('removes faceless people, unlinks their thumbnails, and cleans empty groups', specCase_45);
+    it('removes faceless people, queues their thumbnails for deletion, and cleans empty groups', specCase_45);
     async function specCase_45() {
       const orphan = PersonFactory.create();
 
@@ -2039,7 +2039,10 @@ function suiteBlock_1() {
 
       expect(deps.person.delete).toHaveBeenCalledWith([orphan.personGroupId], undefined);
       expect(deps.person.deleteEmptyGroups).toHaveBeenCalledWith();
-      expect(deps.storage.unlink).toHaveBeenCalledWith(orphan.thumbnailPath);
+      expect(deps.job.queue).toHaveBeenCalledWith({
+        name: JobName.FileDelete,
+        data: { files: [orphan.thumbnailPath] },
+      });
       expect(deps.person.reanchorMergeVerdicts).toHaveBeenCalledWith(undefined);
     }
 

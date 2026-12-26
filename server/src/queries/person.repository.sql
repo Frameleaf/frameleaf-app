@@ -105,6 +105,20 @@ where
   and "asset_face"."deletedAt" is null
   and "asset_face"."isVisible" is true
 
+-- PersonRepository.isThumbnailShared
+select
+  "personGroupId"
+from
+  "person"
+where
+  "thumbnailPath" = $1
+  and (
+    "ownerId" != $2
+    or "personGroupId" != $3
+  )
+limit
+  $4
+
 -- PersonRepository.getFileSamples
 select
   "ownerId",

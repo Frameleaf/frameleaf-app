@@ -618,7 +618,6 @@
     layout={publicView ? 'browse' : undefined}
     tileOverlay={canArrange ? tileOverlay : undefined}
     cellOverlay={canArrange ? seam : undefined}
-    tileMenu={!publicView}
     onOrderStep={canArrange ? (direction, ids) => step(ids, direction) : undefined}
     onSelectAll={() => librarySession.selectAll(assetIds())}
     onRemoved={(ids) => {

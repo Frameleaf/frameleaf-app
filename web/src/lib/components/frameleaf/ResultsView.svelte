@@ -72,11 +72,6 @@
     /** Drawn in each tile's cell, before the tile (`AssetGrid`; FL-1936 the "Add text" seam). */
     cellOverlay?: Snippet<[TimelineAsset, { rowStart: boolean }]>;
     /**
-     * FL-1936: a right-click on a photo opens the selection bar's actions at the pointer, as in the
-     * library: the photo becomes the selection unless it is already part of it.
-     */
-    tileMenu?: boolean;
-    /**
      * FL-1936: Move earlier / Move later from the selection bar's Order group or a photo's right-click
      * menu. The page that holds the album's custom order moves the photos and offers Undo.
      */
@@ -122,7 +117,6 @@
     onSelect,
     tileOverlay,
     cellOverlay,
-    tileMenu = false,
     onOrderStep,
     cellOptions,
     layout,
@@ -305,7 +299,7 @@
       {onSelect}
       {tileOverlay}
       {cellOverlay}
-      onContextMenu={tileMenu && !noSelectionBar ? (asset, event) => void openTileMenu(asset, event) : undefined}
+      onContextMenu={noSelectionBar || selectionMode ? undefined : (asset, event) => void openTileMenu(asset, event)}
       {cellOptions}
       {layout}
       {caption}

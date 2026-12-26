@@ -516,6 +516,19 @@ export class PersonRepository {
       .stream();
   }
 
+  /** Whether another person shows the same thumbnail file (a copied person shares their source's). */
+  @GenerateSql({ params: [{ ownerId: DummyValue.UUID, personGroupId: DummyValue.UUID, thumbnailPath: '/face.jpeg' }] })
+  async isThumbnailShared({ ownerId, personGroupId, thumbnailPath }: PersonId & { thumbnailPath: string }) {
+    const row = await this.db
+      .selectFrom('person')
+      .select('personGroupId')
+      .where('thumbnailPath', '=', thumbnailPath)
+      .where((eb) => eb.or([eb('ownerId', '!=', ownerId), eb('personGroupId', '!=', personGroupId)]))
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+
   @GenerateSql()
   getFileSamples() {
     return this.db

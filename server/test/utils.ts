@@ -499,6 +499,8 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.partnerOrigin.getScopedRecipients.mockResolvedValue([]);
   mocks.partnerOrigin.isInPartnerScope.mockResolvedValue(true);
   mocks.partnerOrigin.shareGeneratedFiles.mockResolvedValue([]);
+  mocks.partnerOrigin.shareSourceThumbnails.mockResolvedValue([]);
+  mocks.partnerOrigin.getPeopleAwaitingSourceThumbnail.mockResolvedValue([]);
   mocks.partnerOrigin.withOriginEdit.mockImplementation(async (_kind, _ids, _fields, write) => write());
   mocks.partnerOrigin.withPersonOrigin.mockImplementation(async (_owner, _group, write) => write(undefined));
   mocks.partnerOrigin.getPersonCopies.mockResolvedValue([]);
