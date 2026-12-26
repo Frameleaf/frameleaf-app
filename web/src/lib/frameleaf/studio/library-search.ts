@@ -18,6 +18,7 @@
  */
 import {
   getAssetsInfo,
+  getPeoplePicker,
   AssetTypeEnum,
   AssetVisibility,
   SearchFacetField,
@@ -45,8 +46,14 @@ import type {
 
 /** One page of results. The bin grid is small; a person refines rather than scrolls far. */
 export const STUDIO_LIBRARY_PAGE_SIZE = 60;
-/** How many people and places the filters offer, most used first. */
+/** How many people and places the filters offer: people in the picker's order, places most used first. */
 export const STUDIO_LIBRARY_FACET_LIMIT = 24;
+/**
+ * How many people are read to find the named ones: the picker's largest page. It lists favourites first,
+ * named or not, so a page of `STUDIO_LIBRARY_FACET_LIMIT` could be all unnamed favourites.
+ * ponytail: one page; read further pages if anyone ever has close to 1,000 unnamed favourites.
+ */
+const PEOPLE_PICKER_SIZE = 1000;
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -57,9 +64,10 @@ export interface StudioLibrarySearchApi {
   searchAssets: typeof searchAssets;
   searchFacets: typeof searchFacets;
   searchHistogram: typeof searchHistogram;
+  getPeoplePicker: typeof getPeoplePicker;
 }
 
-const sdk: StudioLibrarySearchApi = { searchSmart, searchAssets, searchFacets, searchHistogram };
+const sdk: StudioLibrarySearchApi = { searchSmart, searchAssets, searchFacets, searchHistogram, getPeoplePicker };
 
 /** `2026-07` → the first instant of July 2026 and of August 2026, in UTC. */
 export const monthRange = (month: string): { takenAfter: string; takenBefore: string } => {
@@ -144,26 +152,29 @@ export const histogramMonths = (response: SearchHistogramResponseDto) =>
 
 /**
  * What the filters offer: named people only (an unnamed face cannot be told apart in a row of avatars),
- * places and months, from the same scope the search covers.
+ * places and months. People come from the People picker, which lists favourites, then named people: a search facet
+ * ranks unnamed faces with them, so in a large library those could use up every place.
+ *
+ * Each list is read on its own. One that cannot be read is left empty and reported through
+ * `onIncomplete`; the others are still offered. Rejects only when none could be read.
  */
 export const studioLibraryFacets = async ({
   signal,
   api = sdk,
   personThumbnailUrl,
+  onIncomplete,
 }: {
   signal?: AbortSignal;
   api?: StudioLibrarySearchApi;
   personThumbnailUrl: (personId: string) => string;
+  onIncomplete?: () => void;
 }): Promise<StudioLibraryFacets> => {
   const scope = { visibility: AssetVisibility.Timeline };
-  const [facets, histogram] = await Promise.all([
+  const [people, places, months] = await Promise.allSettled([
+    api.getPeoplePicker({ size: PEOPLE_PICKER_SIZE }, { signal }),
     api.searchFacets(
       {
-        searchFacetsDto: {
-          ...scope,
-          facets: [SearchFacetField.People, SearchFacetField.City],
-          facetLimit: STUDIO_LIBRARY_FACET_LIMIT,
-        },
+        searchFacetsDto: { ...scope, facets: [SearchFacetField.City], facetLimit: STUDIO_LIBRARY_FACET_LIMIT },
       },
       { signal },
     ),
@@ -172,19 +183,32 @@ export const studioLibraryFacets = async ({
       { signal },
     ),
   ]);
+  if (people.status === 'rejected' && places.status === 'rejected' && months.status === 'rejected') {
+    throw people.reason;
+  }
+  if ([people, places, months].some(({ status }) => status === 'rejected')) {
+    onIncomplete?.();
+  }
   return {
-    people: facetCounts(facets, SearchFacetField.People)
-      .filter((person) => UUID.test(person.value) && !!person.label?.trim())
-      .map((person) => ({
-        id: person.value,
-        name: person.label!.trim(),
-        count: person.count,
-        thumbnailUrl: personThumbnailUrl(person.value),
-      })),
-    places: facetCounts(facets, SearchFacetField.City)
-      .filter((place) => !!place.value.trim())
-      .map((place) => ({ value: place.value, count: place.count })),
-    months: histogramMonths(histogram),
+    people:
+      people.status === 'fulfilled'
+        ? people.value.people
+            .filter((person) => UUID.test(person.id) && !!person.name.trim())
+            .slice(0, STUDIO_LIBRARY_FACET_LIMIT)
+            .map((person) => ({
+              id: person.id,
+              name: person.name.trim(),
+              count: person.assetCount,
+              thumbnailUrl: personThumbnailUrl(person.id),
+            }))
+        : [],
+    places:
+      places.status === 'fulfilled'
+        ? facetCounts(places.value, SearchFacetField.City)
+            .filter((place) => !!place.value.trim())
+            .map((place) => ({ value: place.value, count: place.count }))
+        : [],
+    months: months.status === 'fulfilled' ? histogramMonths(months.value) : [],
   };
 };
 
@@ -226,8 +250,12 @@ export const createStudioLibraryServices = ({
       return { items, nextPage };
     },
     libraryFacets() {
-      facets ??= studioLibraryFacets({ api, personThumbnailUrl }).catch((error: unknown) => {
+      // An answer with something missing is not kept: opening the Library view again asks again.
+      const forget = () => {
         facets = null;
+      };
+      facets ??= studioLibraryFacets({ api, personThumbnailUrl, onIncomplete: forget }).catch((error: unknown) => {
+        forget();
         throw error;
       });
       return facets;
