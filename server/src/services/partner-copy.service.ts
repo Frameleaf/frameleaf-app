@@ -45,11 +45,11 @@ import { upsertTags } from 'src/utils/tag.js';
 /** Assets copied per backfill batch before the job re-queues itself (and records its cursor). */
 export const PARTNER_BACKFILL_BATCH_SIZE = 100;
 
-/** How long a copy waits before it looks again whether the copy removed before is deleted. */
-export const COPY_AFTER_DELETION_MS = 5 * 60_000;
-
 /** Ends a removal of copies where it is. */
 const SETTLED = { cursor: null, processed: 0, state: CopyCleanupState.Done };
+
+/** How long a copy waits before it looks again whether the copy removed before is deleted. */
+export const COPY_AFTER_DELETION_MS = 5 * 60_000;
 
 type BackfillRepositories = { partnerOrigin: PartnerOriginRepository; job: JobRepository };
 
