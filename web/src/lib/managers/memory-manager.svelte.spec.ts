@@ -628,3 +628,57 @@ describe('memoryManager slim list', () => {
     expect(memoryManager.current?.asset.id).toBe('asset-1');
   });
 });
+
+// Last: a reload leaves the shared manager's paging at the end of its list.
+describe('memoryManager.removeCurrentAsset during a reload (FL-2453)', () => {
+  const item = (id: string) => ({ ...memory().assets[0], id });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    navigation.url!.href = 'http://localhost/memories/memory-1?assetId=asset-1';
+  });
+  afterEach(() => {
+    vi.mocked(searchMemories).mockReset().mockResolvedValue([]);
+  });
+
+  it.each(['before', 'after'] as const)(
+    'does not bring the item back from a reload that lists it %s the removal is answered',
+    async (order) => {
+      const listed = () =>
+        ({ ...memory(), assets: [item('asset-1'), item('asset-2')] }) as unknown as MemoryResponseDto;
+      memoryManager.memories = [listed()];
+      const removal = deferredPromise<Awaited<ReturnType<typeof removeMemoryAssets>>>();
+      const list = deferredPromise<MemoryResponseDto[]>();
+      vi.mocked(removeMemoryAssets).mockReturnValueOnce(removal.promise);
+      // The list was read before the removal; the memory's own full read comes after it.
+      vi.mocked(searchMemories).mockImplementation((query) =>
+        query?.id ? Promise.resolve([{ ...listed(), assets: [item('asset-2')] }]) : list.promise,
+      );
+      vi.mocked(memoriesStatistics).mockResolvedValueOnce({ total: 1 });
+
+      const removing = memoryManager.removeCurrentAsset();
+      memoryManager.setFilters({ isSaved: order === 'before' });
+      const reloading = memoryManager.refresh();
+      const answer = {
+        removal: async () => {
+          removal.resolve([{ id: 'asset-1', success: true }]);
+          await removing;
+        },
+        list: async () => {
+          const { assets, ...slim } = listed();
+          list.resolve([{ ...slim, assets: [], slimAssets: assets } as unknown as MemoryResponseDto]);
+          await reloading;
+        },
+      };
+      if (order === 'before') {
+        await answer.list();
+        await answer.removal();
+      } else {
+        await answer.removal();
+        await answer.list();
+      }
+
+      await vi.waitFor(() => expect(memoryManager.memories[0].assets.map(({ id }) => id)).toEqual(['asset-2']));
+    },
+  );
+});
