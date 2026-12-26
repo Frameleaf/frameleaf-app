@@ -22,11 +22,11 @@ Once a claim lease expires, the stale attempt is fenced from publishing results.
 
 ### Execution Deadlines and Admission Control {#execution-deadlines}
 
-Each microservices worker admits at most 8 concurrent jobs across all queues, matching its 10-connection execution pool with 2 connections reserved as headroom. Per-queue concurrency acts as an upper ceiling, and the worker rotates fairly across queues as slots open. Excess jobs stay queued in PostgreSQL without starting an attempt or consuming retries. Coordinator heartbeats and cancellation queries run on a separate connection pool.
+Each microservices worker limits how many jobs it runs at once across all queues. By default the limit is its CPU cores or its memory in GiB, whichever is lower, between 1 and 16. Settings can change it, and `FRAMELEAF_JOB_CAPACITY` (1 to 32) overrides both. Per-queue concurrency acts as an upper ceiling, and the worker rotates fairly across queues as slots open. Excess jobs stay queued in PostgreSQL without starting an attempt or consuming retries. Coordinator heartbeats and cancellation queries run on a separate connection pool.
 
 Before claiming a database connection for publication, workers serialize publication locally. Waiting for local capacity does not count toward processing progress: jobs unable to enter the bounded admission queue defer immediately with `local-capacity` prior to handler invocation, and cancellation removes queued items right away. Jobs cancelled after their claim fence lapses remain under lease recovery with stop evidence preserved.
 
-The coordinator operates independently of media executors. Leases last 60 seconds and renew every 15 seconds; reconciliation runs every 5 seconds and recovery sweeps every 30 seconds. Heartbeats prove liveness only—advancing the idle deadline requires measurable progress (bytes processed, frames encoded, or committed checkpoints), not repeated status pings.
+The coordinator operates independently of media executors. Leases last 5 minutes by default (`FRAMELEAF_JOB_LEASE_MS`) and renew every 15 seconds; reconciliation runs every 5 seconds and recovery sweeps every 30 seconds. Heartbeats prove liveness only—advancing the idle deadline requires measurable progress (bytes processed, frames encoded, or committed checkpoints), not repeated status pings.
 
 | Environment Variable             | Default Value                                   | Allowed Range (ms) |
 | -------------------------------- | ----------------------------------------------- | ------------------ |
@@ -34,6 +34,7 @@ The coordinator operates independently of media executors. Leases last 60 second
 | `FRAMELEAF_ML_DEADLINE_MS`       | `1800000` (30 minutes, including response body) | `1000–86400000`    |
 | `FRAMELEAF_JOB_IDLE_DEADLINE_MS` | `600000` (10 minutes without progress)          | `1000–86400000`    |
 | `FRAMELEAF_JOB_CANCEL_GRACE_MS`  | `10000` (10 seconds)                            | `1000–30000`       |
+| `FRAMELEAF_JOB_LEASE_MS`         | `300000` (5 minutes without a renewal)          | `60000–3600000`    |
 
 Keep these deadline values identical across every server container. Invalid, non-integer, infinite, or out-of-range settings abort startup and name the offending variable. Tighter per-operation timeouts remain enforced alongside these bounds. Actively progressing video encodes, hashes, and backups may exceed the standard wall-clock deadline, whereas opaque handlers observe a strict cap. If cancellation does not halt an executor within the cancel grace period, the supervisor terminates it before any replacement attempt can publish.
 
