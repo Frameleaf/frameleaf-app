@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Not part of a stack",
   "frameleaf_bulk_reason_rule_disabled": "The rule is turned off",
   "frameleaf_bulk_reason_scope_unsupported": "Select everything matching is not available here. Select the items you want instead.",
+  "frameleaf_bulk_reason_stack_changed": "Some of these photos have changed. Refresh the page and try again.",
+  "frameleaf_bulk_reason_stack_too_large": "That’s too many photos for one stack, counting the ones already stacked with them. Select fewer, or unstack some first.",
   "frameleaf_bulk_reason_text_query_unsupported": "Select everything matching is not available for this search. Select the items you want instead.",
   "frameleaf_bulk_reason_unknown": "The server could not complete this one",
   "frameleaf_bulk_reason_validation": "The server rejected this one",

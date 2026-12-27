@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Bukan sebahagian daripada tindanan",
   "frameleaf_bulk_reason_rule_disabled": "Peraturan ini dimatikan",
   "frameleaf_bulk_reason_scope_unsupported": "“Pilih semua yang sepadan” tidak tersedia di sini. Sebaliknya, pilih item yang anda mahukan.",
+  "frameleaf_bulk_reason_stack_changed": "Sebahagian foto ini telah berubah. Muat semula halaman dan cuba lagi.",
+  "frameleaf_bulk_reason_stack_too_large": "Terlalu banyak foto untuk satu tindanan, termasuk yang sudah ditindan bersamanya. Pilih lebih sedikit, atau nyahtindan sebahagiannya dahulu.",
   "frameleaf_bulk_reason_text_query_unsupported": "“Pilih semua yang sepadan” tidak tersedia untuk carian ini. Sebaliknya, pilih item yang anda mahukan.",
   "frameleaf_bulk_reason_unknown": "Pelayan tidak dapat melengkapkan item ini",
   "frameleaf_bulk_reason_validation": "Pelayan menolak item ini",

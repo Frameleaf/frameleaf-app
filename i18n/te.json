@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "స్టాక్‌లో భాగం కాదు",
   "frameleaf_bulk_reason_rule_disabled": "నియమం ఆఫ్ చేయబడింది",
   "frameleaf_bulk_reason_scope_unsupported": "సరిపోలేటన్నింటినీ ఎంచుకోవడం ఇక్కడ అందుబాటులో లేదు. బదులుగా మీకు కావలసిన అంశాలను ఎంచుకోండి.",
+  "frameleaf_bulk_reason_stack_changed": "ఈ ఫోటోలలో కొన్ని మారాయి. పేజీని రిఫ్రెష్ చేసి మళ్లీ ప్రయత్నించండి.",
+  "frameleaf_bulk_reason_stack_too_large": "ఇప్పటికే వాటితో స్టాక్ చేసిన వాటితో కలిపి, ఒక స్టాక్‌కు ఇవి చాలా ఎక్కువ ఫోటోలు. తక్కువ ఎంచుకోండి లేదా ముందుగా కొన్నింటిని అన్‌స్టాక్ చేయండి.",
   "frameleaf_bulk_reason_text_query_unsupported": "ఈ శోధన కోసం సరిపోలేటన్నింటినీ ఎంచుకోవడం అందుబాటులో లేదు. బదులుగా మీకు కావలసిన అంశాలను ఎంచుకోండి.",
   "frameleaf_bulk_reason_unknown": "సర్వర్ దీనిని పూర్తి చేయలేకపోయింది",
   "frameleaf_bulk_reason_validation": "సర్వర్ దీనిని తిరస్కరించింది",

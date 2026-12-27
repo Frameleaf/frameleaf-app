@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "किसी स्टैक का हिस्सा नहीं है",
   "frameleaf_bulk_reason_rule_disabled": "यह नियम बंद है",
   "frameleaf_bulk_reason_scope_unsupported": "यहाँ 'मिलने वाले सभी चुनें' उपलब्ध नहीं है। इसके बजाय अपने इच्छित आइटम चुनें।",
+  "frameleaf_bulk_reason_stack_changed": "इनमें से कुछ फ़ोटो बदल गई हैं। पेज रीफ़्रेश करें और फिर से कोशिश करें।",
+  "frameleaf_bulk_reason_stack_too_large": "पहले से साथ में स्टैक की गई फ़ोटो को मिलाकर, एक स्टैक के लिए ये बहुत ज़्यादा फ़ोटो हैं। कम फ़ोटो चुनें, या पहले कुछ को अनस्टैक करें।",
   "frameleaf_bulk_reason_text_query_unsupported": "इस खोज के लिए 'मिलने वाले सभी चुनें' उपलब्ध नहीं है। इसके बजाय अपने इच्छित आइटम चुनें।",
   "frameleaf_bulk_reason_unknown": "सर्वर इसे पूरा नहीं कर सका",
   "frameleaf_bulk_reason_validation": "सर्वर ने इसे अस्वीकार कर दिया",

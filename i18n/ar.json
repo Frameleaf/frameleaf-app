@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "ليس جزءًا من كومة",
   "frameleaf_bulk_reason_rule_disabled": "القاعدة متوقفة",
   "frameleaf_bulk_reason_scope_unsupported": "خيار «تحديد كل ما يطابق» غير متاح هنا. حدّد العناصر التي تريدها بدلًا من ذلك.",
+  "frameleaf_bulk_reason_stack_changed": "تغيّرت بعض هذه الصور. حدّث الصفحة وحاول مرة أخرى.",
+  "frameleaf_bulk_reason_stack_too_large": "هذا عدد كبير جدًا من الصور لمجموعة واحدة، بما في ذلك الصور المكدّسة معها بالفعل. حدّد عددًا أقل، أو ألغِ تكديس بعضها أولاً.",
   "frameleaf_bulk_reason_text_query_unsupported": "خيار «تحديد كل ما يطابق» غير متاح لهذا البحث. حدّد العناصر التي تريدها بدلًا من ذلك.",
   "frameleaf_bulk_reason_unknown": "تعذّر على الخادم إكمال هذا العنصر",
   "frameleaf_bulk_reason_validation": "رفض الخادم هذا العنصر",

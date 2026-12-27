@@ -389,7 +389,8 @@ export class StackRepository {
 
     return this.authorityWrite(
       existing.ownerId,
-      [],
+      // named, so a cover being permanently deleted is refused rather than left out
+      entity.primaryAssetId ? [entity.primaryAssetId] : [],
       [id],
       async (tx) => {
         if (entity.primaryAssetId) {
@@ -817,7 +818,7 @@ export class StackRepository {
   async setAutoPrimary(id: string, ownerId: string, primaryAssetId: string, capture?: (sequenced: boolean) => void) {
     return this.authorityWrite(
       ownerId,
-      [],
+      [primaryAssetId],
       [id],
       async (tx) => {
         const result = await tx
@@ -874,17 +875,25 @@ export class StackRepository {
           { items: seedHint.items, assetIds: initialAssetIds },
           false,
         );
-        const lockedAssetIds = familyBinding.family.assetIds;
-
-        if (lockedAssetIds.length > 0) {
-          await tx
-            .selectFrom('asset')
-            .select('id')
-            .where('id', 'in', lockedAssetIds)
-            .orderBy('id')
-            .forUpdate()
-            .execute();
-        }
+        const familyAssetIds = familyBinding.family.assetIds;
+        const familyRows =
+          familyAssetIds.length > 0
+            ? await tx
+                .selectFrom('asset')
+                .select(['id', 'status'])
+                .where('id', 'in', familyAssetIds)
+                .orderBy('id')
+                .forUpdate()
+                .execute()
+            : [];
+        // A stack-mate being permanently deleted takes no part in the write, so it must not refuse it.
+        // One the caller named is kept, and the ownership check below still refuses it.
+        const leaving = new Set(
+          familyRows
+            .filter((row) => row.status === AssetStatus.Deleted && !assetIds.includes(row.id))
+            .map(({ id }) => id),
+        );
+        const lockedAssetIds = familyAssetIds.filter((id) => !leaving.has(id));
 
         const refreshedSeeds = await associatedSeeds(tx, ownerId, lockedAssetIds);
         requireEditFamilyCoverage(tx, refreshedSeeds, false);
@@ -1017,7 +1026,13 @@ export class StackRepository {
         .where('id', '=', stackId)
         .where('ownerId', '=', ownerId)
         .executeTakeFirstOrThrow();
-      const members = await tx.selectFrom('asset').select('id').where('stackId', '=', stackId).orderBy('id').execute();
+      const members = await tx
+        .selectFrom('asset')
+        .select('id')
+        .where('stackId', '=', stackId)
+        .where('status', '!=', AssetStatus.Deleted)
+        .orderBy('id')
+        .execute();
       if (members.some((member) => !lockedAssetIds.includes(member.id))) {
         throw new ConflictException('edit_family_unstable');
       }

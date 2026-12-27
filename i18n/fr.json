@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Ne fait pas partie d’une pile",
   "frameleaf_bulk_reason_rule_disabled": "La règle est désactivée",
   "frameleaf_bulk_reason_scope_unsupported": "La sélection de tous les éléments correspondants n’est pas disponible ici. Sélectionnez les éléments souhaités.",
+  "frameleaf_bulk_reason_stack_changed": "Certaines de ces photos ont changé. Actualisez la page et réessayez.",
+  "frameleaf_bulk_reason_stack_too_large": "Il y a trop de photos pour une seule pile, en comptant celles déjà empilées avec elles. Sélectionnez-en moins ou désempilez-en d’abord certaines.",
   "frameleaf_bulk_reason_text_query_unsupported": "La sélection de tous les éléments correspondants n’est pas disponible pour cette recherche. Sélectionnez les éléments souhaités.",
   "frameleaf_bulk_reason_unknown": "Le serveur n’a pas pu traiter cet élément",
   "frameleaf_bulk_reason_validation": "Le serveur a refusé cet élément",

@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Geen deel van een stapel",
   "frameleaf_bulk_reason_rule_disabled": "De regel staat uit",
   "frameleaf_bulk_reason_scope_unsupported": "Alles selecteren wat overeenkomt is hier niet beschikbaar. Selecteer in plaats daarvan de items die je wilt.",
+  "frameleaf_bulk_reason_stack_changed": "Sommige van deze foto’s zijn gewijzigd. Vernieuw de pagina en probeer het opnieuw.",
+  "frameleaf_bulk_reason_stack_too_large": "Dat zijn te veel foto’s voor één stapel, inclusief de foto’s die er al mee gestapeld zijn. Selecteer er minder of ontstapel er eerst een paar.",
   "frameleaf_bulk_reason_text_query_unsupported": "Alles selecteren wat overeenkomt is voor deze zoekopdracht niet beschikbaar. Selecteer in plaats daarvan de items die je wilt.",
   "frameleaf_bulk_reason_unknown": "De server kon dit item niet voltooien",
   "frameleaf_bulk_reason_validation": "De server heeft dit item geweigerd",

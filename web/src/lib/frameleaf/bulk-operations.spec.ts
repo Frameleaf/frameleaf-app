@@ -382,6 +382,16 @@ describe('bulk actions bind to existing endpoints', () => {
     expect(result.undo).toEqual({ action: 'unstack', ids: ['b', 'a', 'c'], payload: { stackIds: ['stack-1'] } });
   });
 
+  it.each([
+    ['edit_family_too_large', 'frameleaf_bulk_reason_stack_too_large'],
+    ['edit_evidence_unavailable', 'frameleaf_bulk_reason_stack_changed'],
+    ['Not found or no asset.update access', 'frameleaf_bulk_reason_failed'],
+  ])('says why a stack was refused: %s', async (message, reasonKey) => {
+    vi.mocked(api.createStack).mockRejectedValueOnce(new Error(message));
+    const result = await runBulkAction('stack', ['a', 'b'], { gateway: api });
+    expect(result.failed).toEqual(['a', 'b'].map((id) => ({ id, status: 'failed', reasonKey, message })));
+  });
+
   it('queues the per-item refresh jobs by name', async () => {
     await runBulkAction('refresh-thumbnails', ['a'], { gateway: api });
     await runBulkAction('refresh-metadata', ['a'], { gateway: api });

@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "스택에 속해 있지 않음",
   "frameleaf_bulk_reason_rule_disabled": "규칙이 꺼져 있음",
   "frameleaf_bulk_reason_scope_unsupported": "여기서는 일치하는 항목 모두 선택을 사용할 수 없습니다. 원하는 항목을 직접 선택하세요.",
+  "frameleaf_bulk_reason_stack_changed": "일부 사진이 변경되었습니다. 페이지를 새로 고친 후 다시 시도하세요.",
+  "frameleaf_bulk_reason_stack_too_large": "이미 함께 스택된 사진까지 포함하면 한 스택에 넣기에는 사진이 너무 많습니다. 더 적게 선택하거나 먼저 일부 스택을 해제하세요.",
   "frameleaf_bulk_reason_text_query_unsupported": "이 검색에서는 일치하는 항목 모두 선택을 사용할 수 없습니다. 원하는 항목을 직접 선택하세요.",
   "frameleaf_bulk_reason_unknown": "서버에서 이 항목을 완료하지 못했습니다",
   "frameleaf_bulk_reason_validation": "서버가 이 항목을 거부했습니다",
