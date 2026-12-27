@@ -928,7 +928,7 @@ export class LockedSealService {
       try {
         await this.sweepUser(id);
       } catch (error) {
-        this.logger.error(`Could not sweep the Locked items of user ${id}: ${(error as Error).name}`);
+        this.logger.error(`Could not sweep the Locked items of user ${id}: ${error}`);
         if (userId) {
           return JobStatus.Failed;
         }
@@ -939,8 +939,10 @@ export class LockedSealService {
 
   private async sweepUser(userId: string) {
     const row = await this.lockedEncryptionRepository.get(userId);
+    // With encryption off (no row; every PIN unlock still queues this sweep) nothing of a Locked item is
+    // encrypted: turning off read every file before the row went. Only an unlock left half done has work.
     const assets = (await this.lockedEncryptionRepository.getLockedAssets(userId)).filter(
-      ({ encryptable }) => encryptable,
+      ({ encryptable, pendingUnlockAt }) => encryptable && (row || pendingUnlockAt),
     );
     const keyLoaded = lockedKeys.has(userId);
     const turningOff = !row || row.status === 'decrypting';
@@ -954,7 +956,15 @@ export class LockedSealService {
     let sealedLeft = 0;
     let rewrapWaits = false;
     for (const asset of assets) {
-      const files = await this.fileStates(await this.lockedFileRepository.filesOf(asset.id));
+      const files = await this.readForSweep(userId, `item ${asset.id}`, async () =>
+        this.fileStates(await this.lockedFileRepository.filesOf(asset.id)),
+      );
+      if (!files) {
+        // it may be plain or sealed, so nothing finishes on it; the other items go on
+        plainLeft++;
+        sealedLeft++;
+        continue;
+      }
       const sealedFiles = files.filter((file) => file.state === 'sealed' || file.state === 'damaged');
       const anyPlain = files.some((file) => file.state === 'plain');
       if (turningOff || asset.pendingUnlockAt) {
@@ -991,20 +1001,24 @@ export class LockedSealService {
     // holds nothing up) can still have that file sealed: it is opened again once the key is loaded, and
     // turning off waits for it, so the key that opens it is never dropped first
     const unlockedCare =
-      keyLoaded || turningOff ? await this.lockedEncryptionRepository.getUnlockedCareAssetIds(userId) : [];
+      keyLoaded || row?.status === 'decrypting'
+        ? await this.lockedEncryptionRepository.getUnlockedCareAssetIds(userId)
+        : [];
     for (const id of unlockedCare) {
-      if (await this.hasSealedKeptFile(id, turningOff)) {
+      const sealed = await this.readForSweep(userId, `item ${id}`, () => this.hasSealedKeptFile(id, turningOff));
+      if (sealed !== false) {
         if (turningOff) {
           sealedLeft++;
         }
-        if (keyLoaded) {
+        if (sealed && keyLoaded) {
           unseal.push(id);
         }
       }
     }
 
-    if (turningOff) {
-      sealedLeft += await this.unsealTrashed(userId);
+    if (row?.status === 'decrypting') {
+      // unreadable counts as one still sealed: this person's key may be the one that opens it
+      sealedLeft += (await this.readForSweep(userId, 'Unused files', () => this.unsealTrashed(userId))) ?? 1;
     }
 
     if (rewrapWaits) {
@@ -1026,6 +1040,18 @@ export class LockedSealService {
       }
     } else if (row?.status === 'decrypting' && sealedLeft === 0) {
       await this.finishTurnOff(userId);
+    }
+  }
+
+  /**
+   * Reads files for the sweep; undefined when one can't be read (permissions, an I/O error). One bad file
+   * never stops the rest of the person's sweep, which also runs on every PIN unlock.
+   */
+  private async readForSweep<T>(userId: string, what: string, read: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await read();
+    } catch (error) {
+      this.logger.warn(`The Locked sweep of user ${userId} could not read ${what} and will try again: ${error}`);
     }
   }
 
