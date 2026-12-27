@@ -40,3 +40,17 @@ server's own image. Middle of three runs, seconds:
 Only three effects and one selection; no HEIC, RAW, database or slow disk. Memory is the problem, not time: the drawing holds 1.1 GB at 48 MP,
 opening a 48 MP HDR JPEG needs a budget between 3 and 4 GB, writing one between 2 and 3 GB, and the server's image worker allows 1 GB. With 2 GB
 the whole save was killed. The HDR writer also refused an 8,653-pixel-wide picture and accepted 8,064.
+
+## Low version: a 48 MP HDR save inside 1 GB (rust/low.rs, rust/strips.cc)
+
+Reads the photo in strips of 128 rows, twice (measure, then draw), and writes the JPEG and its gain map as it goes. `engine.rs` holds the
+drawing, shared with `main.rs`. 2026-12-27, 8,064 x 6,048 HDR JPEG, M2 Max:
+
+| | Time | Most memory | Highlights against the exact picture, 99 % under |
+|---|---|---|---|
+| Whole photo, the library's reader and writer | 2.6 s | 2,856 MB | 0.071 stops |
+| Strips | 3.7 s | 112 MB | 0.051 stops |
+
+Build (macOS): `clang++ -std=c++17 -O2 -I/opt/homebrew/include -c rust/strips.cc -o strips.o`, then `rustc --edition 2021 -O -C target-cpu=native
+rust/low.rs -C link-arg=strips.o -L /opt/homebrew/lib -l uhdr -l jpeg -l c++ -o low`. Upright Display P3 JPEGs only: HEIC, rotation and other
+colour spaces are not done. Photos wider or taller than 8,192 are refused by libultrahdr itself (a build setting), not for memory.
