@@ -20,6 +20,7 @@ import { AssetChecksumRepository } from 'src/repositories/asset-checksum.reposit
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { IdenticalFilesRepository } from 'src/repositories/identical-files.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -465,6 +466,105 @@ describe('files found on the drive', () => {
       await expect(db.selectFrom('asset').select('id').where('ownerId', '=', user.id).execute()).resolves.toEqual([]);
     },
   );
+
+  describe('Undo once the photo shares its file with another account’s photo', () => {
+    const arrange = async (kind: 'back' | 'added') => {
+      const context = await setup();
+      const { ctx, photo, write, check, row, user } = context;
+      const { bytes, sha256 } = photo();
+      const { user: other } = await ctx.newUser();
+      if (kind === 'back') {
+        await ctx.newAsset({
+          ownerId: user.id,
+          originalPath: join(StorageCore.getLibraryFolder(user), 'gone', 'IMG_0001.jpg'),
+          checksum: sha256,
+          checksumAlgorithm: ChecksumAlgorithm.sha256File,
+        });
+      }
+      const file = await write(user.id, bytes);
+      await expect(check(file)).resolves.toEqual([file]);
+      const found = await row(file);
+      expect(found.outcome).toBe(kind);
+      // the other account's own photo of it, with its own file
+      const path = await write(other.id, bytes);
+      const { asset: theirs } = await ctx.newAsset({
+        ownerId: other.id,
+        originalPath: path,
+        checksum: sha256,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+      });
+      await ctx.newExif({ assetId: theirs.id, fileSizeInByte: bytes.length });
+      const kept = await ctx.get(PhysicalFileRepository).ensureOriginalPhysicalFile(theirs.id);
+      const link = (assetId: string, ownPath: string, keptAssetId: string, to: { id: string; path: string }) =>
+        new IdenticalFilesRepository(db).linkToKept({
+          runId: randomUUID(),
+          assetId,
+          ownPath,
+          keptAssetId,
+          kept: to,
+          content: { sha256, sizeInBytes: bytes.length },
+          unchanged: () => Promise.resolve(true),
+        });
+      const state = (ids: string[]) =>
+        db
+          .selectFrom('asset')
+          .leftJoin('physical_file', 'physical_file.id', 'asset.physicalOriginalFileId')
+          .select([
+            'asset.id',
+            'asset.originalPath',
+            'asset.status',
+            'physical_file.id as fileId',
+            'physical_file.path',
+          ])
+          .where('asset.id', 'in', ids)
+          .orderBy('asset.id')
+          .execute();
+      return { ...context, bytes, sha256, file, found, theirs, kept: kept!, link, state, mine: found.assetId! };
+    };
+
+    it.each(['back', 'added'] as const)('is refused when the photo uses that account’s file (%s)', async (kind) => {
+      const { sut, auth, row, bytes, file, found, mine, theirs, kept, link, state } = await arrange(kind);
+      await expect(link(mine, file, theirs.id, kept)).resolves.toEqual(expect.any(String));
+      await rm(file);
+      const before = await state([mine, theirs.id]);
+      expect(before.map(({ originalPath }) => originalPath)).toEqual([kept.path, kept.path]);
+
+      await expect(sut.undo(auth, found.id)).rejects.toThrow('changed since');
+
+      await expect(state([mine, theirs.id])).resolves.toEqual(before);
+      await expect(readFile(before[0].originalPath)).resolves.toEqual(bytes);
+      await expect(row(kept.path)).resolves.toBeUndefined();
+      await expect(row(file)).resolves.toMatchObject({ outcome: kind });
+    });
+
+    it.each(['back', 'added'] as const)(
+      'is refused when that account’s photo uses the found file (%s)',
+      async (kind) => {
+        const { ctx, sut, auth, row, bytes, sha256, file, found, mine, theirs, kept, link, state } =
+          await arrange(kind);
+        const [own] = await state([mine]);
+        await ctx.get(AssetChecksumRepository).recordAssetChecksums({
+          assetId: theirs.id,
+          sha1: createHash('sha1').update(bytes).digest(),
+          sha256,
+          sizeInBytes: bytes.length,
+          path: kept.path,
+          source: 'integrity',
+        });
+        await expect(link(theirs.id, kept.path, mine, { id: own.fileId!, path: file })).resolves.toEqual(
+          expect.any(String),
+        );
+        const before = await state([mine, theirs.id]);
+        expect(before.map(({ originalPath }) => originalPath)).toEqual([file, file]);
+
+        await expect(sut.undo(auth, found.id)).rejects.toThrow('changed since');
+
+        await expect(state([mine, theirs.id])).resolves.toEqual(before);
+        await expect(readFile(file)).resolves.toEqual(bytes);
+        await expect(row(file)).resolves.toMatchObject({ outcome: kind });
+      },
+    );
+  });
 
   it('leaves a damaged photo as it is after a person’s Undo, also when its fix was waiting to try again', async () => {
     const { ctx, mediaHealth, integrity, jobs, asked, photo, write, originalPath, user } = await setup();

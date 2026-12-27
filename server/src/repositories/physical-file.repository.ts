@@ -981,14 +981,14 @@ export class PhysicalFileRepository {
    * FL-412: whether another asset, live or in the trash, uses `assetId`'s original (the same stored file,
    * or the same path). Read before the asset is removed.
    */
-  async isOriginalShared(assetId: string): Promise<boolean> {
+  async isOriginalShared(assetId: string, kysely: Kysely<DB> = this.db): Promise<boolean> {
     const { rows } = await sql`SELECT 1 FROM public.asset removed
       JOIN public.asset other ON other.id <> removed.id AND (
         other."originalPath" = removed."originalPath"
         OR (removed."physicalOriginalFileId" IS NOT NULL
           AND other."physicalOriginalFileId" = removed."physicalOriginalFileId"))
       WHERE removed.id = ${assetId}::uuid
-      LIMIT 1`.execute(this.db);
+      LIMIT 1`.execute(kysely);
     return rows.length > 0;
   }
   /**
@@ -1136,10 +1136,11 @@ export class PhysicalFileRepository {
   }
 
   /**
-   * FL-1537: undoes `restoreLostOriginal` for a file found on the drive. Every record that followed the
-   * found file points at the path the photo had before again, so the photo is missing as it was and the
-   * found file is in nobody's library. No file is touched. False when the photo has moved on since
-   * (deleted, moved by the storage template, or pointed elsewhere).
+   * FL-1537: undoes `restoreLostOriginal` for a file found on the drive. The photo and its file's record
+   * point at the path the photo had before again, so the photo is missing as it was and the found file is
+   * in nobody's library. No file is touched. False when the photo has moved on since (deleted, moved by the
+   * storage template, or pointed elsewhere). FL-2458: only ever this one photo changes, so also false while
+   * another photo uses its file, which would go missing with it.
    */
   async revertRestoredOriginal(input: { assetId: string; foundPath: string; previousPath: string }): Promise<boolean> {
     const found = normalize(input.foundPath);
@@ -1162,13 +1163,17 @@ export class PhysicalFileRepository {
       ) {
         return false;
       }
-      // a file path has one record: when another record took the old path meanwhile, this is not undone
-      const taken = await trx
+      // under the paths' locks, which linking a photo to a file takes too
+      if (await this.isOriginalShared(asset.id, trx)) {
+        return false;
+      }
+      // a file path has one record: when another record has either path meanwhile, this is not undone
+      const records = await trx
         .selectFrom('physical_file')
         .select('id')
-        .where('path', '=', input.previousPath)
-        .executeTakeFirst();
-      if (taken && taken.id !== asset.physicalOriginalFileId) {
+        .where('path', 'in', [input.previousPath, found])
+        .execute();
+      if (records.some(({ id }) => id !== asset.physicalOriginalFileId)) {
         return false;
       }
       if (asset.physicalOriginalFileId) {
@@ -1183,13 +1188,9 @@ export class PhysicalFileRepository {
         .updateTable('asset')
         .set({
           originalPath: input.previousPath,
-          libraryPath: sql`CASE WHEN id = ${asset.id}::uuid THEN ${libraryPathOnRelink(input.previousPath, true)}
-            ELSE ${libraryPathOnRelink(input.previousPath, false)} END`,
+          libraryPath: libraryPathOnRelink(input.previousPath, true),
         })
-        .where('originalPath', '=', found)
-        .where('libraryId', 'is', null)
-        .where('isExternal', '=', false)
-        .where('status', '!=', AssetStatus.Deleted)
+        .where('id', '=', asset.id)
         .execute();
       return true;
     });

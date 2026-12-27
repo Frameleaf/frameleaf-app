@@ -72,6 +72,7 @@ const setup = () => {
     getByChecksumsForAnyOwner: vi.fn().mockResolvedValue([]),
   };
   const physical = {
+    isOriginalShared: vi.fn().mockResolvedValue(false),
     revertRestoredOriginal: vi.fn((_input: { foundPath: string }) => Promise.resolve(true)),
     deleteUnreferencedPath: vi.fn(async (_path: string, unlink: () => Promise<void>) => {
       await unlink();

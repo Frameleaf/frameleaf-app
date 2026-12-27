@@ -594,6 +594,7 @@ export class FoundFilesService {
    * Undo what was done by itself. A file that went back under a missing photo: the photo points where
    * it did before, and is missing again. A file that was added: the photo leaves the library. Either
    * way the file stays on the drive, untouched, and is not sorted again while it is the same file.
+   * FL-2458: refused while another photo uses the same file (the identical-files check stored it once).
    * FL-2054: a photo's file the storage template has moved since is left where it is now; the file's row
    * moves with it, and the answer names that place.
    */
@@ -630,6 +631,10 @@ export class FoundFilesService {
       if (asset?.isLocked) {
         // FL-721: its file may be sealed by now; taking it out would leave only what nobody can open
         throw new BadRequestException('This photo is Locked now and cannot be taken out of the library from here');
+      }
+      if (asset && (await this.physicalFileRepository.isOriginalShared(asset.id))) {
+        // FL-2458: the file is another photo's too, so it is not one to leave alone on the drive
+        throw new BadRequestException('The photo has changed since this file was added');
       }
       if (asset && asset.originalPath !== file.path) {
         // the photo's file was moved to its dated folder since: that is the file to leave alone now
