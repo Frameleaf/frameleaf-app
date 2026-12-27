@@ -328,10 +328,16 @@ export class FoundFilesService {
       // FL-2458: whose it is is recorded already, or it is not listed at all
       return keep();
     }
+    // FL-2458: the same file that would not open does not open now: it is not decoded again at every check
+    const wontOpen = unchanged && known.reason === ('wont-open' satisfies FoundFileReason);
     // FL-2458: with putting back switched off the file is only compared, to learn whose photo it is
     const placement = await place(
       putBack
-        ? { checkOpens: true, ...(unchanged && { remembered: true }), ...(matchOnly && { matchOnly }) }
+        ? {
+            checkOpens: true,
+            ...(unchanged && { remembered: true }),
+            ...((matchOnly || wontOpen) && { matchOnly: true }),
+          }
         : { compareOnly: true },
     );
     const ownerId = ownerOf(placement, about.ownerId);

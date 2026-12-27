@@ -662,6 +662,20 @@ describe(FoundFilesService.name, () => {
       expect(found.upsert).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'needs', reason: 'wont-open' }));
     });
 
+    it('FL-2458: compares an unchanged file that won’t open again, without decoding it again', async () => {
+      const { sort, found, mediaHealth } = setup();
+      const row = remembered({ outcome: 'needs', reason: 'wont-open', assetId: null });
+      found.getByPaths.mockResolvedValue([row]);
+      mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
+      expect(await sort([photo])).toEqual([]);
+      expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual(expect.objectContaining({ matchOnly: true }));
+      expect(found.upsert).not.toHaveBeenCalled();
+
+      found.getByPaths.mockResolvedValue([{ ...row, modifiedAt: new Date(mtime.getTime() - 1000) }]);
+      await sort([photo]);
+      expect(mediaHealth.placeUntrackedFile.mock.calls[1][5]).not.toHaveProperty('matchOnly');
+    });
+
     describe('FL-2458: a file matched to another account’s photo belongs to that account', () => {
       const placements = [
         { outcome: 'back', assetId: 'asset-2', ownerId: OTHER, previousPath: '/data/library/other/IMG_3310.jpg' },
