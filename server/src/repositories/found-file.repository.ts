@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Selectable, sql } from 'kysely';
+import { Expression, Insertable, Kysely, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type {
   FoundFileOutcome as SortedOutcome,
@@ -46,6 +46,14 @@ export type FoundFileFilter = {
  */
 const accountFolder = sql<string | null>`substring(found_file."path" from '^(.*/(?:upload|library)/[^/]+)/')`;
 
+/** FL-2458: the outcomes of a file that is in no library, so it may go back under a photo that lost its original. */
+export const KNOWN_COPY_OUTCOMES = ['read', 'spare', 'needs'] satisfies FoundFileOutcome[];
+
+/** FL-2458: SQL: a person undid putting a found file back under this photo. */
+export const putBackUndone = (assetId: Expression<unknown>) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM public.found_file undone
+    WHERE undone.outcome = 'left' AND undone."previousPath" IS NOT NULL AND undone."assetId" = ${assetId})`;
+
 /** FL-1532: what Frameleaf remembers about each file it found on the drive that no library lists. */
 @Injectable()
 export class FoundFileRepository {
@@ -61,6 +69,28 @@ export class FoundFileRepository {
       .selectAll()
       .where(sql<boolean>`"path" = any(${paths}::text[])`)
       .execute() as Promise<FoundFile[]>;
+  }
+
+  /** FL-2458: the files with these contents that are in no library, as they were when they were read. */
+  // ponytail: no index on the digests, one scan of found_file per missing photo; add one with the next schema change if slow
+  getByDigests(digests: Buffer[]): Promise<FoundFile[]> {
+    if (digests.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('found_file')
+      .selectAll()
+      .where((eb) => eb.or([eb('sha1', 'in', digests), eb('sha256', 'in', digests)]))
+      .where('outcome', 'in', KNOWN_COPY_OUTCOMES as SortedOutcome[])
+      .orderBy('id')
+      .execute() as Promise<FoundFile[]>;
+  }
+
+  /** FL-2458: whether a person undid putting a found file back under this photo. */
+  async isPutBackUndone(assetId: string): Promise<boolean> {
+    const { rows } = await sql<{ undone: boolean }>`
+      SELECT ${putBackUndone(sql`${assetId}::uuid`)} AS undone`.execute(this.db);
+    return rows[0].undone;
   }
 
   /** What was learned about the file at this path replaces what was known about it. */

@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -256,6 +256,58 @@ describe(PhysicalFileTrashRepository.name, () => {
         WHERE "pathType" = 'file_trash' AND "oldPath" = ${source}`.execute(defaultDatabase);
       expect(journal.rows).toEqual([]);
       expect(move).toHaveBeenLastCalledWith(target, source);
+    });
+
+    it('gives a missing photo its original back out of Unused files, or leaves the file there (FL-2458)', async () => {
+      const { ctx, files, sut } = setup();
+      const directory = await mkdtemp(join(tmpdir(), 'frameleaf-put-back-'));
+      onTestFinished(() => rm(directory, { recursive: true, force: true }));
+      const { user } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const bytes = randomBytes(64);
+      const digests = {
+        sha1: createHash('sha1').update(bytes).digest(),
+        sha256: createHash('sha256').update(bytes).digest(),
+        sizeInBytes: bytes.length,
+      };
+      const asset = await newAssetWithSize(ctx, user.id, { checksum: digests.sha256 });
+      const source = join(directory, 'unused.jpg');
+      const target = join(directory, 'back.jpg');
+      const id = randomUUID();
+      await writeFile(source, bytes);
+      await sql`INSERT INTO public.physical_file_trash
+        (id, path, checksum, "sizeInBytes", "lastOwnerId", "originalFileName", "trashedAt")
+        VALUES (${id}::uuid, ${source}, ${digests.sha256}, ${bytes.length}, ${user.id}::uuid, 'photo.jpg', now() - interval '1 day'),
+          (${randomUUID()}::uuid, ${join(directory, 'theirs.jpg')}, ${digests.sha256}, ${bytes.length}, ${other.id}::uuid,
+            'photo.jpg', now())`.execute(defaultDatabase);
+      const putBack = (expectedOriginalPath: string) =>
+        sut.untrash(id, target, rename, async (trx) => {
+          const input = { assetId: asset.id, expectedOriginalPath, originalPath: target, ...digests };
+          if (!(await files.restoreLostOriginal({ ...input, reason: 'restored_from_untracked_file' }, trx))) {
+            throw new Error('the photo changed');
+          }
+        });
+      const originalPath = async () =>
+        (await defaultDatabase.selectFrom('asset').selectAll().where('id', '=', asset.id).executeTakeFirstOrThrow())
+          .originalPath;
+
+      // the newest one is another account's
+      await expect(sut.findByChecksum(digests.sha256, bytes.length, user.id)).resolves.toMatchObject({ id });
+
+      await expect(putBack('/data/upload/moved-meanwhile.jpg')).rejects.toThrow('the photo changed');
+      await expect(readFile(source)).resolves.toEqual(bytes);
+      await expect(access(target)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(sut.getById(id)).resolves.toMatchObject({ path: source });
+      await expect(originalPath()).resolves.toBe(asset.originalPath);
+
+      await expect(putBack(asset.originalPath)).resolves.toMatchObject({ id });
+      await expect(readFile(target)).resolves.toEqual(bytes);
+      await expect(sut.getById(id)).resolves.toBeUndefined();
+      await expect(originalPath()).resolves.toBe(target);
+      const journal = await sql`SELECT id FROM public.move_history WHERE "oldPath" = ${source}`.execute(
+        defaultDatabase,
+      );
+      expect(journal.rows).toEqual([]);
     });
 
     const trashOne = async (

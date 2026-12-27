@@ -992,19 +992,23 @@ export class PhysicalFileRepository {
    * follows it, and their open "missing" findings resolve. False when the asset changed meanwhile.
    * The caller has checked the copy's digests and that the lost file is really gone.
    */
-  async restoreLostOriginal(input: {
-    assetId: string;
-    expectedOriginalPath: string;
-    originalPath: string;
-    sha1: Buffer;
-    sha256: Buffer;
-    sizeInBytes: number;
-    reason: 'restored_by_upload' | 'restored_from_untracked_file';
-    /** FL-1337: what the history of each missing finding this resolves gains, written with it. */
-    finding?: { evidence: Record<string, unknown>; steps: FindingStep[] };
-  }): Promise<boolean> {
+  async restoreLostOriginal(
+    input: {
+      assetId: string;
+      expectedOriginalPath: string;
+      originalPath: string;
+      sha1: Buffer;
+      sha256: Buffer;
+      sizeInBytes: number;
+      reason: 'restored_by_upload' | 'restored_from_untracked_file';
+      /** FL-1337: what the history of each missing finding this resolves gains, written with it. */
+      finding?: { evidence: Record<string, unknown>; steps: FindingStep[] };
+    },
+    /** FL-2458: the caller's own transaction, for a file that is only there if this succeeds. */
+    transaction?: Transaction<DB>,
+  ): Promise<boolean> {
     const restored = normalize(input.originalPath);
-    return this.db.transaction().execute(async (trx) => {
+    const execute = async (trx: Transaction<DB>) => {
       for (const path of [input.expectedOriginalPath, restored].sort()) {
         await lockFilePath(trx, path);
       }
@@ -1122,7 +1126,8 @@ export class PhysicalFileRepository {
           .execute();
       }
       return true;
-    });
+    };
+    return transaction ? execute(transaction) : this.db.transaction().execute(execute);
   }
 
   /**

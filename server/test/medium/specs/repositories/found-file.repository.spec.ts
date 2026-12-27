@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   AssetFileType,
   ChecksumAlgorithm,
@@ -8,7 +8,7 @@ import {
   MediaHealthSeverity,
   MediaHealthStatus,
 } from 'src/enum.js';
-import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { FoundFileRepository, FoundFileWrite } from 'src/repositories/found-file.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -153,38 +153,85 @@ describe(FoundFileRepository.name, () => {
       const { user } = await ctx.newUser();
       const asset = async () => (await ctx.newAsset({ ownerId: user.id })).asset.id;
       const [open, resolved, reported, healthy] = [await asset(), await asset(), await asset(), await asset()];
-      const finding = (assetId: string, resolvedAt: Date | null) =>
+      const [damaged, mismatched, dismissed] = [await asset(), await asset(), await asset()];
+      const finding = (
+        assetId: string,
+        resolvedAt: Date | null,
+        category = MediaHealthCategory.Missing,
+        dismissedAt: Date | null = null,
+      ) =>
         database
           .insertInto('asset_health')
           .values({
             assetId,
             runId: null,
-            category: MediaHealthCategory.Missing,
-            status: MediaHealthStatus.Missing,
+            category,
+            status:
+              category === MediaHealthCategory.Corrupt ? MediaHealthStatus.CorruptConfirmed : MediaHealthStatus.Missing,
             severity: MediaHealthSeverity.Critical,
             originalPath: `/data/upload/${assetId}.jpg`,
             originalFileName: 'IMG_1.jpg',
             evidence: {},
             resolution: {},
             checkedAt: new Date(),
-            dismissedAt: null,
+            dismissedAt,
             resolvedAt,
           })
           .execute();
       await finding(open, null);
       await finding(resolved, new Date());
+      await finding(damaged, null, MediaHealthCategory.Corrupt);
+      await finding(dismissed, null, MediaHealthCategory.Corrupt, new Date());
       await database
         .insertInto('integrity_report')
-        .values({ type: IntegrityReport.MissingFile, path: `/data/upload/${reported}.jpg`, assetId: reported })
+        .values([
+          { type: IntegrityReport.MissingFile, path: `/data/upload/${reported}.jpg`, assetId: reported },
+          { type: IntegrityReport.ChecksumFail, path: `/data/upload/${mismatched}.jpg`, assetId: mismatched },
+        ])
         .execute();
 
-      await expect(sut.troubledAssetIds([open, resolved, reported, healthy])).resolves.toEqual(
-        new Set([open, reported]),
-      );
+      await expect(
+        sut.troubledAssetIds([open, resolved, reported, healthy, damaged, mismatched, dismissed]),
+      ).resolves.toEqual(new Set([open, reported, damaged, mismatched]));
       await expect(sut.troubledAssetIds([])).resolves.toEqual(new Set());
     } finally {
       await database.destroy();
     }
+  });
+
+  it('finds the files in no library with these contents, by either digest (FL-2458)', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const [sha1, sha256] = [randomBytes(20), randomBytes(32)];
+    const add = async (patch: Partial<FoundFileWrite>) => {
+      const path = `/data/upload/${randomUUID()}.jpg`;
+      await sut.upsert({ ...file(path), sha1, sha256, ...patch });
+      return path;
+    };
+    const known = [await add({ outcome: 'read' }), await add({}), await add({ outcome: 'needs', reason: 'asked' })];
+    const bySha1 = await add({ sha256: randomBytes(32) });
+    for (const outcome of ['left', 'back', 'added', 'tidied'] as const) {
+      await add({ outcome });
+    }
+    await add({ sha1: randomBytes(20), sha256: randomBytes(32) });
+    const paths = async (digests: Buffer[]) => (await sut.getByDigests(digests)).map(({ path }) => path).toSorted();
+
+    await expect(paths([sha1])).resolves.toEqual([...known, bySha1].toSorted());
+    await expect(paths([sha256])).resolves.toEqual(known.toSorted());
+    await expect(paths([])).resolves.toEqual([]);
+  });
+
+  it('tells a put-back a person undid from a file they only left (FL-2458)', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const [undone, left, back] = [randomUUID(), randomUUID(), randomUUID()];
+    const add = (assetId: string, patch: Partial<FoundFileWrite>) =>
+      sut.upsert({ ...file(`/data/upload/${randomUUID()}.jpg`), assetId, ...patch });
+    await add(undone, { outcome: 'left', previousPath: '/data/library/a.jpg' });
+    await add(left, { outcome: 'left' });
+    await add(back, { outcome: 'back', previousPath: '/data/library/b.jpg' });
+
+    await expect(sut.isPutBackUndone(undone)).resolves.toBe(true);
+    await expect(sut.isPutBackUndone(left)).resolves.toBe(false);
+    await expect(sut.isPutBackUndone(back)).resolves.toBe(false);
   });
 
   it('asks the database nothing for no paths', async () => {

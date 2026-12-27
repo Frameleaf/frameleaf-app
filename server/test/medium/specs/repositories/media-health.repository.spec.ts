@@ -1,5 +1,5 @@
 import { Kysely, sql } from 'kysely';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AssetLockReason,
   AssetStatus,
@@ -14,6 +14,7 @@ import { CONTENT_CREDENTIALS_STEP, recordProcessingFailure } from 'src/queue/pro
 import { SqlQueueStore } from 'src/queue/store.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
+import { FoundFileOutcome, FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaHealthRepository, UpsertMediaHealthFinding } from 'src/repositories/media-health.repository.js';
@@ -80,6 +81,106 @@ beforeAll(async () => {
 });
 
 describe(MediaHealthRepository.name, () => {
+  describe('missing photos with a known copy (FL-2458)', () => {
+    const arrange = async () => {
+      const database = await getKyselyDB();
+      onTestFinished(() => database.destroy());
+      const { ctx } = newMediumService(BaseService, { database, real: [], mock: [LoggingRepository] });
+      const sut = new MediaHealthRepository(database);
+      const { user } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const missing = async (patch: Record<string, unknown> = {}, finding: Partial<UpsertMediaHealthFinding> = {}) => {
+        const { asset } = await ctx.newAsset({
+          ownerId: user.id,
+          checksum: randomBytes(32),
+          checksumAlgorithm: ChecksumAlgorithm.sha256File,
+          ...patch,
+        });
+        const written = await sut.upsertFinding({ ...findingDto(asset.id, asset.originalPath, null), ...finding });
+        return { ...asset, findingId: written!.id };
+      };
+      const known = async (digest: Buffer, outcome: FoundFileOutcome = 'read', patch = {}) => {
+        const path = `/data/upload/${randomUUID()}.jpg`;
+        await new FoundFileRepository(database).upsert({
+          path,
+          sizeInBytes: 10,
+          modifiedAt: new Date(),
+          sha1: digest.length === 20 ? digest : randomBytes(20),
+          sha256: digest.length === 32 ? digest : randomBytes(32),
+          outcome,
+          reason: null,
+          ownerId: null,
+          assetId: null,
+          previousPath: null,
+          ...patch,
+        });
+      };
+      const unused = async (asset: { id: string }, sizeInBytes: number, lastOwnerId: string) => {
+        const [sha1, sha256] = [randomBytes(20), randomBytes(32)];
+        await sql`INSERT INTO asset_checksum ("assetId", sha1, sha256, "sizeInBytes", "verifiedPaths", "linkCount", evidence)
+          VALUES (${asset.id}::uuid, ${sha1}, ${sha256}, 10, ARRAY[]::text[], 1, '{}'::jsonb)`.execute(database);
+        await sql`INSERT INTO physical_file_trash (path, checksum, "sizeInBytes", "lastOwnerId", "originalFileName")
+          VALUES (${`/data/file-trash/${randomUUID()}.jpg`}, ${sha256}, ${sizeInBytes}, ${lastOwnerId}::uuid, 'a.jpg')`.execute(
+          database,
+        );
+      };
+      return { ctx, database, sut, user, other, missing, known, unused };
+    };
+
+    it('pages through them, whichever account, digest or place the copy has', async () => {
+      const { sut, other, user, missing, known, unused } = await arrange();
+      const legacy = await missing({ checksum: randomBytes(20), checksumAlgorithm: ChecksumAlgorithm.sha1File });
+      const theirs = await missing({ ownerId: other.id });
+      const settled = await missing({}, { evidence: { fixState: 'missing' } });
+      await known(legacy.checksum);
+      await known(theirs.checksum, 'spare');
+      await known(settled.checksum, 'needs');
+      const trashed = await missing({ checksum: randomBytes(20), checksumAlgorithm: ChecksumAlgorithm.sha1File });
+      await unused(trashed, 10, user.id);
+      await missing();
+
+      const ids = [legacy, theirs, settled, trashed].map(({ id }) => id).toSorted();
+      await expect(sut.getMissingWithKnownCopy(undefined, 3)).resolves.toEqual(ids.slice(0, 3));
+      await expect(sut.getMissingWithKnownCopy(ids[2], 3)).resolves.toEqual(ids.slice(3));
+      await expect(sut.getMissingWithKnownCopy(ids[3], 3)).resolves.toEqual([]);
+    });
+
+    it('leaves out what is not to be put back by itself', async () => {
+      const { database, sut, user, other, missing, known, unused } = await arrange();
+      const out = [
+        await missing({ visibility: AssetVisibility.Locked }),
+        await missing({ deletedAt: new Date() }),
+        await missing({ status: AssetStatus.Deleted }),
+        await missing({ isExternal: true }),
+        await missing({}, { evidence: { fixState: 'left-as-is' } }),
+        await missing({}, { evidence: { autoRepairDeclined: true } }),
+        await missing({}, { resolvedAt: new Date() }),
+        await missing({}, { dismissedAt: new Date() }),
+        await missing({}, { category: MediaHealthCategory.Corrupt, status: MediaHealthStatus.CorruptConfirmed }),
+      ];
+      const undone = await missing();
+      await sut.appendSteps([
+        { healthId: undone.findingId, assetId: undone.id, step: 'undone', outcome: 'info', facts: { by: 'Ann' } },
+      ]);
+      // a found file a person took back out: another copy is not put back either
+      const takenOut = await missing();
+      await known(takenOut.checksum, 'left', { assetId: takenOut.id, previousPath: takenOut.originalPath });
+      for (const { checksum } of [...out, undone, takenOut]) {
+        await known(checksum);
+      }
+      for (const outcome of ['left', 'back', 'added', 'tidied'] as const) {
+        await known((await missing()).checksum, outcome);
+      }
+      await unused(await missing(), 10, other.id);
+      await unused(await missing(), 11, user.id);
+      await expect(sut.getMissingWithKnownCopy(undefined, 500)).resolves.toEqual([]);
+
+      // Library care's own Undo of an old repair is nobody's decision
+      await sql`UPDATE asset_health_step SET facts = '{"redo": true}'::jsonb`.execute(database);
+      await expect(sut.getMissingWithKnownCopy(undefined, 500)).resolves.toEqual([undone.id]);
+    });
+  });
+
   describe('originals verified recently (FL-1686)', () => {
     const arrange = async () => {
       const { ctx, sut } = setup();

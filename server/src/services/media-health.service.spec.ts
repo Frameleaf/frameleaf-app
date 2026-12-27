@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import type { Mock } from 'vitest';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { CORRUPT_MEDIA_DELETE_CONFIRM_TEXT } from 'src/dtos/media-health.dto.js';
 import {
@@ -63,7 +64,11 @@ describe(MediaHealthService.name, () => {
     queueOperation: ReturnType<typeof vi.fn>;
   };
   let recoveryRoots: Array<{ label: string; path: string }>;
-  let foundFileRepository: { getByPaths: ReturnType<typeof vi.fn>; remember: ReturnType<typeof vi.fn> };
+  let foundFileRepository: Record<
+    'getByPaths' | 'remember' | 'getByDigests' | 'isPutBackUndone' | 'upsert',
+    ReturnType<typeof vi.fn>
+  >;
+  let fileTrashRepository: Record<'findByChecksum' | 'untrash', ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
     mocks = getMocks();
@@ -126,6 +131,7 @@ describe(MediaHealthService.name, () => {
       getFileProblem: vi.fn().mockResolvedValue(undefined),
       undoFix: vi.fn().mockResolvedValue('undone'),
       recordRemoved: vi.fn().mockResolvedValue(undefined),
+      getMissingWithKnownCopy: vi.fn().mockResolvedValue([]),
     } as unknown as MediaHealthRepository;
     mediaOperationRepository = {
       list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
@@ -147,7 +153,15 @@ describe(MediaHealthService.name, () => {
     };
 
     // nothing was read before unless a spec says so
-    foundFileRepository = { getByPaths: vi.fn().mockResolvedValue([]), remember: vi.fn().mockResolvedValue(undefined) };
+    foundFileRepository = {
+      getByPaths: vi.fn().mockResolvedValue([]),
+      remember: vi.fn().mockResolvedValue(undefined),
+      getByDigests: vi.fn().mockResolvedValue([]),
+      isPutBackUndone: vi.fn().mockResolvedValue(false),
+      upsert: vi.fn().mockResolvedValue(undefined),
+    };
+    // and nothing is in Unused files
+    fileTrashRepository = { findByChecksum: vi.fn().mockResolvedValue(undefined), untrash: vi.fn() };
 
     sut = new MediaHealthService(
       mocks.logger as never,
@@ -173,6 +187,7 @@ describe(MediaHealthService.name, () => {
       mocks.session as never,
       iCloudSyncRepository as never,
       foundFileRepository as never,
+      fileTrashRepository as never,
     );
     clearConfigCache();
     vi.mocked(mediaHealthRepository.getAssetChecksums).mockResolvedValue([]);
@@ -5946,6 +5961,395 @@ describe(MediaHealthService.name, () => {
 
           expect(mediaHealthRepository.replaceRepairedOriginal).toHaveBeenCalled();
           expect(mocks.storage.unlink).toHaveBeenCalledWith(upload);
+        });
+      });
+    });
+
+    describe('a copy Frameleaf already knows of (FL-2458)', () => {
+      const good = Buffer.from('the photo as it was stored');
+      const sha1 = createHash('sha1').update(good).digest();
+      const sha256 = createHash('sha256').update(good).digest();
+      const sizeInBytes = good.length;
+      const longAgo = new Date(Date.now() - 60 * 60_000);
+      let copy: string;
+      let row: Record<string, unknown>;
+      const match = (patch = {}) => ({
+        id: 'asset-1',
+        ownerId: 'user-id',
+        checksum: sha1,
+        deletedAt: null,
+        originalPath: asset.originalPath,
+        libraryId: null,
+        isExternal: false,
+        isLocked: false,
+        ...patch,
+      });
+      const fix = (from: 'check' | 'person' | 'found' = 'check') => sut.handleFixAsset({ id: 'asset-1', from });
+      const restore = () => vi.mocked(mocks.physicalFile.restoreLostOriginal);
+      const jobs = () => vi.mocked(mocks.job.queue).mock.calls.map(([item]) => item);
+      const searched = () =>
+        vi
+          .mocked(mocks.job.queueOutsideRun)
+          .mock.calls.flatMap(([items]) => items)
+          .some(({ name }) => name === JobName.MediaHealthLocateMissing);
+      const missing = (evidence = {}) =>
+        recorded(finding(MediaHealthCategory.Missing, MediaHealthStatus.Missing, evidence));
+      const undone = () =>
+        vi
+          .mocked(mediaHealthRepository.listSteps)
+          .mockResolvedValue([{ step: 'undone', facts: { by: 'Ann' } }] as never);
+
+      beforeEach(async () => {
+        copy = join(root, 'found.jpg');
+        await writeFile(copy, good);
+        await utimes(copy, longAgo, longAgo);
+        asset = { ...asset, checksum: sha1 };
+        vi.mocked(mediaHealthRepository.getAssets).mockResolvedValue([asset] as never);
+        vi.mocked(mediaHealthRepository.getTrackedPaths).mockResolvedValue(new Set());
+        vi.mocked(mocks.storage.checkFileExists).mockResolvedValue(false);
+        vi.mocked(mocks.asset.getByChecksumsForAnyOwner).mockResolvedValue([match()] as never);
+        restore().mockResolvedValue(true);
+        missing();
+        row = {
+          id: 'found-1',
+          path: copy,
+          sizeInBytes: String(sizeInBytes),
+          modifiedAt: longAgo,
+          sha1,
+          sha256,
+          outcome: 'read',
+          reason: null,
+          ownerId: null,
+          assetId: null,
+          previousPath: null,
+          steps: [],
+          sortedAt: longAgo,
+        };
+        foundFileRepository.getByDigests.mockResolvedValue([row]);
+      });
+
+      it('puts back a copy it already read without searching the drive', async () => {
+        await expect(fix()).resolves.toBe(JobStatus.Success);
+
+        expect(foundFileRepository.getByDigests).toHaveBeenCalledWith([sha1]);
+        expect(restore()).toHaveBeenCalledExactlyOnceWith(
+          {
+            assetId: 'asset-1',
+            expectedOriginalPath: asset.originalPath,
+            originalPath: copy,
+            sha1,
+            sha256,
+            sizeInBytes,
+            reason: 'restored_from_untracked_file',
+            finding: {
+              evidence: { fixState: 'found-again' },
+              steps: [{ step: 'put-back', outcome: 'ok', facts: { foundOnDrive: true } }],
+            },
+          },
+          undefined,
+        );
+        const [written] = foundFileRepository.upsert.mock.calls[0];
+        expect(written).toMatchObject({
+          path: copy,
+          sha1,
+          sha256,
+          outcome: 'back',
+          reason: null,
+          ownerId: 'user-id',
+          assetId: 'asset-1',
+          previousPath: asset.originalPath,
+        });
+        expect(written.steps.map(({ step }: { step: string }) => step)).toEqual(['read', 'back']);
+        expect(written).not.toHaveProperty('id');
+        expect(searched()).toBe(false);
+        await expect(readFile(copy)).resolves.toEqual(good);
+      });
+
+      it.each([
+        ['changed', () => void (row.sizeInBytes = '3')],
+        [
+          'a photo uses now',
+          () => void vi.mocked(mediaHealthRepository.getTrackedPaths).mockResolvedValue(new Set([copy])),
+        ],
+        ['is gone', () => void (row.path = join(root, 'gone.jpg'))],
+        [
+          'has a Locked photo’s contents',
+          () =>
+            void vi
+              .mocked(mocks.asset.getByChecksumsForAnyOwner)
+              .mockResolvedValue([match(), match({ id: 'theirs', ownerId: 'other', isLocked: true })] as never),
+        ],
+      ])('ignores a remembered file that %s', async (_, arrange) => {
+        arrange();
+
+        await expect(fix()).resolves.toBe(JobStatus.Success);
+
+        expect(restore()).not.toHaveBeenCalled();
+        expect(foundFileRepository.upsert).not.toHaveBeenCalled();
+        expect(searched()).toBe(true);
+      });
+
+      it('never puts anything back under a Locked photo by itself', async () => {
+        asset = { ...asset, isLocked: true };
+        vi.mocked(mediaHealthRepository.getAssets).mockResolvedValue([asset] as never);
+
+        await fix();
+
+        expect(restore()).not.toHaveBeenCalled();
+        expect(fileTrashRepository.findByChecksum).not.toHaveBeenCalled();
+      });
+
+      it('searches the drive when the photo changed before the copy went back', async () => {
+        restore().mockResolvedValue(false);
+
+        await expect(fix()).resolves.toBe(JobStatus.Success);
+
+        expect(foundFileRepository.upsert).not.toHaveBeenCalled();
+        expect(mediaHealthRepository.settleFinding).toHaveBeenCalledExactlyOnceWith({
+          healthId: 'health-1',
+          evidence: { searchPending: true },
+          steps: [],
+        });
+        expect(searched()).toBe(true);
+      });
+
+      it.each([
+        ['putting back is switched off', () => care({ putBackFoundFiles: false })],
+        ['a person undid a fix', undone],
+        ['a person took a found file back out', () => void foundFileRepository.isPutBackUndone.mockResolvedValue(true)],
+      ])('waits for a person to ask when %s', async (_, arrange) => {
+        arrange();
+
+        await fix();
+        expect(restore()).not.toHaveBeenCalled();
+        expect(fileTrashRepository.findByChecksum).not.toHaveBeenCalled();
+
+        await fix('person');
+        expect(restore()).toHaveBeenCalledOnce();
+      });
+
+      describe('in Unused files', () => {
+        let entry: Record<string, unknown>;
+        let undoMove: Mock<(target: string) => void>;
+
+        beforeEach(async () => {
+          foundFileRepository.getByDigests.mockResolvedValue([]);
+          const trashed = join(root, 'file-trash', 'entry-1', 'IMG_2041.jpg');
+          await mkdir(join(root, 'file-trash', 'entry-1'), { recursive: true });
+          await writeFile(trashed, good);
+          entry = {
+            id: 'entry-1',
+            path: trashed,
+            checksum: sha256,
+            sizeInBytes,
+            lastOwnerId: 'user-id',
+            originalFileName: 'IMG_2041.jpg',
+            wasLocked: false,
+          };
+          vi.mocked(mediaHealthRepository.getAssetChecksums).mockResolvedValue([
+            { assetId: 'asset-1', sha1, sha256, sizeInBytes },
+          ]);
+          nestedPath.mockRestore();
+          nestedPath = vi
+            .spyOn(StorageCore, 'getNestedPath')
+            .mockImplementation((folder, ownerId, name) => join(root, folder, ownerId, name));
+          fileTrashRepository.findByChecksum.mockResolvedValue(entry);
+          // as the repository does it: what fails after the move puts the file back where it was
+          undoMove = vi.fn();
+          fileTrashRepository.untrash.mockImplementation(async (_id, target, move, register) => {
+            await move(entry.path, target);
+            try {
+              await register('trx', entry);
+            } catch (error) {
+              undoMove(target);
+              await move(target, entry.path);
+              throw error;
+            }
+            return entry;
+          });
+        });
+
+        it('takes the original back out of Unused files', async () => {
+          await expect(fix()).resolves.toBe(JobStatus.Success);
+
+          expect(fileTrashRepository.findByChecksum).toHaveBeenCalledWith(sha256, sizeInBytes, 'user-id');
+          const [id, target] = fileTrashRepository.untrash.mock.calls[0];
+          expect(id).toBe('entry-1');
+          expect(target).toMatch(new RegExp(String.raw`^${join(root, 'upload', 'user-id')}/[0-9a-f-]{36}\.jpg$`));
+          expect(restore()).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              originalPath: target,
+              expectedOriginalPath: asset.originalPath,
+              sha1,
+              sha256,
+              sizeInBytes,
+              finding: {
+                evidence: { fixState: 'found-again' },
+                steps: [{ step: 'put-back', outcome: 'ok', facts: { fromUnusedFiles: true } }],
+              },
+            }),
+            'trx',
+          );
+          // remembered, so Undo finds it and leaves it on the drive
+          expect(foundFileRepository.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              path: target,
+              outcome: 'back',
+              ownerId: 'user-id',
+              assetId: 'asset-1',
+              previousPath: asset.originalPath,
+              modifiedAt: (await stat(target)).mtime,
+            }),
+          );
+          await expect(readFile(target)).resolves.toEqual(good);
+          expect(searched()).toBe(false);
+        });
+
+        it.each([
+          ['another account’s', { lastOwnerId: 'other' }],
+          ['a once-Locked', { wasLocked: true }],
+          ['a maybe once-Locked', { wasLocked: null }],
+        ])('never takes %s file out of Unused files', async (_, patch) => {
+          fileTrashRepository.findByChecksum.mockResolvedValue({ ...entry, ...patch });
+
+          await fix();
+
+          expect(fileTrashRepository.untrash).not.toHaveBeenCalled();
+          expect(searched()).toBe(true);
+        });
+
+        it('leaves a file that no longer holds the photo in Unused files', async () => {
+          await writeFile(entry.path as string, Buffer.alloc(sizeInBytes, 1));
+
+          await fix();
+
+          expect(fileTrashRepository.untrash).not.toHaveBeenCalled();
+          expect(searched()).toBe(true);
+        });
+
+        it.each([
+          ['the photo changed', () => void restore().mockResolvedValue(false)],
+          ['the database failed', () => void restore().mockRejectedValue(new Error('connection lost'))],
+        ])('puts the file back in Unused files when %s', async (_, arrange) => {
+          arrange();
+
+          await expect(fix()).resolves.toBe(JobStatus.Success);
+
+          expect(undoMove).toHaveBeenCalledOnce();
+          await expect(readFile(entry.path as string)).resolves.toEqual(good);
+          expect(foundFileRepository.upsert).not.toHaveBeenCalled();
+          expect(searched()).toBe(true);
+        });
+      });
+
+      describe('for a damaged photo', () => {
+        const putBack = () => ({
+          name: JobName.MediaHealthPutBackUpload,
+          data: { id: 'asset-1', path: copy, keepSource: true },
+        });
+
+        beforeEach(async () => {
+          await original(join(root, 'IMG_2041.jpg'), Buffer.from('changed on the drive'));
+          asset = { ...asset, checksum: sha1 };
+          vi.mocked(mediaHealthRepository.getAssets).mockResolvedValue([asset] as never);
+          vi.mocked(mocks.storage.checkFileExists).mockResolvedValue(true);
+          recorded({
+            ...finding(MediaHealthCategory.Corrupt, MediaHealthStatus.CorruptConfirmed),
+            resolution: { reuploadRecommended: true },
+          });
+        });
+
+        it('queues a remembered copy to take its place, without searching the drive', async () => {
+          await expect(fix()).resolves.toBe(JobStatus.Success);
+
+          expect(jobs()).toEqual([putBack()]);
+          expect(searched()).toBe(false);
+          expect(restore()).not.toHaveBeenCalled();
+          expect(fileTrashRepository.findByChecksum).not.toHaveBeenCalled();
+        });
+
+        it.each(['check', 'person'] as const)('queues nothing after a person undid the fix (%s)', async (from) => {
+          undone();
+
+          await fix(from);
+
+          expect(jobs()).not.toContainEqual(putBack());
+          expect(searched()).toBe(true);
+        });
+
+        it('queues nothing for a copy that does not open, and searches the drive', async () => {
+          ((sut as any).integrityService.validate as ReturnType<typeof vi.fn>).mockImplementation(({ path }) =>
+            Promise.resolve(path === copy ? { status: 'corrupt', reason: 'decode_failed' } : { status: 'healthy' }),
+          );
+
+          await fix();
+
+          expect(jobs()).not.toContainEqual(putBack());
+          expect(searched()).toBe(true);
+        });
+      });
+
+      describe('each night', () => {
+        it('retries settled missing photos that have a known copy each night', async () => {
+          vi.mocked(mediaHealthRepository.getMissingWithKnownCopy)
+            .mockResolvedValueOnce(['a'])
+            .mockResolvedValueOnce([]);
+
+          await sut.onNightlyDatabaseCleanup();
+
+          expect(mediaHealthRepository.getMissingWithKnownCopy).toHaveBeenNthCalledWith(1, undefined, 500);
+          expect(mediaHealthRepository.getMissingWithKnownCopy).toHaveBeenNthCalledWith(2, 'a', 500);
+          expect(mocks.job.queueAll).toHaveBeenCalledExactlyOnceWith([
+            { name: JobName.MediaHealthFixAsset, data: { id: 'a', from: 'found' } },
+          ]);
+        });
+
+        it('does not retry each night while putting back is switched off', async () => {
+          care({ putBackFoundFiles: false });
+
+          await sut.onNightlyDatabaseCleanup();
+
+          expect(mediaHealthRepository.getMissingWithKnownCopy).not.toHaveBeenCalled();
+          expect(mocks.job.queueAll).not.toHaveBeenCalled();
+        });
+
+        it.each(['missing', 'waiting-phone'])('lets a found copy reopen a settled problem (%s)', async (fixState) => {
+          missing({ fixState });
+          await expect(fix('check')).resolves.toBe(JobStatus.Skipped);
+          expect(restore()).not.toHaveBeenCalled();
+
+          await expect(fix('found')).resolves.toBe(JobStatus.Success);
+          expect(restore()).toHaveBeenCalledOnce();
+        });
+
+        it.each([{ fixState: 'left-as-is' }, { fixState: 'missing', autoRepairDeclined: true }])(
+          'does not reopen a problem a person kept or undid (%j)',
+          async (evidence) => {
+            missing(evidence);
+
+            await expect(fix('found')).resolves.toBe(JobStatus.Skipped);
+            expect(restore()).not.toHaveBeenCalled();
+          },
+        );
+
+        it('leaves a settled problem as it is when the copy is gone, without a search every night', async () => {
+          missing({ fixState: 'missing' });
+          foundFileRepository.getByDigests.mockResolvedValue([]);
+
+          await expect(fix('found')).resolves.toBe(JobStatus.Success);
+
+          expect(written()).toEqual([]);
+          expect(mediaHealthRepository.settleFinding).not.toHaveBeenCalled();
+          expect(searched()).toBe(false);
+        });
+
+        it('leaves a photo on a drive that is not there for the next night', async () => {
+          vi.spyOn(sut as any, 'canReach').mockResolvedValue(false);
+
+          await expect(fix('found')).resolves.toBe(JobStatus.Skipped);
+
+          expect(restore()).not.toHaveBeenCalled();
+          expect(jobs()).toEqual([]);
         });
       });
     });

@@ -90,7 +90,7 @@ import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
-import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { FoundFile, FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
@@ -109,6 +109,7 @@ import {
 } from 'src/repositories/media-health.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
+import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -141,7 +142,7 @@ import {
   readFileShape,
 } from 'src/utils/file-problem.js';
 import { isActivePhone, phoneName } from 'src/utils/file-steps.js';
-import { fileIdentity } from 'src/utils/file-trash.js';
+import { fileIdentity, moveFileWithin, verifyStoredCopy } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { JPEG_REPAIR_EXTENSIONS, type JpegRepairResult } from 'src/utils/jpeg-repair.js';
@@ -177,6 +178,8 @@ import { handlePromiseError } from 'src/utils/misc.js';
 import { isFileRootReachable, pathState } from 'src/utils/storage-reach.js';
 
 const MEDIA_HEALTH_PAGE_SIZE = 100;
+/** FL-2458: missing photos with a known copy that are asked for at a time each night. */
+const KNOWN_COPY_PAGE_SIZE = 500;
 const MANAGED_LOOKUP_MAX_ENTRIES = 10_000;
 const MANAGED_LOOKUP_MAX_BYTES = 10 * 1024 ** 3;
 /**
@@ -258,6 +261,9 @@ type FixWrite = {
 };
 /** What a history step says about the backup it asked: Cloud Backup, kept since its oldest backup began. */
 const backupFacts = ({ since }: LostOriginalRestore) => ({ backup: 'cloud', ...(since && { since }) });
+
+/** A missing photo's original went back; its Undo is the found file's (`FoundFilesService.undo`). */
+const putBackStep = (facts: Record<string, unknown>): FindingStep => ({ step: 'put-back', outcome: 'ok', facts });
 
 const isOpenFinding = (finding: Pick<MediaHealthFinding, 'resolvedAt' | 'dismissedAt'>) =>
   !finding.resolvedAt && !finding.dismissedAt;
@@ -520,6 +526,7 @@ export class MediaHealthService {
     private sessionRepository: SessionRepository,
     private iCloudSyncRepository: ICloudSyncRepository,
     private foundFileRepository: FoundFileRepository,
+    private physicalFileTrashRepository: PhysicalFileTrashRepository,
   ) {
     this.logger.setContext(MediaHealthService.name);
   }
@@ -591,6 +598,29 @@ export class MediaHealthService {
     }
     if (queued > 0) {
       this.logger.log(`Library care is repairing ${queued} photos again that an older version repaired`);
+    }
+  }
+
+  /**
+   * FL-2458: a photo that is still missing is fixed again when Frameleaf has come to know of a copy since, however
+   * its last fix ended. Not while putting found photos back is switched off.
+   */
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyDatabaseCleanup(): Promise<void> {
+    const { putBackFoundFiles } = await this.careSettings({ withCache: false });
+    if (!putBackFoundFiles) {
+      return;
+    }
+    let cursor: string | undefined;
+    for (;;) {
+      const ids = await this.mediaHealthRepository.getMissingWithKnownCopy(cursor, KNOWN_COPY_PAGE_SIZE);
+      if (ids.length === 0) {
+        return;
+      }
+      await this.jobRepository.queueAll(
+        ids.map((id) => ({ name: JobName.MediaHealthFixAsset, data: { id, from: 'found' } })),
+      );
+      cursor = ids.at(-1);
     }
   }
 
@@ -1732,7 +1762,8 @@ export class MediaHealthService {
     }
     if (!(await this.canReach(asset.originalPath))) {
       // Review Focus 1: on an unplugged drive every file looks lost. Wait for it, recording nothing.
-      return this.waitForDrive(job, asset);
+      // FL-2458: the nightly look for a known copy asks again the next night by itself
+      return job.from === 'found' ? JobStatus.Skipped : this.waitForDrive(job, asset);
     }
     if (job.redoRepair) {
       return this.redoOldRepair(job, asset);
@@ -1797,7 +1828,8 @@ export class MediaHealthService {
    * retry or a later stage) is left alone once the owner chose Keep as it is, or someone chose Try again,
    * after it began: the later choice wins, and Try again starts a fix of its own. A fix that only waited
    * for a drive has done nothing yet, so it is still the feed that asked (F1): a problem settled meanwhile,
-   * or a person's Keep, is left as it is.
+   * or a person's Keep, is left as it is. A copy that turned up of a missing photo (`found`, FL-2458) reopens a
+   * settled problem too, but not one a person chose to keep as it is or whose repair they undid.
    */
   private isSettledFeed(job: FixJob, finding?: MediaHealthFinding): boolean {
     const evidence = (finding?.evidence ?? {}) as Record<string, unknown>;
@@ -1808,6 +1840,9 @@ export class MediaHealthService {
     }
     if (job.searched) {
       return !evidence.searchPending;
+    }
+    if (job.from === 'found' && finding?.category === MediaHealthCategory.Missing) {
+      return evidence.fixState === ('left-as-is' satisfies FixState) || evidence.autoRepairDeclined === true;
     }
     return job.from !== 'person' && typeof evidence.fixState === 'string' && evidence.fixState !== 'couldnt-check';
   }
@@ -2013,9 +2048,10 @@ export class MediaHealthService {
 
   /**
    * Look for the stored original by its checksum and put back its one verified copy; otherwise ask
-   * Cloud Backup for it (design §3 Missing 1-2, Damaged 2). The search is the owner's shared one: until
-   * it has run, this only asks for it. `done` when the fix is settled, waiting for the search or put back
-   * on its queue; `none` when nothing had it, with the search and the backups recorded.
+   * Cloud Backup for it (design §3 Missing 1-2, Damaged 2). A copy Frameleaf knows of already is used first
+   * (FL-2458). The search is the owner's shared one: until it has run, this only asks for it. `done` when the
+   * fix is settled, waiting for the search or put back on its queue; `none` when nothing had it, with the
+   * search and the backups recorded.
    */
   private async findOriginal(
     job: FixJob,
@@ -2029,6 +2065,13 @@ export class MediaHealthService {
     }
     if (job.stage !== 'backups') {
       if (!job.searched) {
+        if ((await this.mayPutBackKnownCopy(job, finding)) && (await this.putBackKnownCopy(asset, finding, lead))) {
+          return 'done';
+        }
+        if (job.from === 'found' && this.fixStateOf(finding)) {
+          // FL-2458: the copy can't be used now. The problem stays as it was settled: no search of the drive each night
+          return 'done';
+        }
         await this.askForSearch(job, asset, finding, lead);
         return 'done';
       }
@@ -2135,6 +2178,211 @@ export class MediaHealthService {
       await this.jobRepository.queue({ name: JobName.ICloudSync, data: { id } });
     }
     return 'none';
+  }
+
+  /**
+   * FL-2458: whether a copy Frameleaf knows of may be used for this problem. By itself, only while putting found
+   * photos back is switched on, and never again once a person undid a fix of it or chose to keep it as it is. When a
+   * person asks, a missing photo may have it; over a damaged one their Undo holds.
+   */
+  private async mayPutBackKnownCopy(job: FixJob, finding: MediaHealthFinding): Promise<boolean> {
+    if (job.from === 'person' && finding.category === MediaHealthCategory.Missing) {
+      return true;
+    }
+    if (job.from !== 'person' && !(await this.careSettings()).putBackFoundFiles) {
+      return false;
+    }
+    return !(await this.isLeftByPerson(finding)) && !(await this.foundFileRepository.isPutBackUndone(finding.assetId));
+  }
+
+  /**
+   * FL-2458: use a copy Frameleaf knows of already, so the drive is not searched for it: a file it read that is in no
+   * library and has not changed since, or for a missing photo one in Unused files. A missing photo gets the file
+   * itself; over a damaged one a copy is put by the same job as `offerGoodCopy`'s. Whether that was done or asked for.
+   */
+  private async putBackKnownCopy(
+    asset: MediaHealthAsset,
+    finding: MediaHealthFinding,
+    lead: FindingStep[],
+  ): Promise<boolean> {
+    if (asset.isLocked || asset.isExternal || asset.libraryId || !expectedDigest(asset)) {
+      return false;
+    }
+    const isMissing = finding.category === MediaHealthCategory.Missing;
+    if (!isMissing && !wantsOriginal(finding)) {
+      return false;
+    }
+    const files = await this.foundFileRepository.getByDigests([asset.checksum]);
+    // the photo's own account's files first
+    files.sort((a, b) => Number(b.ownerId === asset.ownerId) - Number(a.ownerId === asset.ownerId));
+    for (const file of files) {
+      const digests = await this.untrackedAsRead(file);
+      if (!digests || (await this.isLockedContents(digests))) {
+        continue;
+      }
+      if (!isMissing) {
+        if (await this.opensAs(asset, file.path, digests)) {
+          await this.mediaHealthRepository.appendSteps(this.stepsOf(finding, lead));
+          await this.jobRepository.queue({
+            name: JobName.MediaHealthPutBackUpload,
+            data: { id: asset.id, path: file.path, keepSource: true },
+          });
+          return true;
+        }
+        continue;
+      }
+      if (await this.restoreFrom(asset, file.path, digests, [...lead, putBackStep({ foundOnDrive: true })])) {
+        await this.queueRelinkJobs(asset.id);
+        const { id: _id, sortedAt, ...known } = file;
+        const steps =
+          file.outcome === 'read'
+            ? [{ step: 'read', at: new Date(sortedAt).toISOString(), outcome: 'ok' }]
+            : file.steps;
+        await this.rememberPutBack(asset, { ...known, steps });
+        return true;
+      }
+    }
+    return isMissing && this.putBackUnusedFile(asset, lead);
+  }
+
+  /** The digests of a remembered file that is still the file that was read, and that nothing uses. */
+  private async untrackedAsRead(file: FoundFile): Promise<FileDigests | undefined> {
+    const settled = await this.settledUntrackedFile(file.path);
+    if (
+      !settled ||
+      !file.sha1 ||
+      !file.sha256 ||
+      settled.size !== Number(file.sizeInBytes) ||
+      settled.mtime.getTime() !== new Date(file.modifiedAt).getTime() ||
+      (await isLockedPath(file.path)) ||
+      (await this.mediaHealthRepository.getTrackedPaths([file.path])).has(file.path)
+    ) {
+      return;
+    }
+    return { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size };
+  }
+
+  /** Whether any account's Locked photo has these contents: its owner decides about them. */
+  private async isLockedContents({ sha1, sha256 }: FileDigests): Promise<boolean> {
+    const photos = await this.assetRepository.getByChecksumsForAnyOwner([sha1, sha256]);
+    return photos.some(({ isLocked }) => isLocked);
+  }
+
+  /**
+   * Whether the put-back job can use this file for the photo, by the same check (`publishUpload`). One it would refuse
+   * is not queued: the photo would never get as far as the search and the repair.
+   */
+  private async opensAs(asset: MediaHealthAsset, filePath: string, expected: FileDigests): Promise<boolean> {
+    const { status } = await this.integrityService.validate({
+      path: filePath,
+      originalFileName: asset.originalFileName,
+      type: asset.type,
+      expected,
+      deep: true,
+    });
+    return status === 'healthy' || status === 'unsupported';
+  }
+
+  /** The missing photo's original is this file from now on. False when the photo changed meanwhile. */
+  private restoreFrom(
+    asset: MediaHealthAsset,
+    originalPath: string,
+    digests: FileDigests,
+    steps: FindingStep[],
+    transaction?: Parameters<PhysicalFileRepository['restoreLostOriginal']>[1],
+  ): Promise<boolean> {
+    return this.physicalFileRepository.restoreLostOriginal(
+      {
+        assetId: asset.id,
+        expectedOriginalPath: asset.originalPath,
+        originalPath,
+        ...digests,
+        reason: 'restored_from_untracked_file',
+        finding: { evidence: { fixState: 'found-again' satisfies FixState }, steps },
+      },
+      transaction,
+    );
+  }
+
+  /** The file that went back under the photo is remembered as that, which is what its Undo goes by. */
+  private rememberPutBack(
+    asset: MediaHealthAsset,
+    file: Pick<FoundFile, 'path' | 'sizeInBytes' | 'modifiedAt' | 'sha1' | 'sha256' | 'steps'>,
+  ): Promise<void> {
+    const previousPath = asset.originalPath;
+    return this.foundFileRepository.upsert({
+      ...file,
+      outcome: 'back',
+      reason: null,
+      ownerId: asset.ownerId,
+      assetId: asset.id,
+      previousPath,
+      steps: [...file.steps, { step: 'back', at: new Date().toISOString(), facts: { previousPath } }],
+    });
+  }
+
+  /**
+   * FL-2458: the missing photo's original is in Unused files: it is moved into its owner's upload folder and goes back
+   * under the photo, in one transaction. When either fails the file goes back to Unused files, as it was there. Only a
+   * file last in the same account's library, and never one that was or may have been Locked.
+   */
+  private async putBackUnusedFile(asset: MediaHealthAsset, lead: FindingStep[]): Promise<boolean> {
+    const [stored] = await this.mediaHealthRepository.getAssetChecksums([asset.id]);
+    if (!stored?.sha1 || !stored.sha256 || ![stored.sha1, stored.sha256].some((sum) => sum.equals(asset.checksum))) {
+      return false;
+    }
+    const digests = { sha1: stored.sha1, sha256: stored.sha256, sizeInBytes: stored.sizeInBytes };
+    const entry = await this.physicalFileTrashRepository.findByChecksum(
+      digests.sha256,
+      digests.sizeInBytes,
+      asset.ownerId,
+    );
+    if (
+      !entry ||
+      entry.lastOwnerId !== asset.ownerId ||
+      entry.wasLocked !== false ||
+      (await this.isLockedContents(digests)) ||
+      !(await verifyStoredCopy(this.storageRepository, this.cryptoRepository, entry.path, {
+        checksum: digests.sha256,
+        sizeInBytes: digests.sizeInBytes,
+      }))
+    ) {
+      return false;
+    }
+    const extension = path.extname(entry.originalFileName) || path.extname(entry.path);
+    const target = StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${randomUUID()}${extension}`);
+    let modifiedAt!: Date;
+    try {
+      const taken = await this.physicalFileTrashRepository.untrash(
+        entry.id,
+        target,
+        (from, to) => moveFileWithin(this.storageRepository, from, to),
+        async (trx, current) => {
+          modifiedAt = (await this.storageRepository.stat(target)).mtime;
+          const steps = [...lead, putBackStep({ fromUnusedFiles: true })];
+          // read again under its lock: the photo it was last may have been put in Locked meanwhile
+          if (current.wasLocked !== false || !(await this.restoreFrom(asset, target, digests, steps, trx))) {
+            throw new Error('the photo changed meanwhile');
+          }
+        },
+      );
+      if (!taken) {
+        return false;
+      }
+    } catch (error) {
+      this.logger.warn(`Library care left the original of ${asset.id} in Unused files: ${getErrorMessage(error)}`);
+      return false;
+    }
+    await this.queueRelinkJobs(asset.id);
+    await this.rememberPutBack(asset, {
+      path: target,
+      sizeInBytes: digests.sizeInBytes,
+      modifiedAt,
+      sha1: digests.sha1,
+      sha256: digests.sha256,
+      steps: [],
+    });
+    return true;
   }
 
   /**

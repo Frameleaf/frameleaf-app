@@ -733,7 +733,8 @@ export interface IMediaHealthPutBackUploadJob extends IEntityJob {
 
 /** Automated per-asset Library Care inspection and self-repair job payload. */
 export interface IMediaHealthFixAssetJob extends IEntityJob {
-  from: 'preview' | 'check' | 'import' | 'person';
+  /** `found`: a missing photo whose contents Frameleaf has a copy of (FL-2458). */
+  from: 'preview' | 'check' | 'import' | 'person' | 'found';
   message?: string;
   attempt?: number;
   redoRepair?: boolean;
