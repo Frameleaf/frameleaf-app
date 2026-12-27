@@ -1,6 +1,6 @@
 import { Kysely } from 'kysely';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
@@ -212,4 +212,43 @@ describe('files found on the drive', () => {
     await expect(sut.sortAgain(auth, (await row(one)).id)).resolves.toMatchObject({ outcome: 'back' });
     await expect(originalPath(asset.id)).resolves.toBe(one);
   });
+
+  it.each(['another dated folder', 'where the photo pointed before'])(
+    'undoes a put-back after the storage template moved the file to %s, and leaves the file there',
+    async (where) => {
+      const { ctx, sut, photo, write, check, row, originalPath, user, auth } = await setup();
+      const { bytes, sha256 } = photo();
+      const library = StorageCore.getLibraryFolder(user);
+      const lost = join(library, '2020', 'IMG_0001.jpg');
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: lost,
+        checksum: sha256,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+      });
+      const file = await write(user.id, bytes);
+      await expect(check(file)).resolves.toEqual([file]);
+      const id = (await row(file)).id;
+
+      // as a move by the storage template leaves it
+      const moved = where === 'another dated folder' ? join(library, '2021', 'IMG_0001.jpg') : lost;
+      await write(user.id, bytes, moved);
+      await rm(file);
+      await db.updateTable('asset').set({ originalPath: moved }).where('id', '=', asset.id).execute();
+      await db.updateTable('physical_file').set({ path: moved }).where('path', '=', file).execute();
+
+      await expect(sut.undo(auth, id)).resolves.toMatchObject({ outcome: 'left', path: moved });
+
+      const pointed = await originalPath(asset.id);
+      expect(pointed).toBe(moved === lost ? file : lost);
+      await expect(stat(pointed!)).rejects.toThrow('ENOENT');
+      await expect(readFile(moved)).resolves.toEqual(bytes);
+      await expect(row(file)).resolves.toBeUndefined();
+      // and it stays undone, until that person asks
+      await expect(check(moved)).resolves.toEqual([]);
+      await expect(originalPath(asset.id)).resolves.toBe(pointed);
+      await expect(sut.sortAgain(auth, (await row(moved)).id)).resolves.toMatchObject({ outcome: 'back' });
+      await expect(originalPath(asset.id)).resolves.toBe(moved);
+    },
+  );
 });

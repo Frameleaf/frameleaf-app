@@ -66,7 +66,7 @@ const setup = () => {
     getByChecksumsForAnyOwner: vi.fn().mockResolvedValue([]),
   };
   const physical = {
-    revertRestoredOriginal: vi.fn().mockResolvedValue(true),
+    revertRestoredOriginal: vi.fn((_input: { foundPath: string }) => Promise.resolve(true)),
     deleteUnreferencedPath: vi.fn(async (_path: string, unlink: () => Promise<void>) => {
       await unlink();
     }),
@@ -86,7 +86,7 @@ const setup = () => {
   const storage = {
     stat: vi.fn().mockResolvedValue(stat()),
     unlink: vi.fn().mockResolvedValue(undefined),
-    checkFileExists: vi.fn().mockResolvedValue(false),
+    checkFileExists: vi.fn((_path: string) => Promise.resolve(false)),
     createZipStream: vi.fn(),
   };
   const user = {
@@ -1062,6 +1062,67 @@ describe(FoundFilesService.name, () => {
         physical.revertRestoredOriginal.mockResolvedValue(false);
         await expect(sut.undo(auth, ID)).rejects.toThrow('changed since');
         expect(found.upsert).not.toHaveBeenCalled();
+      });
+
+      describe('FL-2458: a photo whose file the storage template moved since it was put back', () => {
+        const previousPath = '/data/library/taylor/IMG_3310.jpg';
+        const moved = '/data/library/taylor/2018/08/IMG_7731.JPG';
+        const arrange = (current: Record<string, unknown>, present: string[]) => {
+          const context = setup();
+          context.found.get.mockResolvedValue(listed({ outcome: 'back', previousPath }));
+          context.asset.getById.mockResolvedValue({ id: 'asset-1', originalPath: moved, checksum: sha256, ...current });
+          context.storage.checkFileExists.mockImplementation((path) => Promise.resolve(present.includes(path)));
+          return context;
+        };
+
+        it('is missing again, and the file is left alone where it is now', async () => {
+          const { sut, found, physical, storage } = arrange({}, [moved]);
+          await sut.undo(auth, ID);
+          expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith({
+            assetId: 'asset-1',
+            foundPath: moved,
+            previousPath,
+          });
+          expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ path: moved, outcome: 'left', assetId: 'asset-1', previousPath }),
+          );
+          expect(found.upsert.mock.calls[0][0].steps.at(-1)).toEqual(
+            expect.objectContaining({ step: 'undone', facts: { was: 'back', foundAt: photo, movedTo: moved } }),
+          );
+          expect(found.delete).toHaveBeenCalledExactlyOnceWith(ID);
+          expect(storage.unlink).not.toHaveBeenCalled();
+        });
+
+        it('points where the file was found when the file was moved to where the photo pointed before', async () => {
+          const { sut, found, physical } = arrange({ originalPath: previousPath }, [previousPath]);
+          await sut.undo(auth, ID);
+          expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith({
+            assetId: 'asset-1',
+            foundPath: previousPath,
+            previousPath: photo,
+          });
+          expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ path: previousPath, outcome: 'left', previousPath: photo }),
+          );
+        });
+
+        it.each([
+          ['the found file is still where it was found', {}, [photo, moved]],
+          ['the photo’s file has other contents', { checksum: Buffer.alloc(32, 9) }, [moved]],
+          ['the photo’s file is gone', {}, []],
+        ])('is not taken for that when %s', async (_, current, present) => {
+          const { sut, physical, found } = arrange(current, present);
+          // as the database answers when the photo no longer uses the found file
+          physical.revertRestoredOriginal.mockImplementation(({ foundPath }) => Promise.resolve(foundPath === moved));
+          await expect(sut.undo(auth, ID)).rejects.toThrow('changed since');
+          expect(found.upsert).not.toHaveBeenCalled();
+        });
+
+        it('is left as it is once it is Locked', async () => {
+          const { sut, physical } = arrange({ isLocked: true }, [moved]);
+          await expect(sut.undo(auth, ID)).rejects.toThrow('Locked now');
+          expect(physical.revertRestoredOriginal).not.toHaveBeenCalled();
+        });
       });
 
       it('takes an added photo out of the library and keeps its file on the drive', async () => {

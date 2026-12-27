@@ -550,8 +550,8 @@ export class FoundFilesService {
    * Undo what was done by itself. A file that went back under a missing photo: the photo points where
    * it did before, and is missing again. A file that was added: the photo leaves the library. Either
    * way the file stays on the drive, untouched, and is not sorted again while it is the same file.
-   * FL-2054: an added photo's file the storage template has moved since is left where it is now; the
-   * file's row moves with it, and the answer names that place.
+   * FL-2054: a photo's file the storage template has moved since is left where it is now; the file's row
+   * moves with it, and the answer names that place.
    */
   async undo(auth: AuthDto, id: string): Promise<FoundFileDetailResponseDto> {
     const file = await this.find(id);
@@ -559,13 +559,27 @@ export class FoundFilesService {
     /** FL-1579: where the file is now, when the photo it became was moved to its dated folder since. */
     let movedTo: string | undefined;
     if (file.outcome === 'back' && file.assetId && file.previousPath) {
+      const asset = await this.assetRepository.getById(file.assetId);
+      if (asset?.isLocked) {
+        // FL-721: its file may be sealed by now, and is its owner's to decide about
+        throw new BadRequestException('This photo is Locked now, so putting its file back cannot be undone from here');
+      }
+      if (asset && (await this.isMovedSince(file, asset))) {
+        movedTo = asset.originalPath;
+      }
+      // FL-2458: when the file was moved to the very place the photo pointed to before, the photo points to where
+      // the file was found: nothing is there, so it is missing again
+      const previousPath = movedTo === file.previousPath ? file.path : file.previousPath;
       const reverted = await this.physicalFileRepository.revertRestoredOriginal({
         assetId: file.assetId,
-        foundPath: file.path,
-        previousPath: file.previousPath,
+        foundPath: movedTo ?? file.path,
+        previousPath,
       });
       if (!reverted) {
         throw new BadRequestException('The photo has changed since this file was put back');
+      }
+      if (movedTo) {
+        await this.leaveMoved({ ...file, previousPath }, movedTo);
       }
     } else if (file.outcome === 'added' && file.assetId) {
       const asset = await this.assetRepository.getById(file.assetId);
@@ -575,18 +589,7 @@ export class FoundFilesService {
       }
       if (asset && asset.originalPath !== file.path) {
         // the photo's file was moved to its dated folder since: that is the file to leave alone now
-        const stat = await this.storageRepository.stat(asset.originalPath);
-        await this.foundFileRepository.upsert({
-          ...this.remembered(file),
-          path: asset.originalPath,
-          sizeInBytes: stat.size,
-          modifiedAt: stat.mtime,
-          outcome: 'left',
-          steps: [
-            ...file.steps,
-            { step: 'undone', at: now(), facts: { was: 'added', foundAt: file.path, movedTo: asset.originalPath } },
-          ],
-        });
+        await this.leaveMoved(file, asset.originalPath);
         movedTo = asset.originalPath;
       }
       if (asset) {
@@ -612,6 +615,35 @@ export class FoundFilesService {
     // the answer is the file that is left on the drive, which is the one that can be sorted again
     const [moved] = movedTo ? await this.foundFileRepository.getByPaths([movedTo]) : [];
     return this.get(auth, moved?.id ?? id);
+  }
+
+  /**
+   * FL-2458: whether the photo's file is the found file, moved since: nothing is where it was found, and the
+   * photo's file is there with the contents it had. Any other file is not the one that was put back.
+   */
+  private async isMovedSince(file: FoundFile, asset: { originalPath: string; checksum: Buffer }): Promise<boolean> {
+    return (
+      asset.originalPath !== file.path &&
+      [file.sha1, file.sha256].some((digest) => digest?.equals(asset.checksum)) &&
+      !(await this.storageRepository.checkFileExists(file.path)) &&
+      (await this.storageRepository.checkFileExists(asset.originalPath))
+    );
+  }
+
+  /** The file is left alone at `path`, where it was moved to since it was found. */
+  private async leaveMoved(file: FoundFile, path: string): Promise<void> {
+    const stat = await this.storageRepository.stat(path);
+    await this.foundFileRepository.upsert({
+      ...this.remembered(file),
+      path,
+      sizeInBytes: stat.size,
+      modifiedAt: stat.mtime,
+      outcome: 'left',
+      steps: [
+        ...file.steps,
+        { step: 'undone', at: now(), facts: { was: file.outcome, foundAt: file.path, movedTo: path } },
+      ],
+    });
   }
 
   /**
