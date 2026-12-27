@@ -10,6 +10,7 @@ import {
   AssetStatus,
   AssetVisibility,
   ChecksumAlgorithm,
+  IntegrityReport,
   JobName,
   MediaHealthCategory,
   MediaHealthSeverity,
@@ -466,6 +467,36 @@ describe('files found on the drive', () => {
       await expect(db.selectFrom('asset').select('id').where('ownerId', '=', user.id).execute()).resolves.toEqual([]);
     },
   );
+
+  it.each([
+    ['are the ones recorded', true, ChecksumAlgorithm.sha256File, true],
+    ['still open but are not the ones recorded', false, ChecksumAlgorithm.sha256File, false],
+    ['cannot be told from what is recorded', true, ChecksumAlgorithm.sha1Path, false],
+  ])('clears a changed-contents report only when proven: the contents %s', async (_, same, algorithm, cleared) => {
+    const { ctx, mediaHealth, photo, write, user } = await setup();
+    const { bytes, sha256 } = photo();
+    const originalPath = await write(user.id, same ? bytes : randomBytes(64));
+    const values = { ownerId: user.id, checksumAlgorithm: algorithm };
+    const { asset } = await ctx.newAsset({ ...values, originalPath, checksum: sha256 });
+    const { asset: other } = await ctx.newAsset({ ...values, originalPath: `/${randomUUID()}.jpg` });
+    const report = (assetId: string, path: string, type = IntegrityReport.ChecksumFail) =>
+      ctx.get(IntegrityRepository).create({ type, assetId, path });
+    await report(asset.id, originalPath);
+    // about where the photo was before, about something else, and about another photo
+    const before = await report(asset.id, `/${randomUUID()}.jpg`);
+    const missing = await report(asset.id, originalPath, IntegrityReport.MissingFile);
+    const others = await report(other.id, other.originalPath);
+
+    await mediaHealth.handleFixAsset({ id: asset.id, from: 'check' });
+
+    const left = await db
+      .selectFrom('integrity_report')
+      .select('id')
+      .where('assetId', 'in', [asset.id, other.id])
+      .execute();
+    expect(left).toHaveLength(cleared ? 3 : 4);
+    expect(left.map(({ id }) => id)).toEqual(expect.arrayContaining([before.id, missing.id, others.id]));
+  });
 
   describe('Undo once the photo shares its file with another account’s photo', () => {
     const arrange = async (kind: 'back' | 'added') => {

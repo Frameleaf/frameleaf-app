@@ -1890,6 +1890,10 @@ export class MediaHealthService {
     }
     if (decoded && matches !== false) {
       // it opens, and it is the file Frameleaf stored: nothing is wrong with it now
+      if (matches) {
+        // FL-2458: or the nightly file check would hand the photo over, to be read, again every night
+        await this.mediaHealthRepository.clearChangedReport(asset.id, asset.originalPath);
+      }
       return this.settleHealthy(open);
     }
 

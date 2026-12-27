@@ -1003,6 +1003,16 @@ export class MediaHealthRepository {
       }
     });
   }
+  /** FL-2458: drops what a file check reported of the photo's file at `path`: its contents are the recorded ones. */
+  async clearChangedReport(assetId: string, path: string): Promise<void> {
+    await this.db
+      .deleteFrom('integrity_report')
+      .where('type', '=', IntegrityReport.ChecksumFail)
+      .where('assetId', '=', asUuid(assetId))
+      .where('path', '=', path)
+      .execute();
+  }
+
   /**
    * Record how a fix left a finding (FL-1337): merge `evidence` (its `fixState` and flags) into the
    * finding's own and append `steps`, in one transaction. Keys the patch leaves out are kept, so a

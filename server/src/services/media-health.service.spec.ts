@@ -117,6 +117,7 @@ describe(MediaHealthService.name, () => {
       upsertFinding: vi.fn(),
       appendSteps: vi.fn().mockResolvedValue(undefined),
       listSteps: vi.fn().mockResolvedValue([]),
+      clearChangedReport: vi.fn(),
       settleFinding: vi.fn().mockResolvedValue(true),
       getFindingsForAsset: vi.fn().mockResolvedValue([]),
       claimSearchPending: vi.fn().mockResolvedValue([]),

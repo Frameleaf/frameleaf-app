@@ -111,6 +111,7 @@ describe('Library care inside a run', () => {
       setRetainedPath: vi.fn().mockResolvedValue(undefined),
       isOriginalPathInUse: vi.fn().mockResolvedValue(false),
       appendSteps: vi.fn().mockResolvedValue(undefined),
+      clearChangedReport: vi.fn(),
       settleFinding: vi.fn().mockResolvedValue(true),
       listSteps: vi.fn().mockResolvedValue([]),
     };
