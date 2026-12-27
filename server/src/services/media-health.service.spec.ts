@@ -2489,6 +2489,20 @@ describe(MediaHealthService.name, () => {
             );
           });
 
+          it.each([{}, { compareOnly: true }])(
+            'names the account of a repaired photo in the Trash for a file in a folder no account uses (%o)',
+            async (options) => {
+              repaired({ id: 'trashed-asset', ownerId: 'user-2', isLocked: false, deletedAt: new Date() });
+              vi.mocked(mocks.asset.getByChecksumsForAnyOwner).mockResolvedValue([]);
+              await expect(sut.placeUntrackedFile(null, orphan, mtime, digests, 0, options)).resolves.toEqual({
+                outcome: 'spare',
+                assetId: 'trashed-asset',
+                ownerId: 'user-2',
+              });
+              expect(mocks.job.queue).not.toHaveBeenCalled();
+            },
+          );
+
           it('does not offer it to a repaired photo whose account has the original as a photo of its own', async () => {
             // an account holds the same contents once: the original could not become the repaired photo's file
             repaired({ id: 'repaired-asset', ownerId: 'user-1', isLocked: false, deletedAt: null });

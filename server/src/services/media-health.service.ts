@@ -5941,7 +5941,7 @@ export class MediaHealthService {
    * FL-2458: the found file is the original of photos that are damaged, or that Library care repaired: a copy of it
    * takes the place of each one's file, by the same job as an upload's (`handlePutBackUpload`), which keeps the
    * damaged file and the found one, and records Undo. Returns the photo the file is a copy of, `ownerId`'s own
-   * first, also when only another account's needs the copy. A repaired photo no longer has the original's checksum,
+   * first, also when only another account's needs the copy; in a folder no account uses, any of them. A repaired photo no longer has the original's checksum,
    * so a Locked one, or `ownerId`'s own in the Trash, is answered with nothing queued for it: its original would be
    * added as a new photo. With `compareOnly` nothing is queued at all.
    */
@@ -5977,7 +5977,8 @@ export class MediaHealthService {
     for (const { id } of options.compareOnly ? [] : wanting) {
       await this.jobRepository.queue({ name: JobName.MediaHealthPutBackUpload, data: { id, path, keepSource: true } });
     }
-    const answer = [...wanting, ...matches, ...repaired].find((photo) => photo.ownerId === ownerId) ?? wanting[0];
+    const answer =
+      [...wanting, ...matches, ...repaired].find((photo) => !ownerId || photo.ownerId === ownerId) ?? wanting[0];
     return answer && { assetId: answer.id, ownerId: answer.ownerId };
   }
 
