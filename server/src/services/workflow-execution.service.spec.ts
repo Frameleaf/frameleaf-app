@@ -3,6 +3,7 @@ import { WorkflowTrigger } from '@frameleaf/plugin-sdk';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Mocked, vitest } from 'vitest';
+import type { AssetDevelopService } from 'src/services/asset-develop.service.js';
 import type { FrameleafEventOccurrence } from 'src/utils/workflow-event.js';
 import { JobName, JobStatus, WorkflowResult, WorkflowRunErrorCode, WorkflowType } from 'src/enum.js';
 import { AlbumService } from 'src/services/album.service.js';
@@ -288,6 +289,60 @@ describe(WorkflowExecutionService.name, () => {
     expect(Object.keys(inProcessOptions.functions ?? {}).toSorted()).toEqual(hostFunctions);
     expect(workerOptions.runInWorker).toBe(true);
     expect(Object.keys(workerOptions.functions ?? {}).toSorted()).toEqual(hostFunctions);
+  });
+
+  it("takes the last preset's curve off when the next one was saved without a curve", async () => {
+    const curve = [
+      { x: 0, y: 0.1 },
+      { x: 1, y: 0.9 },
+    ];
+    const save = vitest.fn<AssetDevelopService['save']>().mockResolvedValue({} as never);
+    const checksum = 'c'.repeat(64);
+    const current = {
+      id: newUuid(),
+      recipe: { version: 1, exposure: 1, crop: { x: 0, y: 0, w: 0.5, h: 1 }, imported: { curve, checksum } },
+    };
+    const getPreset = vitest.fn();
+    Object.assign(sut, { photoTools: { getPreset }, assetDevelop: { save } });
+    mocks.crypto.verifyJwt.mockReturnValue({ userId: newUuid() });
+    mocks.assetDevelop.getCurrent.mockResolvedValue(current as never);
+    mocks.plugin.getForLoad.mockResolvedValue([
+      {
+        id: newUuid(),
+        name: 'frameleaf-plugin-core',
+        version: '2.0.1',
+        wasmBytes: Buffer.from('wasm'),
+        methods: [{ name: 'assetApplyPreset', hostFunctions: true }],
+      },
+    ]);
+    await sut.onPluginLoad();
+    const functions = mocks.plugin.load.mock.calls[0]![1].functions as Record<
+      string,
+      (plugin: CurrentPlugin, offset: bigint) => Promise<bigint>
+    >;
+    const applied = async (settings: object) => {
+      getPreset.mockResolvedValue({ name: 'Mine', settings });
+      const plugin = {
+        hostContext: vitest.fn().mockReturnValue({ allowedHosts: [] }),
+        read: vitest.fn().mockReturnValue({
+          json: () => ({ authToken: 'token', args: [{ assetId: newUuid(), presetId: newUuid() }] }),
+        }),
+        store: vitest.fn().mockReturnValue(1n),
+      } as unknown as Mocked<CurrentPlugin>;
+      await functions.applyPreset!(plugin, 0n);
+      expect(save.mock.lastCall![2]).toMatchObject({ sourceRevisionId: current.id, replaceRecipe: true });
+      return save.mock.lastCall![2].recipe as Record<string, unknown>;
+    };
+
+    // saved with neither: off, while the crop and the photo's own sidecar settings stay
+    expect(await applied({ exposure: 2, imported: {} })).toMatchObject({
+      exposure: 2,
+      crop: current.recipe.crop,
+      imported: { checksum },
+    });
+    expect((save.mock.lastCall![2].recipe as Record<string, unknown>).imported).not.toHaveProperty('curve');
+    // saved before presets held a curve: it says nothing about one
+    expect((await applied({ exposure: 2 })).imported).toEqual({ curve, checksum });
   });
 
   it('preserves the fork privacy auth gate for official host functions', async () => {

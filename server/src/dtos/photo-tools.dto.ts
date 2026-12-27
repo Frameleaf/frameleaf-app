@@ -66,7 +66,7 @@ const DevelopPresetColourSchema = ImportedDevelopSettingsSchema.pick({ curve: tr
   .strip()
   .meta({ id: 'DevelopPresetColour' });
 const presetColour = DevelopPresetColourSchema.optional().describe(
-  'Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both.',
+  'Tone curve and single colours. Empty when the preset was saved with neither, so applying it takes them off; left out by a preset that says nothing about them. An update that sends it replaces both.',
 );
 
 /**

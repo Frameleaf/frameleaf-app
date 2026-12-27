@@ -86,10 +86,10 @@ describe(PhotoToolsService.name, () => {
     const stored = normalizePresetSettings({ imported: { curve, hsl, lightroom: { a: 1 } } as never });
     expect(stored.imported).toEqual({ curve, hsl });
     expect(normalizePresetSettings({})).not.toHaveProperty('imported');
-    // left out: kept. Sent: replaces both. Sent empty: taken off.
+    // left out: kept. Sent: replaces both. Sent empty: recorded as having neither, so applying it takes them off.
     expect(mergePresetSettings(stored, { exposure: 1 }).imported).toEqual({ curve, hsl });
     expect(mergePresetSettings(stored, { imported: { curve } }).imported).toEqual({ curve });
-    expect(mergePresetSettings(stored, { imported: {} })).not.toHaveProperty('imported');
+    expect(mergePresetSettings(stored, { imported: {} }).imported).toEqual({});
   });
 
   it('keeps Brilliance and leaves brush and bitmap masks and Clean Up out of a preset (FL-233)', () => {

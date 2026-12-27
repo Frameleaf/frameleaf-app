@@ -106,8 +106,9 @@ export class PhotoToolsService {
 export function normalizePresetSettings(settings: Partial<DevelopPresetSettings> | null | undefined) {
   const recipe = normalizeDevelopRecipe(settings ?? {});
   const { curve, hsl } = settings?.imported ?? {};
+  // kept when empty: a preset saved without a curve or colours takes them off, one from before they existed does not
   const picked: DevelopPresetSettings = {
-    ...((curve || hsl) && { imported: { ...(curve && { curve }), ...(hsl && { hsl }) } }),
+    ...(settings?.imported && { imported: { ...(curve && { curve }), ...(hsl && { hsl }) } }),
     ...(settings?.native && { native: NativeDevelopPresetSchema.parse(settings.native) }),
     ...(Object.fromEntries(STILL_SLIDER_KEYS.map((key) => [key, recipe[key]])) as Pick<
       DevelopPresetSettings,

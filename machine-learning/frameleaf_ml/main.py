@@ -70,7 +70,7 @@ from frameleaf_ml.models.voice_cleanup import (
 )
 from frameleaf_ml.sessions.ort import flush_denormals
 
-from .config import PreloadModelData, log, model_source, settings
+from .config import PreloadModelData, clean_name, log, model_source, settings
 from .hardware_report import container_report
 from .inference_executor import InferenceBusy, InferenceExecutor
 from .metrics import InferenceMetrics, metrics_enabled, private_scraper
@@ -1322,8 +1322,10 @@ async def assistant_plan(body: AssistantPlanRequest) -> ORJSONResponse:
     return ORJSONResponse({"detail": "invalid_plan"}, status_code=422)
 
 
-# One generation at a time: a second would share the card's memory with the first.
+# One generation at a time, Generate's or ObjectClear's: a second would share the card's memory with the first.
 generative_edit_turn = asyncio.Lock()
+# How long ObjectClear waits for its turn; then the server makes the ordinary Remove.
+CARD_WAIT_SECONDS = 30.0
 
 
 @app.post("/generative-edit")
@@ -1393,6 +1395,7 @@ async def generative_edit_endpoint(
             except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as error:
                 raise HTTPException(400, "Invalid or corrupted image") from error
             key = (generative_edit.MODEL_NAME, ModelType.VISUAL, ModelTask.GENERATIVE_EDIT)
+            await model_cache.drop(object_clear.MODEL_NAME)
             model = await load(await model_cache.get(*key, ttl=settings.model_ttl))
             generation = asyncio.ensure_future(run(model.predict, photo, parsed, *extras))
             try:
@@ -1500,6 +1503,13 @@ async def subject_matte(
     return StreamingResponse(body(), media_type="application/x-ndjson")
 
 
+# The models that fill a graphics card, each with the one it cannot share the card with.
+CARD_RIVALS = {
+    clean_name(object_clear.MODEL_NAME): generative_edit.MODEL_NAME,
+    clean_name(generative_edit.MODEL_NAME): object_clear.MODEL_NAME,
+}
+
+
 async def run_inference(
     payload: Image | str, entries: InferenceEntries, mask: Image | None = None
 ) -> InferenceResponse:
@@ -1572,7 +1582,34 @@ async def run_inference(
 
     async def admitted(entry: InferenceEntry) -> None:
         async with capacity:
-            await _run_inference(entry)
+            other = CARD_RIVALS.get(clean_name(entry["name"]))
+            await (_run_inference(entry) if other is None else on_the_card(entry, other))
+
+    async def on_the_card(entry: InferenceEntry, other: str) -> None:
+        """Run a model that fills the graphics card in its turn, with the other such model off the card."""
+        model = await model_cache.get(
+            entry["name"], entry["type"], entry["task"], ttl=settings.model_ttl, **entry["options"]
+        )
+        if (reason := await _missing_runtime(model)) is not None:
+            _refuse_missing_runtime(entry["name"], reason)
+        # A first download can take an hour: never while holding the turn.
+        await run_load(fetch, model)
+        del model  # held through the wait, it would stay on the card after Generate drops it
+        try:
+            await asyncio.wait_for(generative_edit_turn.acquire(), CARD_WAIT_SECONDS)
+        except TimeoutError as error:
+            raise InferenceBusy("ml_worker_busy") from error
+
+        async def turn() -> None:
+            try:
+                # ponytail: always unloaded, even on a card that could hold both; compare free memory if reloads hurt
+                await model_cache.drop(other)
+                await _run_inference(entry)
+            finally:
+                generative_edit_turn.release()
+
+        # Shielded: if the client goes away, the model runs on in its thread, and keeps the turn until it stops.
+        await asyncio.shield(asyncio.ensure_future(turn()))
 
     without_deps, with_deps = entries
     await asyncio.gather(*[admitted(entry) for entry in without_deps])

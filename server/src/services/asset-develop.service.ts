@@ -240,6 +240,8 @@ export const GENERATIVE_TRY_GRACE_MS = 24 * 60 * 60 * 1000;
 const GENERATIVE_CLEANUP_BATCH = 100;
 const VERSION_THUMBNAIL_BATCH = 500;
 const GENERATIVE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+/** How long the high version of Remove may take in all, so the low one still answers while the person waits. */
+const SHADOW_FILL_BUDGET_MS = 90_000;
 const GENERATIVE_HEARTBEAT_MS = 60_000;
 /** FL-945: the longest a Move in cut-out waits for the worker (a first cut-out loads the model). */
 const GENERATIVE_SUBJECT_DEADLINE_MS = 3 * 60_000;
@@ -1597,30 +1599,33 @@ export class AssetDevelopService {
       sealed || !listed
         ? null
         : await this.selectV3DevelopDestination('object-removal', INPAINT_HIGH_MODEL_NAME, auth.user.id, assetId);
-    const runners: Array<(image: Buffer, mask: Buffer) => Promise<Buffer>> = [];
-    if (desktop) {
-      runners.push((image, mask) =>
-        this.machineLearningRepository.inpaint(desktop, image, mask, signal, INPAINT_HIGH_MODEL_NAME),
+    const deadline = Date.now() + SHADOW_FILL_BUDGET_MS;
+    let inputs: Awaited<ReturnType<typeof this.fillInputs>> | undefined;
+    for (const place of desktop ? (['desktop', 'server'] as const) : (['server'] as const)) {
+      // Asked only once no desktop can: asking also starts the model's download on this server
+      if (place === 'server' && !(await this.machineLearningRepository.isInpaintHighReady())) return;
+      inputs ??= await withPlainCopy(
+        source.originalPath,
+        // A shadow can be as long as its object, so the model sees twice the usual surroundings
+        (originalPath) => this.fillInputs({ ...source, originalPath }, dto, signal, 1),
+        { viewerId: lockedViewerOf(auth) },
       );
-    }
-    if (await this.machineLearningRepository.isInpaintHighReady()) {
-      runners.push((image, mask) =>
-        this.machineLearningRepository.inpaintLocal(image, mask, signal, INPAINT_HIGH_MODEL_NAME),
-      );
-    }
-    if (runners.length === 0) return;
-    const { image, mask, fill, original } = await withPlainCopy(
-      source.originalPath,
-      // A shadow can be as long as its object, so the model sees twice the usual surroundings
-      (originalPath) => this.fillInputs({ ...source, originalPath }, dto, signal, 1),
-      { viewerId: lockedViewerOf(auth) },
-    );
-    for (const run of runners) {
+      const { image, mask, fill, original } = inputs;
       signal?.throwIfAborted();
+      const left = deadline - Date.now();
+      if (left <= 0) return;
       let png: Buffer;
       let region: AssetDevelopArtifactResponseDto['region'];
       try {
-        const filled = sharp(await run(image, mask), { failOn: 'warning', limitInputPixels: 4096 * 4096 });
+        const made = await this.machineLearningRepository.inpaint(
+          place === 'desktop' ? desktop : null,
+          image,
+          mask,
+          signal,
+          INPAINT_HIGH_MODEL_NAME,
+          left,
+        );
+        const filled = sharp(made, { failOn: 'warning', limitInputPixels: 4096 * 4096 });
         const { format, width, height, hasAlpha } = await filled.metadata();
         if (format !== 'png' || width !== fill.width || height !== fill.height || !hasAlpha)
           throw new Error('The worker returned an invalid fill');
@@ -1669,6 +1674,17 @@ export class AssetDevelopService {
     }
     const masks = [dto.maskArtifactId, dto.referenceMaskArtifactId].filter((id): id is string => !!id);
     if (!(await this.hasMasks(assetId, masks))) throw missingArtifact();
+    // The other photo goes only to this server or the person's own computers, though the list also counts the
+    // household's: refused here, rather than as a version that fails later
+    if (
+      dto.referenceAssetId &&
+      !(await this.machineLearningRepository.generativeEditStatusLocal()).available &&
+      !(await this.selectV3DevelopDestination('generative-edit', 'qwen-image-2.1', asset.ownerId))
+    )
+      throw new ServiceUnavailableException({
+        message: 'Bringing in part of another photo needs this server or one of your own computers to make the edit',
+        code: 'generative_reference_unavailable',
+      });
 
     const revision = await this.assetDevelopRepository.create({
       assetId,

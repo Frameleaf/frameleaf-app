@@ -80,6 +80,35 @@ describe('isInpaintHighReady', () => {
     await vi.waitFor(() => expect(warmUps()).toBe(1));
   });
 
+  it('waits an hour after a failed load, even when the files are there by then', async () => {
+    let ready = false;
+    const fetch = vi
+      .fn()
+      .mockImplementation((url: URL) =>
+        Promise.resolve(
+          url.href.endsWith('/capabilities')
+            ? Response.json({ tasks: { objectclear: { available: true, ready, reason: null } } })
+            : new Response('load failed', { status: 500 }),
+        ),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const warmUps = () => fetch.mock.calls.filter(([url]) => url.href.endsWith('/predict')).length;
+    const sut = repo();
+    const internals = sut as unknown as { inpaintHighWarmUp?: Promise<void> };
+    await sut.isInpaintHighReady();
+    await internals.inpaintHighWarmUp;
+    ready = true;
+    expect(await sut.isInpaintHighReady()).toBe(false);
+    ready = false;
+    expect(internals.inpaintHighWarmUp).toBeUndefined();
+    expect(warmUps()).toBe(1);
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60 * 1000);
+    await sut.isInpaintHighReady();
+    await internals.inpaintHighWarmUp;
+    later.mockRestore();
+    expect(warmUps()).toBe(2);
+  });
+
   it.each([undefined, { available: false, ready: false, reason: 'no-gpu' }])(
     'leaves a worker without it alone (%j)',
     async (task) => {
