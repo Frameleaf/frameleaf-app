@@ -47,6 +47,8 @@ export enum AssetOriginField {
   Faces = 'faces',
   Visibility = 'visibility',
   Sensitive = 'sensitive',
+  /** The recipient also added this item themselves: removing the received copies leaves it in their library. */
+  AddedByOwner = 'addedByOwner',
 }
 export enum AlbumOriginField {
   Title = 'title',
@@ -287,6 +289,9 @@ const selectOrigin = (kind: OriginKind) => {
   return sql`origin.${sql.id(key)} AS id, origin.${sql.id(source)} AS "sourceId", origin."ownerId",
     origin."rootOwnerId", origin."partnerSharedById", origin."sharedSpaceId", origin."overriddenFields", origin.following`;
 };
+/** Received copies (`origin`) that removing them may take: not the ones their owner also added themselves. */
+const notAddedByOwner = sql`NOT (${sql.lit(AssetOriginField.AddedByOwner)} = ANY(origin."overriddenFields"))`;
+
 /**
  * Where a partner's copy came from (FL-326, spec §4.2), in the public origin tables,
  * and the resumable backfill of each partnership. The copy engine
@@ -737,6 +742,25 @@ export class PartnerOriginRepository {
       WHERE origin."localId" = ANY(${list}::uuid[]) AND origin.kind = ${kind}
         AND NOT (origin."overriddenFields" @> ${fields}::text[])
         ${ownerId ? sql`AND origin."userId" = ${ownerId}::uuid` : sql``}
+    `.execute(kysely);
+  }
+  /**
+   * The owner sent these bytes themselves while their library already held them as a received copy. The copy stands
+   * for their own photo from now on, with its Live Photo video, so removing received copies keeps it.
+   */
+  async markAddedByOwner(ownerId: string, checksums: Buffer[], kysely: Kysely<DB> = this.db): Promise<void> {
+    if (checksums.length === 0) {
+      return;
+    }
+    await sql`
+      WITH added AS (
+        SELECT id, "livePhotoVideoId" FROM asset
+        WHERE "ownerId" = ${ownerId}::uuid AND checksum IN (${sql.join(checksums)}) AND "libraryId" IS NULL
+      )
+      UPDATE public.asset_origin origin
+      SET "overriddenFields" = array_append(origin."overriddenFields", ${AssetOriginField.AddedByOwner})
+      WHERE origin."assetId" IN (SELECT id FROM added UNION SELECT "livePhotoVideoId" FROM added)
+        AND origin."ownerId" = ${ownerId}::uuid AND ${notAddedByOwner}
     `.execute(kysely);
   }
   /**
@@ -1906,6 +1930,7 @@ export class PartnerOriginRepository {
           AND origin."partnerSharedById" = ${partnerSharedById}::uuid
           AND a."ownerId" = ${ownerId}::uuid
           AND a.status <> ${AssetStatus.Deleted}
+          AND ${notAddedByOwner}
       `.execute(this.db),
       sql<{ albumCount: number }>`
         SELECT count(*)::int AS "albumCount"
@@ -2018,6 +2043,7 @@ export class PartnerOriginRepository {
       JOIN asset a ON a.id = origin."assetId"
       WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" = ${partnerSharedById}::uuid
         AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        AND ${notAddedByOwner}
     `.execute(this.db);
     return rows[0]?.count ?? 0;
   }
@@ -2034,6 +2060,7 @@ export class PartnerOriginRepository {
       JOIN asset a ON a.id = origin."assetId"
       WHERE origin."ownerId" = ${ownerId}::uuid AND origin."partnerSharedById" = ${partnerSharedById}::uuid
         AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        AND ${notAddedByOwner}
         ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
       ORDER BY a.id
       LIMIT ${limit}
@@ -2638,6 +2665,7 @@ export class PartnerOriginRepository {
           AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
           AND a."ownerId" = ${ownerId}::uuid
           AND a.status <> ${AssetStatus.Deleted}
+          AND ${notAddedByOwner}
       `.execute(this.db),
       sql<{ albumCount: number }>`
         SELECT count(*)::int AS "albumCount"
@@ -2701,6 +2729,7 @@ export class PartnerOriginRepository {
       JOIN asset a ON a.id = origin."assetId"
       WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
         AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        AND ${notAddedByOwner}
     `.execute(this.db);
     return rows[0]?.count ?? 0;
   }
@@ -2717,6 +2746,7 @@ export class PartnerOriginRepository {
       JOIN asset a ON a.id = origin."assetId"
       WHERE origin."ownerId" = ${ownerId}::uuid AND origin."sharedSpaceId" = ${sharedSpaceId}::uuid
         AND a."ownerId" = ${ownerId}::uuid AND a.status <> ${AssetStatus.Deleted}
+        AND ${notAddedByOwner}
         ${cursor ? sql`AND a.id > ${cursor}::uuid` : sql``}
       ORDER BY a.id
       LIMIT ${limit}
