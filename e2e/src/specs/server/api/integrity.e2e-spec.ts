@@ -417,7 +417,10 @@ describe('/admin/integrity API', () => {
   });
 
   describe('summary counters and repair jobs (GET /admin/integrity/summary)', () => {
-    it('reports zero issues across all categories on a clean library', { concurrent: false }, async () => {
+    // Photos earlier spec files left on the drive: "delete all" keeps those, so untracked files are counted from here.
+    let leftovers = 0;
+
+    it('reports no missing or changed files on a clean library', { concurrent: false }, async () => {
       await enqueueAndDrainIntegrity(
         adminSession.accessToken,
         ManualJobName.IntegrityUntrackedFiles,
@@ -428,7 +431,8 @@ describe('/admin/integrity API', () => {
 
       const res = await fetchSummary(adminSession);
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ missing_file: 0, untracked_file: 0, checksum_mismatch: 0 });
+      leftovers = res.body.untracked_file;
+      expect(res.body).toEqual({ missing_file: 0, untracked_file: expect.any(Number), checksum_mismatch: 0 });
     });
 
     it('detects, refreshes, and purges untracked files', { concurrent: false }, async () => {
@@ -437,7 +441,7 @@ describe('/admin/integrity API', () => {
 
       const detected = await fetchSummary(adminSession);
       expect(detected.status).toBe(200);
-      expect(detected.body).toEqual(expect.objectContaining({ untracked_file: 1 }));
+      expect(detected.body).toEqual(expect.objectContaining({ untracked_file: leftovers + 1 }));
     });
 
     it(
@@ -450,7 +454,7 @@ describe('/admin/integrity API', () => {
 
         const refreshed = await fetchSummary(adminSession);
         expect(refreshed.status).toBe(200);
-        expect(refreshed.body).toEqual(expect.objectContaining({ untracked_file: 0 }));
+        expect(refreshed.body).toEqual(expect.objectContaining({ untracked_file: leftovers }));
       },
     );
 

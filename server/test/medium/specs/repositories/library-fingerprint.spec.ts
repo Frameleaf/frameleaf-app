@@ -18,7 +18,7 @@ import { getKyselyDB } from 'test/utils.js';
 
 const ROOT = '/mnt/photos';
 const SENTINEL = `${ROOT}/.frameleaf-sentinel`;
-const OWN = ['/data/library', '/data/upload', '/data/encoded-video'];
+const OWN = ['/data/library', '/data/upload', '/data/encoded-video', '/data/thumbs'];
 const real = [
   DatabaseRepository,
   SystemMetadataRepository,
