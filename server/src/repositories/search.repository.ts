@@ -24,6 +24,7 @@ import {
   ImageEnrichmentFilter,
   LibraryScope,
   PetObservationState,
+  SystemMetadataKey,
 } from 'src/enum.js';
 import { deferJobAdoption } from 'src/queue/context.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
@@ -61,6 +62,7 @@ import {
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
+import { type SmartSearchScale, measureScale, parseVector } from 'src/utils/smart-search-copy.js';
 import { WILDLIFE_KEY, type WildlifeRecord } from 'src/utils/wildlife.js';
 
 // ============================================================================
@@ -671,6 +673,37 @@ export class SearchRepository {
       .orderBy('smart_search.assetId')
       .limit(limit)
       .execute();
+  }
+
+  /**
+   * Measures and keeps the scale of the copy phones have, under the lock the index is cleared with: clearing drops it, so
+   * it never outlives the vectors it was measured on. Null when nothing is indexed.
+   */
+  measureCopyScale(index: string, limit: number): Promise<SmartSearchScale | null> {
+    return this.db.transaction().execute(async (tx) => {
+      await sql`SELECT pg_advisory_xact_lock(912741, 1)`.execute(tx);
+      const rows = await tx.selectFrom('smart_search').select('embedding').orderBy('assetId').limit(limit).execute();
+      if (rows.length === 0) {
+        return null;
+      }
+      const scale = measureScale(rows.map(({ embedding }) => parseVector(embedding)));
+      const value = { index, sampled: rows.length, scale };
+      await tx
+        .insertInto('system_metadata')
+        .values({ key: SystemMetadataKey.SmartSearchScale, value })
+        .onConflict((conflict) => conflict.column('key').doUpdateSet({ value }))
+        .execute();
+      return value;
+    });
+  }
+
+  @GenerateSql({ params: [1000] })
+  async countEmbeddingsUpTo(limit: number): Promise<number> {
+    const { count } = await this.db
+      .selectFrom((qb) => qb.selectFrom('smart_search').select('assetId').limit(limit).as('found'))
+      .select((eb) => eb.fn.countAll<string>().as('count'))
+      .executeTakeFirstOrThrow();
+    return Number(count);
   }
 
   async countEmbeddings(): Promise<number> {

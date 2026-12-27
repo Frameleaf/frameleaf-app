@@ -1061,6 +1061,21 @@ class AssetOcrSync extends BaseSync {
 class AssetSmartSearchSync extends BaseSync {
   @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
   getUpserts(options: SyncQueryOptions, userId: string) {
+    return this.changes(options, userId)
+      .select(['smart_search_change.assetId', 'smart_search_change.updatedAt', 'smart_search_change.updateId'])
+      .stream();
+  }
+
+  /** The same photos in the same order, with their vectors. */
+  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID, 1000] })
+  getVectors(options: SyncQueryOptions, userId: string, limit: number) {
+    return this.changes(options, userId)
+      .select(['smart_search_change.assetId', 'smart_search_change.updateId', 'smart_search.embedding'])
+      .limit(limit)
+      .execute();
+  }
+
+  private changes(options: SyncQueryOptions, userId: string) {
     // The table is kept out of `DB`: adding it takes the server over TypeScript's union limit (TS2590).
     return this.db
       .withTables<{ smart_search_change: SmartSearchChangeTable }>()
@@ -1068,14 +1083,12 @@ class AssetSmartSearchSync extends BaseSync {
       .where('smart_search_change.updateId', '<', options.nowId)
       .$if(!!options.ack, (qb) => qb.where('smart_search_change.updateId', '>', options.ack!.updateId))
       .orderBy('smart_search_change.updateId', 'asc')
-      .select(['smart_search_change.assetId', 'smart_search_change.updatedAt', 'smart_search_change.updateId'])
       .innerJoin('smart_search', 'smart_search.assetId', 'smart_search_change.assetId')
       .innerJoin('asset', 'asset.id', 'smart_search_change.assetId')
       .where('asset.ownerId', '=', userId)
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where(isNotLocked('asset'))
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .stream();
+      .$call((qb) => withHiddenContentFilter(qb, options));
   }
 }
 

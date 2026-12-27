@@ -17,3 +17,20 @@ where
 -- SyncCheckpointRepository.getNow
 select
   uuidv7(interval '-1 millisecond') as "nowId"
+
+-- SyncCheckpointRepository.getSettledNow
+select
+  uuidv7(
+    (
+      select
+        least(
+          coalesce(min(xact_start), clock_timestamp()),
+          clock_timestamp()
+        ) - clock_timestamp()
+      from
+        pg_stat_activity
+      where
+        datname = current_database()
+        and backend_xid is not null
+    ) - interval '1 millisecond'
+  ) as "nowId"

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LRUMap } from 'mnemonist';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -18,6 +18,7 @@ import {
   PlacesResponseDto,
   RandomSearchDto,
   SEARCH_FACET_DEFAULT_LIMIT,
+  SMART_SEARCH_COPY_PAGE,
   SearchCityCountResponseDto,
   SearchFacetField,
   SearchFacetsDto,
@@ -32,9 +33,13 @@ import {
   SearchStatisticsResponseDto,
   SearchSuggestionRequestDto,
   SearchSuggestionType,
+  SmartSearchCopyDto,
+  SmartSearchCopyResponseDto,
   SmartSearchDto,
   SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
+  SmartSearchWordsDto,
+  SmartSearchWordsResponseDto,
   StatisticsSearchDto,
   isFullyAlbumConfined,
   isNewShapeRequest,
@@ -48,6 +53,8 @@ import {
   LibraryScope,
   type LibraryViewScope,
   Permission,
+  SyncEntityType,
+  SystemMetadataKey,
 } from 'src/enum.js';
 import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -85,6 +92,7 @@ import {
   similarSearchLine,
   textSearchLine,
 } from 'src/utils/search-relevance.js';
+import { SCALE_SAMPLE, copyIdentity, isScaleCurrent, parseVector, toBytes } from 'src/utils/smart-search-copy.js';
 
 type AskName = { id: string; name: string };
 const NONSENSE_REACH_MS = 5 * 60_000;
@@ -533,6 +541,96 @@ export class SearchService extends BaseService {
     timings.mark('measure');
     this.logTimings('Smart search ready', timings);
     return { modelName: machineLearning.clip.modelName };
+  }
+
+  /** One page of the copy of the index an app ranks by itself: the photos new or changed since the last page it kept. */
+  async copySmartSearch(auth: AuthDto, dto: SmartSearchCopyDto): Promise<SmartSearchCopyResponseDto> {
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    if (!isSmartSearchEnabled(machineLearning)) {
+      throw new BadRequestException('Smart search is not enabled');
+    }
+
+    const clipRead = await this.machineLearningRepository.captureClipRead();
+    const { identity, scale } = await this.getCopyScale(auth, machineLearning.clip.modelName);
+    if (scale.length === 0) {
+      return { identity, scale, assetIds: [], vectors: '', after: null, hasMore: false };
+    }
+
+    const after = dto.identity === identity ? dto.after : undefined;
+    const size = dto.size ?? SMART_SEARCH_COPY_PAGE;
+    const { nowId } = await this.syncCheckpointRepository.getSettledNow();
+    const rows = await this.syncRepository.assetSmartSearch.getVectors(
+      {
+        nowId,
+        userId: auth.user.id,
+        ack: after ? { type: SyncEntityType.AssetSmartSearchV1, updateId: after } : undefined,
+        ...getHiddenContentQueryOptions(auth),
+      },
+      auth.user.id,
+      size + 1,
+    );
+    const page = rows.slice(0, size);
+    const vectors = page.map(({ embedding }) => parseVector(embedding));
+    await clipRead.assertCurrent();
+    if (vectors.some((vector) => vector.length !== scale.length)) {
+      // the index is being rebuilt for another model right now
+      throw new ConflictException('The smart search index is changing. Try again later.');
+    }
+
+    return {
+      identity,
+      scale,
+      assetIds: page.map(({ assetId }) => assetId),
+      vectors: toBytes(vectors, scale).toString('base64'),
+      after: page.at(-1)?.updateId ?? after ?? null,
+      hasMore: rows.length > size,
+    };
+  }
+
+  /** What an app needs from the server to rank its copy by words it has not searched for before. */
+  async convertSmartSearchWords(auth: AuthDto, dto: SmartSearchWordsDto): Promise<SmartSearchWordsResponseDto> {
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    if (!isSmartSearchEnabled(machineLearning)) {
+      throw new BadRequestException('Smart search is not enabled');
+    }
+
+    const clipRead = await this.machineLearningRepository.captureClipRead();
+    const { identity } = await this.getCopyScale(auth, machineLearning.clip.modelName);
+    if (!hasSearchWords(dto.query)) {
+      return { identity, vector: [], line: null };
+    }
+    const embedding = await this.encodeQuery(auth.user.id, dto.query, machineLearning, dto.language);
+    const { rank } = await this.smartRank(
+      auth,
+      { query: dto.query },
+      embedding,
+      this.getUserIdsToSearch(auth),
+      machineLearning,
+    );
+    const line = rank.line;
+    await clipRead.assertCurrent();
+    return {
+      identity,
+      vector: parseVector(embedding),
+      line:
+        line?.bestUnder === undefined
+          ? null
+          : { unrelated: line.unrelated, atLeast: line.atLeast, bestUnder: line.bestUnder },
+    };
+  }
+
+  /** Measured once per index and kept, so every app's copy is written in the same steps. */
+  private async getCopyScale(auth: AuthDto, modelName: string) {
+    const rules = getHiddenContentQueryOptions(auth);
+    const index = JSON.stringify([modelName, await this.machineLearningRepository.clipCacheKey(modelName)]);
+    const stored = await this.systemMetadataRepository.get(SystemMetadataKey.SmartSearchScale);
+    const available = await this.searchRepository.countEmbeddingsUpTo(SCALE_SAMPLE);
+    if (stored && isScaleCurrent(stored, index, available)) {
+      return { identity: copyIdentity(index, stored.scale, rules), scale: stored.scale };
+    }
+    const measured = await this.searchRepository.measureCopyScale(index, SCALE_SAMPLE);
+    const scale = measured?.scale ?? [];
+    return { identity: copyIdentity(index, scale, rules), scale };
   }
 
   async searchSmart(auth: AuthDto, dto: SmartSearchDto, { endless = false } = {}): Promise<SearchResponseDto> {

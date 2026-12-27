@@ -56,6 +56,7 @@ import type { NotificationLocalePreferences } from 'src/utils/notification-local
 import type { OvernightState } from 'src/utils/overnight.js';
 import type { Rational } from 'src/utils/rational-time.js';
 import type { RecoveryMlBinding, RecoveryMlOverlay, RecoveryMlRegistry } from 'src/utils/recovery-ml-authority.js';
+import type { SmartSearchScale } from 'src/utils/smart-search-copy.js';
 import type { FrameleafEventOccurrence } from 'src/utils/workflow-event.js';
 import type { WorkflowSource } from 'src/utils/workflow-source.js';
 import type { Mocked } from 'vitest';
@@ -1751,6 +1752,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   // Geodata, faces, people care & memories
   [SystemMetadataKey.FacialRecognitionState]: { lastRun?: string };
   [SystemMetadataKey.FaceModelState]: { modelName: string };
+  [SystemMetadataKey.SmartSearchScale]: SmartSearchScale;
   [SystemMetadataKey.PeopleCareState]: {
     uprightPassAt?: string;
     mergeCandidatesAt?: string;

@@ -817,6 +817,8 @@ export enum SystemMetadataKey {
   FacialRecognitionState = 'facial-recognition-state',
   /** Tracks the face model most recently used across the library. */
   FaceModelState = 'face-model-state',
+  /** The steps phones' copies of the smart search index are written in, and the index they were measured on. */
+  SmartSearchScale = 'smart-search-scale',
   /** Records completion timestamps for nightly people-care maintenance. */
   PeopleCareState = 'people-care-state',
   MemoriesState = 'memories-state',

@@ -636,6 +636,19 @@ from
 where
   "assetId" = $1
 
+-- SearchRepository.countEmbeddingsUpTo
+select
+  count(*) as "count"
+from
+  (
+    select
+      "assetId"
+    from
+      "smart_search"
+    limit
+      $1
+  ) as "found"
+
 -- SearchRepository.searchFaces
 begin
 set
