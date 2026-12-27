@@ -1,6 +1,13 @@
 import { Kysely } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
-import { AssetFileType, ChecksumAlgorithm } from 'src/enum.js';
+import {
+  AssetFileType,
+  ChecksumAlgorithm,
+  IntegrityReport,
+  MediaHealthCategory,
+  MediaHealthSeverity,
+  MediaHealthStatus,
+} from 'src/enum.js';
 import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -115,6 +122,48 @@ describe(FoundFileRepository.name, () => {
     expect(Number(changed.sizeInBytes)).toBe(11);
     expect(Buffer.from(changed.sha1!).equals(read.sha1)).toBe(true);
     expect(await sut.getByPaths([sorted])).toHaveLength(1);
+  });
+
+  it('tells which photos have a missing or damaged original on record (FL-2458)', async () => {
+    const database = await getKyselyDB('found_file_troubled');
+    const { ctx } = newMediumService(SyncService, { database, real: [], mock: [LoggingRepository] });
+    try {
+      const sut = new FoundFileRepository(database);
+      const { user } = await ctx.newUser();
+      const asset = async () => (await ctx.newAsset({ ownerId: user.id })).asset.id;
+      const [open, resolved, reported, healthy] = [await asset(), await asset(), await asset(), await asset()];
+      const finding = (assetId: string, resolvedAt: Date | null) =>
+        database
+          .insertInto('asset_health')
+          .values({
+            assetId,
+            runId: null,
+            category: MediaHealthCategory.Missing,
+            status: MediaHealthStatus.Missing,
+            severity: MediaHealthSeverity.Critical,
+            originalPath: `/data/upload/${assetId}.jpg`,
+            originalFileName: 'IMG_1.jpg',
+            evidence: {},
+            resolution: {},
+            checkedAt: new Date(),
+            dismissedAt: null,
+            resolvedAt,
+          })
+          .execute();
+      await finding(open, null);
+      await finding(resolved, new Date());
+      await database
+        .insertInto('integrity_report')
+        .values({ type: IntegrityReport.MissingFile, path: `/data/upload/${reported}.jpg`, assetId: reported })
+        .execute();
+
+      await expect(sut.troubledAssetIds([open, resolved, reported, healthy])).resolves.toEqual(
+        new Set([open, reported]),
+      );
+      await expect(sut.troubledAssetIds([])).resolves.toEqual(new Set());
+    } finally {
+      await database.destroy();
+    }
   });
 
   it('asks the database nothing for no paths', async () => {

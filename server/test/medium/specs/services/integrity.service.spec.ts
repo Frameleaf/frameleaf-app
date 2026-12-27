@@ -1434,6 +1434,8 @@ describe(IntegrityService.name, () => {
     });
 
     it('trashes assets, removes asset_file rows, unlinks untracked files, and clears all report rows', async () => {
+      StorageCore.setMediaLocation('/data');
+      const untracked = `/data/thumbs/u/a1/b2/${randomUUID()}_preview.jpeg`;
       const { sut, ctx } = createHarness();
       const integrityRepo = ctx.get(IntegrityRepository);
       const storageMock = ctx.getMock(StorageRepository);
@@ -1472,7 +1474,7 @@ describe(IntegrityService.name, () => {
       });
 
       const untrackedReport = await integrityRepo.create({
-        path: '/path/to/untracked',
+        path: untracked,
         type: IntegrityReport.UntrackedFile,
       });
 
@@ -1481,7 +1483,7 @@ describe(IntegrityService.name, () => {
           { id: checksumReport.id, assetId: checksumAsset.id, fileAssetId: null, path: '/path/to/file1' },
           { id: missingAssetReport.id, assetId: missingAsset.id, fileAssetId: null, path: '/path/to/file2' },
           { id: missingThumbReport.id, assetId: null, fileAssetId: thumbId, path: '/path/to/file4' },
-          { id: untrackedReport.id, assetId: null, fileAssetId: null, path: '/path/to/untracked' },
+          { id: untrackedReport.id, assetId: null, fileAssetId: null, path: untracked },
         ],
       });
 
@@ -1489,7 +1491,7 @@ describe(IntegrityService.name, () => {
         assetIds: [checksumAsset.id, missingAsset.id],
         userId: '',
       });
-      expect(storageMock.unlink).toHaveBeenCalledWith('/path/to/untracked');
+      expect(storageMock.unlink).toHaveBeenCalledWith(untracked);
 
       await expect(
         ctx.get(AssetRepository).getByIds([checksumAsset.id, missingAsset.id, thumbOwnerAsset.id]),

@@ -41,6 +41,7 @@ import { executionSignal } from 'src/utils/execution-signal.js';
 import { fileIdentity, moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse, nextArchiveName } from 'src/utils/file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
+import { madeFile } from 'src/utils/made-file.js';
 import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { getErrorMessage } from 'src/utils/media-health.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -61,17 +62,6 @@ const OUTCOME: Record<
   'over-limit': { outcome: 'needs', reason: 'over-limit' },
   'wont-open': { outcome: 'needs', reason: 'wont-open' },
 };
-
-/**
- * A preview (`<photo>_preview.jpeg`) or a playback copy (`<photo>.mp4`) Frameleaf made, named after the
- * photo it was made from. Nothing else in those folders is touched: a person's face picture, say, is
- * named after the person.
- */
-const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
-const MADE_FOR_ASSET: [StorageFolder, RegExp][] = [
-  [StorageFolder.Thumbnails, new RegExp(`^${UUID}_`)],
-  [StorageFolder.EncodedVideo, new RegExp(String.raw`^${UUID}\.`)],
-];
 
 /** How many files one request decides or deletes; the caller asks again with the cursor it is given. */
 const DECIDE_BATCH = 50;
@@ -318,11 +308,11 @@ export class FoundFilesService {
    * Neither is a finding. One file's failure is its own.
    */
   private async tidy(paths: string[], originalRoots: string[], placed: string[], clearPreviews: boolean) {
-    const made = MADE_FOR_ASSET.map(([folder, name]) => ({ root: StorageCore.getBaseFolder(folder), name }));
+    // a face picture is named after a person, not a photo, so it is left alone
     const previews = clearPreviews
       ? paths.flatMap((path) => {
-          const id = made.find(({ root }) => isPathWithin(root, path))?.name.exec(basename(path))?.[1];
-          return id ? [{ path, id }] : [];
+          const made = madeFile(path);
+          return made?.kind === 'photo' ? [{ path, id: made.id }] : [];
         })
       : [];
     const sidecars = paths.filter(

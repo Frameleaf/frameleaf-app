@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { basename, dirname, extname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -41,11 +41,13 @@ import {
   StorageFolder,
   SystemMetadataKey,
 } from 'src/enum.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { advanceExecutionProgress, executionSignal } from 'src/utils/execution-signal.js';
 import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
+import { madeFile } from 'src/utils/made-file.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, handlePromiseError } from 'src/utils/misc.js';
 import { unreachableRoots } from 'src/utils/storage-reach.js';
@@ -129,6 +131,9 @@ export const csvText = (value: string | null): string => {
 
 @Injectable()
 export class IntegrityService extends BaseService {
+  @Inject(FoundFileRepository)
+  private foundFileRepository!: FoundFileRepository;
+
   private cronsRegistered = false;
 
   /**
@@ -705,12 +710,24 @@ export class IntegrityService extends BaseService {
       await this.assetRepository.deleteFiles(fileReports.map(({ fileAssetId }) => ({ id: fileAssetId! })));
     }
 
+    let kept = 0;
     if (pathReports.length > 0) {
-      const tracked = await this.integrityRepository.getTrackedPaths(pathReports.map(({ path }) => path));
+      // FL-2458: a whole list removes only what Frameleaf made. Any other file may be somebody's only copy,
+      // and so may the preview of a photo whose original is missing or damaged.
+      const made = pathReports.map((report) => ({ report, file: madeFile(report.path) }));
+      const troubled = await this.foundFileRepository.troubledAssetIds(
+        made.flatMap(({ file }) => (file?.kind === 'photo' ? [file.id] : [])),
+      );
+      const removable = made
+        .filter(({ file }) => file && (file.kind === 'face' || !troubled.has(file.id)))
+        .map(({ report }) => report);
+      kept = pathReports.length - removable.length;
+
+      const tracked = await this.integrityRepository.getTrackedPaths(removable.map(({ path }) => path));
       const trackedSet = new Set(tracked.map(({ path }) => path));
       const trash = this.createOriginalTrashMover();
 
-      for (const { path } of pathReports) {
+      for (const { path } of removable) {
         if (trackedSet.has(path) || (await isLockedPath(path))) {
           continue;
         }
@@ -718,10 +735,10 @@ export class IntegrityService extends BaseService {
           .deleteUnreferencedPath(path, () => this.storageRepository.unlink(path), { trash })
           .catch(() => void 0);
       }
-      await this.integrityRepository.deleteByIds(pathReports.map(({ id }) => id));
+      await this.integrityRepository.deleteByIds(removable.map(({ id }) => id));
     }
 
-    this.logger.log(`Deleted ${reports.length} reports.`);
+    this.logger.log(`Deleted ${reports.length - kept} reports, kept ${kept} whose files may be the only copy.`);
     return JobStatus.Success;
   }
 

@@ -14,7 +14,7 @@ Review findings on **Settings → Library care → File checks**, where you can 
 
 ### Interpreting Common Findings {#common-causes}
 
-- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. Generated derivatives can be safely deleted and recreated. Verify any untracked originals against your library before removing them.
+- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. Deleting the whole list removes only the thumbnails and playback copies Frameleaf made itself, except those of a photo whose original is missing or damaged. Photos and videos stay until you handle them on **Photos found on the drive**.
 
   :::info Regenerating derived files
   Run the missing-items jobs for thumbnails and encoded videos under **Settings → Computers & background work → Background work** and monitor server logs for any decode failures.

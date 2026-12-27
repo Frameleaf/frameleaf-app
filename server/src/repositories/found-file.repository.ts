@@ -7,7 +7,7 @@ import type {
   FoundFileStep,
   FoundFileTable,
 } from 'src/schema/tables/found-file.table.js';
-import { AssetFileType } from 'src/enum.js';
+import { AssetFileType, IntegrityReport, MediaHealthCategory } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
 
@@ -180,6 +180,32 @@ export class FoundFileRepository {
       .where(sql<boolean>`"id" = any(${ids}::uuid[])`)
       .execute();
     return new Set(rows.map(({ id }) => id));
+  }
+
+  /**
+   * FL-2458: which of these photos have a missing or damaged original on record, from either check. What
+   * Frameleaf made from such a photo may be all there is left of it.
+   */
+  async troubledAssetIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
+      .selectFrom('asset_health')
+      .select('assetId')
+      .where(sql<boolean>`"assetId" = any(${ids}::uuid[])`)
+      .where('category', 'in', [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt])
+      .where('resolvedAt', 'is', null)
+      .where('dismissedAt', 'is', null)
+      .union(
+        this.db
+          .selectFrom('integrity_report')
+          .select((eb) => eb.ref('assetId').$notNull().as('assetId'))
+          .where(sql<boolean>`"assetId" = any(${ids}::uuid[])`)
+          .where('type', 'in', [IntegrityReport.MissingFile, IntegrityReport.ChecksumFail]),
+      )
+      .execute();
+    return new Set(rows.map(({ assetId }) => assetId));
   }
 
   /** FL-1537: the photos kept at these paths that have no XMP file of their own yet. */
