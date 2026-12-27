@@ -708,34 +708,10 @@ export class IntegrityService extends BaseService {
 
   @OnJob({ name: JobName.IntegrityDeleteReports, queue: QueueName.IntegrityCheck })
   async handleDeleteIntegrityReports({ reports }: IIntegrityDeleteReportsJob): Promise<JobStatus> {
-    const assetReports = reports.filter((report) => report.assetId);
-    const fileReports = reports.filter((report) => report.fileAssetId);
+    // FL-2465: photos are only moved to Trash one at a time. This also stops a job queued before an upgrade.
     const pathReports = reports.filter((report) => !report.assetId && !report.fileAssetId);
 
-    const encryptedIds = await this.findEncryptedAssetIds(
-      assetReports.map(({ assetId, path }) => ({ assetId: assetId!, path })),
-    );
-    const encryptedReports = assetReports.filter(({ assetId }) => encryptedIds.has(assetId!));
-    if (encryptedReports.length > 0) {
-      await this.integrityRepository.deleteByIds(encryptedReports.map(({ id }) => id));
-    }
-
-    const trashableReports = assetReports.filter(({ assetId }) => !encryptedIds.has(assetId!));
-    if (trashableReports.length > 0) {
-      const assetIds = trashableReports.map(({ assetId }) => assetId!);
-      await this.assetRepository.updateAll(assetIds, {
-        deletedAt: new Date(),
-        status: AssetStatus.Trashed,
-      });
-      await this.eventRepository.emit('AssetTrashAll', { assetIds, userId: '' });
-      await this.integrityRepository.deleteByIds(trashableReports.map(({ id }) => id));
-    }
-
-    if (fileReports.length > 0) {
-      await this.assetRepository.deleteFiles(fileReports.map(({ fileAssetId }) => ({ id: fileAssetId! })));
-    }
-
-    let kept = 0;
+    let removed = 0;
     if (pathReports.length > 0) {
       // FL-2458: a whole list removes only what Frameleaf made. Any other file may be somebody's only copy,
       // and so may the preview of a photo whose original is missing or damaged.
@@ -746,7 +722,7 @@ export class IntegrityService extends BaseService {
       const removable = made
         .filter(({ file }) => file && (file.kind === 'face' || !troubled.has(file.id)))
         .map(({ report }) => report);
-      kept = pathReports.length - removable.length;
+      removed = removable.length;
 
       const tracked = await this.integrityRepository.getTrackedPaths(removable.map(({ path }) => path));
       const trackedSet = new Set(tracked.map(({ path }) => path));
@@ -765,7 +741,7 @@ export class IntegrityService extends BaseService {
       }
     }
 
-    this.logger.log(`Deleted ${reports.length - kept} reports, kept ${kept} whose files may be the only copy.`);
+    this.logger.log(`Deleted ${removed} reports, kept ${reports.length - removed} whose files may be the only copy.`);
     return JobStatus.Success;
   }
 

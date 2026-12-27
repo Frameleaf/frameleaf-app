@@ -673,14 +673,8 @@ describe('Locked encryption acceptance (FL-721, spec §15)', () => {
       expect([200, 201, 202, 204]).toContain(missing);
       await settle(admin.accessToken, QueueName.MediaHealth, 180_000);
 
-      // the delete-all actions of the reports must not trash an encrypted item either
-      for (const name of [
-        'integrity-missing-files-delete-all',
-        'integrity-untracked-files-delete-all',
-        'integrity-checksum-mismatch-delete-all',
-      ]) {
-        await utils.createJob(admin.accessToken, { name: name as never });
-      }
+      // the one delete-all left must not remove an encrypted item either
+      await utils.createJob(admin.accessToken, { name: 'integrity-untracked-files-delete-all' as never });
       await settle(admin.accessToken, QueueName.IntegrityCheck, 180_000);
 
       const db = await utils.connectDatabase();
