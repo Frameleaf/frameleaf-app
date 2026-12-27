@@ -24,3 +24,19 @@ Pixels are linear light, Display P3, 1.0 is SDR white; HDR goes above. `Y` uses 
    bilinearly. Only what spills past the light itself is added, in linear light: `max(0, blurred - s(pixel)) h (1, 0.25, 0.05)`. Without the
    subtraction a bright sky turns pink all over.
 6. **Output.** SDR is clipped to 0 to 1 and encoded; HDR stays linear.
+
+## Save time on a small server (nas/)
+
+2026-12-27, i9-14900K held to its efficiency cores (Gracemont, the N100's design, at 4.4 GHz; an N100 runs at 3.4 GHz or less), inside the
+server's own image. Middle of three runs, seconds:
+
+| | Open | Draw | Write HDR | Write copy and preview | Total |
+|---|---|---|---|---|---|
+| 12 MP, 4 cores | 0.1 | 0.7 | | 0.2 | 0.9 |
+| 12 MP, 2 cores | 0.1 | 1.1 | | 0.2 | 1.4 |
+| 48 MP HDR, 4 cores | 3.1 | 1.3 | 5.5 | 0.6 | 10.5 |
+| 48 MP HDR, 2 cores | 3.9 | 2.4 | 7.5 | 0.6 | 14.4 |
+
+Only three effects and one selection; no HEIC, RAW, database or slow disk. Memory is the problem, not time: the drawing holds 1.1 GB at 48 MP,
+opening a 48 MP HDR JPEG needs a budget between 3 and 4 GB, writing one between 2 and 3 GB, and the server's image worker allows 1 GB. With 2 GB
+the whole save was killed. The HDR writer also refused an 8,653-pixel-wide picture and accepted 8,064.
