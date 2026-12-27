@@ -13,6 +13,7 @@ import {
   JobName,
   JobStatus,
   MediaHealthCategory,
+  StorageFolder,
   SystemMetadataKey,
 } from 'src/enum.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
@@ -665,6 +666,87 @@ describe(IntegrityService.name, () => {
       await sut.deleteIntegrityReport(user.id, report.id);
 
       expect(storageMock.unlink).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('pictures of imported videos and their creators (FL-2458)', () => {
+    /** The paths of a creator's two pictures and a video's cover and captions, as an import keeps them. */
+    const imported = async (ctx: HarnessContext) => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const folder = `${StorageCore.getBaseFolder(StorageFolder.Thumbnails)}/${user.id}/media-creators`;
+      const cover = `${folder}/posters/${asset.id}.jpeg`;
+      const caption = `${folder}/captions/${asset.id}-${randomUUID()}.vtt`;
+      const [avatarPath, bannerPath] = [`${folder}/${randomUUID()}/avatar.jpg`, `${folder}/${randomUUID()}/banner.png`];
+      await ctx.database
+        .insertInto('media_creator')
+        .values({
+          ownerId: user.id,
+          provider: 'youtube',
+          creatorId: randomUUID(),
+          name: 'Mara Ellis',
+          avatarPath,
+          bannerPath,
+        })
+        .execute();
+      await ctx.database
+        .insertInto('asset_source')
+        .values({
+          assetId: asset.id,
+          captureId: randomUUID(),
+          pageUrl: 'https://www.youtube.com/watch?v=frame',
+          title: 'Raising the frame',
+          capturedAt: new Date(),
+          posterPath: cover,
+          captions: sql`${[{ language: 'en', automatic: false, path: caption }]}::jsonb`,
+        })
+        .execute();
+      return {
+        cover,
+        paths: [avatarPath, bannerPath, cover, caption],
+        stray: `${folder}/posters/${randomUUID()}.jpeg`,
+      };
+    };
+
+    it('are known to both checks, and a file nothing uses beside them is not', async () => {
+      const { ctx } = createHarness();
+      const { paths, stray } = await imported(ctx);
+
+      const integrity = await ctx.get(IntegrityRepository).getTrackedPaths([...paths, stray]);
+      const health = await new MediaHealthRepository(ctx.database).getTrackedPaths([...paths, stray]);
+
+      expect(sortLex(integrity.map(({ path }) => path))).toEqual(sortLex(paths));
+      expect(sortLex([...health])).toEqual(sortLex(paths));
+    });
+
+    it('are never deleted while they are used', async () => {
+      const { ctx } = createHarness();
+      const { paths, stray } = await imported(ctx);
+      const unlink = vi.fn().mockResolvedValue(undefined);
+      const physical = ctx.get(PhysicalFileRepository);
+
+      for (const path of paths) {
+        await expect(physical.deleteUnreferencedPath(path, unlink)).resolves.toEqual({ deleted: false, references: 1 });
+      }
+      expect(unlink).not.toHaveBeenCalled();
+      await expect(physical.deleteUnreferencedPath(stray, unlink)).resolves.toEqual({ deleted: true, references: 0 });
+    });
+
+    // its name, a photo's id and `.jpeg`, is also that of a face picture, which a whole list may remove
+    it('a cover in use stays when the whole list of untracked files is deleted', async () => {
+      const { sut, ctx } = createHarness();
+      const storageMock = ctx.getMock(StorageRepository);
+      storageMock.unlink.mockResolvedValue(undefined);
+      const { cover, stray } = await imported(ctx);
+      const reports = [];
+      for (const path of [cover, stray]) {
+        const { id } = await ctx.get(IntegrityRepository).create({ type: IntegrityReport.UntrackedFile, path });
+        reports.push({ id, path, assetId: null, fileAssetId: null });
+      }
+
+      await sut.handleDeleteIntegrityReports({ reports: reports as never });
+
+      expect(storageMock.unlink).toHaveBeenCalledExactlyOnceWith(stray);
     });
   });
 

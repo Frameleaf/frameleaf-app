@@ -130,6 +130,11 @@ export const countPathReferences = async (
     UNION ALL SELECT 1 FROM public.person person WHERE person."thumbnailPath"=${path}
     UNION ALL SELECT 1 FROM public."user" owner WHERE owner."profileImagePath"=${path}
     UNION ALL SELECT 1 FROM public.video_moment_frame frame WHERE frame.path=${path}
+    UNION ALL SELECT 1 FROM public.media_creator creator
+    WHERE creator."avatarPath"=${path} OR creator."bannerPath"=${path}
+    UNION ALL SELECT 1 FROM public.asset_source source
+    WHERE source."posterPath"=${path}
+      OR source.captions @> jsonb_build_array(jsonb_build_object('path', ${path}::text))
     UNION ALL SELECT 1 FROM public.photography_workflow workflow
     WHERE workflow.value->'published'->>'logoPath'=${path}
       OR workflow.value->'publication'->>'logoPath'=${path}
