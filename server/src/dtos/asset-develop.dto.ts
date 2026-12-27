@@ -927,6 +927,9 @@ const AssetDevelopArtifactResponseSchema = z
     kind: AssetDevelopArtifactKindSchema,
     width: z.int().min(1).describe('Width of the stored bitmap in pixels'),
     height: z.int().min(1).describe('Height of the stored bitmap in pixels'),
+    region: AssetDevelopRegionSchema.optional().describe(
+      'Only for a fill made with `shadows`: the area it covers, for the Remove operation to use with feather 0',
+    ),
   })
   .meta({ id: 'AssetDevelopArtifactResponseDto' });
 
@@ -981,6 +984,12 @@ const AssetDevelopFillGenerateSchema = z
     region: AssetDevelopRegionSchema.optional(),
     strokes: z.array(AssetDevelopStrokeSchema).min(1).max(ASSET_DEVELOP_MAX_STROKES).optional(),
     feather: z.int().min(0).max(100).default(0).describe("Softness of the area's edge, as a percentage"),
+    shadows: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Also take away the object's shadow and reflection when a graphics card is available; the answer then carries the `region` to give the Remove operation instead of its own area",
+      ),
   })
   .refine((value) => (value.region === undefined) !== (value.strokes === undefined), {
     error: 'Name exactly one of region or strokes',

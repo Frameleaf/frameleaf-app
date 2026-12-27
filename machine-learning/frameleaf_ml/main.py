@@ -35,7 +35,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from frameleaf_ml import allocator
-from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps
+from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps, object_clear
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
 from frameleaf_ml.models.clip.textual import BaseCLIPTextualEncoder
@@ -602,6 +602,8 @@ def capabilities() -> ORJSONResponse:
                 ModelTask.ASSISTANT_PLAN.value: assistant_planner.planner_status(),
                 # FL-823: NVIDIA with 16 GB or more only; everything else says why it is unavailable.
                 ModelTask.GENERATIVE_EDIT.value: generative_edit.generative_edit_status(),
+                # The high version of Clean Up Remove; without it the server uses LaMa.
+                object_clear.MODEL_NAME: object_clear.object_clear_status(),
             },
         }
     )

@@ -105415,6 +105415,10 @@
           "kind": {
             "$ref": "#/components/schemas/AssetDevelopArtifactKind"
           },
+          "region": {
+            "$ref": "#/components/schemas/AssetDevelopRegion",
+            "description": "Only for a fill made with `shadows`: the area it covers, for the Remove operation to use with feather 0"
+          },
           "width": {
             "description": "Width of the stored bitmap in pixels",
             "maximum": 9007199254740991,
@@ -105632,6 +105636,11 @@
           },
           "region": {
             "$ref": "#/components/schemas/AssetDevelopRegion"
+          },
+          "shadows": {
+            "default": false,
+            "description": "Also take away the object's shadow and reflection when a graphics card is available; the answer then carries the `region` to give the Remove operation instead of its own area",
+            "type": "boolean"
           },
           "strokes": {
             "items": {

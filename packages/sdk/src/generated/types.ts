@@ -9905,8 +9905,21 @@ export type AssetDevelopArtifactResponseDto = {
   /** A develop artifact uploaded for this asset: the lowercase hex SHA-256 of its stored PNG */
   id: string;
   kind: AssetDevelopArtifactKind;
+  /** Only for a fill made with `shadows`: the area it covers, for the Remove operation to use with feather 0 */
+  region?: AssetDevelopRegion;
   /** Width of the stored bitmap in pixels */
   width: number;
+};
+
+export type AssetDevelopRegion = {
+  /** Height as a fraction of the original */
+  h: number;
+  /** Width as a fraction of the original */
+  w: number;
+  /** Left edge as a fraction of the original image width */
+  x: number;
+  /** Top edge as a fraction of the original image height */
+  y: number;
 };
 
 export type DevelopExportResponseDto = {
@@ -9928,18 +9941,9 @@ export type AssetDevelopFillGenerateDto = {
   /** Softness of the area's edge, as a percentage */
   feather?: number;
   region?: AssetDevelopRegion;
+  /** Also take away the object's shadow and reflection when a graphics card is available; the answer then carries the `region` to give the Remove operation instead of its own area */
+  shadows?: boolean;
   strokes?: AssetDevelopStroke[];
-};
-
-export type AssetDevelopRegion = {
-  /** Height as a fraction of the original */
-  h: number;
-  /** Width as a fraction of the original */
-  w: number;
-  /** Left edge as a fraction of the original image width */
-  x: number;
-  /** Top edge as a fraction of the original image height */
-  y: number;
 };
 
 export type AssetDevelopStroke = {

@@ -736,12 +736,12 @@ export function applyDevelopCleanup<T extends Uint8Array | Float32Array>(
 
 /**
  * Where a server-generated fill is computed: the area's bounding box (`box`, original pixels) with as
- * much context again around it (half its longer side on every side, clamped to the original), sampled
+ * much context again around it (`reach` of its longer side on every side, clamped to the original), sampled
  * at `scale` so the window's longer side is at most `maxSide` pixels. `area` is the box inside the
  * scaled window, the part that becomes the fill artifact.
  */
-export function developFillWindow(box: Box, original: Size, maxSide = 1024) {
-  const margin = Math.ceil(Math.max(box.right - box.left, box.bottom - box.top) / 2);
+export function developFillWindow(box: Box, original: Size, maxSide = 1024, reach = 0.5) {
+  const margin = Math.ceil(Math.max(box.right - box.left, box.bottom - box.top) * reach);
   const window = {
     left: clamp(box.left - margin, 0, original.width),
     top: clamp(box.top - margin, 0, original.height),
@@ -792,4 +792,40 @@ export function developFillMask(
     }
   }
   return mask;
+}
+
+/**
+ * The part of a fill window a generated picture changed, from its alpha: the rectangle inside the window, and the
+ * same rectangle as a Clean Up region of the original. Undefined when nothing changed. The region's edges sit a
+ * quarter pixel inside whole pixels, so `cleanupOperationBox` finds exactly these pixels again.
+ */
+export function developFillChange(alpha: Uint8Array, fill: ReturnType<typeof developFillWindow>, original: Size) {
+  const { window, scale, width, height } = fill;
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (alpha[y * width + x] === 0) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  if (right <= left || bottom <= top) return;
+  const x0 = clamp(Math.round(window.left + left / scale), 0, original.width - 1);
+  const y0 = clamp(Math.round(window.top + top / scale), 0, original.height - 1);
+  const x1 = clamp(Math.round(window.left + right / scale), x0 + 1, original.width);
+  const y1 = clamp(Math.round(window.top + bottom / scale), y0 + 1, original.height);
+  // A recipe's region is at least a thousandth of the photo each way
+  const w = Math.max(0.001, (x1 - x0 - 0.5) / original.width);
+  const h = Math.max(0.001, (y1 - y0 - 0.5) / original.height);
+  return {
+    area: { left, top, width: right - left, height: bottom - top },
+    region: {
+      x: Math.min(1 - w, (x0 + 0.25) / original.width),
+      y: Math.min(1 - h, (y0 + 0.25) / original.height),
+      w,
+      h,
+    },
+  };
 }

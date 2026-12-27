@@ -9,6 +9,7 @@ import { AssetType, AssetVisibility, Colorspace } from 'src/enum.js';
 import { assertPublicationMotionSource } from 'src/queue/transaction.js';
 import { InpaintUnavailableError } from 'src/repositories/machine-learning.repository.js';
 import { AssetDevelopService } from 'src/services/asset-develop.service.js';
+import { cleanupOperationBox } from 'src/utils/develop-cleanup.js';
 import { defaultDevelopRecipe } from 'src/utils/develop-recipe.js';
 import { LockedKeyUnavailableError } from 'src/utils/locked-read.js';
 import { renderRawWithLibRaw } from 'src/utils/raw-renderer.js';
@@ -273,7 +274,11 @@ describe('AssetDevelopService native API gaps', () => {
         });
         vi.spyOn(sut as unknown as Admits, 'admitGeneratedArtifact').mockResolvedValue({} as never);
 
-        await sut.generateFill(authStub.user1, still.id, { region: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, feather: 0 });
+        await sut.generateFill(authStub.user1, still.id, {
+          region: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
+          feather: 0,
+          shadows: false,
+        });
 
         const [image] = mocks.machineLearning.inpaintLocal.mock.calls[0];
         expect(await sharp(image).metadata()).toMatchObject({ format: 'png', width: 400, height: 300 });
@@ -303,7 +308,7 @@ describe('AssetDevelopService native API gaps', () => {
   });
 
   describe('Clean Up Remove fills', () => {
-    const region = { region: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, feather: 0 };
+    const region = { region: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, feather: 0, shadows: false };
 
     it('sends the area with context and its mask, and admits the bounding box as a fill', async () => {
       mocks.machineLearning.inpaintLocal.mockImplementation(async (image: Buffer) => {
@@ -329,6 +334,65 @@ describe('AssetDevelopService native API gaps', () => {
       const png = call[3];
       expect(kind).toBe(AssetDevelopArtifactKind.Fill);
       expect(await sharp(png).metadata()).toMatchObject({ width: 200, height: 150, channels: 4 });
+    });
+
+    describe('with shadows', () => {
+      const withAlpha = async (image: Buffer) => {
+        const { width, height } = await sharp(image).metadata();
+        const rgba = Buffer.alloc(width! * height! * 4);
+        // The object, and a shadow that runs on to the right of it
+        for (let y = 80; y < 240; y += 1) for (let x = 90; x < 380; x += 1) rgba[(y * width! + x) * 4 + 3] = 255;
+        return sharp(rgba, { raw: { width: width!, height: height!, channels: 4 } })
+          .png()
+          .toBuffer();
+      };
+      const plain = async (image: Buffer) => sharp(image).removeAlpha().png().toBuffer();
+      const shadows = { ...region, shadows: true };
+      let admit: ReturnType<typeof vi.spyOn>;
+      const admitted = () => (admit.mock.calls[0] as unknown[])[3] as Buffer;
+
+      beforeEach(() => {
+        admit = vi
+          .spyOn(sut as unknown as Admits, 'admitGeneratedArtifact')
+          .mockResolvedValue({ id: 'f'.repeat(64), kind: AssetDevelopArtifactKind.Fill } as never);
+      });
+
+      it('keeps everything the better model changed, and says which area that is', async () => {
+        mocks.machineLearning.isInpaintHighReady.mockResolvedValue(true);
+        mocks.machineLearning.inpaintLocal.mockImplementation(withAlpha);
+        const answer = await sut.generateFill(authStub.user1, still.id, shadows);
+        expect(mocks.machineLearning.inpaintLocal.mock.calls[0][3]).toBe('objectclear');
+        expect(await sharp(admitted()).metadata()).toMatchObject({ width: 290, height: 160, channels: 4 });
+        const op = { region: answer.region } as Parameters<typeof cleanupOperationBox>[0];
+        expect(cleanupOperationBox(op, { width: 400, height: 300 })).toEqual({
+          left: 90,
+          top: 80,
+          right: 380,
+          bottom: 240,
+        });
+      });
+
+      it.each([
+        ['cannot run it', false],
+        ['fails at it', true],
+      ])('makes the ordinary fill when the server %s', async (_, ready) => {
+        mocks.machineLearning.isInpaintHighReady.mockResolvedValue(ready);
+        mocks.machineLearning.inpaintLocal.mockImplementation(async (image: Buffer, ...rest: unknown[]) => {
+          if (rest[2] === 'objectclear') throw new Error('out of memory');
+          return plain(image);
+        });
+        const answer = await sut.generateFill(authStub.user1, still.id, shadows);
+        expect(answer.region).toBeUndefined();
+        expect(await sharp(admitted()).metadata()).toMatchObject({ width: 200, height: 150 });
+        expect(mocks.machineLearning.inpaintLocal).toHaveBeenCalledTimes(ready ? 2 : 1);
+      });
+
+      it('is never used for a client that did not ask', async () => {
+        mocks.machineLearning.isInpaintHighReady.mockResolvedValue(true);
+        mocks.machineLearning.inpaintLocal.mockImplementation(plain);
+        await sut.generateFill(authStub.user1, still.id, { ...region, shadows: false });
+        expect(mocks.machineLearning.isInpaintHighReady).not.toHaveBeenCalled();
+      });
     });
 
     it('answers 503 develop_inpaint_unavailable while no inpainting model exists', async () => {

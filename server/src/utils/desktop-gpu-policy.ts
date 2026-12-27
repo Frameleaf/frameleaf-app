@@ -757,3 +757,6 @@ export async function notifyDesktopWakeListeners(deviceId: string): Promise<void
     await Promise.resolve(listener(deviceId)).catch(() => {});
   }
 }
+
+/** The high version of `inpaint` (Clean Up Remove): takes the shadow too, and needs a graphics card. */
+export const INPAINT_HIGH_MODEL_NAME = 'objectclear';

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 from typing import Any, cast
 
+from frameleaf_ml.config import clean_name
 from frameleaf_ml.models.base import InferenceModel
 from frameleaf_ml.models.clip.textual import MClipTextualEncoder, OpenClipTextualEncoder
 from frameleaf_ml.models.clip.visual import OpenClipVisualEncoder
@@ -54,6 +55,12 @@ def get_model_class(model_name: str, model_type: ModelType, model_task: ModelTas
         or (model_task == ModelTask.FACIAL_RECOGNITION and model_name == LANDMARK_REPO)
     ):
         return FaceLandmarker
+
+    if model_task == ModelTask.INPAINT and clean_name(model_name) == "objectclear":
+        # The high version of Remove, for hosts with a graphics card; every other name is LaMa's to answer.
+        from frameleaf_ml.models.object_clear import ObjectClearModel
+
+        return ObjectClearModel
 
     if isinstance(model_task, str) and isinstance(model_type, str):
         if (lazy_target := _LAZY_MODEL_ROUTES.get((model_task, model_type))) is not None:
