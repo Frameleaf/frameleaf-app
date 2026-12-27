@@ -768,6 +768,10 @@ const SmartSearchStatisticsResponseSchema = z
   })
   .meta({ id: 'SmartSearchStatisticsResponseDto' });
 
+const SmartSearchReadyResponseSchema = z
+  .object({ modelName: z.string().describe('The search model in use. Vectors made by another model do not compare') })
+  .meta({ id: 'SmartSearchReadyResponseDto' });
+
 const SearchExploreItemSchema = z
   .object({
     value: z.string().describe('Explore value'),
@@ -831,6 +835,7 @@ export class SearchFacetsResponseDto extends createZodDto(SearchFacetsResponseSc
 export class SearchHistogramDto extends createZodDto(SearchHistogramSchema) {}
 export class SearchHistogramResponseDto extends createZodDto(SearchHistogramResponseSchema) {}
 export class SmartSearchStatisticsResponseDto extends createZodDto(SmartSearchStatisticsResponseSchema) {}
+export class SmartSearchReadyResponseDto extends createZodDto(SmartSearchReadyResponseSchema) {}
 export class SearchExploreResponseDto extends createZodDto(SearchExploreResponseSchema) {}
 export class AskSearchDto extends createZodDto(AskSearchSchema) {}
 export class AskSearchResponseDto extends createZodDto(AskSearchResponseSchema) {}

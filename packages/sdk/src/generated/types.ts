@@ -25435,6 +25435,11 @@ export type SmartSearchDto = {
   withExif?: boolean;
 };
 
+export type SmartSearchReadyResponseDto = {
+  /** The search model in use. Vectors made by another model do not compare */
+  modelName: string;
+};
+
 export type SmartSearchStatisticsResponseDto = {
   /** More than 1000 assets match; total is the cap */
   capped: boolean;
@@ -32527,6 +32532,13 @@ export type SyncAssetOcrV1 = {
   y3: number;
   /** Bottom-left Y coordinate (normalized 0–1) */
   y4: number;
+};
+
+export type SyncAssetSmartSearchV1 = {
+  /** Asset whose smart search data is new or different */
+  assetId: string;
+  /** When the smart search data last changed */
+  updatedAt: string;
 };
 
 export type SyncAssetTagDeleteV1 = SyncAssetTagV1;

@@ -44,6 +44,7 @@ import type {
   SearchResponseDto,
   SearchStatisticsResponseDto,
   SmartSearchDto,
+  SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
   SpeechCapabilitiesDto,
   SpeechRevisionDto,
@@ -448,6 +449,17 @@ export function searchSmart({
     method: "POST",
     body: smartSearchDto,
   })));
+}
+
+/** Get smart search ready */
+export function readySmartSearch(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SmartSearchReadyResponseDto;
+  }>("/search/smart/ready", {
+    ...opts,
+    method: "POST",
+  }));
 }
 
 /** Smart search statistics */

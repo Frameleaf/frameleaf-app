@@ -69904,6 +69904,52 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/search/smart/ready": {
+      "post": {
+        "description": "Load the search model before the first search needs it. Send it when a search screen opens; no need to wait for it.",
+        "operationId": "readySmartSearch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchReadyResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get smart search ready",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/search/smart/statistics": {
       "post": {
         "description": "How many results a smart search body has, counted up to 1000 and flagged when capped.",
@@ -200072,6 +200118,18 @@
         },
         "type": "object"
       },
+      "SmartSearchReadyResponseDto": {
+        "properties": {
+          "modelName": {
+            "description": "The search model in use. Vectors made by another model do not compare",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modelName"
+        ],
+        "type": "object"
+      },
       "SmartSearchStatisticsResponseDto": {
         "properties": {
           "capped": {
@@ -208770,6 +208828,7 @@
               "AssetMetadataDeleteV1",
               "AssetOcrV1",
               "AssetOcrDeleteV1",
+              "AssetSmartSearchV1",
               "PartnerV1",
               "PartnerDeleteV1",
               "PartnerAssetV1",
@@ -209873,6 +209932,28 @@
         ],
         "type": "object"
       },
+      "SyncAssetSmartSearchV1": {
+        "properties": {
+          "assetId": {
+            "description": "Asset whose smart search data is new or different",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When the smart search data last changed",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "SyncAssetTagDeleteV1": {
         "$ref": "#/components/schemas/SyncAssetTagV1"
       },
@@ -210500,6 +210581,7 @@
           "AssetMetadataDeleteV1",
           "AssetOcrV1",
           "AssetOcrDeleteV1",
+          "AssetSmartSearchV1",
           "PartnerV1",
           "PartnerDeleteV1",
           "PartnerAssetV1",
@@ -211065,6 +211147,7 @@
           "AssetEditsV1",
           "AssetMetadataV1",
           "AssetOcrV1",
+          "AssetSmartSearchV1",
           "AuthUsersV1",
           "AuthUsersV2",
           "MemoriesV1",

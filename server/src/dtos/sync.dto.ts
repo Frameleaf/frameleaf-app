@@ -233,6 +233,13 @@ const SyncAssetOcrDeleteV1Schema = z
   })
   .meta({ id: 'SyncAssetOcrDeleteV1' });
 
+const SyncAssetSmartSearchV1Schema = z
+  .object({
+    assetId: z.uuidv4().describe('Asset whose smart search data is new or different'),
+    updatedAt: isoDatetimeToDate.describe('When the smart search data last changed'),
+  })
+  .meta({ id: 'SyncAssetSmartSearchV1' });
+
 const SyncAssetTrashStateV1Schema = z
   .object({
     assetId: z.uuid(),
@@ -285,6 +292,8 @@ class SyncAssetEditDeleteV1 extends createZodDto(SyncAssetEditDeleteV1Schema) {}
 class SyncAssetOcrV1 extends createZodDto(SyncAssetOcrV1Schema) {}
 @ExtraModel()
 class SyncAssetOcrDeleteV1 extends createZodDto(SyncAssetOcrDeleteV1Schema) {}
+@ExtraModel()
+class SyncAssetSmartSearchV1 extends createZodDto(SyncAssetSmartSearchV1Schema) {}
 @ExtraModel()
 class SyncAssetTrashStateV1 extends createZodDto(SyncAssetTrashStateV1Schema) {}
 @ExtraModel()
@@ -765,6 +774,7 @@ export type SyncItem = {
   [SyncEntityType.AssetExifV1]: SyncAssetExifV1;
   [SyncEntityType.AssetOcrV1]: SyncAssetOcrV1;
   [SyncEntityType.AssetOcrDeleteV1]: SyncAssetOcrDeleteV1;
+  [SyncEntityType.AssetSmartSearchV1]: SyncAssetSmartSearchV1;
   [SyncEntityType.AssetEditV1]: SyncAssetEditV1;
   [SyncEntityType.AssetEditDeleteV1]: SyncAssetEditDeleteV1;
   [SyncEntityType.PartnerAssetV2]: SyncAssetV2;
@@ -869,6 +879,7 @@ const LegacySyncAckEntityTypeSchema = z.enum([
   SyncEntityType.AssetMetadataDeleteV1,
   SyncEntityType.AssetOcrV1,
   SyncEntityType.AssetOcrDeleteV1,
+  SyncEntityType.AssetSmartSearchV1,
   SyncEntityType.PartnerV1,
   SyncEntityType.PartnerDeleteV1,
   SyncEntityType.PartnerAssetV1,

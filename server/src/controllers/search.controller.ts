@@ -26,6 +26,7 @@ import {
   SearchStatisticsResponseDto,
   SearchSuggestionRequestDto,
   SmartSearchDto,
+  SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
   StatisticsSearchDto,
 } from 'src/dtos/search.dto.js';
@@ -153,6 +154,19 @@ export class SearchController {
     @Body() body: SmartSearchDto,
   ): Promise<SmartSearchStatisticsResponseDto> {
     return this.searchService.searchSmartStatistics(auth, body);
+  }
+
+  @Post('smart/ready')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Get smart search ready',
+    description:
+      'Load the search model before the first search needs it. Send it when a search screen opens; no need to wait for it.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  readySmartSearch(@Auth() auth: AuthDto): Promise<SmartSearchReadyResponseDto> {
+    return this.searchService.readySmartSearch(auth);
   }
 
   @Post('ask')

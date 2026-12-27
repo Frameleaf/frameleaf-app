@@ -33,6 +33,7 @@ import {
   SearchSuggestionRequestDto,
   SearchSuggestionType,
   SmartSearchDto,
+  SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
   StatisticsSearchDto,
   isFullyAlbumConfined,
@@ -88,6 +89,20 @@ import {
 type AskName = { id: string; name: string };
 const NONSENSE_REACH_MS = 5 * 60_000;
 const NONSENSE_RETRY_MS = 30_000;
+const SLOW_SEARCH_MS = 1000;
+
+const startTimings = () => {
+  const start = performance.now();
+  const parts: string[] = [];
+  let last = start;
+  const mark = (part: string) => {
+    const now = performance.now();
+    parts.push(`${part} ${Math.round(now - last)}`);
+    last = now;
+  };
+  return { parts, mark, total: () => Math.round(last - start) };
+};
+type Timings = ReturnType<typeof startTimings>;
 const PLACE_PREPOSITIONS = new Set(['in', 'near', 'around', 'at', 'from', 'to']);
 const EMBEDDING_CACHE_CAPACITY = 100;
 const NONSENSE_CACHE_CAPACITY = 1000;
@@ -500,6 +515,26 @@ export class SearchService extends BaseService {
     );
   }
 
+  /**
+   * Gets smart search ready for a search about to be typed. The machine learning service unloads an idle model, so
+   * this always asks it to convert words (a cached conversion would not load anything), then measures what the first
+   * search would otherwise wait for.
+   */
+  async readySmartSearch(auth: AuthDto): Promise<SmartSearchReadyResponseDto> {
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    if (!isSmartSearchEnabled(machineLearning)) {
+      throw new BadRequestException('Smart search is not enabled');
+    }
+
+    const timings = startTimings();
+    await this.encodeQuery(auth.user.id, NONSENSE_SEARCH_TEXTS[0], machineLearning, undefined, { fresh: true });
+    timings.mark('model');
+    await this.getNonsenseReach(auth, this.getUserIdsToSearch(auth), machineLearning);
+    timings.mark('measure');
+    this.logTimings('Smart search ready', timings);
+    return { modelName: machineLearning.clip.modelName };
+  }
+
   async searchSmart(auth: AuthDto, dto: SmartSearchDto, { endless = false } = {}): Promise<SearchResponseDto> {
     if (isNewShapeRequest(dto)) {
       return this.searchSmartV3(auth, dto, endless);
@@ -520,7 +555,9 @@ export class SearchService extends BaseService {
 
     const scopedUserIds = this.getUserIdsToSearch(auth);
     const clipRead = await this.machineLearningRepository.captureClipRead();
+    const timings = startTimings();
     const queryEmbedding = await this.resolveEmbedding(auth, dto, machineLearning);
+    timings.mark('words');
     const { rank, unrelated } = await this.smartRank(
       auth,
       dto,
@@ -529,6 +566,7 @@ export class SearchService extends BaseService {
       machineLearning,
       dto.libraryScope,
     );
+    timings.mark('measure');
 
     const currentPage = dto.page ?? 1;
     const pageSize = dto.size || DEFAULT_SMART_PAGE_SIZE;
@@ -547,6 +585,8 @@ export class SearchService extends BaseService {
       },
     );
 
+    timings.mark('rank');
+    this.logTimings('Smart search', timings);
     await clipRead.assertCurrent();
 
     const firstPageCloseCount = currentPage === 1 ? this.closeMatches(dto, items, unrelated) : undefined;
@@ -745,10 +785,12 @@ export class SearchService extends BaseService {
     }
 
     const read = await this.machineLearningRepository.captureClipRead();
+    const timings = startTimings();
     const [{ filter, scope }, embedding] = await Promise.all([
       this.resolveSearchScopeV3(auth, dto),
       this.resolveEmbedding(auth, dto, machineLearning),
     ]);
+    timings.mark('words');
     const { rank, unrelated } = await this.smartRank(
       auth,
       dto,
@@ -757,6 +799,7 @@ export class SearchService extends BaseService {
       machineLearning,
       filter.libraryScope,
     );
+    timings.mark('measure');
 
     const size = dto.size ?? 100;
     const { hasNextPage, items } = await this.searchRepository.searchSmartV3(
@@ -772,6 +815,8 @@ export class SearchService extends BaseService {
       scope,
     );
 
+    timings.mark('rank');
+    this.logTimings('Smart search', timings);
     await read.assertCurrent();
     // only a first page starts at the best result
     const closeMatches = offset === 0 ? this.closeMatches(dto, items, unrelated) : undefined;
@@ -937,15 +982,26 @@ export class SearchService extends BaseService {
     throw new BadRequestException('Either `query` or `queryAssetId` must be set');
   }
 
+  /** Where a search spent its time, never what was searched. Slow ones show at the default log level. */
+  private logTimings(what: string, { parts, total }: Timings) {
+    const line = `${what} took ${total()} ms (${parts.join(', ')})`;
+    if (total() >= SLOW_SEARCH_MS) {
+      this.logger.log(line);
+    } else {
+      this.logger.debug(line);
+    }
+  }
+
   private async encodeQuery(
     ownerId: string,
     text: string,
     machineLearning: SystemConfig['machineLearning'],
     language?: string,
+    { fresh = false } = {},
   ) {
     const producer = await this.machineLearningRepository.clipCacheKey(machineLearning.clip.modelName, language);
     const key = JSON.stringify([machineLearning.clip.modelName, producer, text, language]);
-    let embedding = this.embeddingCache.get(key);
+    let embedding = fresh ? undefined : this.embeddingCache.get(key);
     if (!embedding) {
       const selection = await this.selectClipTextDestination({ ownerId });
       embedding = await this.machineLearningRepository.encodeText(selection, text, {

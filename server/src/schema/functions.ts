@@ -469,6 +469,32 @@ export const desktop_clip_producer_guard = plpgsqlTrigger(
     END`,
 );
 
+/**
+ * Records that a photo's smart search vector is new or different. Writing the same vector again, or only its
+ * producer keys, is not a change.
+ */
+export const smart_search_change_track = plpgsqlTrigger(
+  'smart_search_change_track',
+  `BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.embedding IS NOT DISTINCT FROM OLD.embedding THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO smart_search_change ("assetId") VALUES (NEW."assetId")
+    ON CONFLICT ("assetId") DO UPDATE SET "updatedAt" = clock_timestamp();
+  RETURN NULL;
+END`,
+);
+
+/** Locked photos are left out of the sync, so one that leaves Locked is sent as a change. */
+export const asset_lock_smart_search_change = plpgsqlTrigger(
+  'asset_lock_smart_search_change',
+  `BEGIN
+  UPDATE smart_search_change SET "updatedAt" = clock_timestamp()
+    WHERE "assetId" IN (SELECT "assetId" FROM OLD);
+  RETURN NULL;
+END`,
+);
+
 /** Returning an asset from design scope to personal re-emits metadata cleared by older clients. */
 export const asset_library_scope_refresh = plpgsqlTrigger(
   'asset_library_scope_refresh',
@@ -479,6 +505,7 @@ export const asset_library_scope_refresh = plpgsqlTrigger(
     UPDATE asset_face SET "updatedAt" = clock_timestamp() WHERE "assetId" = NEW.id;
     UPDATE asset_metadata SET "updatedAt" = clock_timestamp() WHERE "assetId" = NEW.id;
     UPDATE asset_ocr SET "updatedAt" = clock_timestamp() WHERE "assetId" = NEW.id;
+    UPDATE smart_search_change SET "updatedAt" = clock_timestamp() WHERE "assetId" = NEW.id;
   END IF;
   RETURN NEW;
 END`,
