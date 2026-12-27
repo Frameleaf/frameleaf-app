@@ -13708,6 +13708,19 @@
           ],
           "timing": "before",
           "scope": "row"
+        },
+        {
+          "name": "smart_search_change_track",
+          "definition": "CREATE TRIGGER smart_search_change_track AFTER INSERT OR UPDATE ON public.smart_search FOR EACH ROW EXECUTE FUNCTION smart_search_change_track()",
+          "tableName": "smart_search",
+          "functionName": "smart_search_change_track",
+          "synchronize": true,
+          "actions": [
+            "insert",
+            "update"
+          ],
+          "timing": "after",
+          "scope": "row"
         }
       ],
       "constraints": [
@@ -18765,6 +18778,19 @@
             "insert",
             "delete",
             "update"
+          ],
+          "timing": "after",
+          "scope": "statement"
+        },
+        {
+          "name": "asset_lock_smart_search_change",
+          "definition": "CREATE TRIGGER asset_lock_smart_search_change AFTER DELETE ON public.asset_lock REFERENCING OLD TABLE AS old FOR EACH STATEMENT EXECUTE FUNCTION asset_lock_smart_search_change()",
+          "tableName": "asset_lock",
+          "functionName": "asset_lock_smart_search_change",
+          "referencingOldTableAs": "old",
+          "synchronize": true,
+          "actions": [
+            "delete"
           ],
           "timing": "after",
           "scope": "statement"
@@ -67661,6 +67687,96 @@
         }
       ],
       "synchronize": true
+    },
+    {
+      "name": "smart_search_change",
+      "columns": [
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "assetId",
+          "tableName": "smart_search_change",
+          "nullable": false,
+          "isArray": false,
+          "synchronize": true
+        },
+        {
+          "type": "timestamp with time zone",
+          "primary": false,
+          "name": "updatedAt",
+          "tableName": "smart_search_change",
+          "nullable": false,
+          "isArray": false,
+          "default": "now()",
+          "synchronize": true
+        },
+        {
+          "type": "uuid",
+          "primary": false,
+          "name": "updateId",
+          "tableName": "smart_search_change",
+          "nullable": false,
+          "isArray": false,
+          "default": "uuidv7()",
+          "synchronize": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "smart_search_change_updateId_idx",
+          "definition": "CREATE INDEX \"smart_search_change_updateId_idx\" ON public.smart_search_change USING btree (\"updateId\")",
+          "tableName": "smart_search_change",
+          "columnNames": [
+            "updateId"
+          ],
+          "using": "btree",
+          "unique": false,
+          "synchronize": true
+        }
+      ],
+      "triggers": [
+        {
+          "name": "smart_search_change_updatedAt",
+          "definition": "CREATE TRIGGER \"smart_search_change_updatedAt\" BEFORE UPDATE ON public.smart_search_change FOR EACH ROW EXECUTE FUNCTION updated_at()",
+          "tableName": "smart_search_change",
+          "functionName": "updated_at",
+          "synchronize": true,
+          "actions": [
+            "update"
+          ],
+          "timing": "before",
+          "scope": "row"
+        }
+      ],
+      "constraints": [
+        {
+          "type": "primary-key",
+          "name": "smart_search_change_pkey",
+          "definition": "PRIMARY KEY (\"assetId\")",
+          "tableName": "smart_search_change",
+          "columnNames": [
+            "assetId"
+          ],
+          "synchronize": true
+        },
+        {
+          "type": "foreign-key",
+          "name": "smart_search_change_assetId_fkey",
+          "definition": "FOREIGN KEY (\"assetId\") REFERENCES asset(id) ON UPDATE CASCADE ON DELETE CASCADE",
+          "tableName": "smart_search_change",
+          "columnNames": [
+            "assetId"
+          ],
+          "referenceTableName": "asset",
+          "referenceColumnNames": [
+            "id"
+          ],
+          "onUpdate": "CASCADE",
+          "onDelete": "CASCADE",
+          "synchronize": true
+        }
+      ],
+      "synchronize": true
     }
   ],
   "sequences": [
@@ -67772,7 +67888,7 @@
     },
     {
       "name": "asset_library_scope_refresh",
-      "expression": "CREATE OR REPLACE FUNCTION public.asset_library_scope_refresh()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.\"libraryScope\" = 'design' AND NEW.\"libraryScope\" <> 'design' THEN\n    UPDATE asset_exif SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_edit SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_face SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_metadata SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_ocr SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n  END IF;\n  RETURN NEW;\nEND\n$function$\n",
+      "expression": "CREATE OR REPLACE FUNCTION public.asset_library_scope_refresh()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.\"libraryScope\" = 'design' AND NEW.\"libraryScope\" <> 'design' THEN\n    UPDATE asset_exif SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_edit SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_face SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_metadata SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE asset_ocr SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n    UPDATE smart_search_change SET \"updatedAt\" = clock_timestamp() WHERE \"assetId\" = NEW.id;\n  END IF;\n  RETURN NEW;\nEND\n$function$\n",
       "synchronize": true
     },
     {
@@ -67863,6 +67979,11 @@
     {
       "name": "user_delete_audit",
       "expression": "CREATE OR REPLACE FUNCTION public.user_delete_audit()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      INSERT INTO user_audit (\"userId\")\n      SELECT \"id\"\n      FROM OLD;\n      RETURN NULL;\n    END\n  $function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "smart_search_change_track",
+      "expression": "CREATE OR REPLACE FUNCTION public.smart_search_change_track()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'UPDATE' AND NEW.embedding IS NOT DISTINCT FROM OLD.embedding THEN\n    RETURN NULL;\n  END IF;\n  INSERT INTO smart_search_change (\"assetId\") VALUES (NEW.\"assetId\")\n    ON CONFLICT (\"assetId\") DO UPDATE SET \"updatedAt\" = clock_timestamp();\n  RETURN NULL;\nEND\n$function$\n",
       "synchronize": true
     },
     {
@@ -67968,6 +68089,11 @@
     {
       "name": "asset_edit_delete",
       "expression": "CREATE OR REPLACE FUNCTION public.asset_edit_delete()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\n    BEGIN\n      UPDATE asset\n      SET \"isEdited\" = false\n      FROM deleted_edit\n      WHERE asset.id = deleted_edit.\"assetId\" AND asset.\"isEdited\"\n        AND NOT EXISTS (SELECT FROM asset_edit edit WHERE edit.\"assetId\" = asset.id);\n      RETURN NULL;\n    END\n  $function$\n",
+      "synchronize": true
+    },
+    {
+      "name": "asset_lock_smart_search_change",
+      "expression": "CREATE OR REPLACE FUNCTION public.asset_lock_smart_search_change()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  UPDATE smart_search_change SET \"updatedAt\" = clock_timestamp()\n    WHERE \"assetId\" IN (SELECT \"assetId\" FROM OLD);\n  RETURN NULL;\nEND\n$function$\n",
       "synchronize": true
     },
     {

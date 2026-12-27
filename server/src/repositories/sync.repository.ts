@@ -16,6 +16,7 @@ import {
 } from 'src/enum.js';
 import { TagSync } from 'src/repositories/tag-sync.repository.js';
 import { DB } from 'src/schema/index.js';
+import { SmartSearchChangeTable } from 'src/schema/tables/smart-search-change.table.js';
 import { sharedViewerAlbumCover } from 'src/utils/cover-references.js';
 import {
   getHiddenContentFilter,
@@ -34,6 +35,7 @@ import {
   effectiveVisibility,
   getLockedOwnerId,
   isDefaultVisible,
+  isNotLocked,
   isTimelineVisible,
   lockedAssetIdExists,
   notLockedOrOwnedBy,
@@ -251,6 +253,7 @@ export class SyncRepository {
   assetFace: AssetFaceSync;
   assetMetadata: AssetMetadataSync;
   assetOcr: AssetOcrSync;
+  assetSmartSearch: AssetSmartSearchSync;
   authUser: AuthUserSync;
   memory: MemorySync;
   memoryToAsset: MemoryToAssetSync;
@@ -287,6 +290,7 @@ export class SyncRepository {
     this.assetFace = new AssetFaceSync(this.db);
     this.assetMetadata = new AssetMetadataSync(this.db);
     this.assetOcr = new AssetOcrSync(this.db);
+    this.assetSmartSearch = new AssetSmartSearchSync(this.db);
     this.authUser = new AuthUserSync(this.db);
     this.memory = new MemorySync(this.db);
     this.memoryToAsset = new MemoryToAssetSync(this.db);
@@ -1048,6 +1052,28 @@ class AssetOcrSync extends BaseSync {
       .where('asset.ownerId', '=', userId)
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where(syncLockRevealed(options))
+      .$call((qb) => withHiddenContentFilter(qb, options))
+      .stream();
+  }
+}
+
+/** Which photos have new or different smart search data. Locked photos never do, unlocked session or not. */
+class AssetSmartSearchSync extends BaseSync {
+  @GenerateSql({ params: [dummyQueryOptions, DummyValue.UUID], stream: true })
+  getUpserts(options: SyncQueryOptions, userId: string) {
+    // The table is kept out of `DB`: adding it takes the server over TypeScript's union limit (TS2590).
+    return this.db
+      .withTables<{ smart_search_change: SmartSearchChangeTable }>()
+      .selectFrom('smart_search_change')
+      .where('smart_search_change.updateId', '<', options.nowId)
+      .$if(!!options.ack, (qb) => qb.where('smart_search_change.updateId', '>', options.ack!.updateId))
+      .orderBy('smart_search_change.updateId', 'asc')
+      .select(['smart_search_change.assetId', 'smart_search_change.updatedAt', 'smart_search_change.updateId'])
+      .innerJoin('smart_search', 'smart_search.assetId', 'smart_search_change.assetId')
+      .innerJoin('asset', 'asset.id', 'smart_search_change.assetId')
+      .where('asset.ownerId', '=', userId)
+      .where(libraryScopePredicate(LibraryScope.Personal))
+      .where(isNotLocked('asset'))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
   }

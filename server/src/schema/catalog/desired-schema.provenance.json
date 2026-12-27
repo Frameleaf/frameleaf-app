@@ -1,14 +1,14 @@
 {
-  "sourceCommit": "a721cb9bdb0232d4957dea895d9b192124d51594",
+  "sourceCommit": "817af1a9c0101f39c82e4314945342a913e8e937",
   "sourceHashes": {
-    "src/enum.ts": "5eaab4600f4bdd718eeae4f62e93a9e4bf20d0b11a3302d51b72d96492e32c6e",
+    "src/enum.ts": "753f10176e0aabc2da49cd7ef69f07252c7b972cb8cf9f97b81452a02a15253f",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
     "src/library-import/state-schema.ts": "b4d13d8e68b85c68a14257f56062df1f4efdd7a929918f21af225fa6b4998408",
     "src/queue/schema.ts": "1dfa48bb7b9103a44699afe3add76f0187b17307dac6c41bba55281772c00963",
     "src/schema/enums.ts": "ff31c21517fdf8f86856d8522dfe3e702d59fe14991c3e387fafd696dc6c9d22",
     "src/schema/frameleaf-feature-schema.ts": "614f74e6db916dafd546950598de1d4e064a434b5e30982539a216890902652c",
-    "src/schema/functions.ts": "83eadeb99ea2d19f2998c4a52332ce39b02a58ee61613019f1497b9013f7cac1",
-    "src/schema/index.ts": "b2877baa1687971b822133c8cbd7198ea773cd30c9bd88876e606760cb179dc1",
+    "src/schema/functions.ts": "5f593be50b279a91053c0ea22ddae64b823183862adb9c773508a911d5835bbe",
+    "src/schema/index.ts": "8ce9c62bbf1f4c89d831d353705ee655a75118cd88a613485afcb9dbba870440",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/account-request.table.ts": "e9d501d74377b81b215b2d0023919056e771e1e7940e4e99f1ba221e2f3e2772",
@@ -56,7 +56,7 @@
     "src/schema/tables/asset-job-status.table.ts": "502e60af533852b41ca3a552e1e5e7a04b2ca65ccd8a10c4cbd82db56b33fde3",
     "src/schema/tables/asset-ledger.table.ts": "9b771c7cbc5f8f06d3f25e53bb7699553a659184fa6c745de75753bfe1ed8d54",
     "src/schema/tables/asset-local-effect.table.ts": "5f45865af1335a7b60e3c71f3e760a2afb60751f79e392172ecac216bd18feac",
-    "src/schema/tables/asset-lock.table.ts": "ac89b89b79fd17451f26ffc8e209a2f512739288930fac32a2712ceb035a721e",
+    "src/schema/tables/asset-lock.table.ts": "04bcc7cec51324f4208a814dd923cc93d7f23d845b9f72e25cf0490a36e3cf94",
     "src/schema/tables/asset-metadata-audit.table.ts": "096eeba73da0f7bfe0cd0b19e91a2ddcebffb28b3196a3743749314fbdaa020d",
     "src/schema/tables/asset-metadata.table.ts": "3be8b96dca04c6bf491008828e0dc629c0054dad773152d5336fd87d30d5edab",
     "src/schema/tables/asset-ocr-audit.table.ts": "a9390b52c566bc35e931c1ed932b483f9f07983cca4ad0c7c7f74ab9f941bf81",
@@ -196,8 +196,9 @@
     "src/schema/tables/smart-album-asset.table.ts": "e427622f02602228f53f3c4451ea8ba9dfdc529a03864a948c60d090954da25e",
     "src/schema/tables/smart-album-exclusion.table.ts": "921885e9bdcff1608f487d63513fa798203686d912cf1602e988290f415fb5cd",
     "src/schema/tables/smart-album.table.ts": "1278d23989b9eb8963f0f727e2be5885a15ea0d5f71f53c6fbce7910643078a0",
+    "src/schema/tables/smart-search-change.table.ts": "9ec2a02206f1d79abc724beecd62c128002643f1c98c1d0c8ad11ad0779b2630",
     "src/schema/tables/smart-search-description.table.ts": "b13792742c8ad02597a6559388256ebdc14b5c8a1343dec172f75d79ba6f9f58",
-    "src/schema/tables/smart-search.table.ts": "e1394cdcb92b01b2868844e38e5acd1d92a7a7eff4a29bab5774ba03123fe331",
+    "src/schema/tables/smart-search.table.ts": "56e331c74c14d3c064534a065af55be2d99b399d10fca334c0cf3961418e4c51",
     "src/schema/tables/source-resource-read.table.ts": "0a8add85873edc03434d56cdad39a78f8c755e707767520863f8c7177f05d748",
     "src/schema/tables/source-resource.table.ts": "7ed73669f874473c06033206069335260d596ef0d1920960796a0cac945f4011",
     "src/schema/tables/speech.table.ts": "cb0855fe9463bbb2591c7482cb5ae20559098411cd323e72a73972cdcef5c5da",
@@ -242,6 +243,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "1b87767a3a816107c7571607e2ed169b4969565c4c904b7b11ad2bd9a3cc9436",
-  "rawMetadataSha256": "ccf7a5e184cafdff6a46d6ddd849c209f19c718c0551a016cbb012a55d1ec7da"
+  "dumpSha256": "cf7e7e4ceb727c40408993f35ede8e7027c72fa8b2a030fe82e384bb0a57ef9f",
+  "rawMetadataSha256": "8b206ae08ce9d3eb2fdfe285b7594a65941e01451348e73abe56ee6d63a029a7"
 }

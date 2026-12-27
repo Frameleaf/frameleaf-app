@@ -29,12 +29,21 @@ const PRODUCER_GUARD_TRIGGER: sql.TriggerFunctionOptions = {
   function: fn.desktop_clip_producer_guard,
 };
 
+const CHANGE_TRACK_TRIGGER: sql.TriggerFunctionOptions = {
+  name: 'smart_search_change_track',
+  timing: 'after',
+  actions: ['insert', 'update'],
+  scope: 'row',
+  function: fn.smart_search_change_track,
+};
+
 /** Frameleaf 1.4.0 CLIP semantic embedding store and producer provenance guard. */
 @sql.Table({ name: 'smart_search' })
 @sql.Index(CLIP_HNSW_INDEX)
 @sql.Index(PRODUCER_ADMISSION_KEY_INDEX)
 @sql.Check(PRODUCER_MODEL_KEY_CHECK)
 @sql.TriggerFunction(PRODUCER_GUARD_TRIGGER)
+@sql.TriggerFunction(CHANGE_TRACK_TRIGGER)
 export class SmartSearchTable {
   @sql.ForeignKeyColumn(() => AssetTable, { primary: true, onDelete: 'CASCADE' })
   assetId!: string;

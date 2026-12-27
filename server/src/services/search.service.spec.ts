@@ -540,6 +540,33 @@ function suiteBlock_1() {
         await expect(attempt).rejects.toThrow(new BadRequestException('Smart search is not enabled'));
       }
     }
+    describe('getting ready', () => {
+      it('converts words every time, so a model unloaded while idle is loaded again', async () => {
+        await expect(sut.readySmartSearch(authStub.user1)).resolves.toEqual({ modelName: expect.any(String) });
+        const first = mocks.machineLearning.encodeText.mock.calls.length;
+        await sut.readySmartSearch(authStub.user1);
+        expect(mocks.machineLearning.encodeText.mock.calls.length).toBe(first + 1);
+      });
+
+      it('measures what the first search would wait for', async () => {
+        mocks.search.searchSmartV3.mockResolvedValue({ hasNextPage: false, items: [] });
+        mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+        mocks.search.getNearestSearchDistance.mockResolvedValue(0.95);
+        await sut.readySmartSearch(authStub.user1);
+        const encoded = mocks.machineLearning.encodeText.mock.calls.length;
+
+        await sut.searchSmart(authStub.user1, { filter: {}, query: 'lake' });
+        expect(mocks.machineLearning.encodeText.mock.calls.length).toBe(encoded + 1);
+        expect(mocks.search.getNearestSearchDistance).toHaveBeenCalledTimes(NONSENSE_SEARCH_TEXTS.length);
+      });
+
+      it('is refused when smart search is off', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { clip: { enabled: false } } });
+        await expect(sut.readySmartSearch(authStub.user1)).rejects.toThrow('Smart search is not enabled');
+        expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
+      });
+    });
+
     describe('close matches (FL-1393)', () => {
       const ranked = (...distances: number[]) => ({
         hasNextPage: false,

@@ -3243,6 +3243,7 @@ export enum SyncRequestType {
   AssetEditsV1 = 'AssetEditsV1',
   AssetMetadataV1 = 'AssetMetadataV1',
   AssetOcrV1 = 'AssetOcrV1',
+  AssetSmartSearchV1 = 'AssetSmartSearchV1',
   AuthUsersV1 = 'AuthUsersV1',
   AuthUsersV2 = 'AuthUsersV2',
   MemoriesV1 = 'MemoriesV1',
@@ -3327,6 +3328,7 @@ export enum SyncEntityType {
   AssetMetadataDeleteV1 = 'AssetMetadataDeleteV1',
   AssetOcrV1 = 'AssetOcrV1',
   AssetOcrDeleteV1 = 'AssetOcrDeleteV1',
+  AssetSmartSearchV1 = 'AssetSmartSearchV1',
 
   // Partners
   PartnerV1 = 'PartnerV1',

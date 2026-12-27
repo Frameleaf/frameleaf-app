@@ -1,8 +1,9 @@
-import { Column, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
+import { AfterDeleteTrigger, Column, ForeignKeyColumn, Table } from '@frameleaf/sql-tools';
 import type { Generated, Timestamp } from '@frameleaf/sql-tools';
 import { TimelineChangeTrigger } from 'src/decorators.js';
 import { AssetLockReason, AssetVisibility } from 'src/enum.js';
 import { asset_visibility_enum } from 'src/schema/enums.js';
+import { asset_lock_smart_search_change } from 'src/schema/functions.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 
@@ -17,6 +18,12 @@ import { UserTable } from 'src/schema/tables/user.table.js';
  */
 @Table('asset_lock')
 @TimelineChangeTrigger('asset_lock_timeline_change')
+@AfterDeleteTrigger({
+  name: 'asset_lock_smart_search_change',
+  scope: 'statement',
+  function: asset_lock_smart_search_change,
+  referencingOldTableAs: 'old',
+})
 export class AssetLockTable {
   @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', onUpdate: 'CASCADE', primary: true })
   assetId!: string;

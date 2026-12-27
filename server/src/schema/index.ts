@@ -17,6 +17,7 @@ import {
   asset_face_audit,
   asset_face_updated_at,
   asset_library_scope_refresh,
+  asset_lock_smart_search_change,
   asset_metadata_audit,
   asset_ocr_delete_audit,
   asset_print_back_not_shared,
@@ -34,6 +35,7 @@ import {
   person_group_delete_audit,
   photo_location_invalidate,
   session_updated_at,
+  smart_search_change_track,
   stack_delete_audit,
   studio_project_updated_at,
   timeline_change_log,
@@ -341,6 +343,7 @@ import { SharedSpaceVisitTable } from 'src/schema/tables/shared-space-visit.tabl
 import { SmartAlbumAssetTable } from 'src/schema/tables/smart-album-asset.table.js';
 import { SmartAlbumExclusionTable } from 'src/schema/tables/smart-album-exclusion.table.js';
 import { SmartAlbumTable } from 'src/schema/tables/smart-album.table.js';
+import { SmartSearchChangeTable } from 'src/schema/tables/smart-search-change.table.js';
 import { SmartSearchDescriptionTable } from 'src/schema/tables/smart-search-description.table.js';
 import { SmartSearchTable } from 'src/schema/tables/smart-search.table.js';
 import { SourceOriginalTable, SourceResourceReadTable } from 'src/schema/tables/source-resource-read.table.js';
@@ -715,6 +718,8 @@ export class ImmichDatabase {
     SmartAlbumAssetTable,
     SmartAlbumExclusionTable,
     SmartSearchTable,
+    // kept out of `DB` below, which sits at TypeScript's union limit
+    SmartSearchChangeTable,
     SmartSearchDescriptionTable,
     StackTable,
     StackAuditTable,
@@ -837,6 +842,8 @@ export class ImmichDatabase {
     asset_face_audit,
     asset_face_updated_at,
     asset_ocr_delete_audit,
+    asset_lock_smart_search_change,
+    smart_search_change_track,
     album_user_delete,
     timeline_change_log,
   ];

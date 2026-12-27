@@ -323,6 +323,7 @@ export const SYNC_TYPES_ORDER = [
   SyncRequestType.AssetMetadataV1,
   SyncRequestType.AssetEditsV1,
   // High-volume per-item streams run last so core media and details land first.
+  SyncRequestType.AssetSmartSearchV1,
   SyncRequestType.AssetTrashStatesV1,
   SyncRequestType.TagsV1,
   SyncRequestType.AssetTagsV1,
@@ -529,6 +530,7 @@ export class SyncService extends BaseService {
         });
       },
       [SyncRequestType.AssetOcrV1]: () => this.syncAssetOcrV1(options, response, checkpointMap, auth),
+      [SyncRequestType.AssetSmartSearchV1]: () => this.syncAssetSmartSearchV1(options, response, checkpointMap, auth),
     };
 
     for (const type of SYNC_TYPES_ORDER) {
@@ -826,6 +828,20 @@ export class SyncService extends BaseService {
       response,
       upsertType,
       this.syncRepository.assetOcr.getUpserts({ ...options, ack: checkpointMap[upsertType] }, auth.user.id),
+    );
+  }
+
+  private async syncAssetSmartSearchV1(
+    options: SyncQueryOptions,
+    response: Writable,
+    checkpointMap: CheckpointMap,
+    auth: AuthDto,
+  ) {
+    const upsertType = SyncEntityType.AssetSmartSearchV1;
+    await streamUpserts(
+      response,
+      upsertType,
+      this.syncRepository.assetSmartSearch.getUpserts({ ...options, ack: checkpointMap[upsertType] }, auth.user.id),
     );
   }
 
