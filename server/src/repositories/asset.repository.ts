@@ -1619,6 +1619,21 @@ export class AssetRepository {
     return rows.flatMap(({ checksum }) => (checksum ? [checksum] : []));
   }
 
+  /** FL-2458: the account that last permanently deleted a photo with these contents while it was Locked, if any. */
+  // ponytail: no index on the checksum alone, one scan per file in a folder no account uses; add one if slow
+  async getLockedDeletionOwner(checksums: Buffer[]): Promise<string | undefined> {
+    const deletion = await this.db
+      .selectFrom('asset_backup_deletion')
+      .select('ownerId')
+      .where('checksum', 'in', checksums)
+      .where('checksumAlgorithm', 'in', ['sha256', 'sha1'])
+      .where('wasLocked', '=', true)
+      .orderBy('deletedAt', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    return deletion?.ownerId;
+  }
+
   private trashedSince(ownerId: string, since: Date, includeLocked: boolean, privacy: HiddenContentQueryOptions) {
     return this.db
       .selectFrom('asset')

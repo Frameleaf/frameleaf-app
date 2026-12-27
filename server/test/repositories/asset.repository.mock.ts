@@ -103,6 +103,7 @@ export function newAssetRepositoryMock(): AssetRepositoryMock {
     getByChecksumsForAnyOwner: vi.fn(),
     getUploadAssetIdByChecksum: vi.fn(),
     getUploadSkipped: resolvedArray(),
+    getLockedDeletionOwner: vi.fn().mockResolvedValue(undefined),
     getUploadSkipList: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     allowUploadSkips: vi.fn().mockResolvedValue(0),
     countUploadedOriginals: vi.fn().mockResolvedValue(0),

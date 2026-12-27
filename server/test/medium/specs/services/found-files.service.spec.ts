@@ -286,6 +286,41 @@ describe('files found on the drive', () => {
     });
   });
 
+  it.each([true, false])(
+    'shows the file of a permanently deleted Locked photo in a folder no account uses to its account only (put back: %s)',
+    async (putBack) => {
+      const { ctx, sut, settings, photo, write, check, row, originalPath, user, auth } = await setup();
+      settings.putBackFoundFiles = putBack;
+      const deleted = async (visibility: AssetVisibility) => {
+        const { bytes, sha256 } = photo();
+        const at = join(StorageCore.getLibraryFolder(user), `${randomUUID()}.jpg`);
+        const values = { ownerId: user.id, originalPath: at, checksum: sha256, visibility };
+        const { asset } = await ctx.newAsset({ ...values, checksumAlgorithm: ChecksumAlgorithm.sha256File });
+        await db.deleteFrom('asset').where('id', '=', asset.id).execute();
+        return { file: await write(randomUUID(), bytes), values };
+      };
+      const [locked, open] = [await deleted(AssetVisibility.Locked), await deleted(AssetVisibility.Timeline)];
+      await expect(check(locked.file, open.file)).resolves.toEqual([]);
+      await expect(check(locked.file, open.file)).resolves.toEqual([]);
+
+      const left = await row(locked.file);
+      expect(left).toMatchObject({ outcome: 'left', ownerId: user.id });
+      await expect(sut.getFile({ user: { id: randomUUID() } } as AuthDto, left.id)).rejects.toThrow('another account');
+      await expect(sut.getFile(auth, left.id)).resolves.toBeDefined();
+      await expect(row(open.file)).resolves.toMatchObject({ outcome: 'needs', ownerId: null });
+
+      // the same photo uploaded again, not Locked, and lost: the file goes back under it
+      const { asset } = await ctx.newAsset({
+        ...locked.values,
+        visibility: AssetVisibility.Timeline,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+      });
+      settings.putBackFoundFiles = true;
+      await expect(check(locked.file)).resolves.toEqual([locked.file]);
+      await expect(originalPath(asset.id)).resolves.toBe(locked.file);
+    },
+  );
+
   it('puts no other copy back after a person undid one, until that person asks', async () => {
     const { ctx, sut, photo, write, check, row, originalPath, user, auth } = await setup();
     const { bytes, sha256 } = photo();

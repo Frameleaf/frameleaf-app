@@ -2211,6 +2211,19 @@ describe(MediaHealthService.name, () => {
           });
         });
 
+        it.each([{}, { compareOnly: true }])(
+          'names the account whose deleted Locked photo a file in a folder no account uses was (%o)',
+          async (options) => {
+            vi.mocked(mocks.asset.getLockedDeletionOwner).mockResolvedValue('user-2');
+            vi.mocked(mocks.asset.getByChecksumsForAnyOwner).mockResolvedValue([]);
+            await expect(sut.placeUntrackedFile(null, file, mtime, digests, 0, options)).resolves.toEqual({
+              outcome: 'was-deleted',
+              ownerId: 'user-2',
+            });
+            expect(mocks.asset.getLockedDeletionOwner).toHaveBeenCalledExactlyOnceWith([digests.sha1, digests.sha256]);
+          },
+        );
+
         it('does not take a photo it could not finish adding for one a person deleted', async () => {
           vi.mocked(mocks.asset.upsertExif).mockRejectedValueOnce(new Error('database unavailable'));
           await expect(place([])).rejects.toThrow('database unavailable');

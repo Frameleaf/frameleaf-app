@@ -200,8 +200,11 @@ export type UntrackedPlacement =
   | { outcome: 'spare'; assetId?: string; ownerId?: string }
   | { outcome: 'added'; assetId: string }
   | { outcome: 'no-owner' }
-  /** FL-2458: the folder's own account permanently deleted this photo, so it is not added by itself. */
-  | { outcome: 'was-deleted' }
+  /**
+   * FL-2458: the folder's own account permanently deleted this photo, so it is not added by itself. `ownerId` is set
+   * in a folder no account uses: the account that deleted the photo while it was Locked.
+   */
+  | { outcome: 'was-deleted'; ownerId?: string }
   /** FL-2458: the file may only be matched and no photo has its contents, or it changed since it was read. */
   | { outcome: 'no-match' }
   | { outcome: 'over-limit' }
@@ -5753,8 +5756,13 @@ export class MediaHealthService {
     if (copied) {
       return spare(copied);
     }
+    if (!owner && options.matchOnly) {
+      return { outcome: 'no-match' };
+    }
     if (!owner) {
-      return { outcome: options.matchOnly ? 'no-match' : 'no-owner' };
+      // FL-2458: a photo that was deleted while it was Locked stays its account's to see
+      const deletedBy = await this.assetRepository.getLockedDeletionOwner(checksums);
+      return deletedBy ? { outcome: 'was-deleted', ownerId: deletedBy } : { outcome: 'no-owner' };
     }
     if (await this.forkSchemaRepository.hasAssetChecksum(owner.id, digests.sha1, digests.sha256)) {
       return { outcome: 'spare' };
