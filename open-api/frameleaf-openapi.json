@@ -141141,7 +141141,7 @@
             "type": "integer"
           },
           "damaged": {
-            "description": "Damaged orphans moved to Unused files",
+            "description": "Damaged orphans, left where they are",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -141159,7 +141159,7 @@
             "type": "integer"
           },
           "orphanDuplicates": {
-            "description": "Orphans whose content the owner already had",
+            "description": "Orphans that were a spare copy of a photo their owner has, moved to Unused files",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -141177,7 +141177,7 @@
             "type": "integer"
           },
           "photosRecovered": {
-            "description": "Orphans brought back as photos",
+            "description": "Orphans added to a library as photos",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -142585,6 +142585,34 @@
         ],
         "type": "object"
       },
+      "IntegrityMissingKindsDto": {
+        "properties": {
+          "originals": {
+            "description": "Original photos and videos",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remakeable": {
+            "description": "Files Frameleaf can make again, such as previews",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sidecars": {
+            "description": "XMP files",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "originals",
+          "remakeable",
+          "sidecars"
+        ],
+        "type": "object"
+      },
       "IntegrityOverviewResponseDto": {
         "properties": {
           "damaged": {
@@ -142605,6 +142633,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "missingKinds": {
+            "$ref": "#/components/schemas/IntegrityMissingKindsDto",
+            "description": "The missing files by kind; together they equal missing"
           },
           "rawToMatch": {
             "description": "Missing photos whose original is a RAW file",
@@ -142643,6 +142675,7 @@
           "damaged",
           "history",
           "missing",
+          "missingKinds",
           "rawToMatch",
           "running",
           "stray",

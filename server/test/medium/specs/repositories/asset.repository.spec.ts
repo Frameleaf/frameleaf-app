@@ -1,4 +1,5 @@
-import { Kysely, sql } from 'kysely';
+import { CompiledQuery, Kysely, sql } from 'kysely';
+import { randomBytes } from 'node:crypto';
 import { AssetFileType, AssetOrder, AssetOrderBy, AssetVisibility, CalendarHeatmapType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -809,6 +810,51 @@ describe(AssetRepository.name, () => {
       await expect(countFor()).resolves.toBe(2);
       await expect(countFor(factory.uuid())).resolves.toBe(2);
       await expect(countFor(user.id)).resolves.toBe(3);
+    });
+  });
+
+  describe('getByChecksumsForAnyOwner (FL-2458)', () => {
+    it('finds the photos of every account with these contents, and says whose they are and which are Locked', async () => {
+      const { ctx, repo } = createAssetHarness();
+      const { user: one } = await ctx.newUser();
+      const { user: two } = await ctx.newUser();
+      const checksum = randomBytes(32);
+      const { asset: open } = await ctx.newAsset({ ownerId: one.id, checksum });
+      const { asset: locked } = await ctx.newAsset({ ownerId: two.id, checksum, visibility: AssetVisibility.Locked });
+      await ctx.newAsset({ ownerId: one.id });
+
+      const rows = await repo.getByChecksumsForAnyOwner([randomBytes(20), checksum]);
+
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: open.id, ownerId: one.id, isLocked: false }),
+          expect.objectContaining({ id: locked.id, ownerId: two.id, isLocked: true }),
+        ]),
+      );
+    });
+
+    it('looks the contents up in the checksum index', async () => {
+      const queries: CompiledQuery[] = [];
+      const db = await getKyselyDB(undefined, (event) => {
+        if (event.level === 'query') {
+          queries.push(event.query);
+        }
+      });
+      try {
+        await new AssetRepository(db).getByChecksumsForAnyOwner([randomBytes(20), randomBytes(32)]);
+        const query = queries.find(({ sql }) => sql.includes('"checksum" in'))!;
+        const plan = await db.transaction().execute(async (tx) => {
+          await sql`set local enable_seqscan = off`.execute(tx);
+          const { rows } = await tx.executeQuery<Record<string, string>>(
+            CompiledQuery.raw(`EXPLAIN ${query.sql}`, [...query.parameters]),
+          );
+          return rows.map((row) => row['QUERY PLAN']).join('\n');
+        });
+        expect(plan).toContain('asset_checksum_idx');
+      } finally {
+        await db.destroy();
+      }
     });
   });
 

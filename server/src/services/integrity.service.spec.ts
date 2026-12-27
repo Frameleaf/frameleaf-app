@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { ChecksumAlgorithm, IntegrityReport, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { IntegrityService, csvText } from 'src/services/integrity.service.js';
@@ -755,6 +756,7 @@ function runIntegrityServiceSpecs() {
     it('says one count per kind, the folders that cannot be reached, what runs now and the recent checks', async () => {
       mocks.integrityReport.getFindingsOverview.mockResolvedValue({
         missing: 4,
+        missingKinds: { originals: 2, sidecars: 1, remakeable: 1 },
         damaged: 1,
         unreadable: 1,
         stray: 0,
@@ -790,6 +792,7 @@ function runIntegrityServiceSpecs() {
 
       await expect(sut.getIntegrityOverview()).resolves.toEqual({
         missing: 4,
+        missingKinds: { originals: 2, sidecars: 1, remakeable: 1 },
         damaged: 1,
         unreadable: 1,
         stray: 0,
@@ -805,6 +808,7 @@ function runIntegrityServiceSpecs() {
     it('stops: waiting checks leave the queue, the running ones end as stopped, findings stay', async () => {
       mocks.integrityReport.getFindingsOverview.mockResolvedValue({
         missing: 4,
+        missingKinds: { originals: 2, sidecars: 1, remakeable: 1 },
         damaged: 1,
         unreadable: 1,
         stray: 0,
@@ -1197,11 +1201,22 @@ function runIntegrityServiceSpecs() {
   });
 
   describe('batch integrity report deletion', () => {
-    it('unlinks only unreferenced paths via the reference-counted guard and deletes both reports', async () => {
-      const stillReferenced = '/data/upload/admin/ab/asset.mov';
-      const unreferenced = '/data/upload/orphan.mov';
+    const ID = 'a1b2c3d4-0000-4000-8000-000000000009';
+    const preview = `/data/thumbs/u/a1/b2/${ID}_preview.jpeg`;
+
+    beforeEach(() => {
+      StorageCore.setMediaLocation('/data');
       mocks.storage.unlink.mockResolvedValue();
       mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
+      mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (_, performUnlink) => {
+        await performUnlink();
+        return { deleted: true, references: 0 };
+      });
+    });
+
+    it('unlinks only unreferenced paths via the reference-counted guard and deletes both reports', async () => {
+      const stillReferenced = `/data/encoded-video/admin/ab/cd/${ID}.mp4`;
+      const unreferenced = `/data/encoded-video/admin/ab/cd/${ID}-studio-hdr-${ID}.mp4`;
       mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (candidatePath, performUnlink) => {
         if (candidatePath === stillReferenced) {
           return { deleted: false, references: 1 };
@@ -1223,6 +1238,50 @@ function runIntegrityServiceSpecs() {
       });
       expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(unreferenced);
       expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['tracked-rep', 'untracked-rep']);
+    });
+
+    it('keeps real media and its report, and deletes a preview Frameleaf made', async () => {
+      await sut.handleDeleteIntegrityReports({
+        reports: [
+          { id: 'r1', path: '/data/upload/u/IMG_1.JPG' },
+          { id: 'r2', path: preview },
+          { id: 'r3', path: `/data/encoded-video/u/a1/b2/${ID}-MP.mp4` },
+        ] as never,
+      });
+
+      expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(preview);
+      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['r2']);
+    });
+
+    it('keeps a preview whose photo is missing or damaged', async () => {
+      mocks.foundFile.troubledAssetIds.mockResolvedValue(new Set([ID]));
+
+      await sut.handleDeleteIntegrityReports({ reports: [{ id: 'r2', path: preview }] as never });
+
+      expect(mocks.foundFile.troubledAssetIds).toHaveBeenCalledWith([ID]);
+      expect(mocks.physicalFile.deleteUnreferencedPath).not.toHaveBeenCalled();
+      // the database refuses an empty list
+      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
+    });
+
+    it('keeps what is in a folder Frameleaf works in or streams from (FL-2458)', async () => {
+      const reports = [
+        { id: 'work', path: `/data/thumbs/u/a1/b2/restore_${ID}_work/${ID}_chunk.png` },
+        { id: 'stream', path: `/data/encoded-video/u/a1/b2/${ID}/0/${ID}.mp4` },
+      ];
+
+      await sut.handleDeleteIntegrityReports({ reports: reports as never });
+
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+    });
+
+    it('deletes a face picture, which is named after a person', async () => {
+      const face = `/data/thumbs/u/a1/b2/${ID}.jpeg`;
+      mocks.foundFile.troubledAssetIds.mockResolvedValue(new Set([ID]));
+
+      await sut.handleDeleteIntegrityReports({ reports: [{ id: 'face', path: face }] as never });
+
+      expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(face);
     });
 
     it('streams all property buckets when handleDeleteAllIntegrityReports receives no filter', async () => {

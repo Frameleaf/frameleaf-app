@@ -111,6 +111,7 @@ describe('Library care inside a run', () => {
       setRetainedPath: vi.fn().mockResolvedValue(undefined),
       isOriginalPathInUse: vi.fn().mockResolvedValue(false),
       appendSteps: vi.fn().mockResolvedValue(undefined),
+      clearChangedReport: vi.fn(),
       settleFinding: vi.fn().mockResolvedValue(true),
       listSteps: vi.fn().mockResolvedValue([]),
     };
@@ -153,7 +154,13 @@ describe('Library care inside a run', () => {
       { restoreLostOriginal: vi.fn().mockResolvedValue({ outcome: 'not-in-backup' }) } as never,
       mocks.session as never,
       { requestRepair: vi.fn().mockResolvedValue([]) } as never,
-      { getByPaths: vi.fn().mockResolvedValue([]), remember: vi.fn().mockResolvedValue(undefined) } as never,
+      {
+        getByPaths: vi.fn().mockResolvedValue([]),
+        remember: vi.fn().mockResolvedValue(undefined),
+        getByDigests: vi.fn().mockResolvedValue([]),
+        isPutBackUndone: vi.fn().mockResolvedValue(false),
+      } as never,
+      { findByChecksum: vi.fn().mockResolvedValue([]) } as never,
     );
     return { sut, asset, repository, integrity };
   };

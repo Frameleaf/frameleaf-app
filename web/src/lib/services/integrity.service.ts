@@ -17,7 +17,8 @@ const INTEGRITY_REPORT_CONFIG = {
     bulkJob: ManualJobName.IntegrityUntrackedFilesDeleteAll,
     bulkActionKey: 'admin.frameleaf_maintenance_report_act_untracked',
     bulkActionLabelKey: 'admin.frameleaf_maintenance_report_act_untracked_label',
-    bulkTitleKey: 'admin.frameleaf_maintenance_report_act_untracked_title',
+    // no count: the list also holds photos, which stay
+    bulkTitleKey: 'admin.frameleaf_maintenance_report_act_untracked',
     bulkPromptKey: 'admin.frameleaf_maintenance_report_delete_untracked',
     findingActionKey: 'admin.frameleaf_maintenance_finding_act_untracked',
     findingTitleKey: 'admin.frameleaf_maintenance_finding_act_untracked_title',

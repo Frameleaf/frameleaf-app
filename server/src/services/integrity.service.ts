@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { basename, dirname, extname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type {
   IIntegrityDeleteReportTypeJob,
@@ -41,11 +42,15 @@ import {
   StorageFolder,
   SystemMetadataKey,
 } from 'src/enum.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { accountFolders, ownerOfFolder } from 'src/services/found-files.service.js';
 import { advanceExecutionProgress, executionSignal } from 'src/utils/execution-signal.js';
 import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
+import { madeFile } from 'src/utils/made-file.js';
+import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, handlePromiseError } from 'src/utils/misc.js';
 import { unreachableRoots } from 'src/utils/storage-reach.js';
@@ -60,6 +65,7 @@ const CHECKSUM_REFRESH_CONCURRENCY = 4;
 const UNIFIED_SCAN_PROGRESS_EVERY = 2000;
 const UNIFIED_SCAN_LIVENESS_MS = 30_000;
 const RESOLVED_REPORT_BATCH_SIZE = 1000;
+const FIX_REPORTED_PAGE_SIZE = 1000;
 const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
 const normalizeRootPath = (root: string): string => root.replace(/\/+$/, '') || '/';
@@ -129,6 +135,9 @@ export const csvText = (value: string | null): string => {
 
 @Injectable()
 export class IntegrityService extends BaseService {
+  @Inject(FoundFileRepository)
+  private foundFileRepository!: FoundFileRepository;
+
   private cronsRegistered = false;
 
   /**
@@ -224,6 +233,7 @@ export class IntegrityService extends BaseService {
 
     return {
       missing: counts.missing,
+      missingKinds: counts.missingKinds,
       damaged: counts.damaged,
       unreadable: counts.unreadable,
       stray: counts.stray,
@@ -271,8 +281,25 @@ export class IntegrityService extends BaseService {
     return Readable.from(serializeCsv());
   }
 
-  async getIntegrityReportFile(id: string): Promise<FileDownloadResponse> {
+  /**
+   * FL-2458: a file is its account's to download, an administrator's too only when it is nobody's. An account that
+   * is being deleted still has its folder.
+   */
+  async getIntegrityReportFile(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     const { path } = await this.integrityRepository.getById(id);
+    const ownerId =
+      (await this.integrityRepository.getReportPhotoOwner(id)) ??
+      (await this.foundFileRepository.getOwnerByPath(path)) ??
+      ownerOfFolder(
+        (await this.userRepository.getList({ withDeleted: true })).map((user) => ({
+          id: user.id,
+          folders: accountFolders(user),
+        })),
+        path,
+      )?.id;
+    if (ownerId && ownerId !== auth.user.id) {
+      throw new ForbiddenException('This file belongs to another account');
+    }
     return new FileDownloadResponse({
       path,
       fileName: basename(path),
@@ -583,6 +610,9 @@ export class IntegrityService extends BaseService {
       date: lastCreatedAt?.toISOString(),
     });
     logProgress();
+    if (!stopped) {
+      await this.fixReported(IntegrityReport.ChecksumFail);
+    }
 
     if (lastCreatedAt) {
       this.logger.log(`Finished checksum job, will continue from ${lastCreatedAt.toISOString()}.`);
@@ -705,12 +735,24 @@ export class IntegrityService extends BaseService {
       await this.assetRepository.deleteFiles(fileReports.map(({ fileAssetId }) => ({ id: fileAssetId! })));
     }
 
+    let kept = 0;
     if (pathReports.length > 0) {
-      const tracked = await this.integrityRepository.getTrackedPaths(pathReports.map(({ path }) => path));
+      // FL-2458: a whole list removes only what Frameleaf made. Any other file may be somebody's only copy,
+      // and so may the preview of a photo whose original is missing or damaged.
+      const made = pathReports.map((report) => ({ report, file: madeFile(report.path) }));
+      const troubled = await this.foundFileRepository.troubledAssetIds(
+        made.flatMap(({ file }) => (file?.kind === 'photo' ? [file.id] : [])),
+      );
+      const removable = made
+        .filter(({ file }) => file && (file.kind === 'face' || !troubled.has(file.id)))
+        .map(({ report }) => report);
+      kept = pathReports.length - removable.length;
+
+      const tracked = await this.integrityRepository.getTrackedPaths(removable.map(({ path }) => path));
       const trackedSet = new Set(tracked.map(({ path }) => path));
       const trash = this.createOriginalTrashMover();
 
-      for (const { path } of pathReports) {
+      for (const { path } of removable) {
         if (trackedSet.has(path) || (await isLockedPath(path))) {
           continue;
         }
@@ -718,10 +760,12 @@ export class IntegrityService extends BaseService {
           .deleteUnreferencedPath(path, () => this.storageRepository.unlink(path), { trash })
           .catch(() => void 0);
       }
-      await this.integrityRepository.deleteByIds(pathReports.map(({ id }) => id));
+      if (removable.length > 0) {
+        await this.integrityRepository.deleteByIds(removable.map(({ id }) => id));
+      }
     }
 
-    this.logger.log(`Deleted ${reports.length} reports.`);
+    this.logger.log(`Deleted ${reports.length - kept} reports, kept ${kept} whose files may be the only copy.`);
     return JobStatus.Success;
   }
 
@@ -1146,10 +1190,48 @@ export class IntegrityService extends BaseService {
     }
     if (newMissingReports.length > 0) {
       await this.integrityRepository.create(newMissingReports);
+      await this.fixReported(
+        IntegrityReport.MissingFile,
+        newMissingReports.flatMap(({ assetId }) => (assetId ? [assetId] : [])),
+      );
     }
 
     this.logger.log(`Processed ${items.length} and found ${newMissingReports.length} missing file(s).`);
     return JobStatus.Success;
+  }
+
+  /**
+   * FL-2458: hand the photos a check reported to the fix, which looks for their original among the files Frameleaf
+   * knows first. Each photo once: the fix records a finding, and one with a finding is not handed over again, so
+   * photos an older version reported go too. A file on a drive that is not there may be fine.
+   */
+  private async fixReported(
+    type: IntegrityReport.MissingFile | IntegrityReport.ChecksumFail,
+    assetIds?: string[],
+  ): Promise<void> {
+    const { libraryCare } = await this.getConfig({ withCache: true });
+    if (!libraryCare.putBackFoundFiles || assetIds?.length === 0) {
+      return;
+    }
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.integrityRepository.getReportedWithoutFinding(type, {
+        assetIds,
+        cursor,
+        limit: FIX_REPORTED_PAGE_SIZE,
+      });
+      if (page.length === 0) {
+        return;
+      }
+      const away = await unreachableRoots(this.storageRepository, []);
+      const reachable = page.filter(({ originalPath }) => !away.some((root) => isPathWithin(root.path, originalPath)));
+      if (reachable.length > 0) {
+        await this.jobRepository.queueAll(
+          reachable.map(({ id }) => ({ name: JobName.MediaHealthFixAsset, data: { id, from: 'check' } })),
+        );
+      }
+      cursor = page.at(-1)!.id;
+    }
   }
 
   private async verifyAssetChecksum(

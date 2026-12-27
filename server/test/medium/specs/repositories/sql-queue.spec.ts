@@ -619,6 +619,35 @@ describe('PostgreSQL queue', () => {
     expect(await store.claim(queue, workerA)).toEqual([]);
   });
 
+  it('keeps one live put-back of a found file, and queues it again once that one finished or failed (FL-2458)', async () => {
+    const repository = new JobRepository({} as never, {} as never, {} as never, { setContext: vi.fn() } as never, db);
+    repository['handlers'][JobName.MediaHealthPutBackUpload] = { queueName: queue as QueueName } as never;
+    await store.setConcurrency(queue, 4);
+    const data = { id: randomUUID(), path: '/data/upload/found.jpg', keepSource: true };
+    const offer = () => repository.queue({ name: JobName.MediaHealthPutBackUpload, data });
+
+    await offer();
+    await offer();
+    const [first, ...others] = await store.claim(queue, workerA);
+    expect(others).toEqual([]);
+    await store.complete(first, []);
+
+    await offer();
+    let [failing] = await store.claim(queue, workerA);
+    expect(failing.id).not.toBe(first.id);
+    await store.fail(failing, 'drive went away');
+    await sql`update job set "availableAt" = now() where id = ${failing.id}::uuid`.execute(db);
+    [failing] = await store.claim(queue, workerA);
+    await store.fail(failing, 'drive went away');
+    const { rows } = await sql`select state from job where id = ${failing.id}::uuid`.execute(db);
+    expect(rows).toEqual([{ state: 'failed' }]);
+
+    await offer();
+    const [again] = await store.claim(queue, workerA);
+    expect(again.id).not.toBe(failing.id);
+    await store.complete(again, []);
+  });
+
   it('deduplicates concurrent arrivals and retains exactly the latest request while active', async () => {
     const options = { deduplication: { id: 'same', keepLastIfActive: true } };
     await Promise.all([store.enqueue([intent({ options })]), store.enqueue([intent({ options })])]);

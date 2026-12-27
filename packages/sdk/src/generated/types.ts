@@ -4253,19 +4253,19 @@ export type IdenticalFilesStatusDto = {
 export type IdenticalFilesCountsDto = {
   /** Bytes moved to Unused files */
   bytesMovedToUnused: number;
-  /** Damaged orphans moved to Unused files */
+  /** Damaged orphans, left where they are */
   damaged: number;
   /** Extra copies moved to Unused files */
   filesMovedToUnused: number;
   /** Photos pointed at another person’s identical file */
   linked: number;
-  /** Orphans whose content the owner already had */
+  /** Orphans that were a spare copy of a photo their owner has, moved to Unused files */
   orphanDuplicates: number;
   /** Media files nothing pointed at */
   orphansFound: number;
   /** Identical photos in one library sent to the Trash by a merge */
   photosMerged: number;
-  /** Orphans brought back as photos */
+  /** Orphans added to a library as photos */
   photosRecovered: number;
   /** Problems found, including those past the listed ones */
   problems: number;
@@ -4347,6 +4347,8 @@ export type IntegrityOverviewResponseDto = {
   history: IntegrityCheckHistoryEntryDto[];
   /** Missing files, each counted once across both checkers */
   missing: number;
+  /** The missing files by kind; together they equal missing */
+  missingKinds: IntegrityMissingKindsDto;
   /** Missing photos whose original is a RAW file */
   rawToMatch: number;
   /** Checks in progress */
@@ -4370,6 +4372,15 @@ export type IntegrityCheckHistoryEntryDto = {
   outcome: IntegrityCheckOutcome;
   startedAt: string;
   type: IntegrityReport;
+};
+
+export type IntegrityMissingKindsDto = {
+  /** Original photos and videos */
+  originals: number;
+  /** Files Frameleaf can make again, such as previews */
+  remakeable: number;
+  /** XMP files */
+  sidecars: number;
 };
 
 export type IntegrityCheckProgressDto = {

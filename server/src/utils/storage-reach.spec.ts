@@ -24,6 +24,13 @@ describe('storage reach (FL-520, FL-1337)', () => {
     await expect(isFileRootReachable(unplugged, '/elsewhere/photo.jpg', libraries)).resolves.toBe(true);
   });
 
+  it('FL-2458: knows the previews folder, where an original can be too', async () => {
+    const thumbs = StorageCore.getBaseFolder(StorageFolder.Thumbnails);
+    const unplugged = statWithout(`${thumbs}/.frameleaf`);
+    await expect(isFileRootReachable(unplugged, `${thumbs}/user/IMG_0001.jpg`, libraries)).resolves.toBe(false);
+    await expect(isFileRootReachable(statWithout(), `${thumbs}/user/IMG_0001.jpg`, libraries)).resolves.toBe(true);
+  });
+
   it('lets the most specific root decide', async () => {
     const nested = [{ name: 'Inside upload', importPaths: [`${upload}/shared`] }];
     const stat = statWithout(`${upload}/.frameleaf`);

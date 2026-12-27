@@ -130,6 +130,11 @@ export const countPathReferences = async (
     UNION ALL SELECT 1 FROM public.person person WHERE person."thumbnailPath"=${path}
     UNION ALL SELECT 1 FROM public."user" owner WHERE owner."profileImagePath"=${path}
     UNION ALL SELECT 1 FROM public.video_moment_frame frame WHERE frame.path=${path}
+    UNION ALL SELECT 1 FROM public.media_creator creator
+    WHERE creator."avatarPath"=${path} OR creator."bannerPath"=${path}
+    UNION ALL SELECT 1 FROM public.asset_source source
+    WHERE source."posterPath"=${path}
+      OR source.captions @> jsonb_build_array(jsonb_build_object('path', ${path}::text))
     UNION ALL SELECT 1 FROM public.photography_workflow workflow
     WHERE workflow.value->'published'->>'logoPath'=${path}
       OR workflow.value->'publication'->>'logoPath'=${path}
@@ -976,14 +981,14 @@ export class PhysicalFileRepository {
    * FL-412: whether another asset, live or in the trash, uses `assetId`'s original (the same stored file,
    * or the same path). Read before the asset is removed.
    */
-  async isOriginalShared(assetId: string): Promise<boolean> {
+  async isOriginalShared(assetId: string, kysely: Kysely<DB> = this.db): Promise<boolean> {
     const { rows } = await sql`SELECT 1 FROM public.asset removed
       JOIN public.asset other ON other.id <> removed.id AND (
         other."originalPath" = removed."originalPath"
         OR (removed."physicalOriginalFileId" IS NOT NULL
           AND other."physicalOriginalFileId" = removed."physicalOriginalFileId"))
       WHERE removed.id = ${assetId}::uuid
-      LIMIT 1`.execute(this.db);
+      LIMIT 1`.execute(kysely);
     return rows.length > 0;
   }
   /**
@@ -992,19 +997,23 @@ export class PhysicalFileRepository {
    * follows it, and their open "missing" findings resolve. False when the asset changed meanwhile.
    * The caller has checked the copy's digests and that the lost file is really gone.
    */
-  async restoreLostOriginal(input: {
-    assetId: string;
-    expectedOriginalPath: string;
-    originalPath: string;
-    sha1: Buffer;
-    sha256: Buffer;
-    sizeInBytes: number;
-    reason: 'restored_by_upload' | 'restored_from_untracked_file';
-    /** FL-1337: what the history of each missing finding this resolves gains, written with it. */
-    finding?: { evidence: Record<string, unknown>; steps: FindingStep[] };
-  }): Promise<boolean> {
+  async restoreLostOriginal(
+    input: {
+      assetId: string;
+      expectedOriginalPath: string;
+      originalPath: string;
+      sha1: Buffer;
+      sha256: Buffer;
+      sizeInBytes: number;
+      reason: 'restored_by_upload' | 'restored_from_untracked_file';
+      /** FL-1337: what the history of each missing finding this resolves gains, written with it. */
+      finding?: { evidence: Record<string, unknown>; steps: FindingStep[] };
+    },
+    /** FL-2458: the caller's own transaction, for a file that is only there if this succeeds. */
+    transaction?: Transaction<DB>,
+  ): Promise<boolean> {
     const restored = normalize(input.originalPath);
-    return this.db.transaction().execute(async (trx) => {
+    const execute = async (trx: Transaction<DB>) => {
       for (const path of [input.expectedOriginalPath, restored].sort()) {
         await lockFilePath(trx, path);
       }
@@ -1122,18 +1131,23 @@ export class PhysicalFileRepository {
           .execute();
       }
       return true;
-    });
+    };
+    return transaction ? execute(transaction) : this.db.transaction().execute(execute);
   }
 
   /**
-   * FL-1537: undoes `restoreLostOriginal` for a file found on the drive. Every record that followed the
-   * found file points at the path the photo had before again, so the photo is missing as it was and the
-   * found file is in nobody's library. No file is touched. False when the photo has moved on since
-   * (deleted, moved by the storage template, or pointed elsewhere).
+   * FL-1537: undoes `restoreLostOriginal` for a file found on the drive. The photo and its file's record
+   * point at the path the photo had before again, so the photo is missing as it was and the found file is
+   * in nobody's library. No file is touched. False when the photo has moved on since (deleted, moved by the
+   * storage template, or pointed elsewhere). FL-2458: only ever this one photo changes, so also false while
+   * another photo uses its file, which would go missing with it. Part of the caller's transaction, which records it.
    */
-  async revertRestoredOriginal(input: { assetId: string; foundPath: string; previousPath: string }): Promise<boolean> {
+  async revertRestoredOriginal(
+    input: { assetId: string; foundPath: string; previousPath: string },
+    transaction?: Transaction<DB>,
+  ): Promise<boolean> {
     const found = normalize(input.foundPath);
-    return this.db.transaction().execute(async (trx) => {
+    const execute = async (trx: Transaction<DB>) => {
       for (const path of [input.previousPath, found].sort()) {
         await lockFilePath(trx, path);
       }
@@ -1152,13 +1166,17 @@ export class PhysicalFileRepository {
       ) {
         return false;
       }
-      // a file path has one record: when another record took the old path meanwhile, this is not undone
-      const taken = await trx
+      // under the paths' locks, which linking a photo to a file takes too
+      if (await this.isOriginalShared(asset.id, trx)) {
+        return false;
+      }
+      // a file path has one record: when another record has either path meanwhile, this is not undone
+      const records = await trx
         .selectFrom('physical_file')
         .select('id')
-        .where('path', '=', input.previousPath)
-        .executeTakeFirst();
-      if (taken && taken.id !== asset.physicalOriginalFileId) {
+        .where('path', 'in', [input.previousPath, found])
+        .execute();
+      if (records.some(({ id }) => id !== asset.physicalOriginalFileId)) {
         return false;
       }
       if (asset.physicalOriginalFileId) {
@@ -1173,16 +1191,13 @@ export class PhysicalFileRepository {
         .updateTable('asset')
         .set({
           originalPath: input.previousPath,
-          libraryPath: sql`CASE WHEN id = ${asset.id}::uuid THEN ${libraryPathOnRelink(input.previousPath, true)}
-            ELSE ${libraryPathOnRelink(input.previousPath, false)} END`,
+          libraryPath: libraryPathOnRelink(input.previousPath, true),
         })
-        .where('originalPath', '=', found)
-        .where('libraryId', 'is', null)
-        .where('isExternal', '=', false)
-        .where('status', '!=', AssetStatus.Deleted)
+        .where('id', '=', asset.id)
         .execute();
       return true;
-    });
+    };
+    return transaction ? execute(transaction) : this.db.transaction().execute(execute);
   }
 
   getPhysicalFile(id: string, kysely: Kysely<DB> = this.db): Promise<PhysicalFile | undefined> {

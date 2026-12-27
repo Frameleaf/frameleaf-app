@@ -71,7 +71,7 @@ The import keeps the source library's folders as they are. Once it is activated,
 
 - Every original is read again from disk. Older SHA-1 records are upgraded to SHA-256, and your devices keep matching against the SHA-1.
 - Identical files are stored once. Files are identical when their SHA-256 and size match. Across people, everyone keeps their own photo, and all of them use the oldest copy. Inside one library, two identical photos become one: the oldest is kept, and the other goes to the Trash, where you can restore it.
-- Orphaned files are recovered. These are media files in the storage folders that no photo points at, such as the files the source server listed as untracked. Each one comes back to the owner of its folder, in an album called **Recovered Media**. Files the owner already has, and damaged files, are not imported.
+- Orphaned files are recovered. These are media files in the storage folders that no photo points at, such as the files the source server listed as untracked. A file that belongs to a missing photo goes back to that photo, and a photo no library has is added for the owner of its folder, in an album called **Recovered Media**. When **Put found photos back by themselves** is off, these files wait under **Photos found on the drive** for a person to decide. Spare copies, damaged files and files in a folder no account uses are not imported.
 - Extra copies wait in Unused files until the server owner empties it. Nothing is deleted.
 
 While this runs, **Settings > Library care** shows **Checking your imported library**: files checked, photos merged, photos recovered into Recovered Media and the space moved to Unused files, with Pause and Resume.

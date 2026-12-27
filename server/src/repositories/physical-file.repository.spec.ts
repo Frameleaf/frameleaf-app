@@ -90,6 +90,9 @@ describe(PhysicalFileRepository.name, () => {
     expect(retainedSql).toContain('public.asset_upload_part');
     expect(retainedSql).toContain('public.asset_health');
     expect(retainedSql).toContain('public.asset_health_step');
+    // FL-2458: creator pictures, and an imported video's cover and captions
+    expect(retainedSql).toContain('public.media_creator');
+    expect(retainedSql).toContain('public.asset_source');
 
     const { db: db2, queries: queries2 } = scriptedKysely(referenceAnswer());
     await db2

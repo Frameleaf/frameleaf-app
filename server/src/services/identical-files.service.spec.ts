@@ -4,15 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
-import {
-  AssetFileType,
-  AssetStatus,
-  JobName,
-  JobStatus,
-  QueueName,
-  StorageFolder,
-  SystemMetadataKey,
-} from 'src/enum.js';
+import { AssetFileType, JobName, JobStatus, QueueName, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { IdenticalFilesService, ORPHAN_SETTLE_MS } from 'src/services/identical-files.service.js';
@@ -28,7 +20,6 @@ const setup = (state: Record<string, unknown> | null) => {
     getLibraryContents: vi.fn().mockResolvedValue([]),
     getExternalImportPaths: vi.fn().mockResolvedValue([]),
     getKnownPaths: vi.fn().mockResolvedValue(new Set()),
-    getOwners: vi.fn().mockResolvedValue([]),
     listRecentChanges: vi.fn().mockResolvedValue([]),
   };
   const jobs = {
@@ -49,15 +40,16 @@ const setup = (state: Record<string, unknown> | null) => {
       cursor.length = 0;
     }),
   };
+  const events = { emit: vi.fn() };
+  const foundFiles = { getByPaths: vi.fn().mockResolvedValue([]) };
   const sut = new IdenticalFilesService(
     { setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never,
     repository as never,
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { withLock: (_: unknown, callback: () => Promise<unknown>) => callback() } as never,
-    {} as never,
+    events as never,
     jobs as never,
     {} as never,
     {} as never,
@@ -65,9 +57,11 @@ const setup = (state: Record<string, unknown> | null) => {
     metadata as never,
     {} as never,
     {} as never,
+    foundFiles as never,
+    {} as never,
     {} as never,
   );
-  return { sut, jobs, metadata, repository, saved: () => saved };
+  return { sut, jobs, events, foundFiles, metadata, repository, saved: () => saved };
 };
 
 const auth = { user: { id: 'admin' } } as never;
@@ -353,200 +347,88 @@ describe(IdenticalFilesService.name, () => {
     }
   });
 
-  it('restores a missing managed original from a healthy orphan instead of moving it to Unused files (FL-2160)', async () => {
-    const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-restore-'));
+  it("never hands over a photo's own file found under another spelling of its path (FL-2191)", async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-alias-'));
     try {
       StorageCore.setMediaLocation(folder);
-      const orphanPath = join(folder, 'library', 'owner-1', 'orphan.jpg');
       await mkdir(join(folder, 'library', 'owner-1'), { recursive: true });
-      const bytes = Buffer.from('healthy orphan bytes');
-      await writeFile(orphanPath, bytes);
+      // The stored path goes through a linked folder; the walk finds the file where it really is.
+      await symlink(join(folder, 'library', 'owner-1'), join(folder, 'linked'));
+      const found = join(folder, 'library', 'owner-1', 'photo.jpg');
+      const stored = join(folder, 'linked', 'photo.jpg');
+      await writeFile(found, 'the only copy');
       const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
-      await utimes(orphanPath, oldTime, oldTime);
-      const sha256 = createHash('sha256').update(bytes).digest();
-      const sha1 = createHash('sha1').update(bytes).digest();
-      const restoreLostOriginal = vi.fn().mockResolvedValue(true);
-      const deleteUnreferencedPath = vi.fn();
-      const { sut, repository, jobs } = setup(null);
+      await utimes(found, oldTime, oldTime);
+      const { sut, repository, events } = setup(null);
       Object.assign(repository, {
         isUnreferenced: vi.fn().mockResolvedValue(true),
-        findOwnerMatches: vi.fn().mockResolvedValue([
-          {
-            id: 'missing-asset',
-            originalPath: join(folder, 'library', 'owner-1', 'gone.jpg'),
-            deletedAt: null,
-            status: AssetStatus.Active,
-            libraryId: null,
-            isExternal: false,
-            isOffline: false,
-            hasOpenHealth: true,
-          },
+        getOriginalsNamed: vi.fn().mockResolvedValue([
+          { name: 'photo.jpg', originalPath: join(folder, 'elsewhere', 'photo.jpg') },
+          { name: 'photo.jpg', originalPath: stored },
         ]),
       });
       Object.assign(sut as object, {
         storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
-        physicalFileRepository: { restoreLostOriginal, deleteUnreferencedPath },
-        integrityService: {
-          validate: vi.fn().mockResolvedValue({ status: 'healthy', sha1, sha256, sizeInBytes: bytes.length }),
-        },
       });
-      const state = { runId: 'run-id', counts: { orphansFound: 0, orphanDuplicates: 0, problems: 0 }, problems: [] };
+      const state = { runId: 'run-id', counts: { orphansFound: 0 }, problems: [] };
 
-      await (sut as any).recoverOrphan(state, orphanPath, [
-        { id: 'owner-1', storageLabel: 'owner-1', deletedAt: null },
-      ]);
+      await (sut as any).orphanBatch(state);
 
-      expect(restoreLostOriginal).toHaveBeenCalledWith(
-        expect.objectContaining({ assetId: 'missing-asset', originalPath: orphanPath }),
-      );
-      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
-      expect(state.counts.orphanDuplicates).toBe(0);
-      expect(jobs.queue).toHaveBeenCalledWith({
-        name: JobName.AssetExtractMetadata,
-        data: { id: 'missing-asset', source: 'upload' },
-      });
+      expect(repository).toHaveProperty('getOriginalsNamed.mock.calls', [[['photo.jpg']]]);
+      expect(events.emit).not.toHaveBeenCalled();
+      expect(state.counts).toEqual({ orphansFound: 0 });
     } finally {
       StorageCore.setMediaLocation('/data');
       await rm(folder, { recursive: true, force: true });
     }
   });
 
-  it('keeps a healthy orphan in place when the owner copy holds wrong bytes or is Deleted (FL-2160)', async () => {
-    const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-verify-'));
-    try {
-      StorageCore.setMediaLocation(folder);
-      const ownerDir = join(folder, 'library', 'owner-1');
-      await mkdir(ownerDir, { recursive: true });
-      const orphanPath = join(ownerDir, 'orphan.jpg');
-      const corruptedOwnerPath = join(ownerDir, 'owner.jpg');
-      const goodBytes = Buffer.from('healthy orphan bytes');
-      await writeFile(orphanPath, goodBytes);
-      await writeFile(corruptedOwnerPath, Buffer.from('corrupted owner bytes'));
-      const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
-      await utimes(orphanPath, oldTime, oldTime);
-      const sha256 = createHash('sha256').update(goodBytes).digest();
-      const sha1 = createHash('sha1').update(goodBytes).digest();
+  it('reports why a file waits for a person, and moves none of them (FL-2458)', async () => {
+    const { sut, foundFiles, events, saved } = setup({
+      status: 'running',
+      stage: 'orphans',
+      cursor: null,
+      walk: null,
+      counts: { orphansFound: 0, damaged: 0, problems: 0 },
+      problems: [],
+    });
+    vi.spyOn(sut as any, 'isOrphan').mockResolvedValue(true);
+    Object.assign((sut as any).storageRepository, {
+      walkWithCursor: vi.fn(function* (cursor: unknown[]) {
+        cursor.length = 0;
+        yield '/data/library/a/a.jpg';
+      }),
+    });
+    const waiting = (reason: string, sha256: Buffer | null = Buffer.alloc(32)) => ({
+      path: `/data/library/a/${reason}.jpg`,
+      outcome: 'needs',
+      reason,
+      sha256,
+    });
+    foundFiles.getByPaths.mockResolvedValue([
+      waiting('no-owner'),
+      waiting('over-limit'),
+      waiting('wont-open'),
+      waiting('wont-open', null),
+      waiting('asked'),
+    ]);
 
-      const deleteUnreferencedPath = vi.fn();
-      const createAsset = vi.fn();
-      const { sut, repository } = setup(null);
-      Object.assign(repository, {
-        isUnreferenced: vi.fn().mockResolvedValue(true),
-        findOwnerMatches: vi.fn().mockResolvedValue([
-          {
-            id: 'corrupt-owner-asset',
-            originalPath: corruptedOwnerPath,
-            deletedAt: null,
-            status: AssetStatus.Active,
-            libraryId: null,
-            isExternal: false,
-            isOffline: false,
-            hasOpenHealth: false,
-          },
-        ]),
-      });
-      Object.assign(sut as object, {
-        storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
-        cryptoRepository: new CryptoRepository(),
-        assetRepository: { create: createAsset },
-        physicalFileRepository: { deleteUnreferencedPath },
-        integrityService: {
-          validate: vi.fn().mockResolvedValue({ status: 'healthy', sha1, sha256, sizeInBytes: goodBytes.length }),
-        },
-      });
-      const state = { runId: 'run-id', counts: { orphansFound: 0, orphanDuplicates: 0, problems: 0 }, problems: [] };
+    await sut.handleCheck({ resume: true });
 
-      await (sut as any).recoverOrphan(state, orphanPath, [
-        { id: 'owner-1', storageLabel: 'owner-1', deletedAt: null },
-      ]);
-
-      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
-      expect(createAsset).not.toHaveBeenCalled();
-      expect(state.counts.orphanDuplicates).toBe(0);
-
-      // Deleted checksum reservation also defers without inserting or moving to Unused files.
-      Object.assign(repository, {
-        findOwnerMatches: vi.fn().mockResolvedValue([
-          {
-            id: 'deleted-owner-asset',
-            originalPath: join(ownerDir, 'deleted.jpg'),
-            deletedAt: new Date(),
-            status: AssetStatus.Deleted,
-            libraryId: null,
-            isExternal: false,
-            isOffline: false,
-            hasOpenHealth: false,
-          },
-        ]),
-      });
-      await (sut as any).recoverOrphan(state, orphanPath, [
-        { id: 'owner-1', storageLabel: 'owner-1', deletedAt: null },
-      ]);
-      expect(deleteUnreferencedPath).not.toHaveBeenCalled();
-      expect(createAsset).not.toHaveBeenCalled();
-    } finally {
-      StorageCore.setMediaLocation('/data');
-      await rm(folder, { recursive: true, force: true });
-    }
+    expect(events.emit).toHaveBeenCalledExactlyOnceWith('IntegrityUntrackedFound', {
+      paths: ['/data/library/a/a.jpg'],
+      placed: [],
+      fullScan: true,
+    });
+    expect((saved() as any).problems.map(({ kind }: { kind: string }) => kind)).toEqual([
+      'needs-a-look',
+      'over-quota',
+      'damaged',
+      'unreadable',
+      'needs-a-look',
+    ]);
+    expect(saved()).toMatchObject({ counts: { damaged: 1 } });
   });
-
-  it.each(['healthy', 'corrupt'])(
-    "never moves away a photo's own %s file found under another spelling of its path (FL-2191)",
-    async (status) => {
-      const folder = await mkdtemp(join(tmpdir(), 'identical-orphan-alias-'));
-      try {
-        StorageCore.setMediaLocation(folder);
-        await mkdir(join(folder, 'library', 'owner-1'), { recursive: true });
-        // The stored path goes through a linked folder; the walk finds the file where it really is.
-        await symlink(join(folder, 'library', 'owner-1'), join(folder, 'linked'));
-        const found = join(folder, 'library', 'owner-1', 'photo.jpg');
-        const stored = join(folder, 'linked', 'photo.jpg');
-        const bytes = Buffer.from('the only copy');
-        await writeFile(found, bytes);
-        const oldTime = new Date(Date.now() - 2 * ORPHAN_SETTLE_MS);
-        await utimes(found, oldTime, oldTime);
-        const sha256 = createHash('sha256').update(bytes).digest();
-        const sha1 = createHash('sha1').update(bytes).digest();
-        const deleteUnreferencedPath = vi.fn().mockResolvedValue({ deleted: true, references: 0 });
-        const { sut, repository } = setup(null);
-        const match = { id: 'asset-1', originalPath: stored, deletedAt: null, status: AssetStatus.Active };
-        Object.assign(repository, {
-          isUnreferenced: vi.fn().mockResolvedValue(true),
-          findOwnerMatches: vi.fn().mockResolvedValue([{ ...match, isOffline: false, hasOpenHealth: false }]),
-          getOwners: vi.fn().mockResolvedValue([{ id: 'owner-1', storageLabel: 'owner-1', deletedAt: null }]),
-          getOriginalsNamed: vi.fn().mockResolvedValue([
-            { name: 'photo.jpg', originalPath: join(folder, 'elsewhere', 'photo.jpg') },
-            { name: 'photo.jpg', originalPath: stored },
-          ]),
-        });
-        Object.assign(sut as object, {
-          storageRepository: new StorageRepository({ setContext: vi.fn(), log: vi.fn(), warn: vi.fn() } as never),
-          cryptoRepository: new CryptoRepository(),
-          physicalFileRepository: { deleteUnreferencedPath },
-          integrityService: {
-            validate: vi.fn().mockResolvedValue({ status, sha1, sha256, sizeInBytes: bytes.length }),
-          },
-        });
-        const counts = {
-          orphansFound: 0,
-          orphanDuplicates: 0,
-          damaged: 0,
-          filesMovedToUnused: 0,
-          bytesMovedToUnused: 0,
-        };
-        const state = { runId: 'run-id', counts, problems: [] };
-
-        await (sut as any).orphanBatch(state);
-
-        expect(repository).toHaveProperty('getOriginalsNamed.mock.calls', [[['photo.jpg']]]);
-        expect(deleteUnreferencedPath).not.toHaveBeenCalled();
-        expect(counts).toMatchObject({ orphansFound: 0, orphanDuplicates: 0, damaged: 0 });
-      } finally {
-        StorageCore.setMediaLocation('/data');
-        await rm(folder, { recursive: true, force: true });
-      }
-    },
-  );
 
   it('verifies the trashed copy BEFORE calling untrash in undoChange (FL-2160)', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'identical-undo-'));

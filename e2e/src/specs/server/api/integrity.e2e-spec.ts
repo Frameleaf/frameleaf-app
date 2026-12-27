@@ -417,7 +417,10 @@ describe('/admin/integrity API', () => {
   });
 
   describe('summary counters and repair jobs (GET /admin/integrity/summary)', () => {
-    it('reports zero issues across all categories on a clean library', { concurrent: false }, async () => {
+    // Photos earlier spec files left on the drive: "delete all" keeps those, so untracked files are counted from here.
+    let leftovers = 0;
+
+    it('reports no missing or changed files on a clean library', { concurrent: false }, async () => {
       await enqueueAndDrainIntegrity(
         adminSession.accessToken,
         ManualJobName.IntegrityUntrackedFiles,
@@ -428,7 +431,8 @@ describe('/admin/integrity API', () => {
 
       const res = await fetchSummary(adminSession);
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ missing_file: 0, untracked_file: 0, checksum_mismatch: 0 });
+      leftovers = res.body.untracked_file;
+      expect(res.body).toEqual({ missing_file: 0, untracked_file: expect.any(Number), checksum_mismatch: 0 });
     });
 
     it('detects, refreshes, and purges untracked files', { concurrent: false }, async () => {
@@ -437,7 +441,7 @@ describe('/admin/integrity API', () => {
 
       const detected = await fetchSummary(adminSession);
       expect(detected.status).toBe(200);
-      expect(detected.body).toEqual(expect.objectContaining({ untracked_file: 1 }));
+      expect(detected.body).toEqual(expect.objectContaining({ untracked_file: leftovers + 1 }));
     });
 
     it(
@@ -450,18 +454,29 @@ describe('/admin/integrity API', () => {
 
         const refreshed = await fetchSummary(adminSession);
         expect(refreshed.status).toBe(200);
-        expect(refreshed.body).toEqual(expect.objectContaining({ untracked_file: 0 }));
+        expect(refreshed.body).toEqual(expect.objectContaining({ untracked_file: leftovers }));
       },
     );
 
-    it('deletes all reported untracked files via bulk job', { concurrent: false }, async () => {
-      await utils.putTextFile('untracked', `/data/upload/${adminSession.userId}/untracked1.png`);
+    it('deletes only files Frameleaf made via bulk job, and keeps photos', { concurrent: false }, async () => {
+      const photoPath = `/data/upload/${adminSession.userId}/untracked1.png`;
+      const previewPath = '/data/thumbs/11111111-2222-4333-8444-555555555555_preview.jpeg';
+      await utils.putTextFile('untracked', photoPath);
+      await utils.putTextFile('untracked', previewPath);
       await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
-      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFilesDeleteAll);
+      const reportedPaths = async () => {
+        const { body } = await fetchReport(adminSession, 'untracked_file');
+        return (body as IntegrityReportResponseDto).items.map(({ path }) => path);
+      };
+      await expect(reportedPaths()).resolves.toEqual(expect.arrayContaining([photoPath, previewPath]));
 
-      const res = await fetchSummary(adminSession);
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual(expect.objectContaining({ untracked_file: 0 }));
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFilesDeleteAll);
+      // a file still on the drive would be reported again
+      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityUntrackedFiles);
+
+      const paths = await reportedPaths();
+      expect(paths).toContain(photoPath);
+      expect(paths).not.toContain(previewPath);
     });
 
     it('detects missing files without falsely flagging checksum mismatches', { concurrent: false }, async () => {

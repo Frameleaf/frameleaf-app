@@ -178,18 +178,15 @@ export class PhysicalFileTrashRepository {
   recoverMoves(move: PhysicalFileTrashMove) {
     return recoverFileTrashMoves(this.db, move);
   }
-  /** The newest trashed original with this exact content, if any. */
-  async findByChecksum(
-    checksum: Buffer,
-    sizeInBytes: number,
-    kysely: Kysely<DB> = this.db,
-  ): Promise<PhysicalFileTrashEntry | undefined> {
+  /** The trashed originals with this exact content, newest first; with `ownerId`, last in that account's library. */
+  async findByChecksum(checksum: Buffer, sizeInBytes: number, ownerId?: string): Promise<PhysicalFileTrashEntry[]> {
     const { rows } = await sql<PhysicalFileTrashEntry>`
       SELECT ${ENTRY_COLUMNS} FROM public.physical_file_trash
       WHERE checksum = ${checksum} AND "sizeInBytes" = ${sizeInBytes}::bigint
+        ${ownerId ? sql`AND "lastOwnerId" = ${ownerId}::uuid` : sql``}
       ORDER BY "trashedAt" DESC, id
-      LIMIT 1`.execute(kysely);
-    return rows[0];
+      LIMIT 20`.execute(this.db);
+    return rows;
   }
   async getById(id: string): Promise<PhysicalFileTrashEntry | undefined> {
     const { rows } = await sql<PhysicalFileTrashEntry>`

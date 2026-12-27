@@ -22,6 +22,7 @@ import {
   QueueName,
 } from 'src/enum.js';
 import { CONTENT_CREDENTIALS_STEP } from 'src/queue/processing-failure.js';
+import { isKnownCopy, putBackUndone } from 'src/repositories/found-file.repository.js';
 import { BUDDY_CAPTURE_LOCK, countPathReferences, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
 import {
@@ -171,7 +172,10 @@ export type RelinkExternalAsset = RelinkManagedAsset & {
  * there is no checksum to match and no candidate: the asset must still be the damaged file that was
  * repaired (`expectedChecksum`, `expectedUpdateId`), and the damaged file is kept as `retainedPath`.
  */
-export type ReplaceRepairedOriginal = Omit<RelinkManagedAsset, 'candidateId' | 'category' | 'candidatePath'>;
+export type ReplaceRepairedOriginal = Omit<RelinkManagedAsset, 'candidateId' | 'category' | 'candidatePath'> & {
+  /** FL-2458: nobody asked for it: refused when a person chose to keep the photo as it is, also while the file was read. */
+  unlessKept?: boolean;
+};
 /**
  * A problem as Damaged and missing files lists it (FL-1337): the finding, whose library it is in, and the
  * step its one-line story is told from (the newest, apart from the damaged file kept beside a repair).
@@ -1002,6 +1006,16 @@ export class MediaHealthRepository {
       }
     });
   }
+  /** FL-2458: drops what a file check reported of the photo's file at `path`: its contents are the recorded ones. */
+  async clearChangedReport(assetId: string, path: string): Promise<void> {
+    await this.db
+      .deleteFrom('integrity_report')
+      .where('type', '=', IntegrityReport.ChecksumFail)
+      .where('assetId', '=', asUuid(assetId))
+      .where('path', '=', path)
+      .execute();
+  }
+
   /**
    * Record how a fix left a finding (FL-1337): merge `evidence` (its `fixState` and flags) into the
    * finding's own and append `steps`, in one transaction. Keys the patch leaves out are kept, so a
@@ -1547,6 +1561,13 @@ export class MediaHealthRepository {
       ) {
         return false;
       }
+      if (
+        'unlessKept' in input &&
+        input.unlessKept &&
+        (health.evidence?.autoRepairDeclined === true || health.evidence?.fixState === 'left-as-is')
+      ) {
+        return false;
+      }
       const candidates = await trx
         .withSchema('public')
         .selectFrom('asset_health_candidate')
@@ -1789,14 +1810,14 @@ export class MediaHealthRepository {
    * The owner's open Missing findings a phone may be able to answer (FL-1337): the photo is in the
    * library, not in the Trash, not external and not Locked, and its checksum is the SHA-1 or (FL-1347, every
    * upload since FL-1108) SHA-256 of its contents, which is how phones match. Only the owner's own rows, whoever
-   * asks.
+   * asks; every account's without `ownerId`.
    */
-  private lostOriginals(ownerId: string) {
+  private lostOriginals(ownerId?: string) {
     return this.db
       .withSchema('public')
       .selectFrom('asset_health')
       .innerJoin('asset', 'asset.id', 'asset_health.assetId')
-      .where('asset.ownerId', '=', asUuid(ownerId))
+      .$if(!!ownerId, (qb) => qb.where('asset.ownerId', '=', asUuid(ownerId!)))
       .where('asset_health.category', '=', MediaHealthCategory.Missing)
       .where('asset_health.resolvedAt', 'is', null)
       .where('asset_health.dismissedAt', 'is', null)
@@ -1805,6 +1826,40 @@ export class MediaHealthRepository {
       .where('asset.isExternal', '=', false)
       .where('asset.checksumAlgorithm', 'in', [ChecksumAlgorithm.sha1File, ChecksumAlgorithm.sha256File])
       .where(isNotLocked('asset'));
+  }
+
+  /**
+   * FL-2458: a page of every account's lost originals that Frameleaf has a copy of, in id order after `cursor`: a file
+   * it read that is in no library, or one of the account's own in Unused files. Not ones a person chose to keep as
+   * they are, or whose fix a person undid.
+   */
+  async getMissingWithKnownCopy(cursor: string | undefined, limit: number): Promise<string[]> {
+    // The missing photos are few beside the library, so they are read first; each copy is then looked for among them.
+    const missing = this.lostOriginals()
+      .select(['asset.id', 'asset.ownerId', 'asset.checksum'])
+      .where('asset.status', '=', AssetStatus.Active)
+      .$if(!!cursor, (qb) => qb.where('asset.id', '>', asUuid(cursor!)))
+      .where(
+        sql<boolean>`asset_health.evidence->>'fixState' IS DISTINCT FROM 'left-as-is'
+          AND asset_health.evidence->'autoRepairDeclined' IS DISTINCT FROM 'true'::jsonb
+          AND NOT EXISTS (SELECT 1 FROM public.asset_health_step step
+            WHERE step."healthId" = asset_health.id AND step.step = 'undone'
+              AND step.facts->'redo' IS DISTINCT FROM 'true'::jsonb)
+          AND NOT ${putBackUndone(sql.ref('asset.id'))}`,
+      );
+    const { rows } = await sql<{ id: string }>`
+      WITH missing AS MATERIALIZED ${missing}
+      SELECT id FROM missing WHERE checksum IN (
+        SELECT sha1 FROM public.found_file WHERE ${isKnownCopy}
+        UNION ALL SELECT sha256 FROM public.found_file WHERE ${isKnownCopy})
+      UNION
+      SELECT missing.id FROM missing
+      JOIN public.asset_checksum stored ON stored."assetId" = missing.id
+      JOIN public.physical_file_trash unused ON unused.checksum = stored.sha256
+        AND unused."sizeInBytes" = stored."sizeInBytes" AND unused."lastOwnerId" = missing."ownerId"
+      ORDER BY id
+      LIMIT ${limit}`.execute(this.db);
+    return rows.map(({ id }) => id);
   }
 
   /**

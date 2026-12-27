@@ -5,7 +5,7 @@ import type { InteractiveAdmissionSource } from 'src/repositories/studio-source-
 import { EXTERNAL_SCAN_CHECKSUM } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetStatus, ChecksumAlgorithm, IntegrityReport } from 'src/enum.js';
+import { AssetFileType, AssetStatus, ChecksumAlgorithm, IntegrityReport, MediaHealthCategory } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { KEPT_STATUSES, recentlyVerified, unreadableWhenAdded } from 'src/repositories/media-health.repository.js';
 import { countPathReferences } from 'src/repositories/physical-file.repository.js';
@@ -234,6 +234,69 @@ export class IntegrityRepository {
       .executeTakeFirstOrThrow();
   }
 
+  /** FL-2458: the account whose photo a report is about: its original, or another file of it. */
+  async getReportPhotoOwner(id: string): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('integrity_report')
+      .leftJoin('asset_file', 'asset_file.id', 'integrity_report.fileAssetId')
+      .innerJoin('asset', (join) =>
+        join.on((eb) =>
+          eb.or([
+            eb('asset.id', '=', eb.ref('integrity_report.assetId')),
+            eb('asset.id', '=', eb.ref('asset_file.assetId')),
+          ]),
+        ),
+      )
+      .select('asset.ownerId')
+      .where('integrity_report.id', '=', id)
+      .executeTakeFirst();
+    return row?.ownerId ?? null;
+  }
+
+  /**
+   * FL-2458: a page of the photos whose own original a check reported missing or changed and that Library care has
+   * no finding of yet, in id order after `cursor`; among `assetIds` when given. Not a Locked or external photo, one
+   * in the Trash, one whose original is elsewhere by now, or one a person dismissed.
+   */
+  getReportedWithoutFinding(
+    type: IntegrityReport.MissingFile | IntegrityReport.ChecksumFail,
+    options: { assetIds?: string[]; cursor?: string; limit: number },
+  ): Promise<{ id: string; originalPath: string }[]> {
+    const category = type === IntegrityReport.MissingFile ? MediaHealthCategory.Missing : MediaHealthCategory.Corrupt;
+    return this.db
+      .selectFrom('integrity_report')
+      .innerJoin('asset', (join) =>
+        join
+          .onRef('asset.id', '=', 'integrity_report.assetId')
+          .onRef('asset.originalPath', '=', 'integrity_report.path'),
+      )
+      .select(['asset.id', 'asset.originalPath'])
+      .where('integrity_report.type', '=', type)
+      .$if(!!options.assetIds, (qb) => qb.where(sql<boolean>`asset.id = any(${options.assetIds}::uuid[])`))
+      .$if(!!options.cursor, (qb) => qb.where('asset.id', '>', options.cursor!))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.libraryId', 'is', null)
+      .where('asset.isExternal', '=', false)
+      .where(isNotLocked('asset'))
+      .where((eb) => eb.not(isMotionOfLockedStill(eb)))
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('asset_health')
+              .select('asset_health.id')
+              .whereRef('asset_health.assetId', '=', 'asset.id')
+              .where('asset_health.category', '=', category)
+              .where((or) => or.or([or('resolvedAt', 'is', null), or('dismissedAt', 'is not', null)])),
+          ),
+        ),
+      )
+      .orderBy('asset.id')
+      .limit(options.limit)
+      .execute();
+  }
+
   @GenerateSql({ params: [] })
   async getIntegrityReportSummary() {
     const grouped = await this.db
@@ -262,6 +325,7 @@ export class IntegrityRepository {
       unreadable: number;
       stray: number;
       rawToMatch: number;
+      missingKinds: { originals: number; sidecars: number; remakeable: number };
     }>`
       WITH kept AS (
         SELECT h."assetId", h.category
@@ -270,12 +334,13 @@ export class IntegrityRepository {
           AND h.status IN ('missing', 'candidate', 'found', 'corrupt_suspect', 'corrupt_confirmed', 'trash_queued')
       ),
       missing AS (
-        SELECT coalesce(r."assetId"::text, 'file:' || r."fileAssetId"::text, 'path:' || r.path) AS key, r."assetId"
+        SELECT coalesce(r."assetId"::text, 'file:' || r."fileAssetId"::text, 'path:' || r.path) AS key, r."assetId",
+          CASE WHEN r."assetId" IS NULL THEN r."fileAssetId" END AS "fileAssetId"
         FROM public.integrity_report r
         WHERE r.type = ${IntegrityReport.MissingFile}
           AND NOT EXISTS (SELECT 1 FROM kept k WHERE k."assetId" = r."assetId" AND k.category = 'missing')
         UNION
-        SELECT h."assetId"::text AS key, h."assetId"
+        SELECT h."assetId"::text AS key, h."assetId", NULL::uuid AS "fileAssetId"
         FROM public.asset_health h
         JOIN public.asset a ON a.id = h."assetId"
         WHERE h.category = 'missing'
@@ -303,6 +368,16 @@ export class IntegrityRepository {
       )
       SELECT
         (SELECT count(*)::int FROM missing) AS missing,
+        -- an original belongs to a photo itself; of the other files only an XMP file cannot be made again
+        (
+          SELECT json_build_object(
+            'originals', count(*) FILTER (WHERE m."assetId" IS NOT NULL),
+            'sidecars', count(*) FILTER (WHERE m."assetId" IS NULL AND f.type = ${AssetFileType.Sidecar}),
+            'remakeable', count(*) FILTER (WHERE m."assetId" IS NULL AND f.type IS DISTINCT FROM ${AssetFileType.Sidecar})
+          )
+          FROM missing m
+          LEFT JOIN public.asset_file f ON f.id = m."fileAssetId"
+        ) AS "missingKinds",
         (SELECT count(DISTINCT key)::int FROM damaged) AS damaged,
         (SELECT count(*)::int FROM damaged WHERE unreadable) AS unreadable,
         (SELECT count(*)::int FROM public.integrity_report WHERE type = ${IntegrityReport.UntrackedFile}) AS stray,

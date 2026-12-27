@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import {
   PhysicalFileType,
 } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -258,6 +259,83 @@ describe(PhysicalFileTrashRepository.name, () => {
       expect(move).toHaveBeenLastCalledWith(target, source);
     });
 
+    it('gives a missing photo its original back out of Unused files, or leaves the file there (FL-2458)', async () => {
+      const { ctx, files, sut } = setup();
+      const directory = await mkdtemp(join(tmpdir(), 'frameleaf-put-back-'));
+      onTestFinished(() => rm(directory, { recursive: true, force: true }));
+      const { user } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const bytes = randomBytes(64);
+      const digests = {
+        sha1: createHash('sha1').update(bytes).digest(),
+        sha256: createHash('sha256').update(bytes).digest(),
+        sizeInBytes: bytes.length,
+      };
+      const asset = await newAssetWithSize(ctx, user.id, { checksum: digests.sha256 });
+      const source = join(directory, 'unused.jpg');
+      const target = join(directory, 'back.jpg');
+      const id = randomUUID();
+      await writeFile(source, bytes);
+      await sql`INSERT INTO public.physical_file_trash
+        (id, path, checksum, "sizeInBytes", "lastOwnerId", "originalFileName", "trashedAt")
+        VALUES (${id}::uuid, ${source}, ${digests.sha256}, ${bytes.length}, ${user.id}::uuid, 'photo.jpg', now() - interval '1 day'),
+          (${randomUUID()}::uuid, ${join(directory, 'theirs.jpg')}, ${digests.sha256}, ${bytes.length}, ${other.id}::uuid,
+            'photo.jpg', now())`.execute(defaultDatabase);
+      const foundFiles = new FoundFileRepository(defaultDatabase);
+      const putBack = (expectedOriginalPath: string, fail = false) =>
+        sut.untrash(id, target, rename, async (trx) => {
+          const input = { assetId: asset.id, expectedOriginalPath, originalPath: target, ...digests };
+          if (!(await files.restoreLostOriginal({ ...input, reason: 'restored_from_untracked_file' }, trx))) {
+            throw new Error('the photo changed');
+          }
+          await foundFiles.upsert(
+            {
+              path: target,
+              ...digests,
+              modifiedAt: new Date(),
+              outcome: 'back',
+              reason: null,
+              ownerId: user.id,
+              assetId: asset.id,
+              previousPath: asset.originalPath,
+            },
+            trx,
+          );
+          if (fail) {
+            throw new Error('connection lost');
+          }
+        });
+      const remembered = async () => (await foundFiles.getByPaths([target])).map(({ outcome }) => outcome);
+      const originalPath = async () =>
+        (await defaultDatabase.selectFrom('asset').selectAll().where('id', '=', asset.id).executeTakeFirstOrThrow())
+          .originalPath;
+
+      // the newest one is another account's
+      await expect(sut.findByChecksum(digests.sha256, bytes.length, user.id)).resolves.toMatchObject([{ id }]);
+
+      for (const [path, fail, message] of [
+        ['/data/upload/moved-meanwhile.jpg', false, 'the photo changed'],
+        [asset.originalPath, true, 'connection lost'],
+      ] as const) {
+        await expect(putBack(path, fail)).rejects.toThrow(message);
+        await expect(readFile(source)).resolves.toEqual(bytes);
+        await expect(access(target)).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(sut.getById(id)).resolves.toMatchObject({ path: source });
+        await expect(originalPath()).resolves.toBe(asset.originalPath);
+        await expect(remembered()).resolves.toEqual([]);
+      }
+
+      await expect(putBack(asset.originalPath)).resolves.toMatchObject({ id });
+      await expect(readFile(target)).resolves.toEqual(bytes);
+      await expect(sut.getById(id)).resolves.toBeUndefined();
+      await expect(originalPath()).resolves.toBe(target);
+      await expect(remembered()).resolves.toEqual(['back']);
+      const journal = await sql`SELECT id FROM public.move_history WHERE "oldPath" = ${source}`.execute(
+        defaultDatabase,
+      );
+      expect(journal.rows).toEqual([]);
+    });
+
     const trashOne = async (
       ctx: MediumTestContext,
       sut: PhysicalFileTrashRepository,
@@ -288,8 +366,8 @@ describe(PhysicalFileTrashRepository.name, () => {
       const { checksum, physical, result } = await trashOne(ctx, sut, files);
 
       expect(result).toMatchObject({ status: 'trashed', entry: { physicalFileId: physical.id, sizeInBytes: 1000 } });
-      await expect(sut.findByChecksum(checksum, 1000)).resolves.toMatchObject({ originalFileName: 'IMG_1.jpg' });
-      await expect(sut.findByChecksum(checksum, 999)).resolves.toBeUndefined();
+      await expect(sut.findByChecksum(checksum, 1000)).resolves.toMatchObject([{ originalFileName: 'IMG_1.jpg' }]);
+      await expect(sut.findByChecksum(checksum, 999)).resolves.toEqual([]);
       const listed = await sut.list({ skip: 0, take: 500 });
       expect(listed.items.map(({ id }) => id)).toContain(result.status === 'trashed' && result.entry.id);
       expect(listed.totalBytes).toBeGreaterThanOrEqual(1000);

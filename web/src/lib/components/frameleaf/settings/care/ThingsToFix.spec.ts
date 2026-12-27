@@ -63,6 +63,7 @@ const summary = (queues: Partial<Record<string, number>> = {}) =>
 /** FL-520: the server's one source of findings. */
 const overview = (counts: Partial<Record<'missing' | 'damaged' | 'stray' | 'rawToMatch', number>> = {}) => ({
   missing: 0,
+  missingKinds: { originals: 0, sidecars: 0, remakeable: 0 },
   damaged: 0,
   unreadable: 0,
   stray: 0,

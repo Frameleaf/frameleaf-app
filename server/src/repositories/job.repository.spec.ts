@@ -153,6 +153,23 @@ describe(JobRepository.name, () => {
     ]);
   });
 
+  it('keeps one live put-back per photo and found file, and every upload’s own (FL-2458)', async () => {
+    const put = (data: { id: string; path: string; keepSource?: boolean }) =>
+      sut.queue({ name: JobName.MediaHealthPutBackUpload, data });
+    await put({ id: 'asset', path: '/data/a.jpg', keepSource: true });
+    await put({ id: 'asset', path: '/data/a.jpg', keepSource: true });
+    await put({ id: 'asset', path: '/data/b.jpg', keepSource: true });
+    await put({ id: 'other', path: '/data/a.jpg', keepSource: true });
+    await put({ id: 'asset', path: '/data/a.jpg' });
+
+    const options = enqueue.mock.calls.map(([items]) => items[0].options);
+    // only a deduplication id: the store holds it while a job is live, so a finished or failed one blocks nothing
+    expect(options[0]).toEqual({ deduplication: { id: expect.stringMatching(/^MediaHealthPutBackUpload:asset:/) } });
+    expect(options[1]).toEqual(options[0]);
+    expect(new Set(options.slice(1, 4).map(({ deduplication }) => deduplication.id)).size).toBe(3);
+    expect(options[4]).toBeUndefined();
+  });
+
   it("keeps one waiting refresh of an owner's merge suggestions and leaves the nightly cleanup alone (FL-1790)", async () => {
     await sut.queue({ name: JobName.PersonCleanup, data: { mergeCandidatesOwnerId: 'owner' } });
     await sut.queue({ name: JobName.PersonCleanup });

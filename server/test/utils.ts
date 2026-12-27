@@ -49,6 +49,7 @@ import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { FrameleafAccountRepository } from 'src/repositories/frameleaf-account.repository.js';
 import { FrameleafCloudMlRepository } from 'src/repositories/frameleaf-cloud-ml.repository.js';
 import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
@@ -176,6 +177,7 @@ export type ServiceOverrides = {
   lockedEncryption: LockedEncryptionRepository;
   legacyContact: LegacyContactRepository;
   mediaHealth: MediaHealthRepository;
+  foundFile: FoundFileRepository;
   passkey: PasskeyRepository;
   oauthApp: OAuthAppRepository;
   lockedFile: LockedFileRepository;
@@ -426,6 +428,7 @@ const createDatabaseRepositoryMock = (
 
 const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.map.getUserPlaces.mockResolvedValue([]);
+  mocks.foundFile.troubledAssetIds.mockResolvedValue(new Set());
 
   mocks.machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));
   mocks.machineLearning.selectV3DesktopPool.mockImplementation((selection) => Promise.resolve(selection));
@@ -444,6 +447,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.machineLearning.probe.mockResolvedValue(mlProbeStub.healthy);
 
   mocks.clusterGroup.create.mockResolvedValue(ClusterGroupFactory.create());
+  mocks.integrityReport.getReportedWithoutFinding.mockResolvedValue([]);
 
   mocks.album.deleteCollection.mockResolvedValue({ access: [], childIds: [] });
   mocks.album.softDeleteAll.mockResolvedValue([]);
@@ -594,6 +598,7 @@ export const getMocks = (): ServiceMocks => {
     lockedEncryption: automock(LockedEncryptionRepository, { args: [databaseStub], strict: false }),
     legacyContact: automock(LegacyContactRepository, { args: [databaseStub], strict: false }),
     mediaHealth: automock(MediaHealthRepository, { args: [databaseStub], strict: false }),
+    foundFile: automock(FoundFileRepository, { args: [databaseStub], strict: false }),
     passkey: automock(PasskeyRepository, { args: [databaseStub], strict: false }),
     oauthApp: automock(OAuthAppRepository, { args: [databaseStub], strict: false }),
     lockedFile: automock(LockedFileRepository, { args: [databaseStub], strict: false }),
@@ -677,6 +682,10 @@ const wirePropertyDependencies = (
       }
       case MediaHealthRepository: {
         Object.assign(sut, { [key]: mocks.mediaHealth });
+        break;
+      }
+      case FoundFileRepository: {
+        Object.assign(sut, { [key]: overrides.foundFile ?? mocks.foundFile });
         break;
       }
       case PasskeyRepository: {

@@ -34,7 +34,7 @@ describe('integrity actions', () => {
   it('names what happens to untracked files: they are deleted from disk', async () => {
     await handleRemoveAllIntegrityReportItems(IntegrityReport.UntrackedFile, 12);
     expect(confirmFrameleaf).toHaveBeenCalledWith({
-      title: 'admin.frameleaf_maintenance_report_act_untracked_title {"count":12}',
+      title: 'admin.frameleaf_maintenance_report_act_untracked {"count":12}',
       prompt: 'admin.frameleaf_maintenance_report_delete_untracked',
       confirmText: 'admin.frameleaf_maintenance_report_act_untracked',
       danger: true,

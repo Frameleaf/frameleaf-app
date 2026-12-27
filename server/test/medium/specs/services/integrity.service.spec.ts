@@ -1,6 +1,7 @@
-import { Kysely, sql } from 'kysely';
+import { Insertable, Kysely, sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -8,11 +9,14 @@ import { NEEDS_ATTENTION_MEDIA_HEALTH_STATUSES } from 'src/dtos/media-health.dto
 import {
   AssetFileType,
   AssetPathType,
+  AssetStatus,
+  AssetVisibility,
   ChecksumAlgorithm,
   IntegrityReport,
   JobName,
   JobStatus,
   MediaHealthCategory,
+  StorageFolder,
   SystemMetadataKey,
 } from 'src/enum.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
@@ -20,6 +24,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
@@ -29,8 +34,10 @@ import { PhysicalFileRepository } from 'src/repositories/physical-file.repositor
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
+import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
 import { IntegrityService } from 'src/services/integrity.service.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
 import { getKyselyDB, makeStream } from 'test/utils.js';
 
 let database: Kysely<DB>;
@@ -248,11 +255,79 @@ describe(IntegrityService.name, () => {
         path: '/path/to/file',
       });
 
-      await expect(sut.getIntegrityReportFile(created.id)).resolves.toEqual({
+      await expect(sut.getIntegrityReportFile(factory.auth(), created.id)).resolves.toEqual({
         path: '/path/to/file',
         fileName: 'file',
         contentType: 'application/octet-stream',
         cacheControl: 'private_without_cache',
+      });
+    });
+
+    describe('for the account the file belongs to, or for nobody’s file, only (FL-2458)', () => {
+      const arrange = async () => {
+        const { sut, ctx } = createHarness();
+        const [{ user: admin }, { user: other }] = [await ctx.newUser(), await ctx.newUser()];
+        const download = async (user: { id: string }, report: Omit<Insertable<IntegrityReportTable>, 'id'>) => {
+          const { id } = await ctx.get(IntegrityRepository).create(report);
+          return sut.getIntegrityReportFile(factory.auth({ user: { id: user.id } }), id);
+        };
+        const untracked = (folder: StorageFolder, ownerId: string) => ({
+          type: IntegrityReport.UntrackedFile,
+          path: join(StorageCore.getFolderLocation(folder, ownerId), `${randomUUID()}.jpg`),
+        });
+        return { ctx, admin, other, download, untracked };
+      };
+
+      it.each([StorageFolder.Upload, StorageFolder.Library, StorageFolder.Thumbnails, StorageFolder.EncodedVideo])(
+        'goes by the account whose folder in %s it is in',
+        async (folder) => {
+          const { admin, other, download, untracked } = await arrange();
+          await expect(download(admin, untracked(folder, other.id))).rejects.toThrow('another account');
+          await expect(download(admin, untracked(folder, admin.id))).resolves.toBeDefined();
+          await expect(download(admin, untracked(folder, randomUUID()))).resolves.toBeDefined();
+        },
+      );
+
+      it('goes by the folder of an account that is being deleted too', async () => {
+        const { ctx, admin, download, untracked } = await arrange();
+        const { user: leaving } = await ctx.newUser({ deletedAt: new Date() });
+        await expect(download(admin, untracked(StorageFolder.Upload, leaving.id))).rejects.toThrow('another account');
+      });
+
+      it('goes by the account a found file is recorded as, before its folder’s', async () => {
+        const { ctx, admin, other, download, untracked } = await arrange();
+        const { asset } = await ctx.newAsset({ ownerId: other.id });
+        for (const owner of [{ ownerId: other.id }, { assetId: asset.id }]) {
+          const report = untracked(StorageFolder.Upload, admin.id);
+          await ctx.get(FoundFileRepository).upsert({
+            path: report.path,
+            sizeInBytes: 1,
+            modifiedAt: new Date(),
+            outcome: 'spare',
+            ...owner,
+          });
+          await expect(download(admin, report)).rejects.toThrow('another account');
+          await expect(download(other, report)).resolves.toBeDefined();
+        }
+      });
+
+      it('goes by the photo’s account for a missing or changed file', async () => {
+        const { ctx, admin, other, download } = await arrange();
+        const { asset } = await ctx.newAsset({ ownerId: other.id });
+        const fileAssetId = randomUUID();
+        await ctx.newAssetFile({
+          id: fileAssetId,
+          assetId: asset.id,
+          type: AssetFileType.Preview,
+          path: `/${randomUUID()}.jpg`,
+        });
+        for (const report of [
+          { type: IntegrityReport.ChecksumFail, path: `/${randomUUID()}.jpg`, assetId: asset.id },
+          { type: IntegrityReport.MissingFile, path: `/${randomUUID()}.jpg`, fileAssetId },
+        ]) {
+          await expect(download(admin, report)).rejects.toThrow('another account');
+          await expect(download(other, report)).resolves.toBeDefined();
+        }
       });
     });
   });
@@ -294,6 +369,33 @@ describe(IntegrityService.name, () => {
       await expect(sut.getFindingAssetIds({ kind: 'missing' })).resolves.toEqual({
         assetIds: [dualFlaggedRaw.id, healthOnlyMissing.id].toSorted(),
       });
+    });
+
+    it('says how many missing files are originals, XMP files or files it can make again (FL-2458)', async () => {
+      const { sut, ctx } = createHarness();
+      ctx.getMock(StorageRepository).stat.mockResolvedValue({} as never);
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: withFiles } = await ctx.newAsset({ ownerId: user.id });
+      const reportLostFile = async (type: AssetFileType, path: string) => {
+        await ctx.newAssetFile({ assetId: withFiles.id, type, path });
+        const { id } = await ctx.database
+          .selectFrom('asset_file')
+          .select('id')
+          .where('path', '=', path)
+          .executeTakeFirstOrThrow();
+        await ctx.get(IntegrityRepository).create({ type: IntegrityReport.MissingFile, path, fileAssetId: id });
+      };
+
+      await ctx.get(IntegrityRepository).create({ type: IntegrityReport.MissingFile, path: '/a', assetId: asset.id });
+      await insertHealthFinding({ assetId: asset.id, category: 'missing', status: 'missing' });
+      await reportLostFile(AssetFileType.Sidecar, '/kinds/a.xmp');
+      await reportLostFile(AssetFileType.Preview, '/kinds/preview.jpg');
+      await reportLostFile(AssetFileType.Thumbnail, '/kinds/thumbnail.webp');
+
+      await expect(sut.getIntegrityOverview()).resolves.toEqual(
+        expect.objectContaining({ missing: 4, missingKinds: { originals: 1, sidecars: 1, remakeable: 2 } }),
+      );
     });
 
     it('omits unresolved left-as-is assets across checkers while still counting new reports after prior resolution (FL-1337 W3)', async () => {
@@ -668,6 +770,87 @@ describe(IntegrityService.name, () => {
     });
   });
 
+  describe('pictures of imported videos and their creators (FL-2458)', () => {
+    /** The paths of a creator's two pictures and a video's cover and captions, as an import keeps them. */
+    const imported = async (ctx: HarnessContext) => {
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const folder = `${StorageCore.getBaseFolder(StorageFolder.Thumbnails)}/${user.id}/media-creators`;
+      const cover = `${folder}/posters/${asset.id}.jpeg`;
+      const caption = `${folder}/captions/${asset.id}-${randomUUID()}.vtt`;
+      const [avatarPath, bannerPath] = [`${folder}/${randomUUID()}/avatar.jpg`, `${folder}/${randomUUID()}/banner.png`];
+      await ctx.database
+        .insertInto('media_creator')
+        .values({
+          ownerId: user.id,
+          provider: 'youtube',
+          creatorId: randomUUID(),
+          name: 'Mara Ellis',
+          avatarPath,
+          bannerPath,
+        })
+        .execute();
+      await ctx.database
+        .insertInto('asset_source')
+        .values({
+          assetId: asset.id,
+          captureId: randomUUID(),
+          pageUrl: 'https://www.youtube.com/watch?v=frame',
+          title: 'Raising the frame',
+          capturedAt: new Date(),
+          posterPath: cover,
+          captions: sql`${[{ language: 'en', automatic: false, path: caption }]}::jsonb`,
+        })
+        .execute();
+      return {
+        cover,
+        paths: [avatarPath, bannerPath, cover, caption],
+        stray: `${folder}/posters/${randomUUID()}.jpeg`,
+      };
+    };
+
+    it('are known to both checks, and a file nothing uses beside them is not', async () => {
+      const { ctx } = createHarness();
+      const { paths, stray } = await imported(ctx);
+
+      const integrity = await ctx.get(IntegrityRepository).getTrackedPaths([...paths, stray]);
+      const health = await new MediaHealthRepository(ctx.database).getTrackedPaths([...paths, stray]);
+
+      expect(sortLex(integrity.map(({ path }) => path))).toEqual(sortLex(paths));
+      expect(sortLex([...health])).toEqual(sortLex(paths));
+    });
+
+    it('are never deleted while they are used', async () => {
+      const { ctx } = createHarness();
+      const { paths, stray } = await imported(ctx);
+      const unlink = vi.fn().mockResolvedValue(undefined);
+      const physical = ctx.get(PhysicalFileRepository);
+
+      for (const path of paths) {
+        await expect(physical.deleteUnreferencedPath(path, unlink)).resolves.toEqual({ deleted: false, references: 1 });
+      }
+      expect(unlink).not.toHaveBeenCalled();
+      await expect(physical.deleteUnreferencedPath(stray, unlink)).resolves.toEqual({ deleted: true, references: 0 });
+    });
+
+    // its name, a photo's id and `.jpeg`, is also that of a face picture, which a whole list may remove
+    it('a cover in use stays when the whole list of untracked files is deleted', async () => {
+      const { sut, ctx } = createHarness();
+      const storageMock = ctx.getMock(StorageRepository);
+      storageMock.unlink.mockResolvedValue(undefined);
+      const { cover, stray } = await imported(ctx);
+      const reports = [];
+      for (const path of [cover, stray]) {
+        const { id } = await ctx.get(IntegrityRepository).create({ type: IntegrityReport.UntrackedFile, path });
+        reports.push({ id, path, assetId: null, fileAssetId: null });
+      }
+
+      await sut.handleDeleteIntegrityReports({ reports: reports as never });
+
+      expect(storageMock.unlink).toHaveBeenCalledExactlyOnceWith(stray);
+    });
+  });
+
   describe('handleUntrackedFilesQueueAll', () => {
     it('completes successfully when scanning walked batches', async () => {
       const { sut, ctx } = createHarness();
@@ -1027,6 +1210,7 @@ describe(IntegrityService.name, () => {
     it('deduplicates repeated paths within a batch using the final entry (FL-1488)', async () => {
       const { sut, ctx } = createHarness();
       const storageMock = ctx.getMock(StorageRepository);
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue(undefined);
 
       const { user } = await ctx.newUser();
       const { asset: firstAsset } = await ctx.newAsset({ ownerId: user.id, originalPath: '/path/to/shared-1488' });
@@ -1054,6 +1238,123 @@ describe(IntegrityService.name, () => {
         { path: '/path/to/other-1488', assetId: secondAsset.id },
         { path: '/path/to/shared-1488', assetId: secondAsset.id },
       ]);
+    });
+  });
+
+  describe('photos a check reports go to the fix (FL-2458)', () => {
+    const arrange = async () => {
+      const { sut, ctx } = createHarness();
+      const { user } = await ctx.newUser();
+      const jobMock = ctx.getMock(JobRepository);
+      jobMock.queueAll.mockResolvedValue(undefined);
+      const storageMock = ctx.getMock(StorageRepository);
+      const unreachable: string[] = [];
+      // every file is gone, and a drive's own mark is there unless it is unplugged
+      storageMock.stat.mockImplementation((path) =>
+        path.endsWith('/.frameleaf') && !unreachable.some((folder) => path.startsWith(folder))
+          ? Promise.resolve({} as never)
+          : Promise.reject(makeEnoentError()),
+      );
+      const photo = async (dto: object = {}) => {
+        const originalPath = join(StorageCore.getBaseFolder(StorageFolder.Upload), `${randomUUID()}.jpg`);
+        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath, ...dto });
+        return asset;
+      };
+      const checkMissing = (...assets: { id: string; originalPath: string }[]) =>
+        sut.handleMissingFiles({
+          items: assets.map(({ id, originalPath }) => ({
+            path: originalPath,
+            assetId: id,
+            fileAssetId: null,
+            reportId: null,
+          })),
+        });
+      const fixes = () => jobMock.queueAll.mock.calls.flatMap(([jobs]) => jobs);
+      return { sut, ctx, user, photo, checkMissing, fixes, jobMock, storageMock, unreachable };
+    };
+    const fixOf = ({ id }: { id: string }) => ({ name: JobName.MediaHealthFixAsset, data: { id, from: 'check' } });
+
+    afterEach(clearHealthFindings);
+
+    it('hands over a missing original once: also one reported before, not one with a finding', async () => {
+      const { ctx, photo, checkMissing, fixes, jobMock } = await arrange();
+      const [fresh, reported, known, dismissed] = [await photo(), await photo(), await photo(), await photo()];
+      await ctx.get(IntegrityRepository).create({
+        type: IntegrityReport.MissingFile,
+        path: reported.originalPath,
+        assetId: reported.id,
+      });
+      await insertHealthFinding({ assetId: known.id, category: 'missing', status: 'missing' });
+      await insertHealthFinding({ assetId: dismissed.id, category: 'missing', status: 'missing' });
+      await sql`UPDATE asset_health SET "dismissedAt" = now() WHERE "assetId" = ${dismissed.id}`.execute(database);
+
+      await checkMissing(fresh, reported, known, dismissed);
+
+      expect(fixes()).toHaveLength(2);
+      expect(fixes()).toEqual(expect.arrayContaining([fixOf(fresh), fixOf(reported)]));
+      jobMock.queueAll.mockClear();
+      await insertHealthFinding({ assetId: fresh.id, category: 'missing', status: 'missing' });
+      await insertHealthFinding({ assetId: reported.id, category: 'missing', status: 'missing' });
+      await checkMissing(fresh, reported, known, dismissed);
+      expect(jobMock.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('leaves out Locked, deleted and external photos, and files that are not an original', async () => {
+      const { sut, ctx, user, photo, checkMissing, fixes } = await arrange();
+      const library = await ctx
+        .get(LibraryRepository)
+        .create({ ownerId: user.id, name: 'external', importPaths: [], exclusionPatterns: [] });
+      const preview = randomUUID();
+      const path = `/${preview}.jpg`;
+      await ctx.newAssetFile({ id: preview, assetId: (await photo()).id, type: AssetFileType.Preview, path });
+      await checkMissing(
+        await photo({ visibility: AssetVisibility.Locked }),
+        await photo({ deletedAt: new Date(), status: AssetStatus.Trashed }),
+        await photo({ libraryId: library.id, isExternal: true }),
+      );
+      await sut.handleMissingFiles({ items: [{ path, assetId: null, fileAssetId: preview, reportId: null }] });
+      expect(fixes()).toEqual([]);
+    });
+
+    it('hands over nothing on a drive that is not there', async () => {
+      const { photo, checkMissing, fixes, unreachable } = await arrange();
+      unreachable.push(StorageCore.getBaseFolder(StorageFolder.Upload));
+      const there = await photo({
+        originalPath: join(StorageCore.getBaseFolder(StorageFolder.Library), `${randomUUID()}.jpg`),
+      });
+      await checkMissing(await photo(), there);
+      expect(fixes()).toEqual([fixOf(there)]);
+    });
+
+    it('hands over nothing while putting found files back is switched off', async () => {
+      const { sut, photo, checkMissing, fixes } = await arrange();
+      Object.assign(sut, { getConfig: () => Promise.resolve({ libraryCare: { putBackFoundFiles: false } }) });
+      await checkMissing(await photo());
+      expect(fixes()).toEqual([]);
+    });
+
+    it('hands over every reported photo with changed contents after a checksum check, a page at a time', async () => {
+      const { sut, ctx, user, photo, fixes, jobMock, storageMock } = await arrange();
+      storageMock.createPlainReadStream.mockImplementation(() => Readable.from('garbage data'));
+      const changed = await photo({ checksum: computeSha1(Buffer.from('its contents')) });
+      // reported by an older version, and more than one page of them
+      const { rows } = await sql<{ id: string; originalPath: string }>`
+        INSERT INTO asset ("ownerId", "originalPath", "originalFileName", checksum, "checksumAlgorithm", type,
+          "fileCreatedAt", "fileModifiedAt", "localDateTime")
+        SELECT ${user.id}::uuid, ${StorageCore.getBaseFolder(StorageFolder.Upload)} || '/' || gen_random_uuid(), 'a.jpg',
+          uuid_send(gen_random_uuid()), 'sha1-path', 'IMAGE', now(), now(), now() FROM generate_series(1, 1100)
+        RETURNING id, "originalPath"`.execute(database);
+      await ctx.get(IntegrityRepository).create(
+        rows.map(({ id, originalPath }) => ({
+          type: IntegrityReport.ChecksumFail,
+          path: originalPath,
+          assetId: id,
+        })),
+      );
+      await sut.handleChecksumFiles({});
+      expect(jobMock.queueAll).toHaveBeenCalledTimes(2);
+      const ids = new Set(fixes().map((job) => (job as { data: { id: string } }).data.id));
+      expect(ids).toEqual(new Set([changed.id, ...rows.map(({ id }) => id)]));
     });
   });
 
@@ -1137,6 +1438,7 @@ describe(IntegrityService.name, () => {
       const { sut, ctx } = createHarness();
       const storageMock = ctx.getMock(StorageRepository);
       ctx.getMock(JobRepository).queue.mockResolvedValue(undefined);
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue(undefined);
 
       const { user } = await ctx.newUser();
       const { asset: mismatchedAsset } = await ctx.newAsset({
@@ -1434,6 +1736,8 @@ describe(IntegrityService.name, () => {
     });
 
     it('trashes assets, removes asset_file rows, unlinks untracked files, and clears all report rows', async () => {
+      StorageCore.setMediaLocation('/data');
+      const untracked = `/data/thumbs/u/a1/b2/${randomUUID()}_preview.jpeg`;
       const { sut, ctx } = createHarness();
       const integrityRepo = ctx.get(IntegrityRepository);
       const storageMock = ctx.getMock(StorageRepository);
@@ -1472,7 +1776,7 @@ describe(IntegrityService.name, () => {
       });
 
       const untrackedReport = await integrityRepo.create({
-        path: '/path/to/untracked',
+        path: untracked,
         type: IntegrityReport.UntrackedFile,
       });
 
@@ -1481,7 +1785,7 @@ describe(IntegrityService.name, () => {
           { id: checksumReport.id, assetId: checksumAsset.id, fileAssetId: null, path: '/path/to/file1' },
           { id: missingAssetReport.id, assetId: missingAsset.id, fileAssetId: null, path: '/path/to/file2' },
           { id: missingThumbReport.id, assetId: null, fileAssetId: thumbId, path: '/path/to/file4' },
-          { id: untrackedReport.id, assetId: null, fileAssetId: null, path: '/path/to/untracked' },
+          { id: untrackedReport.id, assetId: null, fileAssetId: null, path: untracked },
         ],
       });
 
@@ -1489,7 +1793,7 @@ describe(IntegrityService.name, () => {
         assetIds: [checksumAsset.id, missingAsset.id],
         userId: '',
       });
-      expect(storageMock.unlink).toHaveBeenCalledWith('/path/to/untracked');
+      expect(storageMock.unlink).toHaveBeenCalledWith(untracked);
 
       await expect(
         ctx.get(AssetRepository).getByIds([checksumAsset.id, missingAsset.id, thumbOwnerAsset.id]),

@@ -49,6 +49,7 @@ import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { FrameleafAccountRepository } from 'src/repositories/frameleaf-account.repository.js';
 import { FrameleafCloudRepository } from 'src/repositories/frameleaf-cloud.repository.js';
 import { FrameleafUserLicenseRepository } from 'src/repositories/frameleaf-user-license.repository.js';
@@ -140,6 +141,7 @@ type MediumTestOptions = {
 // Repositories directly injected by services outside BaseService that medium specs exercise against Postgres.
 type MediumRepositoryKey =
   | BaseServiceDeps[number]
+  | typeof FoundFileRepository
   | typeof LegacyContactRepository
   | typeof LockedEncryptionRepository
   | typeof MediaHealthRepository
@@ -175,6 +177,7 @@ const DB_ONLY_REAL_REPOSITORIES = new Set<MediumRepositoryKey>([
   ClusterGroupRepository,
   DownloadRepository,
   DuplicateRepository,
+  FoundFileRepository,
   FrameleafAccountRepository,
   FrameleafUserLicenseRepository,
   IntegrityRepository,
@@ -422,6 +425,10 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
         }
         case SignInSecurityService: {
           Object.assign(this.sut, { [key]: newSignInSecurityMock() });
+          break;
+        }
+        case FoundFileRepository: {
+          Object.assign(this.sut, { [key]: this.get(FoundFileRepository) });
           break;
         }
         case MediaHealthRepository: {

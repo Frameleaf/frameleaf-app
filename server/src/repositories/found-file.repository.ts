@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Insertable, Kysely, Selectable, sql } from 'kysely';
+import { Expression, Insertable, Kysely, Selectable, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type {
   FoundFileOutcome as SortedOutcome,
@@ -7,7 +7,7 @@ import type {
   FoundFileStep,
   FoundFileTable,
 } from 'src/schema/tables/found-file.table.js';
-import { AssetFileType } from 'src/enum.js';
+import { AssetFileType, IntegrityReport, MediaHealthCategory } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
 
@@ -26,6 +26,8 @@ export type FoundFileReason = SortedReason | 'asked' | 'preview' | 'sidecar';
 
 export type FoundFile = Omit<Selectable<FoundFileTable>, 'outcome'> & { outcome: FoundFileOutcome };
 export type FoundFileWrite = Omit<Insertable<FoundFileTable>, 'outcome'> & { outcome: FoundFileOutcome };
+/** A found file as it was read, with what changes at every write of its row, whatever the row's time says. */
+export type FoundFileRead = FoundFile & { revision: string };
 /** A found file with the account it belongs to: its folder's, else its photo's. */
 export type FoundFileListed = FoundFile & { effectiveOwnerId: string | null };
 
@@ -46,25 +48,94 @@ export type FoundFileFilter = {
  */
 const accountFolder = sql<string | null>`substring(found_file."path" from '^(.*/(?:upload|library)/[^/]+)/')`;
 
+/**
+ * FL-2458: whether a file was left alone only because its account permanently deleted its photo, not at a person's
+ * word about the file: it is never added by itself, but may go back under a photo that needs it later.
+ */
+export const isLeftAsDeleted = (file: Pick<FoundFile, 'outcome' | 'previousPath' | 'steps'>): boolean =>
+  file.outcome === 'left' && !file.previousPath && file.steps.at(-1)?.step === 'was-deleted';
+
+/**
+ * FL-2458: SQL: a `found_file` is in no library, so it may go back under a photo that lost its original. The last
+ * part is `isLeftAsDeleted`.
+ */
+export const isKnownCopy = sql<boolean>`(found_file.outcome IN ('read', 'spare', 'needs')
+  OR (found_file.outcome = 'left' AND found_file."previousPath" IS NULL
+    AND found_file.steps->-1->>'step' = 'was-deleted'))`;
+
+/** FL-2458: SQL: a person undid putting a found file back under this photo. */
+export const putBackUndone = (assetId: Expression<unknown>) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM public.found_file undone
+    WHERE undone.outcome = 'left' AND undone."previousPath" IS NOT NULL AND undone."assetId" = ${assetId})`;
+
 /** FL-1532: what Frameleaf remembers about each file it found on the drive that no library lists. */
 @Injectable()
 export class FoundFileRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   /** The files among `paths` that were read before. */
-  getByPaths(paths: string[]): Promise<FoundFile[]> {
+  getByPaths(paths: string[]): Promise<FoundFileRead[]> {
     if (paths.length === 0) {
       return Promise.resolve([]);
     }
     return this.db
       .selectFrom('found_file')
       .selectAll()
+      .select(sql<string>`found_file.xmin::text`.as('revision'))
       .where(sql<boolean>`"path" = any(${paths}::text[])`)
+      .execute() as Promise<FoundFileRead[]>;
+  }
+
+  /** FL-2458: the files with these contents that are in no library, as they were when they were read. */
+  // ponytail: no index on the digests, one scan of found_file per missing photo; add one with the next schema change if slow
+  getByDigests(digests: Buffer[]): Promise<FoundFile[]> {
+    if (digests.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('found_file')
+      .selectAll()
+      .where((eb) => eb.or([eb('sha1', 'in', digests), eb('sha256', 'in', digests)]))
+      .where(isKnownCopy)
+      .orderBy('id')
       .execute() as Promise<FoundFile[]>;
   }
 
-  /** What was learned about the file at this path replaces what was known about it. */
-  async upsert(file: FoundFileWrite): Promise<void> {
+  /** FL-2458: whether a person undid putting a found file back under this photo. */
+  async isPutBackUndone(assetId: string): Promise<boolean> {
+    const { rows } = await sql<{ undone: boolean }>`
+      SELECT ${putBackUndone(sql`${assetId}::uuid`)} AS undone`.execute(this.db);
+    return rows[0].undone;
+  }
+
+  /** FL-2458: what is written with `run`'s transaction is written all together, or not at all when it throws. */
+  transaction<T>(run: (trx: Transaction<DB>) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(run);
+  }
+
+  /** What was learned about the file at this path replaces what was known about it; in the caller's transaction, if any. */
+  async upsert(file: FoundFileWrite, transaction: Kysely<DB> = this.db): Promise<void> {
+    await this.write(file, transaction).execute();
+  }
+
+  /**
+   * FL-2458: as `upsert`, for a sort that read `known` about the file before it began. When a fix put the file back
+   * under a photo since, that row stays, for its Undo, and so does a person's Undo or choice to leave the file.
+   * Whether the row was written.
+   */
+  async upsertSorted(
+    file: FoundFileWrite,
+    known: Pick<FoundFileRead, 'revision'> | undefined,
+    transaction: Kysely<DB> = this.db,
+  ): Promise<boolean> {
+    const written = await this.write(file, transaction, known?.revision ?? 'new')
+      .returning('id')
+      .executeTakeFirst();
+    return written !== undefined;
+  }
+
+  /** With `read` a file that was put back or left alone keeps its row, unless it is the row of that revision. */
+  private write(file: FoundFileWrite, db: Kysely<DB>, read?: string) {
     // A JSON array has to be sent as JSON text: the driver would send a JavaScript array as a Postgres
     // array, and JSON cast straight to jsonb would be stored as one JSON string (see jsonb-cast.spec.ts).
     const row = {
@@ -72,19 +143,25 @@ export class FoundFileRepository {
       steps: sql<FoundFileStep[]>`${JSON.stringify(file.steps ?? [])}::text::jsonb`,
     };
     const { path: _path, ...changes } = row;
-    await this.db
+    return db
       .insertInto('found_file')
       .values(row)
-      .onConflict((oc) => oc.column('path').doUpdateSet({ ...changes, sortedAt: sql`now()` }))
-      .execute();
+      .onConflict((oc) => {
+        const update = oc.column('path').doUpdateSet({ ...changes, sortedAt: sql`now()` });
+        return read
+          ? update.where(sql<boolean>`found_file.outcome NOT IN ('back', 'left') OR found_file.xmin::text = ${read}`)
+          : update;
+      });
   }
 
   /**
    * FL-1534: keep the digests a search just read from this file. A file that is already remembered as it
    * is now (same size, same modified time) keeps its row, with what was done with it; one that changed
-   * since starts again as only read.
+   * since starts again as only read. FL-2458: an account's file with the same contents keeps its row too,
+   * so whose it is is never forgotten.
    */
   async remember(file: { path: string; sizeInBytes: number; modifiedAt: Date; sha1: Buffer; sha256: Buffer }) {
+    await this.keepAsModified(file);
     const outcome: FoundFileOutcome = 'read';
     await sql`
       INSERT INTO found_file ("path", "sizeInBytes", "modifiedAt", sha1, sha256, outcome)
@@ -96,6 +173,20 @@ export class FoundFileRepository {
         steps = DEFAULT, "sortedAt" = now()
       WHERE found_file."sizeInBytes" <> excluded."sizeInBytes" OR found_file."modifiedAt" <> excluded."modifiedAt"
     `.execute(this.db);
+  }
+
+  /**
+   * FL-2458: an account's file that was read again and has the same contents: only its modified time is new, so
+   * the row stays what it was and speaks for the file as it is now. Any other file's row is not changed.
+   */
+  async keepAsModified({ path, sha256, modifiedAt }: { path: string; sha256: Buffer; modifiedAt: Date }) {
+    await this.db
+      .updateTable('found_file')
+      .set({ modifiedAt })
+      .where('path', '=', path)
+      .where('sha256', '=', sha256)
+      .where('ownerId', 'is not', null)
+      .execute();
   }
 
   private listed() {
@@ -111,6 +202,12 @@ export class FoundFileRepository {
     return this.listed().where('found_file.id', '=', asUuid(id)).executeTakeFirst() as Promise<
       FoundFileListed | undefined
     >;
+  }
+
+  /** FL-2458: the account the file at this path belongs to, as far as it was found and is recorded. */
+  async getOwnerByPath(path: string): Promise<string | null> {
+    const file = await this.listed().where('found_file.path', '=', path).executeTakeFirst();
+    return file?.effectiveOwnerId ?? null;
   }
 
   /** FL-1537: a page of the found files with one outcome, oldest first. */
@@ -164,9 +261,9 @@ export class FoundFileRepository {
     return rows.map((row) => ({ ...row, count: Number(row.count), sizeInBytes: Number(row.sizeInBytes) }));
   }
 
-  /** FL-1537: the file is forgotten: it was deleted, at a person's word. */
-  async delete(id: string): Promise<void> {
-    await this.db.deleteFrom('found_file').where('id', '=', asUuid(id)).execute();
+  /** FL-1537: the file is forgotten: it was deleted, at a person's word; in the caller's transaction, if any. */
+  async delete(id: string, transaction: Kysely<DB> = this.db): Promise<void> {
+    await transaction.deleteFrom('found_file').where('id', '=', asUuid(id)).execute();
   }
 
   /** FL-1537: which of these photos are still in a library (in the Trash counts). */
@@ -180,6 +277,31 @@ export class FoundFileRepository {
       .where(sql<boolean>`"id" = any(${ids}::uuid[])`)
       .execute();
     return new Set(rows.map(({ id }) => id));
+  }
+
+  /**
+   * FL-2458: which of these photos have a missing or damaged original on record, from either check. What
+   * Frameleaf made from such a photo may be all there is left of it, also once a person dismissed the problem.
+   */
+  async troubledAssetIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
+      .selectFrom('asset_health')
+      .select('assetId')
+      .where(sql<boolean>`"assetId" = any(${ids}::uuid[])`)
+      .where('category', 'in', [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt])
+      .where('resolvedAt', 'is', null)
+      .union(
+        this.db
+          .selectFrom('integrity_report')
+          .select((eb) => eb.ref('assetId').$notNull().as('assetId'))
+          .where(sql<boolean>`"assetId" = any(${ids}::uuid[])`)
+          .where('type', 'in', [IntegrityReport.MissingFile, IntegrityReport.ChecksumFail]),
+      )
+      .execute();
+    return new Set(rows.map(({ assetId }) => assetId));
   }
 
   /** FL-1537: the photos kept at these paths that have no XMP file of their own yet. */

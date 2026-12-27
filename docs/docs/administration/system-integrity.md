@@ -14,7 +14,7 @@ Review findings on **Settings → Library care → File checks**, where you can 
 
 ### Interpreting Common Findings {#common-causes}
 
-- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. Generated derivatives can be safely deleted and recreated. Verify any untracked originals against your library before removing them.
+- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. Deleting the whole list removes only the thumbnails and playback copies Frameleaf made itself, except those of a photo whose original is missing or damaged. Face pictures Frameleaf made are removed too, while XMP files and files it does not recognise are kept. Photos and videos stay until you handle them on **Photos found on the drive**.
 
   :::info Regenerating derived files
   Run the missing-items jobs for thumbnails and encoded videos under **Settings → Computers & background work → Background work** and monitor server logs for any decode failures.
@@ -58,7 +58,7 @@ This error means Frameleaf previously initialized the folder but can no longer r
 - **Permissions changed:** The file exists, but the container UID/GID cannot read or write it.
 - **Volume not mounted:** Your bind mount or network share failed to attach—fix the mount before restarting.
 - **Accidental deletion:** Someone removed the hidden file; recreate it with `touch .frameleaf` only after verifying the correct volume is mounted.
-- **Partial backup restore:** Restore all six managed folders, or recreate `.frameleaf` in any intentionally omitted cache directory (such as `thumbs/` or `encoded-video/`).
+- **Partial backup restore:** Restore all six managed folders. `thumbs/` and `encoded-video/` are not only caches: they can hold originals, such as the video half of a motion photo. If your backup does not have one of them, recreate `.frameleaf` in it, make the thumbnails and playback copies again, then check for missing files.
 
 ### Bypassing Mount Checks {#ignoring-the-checks}
 

@@ -724,15 +724,18 @@ export interface IMediaHealthDeleteCorruptJob extends IBaseJob {
   ids: string[];
 }
 
-/** Replaces a confirmed damaged asset file with freshly uploaded bytes. */
+/** Replaces a confirmed damaged asset file with freshly uploaded bytes, or with a copy of a file found on the drive. */
 export interface IMediaHealthPutBackUploadJob extends IEntityJob {
   path: string;
   device?: string;
+  /** FL-2458: the file at `path` was found on the drive and is never removed. */
+  keepSource?: boolean;
 }
 
 /** Automated per-asset Library Care inspection and self-repair job payload. */
 export interface IMediaHealthFixAssetJob extends IEntityJob {
-  from: 'preview' | 'check' | 'import' | 'person';
+  /** `found`: a missing photo whose contents Frameleaf has a copy of (FL-2458). */
+  from: 'preview' | 'check' | 'import' | 'person' | 'found';
   message?: string;
   attempt?: number;
   redoRepair?: boolean;

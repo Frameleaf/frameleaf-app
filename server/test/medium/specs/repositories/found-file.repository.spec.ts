@@ -1,7 +1,14 @@
 import { Kysely } from 'kysely';
-import { createHash, randomUUID } from 'node:crypto';
-import { AssetFileType, ChecksumAlgorithm } from 'src/enum.js';
-import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  AssetFileType,
+  ChecksumAlgorithm,
+  IntegrityReport,
+  MediaHealthCategory,
+  MediaHealthSeverity,
+  MediaHealthStatus,
+} from 'src/enum.js';
+import { FoundFileRepository, FoundFileWrite } from 'src/repositories/found-file.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -35,6 +42,60 @@ const file = (path: string) => ({
 });
 
 describe(FoundFileRepository.name, () => {
+  it('FL-2458: a sort never replaces what a fix wrote since the sort read the file', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const spare = file(`/data/upload/${randomUUID()}/IMG_0001.jpg`);
+    const back = { ...spare, outcome: 'back' as const, previousPath: '/data/library/IMG_0001.jpg' };
+    const read = async () => (await sut.getByPaths([spare.path]))[0];
+
+    // put back before the sort had read anything about it
+    await sut.upsert(back);
+    await expect(sut.upsertSorted(spare, undefined)).resolves.toBe(false);
+    await expect(read()).resolves.toMatchObject({ outcome: 'back', previousPath: back.previousPath });
+
+    // a put-back the sort knew of is replaced
+    await expect(sut.upsertSorted(spare, await read())).resolves.toBe(true);
+    const known = await read();
+    expect(known).toMatchObject({ outcome: 'spare', previousPath: null });
+
+    // and one written after the sort read the row is not
+    await sut.upsert(back);
+    await expect(sut.upsertSorted(spare, known)).resolves.toBe(false);
+    await expect(read()).resolves.toMatchObject({ outcome: 'back' });
+
+    // any other row is replaced, and a new one written
+    await sut.upsert({ ...spare, outcome: 'needs' });
+    await expect(sut.upsertSorted(spare, known)).resolves.toBe(true);
+    await expect(sut.upsertSorted(file(`/data/upload/${randomUUID()}/new.jpg`), undefined)).resolves.toBe(true);
+  });
+
+  it.each([
+    ['put-back', { outcome: 'back' as const }],
+    ['Undo', { outcome: 'left' as const }],
+  ])('FL-2458: a sort never replaces a newer %s, whatever its time', async (_, patch) => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const spare = file(`/data/upload/${randomUUID()}/IMG_0001.jpg`);
+    const read = async () => (await sut.getByPaths([spare.path]))[0];
+    await sut.upsert(spare);
+    const known = await read();
+
+    const decided = { ...spare, ...patch, previousPath: '/data/library/IMG_0001.jpg' };
+    await sut.upsert(decided);
+    // written by a transaction that began before the sort read the file, and in the same millisecond
+    await defaultDatabase
+      .updateTable('found_file')
+      .set({ sortedAt: known.sortedAt })
+      .where('path', '=', spare.path)
+      .execute();
+    await expect(sut.upsertSorted(spare, known)).resolves.toBe(false);
+    await expect(sut.upsertSorted(spare, undefined)).resolves.toBe(false);
+    await expect(read()).resolves.toMatchObject({ outcome: patch.outcome, previousPath: decided.previousPath });
+
+    // the very row the sort read is replaced
+    await expect(sut.upsertSorted(spare, await read())).resolves.toBe(true);
+    await expect(read()).resolves.toMatchObject({ outcome: 'spare', previousPath: null });
+  });
+
   it('reads back what was written, with the steps as a list and the digests as bytes', async () => {
     const sut = new FoundFileRepository(defaultDatabase);
     const path = `/data/upload/${randomUUID()}/IMG_0001.jpg`;
@@ -115,6 +176,121 @@ describe(FoundFileRepository.name, () => {
     expect(Number(changed.sizeInBytes)).toBe(11);
     expect(Buffer.from(changed.sha1!).equals(read.sha1)).toBe(true);
     expect(await sut.getByPaths([sorted])).toHaveLength(1);
+  });
+
+  it('keeps whose file it is when a search reads the same contents with a new modified time (FL-2458)', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const owned = file(`/data/upload/${randomUUID()}/IMG_0005.jpg`);
+    const { path, sizeInBytes, sha1, sha256 } = owned;
+    const modifiedAt = new Date('2026-11-02T10:00:00.000Z');
+    await sut.upsert(owned);
+
+    await sut.remember({ path, sizeInBytes, modifiedAt, sha1, sha256 });
+    const [kept] = await sut.getByPaths([path]);
+    expect(kept).toMatchObject({ outcome: 'spare', reason: null, ownerId: owned.ownerId, assetId: owned.assetId });
+    expect(kept.steps).toEqual(owned.steps);
+    // the file is known as it is now, so it is not read again
+    expect(new Date(kept.modifiedAt).getTime()).toBe(modifiedAt.getTime());
+
+    // the same size, but other contents: what was known was about another file
+    const later = new Date('2026-11-03T10:00:00.000Z');
+    await sut.remember({ path, sizeInBytes, modifiedAt: later, sha1, sha256: Buffer.alloc(32, 9) });
+    const [changed] = await sut.getByPaths([path]);
+    expect(changed).toMatchObject({ outcome: 'read', ownerId: null, assetId: null });
+  });
+
+  it('tells which photos have a missing or damaged original on record (FL-2458)', async () => {
+    const database = await getKyselyDB('found_file_troubled');
+    const { ctx } = newMediumService(SyncService, { database, real: [], mock: [LoggingRepository] });
+    try {
+      const sut = new FoundFileRepository(database);
+      const { user } = await ctx.newUser();
+      const asset = async () => (await ctx.newAsset({ ownerId: user.id })).asset.id;
+      const [open, resolved, reported, healthy] = [await asset(), await asset(), await asset(), await asset()];
+      const [damaged, mismatched, dismissed] = [await asset(), await asset(), await asset()];
+      const finding = (
+        assetId: string,
+        resolvedAt: Date | null,
+        category = MediaHealthCategory.Missing,
+        dismissedAt: Date | null = null,
+      ) =>
+        database
+          .insertInto('asset_health')
+          .values({
+            assetId,
+            runId: null,
+            category,
+            status:
+              category === MediaHealthCategory.Corrupt ? MediaHealthStatus.CorruptConfirmed : MediaHealthStatus.Missing,
+            severity: MediaHealthSeverity.Critical,
+            originalPath: `/data/upload/${assetId}.jpg`,
+            originalFileName: 'IMG_1.jpg',
+            evidence: {},
+            resolution: {},
+            checkedAt: new Date(),
+            dismissedAt,
+            resolvedAt,
+          })
+          .execute();
+      await finding(open, null);
+      await finding(resolved, new Date());
+      await finding(damaged, null, MediaHealthCategory.Corrupt);
+      await finding(dismissed, null, MediaHealthCategory.Corrupt, new Date());
+      await database
+        .insertInto('integrity_report')
+        .values([
+          { type: IntegrityReport.MissingFile, path: `/data/upload/${reported}.jpg`, assetId: reported },
+          { type: IntegrityReport.ChecksumFail, path: `/data/upload/${mismatched}.jpg`, assetId: mismatched },
+        ])
+        .execute();
+
+      await expect(
+        sut.troubledAssetIds([open, resolved, reported, healthy, damaged, mismatched, dismissed]),
+      ).resolves.toEqual(new Set([open, reported, damaged, mismatched, dismissed]));
+      await expect(sut.troubledAssetIds([])).resolves.toEqual(new Set());
+    } finally {
+      await database.destroy();
+    }
+  });
+
+  it('finds the files in no library with these contents, by either digest (FL-2458)', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const [sha1, sha256] = [randomBytes(20), randomBytes(32)];
+    const add = async (patch: Partial<FoundFileWrite>) => {
+      const path = `/data/upload/${randomUUID()}.jpg`;
+      await sut.upsert({ ...file(path), sha1, sha256, ...patch });
+      return path;
+    };
+    const known = [await add({ outcome: 'read' }), await add({}), await add({ outcome: 'needs', reason: 'asked' })];
+    const bySha1 = await add({ sha256: randomBytes(32) });
+    for (const outcome of ['left', 'back', 'added', 'tidied'] as const) {
+      await add({ outcome });
+    }
+    // its account permanently deleted the photo: the file is left, but may go back under one that needs it
+    const wasDeleted = [{ step: 'was-deleted', at: '2026-11-12T03:40:02.000Z' }];
+    known.push(await add({ outcome: 'left', steps: wasDeleted }));
+    await add({ outcome: 'left', steps: wasDeleted, previousPath: '/data/library/a.jpg' });
+    await add({ outcome: 'left', steps: [...wasDeleted, { step: 'undone', at: '2026-11-12T03:40:03.000Z' }] });
+    await add({ sha1: randomBytes(20), sha256: randomBytes(32) });
+    const paths = async (digests: Buffer[]) => (await sut.getByDigests(digests)).map(({ path }) => path).toSorted();
+
+    await expect(paths([sha1])).resolves.toEqual([...known, bySha1].toSorted());
+    await expect(paths([sha256])).resolves.toEqual(known.toSorted());
+    await expect(paths([])).resolves.toEqual([]);
+  });
+
+  it('tells a put-back a person undid from a file they only left (FL-2458)', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const [undone, left, back] = [randomUUID(), randomUUID(), randomUUID()];
+    const add = (assetId: string, patch: Partial<FoundFileWrite>) =>
+      sut.upsert({ ...file(`/data/upload/${randomUUID()}.jpg`), assetId, ...patch });
+    await add(undone, { outcome: 'left', previousPath: '/data/library/a.jpg' });
+    await add(left, { outcome: 'left' });
+    await add(back, { outcome: 'back', previousPath: '/data/library/b.jpg' });
+
+    await expect(sut.isPutBackUndone(undone)).resolves.toBe(true);
+    await expect(sut.isPutBackUndone(left)).resolves.toBe(false);
+    await expect(sut.isPutBackUndone(back)).resolves.toBe(false);
   });
 
   it('asks the database nothing for no paths', async () => {

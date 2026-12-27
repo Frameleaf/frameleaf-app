@@ -5,7 +5,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { MediaOperationBulkCreateDto } from 'src/dtos/media-operation.dto.js';
-import { AssetLockReason, AssetStatus, ChecksumAlgorithm, JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import {
+  AssetLockReason,
+  AssetStatus,
+  AssetVisibility,
+  ChecksumAlgorithm,
+  JobName,
+  JobStatus,
+  StorageFolder,
+  SystemMetadataKey,
+} from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -13,10 +22,13 @@ import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { IdenticalFilesRepository } from 'src/repositories/identical-files.repository.js';
+import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MediaHealthRepository } from 'src/repositories/media-health.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -24,12 +36,13 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { FoundFilesService } from 'src/services/found-files.service.js';
 import {
   IdenticalFilesService,
   ORPHAN_SETTLE_MS,
   RECOVERED_MEDIA_ALBUM,
 } from 'src/services/identical-files.service.js';
-import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
+import { MediaHealthService } from 'src/services/media-health.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
 import { PhysicalFileTrashService } from 'src/services/physical-file-trash.service.js';
 import { newMediumService } from 'test/medium.factory.js';
@@ -48,6 +61,11 @@ beforeEach(async () => {
   database = await getKyselyDB();
   media = await mkdtemp(join(tmpdir(), 'fl413-'));
   StorageCore.setMediaLocation(media);
+  for (const folder of [StorageFolder.Library, StorageFolder.Upload]) {
+    // the marker of a drive that is there
+    await mkdir(StorageCore.getBaseFolder(folder), { recursive: true });
+    await writeFile(join(StorageCore.getBaseFolder(folder), '.frameleaf'), '');
+  }
 });
 
 afterEach(async () => {
@@ -85,6 +103,7 @@ const setup = () => {
   });
   const jobs = {
     queue: vi.fn().mockResolvedValue(undefined),
+    queueAll: vi.fn().mockResolvedValue(undefined),
     isPaused: vi.fn().mockResolvedValue(false),
     hasDedupJob: vi.fn().mockResolvedValue(false),
   };
@@ -101,23 +120,70 @@ const setup = () => {
     }),
   };
   const metadata = new SystemMetadataRepository(database);
+  const logger = LoggingRepository.create();
+  const storage = new StorageRepository(logger);
+  const found = new FoundFileRepository(database);
+  const integrityReports = new IntegrityRepository(database);
+  // FL-2458: the sorter every check hands unlisted files to, as it is
+  const mediaHealth = new MediaHealthService(
+    logger,
+    ctx.get(AssetRepository),
+    crypto,
+    { emit: vi.fn() } as never,
+    new AssetChecksumRepository(database),
+    jobs as never,
+    ctx.get(LibraryRepository),
+    new MediaHealthRepository(database),
+    {} as never,
+    ctx.get(PhysicalFileRepository),
+    storage,
+    ctx.get(UserRepository),
+    integrity as never,
+    { getEnv: () => ({ storage: { ignoreMountCheckErrors: false, recoveryRoots: [] } }) } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    metadata,
+    {} as never,
+    {} as never,
+    {} as never,
+    found,
+    ctx.get(PhysicalFileTrashRepository),
+  );
+  const settings = { putBackFoundFiles: true, clearGonePreviews: true };
+  vi.spyOn(mediaHealth, 'careSettings').mockResolvedValue(settings as never);
+  const foundFiles = new FoundFilesService(
+    logger,
+    found,
+    mediaHealth,
+    crypto,
+    storage,
+    ctx.get(UserRepository),
+    ctx.get(AssetRepository),
+    ctx.get(PhysicalFileRepository),
+    jobs as never,
+    integrityReports,
+    integrity as never,
+  );
   const sut = new IdenticalFilesService(
-    LoggingRepository.create(),
+    logger,
     new IdenticalFilesRepository(database),
     ctx.get(AssetRepository),
     ctx.get(AlbumRepository),
-    new AssetChecksumRepository(database),
     crypto,
     { withLock: (_lock: unknown, callback: () => Promise<unknown>) => callback() } as unknown as DatabaseRepository,
-    { emit: vi.fn() } as never,
+    { emit: (_event: unknown, files: never) => foundFiles.onUntrackedFound(files) } as never,
     jobs as never,
     ctx.get(PhysicalFileRepository),
     ctx.get(PhysicalFileTrashRepository),
-    new StorageRepository(LoggingRepository.create()),
+    storage,
     metadata,
     ctx.get(UserRepository),
-    integrity as unknown as MediaIntegrityService,
     { createBulk } as unknown as MediaOperationService,
+    found,
+    integrityReports,
+    mediaHealth,
   );
 
   /** A photo as the Immich importer leaves it: its file on disk, a SHA-1 record, no storage record. */
@@ -160,7 +226,22 @@ const setup = () => {
     await sut.check({ user: { id: (await user('admin')).id } } as never);
     return sut.handleCheck({ resume: true });
   };
-  return { ctx, sut, jobs, createBulk, integrity, metadata, photo, user, row, unused, run };
+  return {
+    ctx,
+    sut,
+    jobs,
+    createBulk,
+    integrity,
+    metadata,
+    photo,
+    user,
+    row,
+    unused,
+    run,
+    found,
+    foundFiles,
+    settings,
+  };
 };
 
 describe(IdenticalFilesService.name, () => {
@@ -590,7 +671,7 @@ describe(IdenticalFilesService.name, () => {
     const known = Buffer.from('dave already has this');
     await photo(dave.id, join(daveFolder, 'kept.jpg'), known, old);
     const erinBytes = Buffer.from('erin holds this content');
-    const erinPhoto = await photo(erin.id, join(media, 'library', erin.storageLabel!, 'e.jpg'), erinBytes, old);
+    await photo(erin.id, join(media, 'library', erin.storageLabel!, 'e.jpg'), erinBytes, old);
 
     await write(join(daveFolder, 'lost', 'new.jpg'), Buffer.from('a forgotten photo'));
     await write(join(daveFolder, 'lost', 'dup.jpg'), known);
@@ -621,19 +702,106 @@ describe(IdenticalFilesService.name, () => {
         join(media, 'upload', dave.id, 'ab', 'cd', 'up.jpg'),
       ]),
     );
-    // the content Erin holds comes back sharing her file, shown at Dave's own path
-    expect(imported).toContainEqual({
-      originalPath: erinPhoto.originalPath,
-      libraryPath: join(daveFolder, 'lost', 'shared.jpg'),
-    });
-    // the duplicate, the shared copy and the damaged file wait in Unused files; nothing was deleted
-    expect((await unused()).map(({ path }) => path.split('/').at(-1)!).toSorted((a, b) => a.localeCompare(b))).toEqual([
-      'broken.jpg',
-      'dup.jpg',
-      'shared.jpg',
+    // the content Erin holds comes back with its own file, which the next run stores once
+    expect(imported).toContainEqual({ originalPath: join(daveFolder, 'lost', 'shared.jpg'), libraryPath: null });
+    // the duplicate waits in Unused files; the damaged file stays where it is, and nothing was deleted
+    expect((await unused()).map(({ path, lastOwnerId }) => [path.split('/').at(-1)!, lastOwnerId])).toEqual([
+      ['dup.jpg', dave.id],
     ]);
+    expect(await exists(join(daveFolder, 'lost', 'broken.jpg'))).toBe(true);
+    expect(status.problems).toEqual([expect.objectContaining({ kind: 'damaged' })]);
     expect(await exists(join(daveFolder, 'lost', 'fresh.jpg'))).toBe(true);
     expect(await exists(join(daveFolder, '.frameleaf', 'hidden.jpg'))).toBe(true);
+  });
+
+  describe('unlisted files follow the rules of every other check (FL-2458)', () => {
+    const arrange = async () => {
+      const context = setup();
+      const [ivy, jack] = [await context.user('ivy'), await context.user('jack')];
+      const folder = join(media, 'library', ivy.storageLabel!);
+      const bytes = Buffer.from(`a photo ${randomUUID()}`);
+      const ids = () => database.selectFrom('asset').select('id').execute();
+      return { ...context, ivy, jack, folder, bytes, ids, stray: join(folder, 'stray.jpg') };
+    };
+
+    it('leaves another account’s Locked photo alone', async () => {
+      const { photo, run, unused, found, ids, ivy, jack, bytes, stray } = await arrange();
+      const path = join(media, 'library', jack.storageLabel!, 'private.jpg');
+      const locked = await photo(jack.id, path, bytes, old, { visibility: AssetVisibility.Locked });
+      await photo(ivy.id, join(media, 'library', ivy.storageLabel!, 'other.jpg'), Buffer.from('other'), old);
+      await write(stray, bytes);
+      await run();
+      await run();
+      expect(await ids()).toHaveLength(2);
+      expect(await unused()).toEqual([]);
+      expect(await exists(stray)).toBe(true);
+      expect(await found.getByPaths([stray])).toMatchObject([
+        { outcome: 'spare', ownerId: jack.id, assetId: locked.id },
+      ]);
+    });
+
+    it('does not bring back a photo its account permanently deleted', async () => {
+      const { photo, run, unused, found, ids, ivy, bytes, folder, stray } = await arrange();
+      const { id } = await photo(ivy.id, join(folder, 'deleted.jpg'), bytes, old);
+      await database.deleteFrom('asset').where('id', '=', id).execute();
+      await rm(join(folder, 'deleted.jpg'));
+      await write(stray, bytes);
+      await run();
+      expect(await ids()).toEqual([]);
+      expect(await unused()).toEqual([]);
+      expect(await found.getByPaths([stray])).toMatchObject([{ outcome: 'left' }]);
+    });
+
+    it('puts the file of a missing photo back, and keeps a person’s Undo of that', async () => {
+      const { photo, run, row, unused, found, foundFiles, sut, ivy, jack, bytes, folder, stray } = await arrange();
+      const gone = join(folder, 'gone.jpg');
+      const { id } = await photo(ivy.id, gone, bytes, old);
+      await rm(gone);
+      await write(stray, bytes);
+      await run();
+      expect((await row(id)).originalPath).toBe(stray);
+      expect((await sut.getStatus()).counts).toMatchObject({ orphansFound: 1, photosRecovered: 0 });
+
+      const [file] = await found.getByPaths([stray]);
+      await foundFiles.undo({ user: { id: ivy.id } } as never, file.id);
+      // another copy, and another account's photo, may not stand in for it either
+      const second = join(folder, 'second.jpg');
+      await write(second, bytes);
+      await photo(jack.id, join(media, 'library', jack.storageLabel!, 'same.jpg'), bytes, old);
+      await run();
+      await run();
+      expect((await row(id)).originalPath).toBe(gone);
+      expect(await unused()).toEqual([]);
+      expect(await exists(stray)).toBe(true);
+      expect(await exists(second)).toBe(true);
+    });
+
+    it('adds nothing while putting found files back is switched off', async () => {
+      const { run, sut, settings, unused, ids, bytes, stray } = await arrange();
+      settings.putBackFoundFiles = false;
+      await write(stray, bytes);
+      await run();
+      expect(await ids()).toEqual([]);
+      expect(await unused()).toEqual([]);
+      const { counts, problems } = await sut.getStatus();
+      expect(counts).toMatchObject({ orphansFound: 1, photosRecovered: 0 });
+      expect(problems).toEqual([expect.objectContaining({ kind: 'needs-a-look' })]);
+    });
+
+    it('keeps a spare copy whose photo is only in the Trash, or whose photo’s file changed', async () => {
+      const { photo, run, unused, ivy, bytes, folder, stray } = await arrange();
+      const other = Buffer.from('another photo');
+      await photo(ivy.id, join(folder, 'trashed.jpg'), bytes, old, {
+        deletedAt: new Date(),
+        status: AssetStatus.Trashed,
+      });
+      await photo(ivy.id, join(folder, 'changed.jpg'), other, old);
+      await write(join(folder, 'changed.jpg'), Buffer.from('not that photo'));
+      await write(stray, bytes);
+      await write(join(folder, 'good.jpg'), other);
+      await run();
+      expect(await unused()).toEqual([]);
+    });
   });
 
   it('leaves a photo’s own file where it is when the folder walk finds it under another spelling (FL-2191)', async () => {

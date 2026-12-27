@@ -11,6 +11,7 @@ To keep the SQL dump and media files mutually consistent, **stop every Frameleaf
 Remember to add:
 
 - Every external-library media directory to both `borg create` commands.
+- Any managed folder you [moved out of `UPLOAD_LOCATION`](/guides/custom-locations), `thumbs/` and `encoded-video/` included. They are not only copies: see [What to Preserve](/administration/backup-and-restore#what-to-preserve).
 - Your `FRAMELEAF_IDENTITY_DIR` path if stored outside `UPLOAD_LOCATION` (or back it up separately per [private backup storage](/administration/private-backup-storage)) so a restored server preserves its identity.
 
 :::info[Complementing built-in database backups]
@@ -78,17 +79,14 @@ docker compose exec -T database pg_dump \
 
 mv "$dump_tmp" "$UPLOAD_LOCATION/database-backup/frameleaf-database.sql"
 
-# Archive, prune, and compact the local repository (skipping regenerable thumbnails and transcodes)
-borg create "$BACKUP_PATH/frameleaf-borg::{now}" "$UPLOAD_LOCATION" \
-  --exclude "$UPLOAD_LOCATION/thumbs/" \
-  --exclude "$UPLOAD_LOCATION/encoded-video/"
+# Archive, prune, and compact the local repository.
+# Keep thumbs/ and encoded-video/ in the archive: they can hold originals that cannot be made again.
+borg create "$BACKUP_PATH/frameleaf-borg::{now}" "$UPLOAD_LOCATION"
 borg prune --keep-weekly=4 --keep-monthly=3 "$BACKUP_PATH/frameleaf-borg"
 borg compact "$BACKUP_PATH/frameleaf-borg"
 
 # Mirror, prune, and compact the off-site repository
-borg create "$REMOTE_HOST:$REMOTE_BACKUP_PATH/frameleaf-borg::{now}" "$UPLOAD_LOCATION" \
-  --exclude "$UPLOAD_LOCATION/thumbs/" \
-  --exclude "$UPLOAD_LOCATION/encoded-video/"
+borg create "$REMOTE_HOST:$REMOTE_BACKUP_PATH/frameleaf-borg::{now}" "$UPLOAD_LOCATION"
 borg prune --keep-weekly=4 --keep-monthly=3 "$REMOTE_HOST:$REMOTE_BACKUP_PATH/frameleaf-borg"
 borg compact "$REMOTE_HOST:$REMOTE_BACKUP_PATH/frameleaf-borg"
 ```

@@ -3,7 +3,7 @@ import { Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomBytes } from 'node:crypto';
 import { parse } from 'node:path';
-import { AssetStatus, ChecksumAlgorithm, IntegrityReport, MediaHealthStatus } from 'src/enum.js';
+import { AssetStatus, ChecksumAlgorithm } from 'src/enum.js';
 import { recordLedgerMerged, recordLedgerUnmerged } from 'src/repositories/asset-ledger.repository.js';
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
 import { countPathReferences, lockChecksum, lockFilePath } from 'src/repositories/physical-file.repository.js';
@@ -449,74 +449,6 @@ export class IdenticalFilesRepository {
       JOIN public.asset
         ON lower(normalize(split_part(asset."originalPath", '/', -1))) = lower(normalize(file.name))`.execute(this.db);
     return rows;
-  }
-
-  /** Users by id and by storage label, for working out who owns a folder. */
-  async getOwners() {
-    return this.db
-      .selectFrom('user')
-      .select(['id', 'storageLabel', 'isAdmin', 'deletedAt', 'quotaSizeInBytes', 'quotaUsageInBytes'])
-      .execute();
-  }
-
-  /** Active managed photos holding this content: whose they are, and the file they use. */
-  async findContent(content: IdenticalFilesContent) {
-    const { rows } = await sql<{
-      id: string;
-      ownerId: string;
-      physicalOriginalFileId: string | null;
-      originalPath: string;
-    }>`
-      SELECT a.id, a."ownerId", a."physicalOriginalFileId", a."originalPath"
-      FROM public.asset_checksum c JOIN public.asset a ON a.id = c."assetId"
-      WHERE c.sha256 = ${content.sha256} AND c."sizeInBytes" = ${content.sizeInBytes}::bigint
-        AND a."libraryId" IS NULL AND NOT a."isExternal" AND a.status <> ${AssetStatus.Deleted}
-      ORDER BY a."createdAt", a.id`.execute(this.db);
-    return rows;
-  }
-
-  /**
-   * Non-deleted photos in the owner's library holding this content (in the Trash included), with whether
-   * each has an open missing/damaged finding so orphan recovery never treats a healthy orphan as a
-   * duplicate of a missing, offline, or damaged photo (FL-2160).
-   */
-  async findOwnerMatches(ownerId: string, content: IdenticalFilesContent & { sha1: Buffer }) {
-    const openHealthStatuses = [
-      MediaHealthStatus.Missing,
-      MediaHealthStatus.Candidate,
-      MediaHealthStatus.Found,
-      MediaHealthStatus.CorruptSuspect,
-      MediaHealthStatus.CorruptConfirmed,
-      MediaHealthStatus.TrashQueued,
-    ];
-    const { rows } = await sql<{
-      id: string;
-      originalPath: string;
-      deletedAt: Date | null;
-      status: AssetStatus;
-      libraryId: string | null;
-      isExternal: boolean;
-      isOffline: boolean;
-      hasOpenHealth: boolean;
-    }>`
-      SELECT a.id, a."originalPath", a."deletedAt", a.status, a."libraryId", a."isExternal", a."isOffline",
-        (EXISTS (SELECT 1 FROM public.integrity_report r WHERE r."assetId" = a.id
-            AND r.type IN (${IntegrityReport.MissingFile}, ${IntegrityReport.ChecksumFail}))
-          OR EXISTS (SELECT 1 FROM public.asset_health h WHERE h."assetId" = a.id
-            AND h."resolvedAt" IS NULL AND h."dismissedAt" IS NULL
-            AND h.status IN (${sql.join(openHealthStatuses)}))) AS "hasOpenHealth"
-      FROM public.asset a LEFT JOIN public.asset_checksum c ON c."assetId" = a.id
-      WHERE a."ownerId" = ${ownerId}::uuid
-        AND (a.checksum IN (${content.sha256}, ${content.sha1})
-          OR (c.sha256 = ${content.sha256} AND c."sizeInBytes" = ${content.sizeInBytes}::bigint))
-      ORDER BY a.status = ${AssetStatus.Deleted}, a."deletedAt" IS NOT NULL, a."createdAt", a.id`.execute(this.db);
-    return rows;
-  }
-
-  /** Whether the owner's library already holds this content as a non-deleted, online photo (Trash included). */
-  async ownerHolds(ownerId: string, content: IdenticalFilesContent & { sha1: Buffer }): Promise<boolean> {
-    const matches = await this.findOwnerMatches(ownerId, content);
-    return matches.some((match) => match.status !== AssetStatus.Deleted && !match.isOffline && !match.hasOpenHealth);
   }
 
   /** Import paths of external libraries: never walked, never touched. */

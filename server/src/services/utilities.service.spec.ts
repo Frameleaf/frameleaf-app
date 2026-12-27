@@ -12,6 +12,7 @@ describe(UtilitiesService.name, () => {
     mocks.map.getMapStatistics.mockResolvedValue({ archived: 0, partner: 0, unlocated: 214 });
     mocks.integrityReport.getFindingsOverview.mockResolvedValue({
       missing: 3,
+      missingKinds: { originals: 3, sidecars: 0, remakeable: 0 },
       damaged: 1,
       unreadable: 1,
       stray: 0,
