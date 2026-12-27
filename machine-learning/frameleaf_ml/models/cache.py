@@ -14,6 +14,7 @@ from typing import Any
 from aiocache.backends.memory import SimpleMemoryCache
 
 from frameleaf_ml import allocator
+from frameleaf_ml.config import clean_name
 from frameleaf_ml.models import from_model_type
 from frameleaf_ml.models.base import InferenceModel
 from frameleaf_ml.schemas import ImageDescriptionAcceleration, ModelTask, ModelType
@@ -100,6 +101,15 @@ class ModelCache:
         if ttl is not None and key in self.cache._handlers:
             await self.cache.expire(key, ttl)
             self._attach_ttl_cleanup(key, ttl)
+
+    async def drop(self, model_name: str) -> None:
+        """Forget a model now, whatever its options, so its memory is free for another."""
+        keys = [key for key in self.cache._cache if clean_name(key[0]) == clean_name(model_name)]
+        for key in keys:
+            await self.cache.delete(key)
+            self._recent.pop(key, None)
+        if keys:
+            self._release_evicted_memory()
 
     def _attach_ttl_cleanup(self, key: ModelCacheKey, ttl: int | float | None) -> None:
         if not ttl or key not in self.cache._handlers:

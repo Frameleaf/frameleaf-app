@@ -1,15 +1,19 @@
 """Clean Up Remove's high version: ObjectClear's sizes, blending and availability, with a stand-in for the model."""
 
+import asyncio
 import base64
 import io
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from frameleaf_ml.models import get_model_class, object_clear
+from frameleaf_ml import main
+from frameleaf_ml.inference_executor import InferenceBusy
+from frameleaf_ml.models import generative_edit, get_model_class, object_clear
 from frameleaf_ml.models.inpaint import InpaintModel
 from frameleaf_ml.models.object_clear import ObjectClearModel, blend, working_size
 from frameleaf_ml.schemas import ModelTask, ModelType
@@ -75,3 +79,64 @@ def test_is_ready_only_once_its_files_are_here(monkeypatch: pytest.MonkeyPatch) 
         monkeypatch.setattr(ObjectClearModel, "cached", cached)
         status = object_clear.object_clear_status()
         assert (status["available"], status["ready"]) == (True, cached)
+
+
+@pytest.fixture
+def card(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """ObjectClear with a stand-in for the model, and what happened in order."""
+    events: list[str] = []
+    drop = main.model_cache.drop
+
+    async def dropped(name: str) -> None:
+        events.append(f"drop {name}")
+        await drop(name)
+
+    def predict(*_: Any, **__: Any) -> dict[str, Any]:
+        events.append("held" if main.generative_edit_turn.locked() else "alone")
+        return {"png": ""}
+
+    monkeypatch.setattr(main, "generative_edit_turn", asyncio.Lock())
+    monkeypatch.setattr(main.model_cache, "drop", dropped)
+    monkeypatch.setattr(ObjectClearModel, "missing_runtime", lambda _: None)
+    monkeypatch.setattr(ObjectClearModel, "cached", True)
+    monkeypatch.setattr(ObjectClearModel, "_load", lambda _: object())
+    monkeypatch.setattr(ObjectClearModel, "_predict", predict)
+    return events
+
+
+def remove() -> Any:
+    entry = {"name": "objectclear", "type": ModelType.VISUAL, "task": ModelTask.INPAINT, "options": {}}
+    picture = Image.new("RGB", (64, 64))
+    return main.run_inference(picture, ([entry], []), Image.new("L", (64, 64), 255))  # type: ignore[arg-type,list-item]
+
+
+def test_takes_the_card_from_generate_and_gives_the_turn_back(card: list[str]) -> None:
+    async def run() -> None:
+        await remove()
+        assert not main.generative_edit_turn.locked()
+
+    asyncio.run(run())
+    assert card == [f"drop {generative_edit.MODEL_NAME}", "held"]
+
+
+def test_gives_up_while_a_generation_has_the_card(card: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "CARD_WAIT_SECONDS", 0.05)
+
+    async def run() -> None:
+        async with main.generative_edit_turn:
+            with pytest.raises(InferenceBusy):
+                await remove()
+            assert main.generative_edit_turn.locked()
+
+    asyncio.run(run())
+    assert card == []
+
+
+def test_the_cache_drops_a_model_by_name(card: list[str]) -> None:
+    async def run() -> None:
+        await remove()
+        assert any(key[0] == "objectclear" for key in main.model_cache.cache._cache)
+        await main.model_cache.drop("objectclear")
+        assert not any(key[0] == "objectclear" for key in main.model_cache.cache._cache)
+
+    asyncio.run(run())
