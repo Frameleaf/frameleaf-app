@@ -202,7 +202,7 @@ export type UntrackedPlacement =
   | { outcome: 'no-owner' }
   /** FL-2458: the folder's own account permanently deleted this photo, so it is not added by itself. */
   | { outcome: 'was-deleted' }
-  /** FL-2458: the file may only be matched (`matchOnly`), and no photo has its contents. */
+  /** FL-2458: the file may only be matched and no photo has its contents, or it changed since it was read. */
   | { outcome: 'no-match' }
   | { outcome: 'over-limit' }
   /** FL-1537: named like a photo, but it does not decode. */
@@ -2279,7 +2279,10 @@ export class MediaHealthService {
    * Whether the photo, read again just before its original goes back, is still missing and still to be put back: not
    * Locked nor deleted meanwhile, on a drive that is there, and with no file at its old path.
    */
-  private async isStillMissing(asset: MediaHealthAsset, digests: FileDigests): Promise<boolean> {
+  private async isStillMissing(
+    asset: Pick<MediaHealthAsset, 'id' | 'originalPath'>,
+    digests: FileDigests,
+  ): Promise<boolean> {
     const [current] = await this.mediaHealthRepository.getAssets([asset.id]);
     return (
       !!current &&
@@ -5677,6 +5680,7 @@ export class MediaHealthService {
    * FL-2458: `matchOnly` compares the file with the photos there are and never adds it: `no-match` then.
    * `compareOnly` says whose photo the file is and does nothing else: a photo it would go to counts as one it is a
    * copy of (`spare`), and a file that would become a new photo is `no-match`.
+   * `remembered`: the digests are of an earlier read, so the file is read again before it goes back under a photo.
    * `byPerson`: a person asked for this file, so it may be one they permanently deleted, or go back under a photo
    * they took a found file out of.
    */
@@ -5691,6 +5695,7 @@ export class MediaHealthService {
       checkOpens?: boolean;
       matchOnly?: boolean;
       compareOnly?: boolean;
+      remembered?: boolean;
       byPerson?: boolean;
     } = {},
   ): Promise<UntrackedPlacement> {
@@ -5710,7 +5715,10 @@ export class MediaHealthService {
     }
     // The photo whose original went missing (an interrupted storage move, typically): this file is that
     // original, so it goes back under the photo instead of being skipped.
-    const { back, held } = await this.restoreLostOriginalFrom(candidatePath, matches, digests, options);
+    const { back, held, changed } = await this.restoreLostOriginalFrom(candidatePath, matches, digests, options);
+    if (changed) {
+      return { outcome: 'no-match' };
+    }
     if (back) {
       if (options.compareOnly) {
         return spare(back);
@@ -5861,13 +5869,14 @@ export class MediaHealthService {
    * Puts the file back under the first of `matches` whose own file is missing. A photo whose drive cannot be
    * reached is not taken for missing, and one a person took a found file out of, or keeps as it is, gets one only
    * when a person asks (`byPerson`); the first of those is `held`. With `compareOnly` nothing is put back.
+   * A `remembered` file is proven by its bytes first; when it, or the photo, is not what it was, it is `changed`.
    */
   private async restoreLostOriginalFrom(
     candidatePath: string,
     matches: ChecksumMatch[],
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
-    options: { byPerson?: boolean; compareOnly?: boolean },
-  ): Promise<{ back?: ChecksumMatch; held?: ChecksumMatch }> {
+    options: { byPerson?: boolean; compareOnly?: boolean; remembered?: boolean },
+  ): Promise<{ back?: ChecksumMatch; held?: ChecksumMatch; changed?: boolean }> {
     let held: ChecksumMatch | undefined;
     for (const asset of matches) {
       if (
@@ -5887,6 +5896,20 @@ export class MediaHealthService {
       }
       if (options.compareOnly) {
         return { back: asset };
+      }
+      if (
+        options.remembered &&
+        // reading the file can take minutes, so the photo and the file's use are looked at again after it
+        !(
+          (await verifyStoredCopy(this.storageRepository, this.cryptoRepository, candidatePath, {
+            checksum: digests.sha256,
+            sizeInBytes: digests.sizeInBytes,
+          })) &&
+          !(await this.mediaHealthRepository.getTrackedPaths([candidatePath])).has(candidatePath) &&
+          (await this.isStillMissing(asset, digests))
+        )
+      ) {
+        return { changed: true };
       }
       const restored = await this.physicalFileRepository.restoreLostOriginal({
         assetId: asset.id,

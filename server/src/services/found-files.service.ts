@@ -330,7 +330,9 @@ export class FoundFilesService {
     }
     // FL-2458: with putting back switched off the file is only compared, to learn whose photo it is
     const placement = await place(
-      putBack ? { checkOpens: true, ...(matchOnly && { matchOnly }) } : { compareOnly: true },
+      putBack
+        ? { checkOpens: true, ...(unchanged && { remembered: true }), ...(matchOnly && { matchOnly }) }
+        : { compareOnly: true },
     );
     const ownerId = ownerOf(placement, about.ownerId);
     if (!putBack && placement.outcome !== 'was-deleted') {
@@ -691,6 +693,7 @@ export class FoundFilesService {
       0,
       {
         byPerson: true,
+        remembered: true,
         checkOpens: true,
         ...((isAmongCopies(file.path) || isAnothers(file.ownerId, owner)) && { matchOnly: true }),
       },
@@ -803,6 +806,7 @@ export class FoundFilesService {
           owner ? (added.get(owner.id) ?? 0) : 0,
           {
             byPerson: true,
+            remembered: true,
             ignoreQuota: dto.reason === 'over-limit',
             checkOpens: true,
             // with no-owner a person picked the account the file goes to

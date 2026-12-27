@@ -2310,6 +2310,53 @@ describe(MediaHealthService.name, () => {
           });
         });
 
+        describe('a file whose contents are remembered from an earlier read', () => {
+          const remembered = { remembered: true };
+          const reads = (contents: Buffer, happen = () => {}) =>
+            vi.mocked(mocks.crypto.hashFileMatching).mockImplementation(() => {
+              happen();
+              return Promise.resolve(contents);
+            });
+          const refused = async (matches: unknown[] = [lost]) => {
+            await expect(place(matches, [], remembered)).resolves.toEqual({ outcome: 'no-match' });
+            expect(mocks.physicalFile.restoreLostOriginal).not.toHaveBeenCalled();
+            expect(mocks.asset.create).not.toHaveBeenCalled();
+          };
+
+          beforeEach(() => {
+            vi.mocked(mediaHealthRepository.getAssets).mockResolvedValue([lost] as never);
+            vi.mocked(mediaHealthRepository.getTrackedPaths).mockResolvedValue(new Set());
+          });
+
+          it('is read again before it goes back under a missing photo', async () => {
+            reads(digests.sha256);
+            await expect(place([lost], [], remembered)).resolves.toEqual(expect.objectContaining({ outcome: 'back' }));
+            expect(mocks.crypto.hashFileMatching).toHaveBeenCalledExactlyOnceWith(file, digests.sha256);
+          });
+
+          it('is not put back, nor added, when it holds other bytes now', async () => {
+            reads(Buffer.alloc(32, 9));
+            await refused();
+          });
+
+          it.each([
+            [
+              'the photo was put in Locked',
+              () =>
+                void vi
+                  .mocked(mediaHealthRepository.getAssets)
+                  .mockResolvedValue([{ ...lost, isLocked: true }] as never),
+            ],
+            [
+              'another photo took the file',
+              () => void vi.mocked(mediaHealthRepository.getTrackedPaths).mockResolvedValue(new Set([file])),
+            ],
+          ])('is left for the next check when, while it was read, %s', async (_, happen) => {
+            reads(digests.sha256, happen);
+            await refused();
+          });
+        });
+
         it('does not call a photo missing while its drive is unreachable', async () => {
           // the mount file of the drive the missing photo is on is gone
           const probe = `${StorageCore.getBaseFolder(StorageFolder.Library)}/.frameleaf`;

@@ -221,7 +221,7 @@ describe(FoundFilesService.name, () => {
       mtime,
       { sha1, sha256, sizeInBytes: 10 },
       0,
-      { checkOpens: true },
+      { checkOpens: true, remembered: true },
     );
     // the same file with the same answer writes nothing
     expect(found.upsert).not.toHaveBeenCalled();
@@ -570,6 +570,23 @@ describe(FoundFilesService.name, () => {
       );
     });
 
+    it('FL-2458: says when a file’s contents are only remembered, so they are read again before it is put back', async () => {
+      const { sort, sut, found, mediaHealth } = setup();
+      await sort([photo]);
+      found.getByPaths.mockResolvedValue([remembered()]);
+      await sort([photo]);
+      found.get.mockResolvedValue(listed({ outcome: 'left' }));
+      await sut.sortAgain(auth, ID);
+      found.list.mockResolvedValue([listed({ outcome: 'needs', reason: 'asked' })]);
+      await sut.resolve({ reason: 'asked' });
+      expect(mediaHealth.placeUntrackedFile.mock.calls.map((call) => !!call[5].remembered)).toEqual([
+        false,
+        true,
+        true,
+        true,
+      ]);
+    });
+
     it('reads and remembers a file but holds it back while putting back is switched off', async () => {
       const { sort, found, mediaHealth } = setup();
       mediaHealth.careSettings.mockResolvedValue({ putBackFoundFiles: false, clearGonePreviews: true });
@@ -694,7 +711,7 @@ describe(FoundFilesService.name, () => {
           mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
           await expect(sort([photo])).resolves.toEqual([]);
           expect(mediaHealth.placeUntrackedFile.mock.calls[0][0]).toEqual(expect.objectContaining({ id: USER }));
-          expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({ checkOpens: true, matchOnly: true });
+          expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual(expect.objectContaining({ matchOnly: true }));
           expect(found.upsert).not.toHaveBeenCalled();
         });
 
@@ -714,7 +731,9 @@ describe(FoundFilesService.name, () => {
             mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
             await expect(sort([orphan])).resolves.toEqual([]);
             expect(mediaHealth.placeUntrackedFile.mock.calls[0][0]).toBeNull();
-            expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({ checkOpens: true, matchOnly: true });
+            expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual(
+              expect.objectContaining({ matchOnly: true }),
+            );
             expect(found.upsert).not.toHaveBeenCalled();
           });
 
@@ -761,7 +780,7 @@ describe(FoundFilesService.name, () => {
               await sort([orphan]);
               // an account that is only marked as deleted can come back, so it still counts
               expect(user.get).toHaveBeenCalledWith(OTHER, { withDeleted: true });
-              expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({ checkOpens: true });
+              expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).not.toHaveProperty('matchOnly');
               expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({ outcome: 'needs', reason: 'no-owner', ownerId: null }),
               );
@@ -793,7 +812,9 @@ describe(FoundFilesService.name, () => {
               found.getByPaths.mockResolvedValue([remembered({ ...theirs, path: orphan })]);
               mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
               await sort([orphan]);
-              expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({ checkOpens: true, matchOnly: true });
+              expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual(
+                expect.objectContaining({ matchOnly: true }),
+              );
               expect(found.upsert).not.toHaveBeenCalled();
             });
           });
@@ -803,7 +824,7 @@ describe(FoundFilesService.name, () => {
             found.getByPaths.mockResolvedValue([remembered({ path: orphan, ownerId: null })]);
             mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-owner' });
             await sort([orphan]);
-            expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({ checkOpens: true });
+            expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).not.toHaveProperty('matchOnly');
             expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
               expect.objectContaining({ outcome: 'needs', reason: 'no-owner', ownerId: null }),
             );
@@ -831,6 +852,7 @@ describe(FoundFilesService.name, () => {
           expect(mediaHealth.placeUntrackedFile.mock.calls[0][0]).toEqual(expect.objectContaining({ id: USER }));
           expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({
             byPerson: true,
+            remembered: true,
             checkOpens: true,
             matchOnly: true,
           });
@@ -868,7 +890,7 @@ describe(FoundFilesService.name, () => {
           crypto.hashFileDigests.mockResolvedValue({ sha1, sha256: Buffer.alloc(32, 9), sizeInBytes: 10 });
           found.getByPaths.mockResolvedValue([remembered({ ...theirs, modifiedAt: new Date(mtime.getTime() - 1000) })]);
           await expect(sort([photo])).resolves.toEqual([photo]);
-          expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({ checkOpens: true });
+          expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).not.toHaveProperty('matchOnly');
           expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ownerId: USER }));
         });
 
@@ -1256,7 +1278,7 @@ describe(FoundFilesService.name, () => {
           mtime,
           { sha1, sha256, sizeInBytes: 10 },
           0,
-          { byPerson: true, checkOpens: true },
+          { byPerson: true, remembered: true, checkOpens: true },
         );
         expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
