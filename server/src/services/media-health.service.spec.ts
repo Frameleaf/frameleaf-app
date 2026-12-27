@@ -6356,13 +6356,22 @@ describe(MediaHealthService.name, () => {
           fileTrashRepository.findByChecksum.mockResolvedValue(entry);
           // as the repository does it: what fails after the move puts the file back where it was
           undoMove = vi.fn();
-          fileTrashRepository.untrash.mockImplementation(async (_id, target, move, register) => {
-            await move(entry.path, target);
+          (
+            fileTrashRepository.untrash as Mock<
+              (
+                id: string,
+                target: string,
+                move: (from: string, to: string) => Promise<unknown>,
+                register: (trx: unknown, entry: unknown) => Promise<void>,
+              ) => Promise<unknown>
+            >
+          ).mockImplementation(async (_id, target, move, register) => {
+            await move(entry.path as string, target);
             try {
               await register('trx', entry);
             } catch (error) {
               undoMove(target);
-              await move(target, entry.path);
+              await move(target, entry.path as string);
               throw error;
             }
             return entry;
@@ -6424,8 +6433,8 @@ describe(MediaHealthService.name, () => {
           ['goes away while the file moves, and puts it back', 1],
         ])('refuses when the Upload drive %s', async (_, moves) => {
           let moved = false;
-          vi.spyOn(sut as any, 'canReach').mockImplementation((file) =>
-            Promise.resolve(!(file as string).startsWith(join(root, 'upload')) || (moves === 1 && !moved)),
+          vi.spyOn(sut as unknown as { canReach: (file: string) => Promise<boolean> }, 'canReach').mockImplementation(
+            (file) => Promise.resolve(!file.startsWith(join(root, 'upload')) || (moves === 1 && !moved)),
           );
           const untrash = fileTrashRepository.untrash.getMockImplementation() as (...args: unknown[]) => unknown;
           fileTrashRepository.untrash.mockImplementation((...args: unknown[]) => {
@@ -6523,7 +6532,9 @@ describe(MediaHealthService.name, () => {
         });
 
         it('queues nothing for a copy that does not open, and searches the drive', async () => {
-          ((sut as any).integrityService.validate as ReturnType<typeof vi.fn>).mockImplementation(({ path }) =>
+          (
+            (sut as any).integrityService.validate as Mock<(input: { path: string }) => Promise<unknown>>
+          ).mockImplementation(({ path }) =>
             Promise.resolve(path === copy ? { status: 'corrupt', reason: 'decode_failed' } : { status: 'healthy' }),
           );
 
