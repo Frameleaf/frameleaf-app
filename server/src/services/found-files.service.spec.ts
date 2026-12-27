@@ -59,6 +59,12 @@ const setup = () => {
     assetsWithoutSidecar: vi.fn().mockResolvedValue([]),
     assetsNamed: vi.fn().mockResolvedValue([]),
   };
+  /** What `upsertSorted` is given is seen as an `upsert`, which it is unless the file went back meanwhile. */
+  const upsertSorted = vi.fn(async (file: unknown, _known: FoundFile | undefined) => {
+    await found.upsert(file);
+    return true;
+  });
+  Object.assign(found, { upsertSorted });
   const asset = {
     getById: vi.fn(),
     updateAll: vi.fn().mockResolvedValue(undefined),
@@ -121,6 +127,7 @@ const setup = () => {
     sut,
     sort,
     found,
+    upsertSorted,
     mediaHealth,
     crypto,
     storage,
@@ -531,6 +538,16 @@ describe(FoundFilesService.name, () => {
       expect(physical.deleteUnreferencedPath).not.toHaveBeenCalled();
       expect(storage.unlink).not.toHaveBeenCalled();
     });
+  });
+
+  it('FL-2458: counts a file as put back when a fix put it back while it was sorted', async () => {
+    const { sort, found, upsertSorted, mediaHealth } = setup();
+    const known = remembered({ outcome: 'read' });
+    found.getByPaths.mockResolvedValue([known]);
+    mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'spare', assetId: 'asset-1' });
+    upsertSorted.mockResolvedValue(false);
+    await expect(sort([photo])).resolves.toEqual([photo]);
+    expect(upsertSorted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'spare' }), known);
   });
 
   it('carries on with the next file when one fails', async () => {

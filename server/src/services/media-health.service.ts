@@ -5713,6 +5713,11 @@ export class MediaHealthService {
     if (locked) {
       return spare(locked);
     }
+    // FL-2458: another check or fix put this very file back under a photo meanwhile
+    const used = matches.find(({ originalPath }) => originalPath === candidatePath);
+    if (used) {
+      return spare(used);
+    }
     // The photo whose original went missing (an interrupted storage move, typically): this file is that
     // original, so it goes back under the photo instead of being skipped.
     const { back, held, changed } = await this.restoreLostOriginalFrom(candidatePath, matches, digests, options);

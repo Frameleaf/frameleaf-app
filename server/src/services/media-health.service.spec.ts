@@ -2376,6 +2376,15 @@ describe(MediaHealthService.name, () => {
           expect(mocks.asset.create).not.toHaveBeenCalled();
         });
 
+        it('never adds a file that became another account’s photo’s own meanwhile', async () => {
+          await expect(place([{ ...lost, originalPath: file }], [file])).resolves.toEqual({
+            outcome: 'spare',
+            assetId: 'lost-asset',
+            ownerId: 'user-2',
+          });
+          expect(mocks.asset.create).not.toHaveBeenCalled();
+        });
+
         it('still adds a photo another account has and this one does not', async () => {
           await expect(place([lost], [lost.originalPath])).resolves.toEqual({ outcome: 'added', assetId: 'new-asset' });
         });

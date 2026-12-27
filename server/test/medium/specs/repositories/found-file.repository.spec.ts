@@ -42,6 +42,33 @@ const file = (path: string) => ({
 });
 
 describe(FoundFileRepository.name, () => {
+  it('FL-2458: a sort never replaces what a fix wrote since the sort read the file', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const spare = file(`/data/upload/${randomUUID()}/IMG_0001.jpg`);
+    const back = { ...spare, outcome: 'back' as const, previousPath: '/data/library/IMG_0001.jpg' };
+    const read = async () => (await sut.getByPaths([spare.path]))[0];
+
+    // put back before the sort had read anything about it
+    await sut.upsert(back);
+    await expect(sut.upsertSorted(spare, undefined)).resolves.toBe(false);
+    await expect(read()).resolves.toMatchObject({ outcome: 'back', previousPath: back.previousPath });
+
+    // a put-back the sort knew of is replaced
+    await expect(sut.upsertSorted(spare, await read())).resolves.toBe(true);
+    const known = await read();
+    expect(known).toMatchObject({ outcome: 'spare', previousPath: null });
+
+    // and one written after the sort read the row is not
+    await sut.upsert(back);
+    await expect(sut.upsertSorted(spare, known)).resolves.toBe(false);
+    await expect(read()).resolves.toMatchObject({ outcome: 'back' });
+
+    // any other row is replaced, and a new one written
+    await sut.upsert({ ...spare, outcome: 'needs' });
+    await expect(sut.upsertSorted(spare, known)).resolves.toBe(true);
+    await expect(sut.upsertSorted(file(`/data/upload/${randomUUID()}/new.jpg`), undefined)).resolves.toBe(true);
+  });
+
   it('reads back what was written, with the steps as a list and the digests as bytes', async () => {
     const sut = new FoundFileRepository(defaultDatabase);
     const path = `/data/upload/${randomUUID()}/IMG_0001.jpg`;

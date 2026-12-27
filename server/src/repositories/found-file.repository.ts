@@ -95,6 +95,22 @@ export class FoundFileRepository {
 
   /** What was learned about the file at this path replaces what was known about it; in the caller's transaction, if any. */
   async upsert(file: FoundFileWrite, transaction: Kysely<DB> = this.db): Promise<void> {
+    await this.write(file, transaction).execute();
+  }
+
+  /**
+   * FL-2458: as `upsert`, for a sort that read `known` about the file before it began. When a fix put the file back
+   * under a photo since, that row stays, for its Undo. Whether the row was written.
+   */
+  async upsertSorted(file: FoundFileWrite, known: Pick<FoundFile, 'sortedAt'> | undefined): Promise<boolean> {
+    const written = await this.write(file, this.db, known ? new Date(known.sortedAt) : new Date(0))
+      .returning('id')
+      .executeTakeFirst();
+    return written !== undefined;
+  }
+
+  /** With `keepBackSince` a file that was put back after that moment keeps its row. */
+  private write(file: FoundFileWrite, db: Kysely<DB>, keepBackSince?: Date) {
     // A JSON array has to be sent as JSON text: the driver would send a JavaScript array as a Postgres
     // array, and JSON cast straight to jsonb would be stored as one JSON string (see jsonb-cast.spec.ts).
     const row = {
@@ -102,11 +118,19 @@ export class FoundFileRepository {
       steps: sql<FoundFileStep[]>`${JSON.stringify(file.steps ?? [])}::text::jsonb`,
     };
     const { path: _path, ...changes } = row;
-    await transaction
+    return db
       .insertInto('found_file')
       .values(row)
-      .onConflict((oc) => oc.column('path').doUpdateSet({ ...changes, sortedAt: sql`now()` }))
-      .execute();
+      .onConflict((oc) => {
+        const update = oc.column('path').doUpdateSet({ ...changes, sortedAt: sql`now()` });
+        return keepBackSince
+          ? // a time read from the database has no microseconds
+            update.where(
+              sql<boolean>`found_file.outcome <> 'back'
+                OR date_trunc('milliseconds', found_file."sortedAt") <= ${keepBackSince}`,
+            )
+          : update;
+      });
   }
 
   /**

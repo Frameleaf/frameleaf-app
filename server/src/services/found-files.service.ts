@@ -28,6 +28,7 @@ import {
   type FoundFileOutcome,
   type FoundFileReason,
   FoundFileRepository,
+  type FoundFileWrite,
 } from 'src/repositories/found-file.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -232,6 +233,9 @@ export class FoundFilesService {
       return 'skipped';
     }
     const at = () => new Date().toISOString();
+    /** What a fix that put this file back meanwhile wrote stays: the file is back then. */
+    const record = async (row: FoundFileWrite, sorted: Sorted): Promise<Sorted> =>
+      (await this.foundFileRepository.upsertSorted(row, known)) ? sorted : 'back';
     const unchanged =
       !!known &&
       Number(known.sizeInBytes) === settled.size &&
@@ -277,17 +281,19 @@ export class FoundFilesService {
           // nothing to compare; nor does anything say another account's row is not about these contents
           return 'skipped';
         }
-        await this.foundFileRepository.upsert({
-          ...about,
-          sha1: null,
-          sha256: null,
-          outcome: 'needs',
-          reason: 'wont-open' satisfies FoundFileReason,
-          assetId: null,
-          previousPath: null,
-          steps: [...steps, { step: 'read', at: at(), outcome: 'failed', facts: { error: code ?? 'unreadable' } }],
-        });
-        return 'needs';
+        return record(
+          {
+            ...about,
+            sha1: null,
+            sha256: null,
+            outcome: 'needs',
+            reason: 'wont-open' satisfies FoundFileReason,
+            assetId: null,
+            previousPath: null,
+            steps: [...steps, { step: 'read', at: at(), outcome: 'failed', facts: { error: code ?? 'unreadable' } }],
+          },
+          'needs',
+        );
       }
       // the digests speak for the file only if it is still the same file, unchanged, that was read
       const after = await fileIdentity(this.storageRepository, path);
@@ -344,23 +350,25 @@ export class FoundFilesService {
     if (!putBack && placement.outcome !== 'was-deleted') {
       if (unchanged && !readBySearch) {
         if (ownerId !== about.ownerId && ownerId !== known.ownerId) {
-          await this.foundFileRepository.upsert({ ...this.remembered(known), ownerId });
+          return record({ ...this.remembered(known), ownerId }, known.outcome === 'needs' ? 'needs' : 'skipped');
         }
         return keep();
       }
       // FL-1537: switched off, so the file is read and remembered, and waits to be asked
-      await this.foundFileRepository.upsert({
-        ...about,
-        ownerId,
-        sha1: digests.sha1,
-        sha256: digests.sha256,
-        outcome: 'needs',
-        reason: 'asked' satisfies FoundFileReason,
-        assetId: null,
-        previousPath: null,
-        steps,
-      });
-      return 'needs';
+      return record(
+        {
+          ...about,
+          ownerId,
+          sha1: digests.sha1,
+          sha256: digests.sha256,
+          outcome: 'needs',
+          reason: 'asked' satisfies FoundFileReason,
+          assetId: null,
+          previousPath: null,
+          steps,
+        },
+        'needs',
+      );
     }
 
     if (placement.outcome === 'no-match') {
@@ -376,25 +384,27 @@ export class FoundFilesService {
     }
     const assetId = 'assetId' in placement ? (placement.assetId ?? null) : null;
     const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
-    await this.foundFileRepository.upsert({
-      ...about,
-      ownerId,
-      sha1: digests.sha1,
-      sha256: digests.sha256,
+    return record(
+      {
+        ...about,
+        ownerId,
+        sha1: digests.sha1,
+        sha256: digests.sha256,
+        outcome,
+        reason,
+        assetId,
+        previousPath,
+        steps: [
+          ...steps,
+          {
+            step: placement.outcome,
+            at: at(),
+            ...(previousPath && { facts: { previousPath } }),
+          },
+        ],
+      },
       outcome,
-      reason,
-      assetId,
-      previousPath,
-      steps: [
-        ...steps,
-        {
-          step: placement.outcome,
-          at: at(),
-          ...(previousPath && { facts: { previousPath } }),
-        },
-      ],
-    });
-    return outcome;
+    );
   }
 
   /**
