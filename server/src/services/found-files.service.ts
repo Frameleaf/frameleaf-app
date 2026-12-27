@@ -191,6 +191,18 @@ export class FoundFilesService {
     }));
   }
 
+  /**
+   * FL-2458: the account a file is recorded as belonging to. A file that waits for a person and whose account
+   * is gone for good counts as having none, or nobody could ever decide about it.
+   */
+  private async recordedOwner(file: FoundFile | undefined, owners: Owner[]): Promise<string | null> {
+    if (!file?.ownerId || file.outcome !== 'needs' || owners.some(({ id }) => id === file.ownerId)) {
+      return file?.ownerId ?? null;
+    }
+    // an account that is only marked as deleted can still come back
+    return (await this.userRepository.get(file.ownerId, { withDeleted: true })) ? file.ownerId : null;
+  }
+
   private async sort(
     path: string,
     known: FoundFile | undefined,
@@ -229,6 +241,7 @@ export class FoundFilesService {
               : []),
           ];
     const owner = ownerOfFolder(owners, path);
+    const recorded = await this.recordedOwner(known, owners);
     const about = { path, sizeInBytes: settled.size, modifiedAt: settled.mtime, ownerId: owner?.id ?? null };
 
     let digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>;
@@ -247,7 +260,7 @@ export class FoundFilesService {
         if (code === 'ENOENT') {
           return 'skipped';
         }
-        if (known && isAnothers(known.ownerId, owner)) {
+        if (isAnothers(recorded, owner)) {
           // nothing says these are other contents than the ones that account's row is about
           return 'skipped';
         }
@@ -272,11 +285,18 @@ export class FoundFilesService {
     }
 
     // what was recorded speaks for these contents, also when only the file's modified time changed since
-    const matchOnly = !!known?.sha256?.equals(digests.sha256) && isAnothers(known.ownerId, owner);
+    const matchOnly = !!known?.sha256?.equals(digests.sha256) && isAnothers(recorded, owner);
+    /** The row stays as it is, for the file as it is now. */
+    const keep = async (): Promise<Sorted> => {
+      if (!unchanged) {
+        await this.foundFileRepository.keepAsModified({ path, sha256: digests.sha256, modifiedAt: settled.mtime });
+      }
+      return known?.outcome === 'needs' ? 'needs' : 'skipped';
+    };
     if (!putBack) {
       if (matchOnly || (unchanged && !readBySearch)) {
         // FL-2458: sorted before, and whose it is is part of that answer
-        return known?.outcome === 'needs' ? 'needs' : 'skipped';
+        return keep();
       }
       // FL-1537: switched off, so the file is read and remembered, and waits to be asked
       await this.foundFileRepository.upsert({
@@ -301,7 +321,7 @@ export class FoundFilesService {
       { checkOpens: true, ...(matchOnly && { matchOnly }) },
     );
     if (placement.outcome === 'no-match') {
-      return 'skipped';
+      return keep();
     }
     if (placement.outcome === 'added' && owner) {
       added.set(owner.id, (added.get(owner.id) ?? 0) + digests.sizeInBytes);
@@ -695,9 +715,11 @@ export class FoundFilesService {
     const result = { back: 0, added: 0, spare: 0, waiting: 0, skipped: 0 };
     const added = new Map<string, number>();
     for (const file of files) {
-      const ownerId = dto.reason === 'no-owner' ? dto.ownerId! : file.ownerId;
-      const owner = ownerId ? users.get(ownerId) : undefined;
       try {
+        const recorded = await this.recordedOwner(file, owners);
+        const folderOwner = ownerOfFolder(owners, file.path);
+        const ownerId = dto.reason === 'no-owner' ? dto.ownerId! : (recorded ?? folderOwner?.id);
+        const owner = ownerId ? users.get(ownerId) : undefined;
         const settled = await this.unchanged(file);
         if (!settled || !file.sha1 || !file.sha256 || (await isLockedPath(file.path))) {
           result.skipped++;
@@ -713,8 +735,7 @@ export class FoundFilesService {
             ignoreQuota: dto.reason === 'over-limit',
             checkOpens: true,
             // with no-owner a person picked the account the file goes to
-            ...(dto.reason !== 'no-owner' &&
-              isAnothers(file.ownerId, ownerOfFolder(owners, file.path) ?? owner) && { matchOnly: true }),
+            ...(dto.reason !== 'no-owner' && isAnothers(recorded, folderOwner ?? owner) && { matchOnly: true }),
           },
         );
         if (placement.outcome === 'no-match') {
@@ -732,7 +753,7 @@ export class FoundFilesService {
         const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
         await this.foundFileRepository.upsert({
           ...this.remembered(file),
-          ownerId: ownerOf(placement, owner?.id ?? file.ownerId),
+          ownerId: ownerOf(placement, owner?.id ?? recorded),
           outcome,
           reason,
           assetId: 'assetId' in placement ? (placement.assetId ?? null) : null,

@@ -5438,7 +5438,7 @@ export class MediaHealthService {
       return { outcome: 'back', assetId: back.id, ownerId: back.ownerId, previousPath: back.originalPath };
     }
     // a photo whose drive cannot be reached may be missing or not: nothing is added until that is known
-    const copied = own[0] ?? unreachable ?? (owner ? undefined : matches[0]);
+    const copied = own[0] ?? unreachable ?? (owner && !options.matchOnly ? undefined : matches[0]);
     if (copied) {
       return spare(copied);
     }

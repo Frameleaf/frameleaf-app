@@ -133,10 +133,14 @@ describe(FoundFileRepository.name, () => {
 
     await sut.remember({ path, sizeInBytes, modifiedAt, sha1, sha256 });
     const [kept] = await sut.getByPaths([path]);
-    expect(kept).toMatchObject({ outcome: 'spare', ownerId: owned.ownerId, assetId: owned.assetId });
+    expect(kept).toMatchObject({ outcome: 'spare', reason: null, ownerId: owned.ownerId, assetId: owned.assetId });
+    expect(kept.steps).toEqual(owned.steps);
+    // the file is known as it is now, so it is not read again
+    expect(new Date(kept.modifiedAt).getTime()).toBe(modifiedAt.getTime());
 
     // the same size, but other contents: what was known was about another file
-    await sut.remember({ path, sizeInBytes, modifiedAt, sha1, sha256: Buffer.alloc(32, 9) });
+    const later = new Date('2026-11-03T10:00:00.000Z');
+    await sut.remember({ path, sizeInBytes, modifiedAt: later, sha1, sha256: Buffer.alloc(32, 9) });
     const [changed] = await sut.getByPaths([path]);
     expect(changed).toMatchObject({ outcome: 'read', ownerId: null, assetId: null });
   });

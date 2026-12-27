@@ -83,9 +83,10 @@ export class FoundFileRepository {
    * FL-1534: keep the digests a search just read from this file. A file that is already remembered as it
    * is now (same size, same modified time) keeps its row, with what was done with it; one that changed
    * since starts again as only read. FL-2458: an account's file with the same contents keeps its row too,
-   * whatever its modified time says, so whose it is is never forgotten.
+   * so whose it is is never forgotten.
    */
   async remember(file: { path: string; sizeInBytes: number; modifiedAt: Date; sha1: Buffer; sha256: Buffer }) {
+    await this.keepAsModified(file);
     const outcome: FoundFileOutcome = 'read';
     await sql`
       INSERT INTO found_file ("path", "sizeInBytes", "modifiedAt", sha1, sha256, outcome)
@@ -95,9 +96,22 @@ export class FoundFileRepository {
         sha1 = excluded.sha1, sha256 = excluded.sha256, outcome = excluded.outcome,
         reason = NULL, "ownerId" = NULL, "assetId" = NULL, "previousPath" = NULL,
         steps = DEFAULT, "sortedAt" = now()
-      WHERE (found_file."sizeInBytes" <> excluded."sizeInBytes" OR found_file."modifiedAt" <> excluded."modifiedAt")
-        AND (found_file."ownerId" IS NULL OR found_file.sha256 IS DISTINCT FROM excluded.sha256)
+      WHERE found_file."sizeInBytes" <> excluded."sizeInBytes" OR found_file."modifiedAt" <> excluded."modifiedAt"
     `.execute(this.db);
+  }
+
+  /**
+   * FL-2458: an account's file that was read again and has the same contents: only its modified time is new, so
+   * the row stays what it was and speaks for the file as it is now. Any other file's row is not changed.
+   */
+  async keepAsModified({ path, sha256, modifiedAt }: { path: string; sha256: Buffer; modifiedAt: Date }) {
+    await this.db
+      .updateTable('found_file')
+      .set({ modifiedAt })
+      .where('path', '=', path)
+      .where('sha256', '=', sha256)
+      .where('ownerId', 'is not', null)
+      .execute();
   }
 
   private listed() {

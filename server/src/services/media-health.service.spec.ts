@@ -2278,6 +2278,15 @@ describe(MediaHealthService.name, () => {
           expect(mocks.asset.create).not.toHaveBeenCalled();
         });
 
+        it('calls a file that may only be matched a spare copy of another account’s photo', async () => {
+          await expect(place([lost], [lost.originalPath], { matchOnly: true })).resolves.toEqual({
+            outcome: 'spare',
+            assetId: 'lost-asset',
+            ownerId: 'user-2',
+          });
+          expect(mocks.asset.create).not.toHaveBeenCalled();
+        });
+
         it('never puts a file back under a photo in the Trash', async () => {
           await expect(place([{ ...lost, deletedAt: new Date() }])).resolves.toEqual({
             outcome: 'added',
