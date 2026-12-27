@@ -6498,7 +6498,7 @@ describe(MediaHealthService.name, () => {
           fileTrashRepository.findByChecksum.mockResolvedValue([{ ...entry, id: 'newest' }, entry]);
           fileTrashRepository.untrash.mockImplementationOnce(() => {
             now({ isLocked: true });
-            return Promise.reject(new Error('the photo changed'));
+            throw new Error('the photo changed');
           });
           await fix();
           expect(fileTrashRepository.untrash).toHaveBeenCalledOnce();

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Expression, Insertable, Kysely, Selectable, sql, Transaction } from 'kysely';
+import { Expression, Insertable, Kysely, Selectable, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type {
   FoundFileOutcome as SortedOutcome,
