@@ -124,6 +124,23 @@ describe(FoundFileRepository.name, () => {
     expect(await sut.getByPaths([sorted])).toHaveLength(1);
   });
 
+  it('keeps whose file it is when a search reads the same contents with a new modified time (FL-2458)', async () => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const owned = file(`/data/upload/${randomUUID()}/IMG_0005.jpg`);
+    const { path, sizeInBytes, sha1, sha256 } = owned;
+    const modifiedAt = new Date('2026-11-02T10:00:00.000Z');
+    await sut.upsert(owned);
+
+    await sut.remember({ path, sizeInBytes, modifiedAt, sha1, sha256 });
+    const [kept] = await sut.getByPaths([path]);
+    expect(kept).toMatchObject({ outcome: 'spare', ownerId: owned.ownerId, assetId: owned.assetId });
+
+    // the same size, but other contents: what was known was about another file
+    await sut.remember({ path, sizeInBytes, modifiedAt, sha1, sha256: Buffer.alloc(32, 9) });
+    const [changed] = await sut.getByPaths([path]);
+    expect(changed).toMatchObject({ outcome: 'read', ownerId: null, assetId: null });
+  });
+
   it('tells which photos have a missing or damaged original on record (FL-2458)', async () => {
     const database = await getKyselyDB('found_file_troubled');
     const { ctx } = newMediumService(SyncService, { database, real: [], mock: [LoggingRepository] });

@@ -99,11 +99,13 @@ const ownerOfFolder = (owners: Owner[], path: string): Owner | undefined =>
   owners.find(({ folders }) => folders.some((folder) => isPathWithin(folder, path)));
 
 /**
- * FL-2458: whether a file in one account's folder was recorded as another account's. It is then only ever
- * matched: once that account deletes its photo, adding the file here would show this account its picture.
+ * FL-2458: whether a file is recorded as the file of another account than the one it is sorted for, if any.
+ * It is then only ever matched, and without a match its row stays as it is, so its recorded account is never
+ * lost: once that account deletes its photo, adding the file for another account, or recording it as
+ * nobody's, would show others its picture.
  */
-const isAnothers = (recorded: string | null, folderOwner: Owner | undefined): boolean =>
-  !!recorded && !!folderOwner && recorded !== folderOwner.id;
+const isAnothers = (recorded: string | null, sortedFor: { id: string } | undefined): boolean =>
+  !!recorded && recorded !== sortedFor?.id;
 
 /**
  * FL-1532: photos found on the drive that no library lists are put back by themselves.
@@ -245,6 +247,10 @@ export class FoundFilesService {
         if (code === 'ENOENT') {
           return 'skipped';
         }
+        if (known && isAnothers(known.ownerId, owner)) {
+          // nothing says these are other contents than the ones that account's row is about
+          return 'skipped';
+        }
         await this.foundFileRepository.upsert({
           ...about,
           sha1: null,
@@ -266,12 +272,7 @@ export class FoundFilesService {
     }
 
     // what was recorded speaks for these contents, also when only the file's modified time changed since
-    const matchOnly =
-      !!known?.sha256?.equals(digests.sha256) &&
-      (isAnothers(known.ownerId, owner) ||
-        // in a folder no account owns, a matched file stays its photo's account's: with no account
-        // recorded, any administrator could open it
-        (!owner && !!known.ownerId && (known.outcome === 'spare' || known.outcome === 'back')));
+    const matchOnly = !!known?.sha256?.equals(digests.sha256) && isAnothers(known.ownerId, owner);
     if (!putBack) {
       if (matchOnly || (unchanged && !readBySearch)) {
         // FL-2458: sorted before, and whose it is is part of that answer
@@ -593,15 +594,16 @@ export class FoundFilesService {
       // taken out a moment ago and not gone yet: sorted now, the file would be called a copy of it
       throw new BadRequestException('The photo this file was is still leaving the library. Try again in a moment');
     }
-    const folderOwner = ownerOfFolder(await this.owners(), file.path);
-    const owner = folderOwner ?? (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
+    const owner =
+      ownerOfFolder(await this.owners(), file.path) ??
+      (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
     const placement = await this.mediaHealthService.placeUntrackedFile(
       owner ?? null,
       file.path,
       settled.mtime,
       { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size },
       0,
-      { checkOpens: true, ...(isAnothers(file.ownerId, folderOwner) && { matchOnly: true }) },
+      { checkOpens: true, ...(isAnothers(file.ownerId, owner) && { matchOnly: true }) },
     );
     if (placement.outcome === 'no-match') {
       return this.get(auth, id);
@@ -712,7 +714,7 @@ export class FoundFilesService {
             checkOpens: true,
             // with no-owner a person picked the account the file goes to
             ...(dto.reason !== 'no-owner' &&
-              isAnothers(file.ownerId, ownerOfFolder(owners, file.path)) && { matchOnly: true }),
+              isAnothers(file.ownerId, ownerOfFolder(owners, file.path) ?? owner) && { matchOnly: true }),
           },
         );
         if (placement.outcome === 'no-match') {
