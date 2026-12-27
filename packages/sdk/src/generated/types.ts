@@ -532,6 +532,7 @@ import type {
   PetRecognitionUnavailableReason,
   PetSpecies,
   Phase,
+  PhoneModelFileName,
   PhotoSourceCatalogField,
   PhotoSourceCatalogFlag,
   PhotoSourceCatalogItemStatus,
@@ -25470,6 +25471,23 @@ export type SmartSearchCopyResponseDto = {
   vectors: string;
 };
 
+export type SmartSearchModelResponseDto = {
+  /** `model.onnx` is for ONNX Runtime; `config.json` is for an app that runs the network itself */
+  files: SmartSearchModelFileDto[];
+  /** The copy these files convert words for */
+  identity: string;
+  /** Words that name nothing. How near they get to a photo is how near a photo can be without matching */
+  nonsense: string[];
+};
+
+export type SmartSearchModelFileDto = {
+  name: PhoneModelFileName;
+  /** Keep the file only when its SHA-256 is this */
+  sha256: string;
+  /** Bytes */
+  size: number;
+};
+
 export type SmartSearchReadyResponseDto = {
   /** The search model in use. Vectors made by another model do not compare */
   modelName: string;
@@ -32178,6 +32196,10 @@ export type SharedLinkSearchDto = {
 
 export type SmartAlbumKindParamDto = {
   kind: string;
+};
+
+export type SmartSearchModelFileParamDto = {
+  name: PhoneModelFileName;
 };
 
 export type StackSearchDto = {

@@ -3,7 +3,7 @@ import { beforeEach, vi } from 'vitest';
 import type { SyncRepository } from 'src/repositories/sync.repository.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import { SearchFacetField, SearchHistogramGranularity, SearchSuggestionType } from 'src/dtos/search.dto.js';
-import { AssetVisibility, LibraryScope, Permission, UserMetadataKey } from 'src/enum.js';
+import { AssetVisibility, LibraryScope, Permission, PhoneModelFileName, UserMetadataKey } from 'src/enum.js';
 import { SearchService as SearchSvc } from 'src/services/search.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { NONSENSE_SEARCH_TEXTS } from 'src/utils/search-relevance.js';
@@ -630,6 +630,26 @@ function suiteBlock_1() {
       it('sends nothing while the index is being rebuilt with another size', async () => {
         getVectors.mockResolvedValue([photo(a, b, '[1, 0, 0]')]);
         await expect(sut.copySmartSearch(authStub.user1, {})).rejects.toThrow('index is changing');
+      });
+
+      it('offers the search model for phones with the identity of the copy it goes with', async () => {
+        const files = [{ name: PhoneModelFileName.Weights, size: 3, sha256: 'a'.repeat(64) }];
+        mocks.machineLearning.getPhoneModel.mockResolvedValue(files);
+        const { identity } = await sut.copySmartSearch(authStub.user1, {});
+        await expect(sut.getSmartSearchModel(authStub.user1)).resolves.toEqual({
+          identity,
+          files,
+          nonsense: NONSENSE_SEARCH_TEXTS,
+        });
+      });
+
+      it('has no model for phones when the worker has none or the index is of another model', async () => {
+        mocks.machineLearning.getPhoneModel.mockResolvedValue(undefined);
+        mocks.machineLearning.readPhoneModelFile.mockResolvedValue(undefined);
+        await expect(sut.getSmartSearchModel(authStub.user1)).rejects.toThrow(NotFoundException);
+        await expect(sut.getSmartSearchModelFile(PhoneModelFileName.Config)).rejects.toThrow(NotFoundException);
+        mocks.machineLearning.clipIndexStale.mockResolvedValue(true);
+        await expect(sut.getSmartSearchModel(authStub.user1)).rejects.toThrow('index is changing');
       });
 
       it('has nothing to send before anything is indexed', async () => {

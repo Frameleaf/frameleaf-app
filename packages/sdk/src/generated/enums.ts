@@ -5934,6 +5934,14 @@ export enum SearchHistogramGranularity {
   Year = "year",
 }
 
+/** File of a search model for phones */
+export enum PhoneModelFileName {
+  ConfigJson = "config.json",
+  TokenizerJson = "tokenizer.json",
+  ModelOnnx = "model.onnx",
+  ModelData = "model.data",
+}
+
 /** Suggestion type */
 export enum SearchSuggestionType {
   Country = "country",

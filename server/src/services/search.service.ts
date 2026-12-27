@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { LRUMap } from 'mnemonist';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { PhoneModelStream } from 'src/repositories/machine-learning.repository.js';
 import type {
   AssetSearchOptions,
   AssetSearchScope,
@@ -36,6 +37,7 @@ import {
   SmartSearchCopyDto,
   SmartSearchCopyResponseDto,
   SmartSearchDto,
+  SmartSearchModelResponseDto,
   SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
   SmartSearchWordsDto,
@@ -53,6 +55,7 @@ import {
   LibraryScope,
   type LibraryViewScope,
   Permission,
+  PhoneModelFileName,
   SyncEntityType,
   SystemMetadataKey,
 } from 'src/enum.js';
@@ -617,6 +620,39 @@ export class SearchService extends BaseService {
           ? null
           : { unrelated: line.unrelated, atLeast: line.atLeast, bestUnder: line.bestUnder },
     };
+  }
+
+  /** The search model's text half, for an app that converts words itself. */
+  async getSmartSearchModel(auth: AuthDto): Promise<SmartSearchModelResponseDto> {
+    const modelName = await this.getPhoneModelName();
+    const clipRead = await this.machineLearningRepository.captureClipRead();
+    const { identity } = await this.getCopyScale(auth, modelName);
+    const files = await this.machineLearningRepository.getPhoneModel(modelName);
+    if (!files) {
+      throw new NotFoundException('The search model has no version for phones');
+    }
+    await clipRead.assertCurrent();
+    return { identity, files, nonsense: NONSENSE_SEARCH_TEXTS };
+  }
+
+  async getSmartSearchModelFile(name: PhoneModelFileName): Promise<PhoneModelStream> {
+    const file = await this.machineLearningRepository.readPhoneModelFile(await this.getPhoneModelName(), name);
+    if (!file) {
+      throw new NotFoundException('The search model has no version for phones');
+    }
+    return file;
+  }
+
+  private async getPhoneModelName(): Promise<string> {
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    if (!isSmartSearchEnabled(machineLearning)) {
+      throw new BadRequestException('Smart search is not enabled');
+    }
+    const { modelName } = machineLearning.clip;
+    if (await this.machineLearningRepository.clipIndexStale(modelName)) {
+      throw new ConflictException('The smart search index is changing. Try again later.');
+    }
+    return modelName;
   }
 
   /** Measured once per index and kept, so every app's copy is written in the same steps. */

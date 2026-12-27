@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import request from 'supertest';
 import { SearchController } from 'src/controllers/search.controller.js';
 import { SearchFacetField } from 'src/dtos/search.dto.js';
@@ -34,6 +35,26 @@ describe('SearchController', () => {
 
   beforeEach(() => {
     harness.reset();
+  });
+
+  describe('GET /search/smart/model/:name', () => {
+    it('sends the file whole, and only files phones are offered', async () => {
+      harness.searchService.getSmartSearchModelFile.mockResolvedValue({
+        stream: Readable.from([Buffer.from('abc')]),
+        size: 3,
+      });
+      const { status, headers, body } = await harness
+        .client()
+        .get('/search/smart/model/model.data')
+        .responseType('blob');
+      expect(status).toBe(200);
+      expect(harness.authenticate()).toHaveBeenCalled();
+      expect(headers['content-length']).toBe('3');
+      expect((body as Buffer).toString()).toBe('abc');
+      expect(harness.searchService.getSmartSearchModelFile).toHaveBeenCalledWith('model.data');
+      const refused = await harness.client().get('/search/smart/model/files.json');
+      expect(refused.status).toBe(400);
+    });
   });
 
   describe('POST /search/metadata', () => {

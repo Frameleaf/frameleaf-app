@@ -13,6 +13,7 @@ import {
   AssetVisibilitySchema,
   ImageEnrichmentFilterSchema,
   LibraryViewScopeSchema,
+  PhoneModelFileNameSchema,
   SearchOrderField,
   SearchOrderFieldSchema,
 } from 'src/enum.js';
@@ -836,6 +837,30 @@ const SmartSearchWordsResponseSchema = z
   })
   .meta({ id: 'SmartSearchWordsResponseDto' });
 
+const SmartSearchModelFileSchema = z
+  .object({
+    name: PhoneModelFileNameSchema,
+    size: z.int().meta({ format: 'int64' }).describe('Bytes'),
+    sha256: z.string().describe('Keep the file only when its SHA-256 is this'),
+  })
+  .meta({ id: 'SmartSearchModelFileDto' });
+
+const SmartSearchModelResponseSchema = z
+  .object({
+    identity: z.string().describe('The copy these files convert words for'),
+    files: z
+      .array(SmartSearchModelFileSchema)
+      .describe('`model.onnx` is for ONNX Runtime; `config.json` is for an app that runs the network itself'),
+    nonsense: z
+      .array(z.string())
+      .describe('Words that name nothing. How near they get to a photo is how near a photo can be without matching'),
+  })
+  .meta({ id: 'SmartSearchModelResponseDto' });
+
+const SmartSearchModelFileParamSchema = z
+  .object({ name: PhoneModelFileNameSchema })
+  .meta({ id: 'SmartSearchModelFileParamDto' });
+
 const SearchExploreItemSchema = z
   .object({
     value: z.string().describe('Explore value'),
@@ -904,6 +929,8 @@ export class SmartSearchCopyDto extends createZodDto(SmartSearchCopySchema) {}
 export class SmartSearchCopyResponseDto extends createZodDto(SmartSearchCopyResponseSchema) {}
 export class SmartSearchWordsDto extends createZodDto(SmartSearchWordsSchema) {}
 export class SmartSearchWordsResponseDto extends createZodDto(SmartSearchWordsResponseSchema) {}
+export class SmartSearchModelResponseDto extends createZodDto(SmartSearchModelResponseSchema) {}
+export class SmartSearchModelFileParamDto extends createZodDto(SmartSearchModelFileParamSchema) {}
 export class SearchExploreResponseDto extends createZodDto(SearchExploreResponseSchema) {}
 export class AskSearchDto extends createZodDto(AskSearchSchema) {}
 export class AskSearchResponseDto extends createZodDto(AskSearchResponseSchema) {}

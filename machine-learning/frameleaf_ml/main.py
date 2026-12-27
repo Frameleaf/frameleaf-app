@@ -23,7 +23,7 @@ import numpy as np
 import onnxruntime as ort
 import orjson
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from huggingface_hub.errors import HfHubHTTPError
 from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf, NoSuchFile
 from PIL import Image as PILImage
@@ -38,6 +38,13 @@ from frameleaf_ml import allocator
 from frameleaf_ml.models import assistant_planner, generative_edit, get_model_deps, object_clear
 from frameleaf_ml.models.base import InferenceModel, ModelDownloadError, ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.clip.hugging_face import inspect_custom_clip_model
+from frameleaf_ml.models.clip.phone import (
+    PHONE_FILES,
+    PHONE_MODELS,
+    PhoneModelError,
+    phone_model_folder,
+    prepare_phone_model,
+)
 from frameleaf_ml.models.clip.textual import BaseCLIPTextualEncoder
 from frameleaf_ml.models.clip.visual import BaseCLIPVisualEncoder
 from frameleaf_ml.models.constants import (
@@ -718,6 +725,25 @@ def custom_clip_model(request: CustomClipModelRequest) -> ORJSONResponse:
         return ORJSONResponse({"dimSize": inspect_custom_clip_model(request.modelName)})
     except ModelUnavailableError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.post("/clip/phone-model", dependencies=[Depends(update_state)])
+def phone_model(request: CustomClipModelRequest) -> ORJSONResponse:
+    """Prepare the text half of a search model for phones, once, and list its files. 404: phones can't run this one."""
+    try:
+        return ORJSONResponse({"files": prepare_phone_model(request.modelName)})
+    except PhoneModelError as error:
+        raise HTTPException(404, str(error)) from error
+    except ModelUnavailableError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+@app.get("/clip/phone-model/{model_name}/{name}")
+def phone_model_file(model_name: str, name: str) -> FileResponse:
+    path = phone_model_folder(model_name) / name
+    if model_name not in PHONE_MODELS or name not in PHONE_FILES or not path.is_file():
+        raise HTTPException(404, "Not prepared")
+    return FileResponse(path, media_type="application/octet-stream")
 
 
 @app.post("/predict-bound", dependencies=[Depends(update_state)])

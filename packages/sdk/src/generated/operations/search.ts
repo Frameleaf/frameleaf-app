@@ -15,6 +15,7 @@ import type {
   AssetVisibility,
   ImageEnrichmentFilter,
   LibraryViewScope,
+  PhoneModelFileName,
   SearchSuggestionType,
 } from '../enums.js';
 import type {
@@ -46,6 +47,7 @@ import type {
   SmartSearchCopyDto,
   SmartSearchCopyResponseDto,
   SmartSearchDto,
+  SmartSearchModelResponseDto,
   SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
   SmartSearchWordsDto,
@@ -469,6 +471,30 @@ export function copySmartSearch({
     method: "POST",
     body: smartSearchCopyDto,
   })));
+}
+
+/** Get the search model for phones */
+export function getSmartSearchModel(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SmartSearchModelResponseDto;
+  }>("/search/smart/model", {
+    ...opts,
+  }));
+}
+
+/** Download a file of the search model for phones */
+export function getSmartSearchModelFile({
+  name,
+}: {
+  name: PhoneModelFileName;
+}, opts?: RequestOpts) {
+  return unwrap(fetchBlob<{
+    status: 200;
+    data: Blob;
+  }>(`/search/smart/model/${encodeURIComponent(name)}`, {
+    ...opts,
+  }));
 }
 
 /** Get smart search ready */
