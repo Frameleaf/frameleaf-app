@@ -134,7 +134,12 @@ test.describe('File integrity checks and reports', () => {
     await expect.poll(() => tableRows.count()).toBeGreaterThan(500);
   });
 
-  test('deletes all reported untracked files from disk in one action', async ({ context, page }) => {
+  test('deletes only files Frameleaf made in one action, and keeps photos', async ({ context, page }) => {
+    const previewPath = '/data/thumbs/11111111-2222-4333-8444-555555555555_preview.jpeg';
+    await utils.putTextFile('untracked', previewPath);
+    await scanUntrackedFiles();
+    const totalBefore = await fetchUntrackedTotal();
+
     await utils.setAuthCookies(context, owner.accessToken);
     await page.goto(ROUTES.untrackedReport);
     await expect(page.locator('tbody tr').first()).toContainText('/data/');
@@ -146,9 +151,9 @@ test.describe('File integrity checks and reports', () => {
     await expect(confirmModal).toContainText('Every file in this list is deleted from disk');
     await confirmModal.getByRole('button', { name: 'Delete files from disk' }).click();
 
-    await expect(page.getByText('No findings.')).toBeVisible();
+    await expect.poll(fetchUntrackedTotal).toBe(totalBefore - 1);
     await utils.waitForQueueFinish(owner.accessToken, QueueName.IntegrityCheck);
-    await expect.poll(fetchUntrackedTotal).toBe(0);
-    expect(await fileExistsInContainer(`${uploadDir}/page1.png`)).toBe(false);
+    expect(await fileExistsInContainer(previewPath)).toBe(false);
+    expect(await fileExistsInContainer(`${uploadDir}/page1.png`)).toBe(true);
   });
 });
