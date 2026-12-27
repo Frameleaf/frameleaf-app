@@ -5675,7 +5675,8 @@ export class MediaHealthService {
    * FL-1537: `ignoreQuota` adds over the account's storage limit (an administrator said so, once);
    * `checkOpens` decodes a file before it becomes a new photo, and one that does not decode is `wont-open`.
    * FL-2458: `matchOnly` compares the file with the photos there are and never adds it: `no-match` then.
-   * `byPerson`: a person asked for this file, so it may be one they permanently deleted.
+   * `byPerson`: a person asked for this file, so it may be one they permanently deleted, or go back under a photo
+   * they took a found file out of.
    */
   async placeUntrackedFile(
     owner: { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number } | null,
@@ -5701,7 +5702,7 @@ export class MediaHealthService {
     }
     // The photo whose original went missing (an interrupted storage move, typically): this file is that
     // original, so it goes back under the photo instead of being skipped.
-    const { back, unreachable } = await this.restoreLostOriginalFrom(candidatePath, matches, digests);
+    const { back, held } = await this.restoreLostOriginalFrom(candidatePath, matches, digests, options);
     if (back) {
       return { outcome: 'back', assetId: back.id, ownerId: back.ownerId, previousPath: back.originalPath };
     }
@@ -5709,8 +5710,9 @@ export class MediaHealthService {
     if (offered) {
       return spare({ id: offered.assetId, ownerId: offered.ownerId });
     }
-    // a photo whose drive cannot be reached may be missing or not: nothing is added until that is known
-    const copied = own[0] ?? unreachable ?? (owner && !options.matchOnly ? undefined : matches[0]);
+    // a photo whose drive cannot be reached may be missing or not, and one a person undid still needs its original:
+    // nothing is added until that is settled
+    const copied = own[0] ?? held ?? (owner && !options.matchOnly ? undefined : matches[0]);
     if (copied) {
       return spare(copied);
     }
@@ -5843,14 +5845,16 @@ export class MediaHealthService {
 
   /**
    * Puts the file back under the first of `matches` whose own file is missing. A photo whose drive cannot be
-   * reached is not taken for missing; the first of those is `unreachable`.
+   * reached is not taken for missing, and one a person took a found file out of, or keeps as it is, gets one only
+   * when a person asks (`byPerson`); the first of those is `held`.
    */
   private async restoreLostOriginalFrom(
     candidatePath: string,
     matches: ChecksumMatch[],
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
-  ): Promise<{ back?: ChecksumMatch; unreachable?: ChecksumMatch }> {
-    let unreachable: ChecksumMatch | undefined;
+    options: { byPerson?: boolean },
+  ): Promise<{ back?: ChecksumMatch; held?: ChecksumMatch }> {
+    let held: ChecksumMatch | undefined;
     for (const asset of matches) {
       if (
         asset.deletedAt ||
@@ -5860,8 +5864,11 @@ export class MediaHealthService {
       ) {
         continue;
       }
-      if (!(await this.canReach(asset.originalPath))) {
-        unreachable ??= asset;
+      if (
+        !(await this.canReach(asset.originalPath)) ||
+        (!options.byPerson && (await this.isPutBackDeclined(asset.id)))
+      ) {
+        held ??= asset;
         continue;
       }
       const restored = await this.physicalFileRepository.restoreLostOriginal({
@@ -5876,7 +5883,18 @@ export class MediaHealthService {
         return { back: asset };
       }
     }
-    return { unreachable };
+    return { held };
+  }
+
+  /** FL-2458: whether a person undid putting this missing photo's original back, or chose to keep it as it is. */
+  private async isPutBackDeclined(assetId: string): Promise<boolean> {
+    if (await this.foundFileRepository.isPutBackUndone(assetId)) {
+      return true;
+    }
+    const missing = (await this.mediaHealthRepository.getFindingsForAsset(assetId)).find(
+      ({ category }) => category === MediaHealthCategory.Missing,
+    );
+    return !!missing && (await this.isLeftByPerson(missing));
   }
 
   /**

@@ -2264,6 +2264,52 @@ describe(MediaHealthService.name, () => {
           expect(mocks.physicalFile.restoreLostOriginal).not.toHaveBeenCalled();
         });
 
+        describe('after a person’s Undo or a choice to keep the photo as it is', () => {
+          const missingFinding = (evidence = {}) => ({
+            id: 'health-1',
+            category: MediaHealthCategory.Missing,
+            status: MediaHealthStatus.Missing,
+            evidence,
+          });
+          const declined: [string, () => void][] = [
+            ['took a found file back out', () => void foundFileRepository.isPutBackUndone.mockResolvedValue(true)],
+            [
+              'kept it as it is',
+              () =>
+                void vi
+                  .mocked(mediaHealthRepository.getFindingsForAsset)
+                  .mockResolvedValue([missingFinding({ fixState: 'left-as-is' })] as never),
+            ],
+            [
+              'undid its fix',
+              () => {
+                vi.mocked(mediaHealthRepository.getFindingsForAsset).mockResolvedValue([missingFinding()] as never);
+                vi.mocked(mediaHealthRepository.listSteps).mockResolvedValue([
+                  { step: 'undone', facts: { by: 'Ann' } },
+                ] as never);
+              },
+            ],
+          ];
+
+          it.each(declined)('puts nothing back by itself, nor adds it to another account: %s', async (_, arrange) => {
+            arrange();
+            await expect(place([lost])).resolves.toEqual({
+              outcome: 'spare',
+              assetId: 'lost-asset',
+              ownerId: 'user-2',
+            });
+            expect(mocks.physicalFile.restoreLostOriginal).not.toHaveBeenCalled();
+            expect(mocks.asset.create).not.toHaveBeenCalled();
+          });
+
+          it.each(declined)('puts it back when a person asks: %s', async (_, arrange) => {
+            arrange();
+            await expect(place([lost], [], { byPerson: true })).resolves.toEqual(
+              expect.objectContaining({ outcome: 'back', assetId: 'lost-asset' }),
+            );
+          });
+        });
+
         it('does not call a photo missing while its drive is unreachable', async () => {
           // the mount file of the drive the missing photo is on is gone
           const probe = `${StorageCore.getBaseFolder(StorageFolder.Library)}/.frameleaf`;

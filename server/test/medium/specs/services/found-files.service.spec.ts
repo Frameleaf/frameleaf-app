@@ -187,4 +187,29 @@ describe('files found on the drive', () => {
       await expect(found.getByPaths([copy])).resolves.toHaveLength(1);
     },
   );
+
+  it('puts no other copy back after a person undid one, until that person asks', async () => {
+    const { ctx, sut, photo, write, check, row, originalPath, user, auth } = await setup();
+    const { bytes, sha256 } = photo();
+    const lost = join(StorageCore.getFolderLocation(StorageFolder.Upload, user.id), 'gone', 'IMG_0001.jpg');
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalPath: lost,
+      checksum: sha256,
+      checksumAlgorithm: ChecksumAlgorithm.sha256File,
+    });
+    const [one, two] = [await write(user.id, bytes), await write(user.id, bytes)];
+    await expect(check(one, two)).resolves.toEqual([one]);
+    await expect(originalPath(asset.id)).resolves.toBe(one);
+
+    await sut.undo(auth, (await row(one)).id);
+    await expect(check(one, two)).resolves.toEqual([]);
+
+    await expect(originalPath(asset.id)).resolves.toBe(lost);
+    await expect(row(one)).resolves.toMatchObject({ outcome: 'left' });
+    await expect(row(two)).resolves.toMatchObject({ outcome: 'spare', assetId: asset.id });
+
+    await expect(sut.sortAgain(auth, (await row(one)).id)).resolves.toMatchObject({ outcome: 'back' });
+    await expect(originalPath(asset.id)).resolves.toBe(one);
+  });
 });
