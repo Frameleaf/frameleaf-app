@@ -763,6 +763,48 @@ describe(LockedSealService.name, () => {
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
     });
 
+    describe('with encryption off (no row)', () => {
+      beforeEach(async () => {
+        await write('original.jpg', 'original', 'asset');
+        row = undefined;
+        loadOwnerKey();
+      });
+
+      it('reads no Locked item and nothing in Unused files', async () => {
+        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.lockedFile.filesOf).not.toHaveBeenCalled();
+        expect(mocks.lockedEncryption.getTrashedOriginalPaths).not.toHaveBeenCalled();
+        expect(mocks.job.queueAll).not.toHaveBeenCalled();
+      });
+
+      it('still finishes an unlock left half done', async () => {
+        state.pendingUnlockAt = new Date();
+
+        await sut.handleSweep({ userId: OWNER });
+
+        expect(mocks.lockedFile.finishPendingUnlock).toHaveBeenCalledWith(ASSET);
+      });
+
+      it('still opens a kept Library care file of an item already out of Locked', async () => {
+        const kept = join(dir, 'kept.jpg');
+        await encryptFile(
+          files[0].path,
+          kept,
+          [{ publicKey: owner.publicKey }],
+          { assetId: ASSET, kind: 'original', originalFileName: 'kept.jpg', mime: 'image/jpeg' },
+          { verify: true },
+        );
+        files = [{ path: kept, kind: 'other', table: 'asset_health', optional: true }];
+        mocks.lockedEncryption.getLockedAssets.mockResolvedValue([]);
+        mocks.lockedEncryption.getUnlockedCareAssetIds.mockResolvedValue([ASSET]);
+
+        await sut.handleSweep({ userId: OWNER });
+
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedUnseal, data: { id: ASSET } }]);
+      });
+    });
+
     describe('a file that can’t be read', () => {
       const OTHER = '00000000-0000-4000-8000-0000000000b2';
       let bad: string;
@@ -778,17 +820,6 @@ describe(LockedSealService.name, () => {
         mocks.lockedEncryption.getLockedAssets.mockResolvedValue(
           [OTHER, ASSET].map((id) => ({ id, originalPath: '', encryptable: true, pendingUnlockAt: null })),
         );
-      });
-
-      it('does not fail the sweep of a person whose encryption is off', async () => {
-        row = undefined;
-        mocks.lockedEncryption.getTrashedOriginalPaths.mockResolvedValue([bad]);
-        loadOwnerKey();
-
-        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
-
-        expect(mocks.logger.error).not.toHaveBeenCalled();
-        expect(mocks.job.queueAll).not.toHaveBeenCalled();
       });
 
       it('leaves the other items to be encrypted, and turning on unfinished', async () => {

@@ -939,8 +939,10 @@ export class LockedSealService {
 
   private async sweepUser(userId: string) {
     const row = await this.lockedEncryptionRepository.get(userId);
+    // With encryption off (no row; every PIN unlock still queues this sweep) nothing of a Locked item is
+    // encrypted: turning off read every file before the row went. Only an unlock left half done has work.
     const assets = (await this.lockedEncryptionRepository.getLockedAssets(userId)).filter(
-      ({ encryptable }) => encryptable,
+      ({ encryptable, pendingUnlockAt }) => encryptable && (row || pendingUnlockAt),
     );
     const keyLoaded = lockedKeys.has(userId);
     const turningOff = !row || row.status === 'decrypting';
@@ -999,7 +1001,9 @@ export class LockedSealService {
     // holds nothing up) can still have that file sealed: it is opened again once the key is loaded, and
     // turning off waits for it, so the key that opens it is never dropped first
     const unlockedCare =
-      keyLoaded || turningOff ? await this.lockedEncryptionRepository.getUnlockedCareAssetIds(userId) : [];
+      keyLoaded || row?.status === 'decrypting'
+        ? await this.lockedEncryptionRepository.getUnlockedCareAssetIds(userId)
+        : [];
     for (const id of unlockedCare) {
       const sealed = await this.readForSweep(userId, `item ${id}`, () => this.hasSealedKeptFile(id, turningOff));
       if (sealed !== false) {
@@ -1012,7 +1016,7 @@ export class LockedSealService {
       }
     }
 
-    if (turningOff) {
+    if (row?.status === 'decrypting') {
       // unreadable counts as one still sealed: this person's key may be the one that opens it
       sealedLeft += (await this.readForSweep(userId, 'Unused files', () => this.unsealTrashed(userId))) ?? 1;
     }
@@ -1041,7 +1045,7 @@ export class LockedSealService {
 
   /**
    * Reads files for the sweep; undefined when one can't be read (permissions, an I/O error). One bad file
-   * never stops the rest of the person's sweep, which also runs on every PIN unlock with encryption off.
+   * never stops the rest of the person's sweep, which also runs on every PIN unlock.
    */
   private async readForSweep<T>(userId: string, what: string, read: () => Promise<T>): Promise<T | undefined> {
     try {
