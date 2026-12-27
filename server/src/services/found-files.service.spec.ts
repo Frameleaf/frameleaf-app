@@ -1486,7 +1486,7 @@ describe(FoundFilesService.name, () => {
           mtime,
           { sha1, sha256, sizeInBytes: 10 },
           0,
-          { ignoreQuota: false, byPerson: true, checkOpens: true },
+          { ignoreQuota: false, byPerson: true, remembered: true, checkOpens: true },
         );
         expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
@@ -1507,6 +1507,7 @@ describe(FoundFilesService.name, () => {
         await sut.resolve({ reason: 'over-limit', ownerId: USER });
         expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual({
           byPerson: true,
+          remembered: true,
           ignoreQuota: true,
           checkOpens: true,
         });
