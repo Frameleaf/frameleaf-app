@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dec, enc, table } from './reference.mjs';
 const sharp = createRequire(new URL('../../server/package.json', import.meta.url))('sharp');
-const [folder, out] = process.argv.slice(2);
+const [folder, out, only] = process.argv.slice(2); // only: "preview" skips the full-size files
 mkdirSync(out, { recursive: true });
 const linear = Float32Array.from({ length: 256 }, (_, i) => dec(i / 255));
 export const recipes = { ev: 0.4, tone: 0.6, amount: 0.8, halation: 0.35 };
@@ -14,7 +14,7 @@ const step = Math.floor(sized.length / 10), picks = Array.from({ length: 10 }, (
 const list = [];
 for (const [i, { f, w, h }] of picks.entries()) {
   const hdr = i % 4 === 0;
-  for (const [kind, long] of [['preview', 1536], ['full', 0]]) {
+  for (const [kind, long] of [['preview', 1536], ['full', 0]].filter(([k]) => !only || k === only)) {
     let s = sharp(`${folder}/${f}`, { limitInputPixels: false }).removeAlpha().toColourspace('srgb');
     if (long) s = s.resize(long, long, { fit: 'inside' });
     const { data, info } = await s.raw().toBuffer({ resolveWithObject: true }), px = new Float32Array(data.length);
