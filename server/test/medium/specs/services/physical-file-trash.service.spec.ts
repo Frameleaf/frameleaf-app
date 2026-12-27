@@ -379,7 +379,7 @@ describe(PhysicalFileTrashService.name, () => {
       ).resolves.toMatchObject({ trashed: true });
       expect(unlink).not.toHaveBeenCalled();
       const trash = ctx.get(PhysicalFileTrashRepository);
-      const entry = (await trash.findByChecksum(checksum, contents.length))!;
+      const [entry] = await trash.findByChecksum(checksum, contents.length);
       expect(entry.checksum).toEqual(checksum);
       await expect(readFile(entry.path)).resolves.toEqual(contents);
       await expect(readFile(originalPath)).rejects.toMatchObject({ code: 'ENOENT' });

@@ -311,7 +311,7 @@ describe(PhysicalFileTrashRepository.name, () => {
           .originalPath;
 
       // the newest one is another account's
-      await expect(sut.findByChecksum(digests.sha256, bytes.length, user.id)).resolves.toMatchObject({ id });
+      await expect(sut.findByChecksum(digests.sha256, bytes.length, user.id)).resolves.toMatchObject([{ id }]);
 
       for (const [path, fail, message] of [
         ['/data/upload/moved-meanwhile.jpg', false, 'the photo changed'],
@@ -366,8 +366,8 @@ describe(PhysicalFileTrashRepository.name, () => {
       const { checksum, physical, result } = await trashOne(ctx, sut, files);
 
       expect(result).toMatchObject({ status: 'trashed', entry: { physicalFileId: physical.id, sizeInBytes: 1000 } });
-      await expect(sut.findByChecksum(checksum, 1000)).resolves.toMatchObject({ originalFileName: 'IMG_1.jpg' });
-      await expect(sut.findByChecksum(checksum, 999)).resolves.toBeUndefined();
+      await expect(sut.findByChecksum(checksum, 1000)).resolves.toMatchObject([{ originalFileName: 'IMG_1.jpg' }]);
+      await expect(sut.findByChecksum(checksum, 999)).resolves.toEqual([]);
       const listed = await sut.list({ skip: 0, take: 500 });
       expect(listed.items.map(({ id }) => id)).toContain(result.status === 'trashed' && result.entry.id);
       expect(listed.totalBytes).toBeGreaterThanOrEqual(1000);

@@ -111,7 +111,10 @@ import {
 } from 'src/repositories/media-health.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { MediaRepository } from 'src/repositories/media.repository.js';
-import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
+import {
+  PhysicalFileTrashEntry,
+  PhysicalFileTrashRepository,
+} from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { SessionRepository } from 'src/repositories/session.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
@@ -2396,8 +2399,8 @@ export class MediaHealthService {
   /**
    * FL-2458: the missing photo's original is in Unused files: it is moved into its owner's upload folder and goes back
    * under the photo and is remembered for its Undo, in one transaction. When any of it fails the file goes back to
-   * Unused files, as it was there. Only a file last in the same account's library, and never one that was or may have
-   * been Locked.
+   * Unused files, as it was there, and an older one is tried. Only a file last in the same account's library, and
+   * never one that was or may have been Locked.
    */
   private async putBackUnusedFile(asset: MediaHealthAsset, lead: FindingStep[]): Promise<boolean> {
     const [stored] = await this.mediaHealthRepository.getAssetChecksums([asset.id]);
@@ -2405,23 +2408,44 @@ export class MediaHealthService {
       return false;
     }
     const digests = { sha1: stored.sha1, sha256: stored.sha256, sizeInBytes: stored.sizeInBytes };
-    const entry = await this.physicalFileTrashRepository.findByChecksum(
+    const entries = await this.physicalFileTrashRepository.findByChecksum(
       digests.sha256,
       digests.sizeInBytes,
       asset.ownerId,
     );
-    if (
-      !entry ||
-      entry.lastOwnerId !== asset.ownerId ||
-      entry.wasLocked !== false ||
-      (await this.isLockedContents(digests)) ||
-      !(await verifyStoredCopy(this.storageRepository, this.cryptoRepository, entry.path, {
-        checksum: digests.sha256,
-        sizeInBytes: digests.sizeInBytes,
-      }))
-    ) {
+    if (entries.length === 0 || (await this.isLockedContents(digests))) {
       return false;
     }
+    for (const entry of entries) {
+      if (
+        entry.lastOwnerId !== asset.ownerId ||
+        entry.wasLocked !== false ||
+        !(await verifyStoredCopy(this.storageRepository, this.cryptoRepository, entry.path, {
+          checksum: digests.sha256,
+          sizeInBytes: digests.sizeInBytes,
+        }))
+      ) {
+        continue;
+      }
+      if (await this.takeUnusedFile(asset, entry, digests, lead)) {
+        await this.queueRelinkJobs(asset.id);
+        return true;
+      }
+      if (!(await this.isStillMissing(asset, digests))) {
+        // it was the photo or its drive that changed: no other file would do
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** Moves this entry of Unused files under the missing photo; false when it is, or is back, where it was. */
+  private async takeUnusedFile(
+    asset: MediaHealthAsset,
+    entry: PhysicalFileTrashEntry,
+    digests: FileDigests,
+    lead: FindingStep[],
+  ): Promise<boolean> {
     const extension = path.extname(entry.originalFileName) || path.extname(entry.path);
     const target = StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${randomUUID()}${extension}`);
     if (!(await this.canReach(target))) {
@@ -2449,15 +2473,11 @@ export class MediaHealthService {
           await this.rememberPutBack(asset, { path: target, ...digests, modifiedAt, steps: [] }, trx);
         },
       );
-      if (!taken) {
-        return false;
-      }
+      return !!taken;
     } catch (error) {
       this.logger.warn(`Library care left the original of ${asset.id} in Unused files: ${getErrorMessage(error)}`);
       return false;
     }
-    await this.queueRelinkJobs(asset.id);
-    return true;
   }
 
   /**

@@ -163,7 +163,7 @@ describe(MediaHealthService.name, () => {
       transaction: vi.fn((run: (trx: unknown) => Promise<unknown>) => run('trx')),
     };
     // and nothing is in Unused files
-    fileTrashRepository = { findByChecksum: vi.fn().mockResolvedValue(undefined), untrash: vi.fn() };
+    fileTrashRepository = { findByChecksum: vi.fn().mockResolvedValue([]), untrash: vi.fn() };
 
     sut = new MediaHealthService(
       mocks.logger as never,
@@ -6355,7 +6355,7 @@ describe(MediaHealthService.name, () => {
           nestedPath = vi
             .spyOn(StorageCore, 'getNestedPath')
             .mockImplementation((folder, ownerId, name) => join(root, folder, ownerId, name));
-          fileTrashRepository.findByChecksum.mockResolvedValue(entry);
+          fileTrashRepository.findByChecksum.mockResolvedValue([entry]);
           // as the repository does it: what fails after the move puts the file back where it was
           undoMove = vi.fn();
           (
@@ -6422,7 +6422,7 @@ describe(MediaHealthService.name, () => {
           ['a once-Locked', { wasLocked: true }],
           ['a maybe once-Locked', { wasLocked: null }],
         ])('never takes %s file out of Unused files', async (_, patch) => {
-          fileTrashRepository.findByChecksum.mockResolvedValue({ ...entry, ...patch });
+          fileTrashRepository.findByChecksum.mockResolvedValue([{ ...entry, ...patch }]);
 
           await fix();
 
@@ -6451,6 +6451,38 @@ describe(MediaHealthService.name, () => {
           await expect(readFile(entry.path as string)).resolves.toEqual(good);
           expect(restore()).not.toHaveBeenCalled();
           expect(foundFileRepository.upsert).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          ['is another account’s', { lastOwnerId: 'other' }],
+          ['may have been Locked', { wasLocked: null }],
+          ['is gone from the drive', { path: '/gone/IMG_2041.jpg' }],
+        ])('uses an older file when the newest one %s', async (_, patch) => {
+          fileTrashRepository.findByChecksum.mockResolvedValue([{ ...entry, id: 'newest', ...patch }, entry]);
+
+          await expect(fix()).resolves.toBe(JobStatus.Success);
+
+          expect(fileTrashRepository.untrash.mock.calls.map(([id]) => id)).toEqual(['entry-1']);
+          expect(restore()).toHaveBeenCalledOnce();
+        });
+
+        it('uses an older file when the newest one cannot be moved', async () => {
+          fileTrashRepository.findByChecksum.mockResolvedValue([{ ...entry, id: 'newest' }, entry]);
+          fileTrashRepository.untrash.mockRejectedValueOnce(new Error('permission denied'));
+
+          await expect(fix()).resolves.toBe(JobStatus.Success);
+          expect(fileTrashRepository.untrash.mock.calls.map(([id]) => id)).toEqual(['newest', 'entry-1']);
+          expect(restore()).toHaveBeenCalledOnce();
+        });
+
+        it('tries no older file once the photo changed', async () => {
+          fileTrashRepository.findByChecksum.mockResolvedValue([{ ...entry, id: 'newest' }, entry]);
+          fileTrashRepository.untrash.mockImplementationOnce(() => {
+            now({ isLocked: true });
+            return Promise.reject(new Error('the photo changed'));
+          });
+          await fix();
+          expect(fileTrashRepository.untrash).toHaveBeenCalledOnce();
         });
 
         it('leaves a file that no longer holds the photo in Unused files', async () => {
