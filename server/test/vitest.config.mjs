@@ -25,6 +25,7 @@ export default defineConfig({
     name: 'server:unit',
     root: SERVER_ROOT,
     globals: true,
+    setupFiles: ['test/setup-unit.ts'],
     testTimeout: UNIT_TEST_TIMEOUT_MS,
     include: ['src/**/*.spec.ts'],
     env: {
