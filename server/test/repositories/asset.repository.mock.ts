@@ -108,6 +108,7 @@ export function newAssetRepositoryMock(): AssetRepositoryMock {
     countUploadedOriginals: vi.fn().mockResolvedValue(0),
     getReuploadWanted: resolvedSet(),
     getRepairedByOriginal: vi.fn().mockResolvedValue(undefined),
+    getRepairedByOriginalForAnyOwner: resolvedArray(),
     isVisibleToUploader: vi.fn().mockResolvedValue(true),
     hasSha1OnlyRepairs: vi.fn().mockResolvedValue(false),
     addAdjustmentCompanion: vi.fn().mockResolvedValue(true),

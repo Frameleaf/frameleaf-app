@@ -891,6 +891,10 @@ describe(MediaHealthRepository.name, () => {
       const assets = new AssetRepository(defaultDatabase);
       await expect(assets.getRepairedByOriginal(user.id, [originalSha256])).resolves.toBe(asset.id);
       await expect(assets.hasSha1OnlyRepairs(user.id)).resolves.toBe(false);
+      // a found file finds it whoever's folder it is in, and other contents do not
+      const forAnyOwner = (isLocked: boolean) => [{ id: asset.id, ownerId: user.id, isLocked }];
+      await expect(assets.getRepairedByOriginalForAnyOwner([originalSha256])).resolves.toEqual(forAnyOwner(false));
+      await expect(assets.getRepairedByOriginalForAnyOwner([sha256])).resolves.toEqual([]);
 
       // once Locked: found for its owner's own work, never for a session that may not see Locked media
       await defaultDatabase
@@ -901,6 +905,7 @@ describe(MediaHealthRepository.name, () => {
       await expect(assets.getRepairedByOriginal(user.id, [originalSha256], { lockedOwnerId: user.id })).resolves.toBe(
         asset.id,
       );
+      await expect(assets.getRepairedByOriginalForAnyOwner([originalSha256])).resolves.toEqual(forAnyOwner(true));
       await expect(assets.isVisibleToUploader(user.id, asset.id, {})).resolves.toBe(false);
       await expect(assets.isVisibleToUploader(user.id, asset.id, { lockedOwnerId: user.id })).resolves.toBe(true);
     });

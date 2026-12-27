@@ -1743,11 +1743,8 @@ export class AssetRepository {
     return new Set(rows.map(({ assetId }) => assetId));
   }
 
-  async getRepairedByOriginal(
-    ownerId: string,
-    checksums: Buffer[],
-    options: AssetChecksumOptions = {},
-  ): Promise<string | undefined> {
+  /** The photos Library care repaired whose true original has one of these checksums, while the repair is in place. */
+  private repairedByOriginal(checksums: Buffer[]) {
     const hexes = checksums.map((checksum) => checksum.toString('hex'));
     const repaired = this.db
       .selectFrom('asset_health')
@@ -1763,19 +1760,35 @@ export class AssetRepository {
         ]),
       );
 
-    const asset = await this.db
+    return this.db
       .selectFrom('asset')
-      .select('asset.id')
       .where(sql<boolean>`("asset"."id", encode("asset"."checksum", 'hex')) IN (${repaired})`)
-      .where('asset.ownerId', '=', asUuid(ownerId))
       .where('asset.libraryId', 'is', null)
       .where('asset.isExternal', '=', false)
-      .where('asset.deletedAt', 'is', null)
+      .where('asset.deletedAt', 'is', null);
+  }
+
+  async getRepairedByOriginal(
+    ownerId: string,
+    checksums: Buffer[],
+    options: AssetChecksumOptions = {},
+  ): Promise<string | undefined> {
+    const asset = await this.repairedByOriginal(checksums)
+      .select('asset.id')
+      .where('asset.ownerId', '=', asUuid(ownerId))
       .$call((qb) => withLockedOwnerScope(qb, options.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .limit(1)
       .executeTakeFirst();
     return asset?.id;
+  }
+
+  /** FL-2458: every account's repaired photos whose true original has these contents, Locked ones included (and marked). */
+  getRepairedByOriginalForAnyOwner(checksums: Buffer[]): Promise<{ id: string; ownerId: string; isLocked: boolean }[]> {
+    return this.repairedByOriginal(checksums)
+      .select(['asset.id', 'asset.ownerId'])
+      .select(isLocked('asset').as('isLocked'))
+      .execute();
   }
 
   async hasSha1OnlyRepairs(ownerId: string): Promise<boolean> {

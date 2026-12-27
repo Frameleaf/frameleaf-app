@@ -262,6 +262,12 @@ const backupFacts = ({ since }: LostOriginalRestore) => ({ backup: 'cloud', ...(
 const isOpenFinding = (finding: Pick<MediaHealthFinding, 'resolvedAt' | 'dismissedAt'>) =>
   !finding.resolvedAt && !finding.dismissedAt;
 
+/** Open damage that a file with the photo's own contents puts right. */
+const wantsOriginal = (finding: MediaHealthFinding) =>
+  finding.category === MediaHealthCategory.Corrupt &&
+  isOpenFinding(finding) &&
+  (finding.resolution as Record<string, unknown> | null)?.reuploadRecommended === true;
+
 /**
  * FL-1362: a person's fix that a newer Try again replaced. Each Try again records its `retryId` with `retriedAt`;
  * the latest one recorded is the fix that runs.
@@ -2253,11 +2259,16 @@ export class MediaHealthService {
    * (`putBackCopy`): published into Library care's folder, the photo relinked to it, and the damaged file kept
    * beside it with Undo. Bytes that are the damaged file itself change nothing, and the finding stops asking for
    * an upload, so phones do not send them again. The upload is removed once it is done with: it is only a copy.
+   *
+   * FL-2458: with `keepSource` the bytes are a file found on the drive (`offerGoodCopy`), which is never removed.
    */
   @OnJob({ name: JobName.MediaHealthPutBackUpload, queue: QueueName.MediaHealth })
   async handlePutBackUpload(job: JobOf<JobName.MediaHealthPutBackUpload>): Promise<JobStatus> {
     // an attempt that throws keeps the upload, for the retry
     const status = await this.putBackUpload(job);
+    if (job.keepSource) {
+      return status;
+    }
     // never a file the library uses: under the path's lock, a relink meanwhile may have made it someone's original
     await this.physicalFileRepository
       .deleteUnreferencedPath(job.path, () => this.storageRepository.unlink(job.path))
@@ -2267,20 +2278,22 @@ export class MediaHealthService {
     return status;
   }
 
-  private async putBackUpload({ id, path: upload, device }: JobOf<JobName.MediaHealthPutBackUpload>) {
-    const [asset] = await this.mediaHealthRepository.getAssets([id]);
+  private async putBackUpload(job: JobOf<JobName.MediaHealthPutBackUpload>) {
+    const [asset] = await this.mediaHealthRepository.getAssets([job.id]);
     if (!asset || asset.deletedAt || asset.isExternal || (await this.isEncryptedOriginal(asset))) {
       return JobStatus.Skipped;
     }
+    if (job.keepSource && (asset.isLocked || !(await this.canReach(asset.originalPath)))) {
+      // FL-2458: nobody sent this file: a Locked photo is its owner's to decide about, and one on a drive that is
+      // not there may be fine. The next check offers the file again.
+      return JobStatus.Skipped;
+    }
     const findings = await this.mediaHealthRepository.getFindingsForAsset(asset.id);
-    const damaged = findings.find(
-      (finding) =>
-        finding.category === MediaHealthCategory.Corrupt &&
-        isOpenFinding(finding) &&
-        (finding.resolution as Record<string, unknown> | null)?.reuploadRecommended === true,
-    );
+    const damaged = findings.find((finding) => wantsOriginal(finding));
     if (damaged) {
-      return this.putBackOverDamage(asset, damaged, upload, device);
+      return job.keepSource && (await this.isLeftByPerson(damaged))
+        ? JobStatus.Skipped
+        : this.putBackOverDamage(asset, damaged, job);
     }
     const repaired = findings.find((finding) => {
       const evidence = (finding.evidence ?? {}) as Record<string, unknown>;
@@ -2293,7 +2306,24 @@ export class MediaHealthService {
         typeof evidence.originalChecksum === 'string'
       );
     });
-    return repaired ? this.putBackOverRepair(asset, repaired, upload, device) : JobStatus.Skipped;
+    return repaired && !(job.keepSource && (await this.isLeftByPerson(repaired)))
+      ? this.putBackOverRepair(asset, repaired, job)
+      : JobStatus.Skipped;
+  }
+
+  /**
+   * FL-2458: whether a person decided about this damage: they chose to keep the photo as it is, or undid a fix of
+   * it. A found file then never takes its place by itself. The history is asked too: a check that finds the damage
+   * again after an Undo writes the finding anew, and only the Undo of a repair is kept on it.
+   */
+  private async isLeftByPerson(finding: MediaHealthFinding): Promise<boolean> {
+    const evidence = (finding.evidence ?? {}) as Record<string, unknown>;
+    if (evidence.autoRepairDeclined === true || evidence.fixState === ('left-as-is' satisfies FixState)) {
+      return true;
+    }
+    const steps = await this.mediaHealthRepository.listSteps(finding.id);
+    // `redo`: Library care undid an old repair itself, to make it again
+    return steps.some(({ step, facts }) => step === 'undone' && facts?.redo !== true);
   }
 
   /** An upload's bytes; undefined when it is gone. Any other read error throws: it may be the only good copy. */
@@ -2312,10 +2342,9 @@ export class MediaHealthService {
   private async putBackOverDamage(
     asset: MediaHealthAsset,
     finding: MediaHealthFinding,
-    upload: string,
-    device?: string,
+    job: JobOf<JobName.MediaHealthPutBackUpload>,
   ): Promise<JobStatus> {
-    const digests = await this.validateManagedCandidate(asset, upload, await this.hashUpload(upload));
+    const digests = await this.validateManagedCandidate(asset, job.path, await this.hashUpload(job.path));
     if (!digests) {
       return JobStatus.Skipped;
     }
@@ -2328,12 +2357,12 @@ export class MediaHealthService {
       });
       return JobStatus.Success;
     }
-    const destination = await this.publishUpload(asset, finding, upload, digests, 'upload');
+    const destination = await this.publishUpload(asset, finding, job.path, digests, 'upload');
     if (!destination) {
       return JobStatus.Skipped;
     }
     const committed = await this.mediaHealthRepository.replaceRepairedOriginal(
-      await this.uploadRelink(asset, finding, destination, digests, device),
+      await this.uploadRelink(asset, finding, destination, digests, job),
     );
     if (!committed) {
       // left unreferenced in the hidden folder, where a later upload of the same photo reuses it
@@ -2344,7 +2373,7 @@ export class MediaHealthService {
     await this.retainDamagedOriginal(finding.id, (retainedPath) => ({
       step: 'put-back',
       outcome: 'ok',
-      facts: { uploaded: true },
+      facts: job.keepSource ? { foundOnDrive: true } : { uploaded: true },
       undo: { kind: 'relink', previousPath: retainedPath, ...after },
     }));
     await this.queueRelinkJobs(asset.id);
@@ -2359,11 +2388,10 @@ export class MediaHealthService {
   private async putBackOverRepair(
     asset: MediaHealthAsset,
     finding: MediaHealthFinding,
-    upload: string,
-    device?: string,
+    job: JobOf<JobName.MediaHealthPutBackUpload>,
   ): Promise<JobStatus> {
     const { originalChecksum, originalSha256 } = finding.evidence as Record<string, unknown>;
-    const digests = await this.hashUpload(upload);
+    const digests = await this.hashUpload(job.path);
     if (!digests) {
       return JobStatus.Skipped;
     }
@@ -2371,11 +2399,11 @@ export class MediaHealthService {
     if ([originalChecksum, originalSha256].every((value) => typeof value !== 'string' || !uploaded.has(value))) {
       return JobStatus.Skipped;
     }
-    const destination = await this.publishUpload(asset, finding, upload, digests, 'original');
+    const destination = await this.publishUpload(asset, finding, job.path, digests, 'original');
     if (!destination) {
       return JobStatus.Skipped;
     }
-    const relink = await this.uploadRelink(asset, finding, destination, digests, device);
+    const relink = await this.uploadRelink(asset, finding, destination, digests, job);
     const committed = await this.mediaHealthRepository.restoreOriginalOverRepair({
       ...relink,
       steps: [
@@ -2383,7 +2411,7 @@ export class MediaHealthService {
         {
           step: 'put-back',
           outcome: 'ok',
-          facts: { uploaded: true, overRepair: true },
+          facts: { ...(job.keepSource ? { foundOnDrive: true } : { uploaded: true }), overRepair: true },
           undo: { kind: 'relink', previousPath: asset.originalPath },
         },
       ],
@@ -2448,7 +2476,7 @@ export class MediaHealthService {
     finding: MediaHealthFinding,
     destination: string,
     digests: FileDigests,
-    device?: string,
+    { device, keepSource }: JobOf<JobName.MediaHealthPutBackUpload>,
   ): Promise<ReplaceRepairedOriginal> {
     const stat = await this.storageRepository.stat(destination);
     return {
@@ -2466,7 +2494,7 @@ export class MediaHealthService {
       provenance: {
         recoveredBy: asset.ownerId,
         automatic: true,
-        source: 'upload',
+        source: keepSource ? 'found-file' : 'upload',
         recoveredAt: new Date().toISOString(),
       },
       evidence: { fixState: 'found-again' satisfies FixState },
@@ -5403,7 +5431,8 @@ export class MediaHealthService {
    * never added: without a match it is `no-owner`. `importedBytes` is what this pass already added for `owner`.
    *
    * FL-2458: the missing photo may be any account's, `owner`'s first. The contents of a Locked photo, any
-   * account's, are always left where they are: its owner decides.
+   * account's, are always left where they are: its owner decides. The original of a damaged or repaired photo is
+   * a spare copy too, and a copy of it takes that photo's place (`offerGoodCopy`).
    *
    * FL-1537: `ignoreQuota` adds over the account's storage limit (an administrator said so, once);
    * `checkOpens` decodes a file before it becomes a new photo, and one that does not decode is `wont-open`.
@@ -5421,7 +5450,7 @@ export class MediaHealthService {
     const found = await this.assetRepository.getByChecksumsForAnyOwner(checksums);
     const own = found.filter(({ ownerId }) => ownerId === owner?.id);
     const matches = [...own, ...found.filter(({ ownerId }) => ownerId !== owner?.id)];
-    const spare = (match: ChecksumMatch): UntrackedPlacement => ({
+    const spare = (match: Pick<ChecksumMatch, 'id' | 'ownerId'>): UntrackedPlacement => ({
       outcome: 'spare',
       assetId: match.id,
       ...(match.ownerId !== owner?.id && { ownerId: match.ownerId }),
@@ -5436,6 +5465,10 @@ export class MediaHealthService {
     const { back, unreachable } = await this.restoreLostOriginalFrom(candidatePath, matches, digests);
     if (back) {
       return { outcome: 'back', assetId: back.id, ownerId: back.ownerId, previousPath: back.originalPath };
+    }
+    const offered = await this.offerGoodCopy(candidatePath, matches, owner?.id ?? null, digests);
+    if (offered) {
+      return spare({ id: offered.assetId, ownerId: offered.ownerId });
     }
     // a photo whose drive cannot be reached may be missing or not: nothing is added until that is known
     const copied = own[0] ?? unreachable ?? (owner && !options.matchOnly ? undefined : matches[0]);
@@ -5596,6 +5629,48 @@ export class MediaHealthService {
       }
     }
     return { unreachable };
+  }
+
+  /**
+   * FL-2458: the found file is the original of photos that are damaged, or that Library care repaired: a copy of it
+   * takes the place of each one's file, by the same job as an upload's (`handlePutBackUpload`), which keeps the
+   * damaged file and the found one, and records Undo. Returns the photo the file is a copy of, `ownerId`'s own
+   * first. A repaired photo no longer has the original's checksum, so it is answered even when nothing is queued
+   * for it (it is Locked), or its original would be added as a new photo.
+   */
+  private async offerGoodCopy(
+    path: string,
+    matches: ChecksumMatch[],
+    ownerId: string | null,
+    digests: FileDigests,
+  ): Promise<{ assetId: string; ownerId: string } | undefined> {
+    const repaired = await this.assetRepository.getRepairedByOriginalForAnyOwner([digests.sha1, digests.sha256]);
+    const locked = repaired.find(({ isLocked }) => isLocked);
+    if (locked) {
+      return { assetId: locked.id, ownerId: locked.ownerId };
+    }
+    const wanting: Array<{ id: string; ownerId: string }> = [];
+    for (const asset of matches) {
+      if (asset.deletedAt || asset.libraryId || asset.isExternal) {
+        continue;
+      }
+      const damage = (await this.mediaHealthRepository.getFindingsForAsset(asset.id)).find((finding) =>
+        wantsOriginal(finding),
+      );
+      if (damage && !(await this.isLeftByPerson(damage)) && (await this.canReach(asset.originalPath))) {
+        wanting.push(asset);
+      }
+    }
+    // An account holds the same contents once, so where it has them as another photo they can't take a repair's place.
+    // Whether a repaired photo can take them now (its drive, a person's Undo) is the job's to see.
+    wanting.push(
+      ...repaired.filter((photo) => !matches.some((match) => match.ownerId === photo.ownerId && !match.libraryId)),
+    );
+    wanting.sort((a, b) => Number(b.ownerId === ownerId) - Number(a.ownerId === ownerId));
+    for (const { id } of wanting) {
+      await this.jobRepository.queue({ name: JobName.MediaHealthPutBackUpload, data: { id, path, keepSource: true } });
+    }
+    return wanting[0] && { assetId: wanting[0].id, ownerId: wanting[0].ownerId };
   }
 
   private async validateReadableAssetIntegrity(
