@@ -27,9 +27,13 @@ for n in models:
         truth, got = (lab(np.asarray(Image.open(d / f"{k}.png").convert("RGB"))) for k in ("image", n))
         m = np.asarray(Image.open(d / "mask.png")) > 250
         blur = lambda a: np.asarray(Image.fromarray(a[..., 0].astype(np.float32)).resize((48, 48), Image.Resampling.BOX))
-        rows.append((detail(got[..., 0], m) / detail(truth[..., 0], m), np.abs(blur(truth) - blur(got)).max()))
+        # At 512 too: the size the models work at, so this one is not about scaling back up.
+        k = 512 / min(m.shape[::-1])
+        small = lambda a: np.asarray(Image.fromarray(a[..., 0].astype(np.float32)).resize((round(m.shape[1] * k), round(m.shape[0] * k)), Image.Resampling.BOX))
+        sm = np.asarray(Image.fromarray(m).resize((round(m.shape[1] * k), round(m.shape[0] * k))))
+        rows.append((detail(got[..., 0], m) / detail(truth[..., 0], m), np.abs(blur(truth) - blur(got)).max(), detail(small(got), sm) / detail(small(truth), sm), np.abs(truth - got)[m].mean()))
     r = np.array(rows)
-    print(f"{n}: detail kept {np.median(r[:, 0]):.0%} (worst {r[:, 0].min():.0%}, best {r[:, 0].max():.0%}); largest patch of wrong brightness {np.median(r[:, 1]):.1f} L*")
+    print(f"{n}: detail kept {np.median(r[:, 0]):.0%} (worst {r[:, 0].min():.0%}, best {r[:, 0].max():.0%}); largest patch of wrong brightness {np.median(r[:, 1]):.1f} L*; at 512 {np.median(r[:, 2]):.0%}; average distance from the truth {np.median(r[:, 3]):.1f}")
 cell, cols = 300, 2 + len(models)
 for part, kind in enumerate(("known", "real")):
     some = [s for s in scenes if s["kind"] == kind]

@@ -12,7 +12,7 @@ mask_in = next(n for n in names if "mask" in n)
 image_in = next(n for n in names if n != mask_in)
 for s in json.loads((root / "scenes.json").read_text()):
     d = root / s["scene"]
-    full, full_mask = Image.open(d / "image.png").convert("RGB"), Image.open(d / "mask.png").convert("L")
+    full, full_mask = Image.open(d / "covered.png" if (d / "covered.png").exists() else d / "image.png").convert("RGB"), Image.open(d / "mask.png").convert("L")
     im = full.copy()
     im.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
     t = time.time()
