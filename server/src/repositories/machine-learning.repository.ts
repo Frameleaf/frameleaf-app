@@ -40,6 +40,7 @@ import {
   MachineLearningHardwareAcceleration,
   MlDestinationKind,
   MlWorkload,
+  PhoneModelFileName,
 } from 'src/enum.js';
 import { jobSignal, queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable, deferJobOnTransientFailure, deferJobUntilDependency } from 'src/queue/dependency.js';
@@ -380,6 +381,20 @@ export class InpaintUnavailableError extends Error {}
 export class ScanSplitUnavailableError extends Error {}
 export class EyeScoresUnavailableError extends Error {}
 export class MachineLearningModelRuntimeUnavailableError extends Error {}
+const PhoneModelSchema = z.object({
+  files: z
+    .array(
+      z.object({
+        name: z.enum(PhoneModelFileName),
+        size: z.int().positive(),
+        sha256: z.string().regex(/^[\da-f]{64}$/),
+      }),
+    )
+    .max(10),
+});
+export type PhoneModelFile = z.infer<typeof PhoneModelSchema>['files'][number];
+export type PhoneModelStream = { stream: Readable; size?: number };
+
 export class CustomClipModelRefusedError extends Error {}
 export class MachineLearningBindingRefusedError extends Error {}
 export class MachineLearningTransportError extends Error {}
@@ -3731,6 +3746,64 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return z
       .object({ dimSize: z.int().min(CUSTOM_CLIP_DIM_SIZE.min).max(CUSTOM_CLIP_DIM_SIZE.max) })
       .parse(await response.json()).dimSize;
+  }
+
+  /**
+   * The text half of a search model as files a phone can run, prepared by this server's own worker. Undefined when it
+   * has none: another model, an older worker, or no worker here.
+   */
+  async getPhoneModel(modelName: string): Promise<PhoneModelFile[] | undefined> {
+    const response = await this.fetchPhoneModel('clip/phone-model', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ modelName }),
+      // the first time, the worker writes the files: seconds on a fast machine, longer on a small NAS
+      signal: AbortSignal.timeout(300_000),
+    });
+    return response && PhoneModelSchema.parse(await response.json()).files;
+  }
+
+  async readPhoneModelFile(modelName: string, name: PhoneModelFileName): Promise<PhoneModelStream | undefined> {
+    const response = await this.fetchPhoneModel(`clip/phone-model/${encodeURIComponent(modelName)}/${name}`);
+    if (!response?.body) {
+      return;
+    }
+    return {
+      stream: Readable.fromWeb(response.body as NodeReadableStream),
+      size: Number(response.headers.get('content-length')) || undefined,
+    };
+  }
+
+  private async fetchPhoneModel(path: string, init: RequestInit = {}): Promise<Response | undefined> {
+    let worker: Awaited<ReturnType<typeof this.resolveLocalGenerativeWorker>>;
+    try {
+      worker = await this.resolveLocalGenerativeWorker();
+    } catch (error) {
+      if (error instanceof GenerativeEditUnavailableError) {
+        return;
+      }
+      throw error;
+    }
+    const auth = this.buildAuthHeaders({ url: worker.url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() });
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, worker.base), {
+        ...init,
+        headers: { ...auth, ...(init.headers as Record<string, string>) },
+        redirect: 'error',
+      });
+    } catch {
+      // restarting after a quiet spell, or still preparing the files
+      throw new ServiceUnavailableException('The machine learning worker did not answer. Try again later.');
+    }
+    if (response.ok) {
+      return response;
+    }
+    await response.body?.cancel();
+    if (response.status !== 404) {
+      this.logger.warn(`Phone search model request returned ${response.status}`);
+      throw new ServiceUnavailableException('The search model for phones is not ready. Try again later.');
+    }
   }
 
   private async predictWithTransportDeferral<T>(

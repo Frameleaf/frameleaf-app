@@ -69960,6 +69960,108 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/search/smart/model": {
+      "get": {
+        "description": "The files an app needs to convert the words of a search itself, for the models small enough. 404 when the one in use is not. The first request can take a while: the files are made then.",
+        "operationId": "getSmartSearchModel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchModelResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get the search model for phones",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/search/smart/model/{name}": {
+      "get": {
+        "description": "One of the files `getSmartSearchModel` lists.",
+        "operationId": "getSmartSearchModelFile",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/PhoneModelFileName"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download a file of the search model for phones",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/search/smart/ready": {
       "post": {
         "description": "Load the search model before the first search needs it. Send it when a search screen opens; no need to wait for it.",
@@ -163107,6 +163209,16 @@
         },
         "type": "object"
       },
+      "PhoneModelFileName": {
+        "description": "File of a search model for phones",
+        "enum": [
+          "config.json",
+          "tokenizer.json",
+          "model.onnx",
+          "model.data"
+        ],
+        "type": "string"
+      },
       "PhotoSourceCatalog": {
         "additionalProperties": false,
         "properties": {
@@ -200356,6 +200468,69 @@
           "atLeast",
           "bestUnder",
           "unrelated"
+        ],
+        "type": "object"
+      },
+      "SmartSearchModelFileDto": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/PhoneModelFileName"
+          },
+          "sha256": {
+            "description": "Keep the file only when its SHA-256 is this",
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes",
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "sha256",
+          "size"
+        ],
+        "type": "object"
+      },
+      "SmartSearchModelFileParamDto": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/PhoneModelFileName"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SmartSearchModelResponseDto": {
+        "properties": {
+          "files": {
+            "description": "`model.onnx` is for ONNX Runtime; `config.json` is for an app that runs the network itself",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchModelFileDto"
+            },
+            "type": "array"
+          },
+          "identity": {
+            "description": "The copy these files convert words for",
+            "type": "string"
+          },
+          "nonsense": {
+            "description": "Words that name nothing. How near they get to a photo is how near a photo can be without matching",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "identity",
+          "nonsense"
         ],
         "type": "object"
       },

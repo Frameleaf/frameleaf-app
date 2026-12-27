@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueExecution } from 'src/queue/types.js';
 import type { DesktopClipIndexRepository } from 'src/repositories/desktop-clip-index.repository.js';
@@ -18,7 +19,7 @@ import {
   RestorationDynamicRange,
   RestorationWorkerErrorCode,
 } from 'src/dtos/restoration-inference.dto.js';
-import { MachineLearningHardwareAcceleration, MlDestinationKind, MlWorkload } from 'src/enum.js';
+import { MachineLearningHardwareAcceleration, MlDestinationKind, MlWorkload, PhoneModelFileName } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
@@ -211,6 +212,42 @@ describe(MachineLearningRepository.name, () => {
       expect(String(fetch.mock.calls[0][0])).toBe(`${secureUrl}/logs?since=2026-11-10T00%3A00%3A00.000Z`);
       expect(new Headers(fetch.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer test-token');
       expect(fetch.mock.calls[0][1].redirect).toBe('error');
+    });
+  });
+
+  describe('the search model for phones', () => {
+    const file = { name: 'model.data', size: 3, sha256: 'a'.repeat(64) };
+
+    it('is asked of the worker on this server', async () => {
+      const fetch = vi.fn().mockResolvedValue(jsonResponse({ files: [file] }));
+      vi.stubGlobal('fetch', fetch);
+      await expect(sut.getPhoneModel('ViT-B-32__openai')).resolves.toEqual([file]);
+      expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/clip/phone-model`);
+      expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({ modelName: 'ViT-B-32__openai' });
+    });
+
+    it('is missing when the worker has none, and refuses files it does not know', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ detail: 'Not Found' }, 404)));
+      await expect(sut.getPhoneModel('someone/else')).resolves.toBeUndefined();
+      await expect(sut.readPhoneModelFile('someone/else', PhoneModelFileName.Weights)).resolves.toBeUndefined();
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ files: [{ ...file, name: '../secret' }] })));
+      await expect(sut.getPhoneModel('ViT-B-32__openai')).rejects.toThrow();
+    });
+
+    it('can be asked again when the worker is away or cannot make the files yet', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+      await expect(sut.getPhoneModel('ViT-B-32__openai')).rejects.toMatchObject({ status: 503 });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ detail: 'download failed' }, 503)));
+      await expect(sut.getPhoneModel('ViT-B-32__openai')).rejects.toMatchObject({ status: 503 });
+    });
+
+    it('streams a file with its size', async () => {
+      const fetch = vi.fn().mockResolvedValue(new Response('abc', { headers: { 'content-length': '3' } }));
+      vi.stubGlobal('fetch', fetch);
+      const read = await sut.readPhoneModelFile('ViT-B-32__openai', PhoneModelFileName.Weights);
+      expect(read?.size).toBe(3);
+      await expect(text(read!.stream)).resolves.toBe('abc');
+      expect(String(fetch.mock.calls[0][0])).toBe(`${localUrl}/clip/phone-model/ViT-B-32__openai/model.data`);
     });
   });
 

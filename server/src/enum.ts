@@ -1325,6 +1325,20 @@ export enum ImageFormat {
 
 export const ImageFormatSchema = defineEnumSchema(ImageFormat, 'ImageFormat', 'Image format');
 
+/** The files of a search model's text half that a phone downloads. */
+export enum PhoneModelFileName {
+  Config = 'config.json',
+  Tokenizer = 'tokenizer.json',
+  Graph = 'model.onnx',
+  Weights = 'model.data',
+}
+
+export const PhoneModelFileNameSchema = defineEnumSchema(
+  PhoneModelFileName,
+  'PhoneModelFileName',
+  'File of a search model for phones',
+);
+
 /** Intermediate formats produced when decoding camera RAW files. */
 export enum RawExtractedFormat {
   Jpeg = 'jpeg',

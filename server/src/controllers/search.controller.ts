@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Next, Param, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Next,
+  Param,
+  Post,
+  Query,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -28,6 +40,8 @@ import {
   SmartSearchCopyDto,
   SmartSearchCopyResponseDto,
   SmartSearchDto,
+  SmartSearchModelFileParamDto,
+  SmartSearchModelResponseDto,
   SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
   SmartSearchWordsDto,
@@ -199,6 +213,31 @@ export class SearchController {
     @Body() body: SmartSearchWordsDto,
   ): Promise<SmartSearchWordsResponseDto> {
     return this.searchService.convertSmartSearchWords(auth, body);
+  }
+
+  @Get('smart/model')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Get the search model for phones',
+    description:
+      'The files an app needs to convert the words of a search itself, for the models small enough. 404 when the one in use is not. The first request can take a while: the files are made then.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getSmartSearchModel(@Auth() auth: AuthDto): Promise<SmartSearchModelResponseDto> {
+    return this.searchService.getSmartSearchModel(auth);
+  }
+
+  @Get('smart/model/:name')
+  @Authenticated({ permission: Permission.AssetRead })
+  @FileResponse()
+  @Endpoint({
+    summary: 'Download a file of the search model for phones',
+    description: 'One of the files `getSmartSearchModel` lists.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  async getSmartSearchModelFile(@Param() { name }: SmartSearchModelFileParamDto): Promise<StreamableFile> {
+    const { stream, size } = await this.searchService.getSmartSearchModelFile(name);
+    return new StreamableFile(stream, { type: 'application/octet-stream', length: size });
   }
 
   @Post('ask')
