@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import gc
 import io
+import weakref
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -130,6 +132,23 @@ def test_gives_up_while_a_generation_has_the_card(card: list[str], monkeypatch: 
 
     asyncio.run(run())
     assert card == []
+
+
+def test_a_waiting_remove_lets_go_of_the_model(card: list[str]) -> None:
+    async def run() -> None:
+        await remove()
+        key = next(key for key in main.model_cache.cache._cache if key[0] == "objectclear")
+        model = weakref.ref(await main.model_cache.get(*key[:3]))
+        async with main.generative_edit_turn:
+            waiting = asyncio.ensure_future(remove())
+            await asyncio.sleep(0.3)
+            assert not waiting.done()
+            await main.model_cache.drop("objectclear")
+            gc.collect()
+            assert model() is None
+        await waiting
+
+    asyncio.run(run())
 
 
 def test_the_cache_drops_a_model_by_name(card: list[str]) -> None:

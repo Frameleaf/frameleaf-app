@@ -1594,6 +1594,7 @@ async def run_inference(
             _refuse_missing_runtime(entry["name"], reason)
         # A first download can take an hour: never while holding the turn.
         await run_load(fetch, model)
+        del model  # held through the wait, it would stay on the card after Generate drops it
         try:
             await asyncio.wait_for(generative_edit_turn.acquire(), CARD_WAIT_SECONDS)
         except TimeoutError as error:
