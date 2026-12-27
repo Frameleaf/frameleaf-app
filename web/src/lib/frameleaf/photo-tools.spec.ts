@@ -12,9 +12,20 @@ import {
   rotateMask,
   sha256Hex,
   tonePreviewRecipe,
+  withPresetColour,
 } from '$lib/frameleaf/photo-tools';
 
 describe('photo tools (FL-64)', () => {
+  it('leaves the curve and colours of the photo alone for a preset saved before presets held them', () => {
+    const curve = [
+      { x: 0, y: 0.1 },
+      { x: 1, y: 0.9 },
+    ];
+    const photo = { curve, checksum: 'c' };
+    expect(withPresetColour(photo, undefined)).toEqual(photo);
+    expect(withPresetColour(photo, {})).toEqual({ checksum: 'c' });
+  });
+
   it('normalizes masks: clamps, fills defaults, drops malformed and duplicate ones, keeps at most eight', () => {
     const masks = normalizeMasks([
       { id: 'a', kind: AssetDevelopMaskKind.Radial, x: 3, radiusX: 0, adjustments: { exposure: 9, clarity: 40 } },

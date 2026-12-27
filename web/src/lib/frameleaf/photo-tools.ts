@@ -252,8 +252,14 @@ export const presetColour = (imported: unknown): Pick<Imported, 'curve' | 'hsl'>
   return { ...(curve && { curve }), ...(hsl && { hsl }) };
 };
 
-/** `imported` once a preset is applied: its curve and colours, or none, beside the photo's own sidecar settings. */
+/**
+ * `imported` once a preset is applied: its curve and colours, or none, beside the photo's own sidecar settings. A
+ * preset saved before presets held them says nothing about them, so the photo keeps its own.
+ */
 export const withPresetColour = (imported: unknown, preset: unknown): Imported | undefined => {
+  if (!preset) {
+    return imported as Imported | undefined;
+  }
   const next: Imported = { ...(imported as Imported) };
   delete next.curve;
   delete next.hsl;

@@ -2891,6 +2891,33 @@ describe(AssetDevelopService.name, () => {
       expect(developRepository.create).not.toHaveBeenCalled();
     });
 
+    it("refuses a subject from another photo when only a household member's desktop could make it", async () => {
+      const other = AssetFactory.from({ type: AssetType.Image }).build();
+      mocks.access.asset.checkOwnerAccess.mockImplementation((_user: string, ids: Set<string>) => Promise.resolve(ids));
+      mocks.asset.getById.mockImplementation((id: string) =>
+        Promise.resolve((id === other.id ? other : asset) as never),
+      );
+      mocks.machineLearning.generativeEditStatusLocal.mockResolvedValue({ available: false, reason: 'no-gpu' });
+      developRepository.getArtifacts.mockResolvedValue([{ id: 'ab'.repeat(32), kind: 'mask' }] as never);
+      // Named with the photo, the household's desktops count; without it, only the person's own
+      const select = vi.fn((...args: unknown[]) => Promise.resolve(args[3] ? { desktopTask: vi.fn() } : null));
+      Object.assign(sut, { selectV3DevelopDestination: select });
+      const ask = () =>
+        sut.createGenerativeEdit(authStub.user1, asset.id, {
+          mode: 'transfer',
+          prompt: 'dog',
+          placement: [0.5, 0.5, 0.25, 0.25],
+          referenceAssetId: other.id,
+          referenceMaskArtifactId: 'ab'.repeat(32),
+        });
+
+      await expect(ask()).rejects.toMatchObject({ response: { code: 'generative_reference_unavailable' } });
+      expect(developRepository.create).not.toHaveBeenCalled();
+
+      select.mockResolvedValue({ desktopTask: vi.fn() });
+      await expect(ask()).resolves.toMatchObject({ revisionId: 'generated' });
+    });
+
     it('refuses a mask that is not a mask artifact of this photo', async () => {
       await expect(
         sut.createGenerativeEdit(authStub.user1, asset.id, {

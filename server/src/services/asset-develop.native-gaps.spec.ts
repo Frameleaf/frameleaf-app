@@ -27,6 +27,19 @@ vi.mock('src/utils/raw-renderer.js', async (original) => ({
 type Admits = { admitGeneratedArtifact: (...args: unknown[]) => Promise<unknown> };
 
 /** Native API gaps: Live/Motion Photo key frames, version 1 subject/sky proposals and server fills. */
+// No catalogue lists the high Remove model yet: a test that needs a desktop to have it says so
+const catalogue = vi.hoisted(() => ({ extra: [] as { modelName: string }[] }));
+vi.mock('src/utils/desktop-model-catalogue.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('src/utils/desktop-model-catalogue.js')>();
+  return {
+    ...actual,
+    loadDesktopModelCatalogue: () => {
+      const loaded = actual.loadDesktopModelCatalogue();
+      return { ...loaded, profiles: [...loaded.profiles, ...catalogue.extra] };
+    },
+  };
+});
+
 describe('AssetDevelopService native API gaps', () => {
   const mocks = getMocks();
   let sut: AssetDevelopService;
@@ -359,9 +372,9 @@ describe('AssetDevelopService native API gaps', () => {
 
       it('keeps everything the better model changed, and says which area that is', async () => {
         mocks.machineLearning.isInpaintHighReady.mockResolvedValue(true);
-        mocks.machineLearning.inpaintLocal.mockImplementation(withAlpha);
+        mocks.machineLearning.inpaint.mockImplementation((_, image) => withAlpha(image));
         const answer = await sut.generateFill(authStub.user1, still.id, shadows);
-        expect(mocks.machineLearning.inpaintLocal.mock.calls[0][3]).toBe('objectclear');
+        expect(mocks.machineLearning.inpaint.mock.calls[0][4]).toBe('objectclear');
         expect(await sharp(admitted()).metadata()).toMatchObject({ width: 290, height: 160, channels: 4 });
         const op = { region: answer.region } as Parameters<typeof cleanupOperationBox>[0];
         expect(cleanupOperationBox(op, { width: 400, height: 300 })).toEqual({
@@ -377,14 +390,54 @@ describe('AssetDevelopService native API gaps', () => {
         ['fails at it', true],
       ])('makes the ordinary fill when the server %s', async (_, ready) => {
         mocks.machineLearning.isInpaintHighReady.mockResolvedValue(ready);
-        mocks.machineLearning.inpaintLocal.mockImplementation(async (image: Buffer, ...rest: unknown[]) => {
-          if (rest[2] === 'objectclear') throw new Error('out of memory');
-          return plain(image);
-        });
+        mocks.machineLearning.inpaint.mockRejectedValue(new Error('out of memory'));
+        mocks.machineLearning.inpaintLocal.mockImplementation(plain);
         const answer = await sut.generateFill(authStub.user1, still.id, shadows);
         expect(answer.region).toBeUndefined();
         expect(await sharp(admitted()).metadata()).toMatchObject({ width: 200, height: 150 });
-        expect(mocks.machineLearning.inpaintLocal).toHaveBeenCalledTimes(ready ? 2 : 1);
+        expect(mocks.machineLearning.inpaint).toHaveBeenCalledTimes(ready ? 1 : 0);
+        expect(mocks.machineLearning.inpaintLocal).toHaveBeenCalledTimes(1);
+      });
+
+      describe('with a desktop that can run it', () => {
+        const desktop = { desktopTask: vi.fn() };
+        beforeEach(() => {
+          catalogue.extra = [{ modelName: 'objectclear' }];
+          Object.assign(sut, {
+            selectV3DevelopDestination: vi.fn((workload: string) =>
+              Promise.resolve(workload === 'object-removal' ? desktop : null),
+            ),
+          });
+        });
+
+        afterEach(() => {
+          catalogue.extra = [];
+        });
+
+        it('does not ask this server, which would start its own download', async () => {
+          mocks.machineLearning.inpaint.mockImplementation((_, image) => withAlpha(image));
+          const answer = await sut.generateFill(authStub.user1, still.id, shadows);
+          expect(answer.region).toBeDefined();
+          expect(mocks.machineLearning.inpaint.mock.calls[0][0]).toBe(desktop);
+          expect(mocks.machineLearning.isInpaintHighReady).not.toHaveBeenCalled();
+        });
+
+        it('goes straight to the ordinary fill once the desktop has used up the time', async () => {
+          mocks.machineLearning.isInpaintHighReady.mockResolvedValue(true);
+          mocks.machineLearning.inpaintLocal.mockImplementation(plain);
+          const now = vi.spyOn(Date, 'now');
+          mocks.machineLearning.inpaint.mockImplementation((...args) => {
+            const late = Date.now() + (args[5] ?? 0);
+            now.mockReturnValue(late);
+            return Promise.reject(new Error('timed out'));
+          });
+          const answer = await sut.generateFill(authStub.user1, still.id, shadows).finally(() => now.mockRestore());
+          expect(answer.region).toBeUndefined();
+          expect(mocks.machineLearning.inpaint).toHaveBeenCalledTimes(1);
+          expect(mocks.machineLearning.inpaint.mock.calls[0][0]).toBe(desktop);
+          expect(mocks.machineLearning.inpaint.mock.calls[0][5]).toBeLessThanOrEqual(90_000);
+          expect(mocks.machineLearning.inpaintLocal).toHaveBeenCalledTimes(1);
+        });
       });
 
       it('is never used for a client that did not ask', async () => {

@@ -366,6 +366,7 @@ export const VOICE_CLEANUP_MODEL_NAME = 'frameleaf-voice-cleanup';
 export const SUBJECT_MATTE_MODEL_NAME = 'frameleaf-florence2-sam2.1';
 export const INPAINT_MODEL_NAME = 'frameleaf-inpaint';
 const INPAINT_HIGH_WARM_UP_MS = 60 * 60 * 1000;
+const INPAINT_HIGH_RETRY_MS = 60 * 60 * 1000;
 export const SCAN_SPLIT_MODEL_NAME = 'frameleaf-scan-split';
 
 export class TranscriptionUnavailableError extends Error {}
@@ -1200,6 +1201,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     mask: Buffer,
     signal?: AbortSignal,
     modelName = INPAINT_MODEL_NAME,
+    timeoutMs = 60_000,
   ): Promise<Buffer> {
     if (selection?.desktopTask) {
       const raw = await selection.desktopTask({
@@ -1207,6 +1209,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         modelName,
         input: { text: JSON.stringify({ image: image.toString('base64'), mask: mask.toString('base64') }) },
         priority: 10,
+        timeoutMs,
       });
       const candidate =
         typeof raw === 'object' && raw !== null && 'inpaint' in raw ? (raw as Record<string, unknown>).inpaint : raw;
@@ -1226,20 +1229,24 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }
       return Buffer.from(encoded, 'base64');
     }
-    return this.inpaintLocal(image, mask, signal, modelName);
+    return this.inpaintLocal(image, mask, signal, modelName, timeoutMs);
   }
 
   private inpaintHighWarmUp?: Promise<void>;
+  private inpaintHighRetryAt = 0;
 
   /**
    * Whether the local worker can run the high Remove model now. A worker that could, but has not downloaded it,
-   * starts on it here with a blank picture, so a later Remove finds it ready.
+   * starts on it here with a blank picture, so a later Remove finds it ready. After a failure it waits an hour.
    */
   async isInpaintHighReady(): Promise<boolean> {
     const status = await this.localTaskStatus(INPAINT_HIGH_MODEL_NAME);
-    if (status.available && !status.ready && !this.inpaintHighWarmUp) {
+    if (status.available && !status.ready && !this.inpaintHighWarmUp && Date.now() >= this.inpaintHighRetryAt) {
       this.inpaintHighWarmUp = this.warmUpInpaintHigh()
-        .catch((error: unknown) => this.logger.warn(`The better Remove model is not ready: ${error}`))
+        .catch((error: unknown) => {
+          this.inpaintHighRetryAt = Date.now() + INPAINT_HIGH_RETRY_MS;
+          this.logger.warn(`The better Remove model is not ready: ${error}`);
+        })
         .finally(() => (this.inpaintHighWarmUp = undefined));
     }
     return status.available && status.ready;

@@ -6,6 +6,7 @@ import { join as joinPath } from 'node:path';
 import type { CurrentPlugin } from '@extism/extism';
 import type { WorkflowChanges, WorkflowEventData, WorkflowEventPayload, WorkflowResponse } from '@frameleaf/plugin-sdk';
 import type { AlbumsAddAssetsDto, CreateAlbumDto, GetAlbumsDto } from 'src/dtos/album.dto.js';
+import type { AssetDevelopRecipe } from 'src/dtos/asset-develop.dto.js';
 import type { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SystemConfig } from 'src/dtos/config.dto.js';
@@ -40,6 +41,7 @@ import { normalizePresetSettings } from 'src/services/photo-tools.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
+import { preserveDevelopEnvelope } from 'src/utils/develop-envelope.js';
 import {
   isFacialRecognitionEnabled,
   isImageDescriptionEnabled,
@@ -868,13 +870,20 @@ export class WorkflowExecutionService extends BaseService {
         throw new BadRequestException('The preset this automation applies was deleted. Choose another preset.');
       }
       // ponytail: a preset's darktable-only settings (`native`) are not applied here; the shared sliders are
-      const settings = normalizePresetSettings(preset.settings as never);
-      delete settings.native;
+      const { native: _native, imported, ...settings } = normalizePresetSettings(preset.settings as never);
       const current = await this.assetDevelopRepository.getCurrent(dto.assetId);
+      // the edit keeps the contract version of the recipe it is laid on, which merging requires
+      const laid = { ...settings, version: current?.recipe.version ?? 1 } as never as AssetDevelopRecipe;
+      const recipe = current ? preserveDevelopEnvelope(current.recipe, laid) : laid;
+      if (imported) {
+        // merging alone would leave the last preset's curve and colours on
+        const { curve: _curve, hsl: _hsl, ...sidecar } = (recipe.imported ?? {}) as Record<string, unknown>;
+        recipe.imported = { ...sidecar, ...imported };
+      }
       await this.assetDevelop.save(auth, dto.assetId, {
-        // the edit keeps the contract version of the recipe it is laid on, which saving requires
-        recipe: { ...settings, version: current?.recipe.version ?? 1 } as never,
+        recipe: recipe as never,
         sourceRevisionId: current?.id,
+        replaceRecipe: true,
         label: preset.name,
         render: true,
       });

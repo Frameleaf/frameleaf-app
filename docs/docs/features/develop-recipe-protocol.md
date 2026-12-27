@@ -106,7 +106,7 @@ Unsupported render semantics return HTTP 400 with `code: develop_renderer_unsupp
 
 ### Saved develop presets
 
-A preset holds the develop sliders (Brilliance included), the look and its strength, the tone curve and single colours (`imported.curve` and `imported.hsl`, never the other `imported` settings), and its radial and linear masks. An update that sends `imported` replaces both; `{}` takes them off.
+A preset holds the develop sliders (Brilliance included), the look and its strength, the tone curve and single colours (`imported.curve` and `imported.hsl`, never the other `imported` settings), and its radial and linear masks. An update that sends `imported` replaces both. `{}` means the preset has neither, so applying it takes a photo's own curve and colours off; a preset without `imported` (saved before presets held them) leaves the photo's as they are.
 
 - **Create:** any setting the request leaves out takes its neutral value. A preset saved from the web, which has no Brilliance control, starts with Brilliance at 0.
 - **Update:** `settings` is a patch. Only the settings the request sends change. Every other stored setting keeps its value, including Brilliance and any setting the server or client does not know yet. `masks`, when sent, replaces every mask of the preset.

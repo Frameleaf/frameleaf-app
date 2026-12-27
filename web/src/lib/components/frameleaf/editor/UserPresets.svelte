@@ -95,7 +95,7 @@
   // a setting the photo does not carry is at its neutral 0
   const applied = (preset: DevelopPresetResponseDto) =>
     presetMatches(presetSettingsFrom(preset.settings), current) &&
-    samePresetColour(carried.imported, preset.settings.imported) &&
+    (!preset.settings.imported || samePresetColour(carried.imported, preset.settings.imported)) &&
     Object.entries(presetExtras(preset.settings)).every(
       ([key, value]) => key === 'imported' || JSON.stringify(carried[key] ?? 0) === JSON.stringify(value),
     );

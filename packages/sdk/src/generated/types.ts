@@ -13683,7 +13683,7 @@ export type DevelopPresetSettingsDto = {
   grain?: number;
   /** Highlight recovery (negative) or lift (positive) */
   highlights?: number;
-  /** Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both. */
+  /** Tone curve and single colours. Empty when the preset was saved with neither, so applying it takes them off; left out by a preset that says nothing about them. An update that sends it replaces both. */
   imported?: DevelopPresetColour;
   /** Radial and linear selective adjustments, applied in order after the global develop */
   masks?: DevelopPresetMask[];
@@ -13911,7 +13911,7 @@ export type DevelopPresetSettingsUpdateDto = {
   grain?: number;
   /** Highlight recovery (negative) or lift (positive) */
   highlights?: number;
-  /** Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both. */
+  /** Tone curve and single colours. Empty when the preset was saved with neither, so applying it takes them off; left out by a preset that says nothing about them. An update that sends it replaces both. */
   imported?: DevelopPresetColour;
   /** Radial and linear selective adjustments, applied in order after the global develop */
   masks?: DevelopPresetMask[];
