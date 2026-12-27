@@ -8,7 +8,7 @@ Store identity keys and recovery files on [private backup storage](./private-bac
 
 - **Full PostgreSQL 19 database:** Including `public.frameleaf_migrations`, import journals, application settings, and feature state.
 - **Original and external-library media:** Captured at a recovery point consistent with the database, keeping relative paths and permissions intact.
-- **Derived media (optional):** Thumbnails and transcoded videos can be omitted to save space and regenerated later, or included for faster recovery.
+- **The `thumbs/` and `encoded-video/` folders:** Keep both. Most of what they hold is thumbnails and playback copies Frameleaf can make again, but not all of it: `encoded-video/` also holds the video half of some motion photos, `thumbs/` holds the masks and fills a phone or browser made for an edit, and either can hold an original that Frameleaf found there and put back under its photo. Those files cannot be made again.
 - **Deployment files and secrets:** Compose files, `.env`, and file-backed encryption keys. Never include secret material in diagnostic bundles.
 
 PostgreSQL dumps never embed your photo or video files. Copying files while uploads, moves, or deletions are active can produce a backup that disagrees with the database dump. Pause write activity or take coordinated filesystem snapshots, and store at least one redundant copy off the server.

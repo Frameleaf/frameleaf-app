@@ -23,7 +23,7 @@ Frameleaf separates every edited asset into three distinct roles so quality and 
 
 - **Original** — the uploaded source file. Editing never overwrites it, every render reads directly from it, and reverting an edit simply stops serving derived files.
 - **Edited master** — a full-quality render produced from the original plus your current edit recipe. Downloads and exports deliver this file. Updating an edit re-renders from the original rather than re-encoding the previous master, preventing cumulative generation loss.
-- **Playback copies** — previews, thumbnails, and streaming renditions generated from the edited master. These files are intentionally compact, safe to purge, and regenerated on demand.
+- **Playback copies** — previews, thumbnails, and streaming renditions generated from the edited master. These files are intentionally compact and regenerated on demand. Do not empty the `thumbs/` or `encoded-video/` folder by hand: originals can be stored there too.
 
 Alongside every edited master, Frameleaf writes a `.lineage.json` sidecar recording the source original, its checksum, the exact recipe revision, and the renderer version. The server uses this record to detect stale masters and re-render them from the original automatically.
 

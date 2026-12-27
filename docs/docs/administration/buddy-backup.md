@@ -23,7 +23,7 @@ Backups capture originals, videos, Live Photo components, sidecars, edited outpu
 
 Locally stored Cloud Backup recovery keys are included in the encrypted snapshot and imported during settings or server recovery. The server identity credentials and Buddy recovery kit remain excluded; recovery preserves the replacement server's identity. Keys held only in memory are not captured. Because of this, anyone who holds your Buddy recovery kit can also open those Cloud backups. Keep an independent copy of each backup system's recovery kit or key, including Cloud Backup when both destinations are used.
 
-Only new or changed encrypted media objects are transferred after the initial backup. Metadata-only changes do not upload originals again. Received Buddy vaults, temporary transfer files and regenerable caches are excluded; thumbnails and transcoded media are optional.
+Only new or changed encrypted media objects are transferred after the initial backup. Metadata-only changes do not upload originals again. Received Buddy vaults, temporary transfer files and regenerable caches are excluded; thumbnails and playback copies are optional. An original or a motion photo's video is always included, also when it is stored in the `thumbs/` or `encoded-video/` folder.
 
 **My backup** reports the latest complete restore point separately from the latest successful restore verification. **Hosting for my buddy** shows storage usage and reservations without exposing the buddy's filenames, albums or media. Overview and Analytics show these outgoing and incoming directions alongside Cloud Backup. Their server-wide operational snapshot is independent of library filters; refresh it to read the latest destination status.
 
