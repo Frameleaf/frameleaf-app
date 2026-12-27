@@ -154,6 +154,7 @@ const WORKLOAD_QUEUES: Record<string, string> = {
   'voice-cleanup': 'library',
   'music-gen': 'library',
   inpaint: 'library',
+  'object-removal': 'library',
   'scan-split': 'library',
   'subject-matte': 'library',
   'assistant-plan': 'library',

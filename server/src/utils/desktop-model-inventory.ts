@@ -283,6 +283,7 @@ const matchingProfilesForV3Workload = (
       };
     }
     case 'inpaint':
+    case 'object-removal':
     case 'scan-split':
     case 'subject-matte':
     case 'assistant-plan': {
@@ -352,7 +353,16 @@ export const selectDesktopV3ModelInventory = ({
 }): DesktopV3ModelAvailability[] => {
   const hasProGpuPack = hardwareProfile?.proGpuPack.installed ?? false;
   const memoryBudget = computeDesktopMemoryBudget(hardwareProfile, provider);
-  return DESKTOP_V3_WORKLOAD_KEYS.map((workload) => {
+  // A desktop refuses the whole list over a workload it does not know, and its runtime revision is what says which it
+  // knows: the first 24 have been there since protocol v3, a later one is named only where a profile lists it.
+  const workloads = DESKTOP_V3_WORKLOAD_KEYS.filter(
+    (workload) =>
+      workload !== 'object-removal' ||
+      (catalogue as DesktopV3ModelCatalogue).profiles.some(
+        (item) => item.workload === workload && item.runtimeSourceRevision === runtimeSourceRevision,
+      ),
+  );
+  return workloads.map((workload) => {
     const affinityMode = affinity?.workloads?.[workload];
     const proGpuPackRequired = PRO_GPU_WORKLOAD_KEYS.has(workload);
     const matched = matchingProfilesForV3Workload(workload, config, catalogue, provider, runtimeSourceRevision);

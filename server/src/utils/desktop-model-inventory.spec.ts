@@ -39,6 +39,45 @@ it('offers the default text-reading model to protocol 3 desktops only', () => {
   expect(v3).toMatchObject({ state: 'eligible', modelNames: [defaults.machineLearning.ocr.modelName] });
   expect(v3?.modelKeys).toHaveLength(1);
 });
+it('names object removal only to a desktop whose runtime lists it, and leaves Remove alone', () => {
+  const gib = 1024 ** 3;
+  const known = '64eae8b8b2d8ef62db65f75bcc863f36667dd598';
+  const later = 'b'.repeat(40);
+  const low = catalogue.profiles.find(
+    (item) =>
+      item.workload === ('inpaint' as string) &&
+      item.spec.provider === 'CUDAExecutionProvider' &&
+      item.runtimeSourceRevision === known,
+  )!;
+  const high = {
+    ...structuredClone(low),
+    workload: 'object-removal',
+    modelName: 'objectclear',
+    modelKey: `object-removal:${'c'.repeat(64)}`,
+    runtimeSourceRevision: later,
+    spec: { ...structuredClone(low.spec), provider: 'ProGpuCuda', minMemoryBytes: 8 * gib },
+  };
+  const list = (runtimeSourceRevision: string, vramBytes = 12 * gib) =>
+    selectDesktopV3ModelInventory({
+      config: structuredClone(defaults),
+      catalogue: { ...catalogue, profiles: [...catalogue.profiles, high] } as never,
+      spaces,
+      provider: 'ProGpuCuda',
+      runtimeSourceRevision,
+      hardwareProfile: {
+        platform: 'windows',
+        systemRamBytes: 32 * gib,
+        gpus: [{ backend: 'cuda', name: 'card', vramBytes }],
+        proGpuPack: { installed: true },
+      } as never,
+    });
+  // An installed desktop refuses the whole list over a workload it does not know
+  expect(list(known).map((item) => item.workload)).not.toContain('object-removal');
+  expect(list(known)).toHaveLength(24);
+  const offered = (vramBytes?: number) => list(later, vramBytes).find((item) => item.workload === 'object-removal');
+  expect(offered()).toMatchObject({ state: 'eligible', modelNames: ['objectclear'], modelKeys: [high.modelKey] });
+  expect(offered(4 * gib)).toMatchObject({ state: 'unsupported', reason: 'insufficient-memory' });
+});
 it.each(['CPUExecutionProvider', 'CoreMLExecutionProvider'])(
   'advertises complete compiled groups for %s from the settings alone',
   (provider) => {

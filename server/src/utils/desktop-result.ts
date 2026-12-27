@@ -10,6 +10,7 @@ const V3_MAX_BINARY_BASE64_BYTES = 8 * 1024 * 1024;
 const V3_MAX_ARTIFACT_UPLOAD_BYTES = 512 * 1024 * 1024;
 const BINARY_OUTPUT_WORKLOADS = new Set([
   'inpaint',
+  'object-removal',
   'subject-matte',
   'voice-cleanup',
   'music-gen',

@@ -125187,7 +125187,7 @@
             "type": "string"
           },
           "modelKey": {
-            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask|object-removal):[a-f0-9]{64}$",
             "type": "string"
           },
           "qualifiedAt": {
@@ -126211,7 +126211,7 @@
                 },
                 "modelKeys": {
                   "items": {
-                    "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+                    "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask|object-removal):[a-f0-9]{64}$",
                     "type": "string"
                   },
                   "maxItems": 32,
@@ -126367,7 +126367,7 @@
             "type": "string"
           },
           "modelKey": {
-            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask|object-removal):[a-f0-9]{64}$",
             "type": "string"
           },
           "reportSha256": {
@@ -126882,7 +126882,8 @@
           "colourise",
           "interpolation",
           "generative-edit",
-          "semantic-mask"
+          "semantic-mask",
+          "object-removal"
         ],
         "type": "string"
       },

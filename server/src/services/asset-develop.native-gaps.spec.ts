@@ -395,6 +395,15 @@ describe('AssetDevelopService native API gaps', () => {
       });
     });
 
+    it('makes the fill here when a desktop fails at it', async () => {
+      vi.spyOn(sut as unknown as Admits, 'admitGeneratedArtifact').mockResolvedValue({ id: 'f'.repeat(64) } as never);
+      Object.assign(sut, { selectV3DevelopDestination: vi.fn().mockResolvedValue({ desktopTask: vi.fn() }) });
+      mocks.machineLearning.inpaint.mockRejectedValue(new Error('Inpainting needs a mask'));
+      mocks.machineLearning.inpaintLocal.mockImplementation((image: Buffer) => sharp(image).png().toBuffer());
+      await sut.generateFill(authStub.user1, still.id, region);
+      expect(mocks.machineLearning.inpaintLocal).toHaveBeenCalledTimes(1);
+    });
+
     it('answers 503 develop_inpaint_unavailable while no inpainting model exists', async () => {
       mocks.machineLearning.inpaintLocal.mockRejectedValue(new InpaintUnavailableError('unknown task (422)'));
       const error = await sut.generateFill(authStub.user1, still.id, region).catch((error_: unknown) => error_);

@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -250,6 +251,41 @@ def test_bound_native_app_refuses_changed_request_and_runs_without_post_recheck(
         assert response.status_code == 200
         assert response.json() == {"clip": "[1,2]"}
         assert binding.calls == 2
+
+
+def test_remove_reaches_the_model_with_its_photo_and_mask(monkeypatch) -> None:
+    from base64 import b64encode
+
+    from fastapi.testclient import TestClient
+
+    from frameleaf_ml import main
+    from frameleaf_ml.native_runtime import create_native_app
+
+    entries = {"inpaint": {"visual": {"modelName": "frameleaf-inpaint"}}}
+
+    class Binding:
+        async def preload(self):
+            pass
+
+        def resolve(self, value, kind):
+            if value != entries or kind != "image":  # the catalogue lists it as an image task
+                raise ValueError("native_request_binding_mismatch")
+            return ([], [])
+
+    async def predict(entries, image, text, mask):
+        return main.ORJSONResponse([len(await image.read()), text, (await mask.read()).decode()])
+
+    monkeypatch.setattr(main, "predict", predict)
+    packed = {"image": b64encode(bytes(3_000_000)).decode(), "mask": b64encode(b"mask").decode()}
+    with TestClient(create_native_app(Binding())) as client:
+
+        def ask(text: str):
+            return client.post("/predict", data={"entries": json.dumps(entries), "text": text})
+
+        assert ask(json.dumps(packed)).json() == [3_000_000, None, "mask"]
+        for bad in ("not json", "[]", json.dumps({"image": packed["image"]}), json.dumps({**packed, "mask": "!"})):
+            assert ask(bad).status_code == 422
+        assert ask("x" * (16 * 1024 * 1024 + 1)).status_code == 400
 
 
 def test_binding_set_cli_is_explicit_and_checks_pair_counts_before_imports(tmp_path):

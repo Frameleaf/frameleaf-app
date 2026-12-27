@@ -3191,6 +3191,7 @@ export enum DesktopV3WorkloadKey {
   Interpolation = "interpolation",
   GenerativeEdit = "generative-edit",
   SemanticMask = "semantic-mask",
+  ObjectRemoval = "object-removal",
 }
 
 export enum DesktopArchitecture {

@@ -1549,7 +1549,11 @@ export class AssetDevelopService {
       );
       filled =
         desktopSelection && typeof this.machineLearningRepository.inpaint === 'function'
-          ? await this.machineLearningRepository.inpaint(desktopSelection, image, mask, signal)
+          ? await this.machineLearningRepository.inpaint(desktopSelection, image, mask, signal).catch((error) => {
+              signal?.throwIfAborted();
+              this.logger.warn(`Remove failed on a desktop, making it here: ${error}`);
+              return this.machineLearningRepository.inpaintLocal(image, mask, signal);
+            })
           : await this.machineLearningRepository.inpaintLocal(image, mask, signal);
     } catch (error) {
       if (error instanceof InpaintUnavailableError) {
@@ -1587,13 +1591,12 @@ export class AssetDevelopService {
     signal?: AbortSignal,
   ): Promise<AssetDevelopArtifactResponseDto | undefined> {
     const sealed = await isLockedPath(source.originalPath);
-    // No desktop lists it yet; asked for a model it does not list, the pool would answer with LaMa instead
     const listed = loadDesktopModelCatalogue().profiles.some((item) => item.modelName === INPAINT_HIGH_MODEL_NAME);
     // A Locked photo never leaves this server
     const desktop =
       sealed || !listed
         ? null
-        : await this.selectV3DevelopDestination('inpaint', INPAINT_HIGH_MODEL_NAME, auth.user.id, assetId);
+        : await this.selectV3DevelopDestination('object-removal', INPAINT_HIGH_MODEL_NAME, auth.user.id, assetId);
     const runners: Array<(image: Buffer, mask: Buffer) => Promise<Buffer>> = [];
     if (desktop) {
       runners.push((image, mask) =>

@@ -23,9 +23,9 @@ import {
 } from 'src/utils/desktop-gpu-policy.js';
 
 describe('desktop-gpu-policy', () => {
-  it('registers all 24 Phase 1-4 canonical workload keys and maps aliases cleanly', () => {
-    expect(DESKTOP_V3_WORKLOAD_KEYS).toHaveLength(24);
-    expect(new Set(DESKTOP_V3_WORKLOAD_KEYS).size).toBe(24);
+  it('registers all 25 canonical workload keys and maps aliases cleanly', () => {
+    expect(DESKTOP_V3_WORKLOAD_KEYS).toHaveLength(25);
+    expect(new Set(DESKTOP_V3_WORKLOAD_KEYS).size).toBe(25);
     expect(normalizeDesktopWorkloadKey('smart-search')).toBe('clip');
     expect(normalizeDesktopWorkloadKey('facial-recognition')).toBe('face');
     expect(normalizeDesktopWorkloadKey('image-description')).toBe('description');

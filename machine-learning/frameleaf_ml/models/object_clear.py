@@ -32,8 +32,8 @@ from frameleaf_ml.models.inpaint import MAX_EDGE
 from frameleaf_ml.schemas import ModelFormat, ModelTask, ModelType
 
 MODEL_NAME = "objectclear"
-# Set when the files are published to frameleaf/objectclear. Until then the model is never offered.
-REVISION: str | None = None
+# The published frameleaf/objectclear commit.
+REVISION: str | None = "759aeb0888c2700d725add70e7e2640f91d299b6"
 WEIGHTS: tuple[tuple[str, str], ...] = (
     (
         "image_prompt_encoder/model.fp16.safetensors",

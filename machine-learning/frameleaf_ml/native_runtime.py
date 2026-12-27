@@ -9,9 +9,10 @@ import io
 import os
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Mapping
+from base64 import b64decode
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .native_binding import NativeBinding, NativeBindingSet
@@ -20,8 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import orjson
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from starlette.responses import JSONResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.routing import APIRoute
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .schemas import InferenceEntries
@@ -86,6 +88,34 @@ def library_entries(entries: str = Form()) -> InferenceEntries:
     return get_entries(entries)
 
 
+MAX_INPUT_BYTES = 16 * 1024 * 1024
+
+
+class LargeTextRoute(APIRoute):
+    """Starlette refuses a text field over 1 MB, and a photo packed into one is larger."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def read_form_first(request: Request) -> Response:
+            await request.form(max_part_size=MAX_INPUT_BYTES + 1)
+            return await handler(request)
+
+        return read_form_first
+
+
+def unpack_masked_image(entries: object, text: str) -> tuple[bytes, bytes] | None:
+    """A desktop task carries one input, so the server sends Remove's photo and mask as JSON text. Their bytes,
+    or None for every other task, whose text is its input."""
+    if not isinstance(entries, dict) or set(entries) != {"inpaint"}:
+        return None
+    try:
+        packed = orjson.loads(text)
+        return b64decode(packed["image"], validate=True), b64decode(packed["mask"], validate=True)
+    except (KeyError, TypeError, ValueError) as error:
+        raise HTTPException(422, "Inpainting needs an image and a mask") from error
+
+
 class NativeScope:
     def __init__(self, app: ASGIApp, token: str) -> None:
         self.app = app
@@ -126,6 +156,7 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
                 await shutdown_qwen_servers()
 
     app = FastAPI(lifespan=lifespan)
+    app.router.route_class = LargeTextRoute
     from .inference_executor import InferenceBusy
 
     app.add_exception_handler(InferenceBusy, main.inference_busy)
@@ -150,7 +181,7 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
         else:
             assert text is not None
             data = text.encode("utf-8")
-        if not data or len(data) > 16 * 1024 * 1024 or len(entries.encode()) > 65536:
+        if not data or len(data) > MAX_INPUT_BYTES or len(entries.encode()) > 65536:
             raise HTTPException(413, "Native inference input too large")
         parsed_runtime_options: dict[str, object] | None = None
         if runtimeOptions is not None:
@@ -165,6 +196,9 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
             parsed_runtime_options = loaded_opts
         try:
             value = orjson.loads(entries)
+            mask: bytes | None = None
+            if text is not None and (packed := unpack_masked_image(value, text)) is not None:
+                (image, mask), text = packed, None
             kind = "image" if image is not None else "text"
             from .native_binding import NativeBinding, NativeBindingSet, validate_runtime_options
 
@@ -195,7 +229,8 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
                 max_output_bytes = 12 * 1024 * 1024 if qwen.spec.protocol_version >= 3 else 4 * 1024 * 1024
             else:
                 upload_image = UploadFile(file=io.BytesIO(image), filename="image") if image is not None else None
-                response = await main.predict(entries=selected, image=upload_image, text=text, mask=None)
+                upload_mask = UploadFile(file=io.BytesIO(mask), filename="mask") if mask is not None else None
+                response = await main.predict(entries=selected, image=upload_image, text=text, mask=upload_mask)
                 matched = binding.matched_binding(value, kind) if hasattr(binding, "matched_binding") else None
                 protocol_version = getattr(
                     getattr(matched, "spec", None),

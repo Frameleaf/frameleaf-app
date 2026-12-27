@@ -1202,7 +1202,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   ): Promise<Buffer> {
     if (selection?.desktopTask) {
       const raw = await selection.desktopTask({
-        workload: 'inpaint',
+        workload: modelName === INPAINT_HIGH_MODEL_NAME ? 'object-removal' : 'inpaint',
         modelName,
         input: { text: JSON.stringify({ image: image.toString('base64'), mask: mask.toString('base64') }) },
         priority: 10,
