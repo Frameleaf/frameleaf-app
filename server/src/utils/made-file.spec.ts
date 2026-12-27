@@ -1,19 +1,80 @@
 import { StorageCore } from 'src/cores/storage.core.js';
-import { StorageFolder } from 'src/enum.js';
+import { AssetFileType, ImageFormat, RawExtractedFormat, StorageFolder } from 'src/enum.js';
 import { isAmongCopies, madeFile, mayBeOriginalAmongCopies } from 'src/utils/made-file.js';
 import { restorationWorkDir } from 'src/utils/restoration.js';
 
 const ID = 'a1b2c3d4-0000-4000-8000-000000000009';
+const OTHER = 'b1b2c3d4-0000-4000-8000-000000000009';
+const asset = { id: ID, ownerId: 'u' };
 
 describe(madeFile.name, () => {
   beforeAll(() => StorageCore.setMediaLocation('/data'));
 
-  it('knows the previews and playback copies Frameleaf makes, and the photo each was made from', () => {
-    expect(madeFile(`/data/thumbs/u/a1/b2/${ID}_preview.jpeg`)).toEqual({ kind: 'photo', id: ID });
-    expect(madeFile(`/data/thumbs/u/a1/b2/${ID}.jpeg`)).toEqual({ kind: 'face' });
-    expect(madeFile(`/data/encoded-video/u/a1/b2/${ID}.mp4`)).toEqual({ kind: 'photo', id: ID });
-    expect(madeFile(`/data/encoded-video/u/a1/b2/${ID}-studio-hdr-1.mp4`)).toEqual({ kind: 'photo', id: ID });
+  it('knows every picture the storage layout names, and the photo each was made from', () => {
+    for (const fileType of [
+      AssetFileType.FullSize,
+      AssetFileType.Preview,
+      AssetFileType.HdrPreview,
+      AssetFileType.HdrFullSize,
+      AssetFileType.Thumbnail,
+    ]) {
+      for (const format of [...Object.values(ImageFormat), ...Object.values(RawExtractedFormat)]) {
+        for (const isEdited of [false, true]) {
+          const path = StorageCore.getImagePath(asset, { fileType, format, isEdited });
+          expect(madeFile(path), path).toEqual({ kind: 'photo', id: ID });
+        }
+      }
+    }
+    expect(madeFile(StorageCore.getPersonThumbnailPath({ personGroupId: ID, ownerId: 'u' }))).toEqual({ kind: 'face' });
   });
+
+  it.each([
+    ['a picture of a video version', `_preview_edited_${OTHER}_${OTHER}.jpeg`],
+    ['a frame of a video', '_moment_mf0k3x1a_12.jpeg'],
+    ['a frame older versions compared videos by', '_video_duplicate_7.jpeg'],
+    ['the frames a video is described from', '_description_grid.jpeg'],
+    ['a developed version', `_develop_${OTHER}_${OTHER}_master.webp`],
+    ['a developed version of before', `_develop_${OTHER}_preview.jpeg`],
+    ['the HDR picture of a developed version', `_develop_${OTHER}_${OTHER}_master_hdr.jpg`],
+    ['a generated picture', `_develop_generative_${OTHER}.png`],
+    ['a restoration', `_restore_${OTHER}_after.png`],
+    ['the preview of a restoration', `_restore_${OTHER}_result_preview.jpg`],
+    ['a preview that was cut short', `_preview.jpeg.${OTHER}.part`],
+    ['a developed version that was cut short', `_develop_${OTHER}_${OTHER}_master.jpeg.tmp`],
+  ])('knows %s', (_, rest) => {
+    expect(madeFile(`/data/thumbs/u/a1/b2/${ID}${rest}`)).toEqual({ kind: 'photo', id: ID });
+  });
+
+  it('knows the playback copies', () => {
+    for (const path of [StorageCore.getEncodedVideoPath(asset), StorageCore.getStudioHdrProxyPath(asset, OTHER)]) {
+      expect(madeFile(path), path).toEqual({ kind: 'photo', id: ID });
+    }
+  });
+
+  it.each([
+    `/data/thumbs/u/a1/b2/${ID}_backup.jpg`,
+    `/data/thumbs/u/a1/b2/${ID}_preview.jpg`,
+    `/data/thumbs/u/a1/b2/${ID}_preview copy.jpeg`,
+    `/data/thumbs/u/a1/b2/${ID}_preview.jpeg.bak`,
+    `/data/thumbs/u/a1/b2/${ID}_edited.jpeg`,
+    `/data/thumbs/u/a1/b2/${ID}_moment.jpeg`,
+    `/data/encoded-video/u/a1/b2/${ID}.mov`,
+    `/data/encoded-video/u/a1/b2/${ID}.mp4.mov`,
+    `/data/encoded-video/u/a1/b2/${ID}-studio-hdr-original.mov`,
+    `/data/encoded-video/u/a1/b2/${ID}-studio-hdr-1.mp4`,
+  ])('takes a file that is only named much like one for something a person made: %s', (path) => {
+    expect(madeFile(path)).toBeNull();
+    expect(mayBeOriginalAmongCopies(path)).toBe(true);
+  });
+
+  it.each([`_develop_import_${OTHER}.tif`, `_develop_artifact_${'a'.repeat(64)}.png`])(
+    'never clears what a person sent for a version, nor takes it for an original: %s',
+    (rest) => {
+      const path = `/data/thumbs/u/a1/b2/${ID}${rest}`;
+      expect(madeFile(path)).toBeNull();
+      expect(mayBeOriginalAmongCopies(path)).toBe(false);
+    },
+  );
 
   it('takes a motion video for an original, not for a copy', () => {
     expect(madeFile(`/data/encoded-video/u/a1/b2/${ID}-MP.mp4`)).toBeNull();

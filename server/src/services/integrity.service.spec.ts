@@ -1216,7 +1216,7 @@ function runIntegrityServiceSpecs() {
 
     it('unlinks only unreferenced paths via the reference-counted guard and deletes both reports', async () => {
       const stillReferenced = `/data/encoded-video/admin/ab/cd/${ID}.mp4`;
-      const unreferenced = `/data/encoded-video/admin/ab/cd/${ID}-studio-hdr-1.mp4`;
+      const unreferenced = `/data/encoded-video/admin/ab/cd/${ID}-studio-hdr-${ID}.mp4`;
       mocks.physicalFile.deleteUnreferencedPath.mockImplementation(async (candidatePath, performUnlink) => {
         if (candidatePath === stillReferenced) {
           return { deleted: false, references: 1 };
