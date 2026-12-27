@@ -813,6 +813,12 @@ describe(MediaHealthRepository.name, () => {
       await expect(sut.replaceRepairedOriginal({ ...input, expectedChecksum: Buffer.alloc(20, 1) })).resolves.toBe(
         false,
       );
+      // FL-2458: its owner chose to keep it as it is while a found file was being read; an upload still replaces it
+      const keep = { healthId: finding.id, evidence: { fixState: 'left-as-is' }, steps: [] };
+      await expect(sut.settleFinding(keep)).resolves.toBeTruthy();
+      await expect(
+        sut.replaceRepairedOriginal({ ...input, expectedChecksum: damagedSha1, unlessKept: true }),
+      ).resolves.toBe(false);
       await expect(sut.replaceRepairedOriginal({ ...input, expectedChecksum: damagedSha1 })).resolves.toBe(true);
 
       const rows = await sql<{ originalPath: string; checksum: Buffer }>`

@@ -123,8 +123,12 @@ export class FoundFileRepository {
    * under a photo since, that row stays, for its Undo, and so does a person's Undo or choice to leave the file.
    * Whether the row was written.
    */
-  async upsertSorted(file: FoundFileWrite, known: Pick<FoundFileRead, 'revision'> | undefined): Promise<boolean> {
-    const written = await this.write(file, this.db, known?.revision ?? 'new')
+  async upsertSorted(
+    file: FoundFileWrite,
+    known: Pick<FoundFileRead, 'revision'> | undefined,
+    transaction: Kysely<DB> = this.db,
+  ): Promise<boolean> {
+    const written = await this.write(file, transaction, known?.revision ?? 'new')
       .returning('id')
       .executeTakeFirst();
     return written !== undefined;

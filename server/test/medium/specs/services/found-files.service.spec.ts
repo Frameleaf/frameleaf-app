@@ -183,6 +183,39 @@ const setup = async () => {
 };
 
 describe('files found on the drive', () => {
+  it.each(['is refused, as a person decided about the file meanwhile', 'fails'])(
+    'leaves a missing photo missing when what its Undo goes by %s',
+    async (how) => {
+      const { ctx, found, jobs, photo, write, check, row, originalPath, user } = await setup();
+      const { bytes, sha256 } = photo();
+      const gone = join(StorageCore.getFolderLocation(StorageFolder.Upload, user.id), `${randomUUID()}.jpg`);
+      const copy = await write(user.id, bytes);
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: gone,
+        checksum: sha256,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+      });
+      const recorded = vi.spyOn(found, 'upsertSorted');
+      if (how === 'fails') {
+        recorded.mockRejectedValueOnce(new Error('connection lost'));
+      } else {
+        recorded.mockResolvedValueOnce(false);
+      }
+      jobs.queueAll.mockClear();
+
+      await expect(check(copy)).resolves.toEqual([]);
+
+      await expect(originalPath(asset.id)).resolves.toBe(gone);
+      expect(jobs.queueAll).not.toHaveBeenCalled();
+
+      // the next check puts it back, with its Undo
+      await expect(check(copy)).resolves.toEqual([copy]);
+      await expect(originalPath(asset.id)).resolves.toBe(copy);
+      await expect(row(copy)).resolves.toMatchObject({ outcome: 'back', assetId: asset.id, previousPath: gone });
+    },
+  );
+
   it.each([false, true])(
     'never adds a photo its account permanently deleted, until that person asks (Locked: %s)',
     async (locked) => {

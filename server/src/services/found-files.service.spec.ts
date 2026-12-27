@@ -107,10 +107,19 @@ const setup = () => {
     const stats = await storage.stat(path);
     return { key: [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':'), size: stats.size, mtime };
   });
+  /** The real one records a file that went back in the restore's transaction, and puts nothing back when it cannot. */
+  const placing = {
+    ...mediaHealth,
+    placeUntrackedFile: async (...args: unknown[]) => {
+      const { onBack, ...options } = args[5] as { onBack?: (back: unknown, trx: unknown) => Promise<boolean> };
+      const placement = await mediaHealth.placeUntrackedFile(...args.slice(0, 5), options);
+      return placement.outcome === 'back' && !(await onBack!(placement, 'trx')) ? { outcome: 'no-match' } : placement;
+    },
+  };
   const sut = new FoundFilesService(
     logger as never,
     found as never,
-    mediaHealth as never,
+    placing as never,
     crypto as never,
     storage as never,
     user as never,
@@ -739,7 +748,7 @@ describe(FoundFilesService.name, () => {
         found.get.mockResolvedValue(listed({ outcome: 'left' }));
         mediaHealth.placeUntrackedFile.mockResolvedValue(placement);
         await sut.sortAgain(auth, ID);
-        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(placement));
+        expect(found.upsert.mock.calls.map(([row]) => row)).toEqual([expect.objectContaining(placement)]);
       });
 
       it.each(placements)('when a person decides about it: $outcome', async (placement) => {
@@ -747,7 +756,7 @@ describe(FoundFilesService.name, () => {
         found.list.mockResolvedValue([listed({ outcome: 'needs', reason: 'asked' })]);
         mediaHealth.placeUntrackedFile.mockResolvedValue(placement);
         await sut.resolve({ reason: 'asked' });
-        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(placement));
+        expect(found.upsert.mock.calls.map(([row]) => row)).toEqual([expect.objectContaining(placement)]);
       });
 
       it('when the file was remembered as the folder’s account’s, with the same outcome', async () => {
@@ -1378,6 +1387,8 @@ describe(FoundFilesService.name, () => {
             assetId: 'asset-1',
             previousPath: '/data/library/taylor/IMG_3310.jpg',
           }),
+          // in the restore's own transaction
+          'trx',
         );
       });
 

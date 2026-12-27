@@ -75,6 +75,26 @@ const OUTCOME: Record<
 const ownerOf = (placement: UntrackedPlacement, sortedFor: string | null): string | null =>
   ('ownerId' in placement ? placement.ownerId : undefined) ?? sortedFor;
 
+/** What is remembered of a file that was placed, for an Undo to go by. */
+const placedAs = (
+  file: Omit<FoundFileWrite, 'outcome' | 'reason' | 'assetId' | 'previousPath' | 'steps'>,
+  placement: Exclude<UntrackedPlacement, { outcome: 'no-match' }>,
+  steps: FoundFileStep[],
+): FoundFileWrite => {
+  const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
+  return {
+    ...file,
+    ownerId: ownerOf(placement, file.ownerId ?? null),
+    ...OUTCOME[placement.outcome],
+    assetId: 'assetId' in placement ? (placement.assetId ?? null) : null,
+    previousPath,
+    steps: [
+      ...steps,
+      { step: placement.outcome, at: new Date().toISOString(), ...(previousPath && { facts: { previousPath } }) },
+    ],
+  };
+};
+
 /** How many files one request decides or deletes; the caller asks again with the cursor it is given. */
 const DECIDE_BATCH = 50;
 const DELETE_BATCH = 25;
@@ -321,6 +341,8 @@ export class FoundFilesService {
     // what was recorded speaks for these contents, also when only the file's modified time changed since
     const matchOnly = amongCopies || (!!known?.sha256?.equals(digests.sha256) && isAnothers(recorded, owner));
     const wasDeleted = leftAsDeleted && !!known.sha256?.equals(digests.sha256);
+    const placed = (placement: Exclude<UntrackedPlacement, { outcome: 'no-match' }>) =>
+      placedAs({ ...about, sha1: digests.sha1, sha256: digests.sha256 }, placement, steps);
     const place = (options: Parameters<MediaHealthService['placeUntrackedFile']>[5]) =>
       this.mediaHealthService.placeUntrackedFile(
         owner ?? null,
@@ -357,6 +379,7 @@ export class FoundFilesService {
       putBack
         ? {
             checkOpens: true,
+            onBack: (back, trx) => this.foundFileRepository.upsertSorted(placed(back), known, trx),
             ...(unchanged && { remembered: true }),
             ...((matchOnly || wontOpen) && { matchOnly: true }),
           }
@@ -394,6 +417,10 @@ export class FoundFilesService {
     if (placement.outcome === 'no-match') {
       return keep();
     }
+    if (placement.outcome === 'back') {
+      // recorded with the restore (`onBack`)
+      return 'back';
+    }
     if (placement.outcome === 'added' && owner) {
       added.set(owner.id, (added.get(owner.id) ?? 0) + digests.sizeInBytes);
     }
@@ -402,29 +429,7 @@ export class FoundFilesService {
       // the same file with the same answer: nothing new to remember
       return outcome;
     }
-    const assetId = 'assetId' in placement ? (placement.assetId ?? null) : null;
-    const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
-    return record(
-      {
-        ...about,
-        ownerId,
-        sha1: digests.sha1,
-        sha256: digests.sha256,
-        outcome,
-        reason,
-        assetId,
-        previousPath,
-        steps: [
-          ...steps,
-          {
-            step: placement.outcome,
-            at: at(),
-            ...(previousPath && { facts: { previousPath } }),
-          },
-        ],
-      },
-      outcome,
-    );
+    return record(placed(placement), outcome);
   }
 
   /**
@@ -733,6 +738,11 @@ export class FoundFilesService {
     const owner =
       ownerOfFolder(await this.owners(), file.path) ??
       (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
+    const again = (placement: Exclude<UntrackedPlacement, { outcome: 'no-match' }>) =>
+      placedAs({ ...this.remembered(file), ownerId: owner?.id ?? file.ownerId }, placement, [
+        ...file.steps,
+        { step: 'again', at: now() },
+      ]);
     const placement = await this.mediaHealthService.placeUntrackedFile(
       owner ?? null,
       file.path,
@@ -743,27 +753,20 @@ export class FoundFilesService {
         byPerson: true,
         remembered: true,
         checkOpens: true,
+        onBack: async (back, trx) => {
+          await this.foundFileRepository.upsert(again(back), trx);
+          return true;
+        },
         ...((isAmongCopies(file.path) || isAnothers(file.ownerId, owner)) && { matchOnly: true }),
       },
     );
     if (placement.outcome === 'no-match') {
       return this.get(auth, id);
     }
-    const { outcome, reason } = OUTCOME[placement.outcome];
-    const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
-    await this.foundFileRepository.upsert({
-      ...this.remembered(file),
-      ownerId: ownerOf(placement, owner?.id ?? file.ownerId),
-      outcome,
-      reason,
-      assetId: 'assetId' in placement ? (placement.assetId ?? null) : null,
-      previousPath,
-      steps: [
-        ...file.steps,
-        { step: 'again', at: now() },
-        { step: placement.outcome, at: now(), ...(previousPath && { facts: { previousPath } }) },
-      ],
-    });
+    const { outcome } = OUTCOME[placement.outcome];
+    if (placement.outcome !== 'back') {
+      await this.foundFileRepository.upsert(again(placement));
+    }
     if (outcome === 'back' || outcome === 'added') {
       await this.integrityRepository.deleteUntrackedByPaths([file.path]);
     }
@@ -846,6 +849,11 @@ export class FoundFilesService {
           result.skipped++;
           continue;
         }
+        const decided = (placement: Exclude<UntrackedPlacement, { outcome: 'no-match' }>) =>
+          placedAs({ ...this.remembered(file), ownerId: owner?.id ?? recorded }, placement, [
+            ...file.steps,
+            { step: 'decided', at: now(), facts: { decision: dto.reason } },
+          ]);
         const placement = await this.mediaHealthService.placeUntrackedFile(
           owner ?? null,
           file.path,
@@ -855,6 +863,10 @@ export class FoundFilesService {
           {
             byPerson: true,
             remembered: true,
+            onBack: async (back, trx) => {
+              await this.foundFileRepository.upsert(decided(back), trx);
+              return true;
+            },
             // the decision was about the recorded account's limit, not that of another the file goes to
             ignoreQuota: dto.reason === 'over-limit' && recorded === owner?.id,
             checkOpens: true,
@@ -875,20 +887,9 @@ export class FoundFilesService {
         if (placement.outcome === 'added' && owner) {
           added.set(owner.id, (added.get(owner.id) ?? 0) + settled.size);
         }
-        const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
-        await this.foundFileRepository.upsert({
-          ...this.remembered(file),
-          ownerId: ownerOf(placement, owner?.id ?? recorded),
-          outcome,
-          reason,
-          assetId: 'assetId' in placement ? (placement.assetId ?? null) : null,
-          previousPath,
-          steps: [
-            ...file.steps,
-            { step: 'decided', at: now(), facts: { decision: dto.reason } },
-            { step: placement.outcome, at: now(), ...(previousPath && { facts: { previousPath } }) },
-          ],
-        });
+        if (placement.outcome !== 'back') {
+          await this.foundFileRepository.upsert(decided(placement));
+        }
         if (outcome === 'back' || outcome === 'added') {
           await this.integrityRepository.deleteUntrackedByPaths([file.path]);
         }

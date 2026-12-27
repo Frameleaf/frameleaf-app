@@ -145,10 +145,8 @@ test.describe('File integrity checks and reports', () => {
     await expect(page.locator('tbody tr').first()).toContainText('/data/');
 
     await page.getByRole('button', { name: 'Delete files from disk' }).click();
-    const confirmModal = page.getByRole('dialog', {
-      name: /Delete (every file in this list|\d+ files?) from disk\?/,
-    });
-    await expect(confirmModal).toContainText('Every file in this list is deleted from disk');
+    const confirmModal = page.getByRole('dialog', { name: 'Delete files from disk' });
+    await expect(confirmModal).toContainText('Photos, videos and everything else stay where they are');
     await confirmModal.getByRole('button', { name: 'Delete files from disk' }).click();
 
     await expect.poll(fetchUntrackedTotal).toBe(totalBefore - 1);

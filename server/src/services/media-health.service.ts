@@ -197,8 +197,9 @@ type RepairOutcome = Omit<JpegRepairResult, 'metadataLost'> & { metadataKept: bo
 /** A photo, any account's, with the contents of a found file. */
 type ChecksumMatch = Awaited<ReturnType<AssetRepository['getByChecksumsForAnyOwner']>>[number];
 /** What became of an untracked media file once its contents were read (FL-1532). */
+export type UntrackedBack = { outcome: 'back'; assetId: string; ownerId: string; previousPath: string };
 export type UntrackedPlacement =
-  | { outcome: 'back'; assetId: string; ownerId: string; previousPath: string }
+  | UntrackedBack
   /** FL-2458: `ownerId` is set when the copy is of another account's photo. */
   | { outcome: 'spare'; assetId?: string; ownerId?: string }
   | { outcome: 'added'; assetId: string }
@@ -213,6 +214,17 @@ export type UntrackedPlacement =
   | { outcome: 'over-limit' }
   /** FL-1537: named like a photo, but it does not decode. */
   | { outcome: 'wont-open' };
+
+/** Records a file that went back under a photo; false when a person decided about the file meanwhile. */
+type RecordBack = (back: UntrackedBack, transaction: Transaction<DB>) => Promise<boolean>;
+/** Takes back a restore that could not be recorded. */
+class BackNotRecorded extends Error {}
+const backUnder = ({ id, ownerId, originalPath }: ChecksumMatch): UntrackedBack => ({
+  outcome: 'back',
+  assetId: id,
+  ownerId,
+  previousPath: originalPath,
+});
 
 /** The cron that starts every account's scheduled incremental health scan (Library care settings). */
 export const LIBRARY_CARE_HEALTH_SCAN_CRON = 'libraryCareHealthScan';
@@ -2849,6 +2861,7 @@ export class MediaHealthService {
         recoveredAt: new Date().toISOString(),
       },
       evidence: { fixState: 'found-again' satisfies FixState },
+      ...(keepSource && { unlessKept: true }),
       steps: device ? [{ step: 'asked-phones', outcome: 'ok', facts: { device } }] : [],
       verifyCandidate: await this.verifiedBeforeLocks(destination),
     };
@@ -5748,6 +5761,8 @@ export class MediaHealthService {
    * `byPerson`: a person asked for this file, so it may be one they permanently deleted, or go back under a photo
    * they took a found file out of.
    * `wasDeleted`: the file is recorded as `was-deleted` already, and stays that when no photo needs it.
+   * `onBack` records that the file went back under a photo, in the same transaction, for its Undo. When it answers
+   * false (a person decided about the file meanwhile) the file does not go back.
    */
   async placeUntrackedFile(
     owner: { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number } | null,
@@ -5763,6 +5778,7 @@ export class MediaHealthService {
       remembered?: boolean;
       byPerson?: boolean;
       wasDeleted?: boolean;
+      onBack?: RecordBack;
     } = {},
   ): Promise<UntrackedPlacement> {
     const checksums = [digests.sha1, digests.sha256];
@@ -5794,7 +5810,7 @@ export class MediaHealthService {
       if (options.compareOnly) {
         return spare(back);
       }
-      return { outcome: 'back', assetId: back.id, ownerId: back.ownerId, previousPath: back.originalPath };
+      return backUnder(back);
     }
     const offered = await this.offerGoodCopy(candidatePath, matches, owner?.id ?? null, digests, options);
     if (offered) {
@@ -5951,7 +5967,7 @@ export class MediaHealthService {
     candidatePath: string,
     matches: ChecksumMatch[],
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
-    options: { byPerson?: boolean; compareOnly?: boolean; remembered?: boolean },
+    options: { byPerson?: boolean; compareOnly?: boolean; remembered?: boolean; onBack?: RecordBack },
   ): Promise<{ back?: ChecksumMatch; held?: ChecksumMatch; changed?: boolean }> {
     let held: ChecksumMatch | undefined;
     for (const asset of matches) {
@@ -5987,17 +6003,35 @@ export class MediaHealthService {
       ) {
         return { changed: true };
       }
-      const restored = await this.physicalFileRepository.restoreLostOriginal({
-        assetId: asset.id,
-        expectedOriginalPath: asset.originalPath,
-        originalPath: candidatePath,
-        ...digests,
-        reason: 'restored_from_untracked_file',
-      });
-      if (restored) {
-        await this.queueRelinkJobs(asset.id);
-        return { back: asset };
+      try {
+        // together: without what its Undo goes by the photo is not put back
+        const restored = await this.foundFileRepository.transaction(async (trx) => {
+          const done = await this.physicalFileRepository.restoreLostOriginal(
+            {
+              assetId: asset.id,
+              expectedOriginalPath: asset.originalPath,
+              originalPath: candidatePath,
+              ...digests,
+              reason: 'restored_from_untracked_file',
+            },
+            trx,
+          );
+          if (done && options.onBack && !(await options.onBack(backUnder(asset), trx))) {
+            throw new BackNotRecorded();
+          }
+          return done;
+        });
+        if (!restored) {
+          continue;
+        }
+      } catch (error) {
+        if (error instanceof BackNotRecorded) {
+          return { changed: true };
+        }
+        throw error;
       }
+      await this.queueRelinkJobs(asset.id);
+      return { back: asset };
     }
     return { held };
   }

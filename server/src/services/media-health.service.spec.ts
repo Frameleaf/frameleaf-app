@@ -2111,6 +2111,7 @@ describe(MediaHealthService.name, () => {
             originalPath: orphan,
             reason: 'restored_from_untracked_file',
           }),
+          expect.anything(),
         );
         expect(mocks.asset.create).not.toHaveBeenCalled();
       });
@@ -2262,6 +2263,7 @@ describe(MediaHealthService.name, () => {
           );
           expect(mocks.physicalFile.restoreLostOriginal).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ assetId: 'own-asset' }),
+            expect.anything(),
           );
         });
 
@@ -6008,6 +6010,7 @@ describe(MediaHealthService.name, () => {
           await expect(readFile(input.originalPath)).resolves.toEqual(good);
           expect(input.originalPath).not.toBe(upload);
           expect(input.provenance).toMatchObject({ source: 'found-file' });
+          expect(input.unlessKept).toBe(true);
           expect(stepNamed('put-back')?.facts).toEqual({ foundOnDrive: true });
           expect(stepNamed('put-back')?.undo).toMatchObject({ kind: 'relink' });
           await kept();

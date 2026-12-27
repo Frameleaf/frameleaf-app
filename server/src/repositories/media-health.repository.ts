@@ -172,7 +172,10 @@ export type RelinkExternalAsset = RelinkManagedAsset & {
  * there is no checksum to match and no candidate: the asset must still be the damaged file that was
  * repaired (`expectedChecksum`, `expectedUpdateId`), and the damaged file is kept as `retainedPath`.
  */
-export type ReplaceRepairedOriginal = Omit<RelinkManagedAsset, 'candidateId' | 'category' | 'candidatePath'>;
+export type ReplaceRepairedOriginal = Omit<RelinkManagedAsset, 'candidateId' | 'category' | 'candidatePath'> & {
+  /** FL-2458: nobody asked for it: refused when a person chose to keep the photo as it is, also while the file was read. */
+  unlessKept?: boolean;
+};
 /**
  * A problem as Damaged and missing files lists it (FL-1337): the finding, whose library it is in, and the
  * step its one-line story is told from (the newest, apart from the damaged file kept beside a repair).
@@ -1555,6 +1558,13 @@ export class MediaHealthRepository {
         // a repair is found by its bytes: a move since then changed only the photo's path
         (!overRepair && health.originalPath !== asset.originalPath) ||
         (category === MediaHealthCategory.Missing && health.resolution?.autoRelinkable !== true && !chosen)
+      ) {
+        return false;
+      }
+      if (
+        'unlessKept' in input &&
+        input.unlessKept &&
+        (health.evidence?.autoRepairDeclined === true || health.evidence?.fixState === 'left-as-is')
       ) {
         return false;
       }
