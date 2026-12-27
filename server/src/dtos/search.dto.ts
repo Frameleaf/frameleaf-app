@@ -768,9 +768,73 @@ const SmartSearchStatisticsResponseSchema = z
   })
   .meta({ id: 'SmartSearchStatisticsResponseDto' });
 
+/** Photos in one page of a phone's copy of the index: under 2 MB with the largest models offered. */
+export const SMART_SEARCH_COPY_PAGE = 1000;
+
 const SmartSearchReadyResponseSchema = z
   .object({ modelName: z.string().describe('The search model in use. Vectors made by another model do not compare') })
   .meta({ id: 'SmartSearchReadyResponseDto' });
+
+const SmartSearchCopySchema = z
+  .object({
+    identity: z
+      .string()
+      .max(64)
+      .optional()
+      .describe('The identity the copy was made with. When it is no longer the current one, `after` is ignored'),
+    after: z.uuid().optional().describe('`after` of the last page kept. Leave it out to start from the beginning'),
+    size: z.int().min(1).max(SMART_SEARCH_COPY_PAGE).optional().describe('Photos per page'),
+  })
+  .meta({ id: 'SmartSearchCopyDto' });
+
+const SmartSearchCopyResponseSchema = z
+  .object({
+    identity: z
+      .string()
+      .describe('What the numbers belong to. When it differs from the copy, discard the copy: the two do not compare'),
+    scale: z
+      .array(z.number().meta({ format: 'double' }))
+      .describe('What one step of each position is worth. Empty when nothing is indexed yet'),
+    assetIds: z.array(z.uuid()).describe('Photos that are new or changed, oldest change first. Never Locked ones'),
+    vectors: z.string().describe('Base64: one signed byte per position, photo after photo, in the order of `assetIds`'),
+    after: z.uuid().nullable().describe('Send with the next request, now or later, to get only what changed since'),
+    hasMore: z.boolean().describe('More pages are ready. The copy is complete once this is false'),
+  })
+  .meta({ id: 'SmartSearchCopyResponseDto' });
+
+const SmartSearchWordsSchema = z
+  .object({
+    query: z.string().trim().min(1).describe('Natural language search query'),
+    language: z.string().optional().describe('Search language code'),
+  })
+  .meta({ id: 'SmartSearchWordsDto' });
+
+const SmartSearchLineSchema = z
+  .object({
+    unrelated: z
+      .number()
+      .meta({ format: 'double' })
+      .describe('The distance an unrelated photo of the library has to these words'),
+    atLeast: z
+      .number()
+      .meta({ format: 'double' })
+      .describe('Photos up to this distance count, however near the nearest is'),
+    bestUnder: z
+      .number()
+      .meta({ format: 'double' })
+      .describe('Nothing counts unless the nearest photo is nearer than this'),
+  })
+  .meta({ id: 'SmartSearchLineDto' });
+
+const SmartSearchWordsResponseSchema = z
+  .object({
+    identity: z.string().describe('Compare only with a copy that has the same identity'),
+    vector: z
+      .array(z.number().meta({ format: 'double' }))
+      .describe('The words as numbers, of unit length. Empty when they say nothing'),
+    line: SmartSearchLineSchema.nullable().describe('Where results end. Null when the library is too small to tell'),
+  })
+  .meta({ id: 'SmartSearchWordsResponseDto' });
 
 const SearchExploreItemSchema = z
   .object({
@@ -836,6 +900,10 @@ export class SearchHistogramDto extends createZodDto(SearchHistogramSchema) {}
 export class SearchHistogramResponseDto extends createZodDto(SearchHistogramResponseSchema) {}
 export class SmartSearchStatisticsResponseDto extends createZodDto(SmartSearchStatisticsResponseSchema) {}
 export class SmartSearchReadyResponseDto extends createZodDto(SmartSearchReadyResponseSchema) {}
+export class SmartSearchCopyDto extends createZodDto(SmartSearchCopySchema) {}
+export class SmartSearchCopyResponseDto extends createZodDto(SmartSearchCopyResponseSchema) {}
+export class SmartSearchWordsDto extends createZodDto(SmartSearchWordsSchema) {}
+export class SmartSearchWordsResponseDto extends createZodDto(SmartSearchWordsResponseSchema) {}
 export class SearchExploreResponseDto extends createZodDto(SearchExploreResponseSchema) {}
 export class AskSearchDto extends createZodDto(AskSearchSchema) {}
 export class AskSearchResponseDto extends createZodDto(AskSearchResponseSchema) {}

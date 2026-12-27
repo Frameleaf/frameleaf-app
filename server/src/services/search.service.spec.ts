@@ -1,9 +1,11 @@
 import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vi } from 'vitest';
+import type { SyncRepository } from 'src/repositories/sync.repository.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import { SearchFacetField, SearchHistogramGranularity, SearchSuggestionType } from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope, Permission, UserMetadataKey } from 'src/enum.js';
 import { SearchService as SearchSvc } from 'src/services/search.service.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { NONSENSE_SEARCH_TEXTS } from 'src/utils/search-relevance.js';
 import * as assetFactoryMod from 'test/factories/asset.factory.js';
 import * as authFactoryMod from 'test/factories/auth.factory.js';
@@ -564,6 +566,108 @@ function suiteBlock_1() {
         mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { clip: { enabled: false } } });
         await expect(sut.readySmartSearch(authStub.user1)).rejects.toThrow('Smart search is not enabled');
         expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('the copy phones keep', () => {
+      const photo = (assetId: string, updateId: string, embedding = '[0.6, 0.8]') => ({ assetId, updateId, embedding });
+      const [a, b, c] = [newUuid(), newUuid(), newUuid()];
+      const getVectors = vi.fn<SyncRepository['assetSmartSearch']['getVectors']>();
+
+      beforeEach(() => {
+        getVectors.mockReset().mockResolvedValue([]);
+        Object.assign(mocks.sync, { assetSmartSearch: { getVectors } });
+        mocks.search.countEmbeddingsUpTo.mockResolvedValue(2);
+        mocks.search.measureCopyScale.mockImplementation((index) =>
+          Promise.resolve({ index, sampled: 2, scale: [0.01, 0.01] }),
+        );
+        mocks.syncCheckpoint.getSettledNow.mockResolvedValue({ nowId: newUuid() });
+      });
+
+      it('sends a page and where to go on from', async () => {
+        getVectors.mockResolvedValue([photo(a, b), photo(b, c), photo(c, a)]);
+        const page = await sut.copySmartSearch(authStub.user1, { size: 2 });
+
+        expect(page).toMatchObject({ assetIds: [a, b], after: c, hasMore: true });
+        const bytes = new Int8Array(Buffer.from(page.vectors, 'base64'));
+        expect(bytes).toHaveLength(4);
+        expect(bytes[0] * page.scale[0]).toBeCloseTo(0.6, 2);
+        expect(bytes[1] * page.scale[1]).toBeCloseTo(0.8, 2);
+      });
+
+      it('goes on from the last page only while the copy still compares', async () => {
+        const { identity } = await sut.copySmartSearch(authStub.user1, {});
+        await expect(sut.copySmartSearch(authStub.user1, { identity, after: a })).resolves.toMatchObject({ after: a });
+        await expect(sut.copySmartSearch(authStub.user1, { identity: 'old', after: a })).resolves.toMatchObject({
+          identity,
+          after: null,
+        });
+        const acks = getVectors.mock.calls.map(([options]) => options.ack?.updateId);
+        expect(acks).toEqual([undefined, a, undefined]);
+      });
+
+      it('has another identity once the search model changes', async () => {
+        const first = await sut.copySmartSearch(authStub.user1, {});
+        mocks.systemMetadata.get.mockResolvedValue({
+          machineLearning: { clip: { modelName: 'ViT-B-32__openai' } },
+        });
+        const second = await sut.copySmartSearch(authStub.user1, {});
+        expect(second.identity).not.toBe(first.identity);
+      });
+
+      it('has another identity once a Locked rule changes, for words too', async () => {
+        const rules = (...personIds: string[]) => ({
+          ...authStub.user1,
+          hiddenContent: { ...emptyHiddenContentFilter(authStub.user1.user.id), personIds },
+        });
+        const before = await sut.copySmartSearch(rules(a), {});
+        const after = await sut.copySmartSearch(rules(), {});
+        expect(after.identity).not.toBe(before.identity);
+        const words = await sut.convertSmartSearchWords(rules(a), { query: '...' });
+        expect(words.identity).toBe(before.identity);
+      });
+
+      it('sends nothing while the index is being rebuilt with another size', async () => {
+        getVectors.mockResolvedValue([photo(a, b, '[1, 0, 0]')]);
+        await expect(sut.copySmartSearch(authStub.user1, {})).rejects.toThrow('index is changing');
+      });
+
+      it('has nothing to send before anything is indexed', async () => {
+        mocks.search.countEmbeddingsUpTo.mockResolvedValue(0);
+        mocks.search.measureCopyScale.mockResolvedValue(null);
+        await expect(sut.copySmartSearch(authStub.user1, {})).resolves.toMatchObject({ scale: [], hasMore: false });
+      });
+
+      it('refuses words converted while the index was replaced', async () => {
+        mocks.machineLearning.captureClipRead.mockResolvedValue({
+          assertCurrent: () => Promise.reject(new Error('index replaced')),
+          publish: (write) => write(),
+        });
+        await expect(sut.convertSmartSearchWords(authStub.user1, { query: 'lake' })).rejects.toThrow('index replaced');
+      });
+
+      it('converts words under the identity of the copy, with where results end', async () => {
+        mocks.search.getUnrelatedSearchDistance.mockResolvedValue(1);
+        mocks.search.getNearestSearchDistance.mockResolvedValue(0.95);
+        const { identity } = await sut.copySmartSearch(authStub.user1, {});
+        const words = await sut.convertSmartSearchWords(authStub.user1, { query: 'lake' });
+        expect(words.identity).toBe(identity);
+        expect(Math.hypot(...words.vector)).toBeCloseTo(1);
+        expect(words.line).toEqual({ unrelated: 1, atLeast: 0.95, bestUnder: expect.closeTo(0.95) });
+      });
+
+      it('has no numbers for words that say nothing', async () => {
+        await expect(sut.convertSmartSearchWords(authStub.user1, { query: '...' })).resolves.toMatchObject({
+          vector: [],
+          line: null,
+        });
+        expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
+      });
+
+      it('is refused when smart search is off', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({ machineLearning: { clip: { enabled: false } } });
+        await expect(sut.copySmartSearch(authStub.user1, {})).rejects.toThrow('Smart search is not enabled');
+        await expect(sut.convertSmartSearchWords(authStub.user1, { query: 'lake' })).rejects.toThrow('not enabled');
       });
     });
 

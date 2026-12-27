@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "不属于任何堆叠",
   "frameleaf_bulk_reason_rule_disabled": "该规则已关闭",
   "frameleaf_bulk_reason_scope_unsupported": "此处不支持“全选匹配项”。请手动选择所需项目。",
+  "frameleaf_bulk_reason_stack_changed": "其中一些照片已更改。请刷新页面后重试。",
+  "frameleaf_bulk_reason_stack_too_large": "算上已与它们堆叠的照片，一个堆叠放不下这么多照片。请减少选择，或先取消部分堆叠。",
   "frameleaf_bulk_reason_text_query_unsupported": "此搜索不支持“全选匹配项”。请手动选择所需项目。",
   "frameleaf_bulk_reason_unknown": "服务器无法完成此项",
   "frameleaf_bulk_reason_validation": "服务器拒绝了此项",

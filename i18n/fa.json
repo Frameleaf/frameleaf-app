@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "بخشی از یک پشته نیست",
   "frameleaf_bulk_reason_rule_disabled": "این قانون خاموش است",
   "frameleaf_bulk_reason_scope_unsupported": "گزینه «انتخاب همه موارد منطبق» در اینجا در دسترس نیست. به‌جای آن، موارد دلخواه خود را انتخاب کنید.",
+  "frameleaf_bulk_reason_stack_changed": "برخی از این عکس‌ها تغییر کرده‌اند. صفحه را تازه‌سازی کنید و دوباره امتحان کنید.",
+  "frameleaf_bulk_reason_stack_too_large": "با احتساب عکس‌هایی که از قبل با آن‌ها در پشته هستند، تعداد عکس‌ها برای یک پشته زیاد است. تعداد کمتری انتخاب کنید یا ابتدا برخی را از پشته خارج کنید.",
   "frameleaf_bulk_reason_text_query_unsupported": "گزینه «انتخاب همه موارد منطبق» برای این جست‌وجو در دسترس نیست. به‌جای آن، موارد دلخواه خود را انتخاب کنید.",
   "frameleaf_bulk_reason_unknown": "سرور نتوانست این مورد را تکمیل کند",
   "frameleaf_bulk_reason_validation": "سرور این مورد را رد کرد",

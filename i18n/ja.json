@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "スタックに含まれていません",
   "frameleaf_bulk_reason_rule_disabled": "ルールが無効になっています",
   "frameleaf_bulk_reason_scope_unsupported": "ここでは「一致するすべてを選択」は利用できません。対象の項目を手動で選択してください。",
+  "frameleaf_bulk_reason_stack_changed": "一部の写真が変更されています。ページを再読み込みしてもう一度お試しください。",
+  "frameleaf_bulk_reason_stack_too_large": "すでにスタックされている写真を含めると、1 つのスタックには写真が多すぎます。枚数を減らすか、先に一部のスタックを解除してください。",
   "frameleaf_bulk_reason_text_query_unsupported": "この検索では「一致するすべてを選択」は利用できません。対象の項目を手動で選択してください。",
   "frameleaf_bulk_reason_unknown": "サーバーがこの項目を完了できませんでした",
   "frameleaf_bulk_reason_validation": "サーバーがこの項目を拒否しました",

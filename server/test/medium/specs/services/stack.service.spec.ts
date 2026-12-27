@@ -1,5 +1,5 @@
 import { Kysely } from 'kysely';
-import { AssetLockReason, AssetVisibility } from 'src/enum.js';
+import { AssetLockReason, AssetStatus, AssetVisibility } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
@@ -80,6 +80,63 @@ describe(StackService.name, () => {
       await expect(
         ctx.database.selectFrom('stack').select('id').where('id', '=', previousStack.id).execute(),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe('stack-mates being permanently deleted', () => {
+    const setup = async () => {
+      const { sut, ctx } = createStackHarness();
+      const { user } = await ctx.newUser();
+      const ids: string[] = [];
+      for (let index = 0; index < 4; index++) {
+        const { asset } = await ctx.newAsset({ ownerId: user.id });
+        ids.push(asset.id);
+      }
+      await attachBasicExif(ctx, ids);
+      const auth = factory.auth({ user });
+      const [lead, kept, removed, extra] = ids;
+      const stack = await sut.create(auth, { assetIds: [lead, kept, removed] });
+      await ctx.database
+        .updateTable('asset')
+        .set({ status: AssetStatus.Deleted, deletedAt: new Date() })
+        .where('id', '=', removed)
+        .execute();
+      return { sut, ctx, auth, stack, lead, kept, removed, extra };
+    };
+
+    it('stacks the remaining photos and leaves the deleted one out', async () => {
+      const { sut, ctx, auth, lead, kept, removed, extra } = await setup();
+      const merged = await sut.create(auth, { assetIds: [extra, lead] });
+      expect(merged.assets.map(({ id }) => id).sort()).toEqual([extra, lead, kept].sort());
+      const row = await ctx.database.selectFrom('asset').select('stackId').where('id', '=', removed).executeTakeFirst();
+      expect(row?.stackId).toBeNull();
+    });
+
+    it('still changes the cover and unstacks', async () => {
+      const { sut, auth, stack, kept } = await setup();
+      await expect(sut.update(auth, stack.id, { primaryAssetId: kept })).resolves.toEqual(
+        expect.objectContaining({ primaryAssetId: kept }),
+      );
+      await sut.delete(auth, stack.id);
+      await expect(sut.search(auth, {})).resolves.toEqual([]);
+    });
+
+    it('refuses a cover that is being permanently deleted', async () => {
+      const { ctx, auth, stack, lead, removed } = await setup();
+      const stacks = ctx.get(StackRepository);
+      await expect(stacks.update(stack.id, { primaryAssetId: removed }, {}, auth)).rejects.toThrow(
+        'edit_evidence_unavailable',
+      );
+      await ctx.database.updateTable('stack').set({ autoVersion: 1 }).where('id', '=', stack.id).execute();
+      await expect(stacks.setAutoPrimary(stack.id, auth.user.id, removed)).rejects.toThrow('edit_evidence_unavailable');
+      await expect(stacks.getById(stack.id)).resolves.toEqual(expect.objectContaining({ primaryAssetId: lead }));
+    });
+
+    it('still refuses a deleted photo that was selected itself', async () => {
+      const { ctx, auth, removed, extra } = await setup();
+      await expect(ctx.get(StackRepository).create({ ownerId: auth.user.id }, [extra, removed], auth)).rejects.toThrow(
+        'edit_evidence_unavailable',
+      );
     });
   });
 

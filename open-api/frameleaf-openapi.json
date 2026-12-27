@@ -69904,6 +69904,62 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/search/smart/copy": {
+      "post": {
+        "description": "One page of what smart search knows about the caller's own photos, so an app can rank them itself. Only photos changed since the last page kept are sent. An app shows only results it has as visible photos.",
+        "operationId": "copySmartSearch",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartSearchCopyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchCopyResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Copy the smart search index",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/search/smart/ready": {
       "post": {
         "description": "Load the search model before the first search needs it. Send it when a search screen opens; no need to wait for it.",
@@ -69999,6 +70055,62 @@
           },
           {
             "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/search/smart/words": {
+      "post": {
+        "description": "The words of a search as numbers to rank a copied smart search index by, and where its results end.",
+        "operationId": "convertSmartSearchWords",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartSearchWordsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchWordsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Convert words for a copied index",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
             "state": "Alpha"
           }
         ],
@@ -199429,6 +199541,77 @@
         ],
         "type": "object"
       },
+      "SmartSearchCopyDto": {
+        "properties": {
+          "after": {
+            "description": "`after` of the last page kept. Leave it out to start from the beginning",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "identity": {
+            "description": "The identity the copy was made with. When it is no longer the current one, `after` is ignored",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "size": {
+            "description": "Photos per page",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SmartSearchCopyResponseDto": {
+        "properties": {
+          "after": {
+            "description": "Send with the next request, now or later, to get only what changed since",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "assetIds": {
+            "description": "Photos that are new or changed, oldest change first. Never Locked ones",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasMore": {
+            "description": "More pages are ready. The copy is complete once this is false",
+            "type": "boolean"
+          },
+          "identity": {
+            "description": "What the numbers belong to. When it differs from the copy, discard the copy: the two do not compare",
+            "type": "string"
+          },
+          "scale": {
+            "description": "What one step of each position is worth. Empty when nothing is indexed yet",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "vectors": {
+            "description": "Base64: one signed byte per position, photo after photo, in the order of `assetIds`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "after",
+          "assetIds",
+          "hasMore",
+          "identity",
+          "scale",
+          "vectors"
+        ],
+        "type": "object"
+      },
       "SmartSearchDto": {
         "properties": {
           "albumIds": {
@@ -200151,6 +200334,31 @@
         },
         "type": "object"
       },
+      "SmartSearchLineDto": {
+        "properties": {
+          "atLeast": {
+            "description": "Photos up to this distance count, however near the nearest is",
+            "format": "double",
+            "type": "number"
+          },
+          "bestUnder": {
+            "description": "Nothing counts unless the nearest photo is nearer than this",
+            "format": "double",
+            "type": "number"
+          },
+          "unrelated": {
+            "description": "The distance an unrelated photo of the library has to these words",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "atLeast",
+          "bestUnder",
+          "unrelated"
+        ],
+        "type": "object"
+      },
       "SmartSearchReadyResponseDto": {
         "properties": {
           "modelName": {
@@ -200179,6 +200387,54 @@
         "required": [
           "capped",
           "total"
+        ],
+        "type": "object"
+      },
+      "SmartSearchWordsDto": {
+        "properties": {
+          "language": {
+            "description": "Search language code",
+            "type": "string"
+          },
+          "query": {
+            "description": "Natural language search query",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "SmartSearchWordsResponseDto": {
+        "properties": {
+          "identity": {
+            "description": "Compare only with a copy that has the same identity",
+            "type": "string"
+          },
+          "line": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SmartSearchLineDto"
+              }
+            ],
+            "description": "Where results end. Null when the library is too small to tell",
+            "nullable": true
+          },
+          "vector": {
+            "description": "The words as numbers, of unit length. Empty when they say nothing",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "identity",
+          "line",
+          "vector"
         ],
         "type": "object"
       },

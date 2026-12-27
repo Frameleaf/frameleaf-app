@@ -25446,6 +25446,30 @@ export type SmartSearchDto = {
   withExif?: boolean;
 };
 
+export type SmartSearchCopyDto = {
+  /** `after` of the last page kept. Leave it out to start from the beginning */
+  after?: string;
+  /** The identity the copy was made with. When it is no longer the current one, `after` is ignored */
+  identity?: string;
+  /** Photos per page */
+  size?: number;
+};
+
+export type SmartSearchCopyResponseDto = {
+  /** Send with the next request, now or later, to get only what changed since */
+  after: string | null;
+  /** Photos that are new or changed, oldest change first. Never Locked ones */
+  assetIds: string[];
+  /** More pages are ready. The copy is complete once this is false */
+  hasMore: boolean;
+  /** What the numbers belong to. When it differs from the copy, discard the copy: the two do not compare */
+  identity: string;
+  /** What one step of each position is worth. Empty when nothing is indexed yet */
+  scale: number[];
+  /** Base64: one signed byte per position, photo after photo, in the order of `assetIds` */
+  vectors: string;
+};
+
 export type SmartSearchReadyResponseDto = {
   /** The search model in use. Vectors made by another model do not compare */
   modelName: string;
@@ -25456,6 +25480,31 @@ export type SmartSearchStatisticsResponseDto = {
   capped: boolean;
   /** Assets smart search would rank for this body, counted up to 1000 */
   total: number;
+};
+
+export type SmartSearchWordsDto = {
+  /** Search language code */
+  language?: string;
+  /** Natural language search query */
+  query: string;
+};
+
+export type SmartSearchWordsResponseDto = {
+  /** Compare only with a copy that has the same identity */
+  identity: string;
+  /** Where results end. Null when the library is too small to tell */
+  line: SmartSearchLineDto | null;
+  /** The words as numbers, of unit length. Empty when they say nothing */
+  vector: number[];
+};
+
+export type SmartSearchLineDto = {
+  /** Photos up to this distance count, however near the nearest is */
+  atLeast: number;
+  /** Nothing counts unless the nearest photo is nearer than this */
+  bestUnder: number;
+  /** The distance an unrelated photo of the library has to these words */
+  unrelated: number;
 };
 
 export type StatisticsSearchDto = {

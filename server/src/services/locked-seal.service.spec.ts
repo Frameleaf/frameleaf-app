@@ -763,6 +763,95 @@ describe(LockedSealService.name, () => {
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedRewrap, data: { id: ASSET } }]);
     });
 
+    describe('with encryption off (no row)', () => {
+      beforeEach(async () => {
+        await write('original.jpg', 'original', 'asset');
+        row = undefined;
+        loadOwnerKey();
+      });
+
+      it('reads no Locked item and nothing in Unused files', async () => {
+        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.lockedFile.filesOf).not.toHaveBeenCalled();
+        expect(mocks.lockedEncryption.getTrashedOriginalPaths).not.toHaveBeenCalled();
+        expect(mocks.job.queueAll).not.toHaveBeenCalled();
+      });
+
+      it('still finishes an unlock left half done', async () => {
+        state.pendingUnlockAt = new Date();
+
+        await sut.handleSweep({ userId: OWNER });
+
+        expect(mocks.lockedFile.finishPendingUnlock).toHaveBeenCalledWith(ASSET);
+      });
+
+      it('still opens a kept Library care file of an item already out of Locked', async () => {
+        const kept = join(dir, 'kept.jpg');
+        await encryptFile(
+          files[0].path,
+          kept,
+          [{ publicKey: owner.publicKey }],
+          { assetId: ASSET, kind: 'original', originalFileName: 'kept.jpg', mime: 'image/jpeg' },
+          { verify: true },
+        );
+        files = [{ path: kept, kind: 'other', table: 'asset_health', optional: true }];
+        mocks.lockedEncryption.getLockedAssets.mockResolvedValue([]);
+        mocks.lockedEncryption.getUnlockedCareAssetIds.mockResolvedValue([ASSET]);
+
+        await sut.handleSweep({ userId: OWNER });
+
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedUnseal, data: { id: ASSET } }]);
+      });
+    });
+
+    describe('a file that can’t be read', () => {
+      const OTHER = '00000000-0000-4000-8000-0000000000b2';
+      let bad: string;
+
+      // a path that can't be read as a file (EISDIR, unreadable even to root), on an item before ASSET
+      beforeEach(async () => {
+        await write('original.jpg', 'original', 'asset');
+        bad = join(dir, 'unreadable.jpg');
+        await fs.mkdir(bad);
+        mocks.lockedFile.filesOf.mockImplementation((id) =>
+          Promise.resolve(id === OTHER ? [{ path: bad, kind: 'original', table: 'asset' }] : [...files]),
+        );
+        mocks.lockedEncryption.getLockedAssets.mockResolvedValue(
+          [OTHER, ASSET].map((id) => ({ id, originalPath: '', encryptable: true, pendingUnlockAt: null })),
+        );
+      });
+
+      it('leaves the other items to be encrypted, and turning on unfinished', async () => {
+        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
+        expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.LockedSeal, data: { id: ASSET } }]);
+
+        await sut.handleSeal({ id: ASSET });
+        await sut.handleSweep({ userId: OWNER });
+        expect(row?.status).toBe('encrypting');
+      });
+
+      it('keeps turning off waiting, whether the file is a Locked item’s or in Unused files', async () => {
+        row = { ...row!, status: 'decrypting' };
+        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
+        expect(row).toBeDefined();
+
+        mocks.lockedEncryption.getLockedAssets.mockResolvedValue([]);
+        mocks.lockedEncryption.getTrashedOriginalPaths.mockResolvedValue([bad]);
+        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
+        expect(row).toBeDefined();
+        expect(mocks.lockedKey.write).not.toHaveBeenCalled();
+      });
+
+      it('keeps an unlock waiting', async () => {
+        mocks.lockedEncryption.getLockedAssets.mockResolvedValue([
+          { id: OTHER, originalPath: bad, encryptable: true, pendingUnlockAt: new Date() },
+        ]);
+        await expect(sut.handleSweep({ userId: OWNER })).resolves.toBe(JobStatus.Success);
+        expect(mocks.lockedFile.finishPendingUnlock).not.toHaveBeenCalled();
+      });
+    });
+
     describe('finishing turn-off (Ruling 11)', () => {
       beforeEach(() => {
         row = { userId: OWNER, mode: 'pin', status: 'decrypting' };

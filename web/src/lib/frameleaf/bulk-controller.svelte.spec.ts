@@ -24,7 +24,7 @@ vi.mock('$lib/frameleaf/locked-access', () => ({
   mayAddToAlbums: vi.fn().mockResolvedValue(true),
   withUnlockedSession: vi.fn((work: () => Promise<unknown>) => work().then(() => true)),
 }));
-vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
+vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn(), getServerErrorMessage: vi.fn() }));
 vi.mock('@frameleaf/ui', () => ({ toastManager: { primary: vi.fn(), danger: vi.fn(), warning: vi.fn() } }));
 // an HTTP refusal, as the generated SDK reports one
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
@@ -102,6 +102,16 @@ describe('the bulk controller', () => {
     expect(applied).toHaveBeenCalledWith('favorite', ['a', 'b'], undefined);
     // A favorite leaves nothing: the page decides what an item's new state takes out of its view.
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'mutated' }));
+  });
+
+  it.each([
+    ['edit_family_too_large', 'frameleaf_bulk_reason_stack_too_large'],
+    ['Not found or no asset.update access', 'Not found or no asset.update access'],
+  ])('shows why a stack was refused in the toast: %s', async (refusal, reason) => {
+    vi.mocked(toastManager.danger).mockClear();
+    api.createStack = vi.fn().mockRejectedValue(new Error(refusal));
+    await controller.run('stack', ['a', 'b']);
+    expect(toastManager.danger).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason));
   });
 
   it('ends the selection of items added to an album, keeping any that failed selected (LIB-04)', async () => {

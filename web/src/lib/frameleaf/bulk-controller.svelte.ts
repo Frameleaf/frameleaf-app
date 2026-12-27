@@ -221,7 +221,13 @@ export class BulkController {
       : null;
 
     if (result.succeeded.length === 0 && result.failed.length > 0) {
-      toastManager.danger(message);
+      // A stack is refused as a whole, so its one reason says more than the count does.
+      const [refusal] = action === 'stack' ? result.failed : [];
+      const reason =
+        refusal?.reasonKey && refusal.reasonKey !== 'frameleaf_bulk_reason_failed'
+          ? translate(refusal.reasonKey)
+          : refusal?.message;
+      toastManager.danger(reason ? `${translate('frameleaf_bulk_stack')}: ${reason}` : message);
     } else if (this.undo) {
       // The prototype's toast carries Undo. It matters most when the action emptied the selection
       // (trash, restore, remove from album): the bar and its own Undo button close with it, so the
