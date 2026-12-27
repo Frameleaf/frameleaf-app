@@ -43,9 +43,13 @@ import type {
   SearchLandmarkResponseDto,
   SearchResponseDto,
   SearchStatisticsResponseDto,
+  SmartSearchCopyDto,
+  SmartSearchCopyResponseDto,
   SmartSearchDto,
   SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
+  SmartSearchWordsDto,
+  SmartSearchWordsResponseDto,
   SpeechCapabilitiesDto,
   SpeechRevisionDto,
   SpeechSearchDto,
@@ -451,6 +455,22 @@ export function searchSmart({
   })));
 }
 
+/** Copy the smart search index */
+export function copySmartSearch({
+  smartSearchCopyDto,
+}: {
+  smartSearchCopyDto: SmartSearchCopyDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SmartSearchCopyResponseDto;
+  }>("/search/smart/copy", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: smartSearchCopyDto,
+  })));
+}
+
 /** Get smart search ready */
 export function readySmartSearch(opts?: RequestOpts) {
   return unwrap(fetchJson<{
@@ -475,6 +495,22 @@ export function searchSmartStatistics({
     ...opts,
     method: "POST",
     body: smartSearchDto,
+  })));
+}
+
+/** Convert words for a copied index */
+export function convertSmartSearchWords({
+  smartSearchWordsDto,
+}: {
+  smartSearchWordsDto: SmartSearchWordsDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SmartSearchWordsResponseDto;
+  }>("/search/smart/words", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: smartSearchWordsDto,
   })));
 }
 

@@ -48,4 +48,26 @@ export class SyncCheckpointRepository {
       .selectNoFrom((eb) => [eb.fn<string>('uuidv7', [sql.raw(ONE_MS_PAST_INTERVAL)]).as('nowId')])
       .executeTakeFirstOrThrow();
   }
+
+  /**
+   * Like `getNow`, but before the start of every transaction that is still writing. A change id is made when its row is
+   * written, so one written earlier can become visible after a later one; a cursor kept forever must not pass it.
+   * Read this in a statement of its own, before the changes: what commits in between is then seen by the second one.
+   */
+  @GenerateSql()
+  getSettledNow() {
+    return this.db
+      .selectNoFrom(
+        sql<string>`
+          uuidv7(
+            (
+              select least(coalesce(min(xact_start), clock_timestamp()), clock_timestamp()) - clock_timestamp()
+              from pg_stat_activity
+              where datname = current_database() and backend_xid is not null
+            ) - interval '1 millisecond'
+          )
+        `.as('nowId'),
+      )
+      .executeTakeFirstOrThrow();
+  }
 }

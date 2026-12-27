@@ -4573,6 +4573,34 @@ where
 order by
   "smart_search_change"."updateId" asc
 
+-- SyncRepository.assetSmartSearch.getVectors
+select
+  "smart_search_change"."assetId",
+  "smart_search_change"."updateId",
+  "smart_search"."embedding"
+from
+  "smart_search_change"
+  inner join "smart_search" on "smart_search"."assetId" = "smart_search_change"."assetId"
+  inner join "asset" on "asset"."id" = "smart_search_change"."assetId"
+where
+  "smart_search_change"."updateId" < $1
+  and "smart_search_change"."updateId" > $2
+  and "asset"."ownerId" = $3
+  and "asset"."libraryScope" in ($4, $5)
+  and not exists (
+    select
+      1
+    from
+      asset_lock
+    where
+      asset_lock."assetId" = "asset"."id"
+  )
+  and not ("asset"."is_nsfw" is true)
+order by
+  "smart_search_change"."updateId" asc
+limit
+  $6
+
 -- SyncRepository.authUser.getUpserts
 select
   "id",

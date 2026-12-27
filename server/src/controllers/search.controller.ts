@@ -25,9 +25,13 @@ import {
   SearchResponseDto,
   SearchStatisticsResponseDto,
   SearchSuggestionRequestDto,
+  SmartSearchCopyDto,
+  SmartSearchCopyResponseDto,
   SmartSearchDto,
   SmartSearchReadyResponseDto,
   SmartSearchStatisticsResponseDto,
+  SmartSearchWordsDto,
+  SmartSearchWordsResponseDto,
   StatisticsSearchDto,
 } from 'src/dtos/search.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
@@ -167,6 +171,34 @@ export class SearchController {
   })
   readySmartSearch(@Auth() auth: AuthDto): Promise<SmartSearchReadyResponseDto> {
     return this.searchService.readySmartSearch(auth);
+  }
+
+  @Post('smart/copy')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Copy the smart search index',
+    description:
+      "One page of what smart search knows about the caller's own photos, so an app can rank them itself. Only photos changed since the last page kept are sent. An app shows only results it has as visible photos.",
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  copySmartSearch(@Auth() auth: AuthDto, @Body() body: SmartSearchCopyDto): Promise<SmartSearchCopyResponseDto> {
+    return this.searchService.copySmartSearch(auth, body);
+  }
+
+  @Post('smart/words')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Convert words for a copied index',
+    description: 'The words of a search as numbers to rank a copied smart search index by, and where its results end.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  convertSmartSearchWords(
+    @Auth() auth: AuthDto,
+    @Body() body: SmartSearchWordsDto,
+  ): Promise<SmartSearchWordsResponseDto> {
+    return this.searchService.convertSmartSearchWords(auth, body);
   }
 
   @Post('ask')

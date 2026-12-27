@@ -16,7 +16,7 @@ import {
   VECTOR_VERSION_RANGE,
 } from 'src/constants.js';
 import { GenerateSql } from 'src/decorators.js';
-import { DatabaseExtension, DatabaseLock, VectorIndex } from 'src/enum.js';
+import { DatabaseExtension, DatabaseLock, SystemMetadataKey, VectorIndex } from 'src/enum.js';
 import { readLibraryImportActivation } from 'src/library-import/activation-proof.js';
 import { parseLibraryImportBinding } from 'src/library-import/state.js';
 import { resetQueueAfterRestore } from 'src/queue/store.js';
@@ -927,6 +927,8 @@ export class DatabaseRepository {
     await sql`DELETE FROM desktop_clip_index WHERE scope = 'clip'`.execute(tx);
     await sql`DELETE FROM desktop_clip_producer WHERE key <> 'legacy'`.execute(tx);
     await sql`INSERT INTO desktop_clip_producer (key) VALUES ('legacy') ON CONFLICT (key) DO NOTHING`.execute(tx);
+    // measured on the vectors that are gone: the copies phones keep start again with what is indexed next
+    await tx.deleteFrom('system_metadata').where('key', '=', SystemMetadataKey.SmartSearchScale).execute();
   }
 
   private async acquireClipIndexLock(tx: Transaction<DB>): Promise<void> {
