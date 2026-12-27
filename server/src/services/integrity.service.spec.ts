@@ -756,6 +756,7 @@ function runIntegrityServiceSpecs() {
     it('says one count per kind, the folders that cannot be reached, what runs now and the recent checks', async () => {
       mocks.integrityReport.getFindingsOverview.mockResolvedValue({
         missing: 4,
+        missingKinds: { originals: 2, sidecars: 1, remakeable: 1 },
         damaged: 1,
         unreadable: 1,
         stray: 0,
@@ -791,6 +792,7 @@ function runIntegrityServiceSpecs() {
 
       await expect(sut.getIntegrityOverview()).resolves.toEqual({
         missing: 4,
+        missingKinds: { originals: 2, sidecars: 1, remakeable: 1 },
         damaged: 1,
         unreadable: 1,
         stray: 0,
@@ -806,6 +808,7 @@ function runIntegrityServiceSpecs() {
     it('stops: waiting checks leave the queue, the running ones end as stopped, findings stay', async () => {
       mocks.integrityReport.getFindingsOverview.mockResolvedValue({
         missing: 4,
+        missingKinds: { originals: 2, sidecars: 1, remakeable: 1 },
         damaged: 1,
         unreadable: 1,
         stray: 0,

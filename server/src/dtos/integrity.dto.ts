@@ -125,9 +125,18 @@ const IntegrityCheckHistoryEntrySchema = z
   })
   .meta({ id: 'IntegrityCheckHistoryEntryDto' });
 
+const IntegrityMissingKindsSchema = z
+  .object({
+    originals: nonNegativeIntField().describe('Original photos and videos'),
+    sidecars: nonNegativeIntField().describe('XMP files'),
+    remakeable: nonNegativeIntField().describe('Files Frameleaf can make again, such as previews'),
+  })
+  .meta({ id: 'IntegrityMissingKindsDto' });
+
 const IntegrityOverviewResponseSchema = z
   .object({
     missing: nonNegativeIntField().describe('Missing files, each counted once across both checkers'),
+    missingKinds: IntegrityMissingKindsSchema.describe('The missing files by kind; together they equal missing'),
     damaged: nonNegativeIntField().describe('Damaged files, each counted once across both checkers'),
     unreadable: nonNegativeIntField().describe(
       'How many of the damaged files won’t open but have not changed since they were stored',

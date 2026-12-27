@@ -142473,6 +142473,34 @@
         ],
         "type": "object"
       },
+      "IntegrityMissingKindsDto": {
+        "properties": {
+          "originals": {
+            "description": "Original photos and videos",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remakeable": {
+            "description": "Files Frameleaf can make again, such as previews",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sidecars": {
+            "description": "XMP files",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "originals",
+          "remakeable",
+          "sidecars"
+        ],
+        "type": "object"
+      },
       "IntegrityOverviewResponseDto": {
         "properties": {
           "damaged": {
@@ -142493,6 +142521,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "missingKinds": {
+            "$ref": "#/components/schemas/IntegrityMissingKindsDto",
+            "description": "The missing files by kind; together they equal missing"
           },
           "rawToMatch": {
             "description": "Missing photos whose original is a RAW file",
@@ -142531,6 +142563,7 @@
           "damaged",
           "history",
           "missing",
+          "missingKinds",
           "rawToMatch",
           "running",
           "stray",

@@ -5,7 +5,7 @@ import type { InteractiveAdmissionSource } from 'src/repositories/studio-source-
 import { EXTERNAL_SCAN_CHECKSUM } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetStatus, ChecksumAlgorithm, IntegrityReport } from 'src/enum.js';
+import { AssetFileType, AssetStatus, ChecksumAlgorithm, IntegrityReport } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { KEPT_STATUSES, recentlyVerified, unreadableWhenAdded } from 'src/repositories/media-health.repository.js';
 import { countPathReferences } from 'src/repositories/physical-file.repository.js';
@@ -262,6 +262,7 @@ export class IntegrityRepository {
       unreadable: number;
       stray: number;
       rawToMatch: number;
+      missingKinds: { originals: number; sidecars: number; remakeable: number };
     }>`
       WITH kept AS (
         SELECT h."assetId", h.category
@@ -270,12 +271,13 @@ export class IntegrityRepository {
           AND h.status IN ('missing', 'candidate', 'found', 'corrupt_suspect', 'corrupt_confirmed', 'trash_queued')
       ),
       missing AS (
-        SELECT coalesce(r."assetId"::text, 'file:' || r."fileAssetId"::text, 'path:' || r.path) AS key, r."assetId"
+        SELECT coalesce(r."assetId"::text, 'file:' || r."fileAssetId"::text, 'path:' || r.path) AS key, r."assetId",
+          CASE WHEN r."assetId" IS NULL THEN r."fileAssetId" END AS "fileAssetId"
         FROM public.integrity_report r
         WHERE r.type = ${IntegrityReport.MissingFile}
           AND NOT EXISTS (SELECT 1 FROM kept k WHERE k."assetId" = r."assetId" AND k.category = 'missing')
         UNION
-        SELECT h."assetId"::text AS key, h."assetId"
+        SELECT h."assetId"::text AS key, h."assetId", NULL::uuid AS "fileAssetId"
         FROM public.asset_health h
         JOIN public.asset a ON a.id = h."assetId"
         WHERE h.category = 'missing'
@@ -303,6 +305,16 @@ export class IntegrityRepository {
       )
       SELECT
         (SELECT count(*)::int FROM missing) AS missing,
+        -- an original belongs to a photo itself; of the other files only an XMP file cannot be made again
+        (
+          SELECT json_build_object(
+            'originals', count(*) FILTER (WHERE m."assetId" IS NOT NULL),
+            'sidecars', count(*) FILTER (WHERE m."assetId" IS NULL AND f.type = ${AssetFileType.Sidecar}),
+            'remakeable', count(*) FILTER (WHERE m."assetId" IS NULL AND f.type IS DISTINCT FROM ${AssetFileType.Sidecar})
+          )
+          FROM missing m
+          LEFT JOIN public.asset_file f ON f.id = m."fileAssetId"
+        ) AS "missingKinds",
         (SELECT count(DISTINCT key)::int FROM damaged) AS damaged,
         (SELECT count(*)::int FROM damaged WHERE unreadable) AS unreadable,
         (SELECT count(*)::int FROM public.integrity_report WHERE type = ${IntegrityReport.UntrackedFile}) AS stray,

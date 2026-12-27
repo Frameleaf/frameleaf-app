@@ -297,6 +297,33 @@ describe(IntegrityService.name, () => {
       });
     });
 
+    it('says how many missing files are originals, XMP files or files it can make again (FL-2458)', async () => {
+      const { sut, ctx } = createHarness();
+      ctx.getMock(StorageRepository).stat.mockResolvedValue({} as never);
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: withFiles } = await ctx.newAsset({ ownerId: user.id });
+      const reportLostFile = async (type: AssetFileType, path: string) => {
+        await ctx.newAssetFile({ assetId: withFiles.id, type, path });
+        const { id } = await ctx.database
+          .selectFrom('asset_file')
+          .select('id')
+          .where('path', '=', path)
+          .executeTakeFirstOrThrow();
+        await ctx.get(IntegrityRepository).create({ type: IntegrityReport.MissingFile, path, fileAssetId: id });
+      };
+
+      await ctx.get(IntegrityRepository).create({ type: IntegrityReport.MissingFile, path: '/a', assetId: asset.id });
+      await insertHealthFinding({ assetId: asset.id, category: 'missing', status: 'missing' });
+      await reportLostFile(AssetFileType.Sidecar, '/kinds/a.xmp');
+      await reportLostFile(AssetFileType.Preview, '/kinds/preview.jpg');
+      await reportLostFile(AssetFileType.Thumbnail, '/kinds/thumbnail.webp');
+
+      await expect(sut.getIntegrityOverview()).resolves.toEqual(
+        expect.objectContaining({ missing: 4, missingKinds: { originals: 1, sidecars: 1, remakeable: 2 } }),
+      );
+    });
+
     it('omits unresolved left-as-is assets across checkers while still counting new reports after prior resolution (FL-1337 W3)', async () => {
       const { sut, ctx } = createHarness();
       ctx.getMock(StorageRepository).stat.mockResolvedValue({} as never);

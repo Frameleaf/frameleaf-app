@@ -82,6 +82,7 @@ const paths = (type: IntegrityReport, list: string[]) =>
 
 const overview = (value: Partial<IntegrityOverviewResponseDto> = {}): IntegrityOverviewResponseDto => ({
   missing: 0,
+  missingKinds: { originals: 0, sidecars: 0, remakeable: 0 },
   damaged: 0,
   unreadable: 0,
   stray: 0,

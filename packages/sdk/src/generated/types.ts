@@ -4347,6 +4347,8 @@ export type IntegrityOverviewResponseDto = {
   history: IntegrityCheckHistoryEntryDto[];
   /** Missing files, each counted once across both checkers */
   missing: number;
+  /** The missing files by kind; together they equal missing */
+  missingKinds: IntegrityMissingKindsDto;
   /** Missing photos whose original is a RAW file */
   rawToMatch: number;
   /** Checks in progress */
@@ -4370,6 +4372,15 @@ export type IntegrityCheckHistoryEntryDto = {
   outcome: IntegrityCheckOutcome;
   startedAt: string;
   type: IntegrityReport;
+};
+
+export type IntegrityMissingKindsDto = {
+  /** Original photos and videos */
+  originals: number;
+  /** Files Frameleaf can make again, such as previews */
+  remakeable: number;
+  /** XMP files */
+  sidecars: number;
 };
 
 export type IntegrityCheckProgressDto = {

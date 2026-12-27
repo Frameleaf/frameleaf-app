@@ -59,6 +59,7 @@ describe('the file health pages (FL-2105)', () => {
     }
     sdkMock.getIntegrityOverview.mockResolvedValue({
       missing: 1,
+      missingKinds: { originals: 1, sidecars: 0, remakeable: 0 },
       damaged: 1,
       unreadable: 1,
       stray: 0,
