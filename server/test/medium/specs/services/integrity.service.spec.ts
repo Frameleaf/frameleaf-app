@@ -288,6 +288,12 @@ describe(IntegrityService.name, () => {
         },
       );
 
+      it('goes by the folder of an account that is being deleted too', async () => {
+        const { ctx, admin, download, untracked } = await arrange();
+        const { user: leaving } = await ctx.newUser({ deletedAt: new Date() });
+        await expect(download(admin, untracked(StorageFolder.Upload, leaving.id))).rejects.toThrow('another account');
+      });
+
       it('goes by the account a found file is recorded as, before its folder’s', async () => {
         const { ctx, admin, other, download, untracked } = await arrange();
         const { asset } = await ctx.newAsset({ ownerId: other.id });

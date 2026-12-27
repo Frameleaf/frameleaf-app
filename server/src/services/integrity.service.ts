@@ -281,14 +281,20 @@ export class IntegrityService extends BaseService {
     return Readable.from(serializeCsv());
   }
 
-  /** FL-2458: a file is its account's to download, an administrator's too only when it is nobody's. */
+  /**
+   * FL-2458: a file is its account's to download, an administrator's too only when it is nobody's. An account that
+   * is being deleted still has its folder.
+   */
   async getIntegrityReportFile(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     const { path } = await this.integrityRepository.getById(id);
     const ownerId =
       (await this.integrityRepository.getReportPhotoOwner(id)) ??
       (await this.foundFileRepository.getOwnerByPath(path)) ??
       ownerOfFolder(
-        (await this.userRepository.getList()).map((user) => ({ id: user.id, folders: accountFolders(user) })),
+        (await this.userRepository.getList({ withDeleted: true })).map((user) => ({
+          id: user.id,
+          folders: accountFolders(user),
+        })),
         path,
       )?.id;
     if (ownerId && ownerId !== auth.user.id) {
