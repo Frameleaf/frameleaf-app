@@ -2916,6 +2916,7 @@ describe(AssetDevelopService.name, () => {
 
       select.mockResolvedValue({ desktopTask: vi.fn() });
       await expect(ask()).resolves.toMatchObject({ revisionId: 'generated' });
+      expect(select).toHaveBeenCalledWith('generative-edit', 'qwen-image-2.1', asset.ownerId);
     });
 
     it('refuses a mask that is not a mask artifact of this photo', async () => {

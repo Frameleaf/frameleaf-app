@@ -1240,8 +1240,10 @@ export class MachineLearningRepository implements RestorationInference, OnModule
    * starts on it here with a blank picture, so a later Remove finds it ready. After a failure it waits an hour.
    */
   async isInpaintHighReady(): Promise<boolean> {
+    // `ready` only says the files are there: a model that then failed to load waits too
+    if (Date.now() < this.inpaintHighRetryAt) return false;
     const status = await this.localTaskStatus(INPAINT_HIGH_MODEL_NAME);
-    if (status.available && !status.ready && !this.inpaintHighWarmUp && Date.now() >= this.inpaintHighRetryAt) {
+    if (status.available && !status.ready && !this.inpaintHighWarmUp) {
       this.inpaintHighWarmUp = this.warmUpInpaintHigh()
         .catch((error: unknown) => {
           this.inpaintHighRetryAt = Date.now() + INPAINT_HIGH_RETRY_MS;
@@ -1273,6 +1275,8 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     modelName = INPAINT_MODEL_NAME,
     timeoutMs = 120_000,
   ): Promise<Buffer> {
+    // Started first, so finding the worker counts too
+    const deadline = AbortSignal.timeout(timeoutMs);
     if (!this.config.enabled) {
       throw new InpaintUnavailableError('Local machine learning is disabled');
     }
@@ -1292,7 +1296,6 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     form.append('image', new Blob([new Uint8Array(image)]));
     form.append('mask', new Blob([new Uint8Array(mask)]));
 
-    const deadline = AbortSignal.timeout(timeoutMs);
     const response = await fetch(endpoint, {
       method: 'POST',
       body: form,
