@@ -1260,7 +1260,8 @@ function runIntegrityServiceSpecs() {
 
       expect(mocks.foundFile.troubledAssetIds).toHaveBeenCalledWith([ID]);
       expect(mocks.physicalFile.deleteUnreferencedPath).not.toHaveBeenCalled();
-      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith([]);
+      // the database refuses an empty list
+      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
     });
 
     it('keeps what is in a folder Frameleaf works in or streams from (FL-2458)', async () => {

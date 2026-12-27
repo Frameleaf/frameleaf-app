@@ -760,7 +760,9 @@ export class IntegrityService extends BaseService {
           .deleteUnreferencedPath(path, () => this.storageRepository.unlink(path), { trash })
           .catch(() => void 0);
       }
-      await this.integrityRepository.deleteByIds(removable.map(({ id }) => id));
+      if (removable.length > 0) {
+        await this.integrityRepository.deleteByIds(removable.map(({ id }) => id));
+      }
     }
 
     this.logger.log(`Deleted ${reports.length - kept} reports, kept ${kept} whose files may be the only copy.`);
