@@ -200,6 +200,8 @@ export type UntrackedPlacement =
   | { outcome: 'spare'; assetId?: string; ownerId?: string }
   | { outcome: 'added'; assetId: string }
   | { outcome: 'no-owner' }
+  /** FL-2458: the folder's own account permanently deleted this photo, so it is not added by itself. */
+  | { outcome: 'was-deleted' }
   /** FL-2458: the file may only be matched (`matchOnly`), and no photo has its contents. */
   | { outcome: 'no-match' }
   | { outcome: 'over-limit' }
@@ -5673,6 +5675,7 @@ export class MediaHealthService {
    * FL-1537: `ignoreQuota` adds over the account's storage limit (an administrator said so, once);
    * `checkOpens` decodes a file before it becomes a new photo, and one that does not decode is `wont-open`.
    * FL-2458: `matchOnly` compares the file with the photos there are and never adds it: `no-match` then.
+   * `byPerson`: a person asked for this file, so it may be one they permanently deleted.
    */
   async placeUntrackedFile(
     owner: { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number } | null,
@@ -5680,7 +5683,7 @@ export class MediaHealthService {
     mtime: Date,
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
     importedBytes = 0,
-    options: { ignoreQuota?: boolean; checkOpens?: boolean; matchOnly?: boolean } = {},
+    options: { ignoreQuota?: boolean; checkOpens?: boolean; matchOnly?: boolean; byPerson?: boolean } = {},
   ): Promise<UntrackedPlacement> {
     const checksums = [digests.sha1, digests.sha256];
     const found = await this.assetRepository.getByChecksumsForAnyOwner(checksums);
@@ -5719,6 +5722,13 @@ export class MediaHealthService {
     }
     if (options.matchOnly) {
       return { outcome: 'no-match' };
+    }
+    const everDeleted = new Date(0);
+    if (
+      !options.byPerson &&
+      (await this.assetRepository.getUploadSkipped(owner.id, checksums, everDeleted)).length > 0
+    ) {
+      return { outcome: 'was-deleted' };
     }
     if (
       !options.ignoreQuota &&
@@ -5795,6 +5805,8 @@ export class MediaHealthService {
     } catch (error) {
       if (asset) {
         await this.assetRepository.remove({ id: asset.id });
+        // removing it is recorded as a deletion, but no person deleted it: the next check adds it
+        await this.assetRepository.allowUploadSkips(owner.id, [digests.sha256], everDeleted, { includeLocked: true });
       }
       if (!isAssetChecksumConstraint(error)) {
         throw error;

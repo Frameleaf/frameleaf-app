@@ -2186,6 +2186,45 @@ describe(MediaHealthService.name, () => {
           return sut.placeUntrackedFile(owner, file, mtime, digests, 0, options);
         };
 
+        describe('a photo the folder’s account permanently deleted', () => {
+          beforeEach(() => void vi.mocked(mocks.asset.getUploadSkipped).mockResolvedValue([digests.sha256]));
+
+          it('is not added by itself, whenever it was deleted', async () => {
+            await expect(place([])).resolves.toEqual({ outcome: 'was-deleted' });
+            expect(mocks.asset.getUploadSkipped).toHaveBeenCalledExactlyOnceWith(
+              'user-1',
+              [digests.sha1, digests.sha256],
+              new Date(0),
+            );
+            expect(mocks.asset.create).not.toHaveBeenCalled();
+          });
+
+          it('is added when a person asks', async () => {
+            await expect(place([], [], { byPerson: true })).resolves.toEqual({
+              outcome: 'added',
+              assetId: 'new-asset',
+            });
+          });
+
+          it('still goes back under another account’s photo that misses it', async () => {
+            await expect(place([lost])).resolves.toEqual(expect.objectContaining({ outcome: 'back' }));
+          });
+        });
+
+        it('does not take a photo it could not finish adding for one a person deleted', async () => {
+          vi.mocked(mocks.asset.upsertExif).mockRejectedValueOnce(new Error('database unavailable'));
+          await expect(place([])).rejects.toThrow('database unavailable');
+          expect(mocks.asset.remove).toHaveBeenCalledExactlyOnceWith({ id: 'new-asset' });
+          expect(mocks.asset.allowUploadSkips).toHaveBeenCalledExactlyOnceWith(
+            'user-1',
+            [digests.sha256],
+            new Date(0),
+            {
+              includeLocked: true,
+            },
+          );
+        });
+
         it('puts a file in one account’s folder back under another account’s missing photo', async () => {
           await expect(place([lost])).resolves.toEqual({
             outcome: 'back',

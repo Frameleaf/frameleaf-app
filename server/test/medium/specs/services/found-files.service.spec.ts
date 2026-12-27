@@ -1,0 +1,190 @@
+import { Kysely } from 'kysely';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { vi } from 'vitest';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { StorageCore } from 'src/cores/storage.core.js';
+import { AssetStatus, AssetVisibility, ChecksumAlgorithm, StorageFolder } from 'src/enum.js';
+import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
+import { LibraryRepository } from 'src/repositories/library.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MediaHealthRepository } from 'src/repositories/media-health.repository.js';
+import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
+import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
+import { StorageRepository } from 'src/repositories/storage.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
+import { DB } from 'src/schema/index.js';
+import { BaseService } from 'src/services/base.service.js';
+import { FoundFilesService } from 'src/services/found-files.service.js';
+import { MediaHealthService } from 'src/services/media-health.service.js';
+import { newMediumService } from 'test/medium.factory.js';
+import { getKyselyDB } from 'test/utils.js';
+
+/** FL-2458: files found on a real drive are sorted against a real database, check after check. */
+
+let db: Kysely<DB>;
+let root: string;
+
+beforeAll(async () => {
+  db = await getKyselyDB();
+});
+
+afterAll(async () => {
+  await db.destroy();
+});
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'found-files-'));
+  StorageCore.setMediaLocation(root);
+  for (const folder of [
+    StorageFolder.Upload,
+    StorageFolder.Library,
+    StorageFolder.Thumbnails,
+    StorageFolder.EncodedVideo,
+  ]) {
+    await mkdir(StorageCore.getBaseFolder(folder), { recursive: true });
+    await writeFile(join(StorageCore.getBaseFolder(folder), '.frameleaf'), '');
+  }
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const setup = async () => {
+  const { ctx } = newMediumService(BaseService, { database: db, real: [AssetRepository], mock: [LoggingRepository] });
+  const logger = ctx.getMock(LoggingRepository);
+  const jobs = { queue: vi.fn().mockResolvedValue(undefined), queueAll: vi.fn().mockResolvedValue(undefined) };
+  const integrity = { validate: vi.fn().mockResolvedValue({ status: 'healthy' }) };
+  const crypto = ctx.get(CryptoRepository);
+  const storage = ctx.get(StorageRepository);
+  const found = ctx.get(FoundFileRepository);
+  const mediaHealth = new MediaHealthService(
+    logger as never,
+    ctx.get(AssetRepository),
+    crypto,
+    { emit: vi.fn().mockResolvedValue(undefined) } as never,
+    ctx.get(AssetChecksumRepository),
+    jobs as never,
+    ctx.get(LibraryRepository),
+    ctx.get(MediaHealthRepository),
+    {} as never,
+    ctx.get(PhysicalFileRepository),
+    storage,
+    ctx.get(UserRepository),
+    integrity as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    found,
+    ctx.get(PhysicalFileTrashRepository),
+  );
+  const settings = { putBackFoundFiles: true, clearGonePreviews: true };
+  vi.spyOn(mediaHealth, 'careSettings').mockResolvedValue(settings as never);
+  const sut = new FoundFilesService(
+    logger as never,
+    found,
+    mediaHealth,
+    crypto,
+    storage,
+    ctx.get(UserRepository),
+    ctx.get(AssetRepository),
+    ctx.get(PhysicalFileRepository),
+    jobs as never,
+    ctx.get(IntegrityRepository),
+    integrity as never,
+  );
+  const hashed = vi.spyOn(crypto, 'hashFileDigests');
+
+  /** A photo's contents, and what a file with them is recorded as. */
+  const photo = () => {
+    const bytes = randomBytes(64);
+    return { bytes, sha256: createHash('sha256').update(bytes).digest() };
+  };
+  /** A file that was written long ago in an account's upload folder. */
+  const write = async (ownerId: string, bytes: Buffer, path = `${randomUUID()}.jpg`) => {
+    const file = path.startsWith(root)
+      ? path
+      : join(StorageCore.getFolderLocation(StorageFolder.Upload, ownerId), path);
+    const longAgo = new Date(Date.now() - 24 * 60 * 60_000);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, bytes);
+    await utimes(file, longAgo, longAgo);
+    return file;
+  };
+  const check = async (...paths: string[]) => {
+    const placed: string[] = [];
+    await sut.onUntrackedFound({ paths, placed });
+    return placed;
+  };
+  const row = async (path: string) => {
+    const [file] = await found.getByPaths([path]);
+    return file;
+  };
+  const originalPath = async (id: string) =>
+    (await db.selectFrom('asset').select('originalPath').where('id', '=', id).executeTakeFirst())?.originalPath;
+  const { user } = await ctx.newUser();
+  const auth = { user: { id: user.id } } as AuthDto;
+  return { ctx, sut, found, settings, integrity, jobs, hashed, photo, write, check, row, originalPath, user, auth };
+};
+
+describe('files found on the drive', () => {
+  it.each([false, true])(
+    'never adds a photo its account permanently deleted, until that person asks (Locked: %s)',
+    async (locked) => {
+      const { ctx, sut, found, hashed, photo, write, check, row, user, auth } = await setup();
+      const { bytes, sha256 } = photo();
+      const original = await write(user.id, bytes);
+      const copy = await write(user.id, bytes);
+      const { asset } = await ctx.newAsset({
+        ownerId: user.id,
+        originalPath: original,
+        checksum: sha256,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+        ...(locked && { visibility: AssetVisibility.Locked }),
+      });
+      const photos = () => db.selectFrom('asset').select('id').where('ownerId', '=', user.id).execute();
+      await db
+        .updateTable('asset')
+        .set({ deletedAt: new Date(), status: AssetStatus.Trashed })
+        .where('id', '=', asset.id)
+        .execute();
+      await expect(check(copy)).resolves.toEqual([]);
+      await expect(row(copy)).resolves.toMatchObject({ outcome: 'spare' });
+
+      // the Trash is emptied: the photo and its file go
+      await db.deleteFrom('asset').where('id', '=', asset.id).execute();
+      await rm(original);
+      hashed.mockClear();
+      await expect(check(copy)).resolves.toEqual([]);
+      await expect(check(copy)).resolves.toEqual([]);
+
+      await expect(photos()).resolves.toEqual([]);
+      expect(hashed).not.toHaveBeenCalled();
+      const left = await row(copy);
+      expect(left).toMatchObject({ outcome: 'left', ownerId: user.id });
+      // listed, and its picture is its account's alone
+      const { items } = await sut.list(
+        { user: { id: randomUUID() } } as AuthDto,
+        { outcome: 'left', size: 1000 } as never,
+      );
+      expect(items.find(({ id }) => id === left.id)).toMatchObject({ path: copy, viewable: false });
+
+      await expect(sut.sortAgain(auth, left.id)).resolves.toMatchObject({ outcome: 'added' });
+      await expect(photos()).resolves.toHaveLength(1);
+      await expect(found.getByPaths([copy])).resolves.toHaveLength(1);
+    },
+  );
+});

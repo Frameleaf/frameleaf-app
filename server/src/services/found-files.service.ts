@@ -49,7 +49,7 @@ import { mimeTypes } from 'src/utils/mime-types.js';
 type Owner = { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number; folders: string[] };
 
 /** What sorting one file came to: its outcome, or `skipped` when it was left for the next check. */
-type Sorted = 'back' | 'added' | 'spare' | 'needs' | 'skipped';
+type Sorted = 'back' | 'added' | 'spare' | 'needs' | 'left' | 'skipped';
 
 const OUTCOME: Record<
   Exclude<UntrackedPlacement['outcome'], 'no-match'>,
@@ -58,6 +58,8 @@ const OUTCOME: Record<
   back: { outcome: 'back', reason: null },
   added: { outcome: 'added', reason: null },
   spare: { outcome: 'spare', reason: null },
+  // FL-2458: a person decided about this photo when they deleted it; they can still have the file sorted again
+  'was-deleted': { outcome: 'left', reason: null },
   'no-owner': { outcome: 'needs', reason: 'no-owner' },
   'over-limit': { outcome: 'needs', reason: 'over-limit' },
   'wont-open': { outcome: 'needs', reason: 'wont-open' },
@@ -116,7 +118,7 @@ const isAnothers = (recorded: string | null, sortedFor: { id: string } | undefin
  * (it goes back under that photo, whichever account's it is), a photo no library has (it is added to the
  * library of the account whose folder it is in), a second copy of a photo that is already there (left
  * where it is), or one a person has to decide about (a folder no account owns, a file that cannot be
- * read, an account that has no room for it). Nothing is moved, renamed or deleted. FL-2458: a file among the
+ * read, an account that has no room for it). One its account permanently deleted is left alone. Nothing is moved, renamed or deleted. FL-2458: a file among the
  * previews and playback copies is only compared with the photos there are; it is never added.
  *
  * FL-1537: files Frameleaf makes itself are tidied instead: a preview whose photo is gone is cleared,
@@ -163,7 +165,7 @@ export class FoundFilesService {
     const known = new Map((await this.foundFileRepository.getByPaths(originals)).map((file) => [file.path, file]));
     /** What this pass already added to each account, which its storage limit has to leave room for. */
     const added = new Map<string, number>();
-    const counts: Record<Sorted, number> = { back: 0, added: 0, spare: 0, needs: 0, skipped: 0 };
+    const counts: Record<Sorted, number> = { back: 0, added: 0, spare: 0, needs: 0, left: 0, skipped: 0 };
     for (const path of originals) {
       try {
         const outcome = await this.sort(path, known.get(path), owners, added, settings.putBackFoundFiles, !!manual);
@@ -180,7 +182,8 @@ export class FoundFilesService {
     }
     this.logger.log(
       `Sorted ${originals.length} found file(s): ${counts.back} put back, ${counts.added} added, ` +
-        `${counts.spare} spare, ${counts.needs} waiting for a person, ${counts.skipped} left for the next check`,
+        `${counts.spare} spare, ${counts.needs} waiting for a person, ` +
+        `${counts.left} left alone, ${counts.skipped} left for the next check`,
     );
   }
 
@@ -643,6 +646,7 @@ export class FoundFilesService {
       { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size },
       0,
       {
+        byPerson: true,
         checkOpens: true,
         ...((isAmongCopies(file.path) || isAnothers(file.ownerId, owner)) && { matchOnly: true }),
       },
@@ -754,6 +758,7 @@ export class FoundFilesService {
           { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size },
           owner ? (added.get(owner.id) ?? 0) : 0,
           {
+            byPerson: true,
             ignoreQuota: dto.reason === 'over-limit',
             checkOpens: true,
             // with no-owner a person picked the account the file goes to
@@ -790,7 +795,7 @@ export class FoundFilesService {
         if (outcome === 'back' || outcome === 'added') {
           await this.integrityRepository.deleteUntrackedByPaths([file.path]);
         }
-        result[outcome === 'needs' ? 'waiting' : outcome]++;
+        result[outcome === 'needs' || outcome === 'left' ? 'waiting' : outcome]++;
       } catch (error) {
         result.skipped++;
         this.logger.warn(`Could not sort found file ${file.path}: ${getErrorMessage(error)}`);
