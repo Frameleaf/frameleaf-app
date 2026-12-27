@@ -1260,6 +1260,17 @@ function runIntegrityServiceSpecs() {
       expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith([]);
     });
 
+    it('keeps what is in a folder Frameleaf works in or streams from (FL-2458)', async () => {
+      const reports = [
+        { id: 'work', path: `/data/thumbs/u/a1/b2/restore_${ID}_work/${ID}_chunk.png` },
+        { id: 'stream', path: `/data/encoded-video/u/a1/b2/${ID}/0/${ID}.mp4` },
+      ];
+
+      await sut.handleDeleteIntegrityReports({ reports: reports as never });
+
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+    });
+
     it('deletes a face picture, which is named after a person', async () => {
       const face = `/data/thumbs/u/a1/b2/${ID}.jpeg`;
       mocks.foundFile.troubledAssetIds.mockResolvedValue(new Set([ID]));

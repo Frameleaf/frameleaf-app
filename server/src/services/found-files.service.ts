@@ -41,7 +41,7 @@ import { executionSignal } from 'src/utils/execution-signal.js';
 import { fileIdentity, moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse, nextArchiveName } from 'src/utils/file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
-import { madeFile } from 'src/utils/made-file.js';
+import { isAmongCopies, madeFile, mayBeOriginalAmongCopies } from 'src/utils/made-file.js';
 import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { getErrorMessage } from 'src/utils/media-health.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
@@ -116,7 +116,8 @@ const isAnothers = (recorded: string | null, sortedFor: { id: string } | undefin
  * (it goes back under that photo, whichever account's it is), a photo no library has (it is added to the
  * library of the account whose folder it is in), a second copy of a photo that is already there (left
  * where it is), or one a person has to decide about (a folder no account owns, a file that cannot be
- * read, an account that has no room for it). Nothing is moved, renamed or deleted.
+ * read, an account that has no room for it). Nothing is moved, renamed or deleted. FL-2458: a file among the
+ * previews and playback copies is only compared with the photos there are; it is never added.
  *
  * FL-1537: files Frameleaf makes itself are tidied instead: a preview whose photo is gone is cleared,
  * and an XMP file beside an original of the same name is joined to that photo. A person can look at
@@ -143,7 +144,10 @@ export class FoundFilesService {
   @OnEvent({ name: 'IntegrityUntrackedFound', workers: [FrameleafWorker.Microservices] })
   async onUntrackedFound({ paths, placed, manual }: ArgOf<'IntegrityUntrackedFound'>): Promise<void> {
     const roots = [StorageFolder.Upload, StorageFolder.Library].map((folder) => StorageCore.getBaseFolder(folder));
-    const originals = paths.filter((path) => mimeTypes.isAsset(path) && roots.some((root) => isPathWithin(root, path)));
+    const originals = paths.filter(
+      (path) =>
+        mimeTypes.isAsset(path) && (roots.some((root) => isPathWithin(root, path)) || mayBeOriginalAmongCopies(path)),
+    );
     const settings = await this.mediaHealthService.careSettings();
     try {
       await this.tidy(paths, roots, placed, settings.clearGonePreviews);
@@ -180,14 +184,19 @@ export class FoundFilesService {
     );
   }
 
-  /** Every account's own folders, where its uploads and its sorted originals are kept. */
+  /** Every account's own folders: its uploads, its sorted originals, its previews and its playback copies. */
   private async owners(): Promise<Owner[]> {
     const users = await this.userRepository.getList();
     return users.map((user) => ({
       id: user.id,
       quotaSizeInBytes: user.quotaSizeInBytes,
       quotaUsageInBytes: user.quotaUsageInBytes,
-      folders: [StorageCore.getFolderLocation(StorageFolder.Upload, user.id), StorageCore.getLibraryFolder(user)],
+      folders: [
+        StorageCore.getLibraryFolder(user),
+        ...[StorageFolder.Upload, StorageFolder.Thumbnails, StorageFolder.EncodedVideo].map((folder) =>
+          StorageCore.getFolderLocation(folder, user.id),
+        ),
+      ],
     }));
   }
 
@@ -240,6 +249,7 @@ export class FoundFilesService {
               ? [{ step: 'read', at: new Date(known.sortedAt).toISOString(), outcome: 'ok' } satisfies FoundFileStep]
               : []),
           ];
+    const amongCopies = isAmongCopies(path);
     const owner = ownerOfFolder(owners, path);
     const recorded = await this.recordedOwner(known, owners);
     const about = { path, sizeInBytes: settled.size, modifiedAt: settled.mtime, ownerId: owner?.id ?? null };
@@ -260,8 +270,8 @@ export class FoundFilesService {
         if (code === 'ENOENT') {
           return 'skipped';
         }
-        if (isAnothers(recorded, owner)) {
-          // nothing says these are other contents than the ones that account's row is about
+        if (amongCopies || isAnothers(recorded, owner)) {
+          // nothing to compare; nor does anything say another account's row is not about these contents
           return 'skipped';
         }
         await this.foundFileRepository.upsert({
@@ -285,10 +295,19 @@ export class FoundFilesService {
     }
 
     // what was recorded speaks for these contents, also when only the file's modified time changed since
-    const matchOnly = !!known?.sha256?.equals(digests.sha256) && isAnothers(recorded, owner);
+    const matchOnly = amongCopies || (!!known?.sha256?.equals(digests.sha256) && isAnothers(recorded, owner));
     /** The row stays as it is, for the file as it is now. */
     const keep = async (): Promise<Sorted> => {
-      if (!unchanged) {
+      if (!unchanged && amongCopies) {
+        // remembered as only read, so the next check compares it without reading it again
+        await this.foundFileRepository.remember({
+          path,
+          sizeInBytes: settled.size,
+          modifiedAt: settled.mtime,
+          sha1: digests.sha1,
+          sha256: digests.sha256,
+        });
+      } else if (!unchanged) {
         await this.foundFileRepository.keepAsModified({ path, sha256: digests.sha256, modifiedAt: settled.mtime });
       }
       return known?.outcome === 'needs' ? 'needs' : 'skipped';
@@ -623,7 +642,10 @@ export class FoundFilesService {
       settled.mtime,
       { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size },
       0,
-      { checkOpens: true, ...(isAnothers(file.ownerId, owner) && { matchOnly: true }) },
+      {
+        checkOpens: true,
+        ...((isAmongCopies(file.path) || isAnothers(file.ownerId, owner)) && { matchOnly: true }),
+      },
     );
     if (placement.outcome === 'no-match') {
       return this.get(auth, id);
@@ -735,7 +757,8 @@ export class FoundFilesService {
             ignoreQuota: dto.reason === 'over-limit',
             checkOpens: true,
             // with no-owner a person picked the account the file goes to
-            ...(dto.reason !== 'no-owner' && isAnothers(recorded, folderOwner ?? owner) && { matchOnly: true }),
+            ...((isAmongCopies(file.path) ||
+              (dto.reason !== 'no-owner' && isAnothers(recorded, folderOwner ?? owner))) && { matchOnly: true }),
           },
         );
         if (placement.outcome === 'no-match') {

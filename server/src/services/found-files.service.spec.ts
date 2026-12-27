@@ -7,6 +7,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
 
 const USER = 'a1b2c3d4-0000-4000-8000-000000000001';
+const MADE = 'a1b2c3d4-0000-4000-8000-000000000009';
 const sha1 = Buffer.alloc(20, 1);
 const sha256 = Buffer.alloc(32, 2);
 const mtime = new Date('2026-11-01T10:00:00.000Z');
@@ -53,6 +54,7 @@ const setup = () => {
     needsGroups: vi.fn().mockResolvedValue([]),
     delete: vi.fn().mockResolvedValue(undefined),
     keepAsModified: vi.fn().mockResolvedValue(undefined),
+    remember: vi.fn().mockResolvedValue(undefined),
     existingAssetIds: vi.fn().mockResolvedValue(new Set()),
     assetsWithoutSidecar: vi.fn().mockResolvedValue([]),
     assetsNamed: vi.fn().mockResolvedValue([]),
@@ -416,13 +418,21 @@ describe(FoundFilesService.name, () => {
     expect(crypto.hashFileDigests).not.toHaveBeenCalled();
   });
 
-  it('sorts only photos and videos in the upload and library folders', async () => {
+  it('sorts only photos and videos, and never one Frameleaf made', async () => {
     const { sort, found, user, crypto } = setup();
+    found.existingAssetIds.mockResolvedValue(new Set([MADE]));
 
     await expect(
       sort([
-        `/data/thumbs/${USER}/ab/cd/asset_thumbnail.webp`,
-        `/data/encoded-video/${USER}/ab/cd/asset.mp4`,
+        `/data/thumbs/${USER}/ab/cd/${MADE}_thumbnail.webp`,
+        `/data/thumbs/${USER}/ab/cd/${MADE}.jpeg`,
+        `/data/thumbs/${USER}/ab/cd/cloud_ml_${MADE}/photo.jpg`,
+        `/data/thumbs/${USER}/ab/cd/cloud_ml_input_9f/video.mp4`,
+        `/data/thumbs/${USER}/ab/cd/restore_${MADE}_work/chunk_1.mp4`,
+        `/data/thumbs/${USER}/media-creators/${MADE}/avatar.jpg`,
+        `/data/encoded-video/${USER}/ab/cd/${MADE}.mp4`,
+        `/data/encoded-video/${USER}/a1/b2/${MADE}/0/init.mp4`,
+        `/data/exports/${USER}/IMG_7731.JPG`,
         `/data/upload/${USER}/3f/9a/IMG_7731.xmp`,
         `/data/upload/${USER}/3f/9a/notes.txt`,
       ]),
@@ -431,6 +441,96 @@ describe(FoundFilesService.name, () => {
     expect(user.getList).not.toHaveBeenCalled();
     expect(found.getByPaths).not.toHaveBeenCalled();
     expect(crypto.hashFileDigests).not.toHaveBeenCalled();
+  });
+
+  describe('FL-2458: a file among the thumbnails and playback copies', () => {
+    const inThumbs = `/data/thumbs/${USER}/IMG_7731.JPG`;
+    const motion = `/data/encoded-video/${USER}/a1/b2/${MADE}-MP.mp4`;
+
+    it.each([inThumbs, motion])('is compared with missing photos but never added: %s', async (path) => {
+      const { sort, found, mediaHealth } = setup();
+      mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
+
+      await expect(sort([path])).resolves.toEqual([]);
+
+      expect(mediaHealth.placeUntrackedFile).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: USER }),
+        path,
+        mtime,
+        { sha1, sha256, sizeInBytes: 10 },
+        0,
+        { checkOpens: true, matchOnly: true },
+      );
+      expect(found.upsert).not.toHaveBeenCalled();
+      expect(found.remember).toHaveBeenCalledExactlyOnceWith({
+        path,
+        sizeInBytes: 10,
+        modifiedAt: mtime,
+        sha1,
+        sha256,
+      });
+    });
+
+    it('goes back under the photo that misses it', async () => {
+      const { sort, found, mediaHealth } = setup();
+      const back = { outcome: 'back', assetId: 'asset-1', previousPath: '/data/library/taylor/2020/08/IMG_7731.JPG' };
+      mediaHealth.placeUntrackedFile.mockResolvedValue(back);
+      await expect(sort([inThumbs])).resolves.toEqual([inThumbs]);
+      expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: inThumbs, ...back }));
+    });
+
+    it('is compared again, without being read again, while it is unchanged', async () => {
+      const { sort, found, mediaHealth, crypto } = setup();
+      found.getByPaths.mockResolvedValue([remembered({ path: inThumbs, outcome: 'read', ownerId: null, steps: [] })]);
+      mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
+      await sort([inThumbs]);
+      expect(crypto.hashFileDigests).not.toHaveBeenCalled();
+      expect(mediaHealth.placeUntrackedFile).toHaveBeenCalledTimes(1);
+      expect(found.remember).not.toHaveBeenCalled();
+      expect(found.upsert).not.toHaveBeenCalled();
+    });
+
+    it('asks a person nothing while putting back is switched off', async () => {
+      const { sort, found, mediaHealth } = setup();
+      mediaHealth.careSettings.mockResolvedValue({ putBackFoundFiles: false, clearGonePreviews: true });
+      await expect(sort([inThumbs])).resolves.toEqual([]);
+      expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
+      expect(found.remember).toHaveBeenCalledTimes(1);
+      expect(found.upsert).not.toHaveBeenCalled();
+    });
+
+    it('asks a person nothing when it cannot be read', async () => {
+      const { sort, found, crypto } = setup();
+      crypto.hashFileDigests.mockRejectedValue(Object.assign(new Error('read failed'), { code: 'EIO' }));
+      await expect(sort([inThumbs])).resolves.toEqual([]);
+      expect(found.upsert).not.toHaveBeenCalled();
+    });
+
+    it('is left alone while it is still being written', async () => {
+      const { sort, crypto, mediaHealth } = setup();
+      mediaHealth.settledUntrackedFile.mockResolvedValue(null);
+      await expect(sort([inThumbs, motion])).resolves.toEqual([]);
+      expect(crypto.hashFileDigests).not.toHaveBeenCalled();
+    });
+
+    it('is never added when a person sorts it again or decides about it', async () => {
+      const { sut, found, mediaHealth } = setup();
+      const row = { ...remembered({ path: inThumbs }), effectiveOwnerId: USER };
+      mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
+      found.get.mockResolvedValue({ ...row, outcome: 'left' });
+      await sut.sortAgain({ user: { id: USER } } as never, 'found-1');
+      found.list.mockResolvedValue([{ ...row, outcome: 'needs', reason: 'no-owner' }]);
+      await sut.resolve({ reason: 'no-owner', folder: `/data/thumbs/${USER}`, ownerId: USER });
+      expect(mediaHealth.placeUntrackedFile.mock.calls.map((call) => call[5].matchOnly)).toEqual([true, true]);
+      expect(found.upsert).not.toHaveBeenCalled();
+    });
+
+    it('is not cleared from a work folder, whatever its name', async () => {
+      const { sort, storage, physical } = setup();
+      await sort([`/data/thumbs/${USER}/ab/cd/restore_${MADE}_work/${MADE}_chunk.png`]);
+      expect(physical.deleteUnreferencedPath).not.toHaveBeenCalled();
+      expect(storage.unlink).not.toHaveBeenCalled();
+    });
   });
 
   it('carries on with the next file when one fails', async () => {
