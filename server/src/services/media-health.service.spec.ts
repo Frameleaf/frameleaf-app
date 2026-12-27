@@ -6175,6 +6175,29 @@ describe(MediaHealthService.name, () => {
           expect(searched()).toBe(true);
         });
 
+        it.each([
+          ['is not there, without moving the file', 0],
+          ['goes away while the file moves, and puts it back', 1],
+        ])('refuses when the Upload drive %s', async (_, moves) => {
+          let moved = false;
+          vi.spyOn(sut as any, 'canReach').mockImplementation((file) =>
+            Promise.resolve(!(file as string).startsWith(join(root, 'upload')) || (moves === 1 && !moved)),
+          );
+          const untrash = fileTrashRepository.untrash.getMockImplementation() as (...args: unknown[]) => unknown;
+          fileTrashRepository.untrash.mockImplementation((...args: unknown[]) => {
+            moved = true;
+            return untrash(...args);
+          });
+
+          await fix();
+
+          expect(fileTrashRepository.untrash).toHaveBeenCalledTimes(moves);
+          expect(undoMove).toHaveBeenCalledTimes(moves);
+          await expect(readFile(entry.path as string)).resolves.toEqual(good);
+          expect(restore()).not.toHaveBeenCalled();
+          expect(foundFileRepository.upsert).not.toHaveBeenCalled();
+        });
+
         it('leaves a file that no longer holds the photo in Unused files', async () => {
           await writeFile(entry.path as string, Buffer.alloc(sizeInBytes, 1));
 

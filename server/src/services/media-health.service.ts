@@ -2383,6 +2383,10 @@ export class MediaHealthService {
     }
     const extension = path.extname(entry.originalFileName) || path.extname(entry.path);
     const target = StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${randomUUID()}${extension}`);
+    if (!(await this.canReach(target))) {
+      // the Upload drive is not there: the file would go into the bare folder it is mounted on
+      return false;
+    }
     try {
       const taken = await this.physicalFileTrashRepository.untrash(
         entry.id,
@@ -2393,11 +2397,12 @@ export class MediaHealthService {
           if (
             // the entry, read again under its lock: the photo this file was last the original of may have been Locked
             current.wasLocked !== false ||
-            // the photo being fixed, read again: moving a large file can take minutes
+            // the drive and the photo being fixed, read again: moving a large file can take minutes
+            !(await this.canReach(target)) ||
             !(await this.isStillMissing(asset, digests)) ||
             !(await this.restoreFrom(asset, target, digests, steps, trx))
           ) {
-            throw new Error('the photo changed meanwhile');
+            throw new Error('the photo or its drive changed meanwhile');
           }
           const { mtime: modifiedAt } = await this.storageRepository.stat(target);
           await this.rememberPutBack(asset, { path: target, ...digests, modifiedAt, steps: [] }, trx);
