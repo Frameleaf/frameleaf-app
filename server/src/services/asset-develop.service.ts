@@ -1730,15 +1730,20 @@ export class AssetDevelopService {
       this.assetDevelopRepository.getGenerativeEdits(assetId),
       this.assetRepository.getById(assetId),
     ]);
-    // a Locked photo is only ever edited on this server
+    // A connected desktop makes it for a server that has no graphics card of its own
+    const desktop =
+      !local.available &&
+      !!asset &&
+      !!(await this.selectV3DevelopDestination('generative-edit', 'qwen-image-2.1', asset.ownerId, assetId));
+    // a Locked photo is never edited on Frameleaf Cloud
     const cloud =
       offered.available && asset?.visibility === AssetVisibility.Locked
         ? { ...offered, available: false, reason: 'kept-on-this-server' }
         : offered;
     return {
-      // FL-775: this server's own card first, then Frameleaf Cloud (which always asks first); no Desktops yet
+      // FL-775: this server or its desktops first, then Frameleaf Cloud (which always asks first)
       generativeDestinations: [
-        { destination: 'local', destinationId: null, ...local },
+        { destination: 'local', destinationId: null, ...(desktop ? { available: true, reason: null } : local) },
         { destination: 'cloud', ...cloud },
       ],
       edits: await Promise.all(edits.map((edit) => this.toGenerativeResponse(edit))),
@@ -2270,7 +2275,13 @@ export class AssetDevelopService {
       };
       result =
         desktopSelection && typeof this.machineLearningRepository.generativeEdit === 'function'
-          ? await this.machineLearningRepository.generativeEdit(desktopSelection, editInput, signal)
+          ? await this.machineLearningRepository
+              .generativeEdit(desktopSelection, editInput, signal)
+              .catch((error: unknown) => {
+                signal.throwIfAborted();
+                this.logger.warn(`Generate failed on a desktop, making it here: ${error}`);
+                return this.machineLearningRepository.generativeEditLocal(editInput, signal);
+              })
           : await this.machineLearningRepository.generativeEditLocal(editInput, signal);
     } catch (error) {
       if (stopped) throw stopped;

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,7 @@ import {
   generativeLabel,
   markedBox,
   prepareCloudGenerative,
+  prepareDesktopGenerative,
 } from 'src/utils/generative-edit.js';
 
 const solid = (width: number, height: number, colour: [number, number, number]) =>
@@ -164,4 +166,70 @@ describe('generative edit helpers', () => {
     expect(master.at(10, 10)).toEqual([0, 0, 200]);
     expect(master.at(375, 250)).toEqual([0, 255, 0]);
   });
+});
+
+describe('prepareDesktopGenerative', () => {
+  const noise = (width: number, height: number) =>
+    sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } })
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+  const pixels = (picture: Buffer, area: { left: number; top: number; width: number; height: number }) =>
+    sharp(picture).extract(area).raw().toBuffer();
+
+  it('sends a full-size photo within the task limit and keeps every pixel outside the mask', async () => {
+    const image = await noise(6000, 4000);
+    const mask = await maskOf(6000, 4000, { left: 0, top: 0, width: 6000, height: 2000 });
+    const { request, finish } = await prepareDesktopGenerative({
+      params: { mode: 'sky', prompt: 'a storm', seed: 7 },
+      image,
+      mask,
+    });
+    expect(request.params).toEqual({ mode: 'sky', prompt: 'a storm', seed: 7 });
+    expect(request.image.length).toBeLessThan(8 * 1024 * 1024);
+    const sent = await sharp(request.image).metadata();
+    expect(Math.max(sent.width, sent.height)).toBe(2048);
+
+    const result = await finish(await solid(sent.width, sent.height, [0, 0, 255]));
+    expect(result).toMatchObject({ width: 6000, height: 4000 });
+    expect([...(await pixels(result.png, { left: 3000, top: 500, width: 1, height: 1 }))]).toEqual([0, 0, 255]);
+    const kept = { left: 100, top: 2100, width: 500, height: 500 };
+    expect(await pixels(result.png, kept)).toEqual(await pixels(image, kept));
+  }, 60_000);
+
+  it('lets the desktop make the new canvas of an extend and keeps the photo itself', async () => {
+    const image = await noise(300, 200);
+    const { request, finish } = await prepareDesktopGenerative({
+      params: { mode: 'extend', prompt: '', extend: { aspect: '1:1' } },
+      image,
+    });
+    expect(request.params).toEqual({ mode: 'extend', prompt: '', extend: { aspect: '1:1' } });
+    expect(await sharp(request.image).metadata()).toMatchObject({ width: 300, height: 200 });
+    const result = await finish(await solid(300, 300, [0, 0, 255]));
+    expect(result).toMatchObject({ width: 300, height: 300 });
+    expect([...(await pixels(result.png, { left: 0, top: 0, width: 1, height: 1 }))]).toEqual([0, 0, 255]);
+    expect(await pixels(result.png, { left: 0, top: 50, width: 300, height: 200 })).toEqual(
+      await sharp(image).raw().toBuffer(),
+    );
+  });
+
+  it('gives the place of a subject as fractions of the area it sends', async () => {
+    const { request } = await prepareDesktopGenerative({
+      params: { mode: 'transfer', prompt: 'dog', placement: [0.6, 0.5, 0.4, 0.5] },
+      image: await solid(3000, 2000, [10, 200, 10]),
+      reference: await noise(4000, 3000),
+      referenceMask: await maskOf(4000, 3000, { left: 1000, top: 500, width: 1000, height: 1000 }),
+    });
+    const [x, y, w, h] = request.params.placement!;
+    expect(x).toBeGreaterThan(0);
+    expect(y).toBeGreaterThan(0);
+    expect(x + w).toBeLessThanOrEqual(1);
+    expect(x + w).toBeCloseTo(1, 3);
+    expect(y + h).toBeLessThanOrEqual(1);
+    const [subject, matte] = await Promise.all([
+      sharp(request.reference).metadata(),
+      sharp(request.referenceMask).metadata(),
+    ]);
+    expect([subject.width, subject.height]).toEqual([matte.width, matte.height]);
+    expect(subject.width).toBe(2048);
+  }, 60_000);
 });

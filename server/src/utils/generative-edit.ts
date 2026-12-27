@@ -359,6 +359,72 @@ export const prepareCloudGenerative = async (input: {
   };
 };
 
+/** The longest side the edit model works at (the local task's `MAX_GENERATED_EDGE`). */
+const DESKTOP_GENERATIVE_MAX_EDGE = 2048;
+
+/**
+ * A generative edit as a connected desktop takes it. A desktop task holds 16 MB, so it is sent only the area that
+ * may change, no larger than the model works at; `finish` puts its answer into the full-size picture here.
+ */
+export const prepareDesktopGenerative = async (input: {
+  params: Record<string, unknown>;
+  image: Buffer;
+  mask?: Buffer;
+  reference?: Buffer;
+  referenceMask?: Buffer;
+}) => {
+  const { extend, placement, ...params } = input.params as {
+    mode: string;
+    extend?: GenerativeExtend;
+    placement?: number[];
+  };
+  const { plan, photo, mask, base } = await prepareCloudGenerative({
+    mode: params.mode,
+    picture: input.image,
+    mask: input.mask,
+    extend,
+    placement,
+    reference: input.reference,
+    referenceMask: input.referenceMask,
+  });
+  const fit = (picture: Buffer) =>
+    sharp(picture, { limitInputPixels: 200_000_000 }).resize(DESKTOP_GENERATIVE_MAX_EDGE, DESKTOP_GENERATIVE_MAX_EDGE, {
+      fit: 'inside',
+      withoutEnlargement: true,
+    });
+  let box = placement;
+  if (placement) {
+    // The same place, as fractions of the area sent; kept a hair inside it, where rounding could leave it.
+    const x = Math.max(0, (placement[0] * plan.canvas.width - plan.box.left) / plan.area.width);
+    const y = Math.max(0, (placement[1] * plan.canvas.height - plan.box.top) / plan.area.height);
+    box = [
+      x,
+      y,
+      Math.min((placement[2] * plan.canvas.width) / plan.area.width, 1 - x - 1e-9),
+      Math.min((placement[3] * plan.canvas.height) / plan.area.height, 1 - y - 1e-9),
+    ];
+  }
+  return {
+    request: {
+      // The mask stays here: `finish` keeps every pixel outside it.
+      params: { ...params, ...(extend && { extend }), ...(box && { placement: box }) },
+      // The desktop makes an Extend's new canvas itself, so it is sent the photo alone.
+      image: await fit(extend ? input.image : photo)
+        .jpeg({ quality: 95 })
+        .toBuffer(),
+      ...(input.reference &&
+        input.referenceMask && {
+          reference: await fit(input.reference).jpeg({ quality: 95 }).toBuffer(),
+          referenceMask: await fit(input.referenceMask).png().toBuffer(),
+        }),
+    },
+    finish: async (output: Buffer) => ({
+      png: await assembleCloudGenerative({ output, plan, base, mask }),
+      ...plan.canvas,
+    }),
+  };
+};
+
 /**
  * A Cloud result at full size: scaled from the working size back to what was sent and laid over the base through the
  * mask, so every pixel the mask keeps is exactly the base's. Answers the master as a PNG.

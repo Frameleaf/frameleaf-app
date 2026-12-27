@@ -288,6 +288,71 @@ def test_remove_reaches_the_model_with_its_photo_and_mask(monkeypatch) -> None:
         assert ask("x" * (16 * 1024 * 1024 + 1)).status_code == 400
 
 
+def test_generate_runs_on_a_desktop_with_its_pictures_and_params(monkeypatch) -> None:
+    import io
+    import os
+    from base64 import b64decode, b64encode
+
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from frameleaf_ml.models import generative_edit as ge
+    from frameleaf_ml.native_binding import NativeBinding
+    from frameleaf_ml.native_qualification import QualificationSpec
+    from frameleaf_ml.native_runtime import MAX_PNG_BYTES, create_native_app
+
+    catalogue = json.loads((Path(__file__).parent.parent / "server/resources/desktop/model-catalogue.json").read_text())
+    spec = next(item["spec"] for item in catalogue["profiles"] if item["workload"] == "generative-edit")
+    binding = NativeBinding(QualificationSpec.model_validate(spec), Path("/none"))
+
+    async def preload() -> None:
+        pass
+
+    seen = {}
+
+    def noise(width: int, height: int) -> Image.Image:
+        return Image.frombytes("RGB", (width, height), os.urandom(width * height * 3))
+
+    def pipeline(**kwargs):
+        seen.update(kwargs)
+        return type("Result", (), {"images": [noise(kwargs["width"], kwargs["height"])]})()
+
+    monkeypatch.setattr(binding, "preload", preload)
+    monkeypatch.setattr(ge, "generative_edit_status", lambda: {"available": True})
+    monkeypatch.setattr(ge.GenerativeEditModel, "missing_runtime", lambda self: None)
+    monkeypatch.setattr(ge.GenerativeEditModel, "cached", True)
+    monkeypatch.setattr(ge.GenerativeEditModel, "_load", lambda self: pipeline)
+
+    def packed(size, form="JPEG", mode="RGB"):
+        picture = io.BytesIO()
+        noise(*size).convert(mode).save(picture, format=form, quality=95)
+        return b64encode(picture.getvalue()).decode()
+
+    with TestClient(create_native_app(binding)) as client:
+
+        def ask(task):
+            return client.post("/predict", data={"entries": json.dumps(spec["entries"]), "text": json.dumps(task)})
+
+        photo = packed((2048, 2048))
+        response = ask({"params": {"mode": "sky", "prompt": "a storm", "seed": 7}, "image": photo})
+        assert response.status_code == 200, response.text[:300]
+        result = response.json()
+        picture = b64decode(result.pop("png"))
+        assert result == {"width": 2048, "height": 2048, "seed": 7, "model": "qwen-image-2.1"}
+        assert "a storm" in seen["prompt"]
+        # Pure noise makes a 12 MB PNG, so this one comes back as a JPEG that fits.
+        assert len(picture) <= MAX_PNG_BYTES
+        assert Image.open(io.BytesIO(picture)).size == (2048, 2048)
+
+        placed = {"mode": "transfer", "prompt": "dog", "seed": 7, "placement": [0.2, 0.2, 0.5, 0.5]}
+        small = {"image": packed((320, 240)), "reference": packed((200, 100))}
+        assert ask({"params": placed, **small, "referenceMask": packed((200, 100), "PNG", "L")}).status_code == 200
+        assert len(seen["image"]) == 2
+        assert ask({"params": placed, **small}).status_code == 400
+        assert ask({"params": {"mode": "nonsense"}, **small}).status_code == 400
+        assert ask({"params": placed}).status_code == 422
+
+
 def test_binding_set_cli_is_explicit_and_checks_pair_counts_before_imports(tmp_path):
     for args, reason in [
         (

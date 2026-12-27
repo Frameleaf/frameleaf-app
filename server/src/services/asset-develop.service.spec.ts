@@ -2979,6 +2979,19 @@ describe(AssetDevelopService.name, () => {
         expect(developRepository.setCurrent).not.toHaveBeenCalled();
       });
 
+      it('makes the edit here when a desktop fails at it', async () => {
+        const local = { png: await png(64, 48), width: 64, height: 48, seed: 42, model: 'qwen-image-2.1' };
+        const select = vi.fn().mockResolvedValue({ desktopTask: vi.fn() });
+        Object.assign(sut, { selectV3DevelopDestination: select });
+        mocks.machineLearning.generativeEdit.mockRejectedValue(new Error('runtime_prediction_refused'));
+        mocks.machineLearning.generativeEditLocal.mockResolvedValue(local);
+
+        await expect(sut.handleRender({ id: 'generated' })).resolves.toBe(JobStatus.Success);
+
+        expect(mocks.machineLearning.generativeEdit).toHaveBeenCalledOnce();
+        expect(mocks.machineLearning.generativeEditLocal).toHaveBeenCalledOnce();
+      });
+
       it('never makes a Frameleaf Cloud edit on this server (FL-906)', async () => {
         developRepository.getGenerativeEditOfRevision.mockResolvedValue(editStub({ destination: 'cloud' }));
 
@@ -3445,6 +3458,21 @@ describe(AssetDevelopService.name, () => {
       await expect(sut.deleteGenerativeEdit(authStub.user1, asset.id, editStub().id)).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+
+    it('offers generative edits when only a connected desktop can make them', async () => {
+      mocks.machineLearning.generativeEditStatusLocal.mockResolvedValue({ available: false, reason: 'no-gpu' });
+      developRepository.getGenerativeEdits.mockResolvedValue([]);
+      Object.assign(sut, { selectV3DevelopDestination: vi.fn().mockResolvedValue({ desktopTask: vi.fn() }) });
+
+      const result = await sut.listGenerativeEdits(authStub.user1, asset.id);
+
+      expect(result.generativeDestinations[0]).toEqual({
+        destination: 'local',
+        destinationId: null,
+        available: true,
+        reason: null,
+      });
     });
 
     it('lists where generative edits can run and the edits asked for', async () => {

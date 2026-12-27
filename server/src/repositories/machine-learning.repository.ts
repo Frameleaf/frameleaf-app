@@ -72,6 +72,7 @@ import { desktopFaceRuntimeOptions, faceEntries } from 'src/utils/desktop-face.j
 import { INPAINT_HIGH_MODEL_NAME } from 'src/utils/desktop-gpu-policy.js';
 import { desktopOcrRuntimeOptions, ocrEntries } from 'src/utils/desktop-ocr.js';
 import { parseBoundFaceResult } from 'src/utils/face-result.js';
+import { prepareDesktopGenerative } from 'src/utils/generative-edit.js';
 import { deferForLockedKey, readPlainFile } from 'src/utils/locked-read.js';
 import { MODEL_DOWNLOAD_KEY_HEADER } from 'src/utils/model-download-key.js';
 import { canonicalJson } from 'src/utils/object.js';
@@ -2354,49 +2355,26 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     signal?: AbortSignal,
   ): Promise<GenerativeEditResult> {
     if (selection?.desktopTask) {
+      const { request, finish } = await prepareDesktopGenerative(input);
       const raw = await selection.desktopTask({
         workload: 'generative-edit',
         modelName: 'qwen-image-2.1',
         input: {
           text: JSON.stringify({
-            params: input.params,
-            image: input.image.toString('base64'),
-            ...(input.mask ? { mask: input.mask.toString('base64') } : {}),
-            ...(input.reference ? { reference: input.reference.toString('base64') } : {}),
-            ...(input.referenceMask ? { referenceMask: input.referenceMask.toString('base64') } : {}),
+            params: request.params,
+            image: request.image.toString('base64'),
+            reference: request.reference?.toString('base64'),
+            referenceMask: request.referenceMask?.toString('base64'),
           }),
-        },
-        runtimeOptions: {
-          prompt: input.params.prompt,
-          ...(input.params.seed !== undefined ? { seed: input.params.seed } : {}),
         },
         priority: 10,
         timeoutMs: GENERATIVE_EDIT_TIMEOUT_MS,
       });
-      const parsed = z
-        .object({
-          base64: z.string().min(1).optional(),
-          png: z.string().min(1).optional(),
-          width: z.int().min(1).max(16_384).default(1024),
-          height: z.int().min(1).max(16_384).default(1024),
-          seed: z
-            .int()
-            .min(0)
-            .default(typeof input.params.seed === 'number' ? input.params.seed : 0),
-          model: z.string().min(1).max(120).default('qwen-image-2.1'),
-        })
+      const { png, seed, model } = z
+        .object({ png: z.string().min(1), seed: z.int().min(0), model: z.string().min(1).max(120) })
         .parse(raw);
-      const encoded = parsed.base64 ?? parsed.png;
-      if (!encoded) {
-        throw new Error('Desktop generative edit result is empty');
-      }
-      return {
-        png: Buffer.from(encoded, 'base64'),
-        width: parsed.width,
-        height: parsed.height,
-        seed: parsed.seed,
-        model: parsed.model,
-      };
+      signal?.throwIfAborted();
+      return { ...(await finish(Buffer.from(png, 'base64'))), seed, model };
     }
     return this.generativeEditLocal(input, signal);
   }

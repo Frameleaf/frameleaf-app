@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, stat as fsStat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { defaults } from 'src/dtos/config.dto.js';
@@ -1885,13 +1886,22 @@ describe('Desktop GPU Expansion v3 server workflows', () => {
         expect.objectContaining({ workload: 'semantic-mask', priority: 10 }),
       );
 
-      desktopTask.mockResolvedValueOnce({ base64: pngB64, width: 1024, height: 1024, seed: 7 });
+      const generated = await sharp({ create: { width: 64, height: 48, channels: 3, background: 'navy' } })
+        .png()
+        .toBuffer();
+      desktopTask.mockResolvedValueOnce({
+        png: generated.toString('base64'),
+        width: 64,
+        height: 48,
+        seed: 7,
+        model: 'qwen-image-2.1',
+      });
       await expect(
         repo.generativeEdit(selection as never, {
-          image: Buffer.from('img'),
-          params: { prompt: 'brighten sky', seed: 7 } as never,
+          image: generated,
+          params: { mode: 'instruct', prompt: 'brighten sky', seed: 7 },
         }),
-      ).resolves.toMatchObject({ width: 1024, seed: 7 });
+      ).resolves.toMatchObject({ width: 64, height: 48, seed: 7, model: 'qwen-image-2.1' });
       expect(desktopTask).toHaveBeenLastCalledWith(
         expect.objectContaining({ workload: 'generative-edit', priority: 10 }),
       );
