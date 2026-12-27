@@ -25,6 +25,7 @@ import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import {
   type FoundFile,
   type FoundFileListed,
+  type FoundFileRead,
   type FoundFileOutcome,
   type FoundFileReason,
   FoundFileRepository,
@@ -226,7 +227,7 @@ export class FoundFilesService {
 
   private async sort(
     path: string,
-    known: FoundFile | undefined,
+    known: FoundFileRead | undefined,
     owners: Owner[],
     added: Map<string, number>,
     putBack: boolean,
@@ -241,9 +242,14 @@ export class FoundFilesService {
       return 'skipped';
     }
     const at = () => new Date().toISOString();
-    /** What a fix that put this file back meanwhile wrote stays: the file is back then. */
-    const record = async (row: FoundFileWrite, sorted: Sorted): Promise<Sorted> =>
-      (await this.foundFileRepository.upsertSorted(row, known)) ? sorted : 'back';
+    /** What a fix that put this file back meanwhile wrote stays, and so does what a person decided meanwhile. */
+    const record = async (row: FoundFileWrite, sorted: Sorted): Promise<Sorted> => {
+      if (await this.foundFileRepository.upsertSorted(row, known)) {
+        return sorted;
+      }
+      const [current] = await this.foundFileRepository.getByPaths([path]);
+      return current?.outcome === 'back' ? 'back' : 'skipped';
+    };
     const unchanged =
       !!known &&
       Number(known.sizeInBytes) === settled.size &&
@@ -974,7 +980,13 @@ export class FoundFilesService {
 
   /** What is known about the file, to write back with a change. */
   private remembered(file: FoundFile) {
-    const { id: _id, sortedAt: _sortedAt, effectiveOwnerId: _owner, ...known } = file as FoundFileListed;
+    const {
+      id: _id,
+      sortedAt: _sortedAt,
+      effectiveOwnerId: _owner,
+      revision: _revision,
+      ...known
+    } = file as FoundFileListed & FoundFileRead;
     return known;
   }
 

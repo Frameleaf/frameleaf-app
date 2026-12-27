@@ -560,11 +560,21 @@ describe(FoundFilesService.name, () => {
   it('FL-2458: counts a file as put back when a fix put it back while it was sorted', async () => {
     const { sort, found, upsertSorted, mediaHealth } = setup();
     const known = remembered({ outcome: 'read' });
-    found.getByPaths.mockResolvedValue([known]);
+    found.getByPaths.mockResolvedValueOnce([known]).mockResolvedValue([remembered({ outcome: 'back' })]);
     mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'spare', assetId: 'asset-1' });
     upsertSorted.mockResolvedValue(false);
     await expect(sort([photo])).resolves.toEqual([photo]);
     expect(upsertSorted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ outcome: 'spare' }), known);
+  });
+
+  it('FL-2458: leaves a file alone that a person took back out while it was sorted', async () => {
+    const { sort, found, upsertSorted, mediaHealth } = setup();
+    found.getByPaths
+      .mockResolvedValueOnce([remembered({ outcome: 'read' })])
+      .mockResolvedValue([remembered({ outcome: 'left', previousPath: '/data/library/taylor/IMG_3310.jpg' })]);
+    mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'spare', assetId: 'asset-1' });
+    upsertSorted.mockResolvedValue(false);
+    await expect(sort([photo])).resolves.toEqual([]);
   });
 
   it('carries on with the next file when one fails', async () => {

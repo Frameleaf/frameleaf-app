@@ -26,6 +26,8 @@ export type FoundFileReason = SortedReason | 'asked' | 'preview' | 'sidecar';
 
 export type FoundFile = Omit<Selectable<FoundFileTable>, 'outcome'> & { outcome: FoundFileOutcome };
 export type FoundFileWrite = Omit<Insertable<FoundFileTable>, 'outcome'> & { outcome: FoundFileOutcome };
+/** A found file as it was read, with what changes at every write of its row, whatever the row's time says. */
+export type FoundFileRead = FoundFile & { revision: string };
 /** A found file with the account it belongs to: its folder's, else its photo's. */
 export type FoundFileListed = FoundFile & { effectiveOwnerId: string | null };
 
@@ -72,15 +74,16 @@ export class FoundFileRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   /** The files among `paths` that were read before. */
-  getByPaths(paths: string[]): Promise<FoundFile[]> {
+  getByPaths(paths: string[]): Promise<FoundFileRead[]> {
     if (paths.length === 0) {
       return Promise.resolve([]);
     }
     return this.db
       .selectFrom('found_file')
       .selectAll()
+      .select(sql<string>`found_file.xmin::text`.as('revision'))
       .where(sql<boolean>`"path" = any(${paths}::text[])`)
-      .execute() as Promise<FoundFile[]>;
+      .execute() as Promise<FoundFileRead[]>;
   }
 
   /** FL-2458: the files with these contents that are in no library, as they were when they were read. */
@@ -112,17 +115,18 @@ export class FoundFileRepository {
 
   /**
    * FL-2458: as `upsert`, for a sort that read `known` about the file before it began. When a fix put the file back
-   * under a photo since, that row stays, for its Undo. Whether the row was written.
+   * under a photo since, that row stays, for its Undo, and so does a person's Undo or choice to leave the file.
+   * Whether the row was written.
    */
-  async upsertSorted(file: FoundFileWrite, known: Pick<FoundFile, 'sortedAt'> | undefined): Promise<boolean> {
-    const written = await this.write(file, this.db, known ? new Date(known.sortedAt) : new Date(0))
+  async upsertSorted(file: FoundFileWrite, known: Pick<FoundFileRead, 'revision'> | undefined): Promise<boolean> {
+    const written = await this.write(file, this.db, known?.revision ?? 'new')
       .returning('id')
       .executeTakeFirst();
     return written !== undefined;
   }
 
-  /** With `keepBackSince` a file that was put back after that moment keeps its row. */
-  private write(file: FoundFileWrite, db: Kysely<DB>, keepBackSince?: Date) {
+  /** With `read` a file that was put back or left alone keeps its row, unless it is the row of that revision. */
+  private write(file: FoundFileWrite, db: Kysely<DB>, read?: string) {
     // A JSON array has to be sent as JSON text: the driver would send a JavaScript array as a Postgres
     // array, and JSON cast straight to jsonb would be stored as one JSON string (see jsonb-cast.spec.ts).
     const row = {
@@ -135,12 +139,8 @@ export class FoundFileRepository {
       .values(row)
       .onConflict((oc) => {
         const update = oc.column('path').doUpdateSet({ ...changes, sortedAt: sql`now()` });
-        return keepBackSince
-          ? // a time read from the database has no microseconds
-            update.where(
-              sql<boolean>`found_file.outcome <> 'back'
-                OR date_trunc('milliseconds', found_file."sortedAt") <= ${keepBackSince}`,
-            )
+        return read
+          ? update.where(sql<boolean>`found_file.outcome NOT IN ('back', 'left') OR found_file.xmin::text = ${read}`)
           : update;
       });
   }

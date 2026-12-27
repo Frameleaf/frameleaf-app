@@ -69,6 +69,33 @@ describe(FoundFileRepository.name, () => {
     await expect(sut.upsertSorted(file(`/data/upload/${randomUUID()}/new.jpg`), undefined)).resolves.toBe(true);
   });
 
+  it.each([
+    ['put-back', { outcome: 'back' as const }],
+    ['Undo', { outcome: 'left' as const }],
+  ])('FL-2458: a sort never replaces a newer %s, whatever its time', async (_, patch) => {
+    const sut = new FoundFileRepository(defaultDatabase);
+    const spare = file(`/data/upload/${randomUUID()}/IMG_0001.jpg`);
+    const read = async () => (await sut.getByPaths([spare.path]))[0];
+    await sut.upsert(spare);
+    const known = await read();
+
+    const decided = { ...spare, ...patch, previousPath: '/data/library/IMG_0001.jpg' };
+    await sut.upsert(decided);
+    // written by a transaction that began before the sort read the file, and in the same millisecond
+    await defaultDatabase
+      .updateTable('found_file')
+      .set({ sortedAt: known.sortedAt })
+      .where('path', '=', spare.path)
+      .execute();
+    await expect(sut.upsertSorted(spare, known)).resolves.toBe(false);
+    await expect(sut.upsertSorted(spare, undefined)).resolves.toBe(false);
+    await expect(read()).resolves.toMatchObject({ outcome: patch.outcome, previousPath: decided.previousPath });
+
+    // the very row the sort read is replaced
+    await expect(sut.upsertSorted(spare, await read())).resolves.toBe(true);
+    await expect(read()).resolves.toMatchObject({ outcome: 'spare', previousPath: null });
+  });
+
   it('reads back what was written, with the steps as a list and the digests as bytes', async () => {
     const sut = new FoundFileRepository(defaultDatabase);
     const path = `/data/upload/${randomUUID()}/IMG_0001.jpg`;
