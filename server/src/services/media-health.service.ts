@@ -5675,6 +5675,8 @@ export class MediaHealthService {
    * FL-1537: `ignoreQuota` adds over the account's storage limit (an administrator said so, once);
    * `checkOpens` decodes a file before it becomes a new photo, and one that does not decode is `wont-open`.
    * FL-2458: `matchOnly` compares the file with the photos there are and never adds it: `no-match` then.
+   * `compareOnly` says whose photo the file is and does nothing else: a photo it would go to counts as one it is a
+   * copy of (`spare`), and a file that would become a new photo is `no-match`.
    * `byPerson`: a person asked for this file, so it may be one they permanently deleted, or go back under a photo
    * they took a found file out of.
    */
@@ -5684,7 +5686,13 @@ export class MediaHealthService {
     mtime: Date,
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
     importedBytes = 0,
-    options: { ignoreQuota?: boolean; checkOpens?: boolean; matchOnly?: boolean; byPerson?: boolean } = {},
+    options: {
+      ignoreQuota?: boolean;
+      checkOpens?: boolean;
+      matchOnly?: boolean;
+      compareOnly?: boolean;
+      byPerson?: boolean;
+    } = {},
   ): Promise<UntrackedPlacement> {
     const checksums = [digests.sha1, digests.sha256];
     const found = await this.assetRepository.getByChecksumsForAnyOwner(checksums);
@@ -5704,9 +5712,12 @@ export class MediaHealthService {
     // original, so it goes back under the photo instead of being skipped.
     const { back, held } = await this.restoreLostOriginalFrom(candidatePath, matches, digests, options);
     if (back) {
+      if (options.compareOnly) {
+        return spare(back);
+      }
       return { outcome: 'back', assetId: back.id, ownerId: back.ownerId, previousPath: back.originalPath };
     }
-    const offered = await this.offerGoodCopy(candidatePath, matches, owner?.id ?? null, digests);
+    const offered = await this.offerGoodCopy(candidatePath, matches, owner?.id ?? null, digests, options);
     if (offered) {
       return spare({ id: offered.assetId, ownerId: offered.ownerId });
     }
@@ -5731,6 +5742,9 @@ export class MediaHealthService {
       (await this.assetRepository.getUploadSkipped(owner.id, checksums, everDeleted)).length > 0
     ) {
       return { outcome: 'was-deleted' };
+    }
+    if (options.compareOnly) {
+      return { outcome: 'no-match' };
     }
     if (
       !options.ignoreQuota &&
@@ -5846,13 +5860,13 @@ export class MediaHealthService {
   /**
    * Puts the file back under the first of `matches` whose own file is missing. A photo whose drive cannot be
    * reached is not taken for missing, and one a person took a found file out of, or keeps as it is, gets one only
-   * when a person asks (`byPerson`); the first of those is `held`.
+   * when a person asks (`byPerson`); the first of those is `held`. With `compareOnly` nothing is put back.
    */
   private async restoreLostOriginalFrom(
     candidatePath: string,
     matches: ChecksumMatch[],
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
-    options: { byPerson?: boolean },
+    options: { byPerson?: boolean; compareOnly?: boolean },
   ): Promise<{ back?: ChecksumMatch; held?: ChecksumMatch }> {
     let held: ChecksumMatch | undefined;
     for (const asset of matches) {
@@ -5870,6 +5884,9 @@ export class MediaHealthService {
       ) {
         held ??= asset;
         continue;
+      }
+      if (options.compareOnly) {
+        return { back: asset };
       }
       const restored = await this.physicalFileRepository.restoreLostOriginal({
         assetId: asset.id,
@@ -5903,13 +5920,14 @@ export class MediaHealthService {
    * damaged file and the found one, and records Undo. Returns the photo the file is a copy of, `ownerId`'s own
    * first, also when only another account's needs the copy. A repaired photo no longer has the original's checksum,
    * so a Locked one, or `ownerId`'s own in the Trash, is answered with nothing queued for it: its original would be
-   * added as a new photo.
+   * added as a new photo. With `compareOnly` nothing is queued at all.
    */
   private async offerGoodCopy(
     path: string,
     matches: ChecksumMatch[],
     ownerId: string | null,
     digests: FileDigests,
+    options: { compareOnly?: boolean },
   ): Promise<{ assetId: string; ownerId: string } | undefined> {
     const repaired = await this.assetRepository.getRepairedByOriginalForAnyOwner([digests.sha1, digests.sha256]);
     const locked = repaired.find(({ isLocked }) => isLocked);
@@ -5933,7 +5951,7 @@ export class MediaHealthService {
     const hasContents = (id: string) => matches.some((match) => match.ownerId === id && !match.libraryId);
     wanting.push(...repaired.filter((photo) => !photo.deletedAt && !hasContents(photo.ownerId)));
     wanting.sort((a, b) => Number(b.ownerId === ownerId) - Number(a.ownerId === ownerId));
-    for (const { id } of wanting) {
+    for (const { id } of options.compareOnly ? [] : wanting) {
       await this.jobRepository.queue({ name: JobName.MediaHealthPutBackUpload, data: { id, path, keepSource: true } });
     }
     const answer = [...wanting, ...matches, ...repaired].find((photo) => photo.ownerId === ownerId) ?? wanting[0];

@@ -251,4 +251,39 @@ describe('files found on the drive', () => {
       await expect(originalPath(asset.id)).resolves.toBe(moved);
     },
   );
+
+  it.each([
+    ['another account’s folder', 'missing'],
+    ['another account’s folder', 'Locked'],
+    ['a folder no account uses', 'missing'],
+    ['a folder no account uses', 'Locked'],
+  ])(
+    'shows a file in %s only to the account whose %s photo it is while putting back is switched off',
+    async (folder, kind) => {
+      const { ctx, sut, settings, jobs, photo, write, check, row, originalPath, user } = await setup();
+      settings.putBackFoundFiles = false;
+      const { user: owner } = await ctx.newUser();
+      const { bytes, sha256 } = photo();
+      const lost = join(StorageCore.getLibraryFolder(owner), 'IMG_0001.jpg');
+      const { asset } = await ctx.newAsset({
+        ownerId: owner.id,
+        originalPath: lost,
+        checksum: sha256,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+        ...(kind === 'Locked' && { visibility: AssetVisibility.Locked }),
+      });
+      const file = await write(folder === 'a folder no account uses' ? randomUUID() : user.id, bytes);
+
+      await expect(check(file)).resolves.toEqual([]);
+
+      const waiting = await row(file);
+      expect(waiting).toMatchObject({ outcome: 'needs', reason: 'asked', ownerId: owner.id });
+      await expect(sut.getFile({ user: { id: user.id } } as AuthDto, waiting.id)).rejects.toThrow('another account');
+      await expect(sut.getFile({ user: { id: owner.id } } as AuthDto, waiting.id)).resolves.toBeDefined();
+      await expect(originalPath(asset.id)).resolves.toBe(lost);
+      await expect(readFile(file)).resolves.toEqual(bytes);
+      expect(jobs.queue).not.toHaveBeenCalled();
+      await expect(db.selectFrom('asset').select('id').where('ownerId', '=', user.id).execute()).resolves.toEqual([]);
+    },
+  );
 });

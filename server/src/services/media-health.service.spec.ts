@@ -2515,6 +2515,58 @@ describe(MediaHealthService.name, () => {
           });
         });
 
+        describe('only compared', () => {
+          const compareOnly = { compareOnly: true };
+          const theirs = { outcome: 'spare', assetId: 'lost-asset', ownerId: 'user-2' };
+          const untouched = () => {
+            expect(mocks.physicalFile.restoreLostOriginal).not.toHaveBeenCalled();
+            expect(mocks.asset.create).not.toHaveBeenCalled();
+            expect(mocks.job.queue).not.toHaveBeenCalled();
+            expect((sut as any).integrityService.validate).not.toHaveBeenCalled();
+          };
+
+          it('says whose missing photo the contents are, and moves nothing', async () => {
+            await expect(place([lost], [], compareOnly)).resolves.toEqual(theirs);
+            untouched();
+          });
+
+          it('says whose Locked photo they are', async () => {
+            const locked = { ...lost, isLocked: true };
+            await expect(place([own, locked], [own.originalPath], compareOnly)).resolves.toEqual(theirs);
+            untouched();
+          });
+
+          it('says whose damaged photo they are the original of, and queues nothing', async () => {
+            vi.mocked(mediaHealthRepository.getFindingsForAsset).mockResolvedValue([
+              {
+                id: 'health-1',
+                category: MediaHealthCategory.Corrupt,
+                status: MediaHealthStatus.CorruptConfirmed,
+                evidence: {},
+                resolution: { reuploadRecommended: true },
+                resolvedAt: null,
+                dismissedAt: null,
+              },
+            ] as never);
+            await expect(place([lost], [lost.originalPath], compareOnly)).resolves.toEqual(theirs);
+            untouched();
+          });
+
+          it('says whose repaired photo they are the original of, and queues nothing', async () => {
+            vi.mocked(mocks.asset.getRepairedByOriginalForAnyOwner).mockResolvedValue([
+              { id: 'lost-asset', ownerId: 'user-2', isLocked: false, deletedAt: null },
+            ]);
+            await expect(place([], [], compareOnly)).resolves.toEqual(theirs);
+            untouched();
+          });
+
+          it('finds no match for a photo no library has, or that this account may still have', async () => {
+            await expect(place([], [], compareOnly)).resolves.toEqual({ outcome: 'no-match' });
+            await expect(place([lost], [lost.originalPath], compareOnly)).resolves.toEqual({ outcome: 'no-match' });
+            untouched();
+          });
+        });
+
         it('never puts a file back under a photo in the Trash', async () => {
           await expect(place([{ ...lost, deletedAt: new Date() }])).resolves.toEqual({
             outcome: 'added',

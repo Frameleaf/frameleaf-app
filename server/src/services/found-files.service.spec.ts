@@ -573,11 +573,69 @@ describe(FoundFilesService.name, () => {
     it('reads and remembers a file but holds it back while putting back is switched off', async () => {
       const { sort, found, mediaHealth } = setup();
       mediaHealth.careSettings.mockResolvedValue({ putBackFoundFiles: false, clearGonePreviews: true });
+      mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
       expect(await sort([photo])).toEqual([]);
-      expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
+      expect(mediaHealth.placeUntrackedFile.mock.calls.map((call) => call[5])).toEqual([{ compareOnly: true }]);
       expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ outcome: 'needs', reason: 'asked', sha256 }),
+        expect.objectContaining({ outcome: 'needs', reason: 'asked', ownerId: USER, sha256 }),
       );
+    });
+
+    describe('FL-2458: while putting back is switched off, a file waits as the account’s whose photo it is', () => {
+      const orphan = '/data/upload/5b2e0000-0000-4000-8000-000000000009/aa/bb/IMG_0001.jpg';
+      const off = () => {
+        const context = setup();
+        context.mediaHealth.careSettings.mockResolvedValue({ putBackFoundFiles: false, clearGonePreviews: true });
+        context.mediaHealth.placeUntrackedFile.mockResolvedValue({
+          outcome: 'spare',
+          assetId: 'asset-2',
+          ownerId: OTHER,
+        });
+        return context;
+      };
+
+      it.each([photo, orphan])('when it is found: %s', async (path) => {
+        const { sort, found } = off();
+        await expect(sort([path])).resolves.toEqual([]);
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ path, outcome: 'needs', reason: 'asked', ownerId: OTHER }),
+        );
+      });
+
+      it.each([
+        [photo, USER],
+        [orphan, null],
+      ])(
+        'also when it was recorded as another’s before, without losing what it waits for: %s',
+        async (path, ownerId) => {
+          const { sort, found, crypto } = off();
+          found.getByPaths.mockResolvedValue([
+            remembered({ path, ownerId, outcome: 'needs', reason: 'over-limit', assetId: null }),
+          ]);
+          await expect(sort([path])).resolves.toEqual([]);
+          expect(crypto.hashFileDigests).not.toHaveBeenCalled();
+          expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ path, outcome: 'needs', reason: 'over-limit', ownerId: OTHER }),
+          );
+        },
+      );
+
+      it('and an unchanged file that is nobody else’s is not written again', async () => {
+        const { sort, found, mediaHealth } = off();
+        mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'no-match' });
+        found.getByPaths.mockResolvedValue([remembered({ outcome: 'needs', reason: 'asked' })]);
+        await sort([photo]);
+        expect(found.upsert).not.toHaveBeenCalled();
+      });
+
+      it('but one its account permanently deleted is left alone', async () => {
+        const { sort, found, mediaHealth } = off();
+        mediaHealth.placeUntrackedFile.mockResolvedValue({ outcome: 'was-deleted' });
+        await sort([photo]);
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ outcome: 'left', reason: null, ownerId: USER }),
+        );
+      });
     });
 
     it('lists a file that does not decode as one that won’t open', async () => {

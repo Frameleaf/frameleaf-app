@@ -299,6 +299,15 @@ export class FoundFilesService {
 
     // what was recorded speaks for these contents, also when only the file's modified time changed since
     const matchOnly = amongCopies || (!!known?.sha256?.equals(digests.sha256) && isAnothers(recorded, owner));
+    const place = (options: Parameters<MediaHealthService['placeUntrackedFile']>[5]) =>
+      this.mediaHealthService.placeUntrackedFile(
+        owner ?? null,
+        path,
+        settled.mtime,
+        digests,
+        owner ? (added.get(owner.id) ?? 0) : 0,
+        options,
+      );
     /** The row stays as it is, for the file as it is now. */
     const keep = async (): Promise<Sorted> => {
       if (!unchanged && amongCopies) {
@@ -315,14 +324,26 @@ export class FoundFilesService {
       }
       return known?.outcome === 'needs' ? 'needs' : 'skipped';
     };
-    if (!putBack) {
-      if (matchOnly || (unchanged && !readBySearch)) {
-        // FL-2458: sorted before, and whose it is is part of that answer
+    if (!putBack && matchOnly) {
+      // FL-2458: whose it is is recorded already, or it is not listed at all
+      return keep();
+    }
+    // FL-2458: with putting back switched off the file is only compared, to learn whose photo it is
+    const placement = await place(
+      putBack ? { checkOpens: true, ...(matchOnly && { matchOnly }) } : { compareOnly: true },
+    );
+    const ownerId = ownerOf(placement, about.ownerId);
+    if (!putBack && placement.outcome !== 'was-deleted') {
+      if (unchanged && !readBySearch) {
+        if (ownerId !== about.ownerId && ownerId !== known.ownerId) {
+          await this.foundFileRepository.upsert({ ...this.remembered(known), ownerId });
+        }
         return keep();
       }
       // FL-1537: switched off, so the file is read and remembered, and waits to be asked
       await this.foundFileRepository.upsert({
         ...about,
+        ownerId,
         sha1: digests.sha1,
         sha256: digests.sha256,
         outcome: 'needs',
@@ -334,14 +355,6 @@ export class FoundFilesService {
       return 'needs';
     }
 
-    const placement = await this.mediaHealthService.placeUntrackedFile(
-      owner ?? null,
-      path,
-      settled.mtime,
-      digests,
-      owner ? (added.get(owner.id) ?? 0) : 0,
-      { checkOpens: true, ...(matchOnly && { matchOnly }) },
-    );
     if (placement.outcome === 'no-match') {
       return keep();
     }
@@ -349,7 +362,6 @@ export class FoundFilesService {
       added.set(owner.id, (added.get(owner.id) ?? 0) + digests.sizeInBytes);
     }
     const { outcome, reason } = OUTCOME[placement.outcome];
-    const ownerId = ownerOf(placement, about.ownerId);
     if (unchanged && known.outcome === outcome && known.reason === reason && known.ownerId === ownerId) {
       // the same file with the same answer: nothing new to remember
       return outcome;
