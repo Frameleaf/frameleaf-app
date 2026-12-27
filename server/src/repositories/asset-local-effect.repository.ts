@@ -15,6 +15,7 @@ import { queueExecution } from 'src/queue/context.js';
 import { SqlQueueStore } from 'src/queue/store.js';
 import { QUEUE_TIMING } from 'src/queue/types.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { EDIT_FAMILY_LIMIT } from 'src/repositories/icloud-edit-transaction.js';
 import { DB } from 'src/schema/index.js';
 import { checkAccess } from 'src/utils/access.js';
 import { isLocked } from 'src/utils/locked.js';
@@ -112,7 +113,7 @@ export class AssetLocalEffectRepository {
   /** Asset rows are already exclusively fenced, so final interactive insertion cannot escape. */
   static async selectLockedAdmissions(db: Kysely<DB>, assetIds: string[]): Promise<LockedCascade> {
     const ids = [...new Set(assetIds)].sort();
-    if (ids.length > 100 || ids.some((id) => !isStudioUuid(id))) unavailable();
+    if (ids.length > EDIT_FAMILY_LIMIT || ids.some((id) => !isStudioUuid(id))) unavailable();
     if (ids.length === 0) return { assetIds: [], interactiveAdmissions: [] };
     const { rows } = await sql<
       LockedCascade['interactiveAdmissions'][number]
@@ -138,10 +139,10 @@ export class AssetLocalEffectRepository {
       .map((stack) => ({ ...stack, memberAssetIds: [...new Set(stack.memberAssetIds)].sort() }))
       .sort((a, b) => a.stackId.localeCompare(b.stackId));
     if (
-      assets.length > 100 ||
-      stacks.length > 100 ||
+      assets.length > EDIT_FAMILY_LIMIT ||
+      stacks.length > EDIT_FAMILY_LIMIT ||
       new Set(assets.map((a) => a.assetId)).size !== assets.length ||
-      stacks.some((s) => s.memberAssetIds.length > 100)
+      stacks.some((s) => s.memberAssetIds.length > EDIT_FAMILY_LIMIT)
     )
       unavailable();
     const lockedCascade = input.lockedCascade
@@ -154,7 +155,7 @@ export class AssetLocalEffectRepository {
       : undefined;
     if (
       lockedCascade &&
-      (lockedCascade.assetIds.length > 100 ||
+      (lockedCascade.assetIds.length > EDIT_FAMILY_LIMIT ||
         lockedCascade.interactiveAdmissions.length > 10_000 ||
         new Set(lockedCascade.interactiveAdmissions.map((row) => row.id)).size !==
           lockedCascade.interactiveAdmissions.length ||

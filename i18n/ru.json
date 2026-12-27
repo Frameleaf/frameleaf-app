@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Не входит в стопку",
   "frameleaf_bulk_reason_rule_disabled": "Правило отключено",
   "frameleaf_bulk_reason_scope_unsupported": "Выбор всех совпадений здесь недоступен. Выберите нужные элементы вручную.",
+  "frameleaf_bulk_reason_stack_changed": "Некоторые из этих фото изменились. Обновите страницу и повторите попытку.",
+  "frameleaf_bulk_reason_stack_too_large": "Слишком много фото для одной стопки. Выберите меньше и повторите попытку.",
   "frameleaf_bulk_reason_text_query_unsupported": "Выбор всех совпадений недоступен для этого поиска. Выберите нужные элементы вручную.",
   "frameleaf_bulk_reason_unknown": "Сервер не смог выполнить операцию для этого элемента",
   "frameleaf_bulk_reason_validation": "Сервер отклонил этот элемент",

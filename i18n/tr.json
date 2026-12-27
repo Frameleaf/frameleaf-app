@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Bir yığının parçası değil",
   "frameleaf_bulk_reason_rule_disabled": "Kural kapalı",
   "frameleaf_bulk_reason_scope_unsupported": "Eşleşenlerin tümünü seçme burada kullanılamıyor. Bunun yerine istediğiniz öğeleri seçin.",
+  "frameleaf_bulk_reason_stack_changed": "Bu fotoğraflardan bazıları değişti. Sayfayı yenileyip tekrar deneyin.",
+  "frameleaf_bulk_reason_stack_too_large": "Tek bir yığın için çok fazla fotoğraf var. Daha az seçip tekrar deneyin.",
   "frameleaf_bulk_reason_text_query_unsupported": "Eşleşenlerin tümünü seçme bu arama için kullanılamıyor. Bunun yerine istediğiniz öğeleri seçin.",
   "frameleaf_bulk_reason_unknown": "Sunucu bunu tamamlayamadı",
   "frameleaf_bulk_reason_validation": "Sunucu bunu reddetti",

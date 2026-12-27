@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Không thuộc nhóm xếp chồng nào",
   "frameleaf_bulk_reason_rule_disabled": "Quy tắc đang tắt",
   "frameleaf_bulk_reason_scope_unsupported": "Tính năng chọn tất cả mục khớp không khả dụng tại đây. Hãy tự chọn các mục bạn muốn.",
+  "frameleaf_bulk_reason_stack_changed": "Một số ảnh này đã thay đổi. Hãy làm mới trang rồi thử lại.",
+  "frameleaf_bulk_reason_stack_too_large": "Quá nhiều ảnh cho một chồng. Hãy chọn ít hơn rồi thử lại.",
   "frameleaf_bulk_reason_text_query_unsupported": "Tính năng chọn tất cả mục khớp không khả dụng cho tìm kiếm này. Hãy tự chọn các mục bạn muốn.",
   "frameleaf_bulk_reason_unknown": "Máy chủ không thể hoàn thành mục này",
   "frameleaf_bulk_reason_validation": "Máy chủ đã từ chối mục này",

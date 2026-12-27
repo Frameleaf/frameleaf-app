@@ -8,6 +8,12 @@ import { DB } from 'src/schema/index.js';
 import { withEffectiveConfigRead } from 'src/utils/config.js';
 import { parseCloudIdentifier } from 'src/utils/icloud-identity.js';
 
+/**
+ * The most photos, or iCloud items, one edit family may hold. A family takes in whole stacks and every selected photo,
+ * so this is also the largest stack that may include an iCloud photo. It bounds the locks one transaction takes.
+ */
+export const EDIT_FAMILY_LIMIT = 1000;
+
 type Family = { items: string[]; assetIds: string[] };
 type Binding = { family: Family; epoch?: { epoch: number; digest: string; trashEnabled: boolean } };
 const bindings = new WeakMap<Transaction<DB>, Binding>();
@@ -43,7 +49,7 @@ async function discover(db: Kysely<DB>, ownerId: string, seed: Family): Promise<
     UNION SELECT id,NULL FROM owned ORDER BY id`.execute(db);
     const nextItems = sorted([...items, ...rows.flatMap((row) => (row.item ? [row.item] : []))]);
     const nextAssets = sorted([...assetIds, ...rows.map((row) => row.id)]);
-    if (nextItems.length > 100 || (nextItems.length > 0 && nextAssets.length > 100))
+    if (nextItems.length > EDIT_FAMILY_LIMIT || (nextItems.length > 0 && nextAssets.length > EDIT_FAMILY_LIMIT))
       throw new ConflictException('edit_family_too_large');
     if (JSON.stringify([items, assetIds]) === JSON.stringify([nextItems, nextAssets])) return { items, assetIds };
     items = nextItems;
@@ -193,10 +199,10 @@ export async function associatedSeeds(db: Kysely<DB>, ownerId: string, ids: stri
       OR base."livePhotoVideoId"=selected.id OR selected."livePhotoVideoId"=base.id
       OR base.id IN (SELECT source."assetId" FROM studio_export_version_source source JOIN studio_export_version result ON result.id=source."versionId" WHERE result."resultAssetId"=selected.id AND result.state='published'))
     JOIN icloud_edit_version version ON version."ownerId"=base."ownerId" AND version."assetId"=base.id
-    WHERE selected."ownerId"=${ownerId}::uuid AND selected.id=ANY(${ids}::uuid[]) ORDER BY selected.id,version.item LIMIT 101`.execute(
+    WHERE selected."ownerId"=${ownerId}::uuid AND selected.id=ANY(${ids}::uuid[]) ORDER BY selected.id,version.item LIMIT ${EDIT_FAMILY_LIMIT + 1}`.execute(
     db,
   );
-  if (rows.length > 100) throw new ConflictException('edit_family_too_large');
+  if (rows.length > EDIT_FAMILY_LIMIT) throw new ConflictException('edit_family_too_large');
   return {
     items: [...new Set(rows.map((row) => row.item))].sort(),
     assetIds: [...new Set(rows.map((row) => row.id))].sort(),

@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "কোনো স্ট্যাকের অংশ নয়",
   "frameleaf_bulk_reason_rule_disabled": "নিয়মটি বন্ধ করা আছে",
   "frameleaf_bulk_reason_scope_unsupported": "এখানে 'মিলে যাওয়া সবকিছু নির্বাচন করুন' সুবিধাটি উপলব্ধ নয়। এর বদলে আপনার প্রয়োজনীয় আইটেমগুলো নির্বাচন করুন।",
+  "frameleaf_bulk_reason_stack_changed": "এই ছবিগুলোর কয়েকটি বদলে গেছে। পৃষ্ঠাটি রিফ্রেশ করে আবার চেষ্টা করুন।",
+  "frameleaf_bulk_reason_stack_too_large": "একটি স্ট্যাকের জন্য ছবির সংখ্যা খুব বেশি। কম ছবি বেছে আবার চেষ্টা করুন।",
   "frameleaf_bulk_reason_text_query_unsupported": "এই অনুসন্ধানের জন্য 'মিলে যাওয়া সবকিছু নির্বাচন করুন' সুবিধাটি উপলব্ধ নয়। এর বদলে আপনার প্রয়োজনীয় আইটেমগুলো নির্বাচন করুন।",
   "frameleaf_bulk_reason_unknown": "সার্ভার এটি সম্পূর্ণ করতে পারেনি",
   "frameleaf_bulk_reason_validation": "সার্ভার এটি প্রত্যাখ্যান করেছে",

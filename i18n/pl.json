@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Nie jest częścią stosu",
   "frameleaf_bulk_reason_rule_disabled": "Reguła jest wyłączona",
   "frameleaf_bulk_reason_scope_unsupported": "Zaznaczanie wszystkiego, co pasuje, nie jest tu dostępne. Zaznacz zamiast tego potrzebne elementy.",
+  "frameleaf_bulk_reason_stack_changed": "Niektóre z tych zdjęć się zmieniły. Odśwież stronę i spróbuj ponownie.",
+  "frameleaf_bulk_reason_stack_too_large": "To za dużo zdjęć na jeden stos. Wybierz mniej i spróbuj ponownie.",
   "frameleaf_bulk_reason_text_query_unsupported": "Zaznaczanie wszystkiego, co pasuje, nie jest dostępne dla tego wyszukiwania. Zaznacz zamiast tego potrzebne elementy.",
   "frameleaf_bulk_reason_unknown": "Serwer nie mógł ukończyć tego elementu",
   "frameleaf_bulk_reason_validation": "Serwer odrzucił ten element",

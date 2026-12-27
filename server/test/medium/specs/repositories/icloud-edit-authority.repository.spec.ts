@@ -1627,6 +1627,64 @@ describe('administrative iCloud edit authority', () => {
     ).toBeNull();
   });
 
+  it('stacks, re-covers and unstacks more than 100 photos that include iCloud ones', async () => {
+    const f = await fixture();
+    const others: string[] = [];
+    for (let index = 0; index < 120; index++) {
+      const { asset } = await f.ctx.newAsset({ ownerId: f.user.id });
+      const item = randomUUID().toUpperCase();
+      await identities.recordDevice({
+        ownerId: f.user.id,
+        assetId: asset.id,
+        parsed: { cplAssetRecordName: item, cplMasterRecordName: 'AQohY6yKZR0+tXlMi9FUQ82zySGo' },
+        cloudIdentifier: item + ':001:AQohY6yKZR0+tXlMi9FUQ82zySGo',
+        role: 'original',
+        editVersion: '',
+        sha256: digest(asset.id),
+        claimId: null,
+        deviceKey: f.deviceKey,
+        metadata: {},
+      });
+      others.push(asset.id);
+    }
+    const stacks = new StackRepository(db);
+    const members = () => db.selectFrom('asset').select('id').where('ownerId', '=', f.user.id);
+    const stack = await stacks.create({ ownerId: f.user.id }, [f.asset.id, ...others], f.auth);
+    expect(await members().where('stackId', '=', stack.id).execute()).toHaveLength(121);
+    await stacks.update(stack.id, { primaryAssetId: others[0] }, {}, f.auth);
+    await stacks.delete(stack.id, f.auth);
+    expect(await members().where('stackId', 'is not', null).execute()).toEqual([]);
+    const effects = await db
+      .selectFrom('asset_local_effect')
+      .select('bundle')
+      .where('ownerId', '=', f.user.id)
+      .execute();
+    expect(effects).toHaveLength(3);
+  });
+
+  it("changes the cover of an edited photo's stack while a stack-mate is being permanently deleted", async () => {
+    const f = await fixture();
+    const { asset: kept } = await f.ctx.newAsset({ ownerId: f.user.id });
+    const { asset: removed } = await f.ctx.newAsset({ ownerId: f.user.id });
+    const stacks = new StackRepository(db);
+    const stack = await stacks.create({ ownerId: f.user.id }, [f.asset.id, kept.id, removed.id], f.auth);
+    await db
+      .updateTable('asset')
+      .set({ status: AssetStatus.Deleted, deletedAt: new Date() })
+      .where('id', '=', removed.id)
+      .execute();
+    await stacks.update(stack.id, { primaryAssetId: kept.id }, {}, f.auth);
+    const effect = await db
+      .selectFrom('asset_local_effect')
+      .select('bundle')
+      .where('ownerId', '=', f.user.id)
+      .orderBy('sequence', 'desc')
+      .executeTakeFirstOrThrow();
+    expect(effect.bundle.stacks).toEqual([
+      { stackId: stack.id, primaryAssetId: kept.id, memberAssetIds: [f.asset.id, kept.id].sort() },
+    ]);
+  });
+
   it('C2 RED: ordinary associated Trash and restore commit distinct ordered intents without changing authority or primary', async () => {
     const f = await fixture();
     const trash = new TrashRepository(db);

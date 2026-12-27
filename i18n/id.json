@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Bukan bagian dari tumpukan",
   "frameleaf_bulk_reason_rule_disabled": "Aturan dinonaktifkan",
   "frameleaf_bulk_reason_scope_unsupported": "Pilih semua yang cocok tidak tersedia di sini. Pilih item yang Anda inginkan secara langsung.",
+  "frameleaf_bulk_reason_stack_changed": "Beberapa foto ini telah berubah. Muat ulang halaman dan coba lagi.",
+  "frameleaf_bulk_reason_stack_too_large": "Terlalu banyak foto untuk satu tumpukan. Pilih lebih sedikit dan coba lagi.",
   "frameleaf_bulk_reason_text_query_unsupported": "Pilih semua yang cocok tidak tersedia untuk pencarian ini. Pilih item yang Anda inginkan secara langsung.",
   "frameleaf_bulk_reason_unknown": "Server tidak dapat menyelesaikan item ini",
   "frameleaf_bulk_reason_validation": "Server menolak item ini",

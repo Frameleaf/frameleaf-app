@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "Ikke en del af en stak",
   "frameleaf_bulk_reason_rule_disabled": "Reglen er slået fra",
   "frameleaf_bulk_reason_scope_unsupported": "Vælg alt, der matcher, er ikke tilgængeligt her. Vælg i stedet de elementer, du vil have.",
+  "frameleaf_bulk_reason_stack_changed": "Nogle af disse billeder er ændret. Opdater siden, og prøv igen.",
+  "frameleaf_bulk_reason_stack_too_large": "Det er for mange billeder til én stak. Vælg færre, og prøv igen.",
   "frameleaf_bulk_reason_text_query_unsupported": "Vælg alt, der matcher, er ikke tilgængeligt for denne søgning. Vælg i stedet de elementer, du vil have.",
   "frameleaf_bulk_reason_unknown": "Serveren kunne ikke gennemføre dette element",
   "frameleaf_bulk_reason_validation": "Serveren afviste dette element",

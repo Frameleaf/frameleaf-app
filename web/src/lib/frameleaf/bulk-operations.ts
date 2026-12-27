@@ -58,6 +58,7 @@ import type { LibraryViewState } from '$lib/frameleaf/library-session';
 import { handledLockedKeyError } from '$lib/frameleaf/locked-key-prompt';
 import { keptInBoards, trashScope } from '$lib/frameleaf/search-context';
 import { invalidateTags } from '$lib/frameleaf/tag-store';
+import { getServerErrorMessage } from '$lib/utils/handle-error';
 
 /**
  * Execution of the Frameleaf selection bar's bulk actions (FL-32).
@@ -326,6 +327,17 @@ const failed = (id: string, error: unknown): BulkOutcome => ({
   reasonKey: 'frameleaf_bulk_reason_failed',
   message: errorMessage(error),
 });
+/** Why the server refused a stack, for the codes a person can act on. */
+const STACK_REFUSALS: Partial<Record<string, Translations>> = {
+  edit_family_too_large: 'frameleaf_bulk_reason_stack_too_large',
+  edit_family_unstable: 'frameleaf_bulk_reason_stack_changed',
+  edit_evidence_unavailable: 'frameleaf_bulk_reason_stack_changed',
+  edit_manual_stack_conflict: 'frameleaf_bulk_reason_stack_changed',
+};
+const stackFailed = (id: string, error: unknown): BulkOutcome => {
+  const message = getServerErrorMessage(error) ?? errorMessage(error);
+  return { ...failed(id, error), message, reasonKey: STACK_REFUSALS[message] ?? 'frameleaf_bulk_reason_failed' };
+};
 const skipped = (id: string, reasonKey: Translations): BulkOutcome => ({ id, status: 'skipped', reasonKey });
 
 const isOutcomeList = (value: unknown): value is BulkOutcome[] =>
@@ -1135,7 +1147,7 @@ export const runBulkAction = async (
           payload: { stackIds: [stack.id] },
         }));
       } catch (error) {
-        return finish({ outcomes: ordered.map((id) => failed(id, error)), cancelled: false });
+        return finish({ outcomes: ordered.map((id) => stackFailed(id, error)), cancelled: false });
       }
     }
     case 'unstack': {

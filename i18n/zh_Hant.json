@@ -5680,6 +5680,8 @@
   "frameleaf_bulk_reason_not_stacked": "不屬於任何堆疊",
   "frameleaf_bulk_reason_rule_disabled": "該規則已關閉",
   "frameleaf_bulk_reason_scope_unsupported": "此處不提供「選取所有符合項目」。請改為手動選取想要的項目。",
+  "frameleaf_bulk_reason_stack_changed": "其中有些相片已變更。請重新整理頁面後再試一次。",
+  "frameleaf_bulk_reason_stack_too_large": "一個堆疊放不下這麼多相片。請減少選取後再試一次。",
   "frameleaf_bulk_reason_text_query_unsupported": "此搜尋不提供「選取所有符合項目」。請改為手動選取想要的項目。",
   "frameleaf_bulk_reason_unknown": "伺服器無法完成此項目的處理",
   "frameleaf_bulk_reason_validation": "伺服器拒絕了此項目",
