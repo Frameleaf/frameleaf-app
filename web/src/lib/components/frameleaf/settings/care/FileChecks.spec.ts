@@ -210,9 +210,19 @@ describe('File checks (FL-366)', () => {
       expect(section.getByText('96 XMP files')).toBeInTheDocument();
       expect(section.getByRole('button', { name: 'Clear this list' })).toBeInTheDocument();
       expect(section.queryByRole('button', { name: 'See the missing photos' })).toBeNull();
+      // a restore brings back originals only, so there is nothing for it to do here
+      expect(section.queryByRole('button', { name: 'Restore from a backup' })).toBeNull();
 
       expect(missingCheck().getByText('None missing')).toBeInTheDocument();
       expect(missingCheck().getByText('And 96 other files')).toBeInTheDocument();
+    });
+
+    it('never says no file is missing beside other missing files when a photo is damaged', async () => {
+      kinds(0, 96, 0, { damaged: 5 });
+
+      expect(await hero().findByRole('heading', { name: '5 files need attention' })).toBeInTheDocument();
+      expect(hero().getByText(/^96 missing files are not photos/)).toBeInTheDocument();
+      expect(hero().queryByText(/No file is missing/)).toBeNull();
     });
 
     it('keeps the plain list when every missing file is an original', async () => {
@@ -235,6 +245,7 @@ describe('File checks (FL-366)', () => {
       expect(await screen.findByRole('heading', { name: '1,204 missing files' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Missing Files' })).toBeNull();
       expect(screen.getByText(/Until then the photos stay in your library and in their albums\./)).toBeInTheDocument();
+      expect(missingCheck().getByText('1,204 found')).toBeInTheDocument();
       expect(screen.queryByText(/Trash/)).toBeNull();
     });
 

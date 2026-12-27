@@ -376,7 +376,8 @@
             ? $t('frameleaf_care_fc_hero_missing', { values: { count: missing } })
             : $t('frameleaf_care_fc_hero_attention', { values: { count: problems } }),
           body: [
-            missing + damaged > 0 && !onlyMissing
+            // beside other missing files "No file is missing" would be untrue; the title counts the damaged ones
+            missing + damaged > 0 && !onlyMissing && !(split && missing === 0)
               ? $t('frameleaf_care_fc_hero_attention_body', { values: { missing, damaged } })
               : '',
             split
@@ -555,7 +556,9 @@
   const checkStatus = (check: Check): { tone: KitTone; status: string; note: string } => {
     const listed =
       check.type === IntegrityReport.MissingFile
-        ? missing
+        ? unplugged
+          ? allMissing
+          : missing
         : check.type === IntegrityReport.ChecksumMismatch
           ? damaged + unreadable
           : count(check.type);
@@ -716,8 +719,8 @@
         <div class="actions">
           {#if missing > 0}
             <Button onclick={() => goto(problemFiles)}>{$t('frameleaf_care_fc_kinds_see')}</Button>
+            <Button onclick={() => goto(restoreUrl('missing'))}>{$t('frameleaf_care_fc_restore')}</Button>
           {/if}
-          <Button onclick={() => goto(restoreUrl('missing'))}>{$t('frameleaf_care_fc_restore')}</Button>
           {@render clearButton(IntegrityReport.MissingFile)}
         </div>
       </Section>

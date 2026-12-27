@@ -89,7 +89,7 @@ test.describe('File integrity checks and reports', () => {
 
     await findingRow(page, targetPath).getByRole('button', { name: 'Delete file' }).click();
     const confirmModal = page.getByRole('dialog', { name: 'Delete this file from disk?' });
-    await expect(confirmModal).toContainText('The file is deleted from disk.');
+    await expect(confirmModal).toContainText('It may be the only copy.');
     await confirmModal.getByRole('button', { name: 'Delete file', exact: true }).click();
 
     await expect(findingRow(page, targetPath)).toHaveCount(0);

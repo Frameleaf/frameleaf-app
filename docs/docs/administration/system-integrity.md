@@ -14,7 +14,7 @@ Review findings on **Settings → Library care → File checks**, where you can 
 
 ### Interpreting Common Findings {#common-causes}
 
-- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. No button deletes the whole list. Frameleaf reads each file once and sorts it by itself, and **Photos found on the drive** shows what each one is. In the list itself, **Delete file** removes one file at a time, and asks first.
+- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. File checks has no button that deletes the whole list. Frameleaf reads each file once and sorts it by itself, and **Photos found on the drive** shows what each one is. In the list itself, **Delete file** removes one file at a time, and asks first.
 
   :::info Regenerating derived files
   Run the missing-items jobs for thumbnails and encoded videos under **Settings → Computers & background work → Background work** and monitor server logs for any decode failures.

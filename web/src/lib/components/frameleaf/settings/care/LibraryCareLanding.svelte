@@ -374,6 +374,8 @@
   );
   const stray = $derived(integrity?.stray ?? 0);
   const attention = $derived(problemCounts.total + stray);
+  /** FL-2465: XMP and other files are no problem count, but with some missing the row can't say nothing is wrong. */
+  const toLookAt = $derived(attention || problemCounts.otherMissing);
   // FL-2069: the sidebar's count on Settings follows what this page just read.
   $effect(() => {
     if (loaded && (integrity || (summary && !isAdmin))) {
@@ -860,10 +862,10 @@
           icon={mdiFileSearchOutline}
           name={$t('frameleaf_carehome_row_checks')}
           detail={$t('frameleaf_carehome_row_checks_detail')}
-          tone={loaded ? filesFact.tone : 'off'}
+          tone={loaded && toLookAt === attention ? filesFact.tone : 'off'}
           status={loaded
-            ? attention > 0
-              ? $t('frameleaf_carehome_row_checks_found', { values: { count: attention } })
+            ? toLookAt > 0
+              ? $t('frameleaf_carehome_row_checks_found', { values: { count: toLookAt } })
               : lastChecked
                 ? $t('frameleaf_carehome_row_checks_ok')
                 : $t('frameleaf_carehome_not_checked')
