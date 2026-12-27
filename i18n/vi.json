@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Hiệu ứng",
   "frameleaf_editor_group_history": "Hoàn tác và làm lại",
   "frameleaf_editor_group_light": "Nhẹ",
+  "frameleaf_editor_hdr_color_note": "Ảnh này là HDR nên chưa thể hiển thị đường cong và từng màu riêng.",
   "frameleaf_editor_histogram_approximate": "Gần đúng",
   "frameleaf_editor_histogram_from_render": "Chính xác",
   "frameleaf_editor_histogram_hdr": "Biểu đồ tần suất HDR: mức stop so với điểm trắng tham chiếu",

@@ -6,6 +6,7 @@ import { isIPv4 } from 'node:net';
 import { basename, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import sharp from 'sharp';
 import z from 'zod';
 import type { Transaction } from 'kysely';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
@@ -68,8 +69,10 @@ import {
   desktopDescriptionRuntimeOptions,
 } from 'src/utils/desktop-description.js';
 import { desktopFaceRuntimeOptions, faceEntries } from 'src/utils/desktop-face.js';
+import { INPAINT_HIGH_MODEL_NAME } from 'src/utils/desktop-gpu-policy.js';
 import { desktopOcrRuntimeOptions, ocrEntries } from 'src/utils/desktop-ocr.js';
 import { parseBoundFaceResult } from 'src/utils/face-result.js';
+import { prepareDesktopGenerative } from 'src/utils/generative-edit.js';
 import { deferForLockedKey, readPlainFile } from 'src/utils/locked-read.js';
 import { MODEL_DOWNLOAD_KEY_HEADER } from 'src/utils/model-download-key.js';
 import { canonicalJson } from 'src/utils/object.js';
@@ -362,6 +365,7 @@ export const TRANSLATE_MODEL_NAME = 'frameleaf-translate';
 export const VOICE_CLEANUP_MODEL_NAME = 'frameleaf-voice-cleanup';
 export const SUBJECT_MATTE_MODEL_NAME = 'frameleaf-florence2-sam2.1';
 export const INPAINT_MODEL_NAME = 'frameleaf-inpaint';
+const INPAINT_HIGH_WARM_UP_MS = 60 * 60 * 1000;
 export const SCAN_SPLIT_MODEL_NAME = 'frameleaf-scan-split';
 
 export class TranscriptionUnavailableError extends Error {}
@@ -1190,11 +1194,17 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return faces;
   }
 
-  async inpaint(selection: MlSelection | null, image: Buffer, mask: Buffer, signal?: AbortSignal): Promise<Buffer> {
+  async inpaint(
+    selection: MlSelection | null,
+    image: Buffer,
+    mask: Buffer,
+    signal?: AbortSignal,
+    modelName = INPAINT_MODEL_NAME,
+  ): Promise<Buffer> {
     if (selection?.desktopTask) {
       const raw = await selection.desktopTask({
-        workload: 'inpaint',
-        modelName: INPAINT_MODEL_NAME,
+        workload: modelName === INPAINT_HIGH_MODEL_NAME ? 'object-removal' : 'inpaint',
+        modelName,
         input: { text: JSON.stringify({ image: image.toString('base64'), mask: mask.toString('base64') }) },
         priority: 10,
       });
@@ -1216,10 +1226,46 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       }
       return Buffer.from(encoded, 'base64');
     }
-    return this.inpaintLocal(image, mask, signal);
+    return this.inpaintLocal(image, mask, signal, modelName);
   }
 
-  async inpaintLocal(image: Buffer, mask: Buffer, signal?: AbortSignal): Promise<Buffer> {
+  private inpaintHighWarmUp?: Promise<void>;
+
+  /**
+   * Whether the local worker can run the high Remove model now. A worker that could, but has not downloaded it,
+   * starts on it here with a blank picture, so a later Remove finds it ready.
+   */
+  async isInpaintHighReady(): Promise<boolean> {
+    const status = await this.localTaskStatus(INPAINT_HIGH_MODEL_NAME);
+    if (status.available && !status.ready && !this.inpaintHighWarmUp) {
+      this.inpaintHighWarmUp = this.warmUpInpaintHigh()
+        .catch((error: unknown) => this.logger.warn(`The better Remove model is not ready: ${error}`))
+        .finally(() => (this.inpaintHighWarmUp = undefined));
+    }
+    return status.available && status.ready;
+  }
+
+  private async warmUpInpaintHigh() {
+    const blank = (background: string) =>
+      sharp({ create: { width: 64, height: 64, channels: 3, background } })
+        .png()
+        .toBuffer();
+    await this.inpaintLocal(
+      await blank('#888'),
+      await blank('#fff'),
+      undefined,
+      INPAINT_HIGH_MODEL_NAME,
+      INPAINT_HIGH_WARM_UP_MS,
+    );
+  }
+
+  async inpaintLocal(
+    image: Buffer,
+    mask: Buffer,
+    signal?: AbortSignal,
+    modelName = INPAINT_MODEL_NAME,
+    timeoutMs = 120_000,
+  ): Promise<Buffer> {
     if (!this.config.enabled) {
       throw new InpaintUnavailableError('Local machine learning is disabled');
     }
@@ -1235,11 +1281,11 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     }
 
     const form = new FormData();
-    form.append('entries', JSON.stringify({ inpaint: { visual: { modelName: INPAINT_MODEL_NAME, options: {} } } }));
+    form.append('entries', JSON.stringify({ inpaint: { visual: { modelName, options: {} } } }));
     form.append('image', new Blob([new Uint8Array(image)]));
     form.append('mask', new Blob([new Uint8Array(mask)]));
 
-    const deadline = AbortSignal.timeout(120_000);
+    const deadline = AbortSignal.timeout(timeoutMs);
     const response = await fetch(endpoint, {
       method: 'POST',
       body: form,
@@ -2252,6 +2298,12 @@ export class MachineLearningRepository implements RestorationInference, OnModule
   }
 
   async generativeEditStatusLocal(): Promise<GenerativeEditStatus> {
+    const { available, reason } = await this.localTaskStatus('generative-edit');
+    return { available, reason };
+  }
+
+  /** What the local worker's `/capabilities` says about one graphics-card task. */
+  private async localTaskStatus(name: string): Promise<GenerativeEditStatus & { ready: boolean }> {
     try {
       const { url, base } = await this.resolveLocalGenerativeWorker();
       const response = await fetch(new URL('capabilities', base), {
@@ -2261,31 +2313,39 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       });
       if (!response.ok) {
         await response.body?.cancel();
-        return { available: false, reason: 'unreachable' };
+        return { available: false, ready: false, reason: 'unreachable' };
       }
 
       const parsed = z
         .object({
           tasks: z
-            .object({
-              'generative-edit': z
-                .object({ available: z.boolean(), reason: z.string().max(64).nullable().optional() })
+            .looseObject({
+              [name]: z
+                .object({
+                  available: z.boolean(),
+                  ready: z.boolean().optional(),
+                  reason: z.string().max(64).nullable().optional(),
+                })
                 .optional(),
             })
             .optional(),
         })
         .safeParse(await this.readDiagnosticJson(response));
 
-      const task = parsed.success ? parsed.data.tasks?.['generative-edit'] : undefined;
+      const task = parsed.success ? parsed.data.tasks?.[name] : undefined;
       if (!task) {
-        return { available: false, reason: 'not-supported' };
+        return { available: false, ready: false, reason: 'not-supported' };
       }
-      return { available: task.available, reason: task.available ? null : (task.reason ?? 'unavailable') };
+      return {
+        available: task.available,
+        ready: task.ready ?? task.available,
+        reason: task.available ? null : (task.reason ?? 'unavailable'),
+      };
     } catch (error) {
       if (error instanceof GenerativeEditUnavailableError) {
-        return { available: false, reason: error.reason };
+        return { available: false, ready: false, reason: error.reason };
       }
-      return { available: false, reason: 'unreachable' };
+      return { available: false, ready: false, reason: 'unreachable' };
     }
   }
 
@@ -2295,49 +2355,26 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     signal?: AbortSignal,
   ): Promise<GenerativeEditResult> {
     if (selection?.desktopTask) {
+      const { request, finish } = await prepareDesktopGenerative(input);
       const raw = await selection.desktopTask({
         workload: 'generative-edit',
         modelName: 'qwen-image-2.1',
         input: {
           text: JSON.stringify({
-            params: input.params,
-            image: input.image.toString('base64'),
-            ...(input.mask ? { mask: input.mask.toString('base64') } : {}),
-            ...(input.reference ? { reference: input.reference.toString('base64') } : {}),
-            ...(input.referenceMask ? { referenceMask: input.referenceMask.toString('base64') } : {}),
+            params: request.params,
+            image: request.image.toString('base64'),
+            reference: request.reference?.toString('base64'),
+            referenceMask: request.referenceMask?.toString('base64'),
           }),
-        },
-        runtimeOptions: {
-          prompt: input.params.prompt,
-          ...(input.params.seed !== undefined ? { seed: input.params.seed } : {}),
         },
         priority: 10,
         timeoutMs: GENERATIVE_EDIT_TIMEOUT_MS,
       });
-      const parsed = z
-        .object({
-          base64: z.string().min(1).optional(),
-          png: z.string().min(1).optional(),
-          width: z.int().min(1).max(16_384).default(1024),
-          height: z.int().min(1).max(16_384).default(1024),
-          seed: z
-            .int()
-            .min(0)
-            .default(typeof input.params.seed === 'number' ? input.params.seed : 0),
-          model: z.string().min(1).max(120).default('qwen-image-2.1'),
-        })
+      const { png, seed, model } = z
+        .object({ png: z.string().min(1), seed: z.int().min(0), model: z.string().min(1).max(120) })
         .parse(raw);
-      const encoded = parsed.base64 ?? parsed.png;
-      if (!encoded) {
-        throw new Error('Desktop generative edit result is empty');
-      }
-      return {
-        png: Buffer.from(encoded, 'base64'),
-        width: parsed.width,
-        height: parsed.height,
-        seed: parsed.seed,
-        model: parsed.model,
-      };
+      signal?.throwIfAborted();
+      return { ...(await finish(Buffer.from(png, 'base64'))), seed, model };
     }
     return this.generativeEditLocal(input, signal);
   }

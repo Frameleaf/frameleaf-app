@@ -415,6 +415,7 @@ DESKTOP_WORKLOAD_KEYS: tuple[str, ...] = (
     "animal-embed",
     "nsfw-detection",
     "inpaint",
+    "object-removal",
     "scan-split",
     "video-moment-captions",
     "subject-matte",

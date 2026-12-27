@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "प्रभाव",
   "frameleaf_editor_group_history": "पूर्ववत करें और पुनः करें",
   "frameleaf_editor_group_light": "हल्का",
+  "frameleaf_editor_hdr_color_note": "यह फ़ोटो HDR है, इसलिए इसका कर्व और अलग-अलग रंगों के बदलाव अभी नहीं दिखाए जा सकते।",
   "frameleaf_editor_histogram_approximate": "अनुमानित",
   "frameleaf_editor_histogram_from_render": "सटीक",
   "frameleaf_editor_histogram_hdr": "HDR हिस्टोग्राम: संदर्भ सफ़ेद के सापेक्ष स्टॉप",

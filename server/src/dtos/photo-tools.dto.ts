@@ -5,6 +5,7 @@ import {
   AssetDevelopMaskFields,
   AssetDevelopMaskKind,
   DarktableDevelopRecipeSchema,
+  ImportedDevelopSettingsSchema,
   KnownAssetDevelopRecipeFields,
 } from 'src/dtos/asset-develop.dto.js';
 import { ApiCustomExtension } from 'src/enum.js';
@@ -60,9 +61,17 @@ const DevelopPresetSettingsFields = KnownAssetDevelopRecipeFields.pick({
   presetStrength: true,
 });
 
+/** A preset's tone curve and single colours. Imported sidecar settings belong to one photo, never to a preset. */
+const DevelopPresetColourSchema = ImportedDevelopSettingsSchema.pick({ curve: true, hsl: true })
+  .strip()
+  .meta({ id: 'DevelopPresetColour' });
+const presetColour = DevelopPresetColourSchema.optional().describe(
+  'Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both.',
+);
+
 /**
  * What a preset applies: every develop slider (Brilliance included, FL-233), the look and its
- * strength, and the radial and linear masks. Geometry (crop, straighten, turns, flips) is never part
+ * strength, the tone curve and single colours, and the radial and linear masks. Geometry (crop, straighten, turns, flips) is never part
  * of a preset, exactly like Copy and Paste adjustments, so applying one never reframes a photo; nor
  * are brush and subject/sky/background masks or Clean Up, which belong to one photo's content.
  * A new preset fills every setting it is not sent with its neutral value (no change).
@@ -82,6 +91,7 @@ export const NativeDevelopPresetSchema = DarktableDevelopRecipeSchema.refine(
 );
 
 export const DevelopPresetSettingsSchema = DevelopPresetSettingsFields.extend({
+  imported: presetColour,
   masks: DevelopPresetMasksSchema.default([]),
   native: NativeDevelopPresetSchema.optional(),
 }).meta({ id: 'DevelopPresetSettingsDto' });
@@ -101,6 +111,7 @@ const DevelopPresetSettingsUpdateSchema = z
         return [key, schema.description ? optional.describe(schema.description) : optional];
       }),
     ),
+    imported: presetColour,
     masks: DevelopPresetMasksSchema.optional(),
     native: NativeDevelopPresetSchema.optional(),
   })

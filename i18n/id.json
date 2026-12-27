@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Efek",
   "frameleaf_editor_group_history": "Urungkan dan ulangi",
   "frameleaf_editor_group_light": "Ringan",
+  "frameleaf_editor_hdr_color_note": "Foto ini HDR, jadi kurva dan warna satuannya belum dapat ditampilkan.",
   "frameleaf_editor_histogram_approximate": "Perkiraan",
   "frameleaf_editor_histogram_from_render": "Persis",
   "frameleaf_editor_histogram_hdr": "Histogram HDR: stop relatif terhadap putih referensi",

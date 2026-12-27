@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Mga epekto",
   "frameleaf_editor_group_history": "I-undo at i-redo",
   "frameleaf_editor_group_light": "Magaan",
+  "frameleaf_editor_hdr_color_note": "HDR ang larawang ito, kaya hindi pa maipapakita ang curve at mga indibidwal na kulay nito.",
   "frameleaf_editor_histogram_approximate": "Tinataya",
   "frameleaf_editor_histogram_from_render": "Eksakto",
   "frameleaf_editor_histogram_hdr": "HDR histogram: mga stop kaugnay ng reference white",

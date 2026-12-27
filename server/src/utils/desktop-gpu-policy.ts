@@ -41,6 +41,7 @@ export const DESKTOP_V3_WORKLOAD_KEYS = [
   'interpolation',
   'generative-edit',
   'semantic-mask',
+  'object-removal',
 ] as const;
 
 export type DesktopV3WorkloadKey = (typeof DESKTOP_V3_WORKLOAD_KEYS)[number];
@@ -211,6 +212,7 @@ const WORKLOAD_TO_CATEGORY: Record<DesktopV3WorkloadKey, DesktopCategoryKey> = {
   interpolation: 'restoration',
   'generative-edit': 'restoration',
   'semantic-mask': 'restoration',
+  'object-removal': 'studio',
 };
 
 export const PRO_GPU_WORKLOAD_KEYS = new Set<DesktopV3WorkloadKey>([
@@ -220,6 +222,7 @@ export const PRO_GPU_WORKLOAD_KEYS = new Set<DesktopV3WorkloadKey>([
   'interpolation',
   'generative-edit',
   'semantic-mask',
+  'object-removal',
 ]);
 
 export const DesktopV3ModelAvailabilityReasonSchema = z
@@ -246,6 +249,7 @@ export const WORKLOAD_TO_ML_ROUTE: Record<DesktopV3WorkloadKey, MlWorkload> = {
   'voice-cleanup': MlWorkload.StudioAi,
   'music-gen': MlWorkload.StudioAi,
   inpaint: MlWorkload.StudioAi,
+  'object-removal': MlWorkload.StudioAi,
   'scan-split': MlWorkload.StudioAi,
   'subject-matte': MlWorkload.StudioAi,
   'assistant-plan': MlWorkload.StudioAi,
@@ -757,3 +761,9 @@ export async function notifyDesktopWakeListeners(deviceId: string): Promise<void
     await Promise.resolve(listener(deviceId)).catch(() => {});
   }
 }
+
+/**
+ * The high version of `inpaint` (Clean Up Remove): takes the shadow too, and needs a graphics card. Desktops run it
+ * as their own `object-removal` workload, so one without the memory for it keeps the low version.
+ */
+export const INPAINT_HIGH_MODEL_NAME = 'objectclear';

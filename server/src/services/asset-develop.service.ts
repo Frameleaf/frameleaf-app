@@ -106,12 +106,15 @@ import {
   renderDarktableHistory,
 } from 'src/utils/darktable-renderer.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { INPAINT_HIGH_MODEL_NAME } from 'src/utils/desktop-gpu-policy.js';
+import { loadDesktopModelCatalogue } from 'src/utils/desktop-model-catalogue.js';
 import {
   ARTIFACT_ID,
   type DevelopBitmap,
   applyDevelopCleanup,
   cleanupOperationBox,
   developCleanupArtifacts,
+  developFillChange,
   developFillMask,
   developFillWindow,
   normalizeStrokes,
@@ -1525,6 +1528,10 @@ export class AssetDevelopService {
     await this.requireEditableStill(assetId);
     const source = await this.assetJobRepository.getForGenerateThumbnailJob(assetId);
     if (!source || source.type !== AssetType.Image) throw new BadRequestException('Only stills have Clean Up');
+    if (dto.shadows) {
+      const better = await this.generateFillWithShadows(auth, assetId, source, dto, signal);
+      if (better) return better;
+    }
     // FL-721 (spec §8.2): a sealed original is read from a plain copy, for a viewer allowed its key
     const { image, mask, fill } = await withPlainCopy(
       source.originalPath,
@@ -1542,7 +1549,11 @@ export class AssetDevelopService {
       );
       filled =
         desktopSelection && typeof this.machineLearningRepository.inpaint === 'function'
-          ? await this.machineLearningRepository.inpaint(desktopSelection, image, mask, signal)
+          ? await this.machineLearningRepository.inpaint(desktopSelection, image, mask, signal).catch((error) => {
+              signal?.throwIfAborted();
+              this.logger.warn(`Remove failed on a desktop, making it here: ${error}`);
+              return this.machineLearningRepository.inpaintLocal(image, mask, signal);
+            })
           : await this.machineLearningRepository.inpaintLocal(image, mask, signal);
     } catch (error) {
       if (error instanceof InpaintUnavailableError) {
@@ -1565,6 +1576,73 @@ export class AssetDevelopService {
       await isLockedPath(source.originalPath),
       signal,
     );
+  }
+
+  /**
+   * The high version of Remove: ObjectClear, on a connected desktop or this server's own worker, takes the shadow and
+   * reflection too, so its fill is wider than the painted area and comes with its own `region`. Undefined when no
+   * graphics card can make it now, or it fails: the caller then makes the low version (LaMa).
+   */
+  private async generateFillWithShadows(
+    auth: AuthDto,
+    assetId: string,
+    source: DevelopSource,
+    dto: AssetDevelopFillGenerateDto,
+    signal?: AbortSignal,
+  ): Promise<AssetDevelopArtifactResponseDto | undefined> {
+    const sealed = await isLockedPath(source.originalPath);
+    const listed = loadDesktopModelCatalogue().profiles.some((item) => item.modelName === INPAINT_HIGH_MODEL_NAME);
+    // A Locked photo never leaves this server
+    const desktop =
+      sealed || !listed
+        ? null
+        : await this.selectV3DevelopDestination('object-removal', INPAINT_HIGH_MODEL_NAME, auth.user.id, assetId);
+    const runners: Array<(image: Buffer, mask: Buffer) => Promise<Buffer>> = [];
+    if (desktop) {
+      runners.push((image, mask) =>
+        this.machineLearningRepository.inpaint(desktop, image, mask, signal, INPAINT_HIGH_MODEL_NAME),
+      );
+    }
+    if (await this.machineLearningRepository.isInpaintHighReady()) {
+      runners.push((image, mask) =>
+        this.machineLearningRepository.inpaintLocal(image, mask, signal, INPAINT_HIGH_MODEL_NAME),
+      );
+    }
+    if (runners.length === 0) return;
+    const { image, mask, fill, original } = await withPlainCopy(
+      source.originalPath,
+      // A shadow can be as long as its object, so the model sees twice the usual surroundings
+      (originalPath) => this.fillInputs({ ...source, originalPath }, dto, signal, 1),
+      { viewerId: lockedViewerOf(auth) },
+    );
+    for (const run of runners) {
+      signal?.throwIfAborted();
+      let png: Buffer;
+      let region: AssetDevelopArtifactResponseDto['region'];
+      try {
+        const filled = sharp(await run(image, mask), { failOn: 'warning', limitInputPixels: 4096 * 4096 });
+        const { format, width, height, hasAlpha } = await filled.metadata();
+        if (format !== 'png' || width !== fill.width || height !== fill.height || !hasAlpha)
+          throw new Error('The worker returned an invalid fill');
+        const change = developFillChange(await filled.clone().extractChannel('alpha').raw().toBuffer(), fill, original);
+        if (!change) throw new Error('The worker changed nothing');
+        region = change.region;
+        png = await filled.clone().extract(change.area).png().toBuffer();
+      } catch (error) {
+        signal?.throwIfAborted();
+        this.logger.warn(`Remove with shadows failed, trying the next way: ${error}`);
+        continue;
+      }
+      const artifact = await this.admitGeneratedArtifact(
+        auth,
+        assetId,
+        AssetDevelopArtifactKind.Fill,
+        png,
+        sealed,
+        signal,
+      );
+      return { ...artifact, region };
+    }
   }
 
   /**
@@ -1652,15 +1730,20 @@ export class AssetDevelopService {
       this.assetDevelopRepository.getGenerativeEdits(assetId),
       this.assetRepository.getById(assetId),
     ]);
-    // a Locked photo is only ever edited on this server
+    // A connected desktop makes it for a server that has no graphics card of its own
+    const desktop =
+      !local.available &&
+      !!asset &&
+      !!(await this.selectV3DevelopDestination('generative-edit', 'qwen-image-2.1', asset.ownerId, assetId));
+    // a Locked photo is never edited on Frameleaf Cloud
     const cloud =
       offered.available && asset?.visibility === AssetVisibility.Locked
         ? { ...offered, available: false, reason: 'kept-on-this-server' }
         : offered;
     return {
-      // FL-775: this server's own card first, then Frameleaf Cloud (which always asks first); no Desktops yet
+      // FL-775: this server or its desktops first, then Frameleaf Cloud (which always asks first)
       generativeDestinations: [
-        { destination: 'local', destinationId: null, ...local },
+        { destination: 'local', destinationId: null, ...(desktop ? { available: true, reason: null } : local) },
         { destination: 'cloud', ...cloud },
       ],
       edits: await Promise.all(edits.map((edit) => this.toGenerativeResponse(edit))),
@@ -2192,7 +2275,13 @@ export class AssetDevelopService {
       };
       result =
         desktopSelection && typeof this.machineLearningRepository.generativeEdit === 'function'
-          ? await this.machineLearningRepository.generativeEdit(desktopSelection, editInput, signal)
+          ? await this.machineLearningRepository
+              .generativeEdit(desktopSelection, editInput, signal)
+              .catch((error: unknown) => {
+                signal.throwIfAborted();
+                this.logger.warn(`Generate failed on a desktop, making it here: ${error}`);
+                return this.machineLearningRepository.generativeEditLocal(editInput, signal);
+              })
           : await this.machineLearningRepository.generativeEditLocal(editInput, signal);
     } catch (error) {
       if (stopped) throw stopped;
@@ -2286,7 +2375,12 @@ export class AssetDevelopService {
   }
 
   /** Clean Up Remove's inputs: the area's window of the oriented original, and its mask. */
-  private async fillInputs(source: DevelopSource, dto: AssetDevelopFillGenerateDto, signal?: AbortSignal) {
+  private async fillInputs(
+    source: DevelopSource,
+    dto: AssetDevelopFillGenerateDto,
+    signal?: AbortSignal,
+    reach?: number,
+  ) {
     const input = await this.orientedOriginal(source, signal);
     const metadata = await sharp(input, { failOn: 'error', limitInputPixels: 200_000_000 }).metadata();
     const swapped = (metadata.orientation ?? 1) >= 5 && !Buffer.isBuffer(input);
@@ -2309,7 +2403,7 @@ export class AssetDevelopService {
     if (!(original.width > 0 && original.height > 0) || box.right <= box.left || box.bottom <= box.top) {
       throw new BadRequestException('The area to remove is empty');
     }
-    const fill = developFillWindow(box, original);
+    const fill = developFillWindow(box, original, undefined, reach);
     const { window } = fill;
     const image = await sharp(input, { failOn: 'error', limitInputPixels: 200_000_000 })
       .rotate()
@@ -2330,7 +2424,7 @@ export class AssetDevelopService {
       .toColourspace('b-w')
       .png()
       .toBuffer();
-    return { image, mask, fill };
+    return { image, mask, fill, original };
   }
 
   /** The original to compute on: the file itself, or a RAW developed by LibRaw (orientation applied). */

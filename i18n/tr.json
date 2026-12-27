@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Efektler",
   "frameleaf_editor_group_history": "Geri al ve yinele",
   "frameleaf_editor_group_light": "Hafif",
+  "frameleaf_editor_hdr_color_note": "Bu fotoğraf HDR olduğu için eğrisi ve tek tek renkleri henüz gösterilemiyor.",
   "frameleaf_editor_histogram_approximate": "Yaklaşık",
   "frameleaf_editor_histogram_from_render": "Tam",
   "frameleaf_editor_histogram_hdr": "HDR histogram: referans beyaza göre duraklar",

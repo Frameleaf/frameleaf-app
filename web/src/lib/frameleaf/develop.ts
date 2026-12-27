@@ -130,23 +130,89 @@ export const groupIsDefault = (values: Partial<DevelopValues>, group: DevelopGro
 export const groupReset = (group: DevelopGroupId): Partial<DevelopValues> =>
   Object.fromEntries(paramsInGroup(group).map((item) => [item.id, item.default]));
 
-/** A gentle, image-agnostic tone recipe used by the Auto button. */
-export const AUTO_TONE: Partial<DevelopValues> = {
-  exposure: 0.15,
-  contrast: 12,
-  highlights: -22,
-  shadows: 18,
-  whites: 8,
-  blacks: -6,
-  vibrance: 14,
-  clarity: 6,
-};
+const AUTO_KEYS = ['exposure', 'contrast', 'whites', 'blacks', 'temperature', 'tint'] as const satisfies DevelopKey[];
 
-export const autoToneApplied = (values: Partial<DevelopValues>) =>
-  Object.entries(AUTO_TONE).every(([key, value]) => finite(values[key as DevelopKey]) === value);
+/**
+ * Auto, read from the unedited photo's own pixels (RGBA, a small copy is enough); null for an empty image.
+ * The same rules as Android's `AutoEnhance`: the darkest and brightest half per cent set Blacks and Whites,
+ * what is left between them sets Exposure, a flat photo gets some Contrast, and the cast over its nearly grey
+ * mid-tones sets Temperature and Tint, most of the way, so a warm evening stays warm.
+ */
+export function autoTone(rgba: Uint8ClampedArray): Partial<DevelopValues> | null {
+  const total = Math.floor(rgba.length / 4);
+  if (total === 0) {
+    return null;
+  }
+  const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  const counts = Array.from({ length: 256 }, () => 0);
+  const grey = [0, 0, 0];
+  let sum = 0;
+  let greys = 0;
+  for (let i = 0; i < total * 4; i += 4) {
+    const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
+    const luma = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    counts[luma]++;
+    sum += luma;
+    const high = Math.max(r, g, b);
+    if (high >= 40 && high < 250 && high - Math.min(r, g, b) <= high * 0.3) {
+      grey[0] += linear(r / 255);
+      grey[1] += linear(g / 255);
+      grey[2] += linear(b / 255);
+      greys++;
+    }
+  }
+  const percentile = (fraction: number) => {
+    let seen = 0;
+    return counts.findIndex((count) => (seen += count) > total * fraction) / 255;
+  };
+  const low = percentile(0.005);
+  const high = percentile(0.995);
+  const middle = clamp((sum / total / 255 - low) / Math.max(high - low, 0.05), 0.05, 0.95);
+  let temperature = 0;
+  let tint = 0;
+  if (greys >= total * 0.1) {
+    // the renderer's channel gains, solved for the values that leave the three channels equal
+    const [r, g, b] = grey;
+    const w = clamp((b - r) / (0.18 * (b + r)), -1, 1);
+    const k = ((1 + 0.18 * w) * r) / g;
+    const t = clamp((1 - k) / (0.12 + 0.06 * k), -1, 1);
+    temperature = clamp(w * 70, -40, 40);
+    tint = clamp(t * 70, -40, 40);
+  }
+  const found: Record<(typeof AUTO_KEYS)[number], number> = {
+    exposure: clamp(Math.log2(0.46 / middle) * 0.5, -1, 1),
+    contrast: clamp((0.6 - (high - low)) * 100, 0, 30),
+    // a photo that already reaches (nearly) black or white is left alone at that end
+    whites: clamp((0.98 - high) * 300, 0, 60),
+    blacks: -clamp((low - 0.02) * 300, 0, 60),
+    temperature,
+    tint,
+  };
+  return Object.fromEntries(AUTO_KEYS.map((key) => [key, clampParam(key, found[key]) || 0]));
+}
 
-export const autoToneCleared = (): Partial<DevelopValues> =>
-  Object.fromEntries(Object.keys(AUTO_TONE).map((key) => [key, 0]));
+/** Auto for a photo or the frame a clip shows; the element must have loaded. */
+export function autoToneOf(source: HTMLImageElement | HTMLVideoElement): Partial<DevelopValues> | null {
+  const [width, height] =
+    source instanceof HTMLVideoElement
+      ? [source.videoWidth, source.videoHeight]
+      : [source.naturalWidth, source.naturalHeight];
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(1, 256 / Math.max(width, height, 1));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context || width === 0) {
+    return null;
+  }
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return autoTone(context.getImageData(0, 0, canvas.width, canvas.height).data);
+}
+
+export const autoToneApplied = (values: Partial<DevelopValues>, auto: Partial<DevelopValues> | null) =>
+  !!auto && AUTO_KEYS.every((key) => finite(values[key]) === finite(auto[key]));
+
+export const autoToneCleared = (): Partial<DevelopValues> => Object.fromEntries(AUTO_KEYS.map((key) => [key, 0]));
 
 export type DevelopLook = { grayscale: number; sepia: number };
 
@@ -275,7 +341,7 @@ export type CssFilterInfo = {
 export function cssFilterFor(recipe: DevelopSource): CssFilterInfo {
   const { params: p, look } = effectiveDevelop(recipe);
   const brightness =
-    2 ** p.exposure *
+    2 ** (p.exposure / 2.2) * // the server brightens linear light; this works on encoded values
     (1 + (p.whites / 100) * 0.12) *
     (1 + (p.shadows / 100) * 0.06) *
     (1 + (p.highlights / 100) * 0.05) *

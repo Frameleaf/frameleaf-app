@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effekter",
   "frameleaf_editor_group_history": "Fortryd og gentag",
   "frameleaf_editor_group_light": "Lys",
+  "frameleaf_editor_hdr_color_note": "Dette foto er i HDR, så kurven og de enkelte farver kan ikke vises endnu.",
   "frameleaf_editor_histogram_approximate": "Omtrentlig",
   "frameleaf_editor_histogram_from_render": "Nøjagtig",
   "frameleaf_editor_histogram_hdr": "HDR-histogram: blænder i forhold til referencehvid",

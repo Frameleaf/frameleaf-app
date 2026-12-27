@@ -6,10 +6,13 @@
    * photo in one click. Presets belong to the signed-in account.
    */
   import {
+    presetColour,
     presetExtras,
     presetMatches,
     presetSettingsFrom,
+    samePresetColour,
     toPresetDto,
+    withPresetColour,
     type PresetSettings,
   } from '$lib/frameleaf/photo-tools';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
@@ -65,6 +68,9 @@
   const sorted = (items: DevelopPresetResponseDto[]) => [...items].sort((a, b) => a.name.localeCompare(b.name));
   const trimmed = $derived(name.trim());
 
+  /** Sent empty when the photo has neither, which takes them off a preset being replaced. */
+  const settingsToSave = () => ({ ...toPresetDto(current), imported: presetColour(carried.imported) });
+
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!trimmed || saving) {
@@ -74,7 +80,7 @@
     saveError = null;
     try {
       const created = await createDevelopPreset({
-        developPresetCreateDto: { name: trimmed, settings: toPresetDto(current) },
+        developPresetCreateDto: { name: trimmed, settings: settingsToSave() },
       });
       presets = sorted([...presets, created]);
       name = '';
@@ -89,12 +95,16 @@
   // a setting the photo does not carry is at its neutral 0
   const applied = (preset: DevelopPresetResponseDto) =>
     presetMatches(presetSettingsFrom(preset.settings), current) &&
+    samePresetColour(carried.imported, preset.settings.imported) &&
     Object.entries(presetExtras(preset.settings)).every(
-      ([key, value]) => JSON.stringify(carried[key] ?? 0) === JSON.stringify(value),
+      ([key, value]) => key === 'imported' || JSON.stringify(carried[key] ?? 0) === JSON.stringify(value),
     );
 
   const apply = (preset: DevelopPresetResponseDto) => {
-    onApply(presetSettingsFrom(preset.settings), presetExtras(preset.settings));
+    onApply(presetSettingsFrom(preset.settings), {
+      ...presetExtras(preset.settings),
+      imported: withPresetColour(carried.imported, preset.settings.imported),
+    });
     toastManager.primary($t('frameleaf_editor_preset_applied', { values: { name: preset.name } }));
   };
 
@@ -102,7 +112,7 @@
     try {
       const updated = await updateDevelopPreset({
         id: preset.id,
-        developPresetUpdateDto: { settings: toPresetDto(current) },
+        developPresetUpdateDto: { settings: settingsToSave() },
       });
       presets = presets.map((item) => (item.id === updated.id ? updated : item));
       toastManager.primary($t('frameleaf_editor_preset_updated', { values: { name: updated.name } }));

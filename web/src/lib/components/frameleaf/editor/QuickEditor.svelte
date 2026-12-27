@@ -61,7 +61,6 @@
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import {
     ASPECTS,
-    AUTO_TONE,
     DEVELOP_GROUPS,
     DEVELOP_KEYS,
     FULL_RECT,
@@ -69,6 +68,7 @@
     aspectRatioValue,
     autoToneApplied,
     autoToneCleared,
+    autoToneOf,
     cssFilterFor,
     developDefaults,
     fitCropRect,
@@ -277,6 +277,30 @@
   const change = (patch: Partial<EditorRecipe>) => {
     draft = changeDraft(draft, patch);
   };
+
+  /** What Auto last set, so the button shows as on until one of those sliders moves. */
+  let auto = $state<Partial<DevelopValues> | null>(null);
+  const applyAuto = async () => {
+    if (autoToneApplied(values, auto)) {
+      change(autoToneCleared());
+      return;
+    }
+    try {
+      // the stage may show the edit, so Auto reads the original itself
+      const image = new Image();
+      image.src = originalPreviewUrl;
+      await image.decode();
+      auto = autoToneOf(image);
+      change(auto ?? {});
+    } catch (error) {
+      handleError(error, $t('frameleaf_editor_preview_error'));
+    }
+  };
+  /** An HDR render leaves the curve and single colours out; the recipe keeps them. */
+  const hdrLeavesColourOut = $derived.by(() => {
+    const imported = recipe.opaqueRecipe?.imported as { curve?: unknown; hsl?: unknown } | undefined;
+    return !!(imported?.curve || imported?.hsl);
+  });
 
   /* Server state --------------------------------------------------------- */
   let develop = $state<AssetDevelopResponseDto | null>(null);
@@ -1878,14 +1902,17 @@
                 <button
                   type="button"
                   class="ed-button"
-                  aria-pressed={autoToneApplied(values)}
-                  onclick={() => change(autoToneApplied(values) ? autoToneCleared() : AUTO_TONE)}
+                  aria-pressed={autoToneApplied(values, auto)}
+                  onclick={applyAuto}
                 >
                   <Icon icon={mdiAutoFix} size="18" />
                   {$t('frameleaf_editor_auto')}
                 </button>
                 <span class="muted" style="font-size: 11px">{$t('frameleaf_editor_double_click_reset')}</span>
               </div>
+              {#if hdrLeavesColourOut && hdrEditing}
+                <p class="ed-note" role="note">{$t('frameleaf_editor_hdr_color_note')}</p>
+              {/if}
               {#each DEVELOP_GROUPS as group (group.id)}
                 <DevelopGroup
                   group={group.id}

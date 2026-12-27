@@ -1,0 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { gridOf, render } from './reference.mjs' // copied beside it;
+const codec = createRequire(import.meta.url)('/usr/local/lib/frameleaf/image-hdr.node'), dir = '/w';
+const f32 = (f) => { const b = readFileSync(`${dir}/${f}`); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); };
+const attempt = (name, run) => { try { run(); console.log(name, 'fits'); } catch (e) { console.log(name, e.code ?? e.message); } };
+for (const gb of [1, 2, 3, 4]) attempt(`open 48 MP HDR in ${gb} GB:`, () => codec.decode(readFileSync(`${dir}/source-hdr.jpg`), 2e8, gb * 2 ** 30));
+const px = Buffer.alloc(8064 * 6048 * 16);
+for (const gb of [1, 2, 3, 4]) attempt(`write 48 MP HDR in ${gb} GB:`, () => codec.encode(px, 8064, 6048, 1, 2e8, gb * 2 ** 30));
+const image = { data: f32('9-full.f32'), w: 3024, h: 4032 }, t = performance.now();
+const truth = render(image, { ev: 0.4, tone: 0.6, amount: 0.8, halation: 0.35, hdr: false }, { data: f32('mask.f32'), w: 512, h: 512 }, f32('lut.f32'), gridOf(image)).data, got = f32('9-full.rust.f32');
+let worst = 0; for (let i = 0; i < got.length; i++) worst = Math.max(worst, Math.abs(got[i] - truth[i]));
+console.log('12 MP against the reference: largest difference', worst, 'JavaScript took', ((performance.now() - t) / 1000).toFixed(1), 's');

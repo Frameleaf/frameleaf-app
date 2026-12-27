@@ -9,9 +9,10 @@ import io
 import os
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Mapping
+from base64 import b64decode, b64encode
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .native_binding import NativeBinding, NativeBindingSet
@@ -20,8 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import orjson
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from starlette.responses import JSONResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.routing import APIRoute
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .schemas import InferenceEntries
@@ -86,6 +88,60 @@ def library_entries(entries: str = Form()) -> InferenceEntries:
     return get_entries(entries)
 
 
+MAX_INPUT_BYTES = 16 * 1024 * 1024
+
+
+class LargeTextRoute(APIRoute):
+    """Starlette refuses a text field over 1 MB, and a photo packed into one is larger."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def read_form_first(request: Request) -> Response:
+            await request.form(max_part_size=MAX_INPUT_BYTES + 1)
+            return await handler(request)
+
+        return read_form_first
+
+
+# A generated picture larger than this answers as a JPEG: as base64 a bigger PNG would not fit the result limit.
+MAX_PNG_BYTES = 8 * 1024 * 1024
+
+
+def unpack_pictures(entries: object, text: str) -> tuple[dict[str, bytes], str] | None:
+    """A desktop task carries one input, so the server sends Remove's and Generate's pictures as JSON text. Their
+    bytes by name and Generate's `params` as JSON, or None for every other task, whose text is its input."""
+    if entries_of(entries) not in ("inpaint", "generative-edit"):
+        return None
+    try:
+        packed = orjson.loads(text)
+        names = ["image"] + (["mask"] if entries_of(entries) == "inpaint" else [])
+        names += [name for name in ("mask", "reference", "referenceMask") if name in packed and name not in names]
+        pictures = {name: b64decode(packed[name], validate=True) for name in names}
+        return pictures, orjson.dumps(packed["params"]).decode() if "params" in packed else "{}"
+    except (KeyError, TypeError, ValueError) as error:
+        raise HTTPException(422, "The task's pictures are missing or damaged") from error
+
+
+def entries_of(entries: object) -> str | None:
+    """The one task these entries name, or None."""
+    return next(iter(entries)) if isinstance(entries, dict) and len(entries) == 1 else None
+
+
+def fit_result(body: bytes) -> bytes:
+    """A generative edit's answer, its picture as a JPEG when the PNG is too large to send back."""
+    result = orjson.loads(body)
+    png = b64decode(result["png"])
+    if len(png) <= MAX_PNG_BYTES:
+        return body
+    from PIL import Image
+
+    jpeg = io.BytesIO()
+    with Image.open(io.BytesIO(png)) as picture:
+        picture.save(jpeg, format="JPEG", quality=95)
+    return orjson.dumps({**result, "png": b64encode(jpeg.getvalue()).decode()})
+
+
 class NativeScope:
     def __init__(self, app: ASGIApp, token: str) -> None:
         self.app = app
@@ -126,6 +182,7 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
                 await shutdown_qwen_servers()
 
     app = FastAPI(lifespan=lifespan)
+    app.router.route_class = LargeTextRoute
     from .inference_executor import InferenceBusy
 
     app.add_exception_handler(InferenceBusy, main.inference_busy)
@@ -140,7 +197,7 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
         image: bytes | None = File(default=None),
         text: str | None = Form(default=None),
         runtimeOptions: str | None = Form(default=None),
-    ) -> JSONResponse:
+    ) -> Response:
         if binding is None:
             raise HTTPException(503, "Native model qualification required")
         if (image is None) == (text is None):
@@ -150,7 +207,7 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
         else:
             assert text is not None
             data = text.encode("utf-8")
-        if not data or len(data) > 16 * 1024 * 1024 or len(entries.encode()) > 65536:
+        if not data or len(data) > MAX_INPUT_BYTES or len(entries.encode()) > 65536:
             raise HTTPException(413, "Native inference input too large")
         parsed_runtime_options: dict[str, object] | None = None
         if runtimeOptions is not None:
@@ -163,8 +220,14 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
             if not isinstance(loaded_opts, dict):
                 raise HTTPException(422, "Invalid runtimeOptions")
             parsed_runtime_options = loaded_opts
+        response: Response
         try:
             value = orjson.loads(entries)
+            pictures: dict[str, bytes] = {}
+            params = "{}"
+            if text is not None and (packed := unpack_pictures(value, text)) is not None:
+                (pictures, params), text = packed, None
+                image = pictures["image"]
             kind = "image" if image is not None else "text"
             from .native_binding import NativeBinding, NativeBindingSet, validate_runtime_options
 
@@ -194,8 +257,23 @@ def create_native_app(binding: "NativeBinding | NativeBindingSet | None") -> Fas
                 response = JSONResponse(output)
                 max_output_bytes = 12 * 1024 * 1024 if qwen.spec.protocol_version >= 3 else 4 * 1024 * 1024
             else:
-                upload_image = UploadFile(file=io.BytesIO(image), filename="image") if image is not None else None
-                response = await main.predict(entries=selected, image=upload_image, text=text, mask=None)
+                uploads = {name: UploadFile(file=io.BytesIO(data), filename=name) for name, data in pictures.items()}
+                if image is not None:
+                    uploads.setdefault("image", UploadFile(file=io.BytesIO(image), filename="image"))
+                if pictures and entries_of(value) == "generative-edit":
+                    response = await main.generative_edit_endpoint(
+                        params=params,
+                        image=uploads["image"],
+                        mask=uploads.get("mask"),
+                        reference=uploads.get("reference"),
+                        referenceMask=uploads.get("referenceMask"),
+                    )
+                    if response.status_code == 200:
+                        response = Response(fit_result(bytes(response.body)), media_type="application/json")
+                else:
+                    response = await main.predict(
+                        entries=selected, image=uploads.get("image"), text=text, mask=uploads.get("mask")
+                    )
                 matched = binding.matched_binding(value, kind) if hasattr(binding, "matched_binding") else None
                 protocol_version = getattr(
                     getattr(matched, "spec", None),

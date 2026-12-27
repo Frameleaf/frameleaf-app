@@ -36,7 +36,6 @@
   import { editingDefaults } from '$lib/frameleaf/editing-defaults.svelte';
   import {
     ASPECTS,
-    AUTO_TONE,
     DEVELOP_GROUPS,
     DEVELOP_KEYS,
     FULL_RECT,
@@ -44,6 +43,7 @@
     aspectRatioValue,
     autoToneApplied,
     autoToneCleared,
+    autoToneOf,
     cssFilterFor,
     developDefaults,
     fitCropRect,
@@ -216,6 +216,17 @@
   const change = (patch: Partial<VideoEdit>) => {
     if (duration > 0) {
       draft = changeVideoDraft(draft, patch, duration);
+    }
+  };
+
+  /** What Auto last set, from the frame on screen when it was pressed. */
+  let auto = $state<Partial<DevelopValues> | null>(null);
+  const applyAuto = () => {
+    if (autoToneApplied(values, auto)) {
+      change(autoToneCleared());
+    } else if (videoEl && videoEl.readyState >= 2) {
+      auto = autoToneOf(videoEl);
+      change(auto ?? {});
     }
   };
   const recipeKey = $derived(source ? JSON.stringify(toVideoEdits(edit, source)) : '[]');
@@ -1573,12 +1584,7 @@
             </div>
             <Histogram source={videoEl} approximation={filterInfo} fromServer={false} {tick} />
             <div class="ed-row spread">
-              <button
-                type="button"
-                class="ed-button"
-                aria-pressed={autoToneApplied(values)}
-                onclick={() => change(autoToneApplied(values) ? autoToneCleared() : AUTO_TONE)}
-              >
+              <button type="button" class="ed-button" aria-pressed={autoToneApplied(values, auto)} onclick={applyAuto}>
                 <Icon icon={mdiAutoFix} size="18" />
                 {$t('frameleaf_editor_auto')}
               </button>

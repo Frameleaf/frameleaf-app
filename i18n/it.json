@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effetti",
   "frameleaf_editor_group_history": "Annulla e ripeti",
   "frameleaf_editor_group_light": "Luce",
+  "frameleaf_editor_hdr_color_note": "Questa foto è HDR, quindi la curva e i singoli colori non possono ancora essere mostrati.",
   "frameleaf_editor_histogram_approximate": "Approssimato",
   "frameleaf_editor_histogram_from_render": "Esatto",
   "frameleaf_editor_histogram_hdr": "Istogramma HDR: stop rispetto al bianco di riferimento",

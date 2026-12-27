@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "Effekter",
   "frameleaf_editor_group_history": "Ångra och gör om",
   "frameleaf_editor_group_light": "Ljus",
+  "frameleaf_editor_hdr_color_note": "Det här fotot är i HDR, så kurvan och de enskilda färgerna kan inte visas än.",
   "frameleaf_editor_histogram_approximate": "Ungefärlig",
   "frameleaf_editor_histogram_from_render": "Exakt",
   "frameleaf_editor_histogram_hdr": "HDR-histogram: bländarsteg i förhållande till referensvitt",

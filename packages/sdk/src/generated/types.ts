@@ -767,6 +767,7 @@ import type {
   Style,
   Subject,
   SuggestedAdministrativeLabel,
+  SupportedWorkloads,
   SuppressionScope,
   SyncEntityType,
   SyncRequestType,
@@ -9905,8 +9906,21 @@ export type AssetDevelopArtifactResponseDto = {
   /** A develop artifact uploaded for this asset: the lowercase hex SHA-256 of its stored PNG */
   id: string;
   kind: AssetDevelopArtifactKind;
+  /** Only for a fill made with `shadows`: the area it covers, for the Remove operation to use with feather 0 */
+  region?: AssetDevelopRegion;
   /** Width of the stored bitmap in pixels */
   width: number;
+};
+
+export type AssetDevelopRegion = {
+  /** Height as a fraction of the original */
+  h: number;
+  /** Width as a fraction of the original */
+  w: number;
+  /** Left edge as a fraction of the original image width */
+  x: number;
+  /** Top edge as a fraction of the original image height */
+  y: number;
 };
 
 export type DevelopExportResponseDto = {
@@ -9928,18 +9942,9 @@ export type AssetDevelopFillGenerateDto = {
   /** Softness of the area's edge, as a percentage */
   feather?: number;
   region?: AssetDevelopRegion;
+  /** Also take away the object's shadow and reflection when a graphics card is available; the answer then carries the `region` to give the Remove operation instead of its own area */
+  shadows?: boolean;
   strokes?: AssetDevelopStroke[];
-};
-
-export type AssetDevelopRegion = {
-  /** Height as a fraction of the original */
-  h: number;
-  /** Width as a fraction of the original */
-  w: number;
-  /** Left edge as a fraction of the original image width */
-  x: number;
-  /** Top edge as a fraction of the original image height */
-  y: number;
 };
 
 export type AssetDevelopStroke = {
@@ -13211,7 +13216,7 @@ export type DesktopCapabilitiesDto = {
     nativeHost: false;
     renderAdmission?: boolean;
     sources: false;
-    supportedWorkloads?: DesktopV3WorkloadKey[];
+    supportedWorkloads?: SupportedWorkloads[];
     worker: false;
     workerAutoSetup: true;
     workerConcurrentLeases: true;
@@ -13678,6 +13683,8 @@ export type DevelopPresetSettingsDto = {
   grain?: number;
   /** Highlight recovery (negative) or lift (positive) */
   highlights?: number;
+  /** Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both. */
+  imported?: DevelopPresetColour;
   /** Radial and linear selective adjustments, applied in order after the global develop */
   masks?: DevelopPresetMask[];
   native?: DarktableDevelopRecipe;
@@ -13702,6 +13709,23 @@ export type DevelopPresetSettingsDto = {
   vignette?: number;
   /** White point */
   whites?: number;
+};
+
+export type DevelopPresetColour = {
+  curve?: ({
+    /** Input */
+    x: number;
+    /** Output */
+    y: number;
+  })[];
+  hsl?: ({
+    /** Hue adjustment */
+    hue?: number;
+    /** Luminance adjustment */
+    luminance?: number;
+    /** Saturation adjustment */
+    saturation?: number;
+  })[];
 };
 
 export type DevelopPresetMask = {
@@ -13887,6 +13911,8 @@ export type DevelopPresetSettingsUpdateDto = {
   grain?: number;
   /** Highlight recovery (negative) or lift (positive) */
   highlights?: number;
+  /** Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both. */
+  imported?: DevelopPresetColour;
   /** Radial and linear selective adjustments, applied in order after the global develop */
   masks?: DevelopPresetMask[];
   native?: DarktableDevelopRecipe;

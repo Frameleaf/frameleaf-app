@@ -10011,6 +10011,7 @@
   "frameleaf_editor_group_effects": "التأثيرات",
   "frameleaf_editor_group_history": "التراجع والإعادة",
   "frameleaf_editor_group_light": "خفيف",
+  "frameleaf_editor_hdr_color_note": "هذه الصورة بتقنية HDR، لذا لا يمكن عرض المنحنى والألوان الفردية بعد.",
   "frameleaf_editor_histogram_approximate": "تقريبي",
   "frameleaf_editor_histogram_from_render": "مطابق",
   "frameleaf_editor_histogram_hdr": "المدرج التكراري لـ HDR: وقفات الإضاءة مقارنةً بالأبيض المرجعي",

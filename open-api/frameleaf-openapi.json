@@ -105415,6 +105415,10 @@
           "kind": {
             "$ref": "#/components/schemas/AssetDevelopArtifactKind"
           },
+          "region": {
+            "$ref": "#/components/schemas/AssetDevelopRegion",
+            "description": "Only for a fill made with `shadows`: the area it covers, for the Remove operation to use with feather 0"
+          },
           "width": {
             "description": "Width of the stored bitmap in pixels",
             "maximum": 9007199254740991,
@@ -105632,6 +105636,11 @@
           },
           "region": {
             "$ref": "#/components/schemas/AssetDevelopRegion"
+          },
+          "shadows": {
+            "default": false,
+            "description": "Also take away the object's shadow and reflection when a graphics card is available; the answer then carries the `region` to give the Remove operation instead of its own area",
+            "type": "boolean"
           },
           "strokes": {
             "items": {
@@ -125178,7 +125187,7 @@
             "type": "string"
           },
           "modelKey": {
-            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask|object-removal):[a-f0-9]{64}$",
             "type": "string"
           },
           "qualifiedAt": {
@@ -125348,7 +125357,33 @@
               },
               "supportedWorkloads": {
                 "items": {
-                  "$ref": "#/components/schemas/DesktopV3WorkloadKey"
+                  "enum": [
+                    "clip",
+                    "ocr",
+                    "face",
+                    "description",
+                    "face-eye-score",
+                    "animal-detect",
+                    "animal-embed",
+                    "nsfw-detection",
+                    "inpaint",
+                    "scan-split",
+                    "video-moment-captions",
+                    "subject-matte",
+                    "voice-cleanup",
+                    "music-gen",
+                    "speech-transcribe",
+                    "speech-translate",
+                    "assistant-plan",
+                    "restoration-faithful",
+                    "restoration-creative",
+                    "photo-repair",
+                    "colourise",
+                    "interpolation",
+                    "generative-edit",
+                    "semantic-mask"
+                  ],
+                  "type": "string"
                 },
                 "type": "array"
               },
@@ -126202,7 +126237,7 @@
                 },
                 "modelKeys": {
                   "items": {
-                    "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+                    "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask|object-removal):[a-f0-9]{64}$",
                     "type": "string"
                   },
                   "maxItems": 32,
@@ -126358,7 +126393,7 @@
             "type": "string"
           },
           "modelKey": {
-            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask):[a-f0-9]{64}$",
+            "pattern": "^(clip|ocr|face|description|face-eye-score|animal-detect|animal-embed|nsfw-detection|inpaint|scan-split|video-moment-captions|subject-matte|voice-cleanup|music-gen|speech-transcribe|speech-translate|assistant-plan|restoration-faithful|restoration-creative|photo-repair|colourise|interpolation|generative-edit|semantic-mask|object-removal):[a-f0-9]{64}$",
             "type": "string"
           },
           "reportSha256": {
@@ -126873,7 +126908,8 @@
           "colourise",
           "interpolation",
           "generative-edit",
-          "semantic-mask"
+          "semantic-mask",
+          "object-removal"
         ],
         "type": "string"
       },
@@ -127841,6 +127877,74 @@
         ],
         "type": "object"
       },
+      "DevelopPresetColour": {
+        "properties": {
+          "curve": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "description": "Input",
+                  "format": "double",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "y": {
+                  "description": "Output",
+                  "format": "double",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 2,
+            "type": "array"
+          },
+          "hsl": {
+            "items": {
+              "properties": {
+                "hue": {
+                  "default": 0,
+                  "description": "Hue adjustment",
+                  "format": "double",
+                  "maximum": 100,
+                  "minimum": -100,
+                  "type": "number"
+                },
+                "luminance": {
+                  "default": 0,
+                  "description": "Luminance adjustment",
+                  "format": "double",
+                  "maximum": 100,
+                  "minimum": -100,
+                  "type": "number"
+                },
+                "saturation": {
+                  "default": 0,
+                  "description": "Saturation adjustment",
+                  "format": "double",
+                  "maximum": 100,
+                  "minimum": -100,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 8,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "DevelopPresetCreateDto": {
         "properties": {
           "name": {
@@ -128083,6 +128187,10 @@
             "minimum": -100,
             "type": "number"
           },
+          "imported": {
+            "$ref": "#/components/schemas/DevelopPresetColour",
+            "description": "Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both."
+          },
           "masks": {
             "default": [],
             "description": "Radial and linear selective adjustments, applied in order after the global develop",
@@ -128238,6 +128346,10 @@
             "maximum": 100,
             "minimum": -100,
             "type": "number"
+          },
+          "imported": {
+            "$ref": "#/components/schemas/DevelopPresetColour",
+            "description": "Tone curve and single colours; left out when the preset has neither. An update that sends it replaces both."
           },
           "masks": {
             "description": "Radial and linear selective adjustments, applied in order after the global develop",

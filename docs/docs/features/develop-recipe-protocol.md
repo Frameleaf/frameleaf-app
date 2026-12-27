@@ -106,7 +106,7 @@ Unsupported render semantics return HTTP 400 with `code: develop_renderer_unsupp
 
 ### Saved develop presets
 
-A preset holds the develop sliders (Brilliance included), the look and its strength, and its radial and linear masks.
+A preset holds the develop sliders (Brilliance included), the look and its strength, the tone curve and single colours (`imported.curve` and `imported.hsl`, never the other `imported` settings), and its radial and linear masks. An update that sends `imported` replaces both; `{}` takes them off.
 
 - **Create:** any setting the request leaves out takes its neutral value. A preset saved from the web, which has no Brilliance control, starts with Brilliance at 0.
 - **Update:** `settings` is a patch. Only the settings the request sends change. Every other stored setting keeps its value, including Brilliance and any setting the server or client does not know yet. `masks`, when sent, replaces every mask of the preset.
@@ -153,9 +153,15 @@ Every other point follows the homography those corners define (Heckbert's square
 
 `POST /assets/{id}/develop/fills/generate` with `{ region | strokes, feather }` (exactly the area the Remove operation carries) fills the area on the instance-local ML worker and stores the result as a `fill` artifact covering the area's bounding box; put the returned `id` in the operation's `fill`. The worker gets the area plus half its longer side of context on every side (at most 1,024 pixels a side) and a greyscale mask (255 where content is removed), as the `inpaint` task with model `frameleaf-inpaint`, and answers `{ "inpaint": { "png", "width", "height" } }` with an RGB PNG of the same size. The worker fills with **LaMa (big-lama, Apache-2.0)**, the owner's choice (2026-10-08): `frameleaf-inpaint` is the fp32 ONNX export of big-lama, which the worker downloads from its model source (`frameleaf/frameleaf-inpaint`, file `visual/model.onnx`, pinned by SHA-256) on first use and runs at its fixed 512 × 512 input; the fill is scaled back and blended through the mask, so pixels outside the area are returned unchanged. When no local worker can fill (machine learning off or remote-only, or the model is not available to the worker), the endpoint answers HTTP 503 with `code: develop_inpaint_unavailable` and clients keep generating fills on the device.
 
+With `shadows: true` the server first tries **ObjectClear** (`objectclear`), which also takes away the object's shadow and reflection and needs a graphics card: on a connected desktop that has it, then on the local worker. It gets twice the surroundings, and answers an RGBA PNG whose alpha is where the picture changed. That area is wider than the one asked for, so the answer carries a `region`: give the Remove operation that `region` with `feather: 0` in place of its own `region` or `strokes`. When no graphics card can do it, or it fails, the ordinary fill comes back without a `region`, and the operation keeps its own area. A Locked photo is only ever filled on the server. The worker reports ObjectClear in `GET /capabilities` under `tasks.objectclear`; the server uses it once its files are downloaded, which starts the first time it is asked for.
+
 ## Renderer v5 (`frameleaf-develop/5`)
 
 Renderer v5 imports external XMP tone curves and HSL adjustments as inactive versions (FL-956). A recipe without imported colour controls keeps the v4 pixel path and renders to the same bytes.
+
+## Renderer v7 (`frameleaf-develop/7`)
+
+Renderer v7 draws a negative `clarity`, which earlier renderers left out. Only a recipe with `clarity` below 0 renders as v7 (with or without Redact); every other recipe keeps v5 or v6 and the same bytes. After noise reduction, with `a = -clarity / 100`, `L` the pixel's display-referred luminance and `B` that of the image blurred with sigma `clamp(shorter side / 160, 2, 10)`, every channel is multiplied by `(L - (L - B) * a * 4L(1 - L)) / L`. Black and white do not move. Video still leaves negative clarity out.
 
 ## Renderer v6 (`frameleaf-develop/6`)
 

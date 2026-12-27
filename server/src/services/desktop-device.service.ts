@@ -61,7 +61,7 @@ export class DesktopDeviceService {
         workerProtocolV3: true,
         renderAdmission: true,
         hardwareTranscode: true,
-        supportedWorkloads: [...DESKTOP_V3_WORKLOAD_KEYS],
+        supportedWorkloads: DESKTOP_V3_WORKLOAD_KEYS.filter((key) => key !== 'object-removal'),
       },
     };
   }

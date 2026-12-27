@@ -51,3 +51,41 @@ describe('inpaintLocal (Clean Up Remove fills)', () => {
     await expect(repo().inpaintLocal(Buffer.alloc(1), Buffer.alloc(1))).rejects.toThrow();
   });
 });
+
+describe('isInpaintHighReady', () => {
+  const answering = (task: object | undefined) => {
+    const fetch = vi
+      .fn()
+      .mockImplementation((url: URL) =>
+        Promise.resolve(
+          url.href.endsWith('/capabilities')
+            ? Response.json({ tasks: { ...(task && { objectclear: task }), other: { shape: 1 } } })
+            : Response.json({ inpaint: { png: 'AAAA', width: 64, height: 64 } }),
+        ),
+      );
+    vi.stubGlobal('fetch', fetch);
+    return () => fetch.mock.calls.filter(([url]) => url.href.endsWith('/predict')).length;
+  };
+
+  it('is ready only with the graphics card and the files', async () => {
+    const warmUps = answering({ available: true, ready: true, reason: null });
+    expect(await repo().isInpaintHighReady()).toBe(true);
+    expect(warmUps()).toBe(0);
+  });
+
+  it('starts one download, and is not ready meanwhile', async () => {
+    const warmUps = answering({ available: true, ready: false, reason: null });
+    const sut = repo();
+    expect(await Promise.all([sut.isInpaintHighReady(), sut.isInpaintHighReady()])).toEqual([false, false]);
+    await vi.waitFor(() => expect(warmUps()).toBe(1));
+  });
+
+  it.each([undefined, { available: false, ready: false, reason: 'no-gpu' }])(
+    'leaves a worker without it alone (%j)',
+    async (task) => {
+      const warmUps = answering(task);
+      expect(await repo().isInpaintHighReady()).toBe(false);
+      expect(warmUps()).toBe(0);
+    },
+  );
+});
