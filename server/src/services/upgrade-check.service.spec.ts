@@ -11,7 +11,7 @@ import { ServiceMocks, newTestService } from 'test/utils.js';
 const CURRENT = serverVersion.toString();
 const PREVIOUS = '0.0.1';
 const LIBRARY = '/mnt/photos';
-const OWN = ['/data/library', '/data/upload', '/data/encoded-video'];
+const OWN = ['/data/library', '/data/upload', '/data/encoded-video', '/data/thumbs'];
 const SENTINEL = 'a3c1f0de-0000-4000-8000-000000000001';
 
 const gone = () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
@@ -240,7 +240,7 @@ describe(UpgradeCheckService.name, () => {
 
       await sut.onBootstrap();
 
-      expect(saved().roots?.map(({ path }) => path)).toEqual(['/data/library', '/data/upload']);
+      expect(saved().roots?.map(({ path }) => path)).toEqual(['/data/library', '/data/upload', '/data/thumbs']);
     });
 
     it('never writes a sentinel into a library marked read-only, even where the drive would allow it', async () => {

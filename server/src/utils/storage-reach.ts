@@ -18,7 +18,13 @@ export type StorageRoot = {
 
 type Stat = { stat: (path: string) => Promise<unknown> };
 
-const STORAGE_FOLDERS = [StorageFolder.Library, StorageFolder.Upload, StorageFolder.EncodedVideo];
+// FL-2458: the previews folder too: an original that was found there stays there
+const STORAGE_FOLDERS = [
+  StorageFolder.Library,
+  StorageFolder.Upload,
+  StorageFolder.EncodedVideo,
+  StorageFolder.Thumbnails,
+];
 
 /** Frameleaf's own folders first, then each library's import folders, in the order they are kept. */
 export const storageRoots = (libraries: Array<{ name: string; importPaths: string[] }>): StorageRoot[] => [
