@@ -685,7 +685,7 @@ const wirePropertyDependencies = (
         break;
       }
       case FoundFileRepository: {
-        Object.assign(sut, { [key]: mocks.foundFile });
+        Object.assign(sut, { [key]: overrides.foundFile ?? mocks.foundFile });
         break;
       }
       case PasskeyRepository: {
