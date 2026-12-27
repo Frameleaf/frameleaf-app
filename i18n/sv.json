@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "Regeln är avstängd",
   "frameleaf_bulk_reason_scope_unsupported": "Markera allt som matchar är inte tillgängligt här. Markera i stället de objekt du vill ha.",
   "frameleaf_bulk_reason_stack_changed": "Några av de här fotona har ändrats. Uppdatera sidan och försök igen.",
-  "frameleaf_bulk_reason_stack_too_large": "Det är för många foton för en stapel. Välj färre och försök igen.",
+  "frameleaf_bulk_reason_stack_too_large": "Det är för många foton för en stapel, inräknat de som redan är staplade med dem. Välj färre eller dela upp några staplar först.",
   "frameleaf_bulk_reason_text_query_unsupported": "Markera allt som matchar är inte tillgängligt för den här sökningen. Markera i stället de objekt du vill ha.",
   "frameleaf_bulk_reason_unknown": "Servern kunde inte slutföra det här",
   "frameleaf_bulk_reason_validation": "Servern avvisade det här",

@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "La regola è disattivata",
   "frameleaf_bulk_reason_scope_unsupported": "Seleziona tutto ciò che corrisponde non è disponibile qui. Seleziona invece gli elementi che vuoi.",
   "frameleaf_bulk_reason_stack_changed": "Alcune di queste foto sono cambiate. Aggiorna la pagina e riprova.",
-  "frameleaf_bulk_reason_stack_too_large": "Sono troppe foto per un solo gruppo. Selezionane meno e riprova.",
+  "frameleaf_bulk_reason_stack_too_large": "Sono troppe foto per un solo gruppo, contando quelle già raggruppate con loro. Selezionane meno o separa prima alcuni gruppi.",
   "frameleaf_bulk_reason_text_query_unsupported": "Seleziona tutto ciò che corrisponde non è disponibile per questa ricerca. Seleziona invece gli elementi che vuoi.",
   "frameleaf_bulk_reason_unknown": "Il server non è riuscito a completare questo elemento",
   "frameleaf_bulk_reason_validation": "Il server ha rifiutato questo elemento",

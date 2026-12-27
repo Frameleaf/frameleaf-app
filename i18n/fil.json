@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "Naka-off ang panuntunan",
   "frameleaf_bulk_reason_scope_unsupported": "Hindi available dito ang pagpili sa lahat ng tumutugma. Piliin na lang ang mga item na gusto mo.",
   "frameleaf_bulk_reason_stack_changed": "Nagbago ang ilan sa mga larawang ito. I-refresh ang page at subukan ulit.",
-  "frameleaf_bulk_reason_stack_too_large": "Masyadong maraming larawan para sa isang stack. Pumili ng mas kaunti at subukan ulit.",
+  "frameleaf_bulk_reason_stack_too_large": "Masyadong maraming larawan para sa isang stack, kasama ang mga naka-stack na sa mga ito. Pumili ng mas kaunti, o i-unstack muna ang ilan.",
   "frameleaf_bulk_reason_text_query_unsupported": "Hindi available para sa paghahanap na ito ang pagpili sa lahat ng tumutugma. Piliin na lang ang mga item na gusto mo.",
   "frameleaf_bulk_reason_unknown": "Hindi nakumpleto ng server ang isang ito",
   "frameleaf_bulk_reason_validation": "Tinanggihan ng server ang isang ito",

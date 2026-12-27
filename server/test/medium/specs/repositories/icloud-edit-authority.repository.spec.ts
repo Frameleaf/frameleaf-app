@@ -1662,6 +1662,34 @@ describe('administrative iCloud edit authority', () => {
     expect(effects).toHaveLength(3);
   });
 
+  it('re-covers and unstacks a large stack that holds several edited photos', async () => {
+    const f = await fixture();
+    const others: string[] = [];
+    for (let index = 0; index < 120; index++) {
+      const { asset } = await f.ctx.newAsset({ ownerId: f.user.id });
+      others.push(asset.id);
+    }
+    // 9 edited photos in a stack of 121 make 1,089 pairs of photo and edit, but only 121 photos and 9 edits
+    await db
+      .insertInto('icloud_edit_version')
+      .values(
+        others.slice(0, 8).map((assetId) => ({
+          id: randomUUID(),
+          ownerId: f.user.id,
+          item: randomUUID().toUpperCase(),
+          assetId,
+          sha256: digest(assetId),
+          isOriginal: true,
+        })),
+      )
+      .execute();
+    const stacks = new StackRepository(db);
+    const stack = await stacks.create({ ownerId: f.user.id }, [f.asset.id, ...others], f.auth);
+    await stacks.update(stack.id, { primaryAssetId: others[0] }, {}, f.auth);
+    await stacks.delete(stack.id, f.auth);
+    expect(await stacks.getById(stack.id)).toBeUndefined();
+  });
+
   it("changes the cover of an edited photo's stack while a stack-mate is being permanently deleted", async () => {
     const f = await fixture();
     const { asset: kept } = await f.ctx.newAsset({ ownerId: f.user.id });

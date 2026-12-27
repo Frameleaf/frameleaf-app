@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "Die Regel ist ausgeschaltet",
   "frameleaf_bulk_reason_scope_unsupported": "„Alles Passende auswählen“ ist hier nicht verfügbar. Wähle stattdessen die gewünschten Elemente aus.",
   "frameleaf_bulk_reason_stack_changed": "Einige dieser Fotos haben sich geändert. Lade die Seite neu und versuche es erneut.",
-  "frameleaf_bulk_reason_stack_too_large": "Das sind zu viele Fotos für einen Stapel. Wähle weniger aus und versuche es erneut.",
+  "frameleaf_bulk_reason_stack_too_large": "Das sind zu viele Fotos für einen Stapel, einschließlich der bereits damit gestapelten. Wähle weniger aus oder löse zuerst einige Stapel auf.",
   "frameleaf_bulk_reason_text_query_unsupported": "„Alles Passende auswählen“ ist für diese Suche nicht verfügbar. Wähle stattdessen die gewünschten Elemente aus.",
   "frameleaf_bulk_reason_unknown": "Der Server konnte dieses Element nicht abschließen",
   "frameleaf_bulk_reason_validation": "Der Server hat dieses Element abgelehnt",

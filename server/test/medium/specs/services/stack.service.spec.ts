@@ -121,6 +121,17 @@ describe(StackService.name, () => {
       await expect(sut.search(auth, {})).resolves.toEqual([]);
     });
 
+    it('refuses a cover that is being permanently deleted', async () => {
+      const { ctx, auth, stack, lead, removed } = await setup();
+      const stacks = ctx.get(StackRepository);
+      await expect(stacks.update(stack.id, { primaryAssetId: removed }, {}, auth)).rejects.toThrow(
+        'edit_evidence_unavailable',
+      );
+      await ctx.database.updateTable('stack').set({ autoVersion: 1 }).where('id', '=', stack.id).execute();
+      await expect(stacks.setAutoPrimary(stack.id, auth.user.id, removed)).rejects.toThrow('edit_evidence_unavailable');
+      await expect(stacks.getById(stack.id)).resolves.toEqual(expect.objectContaining({ primaryAssetId: lead }));
+    });
+
     it('still refuses a deleted photo that was selected itself', async () => {
       const { ctx, auth, removed, extra } = await setup();
       await expect(ctx.get(StackRepository).create({ ownerId: auth.user.id }, [extra, removed], auth)).rejects.toThrow(

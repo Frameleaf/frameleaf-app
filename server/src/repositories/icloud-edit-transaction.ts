@@ -38,7 +38,7 @@ async function discover(db: Kysely<DB>, ownerId: string, seed: Family): Promise<
       UNION SELECT unnest(${assetIds}::uuid[])
     ), expanded AS (
       SELECT id FROM known
-      UNION SELECT member.id FROM asset member JOIN asset base ON base."stackId"=member."stackId" WHERE base.id IN(SELECT id FROM known)
+      UNION SELECT id FROM asset WHERE "stackId" IN(SELECT "stackId" FROM asset WHERE id IN(SELECT id FROM known))
       UNION SELECT "livePhotoVideoId" FROM asset WHERE id IN(SELECT id FROM known) AND "livePhotoVideoId" IS NOT NULL
       UNION SELECT id FROM asset WHERE "livePhotoVideoId" IN(SELECT id FROM known)
       UNION SELECT v."resultAssetId" FROM studio_export_version_source s JOIN studio_export_version v ON v.id=s."versionId"
@@ -193,18 +193,32 @@ export function requireEditFamilyCoverage(tx: Transaction<DB>, family: Family, c
 /** Untrusted association hints only; reread after sorted family/asset waits before status mutation. */
 export async function associatedSeeds(db: Kysely<DB>, ownerId: string, ids: string[]) {
   if (ids.length === 0) return { items: [] as string[], assetIds: [] as string[] };
-  const { rows } = await sql<{ id: string; item: string }>`SELECT DISTINCT selected.id,version.item FROM asset selected
-    JOIN asset base ON base."ownerId"=selected."ownerId" AND (base.id=selected.id
-      OR (base."stackId" IS NOT NULL AND base."stackId"=selected."stackId")
-      OR base."livePhotoVideoId"=selected.id OR selected."livePhotoVideoId"=base.id
-      OR base.id IN (SELECT source."assetId" FROM studio_export_version_source source JOIN studio_export_version result ON result.id=source."versionId" WHERE result."resultAssetId"=selected.id AND result.state='published'))
-    JOIN icloud_edit_version version ON version."ownerId"=base."ownerId" AND version."assetId"=base.id
-    WHERE selected."ownerId"=${ownerId}::uuid AND selected.id=ANY(${ids}::uuid[]) ORDER BY selected.id,version.item LIMIT ${EDIT_FAMILY_LIMIT + 1}`.execute(
+  // Photos and items are read apart: a stack relates each of its photos to each of its items, so their pairs multiply.
+  const {
+    rows: [found],
+  } = await sql<{ assetIds: string[]; items: string[] }>`WITH selected AS (
+      SELECT id,"stackId","livePhotoVideoId" FROM asset WHERE "ownerId"=${ownerId}::uuid AND id=ANY(${ids}::uuid[])
+    ), stacked AS (
+      SELECT "stackId",id FROM asset WHERE "ownerId"=${ownerId}::uuid
+        AND "stackId" IN (SELECT "stackId" FROM selected WHERE "stackId" IS NOT NULL)
+    ), related AS (
+      SELECT id AS "selectedId",id FROM selected
+      UNION SELECT id,"livePhotoVideoId" FROM selected WHERE "livePhotoVideoId" IS NOT NULL
+      UNION SELECT selected.id,still.id FROM selected JOIN asset still ON still."livePhotoVideoId"=selected.id AND still."ownerId"=${ownerId}::uuid
+      UNION SELECT selected.id,source."assetId" FROM selected
+        JOIN studio_export_version result ON result."resultAssetId"=selected.id AND result.state='published'
+        JOIN studio_export_version_source source ON source."versionId"=result.id
+    ), edited AS (
+      SELECT version.item,base.id FROM icloud_edit_version version JOIN asset base ON base.id=version."assetId" AND base."ownerId"=version."ownerId"
+      WHERE version."ownerId"=${ownerId}::uuid AND base.id IN (SELECT id FROM related UNION SELECT id FROM stacked)
+    )
+    SELECT to_json(ARRAY(SELECT id FROM selected WHERE id IN (SELECT "selectedId" FROM related WHERE id IN (SELECT id FROM edited))
+        OR "stackId" IN (SELECT "stackId" FROM stacked WHERE id IN (SELECT id FROM edited))
+        ORDER BY id LIMIT ${EDIT_FAMILY_LIMIT + 1})) AS "assetIds",
+      to_json(ARRAY(SELECT DISTINCT item FROM edited ORDER BY item LIMIT ${EDIT_FAMILY_LIMIT + 1})) AS items`.execute(
     db,
   );
-  if (rows.length > EDIT_FAMILY_LIMIT) throw new ConflictException('edit_family_too_large');
-  return {
-    items: [...new Set(rows.map((row) => row.item))].sort(),
-    assetIds: [...new Set(rows.map((row) => row.id))].sort(),
-  };
+  if (found.assetIds.length > EDIT_FAMILY_LIMIT || found.items.length > EDIT_FAMILY_LIMIT)
+    throw new ConflictException('edit_family_too_large');
+  return { items: found.items.sort(), assetIds: found.assetIds };
 }

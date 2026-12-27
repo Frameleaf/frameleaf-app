@@ -389,7 +389,8 @@ export class StackRepository {
 
     return this.authorityWrite(
       existing.ownerId,
-      [],
+      // named, so a cover being permanently deleted is refused rather than left out
+      entity.primaryAssetId ? [entity.primaryAssetId] : [],
       [id],
       async (tx) => {
         if (entity.primaryAssetId) {
@@ -817,7 +818,7 @@ export class StackRepository {
   async setAutoPrimary(id: string, ownerId: string, primaryAssetId: string, capture?: (sequenced: boolean) => void) {
     return this.authorityWrite(
       ownerId,
-      [],
+      [primaryAssetId],
       [id],
       async (tx) => {
         const result = await tx

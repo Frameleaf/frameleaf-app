@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "नियम बंद आहे",
   "frameleaf_bulk_reason_scope_unsupported": "येथे “जुळणारे सर्व निवडा” उपलब्ध नाही. त्याऐवजी तुम्हाला हवे असलेले आयटम निवडा.",
   "frameleaf_bulk_reason_stack_changed": "यापैकी काही फोटो बदलले आहेत. पेज रिफ्रेश करा आणि पुन्हा प्रयत्न करा.",
-  "frameleaf_bulk_reason_stack_too_large": "एका स्टॅकसाठी हे फोटो खूप जास्त आहेत. कमी फोटो निवडा आणि पुन्हा प्रयत्न करा.",
+  "frameleaf_bulk_reason_stack_too_large": "आधीच स्टॅक केलेले फोटो धरून, एका स्टॅकसाठी हे फोटो खूप जास्त आहेत. कमी फोटो निवडा किंवा आधी काही अनस्टॅक करा.",
   "frameleaf_bulk_reason_text_query_unsupported": "या शोधासाठी “जुळणारे सर्व निवडा” उपलब्ध नाही. त्याऐवजी तुम्हाला हवे असलेले आयटम निवडा.",
   "frameleaf_bulk_reason_unknown": "सर्व्हर हे पूर्ण करू शकला नाही",
   "frameleaf_bulk_reason_validation": "सर्व्हरने हे नाकारले",

@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "กฎถูกปิดใช้งานอยู่",
   "frameleaf_bulk_reason_scope_unsupported": "ไม่สามารถใช้การเลือกทั้งหมดที่ตรงกันได้ที่นี่ โปรดเลือกรายการที่ต้องการด้วยตนเองแทน",
   "frameleaf_bulk_reason_stack_changed": "รูปภาพบางรูปมีการเปลี่ยนแปลง รีเฟรชหน้าแล้วลองอีกครั้ง",
-  "frameleaf_bulk_reason_stack_too_large": "รูปภาพมากเกินไปสำหรับหนึ่งสแต็ก เลือกให้น้อยลงแล้วลองอีกครั้ง",
+  "frameleaf_bulk_reason_stack_too_large": "รูปภาพมากเกินไปสำหรับหนึ่งสแต็ก เมื่อนับรวมรูปที่ซ้อนอยู่ด้วยกันแล้ว เลือกให้น้อยลง หรือเลิกซ้อนบางรูปก่อน",
   "frameleaf_bulk_reason_text_query_unsupported": "ไม่สามารถใช้การเลือกทั้งหมดที่ตรงกันได้สำหรับการค้นหานี้ โปรดเลือกรายการที่ต้องการด้วยตนเองแทน",
   "frameleaf_bulk_reason_unknown": "เซิร์ฟเวอร์ไม่สามารถดำเนินการรายการนี้ได้",
   "frameleaf_bulk_reason_validation": "เซิร์ฟเวอร์ปฏิเสธรายการนี้",

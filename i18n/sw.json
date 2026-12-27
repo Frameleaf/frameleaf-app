@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "Kanuni imezimwa",
   "frameleaf_bulk_reason_scope_unsupported": "Chagua vyote vinavyolingana hakupatikani hapa. Badala yake, chagua vipengee unavyotaka.",
   "frameleaf_bulk_reason_stack_changed": "Baadhi ya picha hizi zimebadilika. Onyesha upya ukurasa kisha ujaribu tena.",
-  "frameleaf_bulk_reason_stack_too_large": "Picha ni nyingi mno kwa rundo moja. Chagua chache kisha ujaribu tena.",
+  "frameleaf_bulk_reason_stack_too_large": "Picha ni nyingi mno kwa rundo moja, zikiwemo zilizopangwa nazo tayari. Chagua chache, au tenganisha baadhi ya marundo kwanza.",
   "frameleaf_bulk_reason_text_query_unsupported": "Chagua vyote vinavyolingana hakupatikani kwa utafutaji huu. Badala yake, chagua vipengee unavyotaka.",
   "frameleaf_bulk_reason_unknown": "Seva haikuweza kukamilisha hiki",
   "frameleaf_bulk_reason_validation": "Seva ilikataa hiki",

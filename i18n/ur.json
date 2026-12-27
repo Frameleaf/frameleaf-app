@@ -5681,7 +5681,7 @@
   "frameleaf_bulk_reason_rule_disabled": "یہ اصول بند ہے",
   "frameleaf_bulk_reason_scope_unsupported": "تمام مماثل آئٹمز منتخب کرنے کی سہولت یہاں دستیاب نہیں ہے۔ اس کے بجائے مطلوبہ آئٹمز خود منتخب کریں۔",
   "frameleaf_bulk_reason_stack_changed": "ان میں سے کچھ تصاویر بدل گئی ہیں۔ صفحہ تازہ کریں اور دوبارہ کوشش کریں۔",
-  "frameleaf_bulk_reason_stack_too_large": "ایک اسٹیک کے لیے یہ تصاویر بہت زیادہ ہیں۔ کم تصاویر منتخب کریں اور دوبارہ کوشش کریں۔",
+  "frameleaf_bulk_reason_stack_too_large": "پہلے سے ساتھ اسٹیک کی گئی تصاویر سمیت، ایک اسٹیک کے لیے یہ تصاویر بہت زیادہ ہیں۔ کم تصاویر منتخب کریں، یا پہلے کچھ کو اَن اسٹیک کریں۔",
   "frameleaf_bulk_reason_text_query_unsupported": "تمام مماثل آئٹمز منتخب کرنے کی سہولت اس تلاش کے لیے دستیاب نہیں ہے۔ اس کے بجائے مطلوبہ آئٹمز خود منتخب کریں۔",
   "frameleaf_bulk_reason_unknown": "سرور اسے مکمل نہیں کر سکا",
   "frameleaf_bulk_reason_validation": "سرور نے اسے مسترد کر دیا",
