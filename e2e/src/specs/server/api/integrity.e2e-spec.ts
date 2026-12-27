@@ -504,7 +504,10 @@ describe('/admin/integrity API', () => {
       expect(before.status).toBe(200);
       expect(before.body).toEqual(expect.objectContaining({ missing_file: 1 }));
 
-      const refused = await request(app).post('/jobs').set(bearer(adminSession)).send({ name: ManualJobName.IntegrityMissingFilesDeleteAll });
+      const refused = await request(app)
+        .post('/jobs')
+        .set(bearer(adminSession))
+        .send({ name: ManualJobName.IntegrityMissingFilesDeleteAll });
       expect(refused.status).toBe(400);
       expect(refused.body.message).toBe('Photos are moved to Trash one at a time');
 
@@ -549,7 +552,10 @@ describe('/admin/integrity API', () => {
       expect(before.status).toBe(200);
       expect(before.body).toEqual(expect.objectContaining({ checksum_mismatch: 1 }));
 
-      const refused = await request(app).post('/jobs').set(bearer(adminSession)).send({ name: ManualJobName.IntegrityChecksumMismatchDeleteAll });
+      const refused = await request(app)
+        .post('/jobs')
+        .set(bearer(adminSession))
+        .send({ name: ManualJobName.IntegrityChecksumMismatchDeleteAll });
       expect(refused.status).toBe(400);
       expect(refused.body.message).toBe('Photos are moved to Trash one at a time');
 

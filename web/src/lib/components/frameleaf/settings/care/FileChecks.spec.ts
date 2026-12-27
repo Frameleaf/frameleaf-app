@@ -82,7 +82,8 @@ const paths = (type: IntegrityReport, list: string[]) =>
 
 const overview = (value: Partial<IntegrityOverviewResponseDto> = {}): IntegrityOverviewResponseDto => ({
   missing: 0,
-  missingKinds: { originals: 0, sidecars: 0, remakeable: 0 },
+  // together the kinds are every missing file
+  missingKinds: { originals: value.missing ?? 0, sidecars: 0, remakeable: 0 },
   damaged: 0,
   unreadable: 0,
   stray: 0,
@@ -142,26 +143,109 @@ describe('File checks (FL-366)', () => {
     expect(screen.getByText('None missing')).toBeInTheDocument();
   });
 
-  it('lists what was found with the harmless "Clear this list" before the named destructive action', async () => {
-    sdkMock.getIntegrityReportSummary.mockResolvedValue(counts(1, 0, 0));
+  it('clears the list without touching a file, and offers no way to move the list to Trash (FL-2465)', async () => {
+    sdkMock.getIntegrityReportSummary.mockResolvedValue(counts(1, 1, 0));
     paths(IntegrityReport.MissingFile, ['/photos/library/taylor/2025/VID_0412.MOV']);
     sdkMock.clearIntegrityReports.mockResolvedValue({ cleared: 1 });
     newStore();
     render(FileChecks, { pollMs: 60_000 });
 
-    expect(await hero().findByRole('heading', { name: '1 file needs attention' })).toBeInTheDocument();
-    expect(await screen.findByText('VID_0412.MOV')).toBeInTheDocument();
+    expect(await hero().findByRole('heading', { name: '2 files need attention' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '1 missing file' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 damaged file' })).toBeInTheDocument();
+    expect(screen.getByText('VID_0412.MOV')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Trash/ })).toBeNull();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Clear this list' }));
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Clear this list' })[0]);
     expect(sdkMock.clearIntegrityReports).toHaveBeenCalledWith({ $type: IntegrityReport.MissingFile });
     expect(confirmFrameleaf).not.toHaveBeenCalled();
     expect(sdkMock.createJob).not.toHaveBeenCalled();
+  });
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Move this photo to Trash…' }));
-    expect(confirmFrameleaf).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Move 1 photo to Trash?', danger: true }),
-    );
-    expect(sdkMock.createJob).not.toHaveBeenCalled();
+  describe('FL-2465: missing files by kind', () => {
+    const kinds = (originals: number, sidecars: number, remakeable: number, rest = {}) => {
+      const missing = originals + sidecars + remakeable;
+      sdkMock.getIntegrityReportSummary.mockResolvedValue(counts(missing));
+      sdkMock.getIntegrityOverview.mockResolvedValue(
+        overview({ missing, missingKinds: { originals, sidecars, remakeable }, ...rest }),
+      );
+      newStore();
+      render(FileChecks, { pollMs: 60_000 });
+    };
+    const missingCheck = () =>
+      within(
+        screen
+          .getAllByRole('listitem')
+          .find((item) => within(item).queryByRole('switch', { name: 'Look for Missing files' }))!,
+      );
+
+    it('says how many photos are missing, and sets the rest apart', async () => {
+      kinds(3204, 96, 2712);
+
+      expect(await hero().findByRole('heading', { name: '3,204 photos and videos are missing' })).toBeInTheDocument();
+      expect(
+        hero().getByText(/Another 2,808 missing files are not photos, and no picture was lost with them\./),
+      ).toBeInTheDocument();
+
+      const section = within(screen.getByRole('region', { name: 'Missing Files' }));
+      const rows = section.getAllByRole('listitem').map((row) => row.textContent);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatch(/3,204 photos and videos.*Missing/s);
+      expect(rows[1]).toMatch(/96 XMP files.*Photos are fine/s);
+      expect(rows[2]).toMatch(/2,712 files Frameleaf can make again.*Nothing lost/s);
+      expect(section.queryByRole('button', { name: /Trash|Compare|Make them again/ })).toBeNull();
+
+      expect(missingCheck().getByText('3,204 found')).toBeInTheDocument();
+      expect(missingCheck().getByText('And 2,808 other files')).toBeInTheDocument();
+    });
+
+    it('does not say a photo is missing when only XMP files are, and still lists them', async () => {
+      kinds(0, 96, 0);
+
+      expect(await hero().findByRole('heading', { name: 'Every photo is present and undamaged' })).toBeInTheDocument();
+      expect(hero().getByText(/96 missing files are not photos/)).toBeInTheDocument();
+
+      const section = within(screen.getByRole('region', { name: 'Missing Files' }));
+      expect(section.getAllByRole('listitem')).toHaveLength(1);
+      expect(section.getByText('96 XMP files')).toBeInTheDocument();
+      expect(section.getByRole('button', { name: 'Clear this list' })).toBeInTheDocument();
+      expect(section.queryByRole('button', { name: 'See the missing photos' })).toBeNull();
+
+      expect(missingCheck().getByText('None missing')).toBeInTheDocument();
+      expect(missingCheck().getByText('And 96 other files')).toBeInTheDocument();
+    });
+
+    it('keeps the plain list when every missing file is an original', async () => {
+      kinds(1, 0, 0);
+      expect(await screen.findByRole('heading', { name: '1 missing file' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Missing Files' })).toBeNull();
+    });
+
+    it('does not split while a drive is unplugged, and says nothing about Trash', async () => {
+      kinds(900, 4, 300, {
+        unreachable: [
+          {
+            kind: IntegrityUnreachableFolderKind.Library,
+            name: 'Taylor’s 2024 photos',
+            path: '/mnt/2024',
+            missing: 1204,
+          },
+        ],
+      });
+      expect(await screen.findByRole('heading', { name: '1,204 missing files' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Missing Files' })).toBeNull();
+      expect(screen.getByText(/Until then the photos stay in your library and in their albums\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Trash/)).toBeNull();
+    });
+
+    it('falls back to the checks’ own list when the counts cannot be read', async () => {
+      sdkMock.getIntegrityReportSummary.mockResolvedValue(counts(7));
+      sdkMock.getIntegrityOverview.mockRejectedValue(new Error('away'));
+      newStore();
+      render(FileChecks, { pollMs: 60_000 });
+      expect(await hero().findByRole('heading', { name: '7 files need attention' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '7 missing files' })).toBeInTheDocument();
+    });
   });
 
   it('removes one finding from the list without touching its file', async () => {

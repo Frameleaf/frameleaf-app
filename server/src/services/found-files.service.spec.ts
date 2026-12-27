@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -74,6 +75,7 @@ const setup = () => {
   };
   const physical = {
     isOriginalShared: vi.fn().mockResolvedValue(false),
+    getOwnOriginalSharer: vi.fn().mockResolvedValue(undefined),
     revertRestoredOriginal: vi.fn((_input: { foundPath: string }) => Promise.resolve(true)),
     deleteUnreferencedPath: vi.fn(async (_path: string, unlink: () => Promise<void>) => {
       await unlink();
@@ -1210,6 +1212,53 @@ describe(FoundFilesService.name, () => {
         physical.revertRestoredOriginal.mockResolvedValue(false);
         await expect(sut.undo(auth, ID)).rejects.toThrow('changed since');
         expect(found.upsert).not.toHaveBeenCalled();
+      });
+
+      describe.each(['back', 'added'] as const)(
+        'FL-2465: a file that was %s and that another photo uses',
+        (outcome) => {
+          const refusal = async (usedBy?: { id: string; name: string }) => {
+            const context = setup();
+            context.found.get.mockResolvedValue(
+              listed({ outcome, previousPath: outcome === 'back' ? '/data/library/taylor/IMG_3310.jpg' : null }),
+            );
+            context.asset.getById.mockResolvedValue({ id: 'asset-1', originalPath: photo, checksum: sha256 });
+            context.physical.revertRestoredOriginal.mockResolvedValue(false);
+            context.physical.isOriginalShared.mockResolvedValue(true);
+            context.physical.getOwnOriginalSharer.mockResolvedValue(usedBy);
+            const error = await context.sut.undo(auth, ID).catch((error: unknown) => error);
+            expect(error).toBeInstanceOf(ConflictException);
+            expect(context.found.upsert).not.toHaveBeenCalled();
+            expect(context.asset.updateAll).not.toHaveBeenCalled();
+            expect(context.job.queue).not.toHaveBeenCalled();
+            return (error as ConflictException).getResponse() as Record<string, unknown>;
+          };
+
+          it('says which photo when it is the person’s own', async () => {
+            const usedBy = { id: 'asset-2', name: 'IMG_9001.jpg' };
+            await expect(refusal(usedBy)).resolves.toEqual({
+              message: 'Another photo uses the same file',
+              code: 'original_shared',
+              usedBy,
+            });
+          });
+
+          it('says no more than that for any other photo', async () => {
+            await expect(refusal()).resolves.toEqual({
+              message: 'Another photo uses the same file',
+              code: 'original_shared',
+            });
+          });
+        },
+      );
+
+      it('FL-2465: does not blame another photo when the photo itself moved on', async () => {
+        const { sut, found, physical, asset } = setup();
+        found.get.mockResolvedValue(listed({ outcome: 'back', previousPath: '/data/library/taylor/IMG_3310.jpg' }));
+        asset.getById.mockResolvedValue({ id: 'asset-1', originalPath: '/data/elsewhere.jpg', checksum: sha1 });
+        physical.revertRestoredOriginal.mockResolvedValue(false);
+        physical.isOriginalShared.mockResolvedValue(true);
+        await expect(sut.undo(auth, ID)).rejects.toThrow('changed since');
       });
 
       describe('FL-2458: a photo whose file the storage template moved since it was put back', () => {

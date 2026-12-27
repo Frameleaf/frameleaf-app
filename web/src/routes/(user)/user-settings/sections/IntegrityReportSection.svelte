@@ -9,23 +9,24 @@
     type IntegrityReportResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiDeleteOutline, mdiDownload, mdiFileDocumentOutline, mdiRefresh } from '@mdi/js';
+  import { mdiDownload, mdiFileDocumentOutline, mdiImageMultipleOutline, mdiRefresh } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
   import OnEvents from '$lib/components/OnEvents.svelte';
+  import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
+  import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import {
     filterMaintenanceReportItems,
     maintenanceReportFileName,
     maintenanceReportText,
     summarizeMaintenanceReportFilter,
   } from '$lib/frameleaf/maintenance-report';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { Route } from '$lib/route';
   import {
     handleClearIntegrityReports,
     handleDismissIntegrityReport,
-    handleRemoveAllIntegrityReportItems,
     handleRemoveIntegrityReportItem,
-    integrityActionKey,
     integrityFindingActionKey,
   } from '$lib/services/integrity.service';
   import { handleCreateJob } from '$lib/services/job.service';
@@ -51,9 +52,23 @@
 
   let { type, pollMs = 2000 }: IntegrityReportSectionProps = $props();
 
+  /** FL-2465: the page that shows these files as pictures, with what was done and Undo. */
+  const pictures = $derived(
+    type === IntegrityReport.UntrackedFile
+      ? {
+          href: commandCenterUrl('care', 'found-files'),
+          body: 'frameleaf_care_list_found_body' as const,
+          open: 'frameleaf_care_list_found_open' as const,
+        }
+      : {
+          href: commandCenterUrl('care', 'files'),
+          body: 'frameleaf_care_list_files_body' as const,
+          open: 'frameleaf_care_list_files_open' as const,
+        },
+  );
+
   let reportData = $state<IntegrityReportResponseDto>({ items: [] });
   let pendingRowDeletes = $state<Set<string>>(new Set());
-  let clearingAll = $state(false);
   let exportingText = $state(false);
   let searchFilter = $state('');
 
@@ -142,28 +157,14 @@
     }
   }
 
-  function handleDeleteStatusChange({
-    id,
-    type: targetKind,
-    isDeleting,
-  }: {
-    id?: string;
-    type?: IntegrityReport;
-    isDeleting: boolean;
-  }) {
-    if (targetKind === type) {
-      clearingAll = isDeleting;
-      return;
+  function handleDeleteStatusChange({ id, isDeleting }: { id: string; isDeleting: boolean }) {
+    const updated = new Set(pendingRowDeletes);
+    if (isDeleting) {
+      updated.add(id);
+    } else {
+      updated.delete(id);
     }
-    if (id) {
-      const updated = new Set(pendingRowDeletes);
-      if (isDeleting) {
-        updated.add(id);
-      } else {
-        updated.delete(id);
-      }
-      pendingRowDeletes = updated;
-    }
+    pendingRowDeletes = updated;
   }
 </script>
 
@@ -203,23 +204,19 @@
       <button
         type="button"
         class="button"
-        disabled={clearingAll || reportData.items.length === 0}
+        disabled={reportData.items.length === 0}
         onclick={() => void handleClearIntegrityReports(type)}
       >
         {$t('frameleaf_care_fc_clear')}
       </button>
-
-      <button
-        type="button"
-        class="button danger"
-        disabled={clearingAll || reportData.items.length === 0}
-        onclick={() =>
-          void handleRemoveAllIntegrityReportItems(type, reportData.nextCursor ? 0 : reportData.items.length)}
-      >
-        <Icon icon={mdiDeleteOutline} size="16" aria-hidden={true} />
-        {$t(integrityActionKey(type))}
-      </button>
     </div>
+  </div>
+
+  <div class="pictures">
+    <Notice tone="info" icon={mdiImageMultipleOutline} title={$t('frameleaf_care_list_pictures_title')}>
+      {$t(pictures.body)}
+      {#snippet action()}<TextLink href={pictures.href}>{$t(pictures.open)}</TextLink>{/snippet}
+    </Notice>
   </div>
 
   <div class="toolbar">
@@ -259,7 +256,7 @@
               <button
                 type="button"
                 class="button"
-                disabled={clearingAll || pendingRowDeletes.has(id)}
+                disabled={pendingRowDeletes.has(id)}
                 aria-label="{$t('frameleaf_care_fc_remove')} {path}"
                 onclick={() => void handleDismissIntegrityReport(id)}
               >
@@ -268,7 +265,7 @@
               <button
                 type="button"
                 class="button danger"
-                disabled={clearingAll || pendingRowDeletes.has(id)}
+                disabled={pendingRowDeletes.has(id)}
                 aria-label="{$t(integrityFindingActionKey(type))} {path}"
                 onclick={() => void handleRemoveIntegrityReportItem(id, type)}
               >
@@ -358,6 +355,10 @@
 
   .button.danger {
     color: var(--fl-danger);
+  }
+
+  .pictures {
+    margin-bottom: var(--fl-space-4);
   }
 
   .toolbar {

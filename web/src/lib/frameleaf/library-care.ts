@@ -30,15 +30,22 @@ import { isRawFileName } from '$lib/frameleaf/raw-file-names';
  * an administrator, a member's own queues otherwise. The three are different things and never overlap: `missing`
  * from the drive, `damaged` (changed on the drive since it was stored) and `unreadable` (it won't open, and was
  * most likely broken when it was added).
+ * FL-2465: only originals count as missing. XMP files and what Frameleaf can make again are `otherMissing`, in no total:
+ * no picture is lost with them. Where the kinds are not known, `missing` is every missing file.
  */
 export const fileProblemCounts = (
-  integrity?: Pick<IntegrityOverviewResponseDto, 'missing' | 'damaged' | 'unreadable'> | null,
+  integrity?:
+    | (Pick<IntegrityOverviewResponseDto, 'missing' | 'damaged' | 'unreadable'> &
+        Partial<Pick<IntegrityOverviewResponseDto, 'missingKinds'>>)
+    | null,
   queues?: MediaHealthSummaryResponseDto['queues'],
 ) => {
-  const missing = integrity?.missing ?? queues?.missing ?? 0;
+  const kinds = integrity?.missingKinds;
+  const missing = kinds?.originals ?? integrity?.missing ?? queues?.missing ?? 0;
+  const otherMissing = kinds ? kinds.sidecars + kinds.remakeable : 0;
   const allDamaged = integrity?.damaged ?? (queues ? queues.damagedConfirmed + queues.damagedSuspected : 0);
   const unreadable = (integrity ? integrity.unreadable : queues?.damagedUnreadable) ?? 0;
-  return { missing, damaged: allDamaged - unreadable, unreadable, total: missing + allDamaged };
+  return { missing, otherMissing, damaged: allDamaged - unreadable, unreadable, total: missing + allDamaged };
 };
 
 /**

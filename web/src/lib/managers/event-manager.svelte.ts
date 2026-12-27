@@ -117,7 +117,7 @@ export type Events = {
   SystemConfigUpdate: [AdminConfigDto];
   /** Server feature flags loaded outside FeatureFlagsManager (e.g. during auth refresh). */
   ServerFeaturesLoaded: [ServerFeaturesDto];
-  IntegrityReportDeleteStatus: [{ type?: IntegrityReport; id?: string; isDeleting: boolean }];
+  IntegrityReportDeleteStatus: [{ id: string; isDeleting: boolean }];
   IntegrityReportDeleted: [{ type?: IntegrityReport; id?: string }];
   ReleaseEvent: [ReleaseEventV1];
   /** FL-155: Frameleaf Cloud link, licence, or account state changed (`on_frameleaf_cloud`). */

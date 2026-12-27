@@ -3,13 +3,15 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AssetFileType, AssetLockReason, AssetType, PhysicalFileType } from 'src/enum.js';
+import { AssetFileType, AssetLockReason, AssetStatus, AssetType, AssetVisibility, PhysicalFileType } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { MediumTestContext, newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 let defaultDatabase: Kysely<DB>;
@@ -661,6 +663,51 @@ describe(PhysicalFileRepository.name, () => {
 
       await expect(sut.isOriginalShared(owner.id)).resolves.toBe(true);
       await expect(sut.isOriginalShared(alone.id)).resolves.toBe(false);
+    });
+  });
+
+  describe('getOwnOriginalSharer (FL-2465)', () => {
+    it('names only a photo of the person’s own that they can see', async () => {
+      const { ctx, sut } = setup();
+      const { user: alice } = await ctx.newUser();
+      const { user: bob } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: alice.id }, session: { hasElevatedPermission: true } });
+      const checksum = randomBytes(32);
+      const photo = await newAssetWithSize(ctx, alice.id, { checksum });
+      const share = (ownerId: string, dto: object = {}) =>
+        newAssetWithSize(ctx, ownerId, { checksum: randomBytes(32), originalPath: photo.originalPath, ...dto });
+
+      await share(bob.id);
+      await share(alice.id, { deletedAt: new Date(), status: AssetStatus.Trashed });
+      await share(alice.id, { visibility: AssetVisibility.Hidden });
+      await share(alice.id, { visibility: AssetVisibility.Locked });
+      await expect(sut.isOriginalShared(photo.id)).resolves.toBe(true);
+      await expect(sut.getOwnOriginalSharer(auth, photo.id)).resolves.toBeUndefined();
+
+      const own = await share(alice.id, { originalFileName: 'IMG_9001.jpg' });
+      await expect(sut.getOwnOriginalSharer(auth, photo.id)).resolves.toEqual({ id: own.id, name: 'IMG_9001.jpg' });
+
+      // tagged with something this session hides
+      const { tag } = await ctx.newTag({ userId: alice.id, value: `hidden-${randomUUID()}` });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [own.id] });
+      const hiddenContent = { ...emptyHiddenContentFilter(alice.id), includeNsfw: false, tagIds: [tag.id] };
+      await expect(sut.getOwnOriginalSharer({ ...auth, hiddenContent }, photo.id)).resolves.toBeUndefined();
+    });
+
+    it('finds a photo that shares the file’s record under another path', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const auth = factory.auth({ user: { id: user.id } });
+      const photo = await newAssetWithSize(ctx, user.id);
+      const other = await newAssetWithSize(ctx, user.id);
+      await expect(sut.getOwnOriginalSharer(auth, photo.id)).resolves.toBeUndefined();
+      const file = await sut.ensureOriginalPhysicalFile(photo.id);
+      await defaultDatabase
+        .updateTable('asset')
+        .set({ physicalOriginalFileId: file!.id })
+        .where('id', '=', other.id)
+        .execute();
+      await expect(sut.getOwnOriginalSharer(auth, photo.id)).resolves.toMatchObject({ id: other.id });
     });
   });
 

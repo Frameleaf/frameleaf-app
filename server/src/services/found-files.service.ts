@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { constants } from 'node:fs';
 import { basename } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -650,6 +656,9 @@ export class FoundFilesService {
         return true;
       });
       if (!reverted) {
+        if (asset?.originalPath === foundPath) {
+          await this.refuseWhileShared(auth, assetId);
+        }
         throw new BadRequestException('The photo has changed since this file was put back');
       }
     } else if (file.outcome === 'added' && file.assetId) {
@@ -658,9 +667,9 @@ export class FoundFilesService {
         // FL-721: its file may be sealed by now; taking it out would leave only what nobody can open
         throw new BadRequestException('This photo is Locked now and cannot be taken out of the library from here');
       }
-      if (asset && (await this.physicalFileRepository.isOriginalShared(asset.id))) {
+      if (asset) {
         // FL-2458: the file is another photo's too, so it is not one to leave alone on the drive
-        throw new BadRequestException('The photo has changed since this file was added');
+        await this.refuseWhileShared(auth, asset.id);
       }
       if (asset && asset.originalPath !== file.path) {
         // the photo's file was moved to its dated folder since: that is the file to leave alone now
@@ -682,6 +691,18 @@ export class FoundFilesService {
     // the answer is the file that is left on the drive, which is the one that can be sorted again
     const [moved] = movedTo ? await this.foundFileRepository.getByPaths([movedTo]) : [];
     return this.get(auth, moved?.id ?? id);
+  }
+
+  /** FL-2465: says why, and which photo it is only when it is one of the person's own that they can see. */
+  private async refuseWhileShared(auth: AuthDto, assetId: string): Promise<void> {
+    if (await this.physicalFileRepository.isOriginalShared(assetId)) {
+      const usedBy = await this.physicalFileRepository.getOwnOriginalSharer(auth, assetId);
+      throw new ConflictException({
+        message: 'Another photo uses the same file',
+        code: 'original_shared',
+        ...(usedBy && { usedBy }),
+      });
+    }
   }
 
   /**

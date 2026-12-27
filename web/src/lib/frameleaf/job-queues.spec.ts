@@ -148,6 +148,10 @@ describe('Job manager queue catalogue (FL-71)', () => {
     }
   });
 
+  it('offers no task that acts on a whole list of files or photos (FL-2465)', () => {
+    expect(MANUAL_JOBS.filter(({ name }) => name.endsWith('-delete-all'))).toEqual([]);
+  });
+
   it('accepts whole-number concurrency from 1 to 1,000', () => {
     expect([1, '1000', 250].every((value) => isValidConcurrency(value))).toBe(true);
     expect([0, 1001, '1.5', '', 'ten', null, -1].some((value) => isValidConcurrency(value))).toBe(false);

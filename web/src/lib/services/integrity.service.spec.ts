@@ -4,9 +4,7 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 import {
   handleClearIntegrityReports,
   handleDismissIntegrityReport,
-  handleRemoveAllIntegrityReportItems,
   handleRemoveIntegrityReportItem,
-  integrityActionKey,
 } from '$lib/services/integrity.service';
 
 const confirmFrameleaf = vi.fn();
@@ -31,36 +29,6 @@ describe('integrity actions', () => {
     confirmFrameleaf.mockResolvedValue(false);
   });
 
-  it('names what happens to untracked files: they are deleted from disk', async () => {
-    await handleRemoveAllIntegrityReportItems(IntegrityReport.UntrackedFile, 12);
-    expect(confirmFrameleaf).toHaveBeenCalledWith({
-      title: 'admin.frameleaf_maintenance_report_act_untracked {"count":12}',
-      prompt: 'admin.frameleaf_maintenance_report_delete_untracked',
-      confirmText: 'admin.frameleaf_maintenance_report_act_untracked',
-      danger: true,
-    });
-  });
-
-  it('names what happens to photos whose files are missing: they go to Trash, with the unplugged-drive warning', async () => {
-    await handleRemoveAllIntegrityReportItems(IntegrityReport.MissingFile, 48_210);
-    expect(confirmFrameleaf).toHaveBeenCalledWith({
-      title: 'admin.frameleaf_maintenance_report_act_trash_title {"count":48210}',
-      prompt: 'admin.frameleaf_maintenance_report_act_missing',
-      confirmText: 'admin.frameleaf_maintenance_report_act_trash',
-      danger: true,
-    });
-  });
-
-  it('asks about every finding when only part of the list is loaded', async () => {
-    await handleRemoveAllIntegrityReportItems(IntegrityReport.ChecksumMismatch);
-    expect(confirmFrameleaf).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'admin.frameleaf_maintenance_report_act_trash_title {"count":0}',
-        prompt: 'admin.frameleaf_maintenance_report_act_checksum',
-      }),
-    );
-  });
-
   it('names the action on one finding the same way', async () => {
     await handleRemoveIntegrityReportItem('finding-1', IntegrityReport.UntrackedFile);
     expect(confirmFrameleaf).toHaveBeenLastCalledWith(
@@ -76,12 +44,6 @@ describe('integrity actions', () => {
         confirmText: 'admin.frameleaf_maintenance_finding_act_trash',
       }),
     );
-  });
-
-  it('names the destructive action for what it does, never as clearing a list', () => {
-    expect(integrityActionKey(IntegrityReport.UntrackedFile)).toBe('admin.frameleaf_maintenance_report_act_untracked');
-    expect(integrityActionKey(IntegrityReport.MissingFile)).toBe('admin.frameleaf_maintenance_report_act_trash');
-    expect(integrityActionKey(IntegrityReport.ChecksumMismatch)).toBe('admin.frameleaf_maintenance_report_act_trash');
   });
 
   it('"Clear this list" forgets one check\'s findings without asking, and says nothing was deleted', async () => {

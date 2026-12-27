@@ -426,9 +426,6 @@ export const MANUAL_JOBS: readonly ManualJobDefinition[] = Object.freeze([
   { name: ManualJobName.IntegrityMissingFilesRefresh, queue: QueueName.IntegrityCheck },
   { name: ManualJobName.IntegrityUntrackedFilesRefresh, queue: QueueName.IntegrityCheck },
   { name: ManualJobName.IntegrityChecksumMismatchRefresh, queue: QueueName.IntegrityCheck },
-  { name: ManualJobName.IntegrityMissingFilesDeleteAll, queue: QueueName.IntegrityCheck, dangerous: true },
-  { name: ManualJobName.IntegrityUntrackedFilesDeleteAll, queue: QueueName.IntegrityCheck, dangerous: true },
-  { name: ManualJobName.IntegrityChecksumMismatchDeleteAll, queue: QueueName.IntegrityCheck, dangerous: true },
 ]);
 
 const snake = (value: string) =>

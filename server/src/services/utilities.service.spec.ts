@@ -11,8 +11,9 @@ describe(UtilitiesService.name, () => {
     mocks.duplicateRepository.countGroupsForOwner.mockResolvedValue(12);
     mocks.map.getMapStatistics.mockResolvedValue({ archived: 0, partner: 0, unlocated: 214 });
     mocks.integrityReport.getFindingsOverview.mockResolvedValue({
-      missing: 3,
-      missingKinds: { originals: 3, sidecars: 0, remakeable: 0 },
+      // FL-2465: only the originals are missing photos
+      missing: 6,
+      missingKinds: { originals: 3, sidecars: 1, remakeable: 2 },
       damaged: 1,
       unreadable: 1,
       stray: 0,

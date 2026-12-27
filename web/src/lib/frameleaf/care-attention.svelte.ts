@@ -1,5 +1,6 @@
 import { getIntegrityOverview, getSummary } from '@frameleaf/sdk';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+import { fileProblemCounts } from '$lib/frameleaf/library-care';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
 /** The rail mounts again on many pages; the checks behind the count run overnight. */
@@ -54,7 +55,7 @@ class CareAttention {
 
   async #serverCount() {
     const overview = await getIntegrityOverview();
-    return (overview?.missing ?? 0) + (overview?.damaged ?? 0) + (overview?.stray ?? 0);
+    return fileProblemCounts(overview).total + (overview?.stray ?? 0);
   }
 
   async #ownCount() {

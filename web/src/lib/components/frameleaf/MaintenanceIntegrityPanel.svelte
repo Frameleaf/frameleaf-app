@@ -12,17 +12,11 @@
    * (`Maintenance.jsx:466-469`). Where the template says "Never run", production says "No completed
    * run recorded": runs from before the server recorded them, and runs that did not finish, are
    * unknown rather than absent (truthfulness deviation). "Clear this list" (FL-366) only forgets a
-   * report's findings; acting on them (files are deleted or items trashed, see
-   * `handleRemoveAllIntegrityReportItems`) is the separate red button, whose confirmation says it in full.
+   * report's findings. FL-2465: nothing here acts on a whole list; its report does, one file at a time.
    */
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { Route } from '$lib/route';
-  import {
-    handleClearIntegrityReports,
-    handleRemoveAllIntegrityReportItems,
-    integrityActionKey,
-    integrityActionLabelKey,
-  } from '$lib/services/integrity.service';
+  import { handleClearIntegrityReports } from '$lib/services/integrity.service';
   import { locale } from '$lib/stores/preferences.store';
   import {
     IntegrityReport,
@@ -162,7 +156,7 @@
           <div class="mt-row-meta"><span class="mt-sev">{findings(integrityReport[reportType])}</span></div>
           <div class="mt-actions">
             <a class="button" href={Route.systemMaintenanceIntegrityReport({ reportType })}>{$t('open')}</a>
-            <!-- FL-366: forgetting the findings comes before acting on them; it touches no file or photo. -->
+            <!-- FL-366: forgets the findings; it touches no file or photo. -->
             <button
               type="button"
               class="button"
@@ -170,14 +164,6 @@
               onclick={() => void handleClearIntegrityReports(reportType)}
             >
               {$t('frameleaf_care_fc_clear')}
-            </button>
-            <button
-              type="button"
-              class="button danger"
-              aria-label={$t(integrityActionLabelKey(reportType), { values: { title } })}
-              onclick={() => void handleRemoveAllIntegrityReportItems(reportType, integrityReport[reportType])}
-            >
-              {$t(integrityActionKey(reportType))}
             </button>
           </div>
         </div>
@@ -326,9 +312,6 @@
   }
   .mt-row .mt-actions {
     justify-content: flex-end;
-  }
-  .mt-row .button.danger {
-    color: var(--fl-danger);
   }
   .mt-sev {
     display: inline-flex;

@@ -5,12 +5,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import en from '../../../../../i18n/en.json';
 import MaintenanceIntegrityPanel from './MaintenanceIntegrityPanel.svelte';
 
-const handleRemoveAllIntegrityReportItems = vi.fn();
 const handleClearIntegrityReports = vi.fn();
 
 vi.mock('$lib/services/integrity.service', async (original) => ({
   ...(await original<typeof import('$lib/services/integrity.service')>()),
-  handleRemoveAllIntegrityReportItems: (...args: unknown[]) => handleRemoveAllIntegrityReportItems(...args),
   handleClearIntegrityReports: (...args: unknown[]) => handleClearIntegrityReports(...args),
 }));
 
@@ -51,13 +49,10 @@ describe('MaintenanceIntegrityPanel (FL-81 CC-21/22)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Run all checks' }));
     expect(p.onCheckAll).toHaveBeenCalled();
 
-    // the action is named for what it does to the findings, and passes how many there are
-    const act = screen.getByRole('button', { name: 'Delete the files listed under Untracked Files from disk' });
-    expect(act).toHaveTextContent('Delete files from disk');
-    await fireEvent.click(act);
-    expect(handleRemoveAllIntegrityReportItems).toHaveBeenCalledWith(IntegrityReport.UntrackedFile, 2);
+    // FL-2465: nothing here acts on a whole list of files or photos
+    expect(screen.queryByRole('button', { name: /delete|trash/i })).toBeNull();
 
-    // FL-366: the harmless way to empty a list sits beside it and touches no file
+    // FL-366: the harmless way to empty a list touches no file
     await fireEvent.click(screen.getByRole('button', { name: 'Clear the Untracked Files list' }));
     expect(handleClearIntegrityReports).toHaveBeenCalledWith(IntegrityReport.UntrackedFile);
   });

@@ -134,24 +134,15 @@ test.describe('File integrity checks and reports', () => {
     await expect.poll(() => tableRows.count()).toBeGreaterThan(500);
   });
 
-  test('deletes only files Frameleaf made in one action, and keeps photos', async ({ context, page }) => {
-    const previewPath = '/data/thumbs/11111111-2222-4333-8444-555555555555_preview.jpeg';
-    await utils.putTextFile('untracked', previewPath);
+  test('has no button that deletes the whole list, and leads to the photos', async ({ context, page }) => {
     await scanUntrackedFiles();
-    const totalBefore = await fetchUntrackedTotal();
-
     await utils.setAuthCookies(context, owner.accessToken);
     await page.goto(ROUTES.untrackedReport);
     await expect(page.locator('tbody tr').first()).toContainText('/data/');
 
-    await page.getByRole('button', { name: 'Delete files from disk' }).click();
-    const confirmModal = page.getByRole('dialog', { name: 'Delete files from disk' });
-    await expect(confirmModal).toContainText('Photos, videos and everything else stay where they are');
-    await confirmModal.getByRole('button', { name: 'Delete files from disk' }).click();
-
-    await expect.poll(fetchUntrackedTotal).toBe(totalBefore - 1);
-    await utils.waitForQueueFinish(owner.accessToken, QueueName.IntegrityCheck);
-    expect(await fileExistsInContainer(previewPath)).toBe(false);
+    await expect(page.locator('.report-head').getByRole('button', { name: /delete|trash/i })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Open Photos Found on the Drive' }).click();
+    await expect(page).toHaveURL(/section=found-files/);
     expect(await fileExistsInContainer(`${uploadDir}/page1.png`)).toBe(true);
   });
 });
