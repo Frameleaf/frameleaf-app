@@ -2269,17 +2269,26 @@ export class MediaHealthService {
           sizeInBytes: digests.sizeInBytes,
         })) &&
         (await this.untrackedAsRead(file)) &&
-        (await this.isStillMissing(asset, digests)) &&
-        (await this.restoreFrom(asset, file.path, digests, [...lead, putBackStep({ foundOnDrive: true })]))
+        (await this.isStillMissing(asset, digests))
       ) {
-        await this.queueRelinkJobs(asset.id);
         const { id: _id, sortedAt, ...known } = file;
         const steps =
           file.outcome === 'read'
             ? [{ step: 'read', at: new Date(sortedAt).toISOString(), outcome: 'ok' }]
             : file.steps;
-        await this.rememberPutBack(asset, { ...known, steps });
-        return true;
+        // together: without what its Undo goes by the photo is not put back
+        const restored = await this.foundFileRepository.transaction(async (trx) => {
+          const history = [...lead, putBackStep({ foundOnDrive: true })];
+          if (!(await this.restoreFrom(asset, file.path, digests, history, trx))) {
+            return false;
+          }
+          await this.rememberPutBack(asset, { ...known, steps }, trx);
+          return true;
+        });
+        if (restored) {
+          await this.queueRelinkJobs(asset.id);
+          return true;
+        }
       }
     }
     return isMissing && this.putBackUnusedFile(asset, lead);
@@ -2348,7 +2357,7 @@ export class MediaHealthService {
     originalPath: string,
     digests: FileDigests,
     steps: FindingStep[],
-    transaction?: Transaction<DB>,
+    transaction: Transaction<DB>,
   ): Promise<boolean> {
     return this.physicalFileRepository.restoreLostOriginal(
       {
@@ -2367,7 +2376,7 @@ export class MediaHealthService {
   private rememberPutBack(
     asset: MediaHealthAsset,
     file: Pick<FoundFile, 'path' | 'sizeInBytes' | 'modifiedAt' | 'sha1' | 'sha256' | 'steps'>,
-    transaction?: Transaction<DB>,
+    transaction: Transaction<DB>,
   ): Promise<void> {
     const previousPath = asset.originalPath;
     return this.foundFileRepository.upsert(

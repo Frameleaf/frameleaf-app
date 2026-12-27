@@ -275,6 +275,19 @@ describe('files found on the drive', () => {
       await expect(row(file)).resolves.toMatchObject({ outcome: 'back', assetId: asset.id });
     });
 
+    it('stays missing, to be tried again, when what its Undo goes by could not be recorded', async () => {
+      const { mediaHealth, sut, found, file, upload, lost, row, originalPath, auth } = await arrange();
+      const asset = await upload();
+      vi.spyOn(found, 'upsert').mockRejectedValueOnce(new Error('connection lost'));
+      const fix = () => mediaHealth.handleFixAsset({ id: asset.id, from: 'check' });
+      await expect(fix()).rejects.toThrow('connection lost');
+      await expect(originalPath(asset.id)).resolves.toBe(lost);
+
+      await fix();
+      await expect(originalPath(asset.id)).resolves.toBe(file);
+      await expect(sut.undo(auth, (await row(file)).id)).resolves.toMatchObject({ outcome: 'left' });
+    });
+
     it('is still never added by itself, also when its account allows these contents again', async () => {
       const { ctx, check, row, file, sha256, user } = await arrange();
       await ctx.get(AssetRepository).allowUploadSkips(user.id, [sha256], new Date(0), { includeLocked: true });

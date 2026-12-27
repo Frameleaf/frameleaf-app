@@ -65,7 +65,7 @@ describe(MediaHealthService.name, () => {
   };
   let recoveryRoots: Array<{ label: string; path: string }>;
   let foundFileRepository: Record<
-    'getByPaths' | 'remember' | 'getByDigests' | 'isPutBackUndone' | 'upsert',
+    'getByPaths' | 'remember' | 'getByDigests' | 'isPutBackUndone' | 'upsert' | 'transaction',
     ReturnType<typeof vi.fn>
   >;
   let fileTrashRepository: Record<'findByChecksum' | 'untrash', ReturnType<typeof vi.fn>>;
@@ -160,6 +160,7 @@ describe(MediaHealthService.name, () => {
       getByDigests: vi.fn().mockResolvedValue([]),
       isPutBackUndone: vi.fn().mockResolvedValue(false),
       upsert: vi.fn().mockResolvedValue(undefined),
+      transaction: vi.fn((run: (trx: unknown) => Promise<unknown>) => run('trx')),
     };
     // and nothing is in Unused files
     fileTrashRepository = { findByChecksum: vi.fn().mockResolvedValue(undefined), untrash: vi.fn() };
@@ -6192,9 +6193,10 @@ describe(MediaHealthService.name, () => {
               steps: [{ step: 'put-back', outcome: 'ok', facts: { foundOnDrive: true } }],
             },
           },
-          undefined,
+          'trx',
         );
-        const [written] = foundFileRepository.upsert.mock.calls[0];
+        const [written, transaction] = foundFileRepository.upsert.mock.calls[0];
+        expect(transaction).toBe('trx');
         expect(written).toMatchObject({
           path: copy,
           sha1,
