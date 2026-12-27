@@ -266,9 +266,14 @@ export class FoundFilesService {
     }
 
     // what was recorded speaks for these contents, also when only the file's modified time changed since
-    const anothers = !!known?.sha256?.equals(digests.sha256) && isAnothers(known.ownerId, owner);
+    const matchOnly =
+      !!known?.sha256?.equals(digests.sha256) &&
+      (isAnothers(known.ownerId, owner) ||
+        // in a folder no account owns, a matched file stays its photo's account's: with no account
+        // recorded, any administrator could open it
+        (!owner && !!known.ownerId && (known.outcome === 'spare' || known.outcome === 'back')));
     if (!putBack) {
-      if (anothers || (unchanged && !readBySearch)) {
+      if (matchOnly || (unchanged && !readBySearch)) {
         // FL-2458: sorted before, and whose it is is part of that answer
         return known?.outcome === 'needs' ? 'needs' : 'skipped';
       }
@@ -292,7 +297,7 @@ export class FoundFilesService {
       settled.mtime,
       digests,
       owner ? (added.get(owner.id) ?? 0) : 0,
-      { checkOpens: true, ...(anothers && { matchOnly: true }) },
+      { checkOpens: true, ...(matchOnly && { matchOnly }) },
     );
     if (placement.outcome === 'no-match') {
       return 'skipped';
