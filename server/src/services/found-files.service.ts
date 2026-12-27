@@ -828,7 +828,8 @@ export class FoundFilesService {
           {
             byPerson: true,
             remembered: true,
-            ignoreQuota: dto.reason === 'over-limit',
+            // the decision was about the recorded account's limit, not that of another the file goes to
+            ignoreQuota: dto.reason === 'over-limit' && recorded === owner?.id,
             checkOpens: true,
             // with no-owner a person picked the account the file goes to
             ...((isAmongCopies(file.path) ||

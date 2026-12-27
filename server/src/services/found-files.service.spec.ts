@@ -1512,6 +1512,17 @@ describe(FoundFilesService.name, () => {
         });
       });
 
+      it('FL-2458: keeps the storage limit of the folder’s account when the account that was decided about is gone', async () => {
+        const { sut, found, mediaHealth, user } = setup();
+        user.get.mockResolvedValue(undefined);
+        found.list.mockResolvedValue([waiting({ path: photo, reason: 'over-limit', ownerId: OTHER })]);
+        await sut.resolve({ reason: 'over-limit', ownerId: OTHER });
+        expect(mediaHealth.placeUntrackedFile.mock.calls[0][0]).toEqual(expect.objectContaining({ id: USER }));
+        expect(mediaHealth.placeUntrackedFile.mock.calls[0][5]).toEqual(
+          expect.objectContaining({ ignoreQuota: false }),
+        );
+      });
+
       it('skips a file that changed since it was read', async () => {
         const { sut, found, mediaHealth, storage } = setup();
         found.list.mockResolvedValue([waiting()]);
