@@ -2336,16 +2336,46 @@ describe(MediaHealthService.name, () => {
           });
 
           it('offers a found original to a repaired photo instead of adding it', async () => {
-            repaired({ id: 'lost-asset', ownerId: 'user-2', isLocked: false });
+            repaired({ id: 'lost-asset', ownerId: 'user-2', isLocked: false, deletedAt: null });
             await expect(place([])).resolves.toEqual(spare);
             expect(mocks.asset.getRepairedByOriginalForAnyOwner).toHaveBeenCalledWith([digests.sha1, digests.sha256]);
             expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(job('lost-asset'));
             expect(mocks.asset.create).not.toHaveBeenCalled();
           });
 
+          it('answers with the folder account’s own healthy photo while another account’s is repaired', async () => {
+            vi.mocked(mediaHealthRepository.getFindingsForAsset).mockImplementation((id) =>
+              Promise.resolve((id === 'lost-asset' ? [damage()] : []) as never),
+            );
+            await expect(place([lost, own], [lost.originalPath, own.originalPath])).resolves.toEqual({
+              outcome: 'spare',
+              assetId: 'own-asset',
+            });
+            expect(mocks.job.queue).toHaveBeenCalledExactlyOnceWith(job('lost-asset'));
+          });
+
+          it.each([
+            ['a Locked photo of another account', { ownerId: 'user-2', isLocked: true }, { ownerId: 'user-2' }],
+            ['the folder account’s own photo', { ownerId: 'user-1', isLocked: false }, {}],
+          ])('never brings back %s that was repaired and is in the Trash', async (_, photo, answer) => {
+            repaired({ id: 'trashed-asset', deletedAt: new Date(), ...photo });
+            await expect(place([])).resolves.toEqual({ outcome: 'spare', assetId: 'trashed-asset', ...answer });
+            expect(mocks.job.queue).not.toHaveBeenCalled();
+            expect(mocks.asset.create).not.toHaveBeenCalled();
+          });
+
+          it('never offers it to another account’s repaired photo in the Trash', async () => {
+            repaired({ id: 'trashed-asset', ownerId: 'user-2', isLocked: false, deletedAt: new Date() });
+            // as with any photo another account has, this account can still have it
+            await expect(place([])).resolves.toEqual({ outcome: 'added', assetId: 'new-asset' });
+            expect(mocks.job.queue).not.toHaveBeenCalledWith(
+              expect.objectContaining({ name: JobName.MediaHealthPutBackUpload }),
+            );
+          });
+
           it('does not offer it to a repaired photo whose account has the original as a photo of its own', async () => {
             // an account holds the same contents once: the original could not become the repaired photo's file
-            repaired({ id: 'repaired-asset', ownerId: 'user-1', isLocked: false });
+            repaired({ id: 'repaired-asset', ownerId: 'user-1', isLocked: false, deletedAt: null });
             await expect(place([own], [own.originalPath])).resolves.toEqual({
               outcome: 'spare',
               assetId: 'own-asset',
@@ -2355,7 +2385,7 @@ describe(MediaHealthService.name, () => {
 
           it('never adds the original of a repaired Locked photo', async () => {
             findings(damage());
-            repaired({ id: 'locked-asset', ownerId: 'user-2', isLocked: true });
+            repaired({ id: 'locked-asset', ownerId: 'user-2', isLocked: true, deletedAt: null });
             await expect(place([own], [own.originalPath])).resolves.toEqual({ ...spare, assetId: 'locked-asset' });
             expect(mocks.job.queue).not.toHaveBeenCalled();
             expect(mocks.asset.create).not.toHaveBeenCalled();
@@ -5901,7 +5931,7 @@ describe(MediaHealthService.name, () => {
 
           await damagedOnDisk(Buffer.from('changed on the drive'));
           vi.mocked(mocks.storage.stat).mockRejectedValue(new Error('drive went away'));
-          await found().catch(() => {});
+          await expect(found()).rejects.toThrow('drive went away');
           await kept();
         });
 

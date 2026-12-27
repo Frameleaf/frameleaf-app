@@ -892,7 +892,7 @@ describe(MediaHealthRepository.name, () => {
       await expect(assets.getRepairedByOriginal(user.id, [originalSha256])).resolves.toBe(asset.id);
       await expect(assets.hasSha1OnlyRepairs(user.id)).resolves.toBe(false);
       // a found file finds it whoever's folder it is in, and other contents do not
-      const forAnyOwner = (isLocked: boolean) => [{ id: asset.id, ownerId: user.id, isLocked }];
+      const forAnyOwner = (isLocked: boolean) => [{ id: asset.id, ownerId: user.id, isLocked, deletedAt: null }];
       await expect(assets.getRepairedByOriginalForAnyOwner([originalSha256])).resolves.toEqual(forAnyOwner(false));
       await expect(assets.getRepairedByOriginalForAnyOwner([sha256])).resolves.toEqual([]);
 
@@ -908,6 +908,17 @@ describe(MediaHealthRepository.name, () => {
       await expect(assets.getRepairedByOriginalForAnyOwner([originalSha256])).resolves.toEqual(forAnyOwner(true));
       await expect(assets.isVisibleToUploader(user.id, asset.id, {})).resolves.toBe(false);
       await expect(assets.isVisibleToUploader(user.id, asset.id, { lockedOwnerId: user.id })).resolves.toBe(true);
+
+      // in the Trash: an upload never finds it, and a found file is still recognised as its original
+      await sql`UPDATE public.asset SET "deletedAt" = now(), status = 'trashed' WHERE id = ${asset.id}::uuid`.execute(
+        defaultDatabase,
+      );
+      await expect(
+        assets.getRepairedByOriginal(user.id, [originalSha256], { lockedOwnerId: user.id }),
+      ).resolves.toBeUndefined();
+      await expect(assets.getRepairedByOriginalForAnyOwner([originalSha256])).resolves.toEqual([
+        { id: asset.id, ownerId: user.id, isLocked: true, deletedAt: expect.any(Date) },
+      ]);
     });
 
     it('a scan that finds the file fine settles only open problems, saying so (FL-1472)', async () => {

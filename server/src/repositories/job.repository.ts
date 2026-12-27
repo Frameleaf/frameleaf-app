@@ -417,6 +417,13 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
       }
       return item.data.delay ? { jobId, delay: item.data.delay } : { jobId };
     }
+    case JobName.MediaHealthPutBackUpload: {
+      // FL-2458: every check offers a found file again; one live job per photo and file is enough. An upload is
+      // its own file, which its job has to remove.
+      return item.data.keepSource
+        ? { deduplication: { id: `${item.name}:${item.data.id}:${sha256Hex(item.data.path)}` } }
+        : null;
+    }
     case JobName.MediaHealthLocateMissing: {
       return item.data.pending && !item.data.ids
         ? {

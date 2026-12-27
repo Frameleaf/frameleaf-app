@@ -5635,8 +5635,9 @@ export class MediaHealthService {
    * FL-2458: the found file is the original of photos that are damaged, or that Library care repaired: a copy of it
    * takes the place of each one's file, by the same job as an upload's (`handlePutBackUpload`), which keeps the
    * damaged file and the found one, and records Undo. Returns the photo the file is a copy of, `ownerId`'s own
-   * first. A repaired photo no longer has the original's checksum, so it is answered even when nothing is queued
-   * for it (it is Locked), or its original would be added as a new photo.
+   * first, also when only another account's needs the copy. A repaired photo no longer has the original's checksum,
+   * so a Locked one, or `ownerId`'s own in the Trash, is answered with nothing queued for it: its original would be
+   * added as a new photo.
    */
   private async offerGoodCopy(
     path: string,
@@ -5663,14 +5664,14 @@ export class MediaHealthService {
     }
     // An account holds the same contents once, so where it has them as another photo they can't take a repair's place.
     // Whether a repaired photo can take them now (its drive, a person's Undo) is the job's to see.
-    wanting.push(
-      ...repaired.filter((photo) => !matches.some((match) => match.ownerId === photo.ownerId && !match.libraryId)),
-    );
+    const hasContents = (id: string) => matches.some((match) => match.ownerId === id && !match.libraryId);
+    wanting.push(...repaired.filter((photo) => !photo.deletedAt && !hasContents(photo.ownerId)));
     wanting.sort((a, b) => Number(b.ownerId === ownerId) - Number(a.ownerId === ownerId));
     for (const { id } of wanting) {
       await this.jobRepository.queue({ name: JobName.MediaHealthPutBackUpload, data: { id, path, keepSource: true } });
     }
-    return wanting[0] && { assetId: wanting[0].id, ownerId: wanting[0].ownerId };
+    const answer = [...wanting, ...matches, ...repaired].find((photo) => photo.ownerId === ownerId) ?? wanting[0];
+    return answer && { assetId: answer.id, ownerId: answer.ownerId };
   }
 
   private async validateReadableAssetIntegrity(

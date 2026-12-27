@@ -1764,8 +1764,7 @@ export class AssetRepository {
       .selectFrom('asset')
       .where(sql<boolean>`("asset"."id", encode("asset"."checksum", 'hex')) IN (${repaired})`)
       .where('asset.libraryId', 'is', null)
-      .where('asset.isExternal', '=', false)
-      .where('asset.deletedAt', 'is', null);
+      .where('asset.isExternal', '=', false);
   }
 
   async getRepairedByOriginal(
@@ -1775,6 +1774,7 @@ export class AssetRepository {
   ): Promise<string | undefined> {
     const asset = await this.repairedByOriginal(checksums)
       .select('asset.id')
+      .where('asset.deletedAt', 'is', null)
       .where('asset.ownerId', '=', asUuid(ownerId))
       .$call((qb) => withLockedOwnerScope(qb, options.lockedOwnerId))
       .$call((qb) => withHiddenContentFilter(qb, options))
@@ -1783,10 +1783,15 @@ export class AssetRepository {
     return asset?.id;
   }
 
-  /** FL-2458: every account's repaired photos whose true original has these contents, Locked ones included (and marked). */
-  getRepairedByOriginalForAnyOwner(checksums: Buffer[]): Promise<{ id: string; ownerId: string; isLocked: boolean }[]> {
+  /**
+   * FL-2458: every account's repaired photos whose true original has these contents. Locked ones and ones in the
+   * Trash are included (and marked), so their original is never taken for a photo no library has.
+   */
+  getRepairedByOriginalForAnyOwner(
+    checksums: Buffer[],
+  ): Promise<{ id: string; ownerId: string; isLocked: boolean; deletedAt: Date | null }[]> {
     return this.repairedByOriginal(checksums)
-      .select(['asset.id', 'asset.ownerId'])
+      .select(['asset.id', 'asset.ownerId', 'asset.deletedAt'])
       .select(isLocked('asset').as('isLocked'))
       .execute();
   }
