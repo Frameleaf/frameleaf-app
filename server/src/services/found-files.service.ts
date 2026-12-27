@@ -145,7 +145,7 @@ export class FoundFilesService {
   }
 
   @OnEvent({ name: 'IntegrityUntrackedFound', workers: [FrameleafWorker.Microservices] })
-  async onUntrackedFound({ paths, placed, manual }: ArgOf<'IntegrityUntrackedFound'>): Promise<void> {
+  async onUntrackedFound({ paths, placed, manual, fullScan }: ArgOf<'IntegrityUntrackedFound'>): Promise<void> {
     const roots = [StorageFolder.Upload, StorageFolder.Library].map((folder) => StorageCore.getBaseFolder(folder));
     const originals = paths.filter(
       (path) =>
@@ -166,10 +166,11 @@ export class FoundFilesService {
     const known = new Map((await this.foundFileRepository.getByPaths(originals)).map((file) => [file.path, file]));
     /** What this pass already added to each account, which its storage limit has to leave room for. */
     const added = new Map<string, number>();
+    const by = fullScan ? undefined : manual ? 'check-now' : 'schedule';
     const counts: Record<Sorted, number> = { back: 0, added: 0, spare: 0, needs: 0, left: 0, skipped: 0 };
     for (const path of originals) {
       try {
-        const outcome = await this.sort(path, known.get(path), owners, added, settings.putBackFoundFiles, !!manual);
+        const outcome = await this.sort(path, known.get(path), owners, added, settings.putBackFoundFiles, by);
         counts[outcome]++;
         if (outcome === 'back' || outcome === 'added') {
           placed.push(path);
@@ -180,6 +181,10 @@ export class FoundFilesService {
         counts.skipped++;
         this.logger.warn(`Could not sort found file ${path}: ${getErrorMessage(error)}`);
       }
+    }
+    if (fullScan) {
+      // a file check does this itself, once every listener is done
+      await this.integrityRepository.deleteUntrackedByPaths(placed);
     }
     this.logger.log(
       `Sorted ${originals.length} found file(s): ${counts.back} put back, ${counts.added} added, ` +
@@ -222,7 +227,7 @@ export class FoundFilesService {
     owners: Owner[],
     added: Map<string, number>,
     putBack: boolean,
-    manual: boolean,
+    by: 'check-now' | 'schedule' | undefined,
   ): Promise<Sorted> {
     if (await isLockedPath(path)) {
       // FL-721: a sealed Locked file is never brought back as a new photo of its ciphertext
@@ -250,8 +255,8 @@ export class FoundFilesService {
       unchanged && !readBySearch
         ? [...known.steps]
         : [
-            // FL-2054: which check found it, so its story does not call a Check now the nightly check
-            { step: 'found', at: at(), facts: { by: manual ? 'check-now' : 'schedule' } },
+            // FL-2054: which check found it, so its story does not call a Check now, or a full scan, the nightly check
+            { step: 'found', at: at(), ...(by && { facts: { by } }) },
             ...(readBySearch
               ? [{ step: 'read', at: new Date(known.sortedAt).toISOString(), outcome: 'ok' } satisfies FoundFileStep]
               : []),

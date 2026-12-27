@@ -186,6 +186,22 @@ describe(FoundFilesService.name, () => {
     ]);
   });
 
+  it('FL-2458: a full scan names no check, and takes what it placed off the list of files in no library', async () => {
+    const { sut, sort, found, integrity, mediaHealth } = setup();
+    const spare = `/data/upload/${USER}/3f/9a/IMG_7732.JPG`;
+    mediaHealth.placeUntrackedFile
+      .mockResolvedValueOnce({ outcome: 'added', assetId: 'new-asset' })
+      .mockResolvedValue({ outcome: 'spare', assetId: 'asset-1' });
+    await sut.onUntrackedFound({ paths: [photo, spare], placed: [], fullScan: true });
+    const [step] = found.upsert.mock.calls[0][0].steps;
+    expect(step).toEqual({ step: 'found', at: expect.any(String) });
+    expect(integrity.deleteUntrackedByPaths).toHaveBeenCalledExactlyOnceWith([photo]);
+
+    // the file check does that itself
+    await sort([photo]);
+    expect(integrity.deleteUntrackedByPaths).toHaveBeenCalledTimes(1);
+  });
+
   it('puts a missing photo’s file back and remembers where the photo pointed before', async () => {
     const { sort, found, mediaHealth } = setup();
     mediaHealth.placeUntrackedFile.mockResolvedValue({

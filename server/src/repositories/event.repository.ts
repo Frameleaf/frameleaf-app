@@ -117,7 +117,8 @@ type EventMap = {
   AssetDevelopCurrentChanged: [{ assetId: string }];
   AssetMetadataExtracted: [{ assetId: string; userId: string; source?: JobSource; firstExtraction?: boolean }];
 
-  IntegrityUntrackedFound: [{ paths: string[]; placed: string[]; manual?: boolean }];
+  /** `fullScan`: a full health scan found the files, not a file check. */
+  IntegrityUntrackedFound: [{ paths: string[]; placed: string[]; manual?: boolean; fullScan?: boolean }];
 
   AssetTrashAll: [{ assetIds: string[]; userId: string }];
   AssetDeleteAll: [{ assetIds: string[]; userId: string }];

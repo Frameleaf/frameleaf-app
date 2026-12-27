@@ -2031,8 +2031,8 @@ describe(MediaHealthService.name, () => {
         expect.objectContaining({ pathsToCrawl: ['/data/upload/user-1', '/data/library/owner'], includeHidden: false }),
       );
       expect(vi.mocked(mocks.event.emit).mock.calls).toEqual([
-        ['IntegrityUntrackedFound', { paths: [stray], placed: [] }],
-        ['IntegrityUntrackedFound', { paths: [second], placed: [] }],
+        ['IntegrityUntrackedFound', { paths: [stray], placed: [], fullScan: true }],
+        ['IntegrityUntrackedFound', { paths: [second], placed: [], fullScan: true }],
       ]);
       expect(mocks.crypto.hashFileDigests).not.toHaveBeenCalled();
       expect(mocks.asset.create).not.toHaveBeenCalled();

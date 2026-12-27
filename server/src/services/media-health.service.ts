@@ -5660,7 +5660,7 @@ export class MediaHealthService {
       const tracked = await this.mediaHealthRepository.getTrackedPaths(mediaPaths);
       const paths = mediaPaths.filter((candidatePath) => !tracked.has(candidatePath));
       if (paths.length > 0) {
-        await this.eventRepository.emit('IntegrityUntrackedFound', { paths, placed: [] });
+        await this.eventRepository.emit('IntegrityUntrackedFound', { paths, placed: [], fullScan: true });
       }
     }
   }
