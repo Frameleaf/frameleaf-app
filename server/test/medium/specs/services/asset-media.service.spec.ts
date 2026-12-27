@@ -282,6 +282,97 @@ describe(AssetMediaService.name, () => {
       expect(refreshedLink?.assets[0]).toMatchObject({ id: outcome.id });
     });
 
+    it.each(['checksum header', 'bulk check', 'upload'] as const)(
+      'keeps a received copy its owner also sent themselves out of copy removal (%s)',
+      async (path) => {
+        const { sut, ctx } = createMediaHarness();
+        stubUploadMocks(ctx, { checkFileExists: true });
+        const origins = ctx.get(PartnerOriginRepository);
+        const { user: sharer } = await ctx.newUser();
+        const { user: owner } = await ctx.newUser();
+        const { album: space } = await ctx.newAlbum({ ownerId: sharer.id });
+
+        const receive = async (channel: { partnerSharedById: string | null; sharedSpaceId?: string }) => {
+          const { asset: motion } = await ctx.newAsset({
+            ownerId: owner.id,
+            type: AssetType.Video,
+            visibility: AssetVisibility.Hidden,
+          });
+          const { asset: still } = await ctx.newAsset({ ownerId: owner.id, livePhotoVideoId: motion.id });
+          for (const { id } of [still, motion]) {
+            await origins.createOrigin('asset', {
+              id,
+              sourceId: randomUUID(),
+              ownerId: owner.id,
+              rootOwnerId: sharer.id,
+              ...channel,
+            });
+          }
+          return { still, motion };
+        };
+        const fromPartner = { partnerSharedById: sharer.id };
+        const fromSpace = { partnerSharedById: null, sharedSpaceId: space.id };
+        const partnerOwn = await receive(fromPartner);
+        const partnerOnly = await receive(fromPartner);
+        const spaceOwn = await receive(fromSpace);
+        const spaceOnly = await receive(fromSpace);
+
+        const auth = factory.auth({ user: { id: owner.id } });
+        for (const { still } of [partnerOwn, spaceOwn]) {
+          const checksum = still.checksum.toString('hex');
+          if (path === 'checksum header') {
+            await expect(sut.getUploadAssetIdByChecksum(auth, checksum)).resolves.toMatchObject({ id: still.id });
+          } else if (path === 'bulk check') {
+            const { results } = await sut.bulkUploadCheck(auth, { assets: [{ id: 'phone', checksum }] });
+            expect(results).toEqual([expect.objectContaining({ assetId: still.id })]);
+          } else {
+            const file = mediumFactory.uploadFile({ checksum: still.checksum });
+            await expect(sut.uploadAsset(auth, makeUploadDto(), file)).resolves.toMatchObject({ id: still.id });
+          }
+        }
+
+        const ids = ({ still, motion }: typeof partnerOwn) => [still.id, motion.id].toSorted();
+        await expect(origins.getPartnerCopyAssetBatch(owner.id, sharer.id, null, 10)).resolves.toEqual(
+          ids(partnerOnly),
+        );
+        await expect(origins.countPartnerCopyAssetsTotal(owner.id, sharer.id)).resolves.toBe(2);
+        await expect(origins.getPartnerCopySummary(owner.id, sharer.id)).resolves.toMatchObject({ assetCount: 1 });
+        await expect(origins.getSpaceCopyAssetBatch(owner.id, space.id, null, 10)).resolves.toEqual(ids(spaceOnly));
+        await expect(origins.countSpaceCopyAssetsTotal(owner.id, space.id)).resolves.toBe(2);
+        await expect(origins.getSpaceCopySummary(owner.id, space.id)).resolves.toMatchObject({ assetCount: 1 });
+      },
+    );
+
+    it('leaves a received copy removable when someone else sends it through a shared link', async () => {
+      const { sut, ctx } = createMediaHarness();
+      stubUploadMocks(ctx);
+      const origins = ctx.get(PartnerOriginRepository);
+      const { user: sharer } = await ctx.newUser();
+      const { user: owner } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
+      await origins.createOrigin('asset', {
+        id: asset.id,
+        sourceId: randomUUID(),
+        ownerId: owner.id,
+        rootOwnerId: sharer.id,
+        partnerSharedById: sharer.id,
+      });
+      const link = await ctx.get(SharedLinkRepository).create({
+        key: randomBytes(50),
+        type: SharedLinkType.Individual,
+        userId: owner.id,
+        allowUpload: true,
+      });
+
+      await sut.uploadAsset(
+        factory.auth({ user: { id: owner.id }, sharedLink: link }),
+        makeUploadDto(),
+        mediumFactory.uploadFile({ checksum: asset.checksum }),
+      );
+
+      await expect(origins.getPartnerCopyAssetBatch(owner.id, sharer.id, null, 10)).resolves.toEqual([asset.id]);
+    });
+
     it('locks an existing still and its live photo clip when re-uploaded with Locked visibility (FL-1852)', async () => {
       const { sut, ctx } = createMediaHarness();
       stubUploadMocks(ctx, { checkFileExists: true, queueAll: true });

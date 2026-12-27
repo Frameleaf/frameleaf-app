@@ -104,6 +104,7 @@ describe(PrintStoreService.name, () => {
         partnerCopy: false,
         trashed: false,
         revisionId: null,
+        editPending: false,
         title: 'A',
       },
     ]);
@@ -237,6 +238,7 @@ describe(PrintStoreService.name, () => {
           partnerCopy: false,
           trashed: false,
           revisionId: null,
+          editPending: false,
           title: 'A',
         },
       ]);

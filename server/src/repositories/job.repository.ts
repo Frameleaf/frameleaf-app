@@ -538,6 +538,10 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
         },
       };
     }
+    case JobName.AssetDelete: {
+      // Emptying the trash asks again for every item still waiting. A request that also removes the file stays apart.
+      return { deduplication: { id: `${JobName.AssetDelete}:${item.data.id}:${item.data.deleteOnDisk}` } };
+    }
     case JobName.LockedSeal:
     case JobName.LockedUnseal:
     case JobName.LockedRewrap: {

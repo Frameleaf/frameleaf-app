@@ -69,6 +69,26 @@ describe('removed items’ queued work (FL-683)', () => {
     expect(stateOf(idOf(QueueName.BackgroundTask, gone))).not.toBe('cancelled');
   });
 
+  it('keeps one waiting deletion per item however often the trash is emptied', async () => {
+    const [first, second] = [randomUUID(), randomUUID()];
+    const deletion = (id: string, deleteOnDisk = true) => ({
+      name: JobName.AssetDelete as const,
+      data: { id, deleteOnDisk },
+    });
+    const waiting = async (id: string) => {
+      const rows = await db.selectFrom('job').select('data').where('queue', '=', QueueName.BackgroundTask).execute();
+      return rows.filter(({ data }) => data.id === id).length;
+    };
+    await jobs.queueAll([deletion(first), deletion(second)]);
+    await jobs.queueAll([deletion(first), deletion(second)]);
+    await jobs.queue(deletion(first));
+    expect([await waiting(first), await waiting(second)]).toEqual([1, 1]);
+
+    // a request that also removes the file is never dropped for one that keeps it
+    await jobs.queue(deletion(second, false));
+    expect(await waiting(second)).toBe(2);
+  });
+
   it('knows which staging claims are proven stopped', async () => {
     await jobs.queue({ name: JobName.Ocr, data: { id: randomUUID() } });
     const [claim] = await store.claim(QueueName.Ocr, workerId, 1);

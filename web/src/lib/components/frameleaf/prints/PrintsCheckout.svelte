@@ -73,6 +73,7 @@
     | 'unavailable'
     | 'idempotency'
     | 'price_changed'
+    | 'edit_pending'
     | 'request_failed';
 
   /** One key per checkout attempt, kept over a reload: a retry never places a second order. */
@@ -332,6 +333,7 @@
           'cloud_unlinked',
           'idempotency',
           'price_changed',
+          'edit_pending',
         ].includes(code)
           ? code
           : code === 'unavailable' || code === 'unprintable'
@@ -741,6 +743,10 @@
           {:else if failure === 'idempotency'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_idempotency_title')}>
               {$t('frameleaf_prints_idempotency_text')}
+            </PrintsNotice>
+          {:else if failure === 'edit_pending'}
+            <PrintsNotice tone="danger" title={$t('frameleaf_prints_edit_pending_title')}>
+              {$t('frameleaf_prints_edit_pending_text')}
             </PrintsNotice>
           {:else if failure === 'price_changed'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_price_changed_title')}>

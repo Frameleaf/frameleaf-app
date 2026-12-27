@@ -143,6 +143,8 @@ export type PrintAssetFacts = {
   trashed: boolean;
   /** The current edited version, when it is rendered. */
   revisionId: string | null;
+  /** A newer edit is still being made, or the current one has no picture to print: `revisionId` is not what it will show. */
+  editPending: boolean;
   title: string;
 };
 /** A photo the layout engine may pick. */
@@ -520,6 +522,12 @@ export class PrintRepository {
         EXISTS (SELECT 1 FROM public.asset_origin origin WHERE origin."assetId" = asset.id) AS "partnerCopy",
         (asset."deletedAt" IS NOT NULL OR asset.status <> ${AssetStatus.Active}) AS trashed,
         revision.id AS "revisionId",
+        -- a style try-out or an imported edit never becomes the current version by itself
+        EXISTS (SELECT 1 FROM public.asset_develop_revision edit WHERE edit."assetId" = asset.id AND (
+          (edit."isCurrent" AND (edit.status <> 'rendered' OR edit."masterPath" IS NULL))
+          OR (edit.status IN ('queued', 'rendering') AND NOT edit."cancelRequested" AND edit."styleBatchId" IS NULL
+            AND NOT (edit.recipe->'imported' IS NOT NULL AND COALESCE(edit.software, '') IN ('Lightroom', 'darktable')))
+        )) AS "editPending",
         COALESCE(NULLIF(exif.title, ''), asset."originalFileName") AS title
       FROM asset
       LEFT JOIN asset_exif exif ON exif."assetId" = asset.id
@@ -530,8 +538,8 @@ export class PrintRepository {
   }
 
   /**
-   * The file to print a photo from: the rendered edit when one is named, else its full-size image (edited first) or
-   * original. `unedited` is for a client gallery, whose picture without a rendered edit is the photo as it was taken.
+   * The file to print a photo from: the rendered edit when one is named (nothing when that edit is gone, never another
+   * version in its place), else its full-size image (edited first) or original. `unedited` is for a client gallery, whose picture without a rendered edit is the photo as it was taken.
    */
   async getPrintSource(assetId: string, revisionId: string | null, unedited = false): Promise<PrintSource | undefined> {
     if (revisionId) {
@@ -540,7 +548,7 @@ export class PrintRepository {
         WHERE id = ${revisionId}::uuid AND "assetId" = ${assetId}::uuid AND status = 'rendered' AND "masterPath" IS NOT NULL`.execute(
         this.db,
       );
-      if (rows[0]) return { path: rows[0].path, revisionId };
+      return rows[0] && { path: rows[0].path, revisionId };
     }
     const { rows } = await sql<{ path: string }>`
       SELECT COALESCE(
