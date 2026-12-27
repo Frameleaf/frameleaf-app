@@ -30,9 +30,9 @@ impl Grid {
             for gy in first.saturating_sub(1)..(first + 2).min(self.gh) { let cy = ((gy + 1) as f64 * sy).min(y + 1.0) - (gy as f64 * sy).max(y);
                 if cy > 0.0 { for k in 0..gw * 3 { self.acc[gy * gw * 3 + k] += row[k] * cy; } } } }
     }
+    pub fn cells(&self) -> (Vec<f32>, usize, usize) { let area = self.w as f64 / self.gw as f64 * (self.h as f64 / self.gh as f64); (self.acc.iter().map(|v| (v / area) as f32).collect(), self.gw, self.gh) }
     pub fn finish(self, recipe: Recipe) -> Engine {
-        let (gw, gh, ev) = (self.gw, self.gh, recipe.ev); let area = self.w as f64 / gw as f64 * (self.h as f64 / gh as f64); let n = gw * gh;
-        let g: Vec<f32> = self.acc.iter().map(|v| (v / area) as f32).collect();
+        let ev = recipe.ev; let (g, gw, gh) = self.cells(); let n = gw * gh;
         let l: Vec<f32> = g.chunks(3).map(|p| luma(p).max(FLOOR).log2()).collect(); let ll: Vec<f32> = l.iter().map(|v| v * v).collect();
         let seed: Vec<f32> = g.chunks(3).map(|p| bright(luma(p) * ev.exp2())).collect();
         let one = |_: i32| 1f32; let (m, mm) = (separable(&l, gw, gh, 16, &one, true), separable(&ll, gw, gh, 16, &one, true));

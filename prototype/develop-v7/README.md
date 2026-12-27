@@ -54,3 +54,15 @@ drawing, shared with `main.rs`. 2026-12-27, 8,064 x 6,048 HDR JPEG, M2 Max:
 Build (macOS): `clang++ -std=c++17 -O2 -I/opt/homebrew/include -c rust/strips.cc -o strips.o`, then `rustc --edition 2021 -O -C target-cpu=native
 rust/low.rs -C link-arg=strips.o -L /opt/homebrew/lib -l uhdr -l jpeg -l c++ -o low`. Upright Display P3 JPEGs only: HEIC, rotation and other
 colour spaces are not done. Photos wider or taller than 8,192 are refused by libultrahdr itself (a build setting), not for memory.
+
+## High version: drawn on a graphics card (high.mjs)
+
+`low.rs` still reads and writes; a private browser draws each strip with the shaders of `web.mjs`, the way Frameleaf Desktop already runs Studio
+exports on Windows, macOS and Linux. The saved files match the low version's: average and 99 % both 0.0000 stops. Same photo, M2 Max:
+
+| | One pass of drawing | Ten passes (nearer a full recipe) |
+|---|---|---|
+| Low (strips on the processor) | 3.7 s | 7.6 s |
+| High (graphics card) | 6.3 s, 0.5 s of it on the card | 6.1 s, 0.5 s of it on the card |
+
+Start the browser directly. Driven through its debugging port the same save took 30 s, because every request is copied.
