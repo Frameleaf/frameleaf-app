@@ -1,6 +1,7 @@
-import { Kysely, sql } from 'kysely';
+import { Insertable, Kysely, sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -21,6 +22,7 @@ import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
@@ -30,8 +32,10 @@ import { PhysicalFileRepository } from 'src/repositories/physical-file.repositor
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
+import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
 import { IntegrityService } from 'src/services/integrity.service.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
 import { getKyselyDB, makeStream } from 'test/utils.js';
 
 let database: Kysely<DB>;
@@ -249,11 +253,73 @@ describe(IntegrityService.name, () => {
         path: '/path/to/file',
       });
 
-      await expect(sut.getIntegrityReportFile(created.id)).resolves.toEqual({
+      await expect(sut.getIntegrityReportFile(factory.auth(), created.id)).resolves.toEqual({
         path: '/path/to/file',
         fileName: 'file',
         contentType: 'application/octet-stream',
         cacheControl: 'private_without_cache',
+      });
+    });
+
+    describe('for the account the file belongs to, or for nobody’s file, only (FL-2458)', () => {
+      const arrange = async () => {
+        const { sut, ctx } = createHarness();
+        const [{ user: admin }, { user: other }] = [await ctx.newUser(), await ctx.newUser()];
+        const download = async (user: { id: string }, report: Omit<Insertable<IntegrityReportTable>, 'id'>) => {
+          const { id } = await ctx.get(IntegrityRepository).create(report);
+          return sut.getIntegrityReportFile(factory.auth({ user: { id: user.id } }), id);
+        };
+        const untracked = (folder: StorageFolder, ownerId: string) => ({
+          type: IntegrityReport.UntrackedFile,
+          path: join(StorageCore.getFolderLocation(folder, ownerId), `${randomUUID()}.jpg`),
+        });
+        return { ctx, admin, other, download, untracked };
+      };
+
+      it.each([StorageFolder.Upload, StorageFolder.Library, StorageFolder.Thumbnails, StorageFolder.EncodedVideo])(
+        'goes by the account whose folder in %s it is in',
+        async (folder) => {
+          const { admin, other, download, untracked } = await arrange();
+          await expect(download(admin, untracked(folder, other.id))).rejects.toThrow('another account');
+          await expect(download(admin, untracked(folder, admin.id))).resolves.toBeDefined();
+          await expect(download(admin, untracked(folder, randomUUID()))).resolves.toBeDefined();
+        },
+      );
+
+      it('goes by the account a found file is recorded as, before its folder’s', async () => {
+        const { ctx, admin, other, download, untracked } = await arrange();
+        const { asset } = await ctx.newAsset({ ownerId: other.id });
+        for (const owner of [{ ownerId: other.id }, { assetId: asset.id }]) {
+          const report = untracked(StorageFolder.Upload, admin.id);
+          await ctx.get(FoundFileRepository).upsert({
+            path: report.path,
+            sizeInBytes: 1,
+            modifiedAt: new Date(),
+            outcome: 'spare',
+            ...owner,
+          });
+          await expect(download(admin, report)).rejects.toThrow('another account');
+          await expect(download(other, report)).resolves.toBeDefined();
+        }
+      });
+
+      it('goes by the photo’s account for a missing or changed file', async () => {
+        const { ctx, admin, other, download } = await arrange();
+        const { asset } = await ctx.newAsset({ ownerId: other.id });
+        const fileAssetId = randomUUID();
+        await ctx.newAssetFile({
+          id: fileAssetId,
+          assetId: asset.id,
+          type: AssetFileType.Preview,
+          path: `/${randomUUID()}.jpg`,
+        });
+        for (const report of [
+          { type: IntegrityReport.ChecksumFail, path: `/${randomUUID()}.jpg`, assetId: asset.id },
+          { type: IntegrityReport.MissingFile, path: `/${randomUUID()}.jpg`, fileAssetId },
+        ]) {
+          await expect(download(admin, report)).rejects.toThrow('another account');
+          await expect(download(other, report)).resolves.toBeDefined();
+        }
       });
     });
   });

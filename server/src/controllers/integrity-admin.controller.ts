@@ -133,11 +133,12 @@ export class IntegrityAdminController {
     history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
   })
   async getIntegrityReportFile(
+    @Auth() auth: AuthDto,
     @Param() params: UUIDv7ParamDto,
     @Res() response: Response,
     @Next() next: NextFunction,
   ): Promise<void> {
-    await sendFile(response, next, () => this.integrityService.getIntegrityReportFile(params.id), this.logger);
+    await sendFile(response, next, () => this.integrityService.getIntegrityReportFile(auth, params.id), this.logger);
   }
 
   @Delete('report/:id')

@@ -234,6 +234,25 @@ export class IntegrityRepository {
       .executeTakeFirstOrThrow();
   }
 
+  /** FL-2458: the account whose photo a report is about: its original, or another file of it. */
+  async getReportPhotoOwner(id: string): Promise<string | null> {
+    const row = await this.db
+      .selectFrom('integrity_report')
+      .leftJoin('asset_file', 'asset_file.id', 'integrity_report.fileAssetId')
+      .innerJoin('asset', (join) =>
+        join.on((eb) =>
+          eb.or([
+            eb('asset.id', '=', eb.ref('integrity_report.assetId')),
+            eb('asset.id', '=', eb.ref('asset_file.assetId')),
+          ]),
+        ),
+      )
+      .select('asset.ownerId')
+      .where('integrity_report.id', '=', id)
+      .executeTakeFirst();
+    return row?.ownerId ?? null;
+  }
+
   @GenerateSql({ params: [] })
   async getIntegrityReportSummary() {
     const grouped = await this.db

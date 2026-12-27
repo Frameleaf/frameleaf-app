@@ -195,6 +195,12 @@ export class FoundFileRepository {
     >;
   }
 
+  /** FL-2458: the account the file at this path belongs to, as far as it was found and is recorded. */
+  async getOwnerByPath(path: string): Promise<string | null> {
+    const file = await this.listed().where('found_file.path', '=', path).executeTakeFirst();
+    return file?.effectiveOwnerId ?? null;
+  }
+
   /** FL-1537: a page of the found files with one outcome, oldest first. */
   list({ outcome, reason, folder, ownerId, cursor, size }: FoundFileFilter): Promise<FoundFileListed[]> {
     return this.listed()

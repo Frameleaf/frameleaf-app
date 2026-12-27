@@ -1,8 +1,9 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { basename, dirname, extname } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type {
   IIntegrityDeleteReportTypeJob,
@@ -43,6 +44,7 @@ import {
 } from 'src/enum.js';
 import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { accountFolders, ownerOfFolder } from 'src/services/found-files.service.js';
 import { advanceExecutionProgress, executionSignal } from 'src/utils/execution-signal.js';
 import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
@@ -277,8 +279,19 @@ export class IntegrityService extends BaseService {
     return Readable.from(serializeCsv());
   }
 
-  async getIntegrityReportFile(id: string): Promise<FileDownloadResponse> {
+  /** FL-2458: a file is its account's to download, an administrator's too only when it is nobody's. */
+  async getIntegrityReportFile(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     const { path } = await this.integrityRepository.getById(id);
+    const ownerId =
+      (await this.integrityRepository.getReportPhotoOwner(id)) ??
+      (await this.foundFileRepository.getOwnerByPath(path)) ??
+      ownerOfFolder(
+        (await this.userRepository.getList()).map((user) => ({ id: user.id, folders: accountFolders(user) })),
+        path,
+      )?.id;
+    if (ownerId && ownerId !== auth.user.id) {
+      throw new ForbiddenException('This file belongs to another account');
+    }
     return new FileDownloadResponse({
       path,
       fileName: basename(path),

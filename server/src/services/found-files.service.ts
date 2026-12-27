@@ -98,8 +98,16 @@ const ARCHIVE_LIMIT = 5000;
 
 const now = () => new Date().toISOString();
 
+/** An account's own folders: its uploads, its sorted originals, its previews and its playback copies. */
+export const accountFolders = (user: { id: string; storageLabel: string | null }): string[] => [
+  StorageCore.getLibraryFolder(user),
+  ...[StorageFolder.Upload, StorageFolder.Thumbnails, StorageFolder.EncodedVideo].map((folder) =>
+    StorageCore.getFolderLocation(folder, user.id),
+  ),
+];
+
 /** The account whose folder a file is in, if any. */
-const ownerOfFolder = (owners: Owner[], path: string): Owner | undefined =>
+export const ownerOfFolder = <T extends { folders: string[] }>(owners: T[], path: string): T | undefined =>
   owners.find(({ folders }) => folders.some((folder) => isPathWithin(folder, path)));
 
 /**
@@ -194,19 +202,13 @@ export class FoundFilesService {
     );
   }
 
-  /** Every account's own folders: its uploads, its sorted originals, its previews and its playback copies. */
   private async owners(): Promise<Owner[]> {
     const users = await this.userRepository.getList();
     return users.map((user) => ({
       id: user.id,
       quotaSizeInBytes: user.quotaSizeInBytes,
       quotaUsageInBytes: user.quotaUsageInBytes,
-      folders: [
-        StorageCore.getLibraryFolder(user),
-        ...[StorageFolder.Upload, StorageFolder.Thumbnails, StorageFolder.EncodedVideo].map((folder) =>
-          StorageCore.getFolderLocation(folder, user.id),
-        ),
-      ],
+      folders: accountFolders(user),
     }));
   }
 
