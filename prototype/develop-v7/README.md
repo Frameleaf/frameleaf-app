@@ -66,3 +66,6 @@ exports on Windows, macOS and Linux. The saved files match the low version's: av
 | High (graphics card) | 6.3 s, 0.5 s of it on the card | 6.1 s, 0.5 s of it on the card |
 
 Start the browser directly. Driven through its debugging port the same save took 30 s, because every request is copied.
+
+Chrome's software Vulkan renderer (no graphics card) gives the same file too. Not run on a Windows or Linux PC, or on a real NVIDIA, AMD or Intel card.
+`server/src/utils/develop-tier.ts` picks the version and falls back; nothing calls it yet, because the server does not draw version 7 yet.

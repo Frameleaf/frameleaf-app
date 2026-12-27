@@ -49,5 +49,5 @@ await new Promise((r) => server.once('listening', r));
 // Started directly: a browser driven through its debugging port copies every request, which took 28 s of a 30 s save.
 const profile = mkdtempSync(join(tmpdir(), 'high-')), browser = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', `--use-angle=${angle}`, '--enable-gpu', '--enable-unsafe-swiftshader', `http://127.0.0.1:${server.address().port}/`], { stdio: 'ignore' }), closed = new Promise((r) => browser.on('close', r));
-const code = await ended; browser.kill(); await closed; server.close(); rmSync(profile, { recursive: true, force: true }); if (code) process.exit(1);
+const code = await ended; browser.kill(); await closed; server.close(); rmSync(profile, { recursive: true, force: true }); if (code !== 0) process.exit(1); // null when the process was killed
 console.log(`high ${w}x${h} ${((performance.now() - start) / 1000).toFixed(2)}s`);

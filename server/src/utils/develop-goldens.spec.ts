@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { applyDevelopTone, effectiveDevelop, normalizeDevelopRecipe } from 'src/utils/develop-recipe';
+import { applyDevelopTone, effectiveDevelop, normalizeDevelopRecipe } from 'src/utils/develop-recipe.js';
 
 /**
  * The shared reference pictures. `test/fixtures/develop-tone-goldens.json` holds what this renderer makes of one
