@@ -246,7 +246,7 @@ describe(FoundFileRepository.name, () => {
 
       await expect(
         sut.troubledAssetIds([open, resolved, reported, healthy, damaged, mismatched, dismissed]),
-      ).resolves.toEqual(new Set([open, reported, damaged, mismatched]));
+      ).resolves.toEqual(new Set([open, reported, damaged, mismatched, dismissed]));
       await expect(sut.troubledAssetIds([])).resolves.toEqual(new Set());
     } finally {
       await database.destroy();

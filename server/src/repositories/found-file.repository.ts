@@ -277,7 +277,7 @@ export class FoundFileRepository {
 
   /**
    * FL-2458: which of these photos have a missing or damaged original on record, from either check. What
-   * Frameleaf made from such a photo may be all there is left of it.
+   * Frameleaf made from such a photo may be all there is left of it, also once a person dismissed the problem.
    */
   async troubledAssetIds(ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) {
@@ -289,7 +289,6 @@ export class FoundFileRepository {
       .where(sql<boolean>`"assetId" = any(${ids}::uuid[])`)
       .where('category', 'in', [MediaHealthCategory.Missing, MediaHealthCategory.Corrupt])
       .where('resolvedAt', 'is', null)
-      .where('dismissedAt', 'is', null)
       .union(
         this.db
           .selectFrom('integrity_report')
