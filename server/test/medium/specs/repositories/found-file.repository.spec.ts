@@ -239,6 +239,11 @@ describe(FoundFileRepository.name, () => {
     for (const outcome of ['left', 'back', 'added', 'tidied'] as const) {
       await add({ outcome });
     }
+    // its account permanently deleted the photo: the file is left, but may go back under one that needs it
+    const wasDeleted = [{ step: 'was-deleted', at: '2026-11-12T03:40:02.000Z' }];
+    known.push(await add({ outcome: 'left', steps: wasDeleted }));
+    await add({ outcome: 'left', steps: wasDeleted, previousPath: '/data/library/a.jpg' });
+    await add({ outcome: 'left', steps: [...wasDeleted, { step: 'undone', at: '2026-11-12T03:40:03.000Z' }] });
     await add({ sha1: randomBytes(20), sha256: randomBytes(32) });
     const paths = async (digests: Buffer[]) => (await sut.getByDigests(digests)).map(({ path }) => path).toSorted();
 

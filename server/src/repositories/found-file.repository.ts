@@ -46,8 +46,20 @@ export type FoundFileFilter = {
  */
 const accountFolder = sql<string | null>`substring(found_file."path" from '^(.*/(?:upload|library)/[^/]+)/')`;
 
-/** FL-2458: the outcomes of a file that is in no library, so it may go back under a photo that lost its original. */
-export const KNOWN_COPY_OUTCOMES = ['read', 'spare', 'needs'] satisfies FoundFileOutcome[];
+/**
+ * FL-2458: whether a file was left alone only because its account permanently deleted its photo, not at a person's
+ * word about the file: it is never added by itself, but may go back under a photo that needs it later.
+ */
+export const isLeftAsDeleted = (file: Pick<FoundFile, 'outcome' | 'previousPath' | 'steps'>): boolean =>
+  file.outcome === 'left' && !file.previousPath && file.steps.at(-1)?.step === 'was-deleted';
+
+/**
+ * FL-2458: SQL: a `found_file` is in no library, so it may go back under a photo that lost its original. The last
+ * part is `isLeftAsDeleted`.
+ */
+export const isKnownCopy = sql<boolean>`(found_file.outcome IN ('read', 'spare', 'needs')
+  OR (found_file.outcome = 'left' AND found_file."previousPath" IS NULL
+    AND found_file.steps->-1->>'step' = 'was-deleted'))`;
 
 /** FL-2458: SQL: a person undid putting a found file back under this photo. */
 export const putBackUndone = (assetId: Expression<unknown>) =>
@@ -81,7 +93,7 @@ export class FoundFileRepository {
       .selectFrom('found_file')
       .selectAll()
       .where((eb) => eb.or([eb('sha1', 'in', digests), eb('sha256', 'in', digests)]))
-      .where('outcome', 'in', KNOWN_COPY_OUTCOMES as SortedOutcome[])
+      .where(isKnownCopy)
       .orderBy('id')
       .execute() as Promise<FoundFile[]>;
   }

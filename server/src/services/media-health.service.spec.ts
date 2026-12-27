@@ -9119,13 +9119,31 @@ describe(MediaHealthService.name, () => {
       const stat = settledStat({ size: 10 });
       vi.mocked(mocks.storage.stat).mockResolvedValue(stat as never);
       foundFileRepository.getByPaths.mockResolvedValue([
-        { path: found, sizeInBytes: '10', modifiedAt: stat.mtime, sha1, sha256, outcome: 'left' },
+        { path: found, sizeInBytes: '10', modifiedAt: stat.mtime, sha1, sha256, outcome: 'left', steps: [] },
       ]);
 
       await search();
 
       expect(mocks.crypto.hashFileDigests).not.toHaveBeenCalled();
       expect(lastCandidates()).toEqual([]);
+    });
+
+    it('finds the file of a photo that was permanently deleted, for the same photo uploaded again', async () => {
+      missing();
+      onDrive(found);
+      const stat = settledStat({ size: 10 });
+      vi.mocked(mocks.storage.stat).mockResolvedValue(stat as never);
+      const steps = [{ step: 'was-deleted', at: '2026-11-12T03:40:02.000Z' }];
+      foundFileRepository.getByPaths.mockResolvedValue([
+        { path: found, sizeInBytes: '10', modifiedAt: stat.mtime, sha1, sha256, outcome: 'left', steps },
+      ]);
+
+      await search();
+
+      expect(mocks.crypto.hashFileDigests).not.toHaveBeenCalled();
+      expect(lastCandidates()).toEqual([
+        expect.objectContaining({ candidatePath: found, status: MediaHealthStatus.Found }),
+      ]);
     });
   });
 });

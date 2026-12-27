@@ -135,14 +135,16 @@ describe(MediaHealthRepository.name, () => {
       await known(legacy.checksum);
       await known(theirs.checksum, 'spare');
       await known(settled.checksum, 'needs');
+      const uploadedAgain = await missing();
+      await known(uploadedAgain.checksum, 'left', { steps: [{ step: 'was-deleted', at: new Date().toISOString() }] });
       const trashed = await missing({ checksum: randomBytes(20), checksumAlgorithm: ChecksumAlgorithm.sha1File });
       await unused(trashed, 10, user.id);
       await missing();
 
-      const ids = [legacy, theirs, settled, trashed].map(({ id }) => id).toSorted();
+      const ids = [legacy, theirs, settled, uploadedAgain, trashed].map(({ id }) => id).toSorted();
       await expect(sut.getMissingWithKnownCopy(undefined, 3)).resolves.toEqual(ids.slice(0, 3));
       await expect(sut.getMissingWithKnownCopy(ids[2], 3)).resolves.toEqual(ids.slice(3));
-      await expect(sut.getMissingWithKnownCopy(ids[3], 3)).resolves.toEqual([]);
+      await expect(sut.getMissingWithKnownCopy(ids[4], 3)).resolves.toEqual([]);
     });
 
     it('leaves out what is not to be put back by itself', async () => {

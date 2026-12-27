@@ -29,6 +29,7 @@ import {
   type FoundFileReason,
   FoundFileRepository,
   type FoundFileWrite,
+  isLeftAsDeleted,
 } from 'src/repositories/found-file.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -245,7 +246,8 @@ export class FoundFilesService {
       !!known &&
       Number(known.sizeInBytes) === settled.size &&
       new Date(known.modifiedAt).getTime() === settled.mtime.getTime();
-    if (unchanged && known.outcome === 'left') {
+    const leftAsDeleted = !!known && isLeftAsDeleted(known);
+    if (unchanged && known.outcome === 'left' && !leftAsDeleted) {
       // FL-1537: a person undid what was done with this file, or left it; it is not offered again
       return 'skipped';
     }
@@ -310,6 +312,7 @@ export class FoundFilesService {
 
     // what was recorded speaks for these contents, also when only the file's modified time changed since
     const matchOnly = amongCopies || (!!known?.sha256?.equals(digests.sha256) && isAnothers(recorded, owner));
+    const wasDeleted = leftAsDeleted && !!known.sha256?.equals(digests.sha256);
     const place = (options: Parameters<MediaHealthService['placeUntrackedFile']>[5]) =>
       this.mediaHealthService.placeUntrackedFile(
         owner ?? null,
@@ -317,7 +320,7 @@ export class FoundFilesService {
         settled.mtime,
         digests,
         owner ? (added.get(owner.id) ?? 0) : 0,
-        options,
+        { ...options, ...(wasDeleted && { wasDeleted }) },
       );
     /** The row stays as it is, for the file as it is now. */
     const keep = async (): Promise<Sorted> => {
@@ -352,6 +355,10 @@ export class FoundFilesService {
         : { compareOnly: true },
     );
     const ownerId = ownerOf(placement, about.ownerId);
+    if (wasDeleted && placement.outcome === 'spare' && ownerId !== known.ownerId) {
+      // FL-2458: another account has the photo too, but the file stays the account's that deleted it
+      return keep();
+    }
     if (!putBack && placement.outcome !== 'was-deleted') {
       if (unchanged && !readBySearch) {
         if (ownerId !== about.ownerId && ownerId !== known.ownerId) {

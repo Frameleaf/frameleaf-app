@@ -218,6 +218,74 @@ describe('files found on the drive', () => {
     },
   );
 
+  describe('the file of a photo that was permanently deleted, once that photo is uploaded again and lost', () => {
+    const arrange = async () => {
+      const context = await setup();
+      const { ctx, photo, write, check, row, user } = context;
+      const { bytes, sha256 } = photo();
+      const file = await write(user.id, bytes);
+      const lost = join(StorageCore.getFolderLocation(StorageFolder.Upload, user.id), 'gone', 'IMG_0001.jpg');
+      const upload = async () => {
+        const { asset } = await ctx.newAsset({
+          ownerId: user.id,
+          originalPath: lost,
+          checksum: sha256,
+          checksumAlgorithm: ChecksumAlgorithm.sha256File,
+        });
+        return asset;
+      };
+      const first = await upload();
+      await db.deleteFrom('asset').where('id', '=', first.id).execute();
+      await expect(check(file)).resolves.toEqual([]);
+      await expect(row(file)).resolves.toMatchObject({ outcome: 'left', ownerId: user.id });
+      return { ...context, bytes, sha256, file, lost, upload };
+    };
+
+    it('goes back at the next check, read once, and a person’s Undo of that holds', async () => {
+      const { sut, check, row, file, lost, upload, hashed, originalPath, auth } = await arrange();
+      const asset = await upload();
+      hashed.mockClear();
+      await expect(check(file)).resolves.toEqual([file]);
+      await expect(originalPath(asset.id)).resolves.toBe(file);
+      expect(hashed).not.toHaveBeenCalled();
+
+      await sut.undo(auth, (await row(file)).id);
+      await expect(check(file)).resolves.toEqual([]);
+      await expect(originalPath(asset.id)).resolves.toBe(lost);
+    });
+
+    it('goes back by the fix job, as a copy that is known', async () => {
+      const { mediaHealth, asked, row, file, upload, originalPath } = await arrange();
+      const asset = await upload();
+      await mediaHealth.handleFixAsset({ id: asset.id, from: 'check' });
+      expect(asked()).toEqual([]);
+      await expect(originalPath(asset.id)).resolves.toBe(file);
+      await expect(row(file)).resolves.toMatchObject({ outcome: 'back', assetId: asset.id });
+    });
+
+    it('is still never added by itself, also when its account allows these contents again', async () => {
+      const { ctx, check, row, file, sha256, user } = await arrange();
+      await ctx.get(AssetRepository).allowUploadSkips(user.id, [sha256], new Date(0), { includeLocked: true });
+      await expect(check(file)).resolves.toEqual([]);
+      await expect(row(file)).resolves.toMatchObject({ outcome: 'left', ownerId: user.id });
+      await expect(db.selectFrom('asset').select('id').where('ownerId', '=', user.id).execute()).resolves.toEqual([]);
+    });
+
+    it('stays its account’s when another account has the photo', async () => {
+      const { ctx, check, row, file, sha256, user } = await arrange();
+      const { user: other } = await ctx.newUser();
+      await ctx.newAsset({
+        ownerId: other.id,
+        originalPath: join(StorageCore.getLibraryFolder(other), 'IMG_0001.jpg'),
+        checksum: sha256,
+        checksumAlgorithm: ChecksumAlgorithm.sha256File,
+        visibility: AssetVisibility.Locked,
+      });
+      await expect(check(file)).resolves.toEqual([]);
+      await expect(row(file)).resolves.toMatchObject({ outcome: 'left', ownerId: user.id });
+    });
+  });
+
   it('puts no other copy back after a person undid one, until that person asks', async () => {
     const { ctx, sut, photo, write, check, row, originalPath, user, auth } = await setup();
     const { bytes, sha256 } = photo();

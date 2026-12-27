@@ -22,7 +22,7 @@ import {
   QueueName,
 } from 'src/enum.js';
 import { CONTENT_CREDENTIALS_STEP } from 'src/queue/processing-failure.js';
-import { KNOWN_COPY_OUTCOMES, putBackUndone } from 'src/repositories/found-file.repository.js';
+import { isKnownCopy, putBackUndone } from 'src/repositories/found-file.repository.js';
 import { BUDDY_CAPTURE_LOCK, countPathReferences, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
 import {
@@ -1827,12 +1827,11 @@ export class MediaHealthRepository {
               AND step.facts->'redo' IS DISTINCT FROM 'true'::jsonb)
           AND NOT ${putBackUndone(sql.ref('asset.id'))}`,
       );
-    const outcomes = sql.join(KNOWN_COPY_OUTCOMES);
     const { rows } = await sql<{ id: string }>`
       WITH missing AS MATERIALIZED ${missing}
       SELECT id FROM missing WHERE checksum IN (
-        SELECT sha1 FROM public.found_file WHERE outcome IN (${outcomes})
-        UNION ALL SELECT sha256 FROM public.found_file WHERE outcome IN (${outcomes}))
+        SELECT sha1 FROM public.found_file WHERE ${isKnownCopy}
+        UNION ALL SELECT sha256 FROM public.found_file WHERE ${isKnownCopy})
       UNION
       SELECT missing.id FROM missing
       JOIN public.asset_checksum stored ON stored."assetId" = missing.id

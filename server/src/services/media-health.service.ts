@@ -92,7 +92,7 @@ import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
-import { FoundFile, FoundFileRepository } from 'src/repositories/found-file.repository.js';
+import { FoundFile, FoundFileRepository, isLeftAsDeleted } from 'src/repositories/found-file.repository.js';
 import { ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
@@ -5694,6 +5694,7 @@ export class MediaHealthService {
    * `remembered`: the digests are of an earlier read, so the file is read again before it goes back under a photo.
    * `byPerson`: a person asked for this file, so it may be one they permanently deleted, or go back under a photo
    * they took a found file out of.
+   * `wasDeleted`: the file is recorded as `was-deleted` already, and stays that when no photo needs it.
    */
   async placeUntrackedFile(
     owner: { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number } | null,
@@ -5708,6 +5709,7 @@ export class MediaHealthService {
       compareOnly?: boolean;
       remembered?: boolean;
       byPerson?: boolean;
+      wasDeleted?: boolean;
     } = {},
   ): Promise<UntrackedPlacement> {
     const checksums = [digests.sha1, digests.sha256];
@@ -5763,7 +5765,7 @@ export class MediaHealthService {
     const everDeleted = new Date(0);
     if (
       !options.byPerson &&
-      (await this.assetRepository.getUploadSkipped(owner.id, checksums, everDeleted)).length > 0
+      (options.wasDeleted || (await this.assetRepository.getUploadSkipped(owner.id, checksums, everDeleted)).length > 0)
     ) {
       return { outcome: 'was-deleted' };
     }
@@ -6134,7 +6136,7 @@ export class MediaHealthService {
       // matched here, it could go back under that photo by itself and undo the person's Undo.
       known.set(
         file.path,
-        remembered.outcome !== 'left' && remembered.sha1 && remembered.sha256
+        (remembered.outcome !== 'left' || isLeftAsDeleted(remembered)) && remembered.sha1 && remembered.sha256
           ? { sha1: remembered.sha1, sha256: remembered.sha256 }
           : null,
       );
