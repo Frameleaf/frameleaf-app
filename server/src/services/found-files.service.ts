@@ -52,7 +52,7 @@ type Owner = { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: n
 type Sorted = 'back' | 'added' | 'spare' | 'needs' | 'skipped';
 
 const OUTCOME: Record<
-  UntrackedPlacement['outcome'],
+  Exclude<UntrackedPlacement['outcome'], 'no-match'>,
   { outcome: Exclude<Sorted, 'skipped'>; reason: FoundFileReason | null }
 > = {
   back: { outcome: 'back', reason: null },
@@ -97,6 +97,13 @@ const now = () => new Date().toISOString();
 /** The account whose folder a file is in, if any. */
 const ownerOfFolder = (owners: Owner[], path: string): Owner | undefined =>
   owners.find(({ folders }) => folders.some((folder) => isPathWithin(folder, path)));
+
+/**
+ * FL-2458: whether a file in one account's folder was recorded as another account's. It is then only ever
+ * matched: once that account deletes its photo, adding the file here would show this account its picture.
+ */
+const isAnothers = (recorded: string | null, folderOwner: Owner | undefined): boolean =>
+  !!recorded && !!folderOwner && recorded !== folderOwner.id;
 
 /**
  * FL-1532: photos found on the drive that no library lists are put back by themselves.
@@ -258,20 +265,24 @@ export class FoundFilesService {
       steps.push({ step: 'read', at: at(), outcome: 'ok' });
     }
 
+    // what was recorded speaks for these contents, also when only the file's modified time changed since
+    const anothers = !!known?.sha256?.equals(digests.sha256) && isAnothers(known.ownerId, owner);
     if (!putBack) {
-      // FL-1537: switched off, so the file is read and remembered, and waits to be asked
-      if (!unchanged || known.outcome !== 'needs' || known.reason !== 'asked') {
-        await this.foundFileRepository.upsert({
-          ...about,
-          sha1: digests.sha1,
-          sha256: digests.sha256,
-          outcome: 'needs',
-          reason: 'asked' satisfies FoundFileReason,
-          assetId: null,
-          previousPath: null,
-          steps,
-        });
+      if (anothers || (unchanged && !readBySearch)) {
+        // FL-2458: sorted before, and whose it is is part of that answer
+        return known?.outcome === 'needs' ? 'needs' : 'skipped';
       }
+      // FL-1537: switched off, so the file is read and remembered, and waits to be asked
+      await this.foundFileRepository.upsert({
+        ...about,
+        sha1: digests.sha1,
+        sha256: digests.sha256,
+        outcome: 'needs',
+        reason: 'asked' satisfies FoundFileReason,
+        assetId: null,
+        previousPath: null,
+        steps,
+      });
       return 'needs';
     }
 
@@ -281,8 +292,11 @@ export class FoundFilesService {
       settled.mtime,
       digests,
       owner ? (added.get(owner.id) ?? 0) : 0,
-      { checkOpens: true },
+      { checkOpens: true, ...(anothers && { matchOnly: true }) },
     );
+    if (placement.outcome === 'no-match') {
+      return 'skipped';
+    }
     if (placement.outcome === 'added' && owner) {
       added.set(owner.id, (added.get(owner.id) ?? 0) + digests.sizeInBytes);
     }
@@ -461,7 +475,15 @@ export class FoundFilesService {
 
   async get(auth: AuthDto, id: string): Promise<FoundFileDetailResponseDto> {
     const file = await this.find(id);
-    return { ...this.map(auth, file), previousPath: file.previousPath, steps: file.steps };
+    if (this.viewable(auth, file)) {
+      return { ...this.map(auth, file), previousPath: file.previousPath, steps: file.steps };
+    }
+    // FL-2458: where another account's photo was names that account's folder and file
+    const steps = file.steps.map((step) => {
+      const { previousPath: _previousPath, ...facts } = step.facts ?? {};
+      return step.facts ? { ...step, facts } : step;
+    });
+    return { ...this.map(auth, file), previousPath: null, steps };
   }
 
   /** The file itself, for its picture. Another account's file is never sent to an administrator. */
@@ -566,19 +588,19 @@ export class FoundFilesService {
       // taken out a moment ago and not gone yet: sorted now, the file would be called a copy of it
       throw new BadRequestException('The photo this file was is still leaving the library. Try again in a moment');
     }
-    // FL-2458: the recorded account may be that of a photo the file went back under; a file that matches
-    // no photo now goes to the account whose folder it is in, as any found file does
-    const owner =
-      ownerOfFolder(await this.owners(), file.path) ??
-      (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
+    const folderOwner = ownerOfFolder(await this.owners(), file.path);
+    const owner = folderOwner ?? (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
     const placement = await this.mediaHealthService.placeUntrackedFile(
       owner ?? null,
       file.path,
       settled.mtime,
       { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size },
       0,
-      { checkOpens: true },
+      { checkOpens: true, ...(isAnothers(file.ownerId, folderOwner) && { matchOnly: true }) },
     );
+    if (placement.outcome === 'no-match') {
+      return this.get(auth, id);
+    }
     const { outcome, reason } = OUTCOME[placement.outcome];
     const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
     await this.foundFileRepository.upsert({
@@ -658,7 +680,8 @@ export class FoundFilesService {
       cursor: dto.cursor,
       size: DECIDE_BATCH,
     });
-    const users = new Map((await this.userRepository.getList()).map((user) => [user.id, user]));
+    const owners = await this.owners();
+    const users = new Map(owners.map((user) => [user.id, user]));
     if (dto.reason === 'no-owner' && !users.has(dto.ownerId!)) {
       throw new BadRequestException('That account is not on this server');
     }
@@ -679,8 +702,18 @@ export class FoundFilesService {
           settled.mtime,
           { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size },
           owner ? (added.get(owner.id) ?? 0) : 0,
-          { ignoreQuota: dto.reason === 'over-limit', checkOpens: true },
+          {
+            ignoreQuota: dto.reason === 'over-limit',
+            checkOpens: true,
+            // with no-owner a person picked the account the file goes to
+            ...(dto.reason !== 'no-owner' &&
+              isAnothers(file.ownerId, ownerOfFolder(owners, file.path)) && { matchOnly: true }),
+          },
         );
+        if (placement.outcome === 'no-match') {
+          result.waiting++;
+          continue;
+        }
         const { outcome, reason } = OUTCOME[placement.outcome];
         if (outcome === 'needs' && reason === file.reason) {
           result.waiting++;

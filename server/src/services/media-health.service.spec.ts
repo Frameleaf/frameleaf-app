@@ -2191,7 +2191,7 @@ describe(MediaHealthService.name, () => {
         const owner = { id: 'user-1', quotaSizeInBytes: null, quotaUsageInBytes: 0 };
         const file = '/data/upload/user-1/ab/cd/IMG_3310.jpg';
         const own = { ...lost, id: 'own-asset', ownerId: 'user-1', originalPath: '/data/library/owner/IMG_3310.jpg' };
-        const place = (matches: unknown[], present: string[] = []) => {
+        const place = (matches: unknown[], present: string[] = [], options = {}) => {
           vi.mocked(mocks.asset.getByChecksumsForAnyOwner).mockResolvedValue(matches as never);
           vi.mocked(mocks.storage.checkFileExists).mockImplementation((path) =>
             Promise.resolve(present.includes(path)),
@@ -2199,7 +2199,7 @@ describe(MediaHealthService.name, () => {
           vi.mocked(mocks.physicalFile.restoreLostOriginal).mockResolvedValue(true);
           vi.mocked(mocks.forkSchema.hasAssetChecksum).mockResolvedValue(false);
           vi.mocked(mocks.asset.create).mockResolvedValue({ id: 'new-asset' } as never);
-          return sut.placeUntrackedFile(owner, file, mtime, digests);
+          return sut.placeUntrackedFile(owner, file, mtime, digests, 0, options);
         };
 
         it('puts a file in one account’s folder back under another account’s missing photo', async () => {
@@ -2242,18 +2242,40 @@ describe(MediaHealthService.name, () => {
         });
 
         it('does not call a photo missing while its drive is unreachable', async () => {
-          vi.spyOn(sut as any, 'canReach').mockImplementation((path) => Promise.resolve(path !== lost.originalPath));
-          await expect(place([lost])).resolves.toEqual({
+          // the mount file of the drive the missing photo is on is gone
+          const probe = `${StorageCore.getBaseFolder(StorageFolder.Library)}/.frameleaf`;
+          const original = `${StorageCore.getBaseFolder(StorageFolder.Library)}/taylor/2020/08/IMG_3310.jpg`;
+          vi.mocked(mocks.storage.stat).mockImplementation((path) =>
+            path === probe
+              ? Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }))
+              : Promise.resolve(settledStat({ size: 10 }) as never),
+          );
+          await expect(place([{ ...lost, originalPath: original }])).resolves.toEqual({
             outcome: 'spare',
             assetId: 'lost-asset',
             ownerId: 'user-2',
           });
+          expect(mocks.storage.stat).toHaveBeenCalledWith(probe);
           expect(mocks.physicalFile.restoreLostOriginal).not.toHaveBeenCalled();
           expect(mocks.asset.create).not.toHaveBeenCalled();
         });
 
         it('still adds a photo another account has and this one does not', async () => {
           await expect(place([lost], [lost.originalPath])).resolves.toEqual({ outcome: 'added', assetId: 'new-asset' });
+        });
+
+        it('matches a file that may only be matched, and never adds it, asks about it or decodes it', async () => {
+          const full = { id: 'user-1', quotaSizeInBytes: 1, quotaUsageInBytes: 1 };
+          const options = { matchOnly: true, checkOpens: true };
+          await expect(place([lost], [], options)).resolves.toEqual(expect.objectContaining({ outcome: 'back' }));
+          await expect(place([], [], options)).resolves.toEqual({ outcome: 'no-match' });
+          for (const account of [full, null]) {
+            await expect(sut.placeUntrackedFile(account, file, mtime, digests, 0, options)).resolves.toEqual({
+              outcome: 'no-match',
+            });
+          }
+          expect((sut as any).integrityService.validate).not.toHaveBeenCalled();
+          expect(mocks.asset.create).not.toHaveBeenCalled();
         });
 
         it('never puts a file back under a photo in the Trash', async () => {

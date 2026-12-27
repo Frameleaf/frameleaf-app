@@ -195,6 +195,8 @@ export type UntrackedPlacement =
   | { outcome: 'spare'; assetId?: string; ownerId?: string }
   | { outcome: 'added'; assetId: string }
   | { outcome: 'no-owner' }
+  /** FL-2458: the file may only be matched (`matchOnly`), and no photo has its contents. */
+  | { outcome: 'no-match' }
   | { outcome: 'over-limit' }
   /** FL-1537: named like a photo, but it does not decode. */
   | { outcome: 'wont-open' };
@@ -5405,6 +5407,7 @@ export class MediaHealthService {
    *
    * FL-1537: `ignoreQuota` adds over the account's storage limit (an administrator said so, once);
    * `checkOpens` decodes a file before it becomes a new photo, and one that does not decode is `wont-open`.
+   * FL-2458: `matchOnly` compares the file with the photos there are and never adds it: `no-match` then.
    */
   async placeUntrackedFile(
     owner: { id: string; quotaSizeInBytes: number | null; quotaUsageInBytes: number } | null,
@@ -5412,7 +5415,7 @@ export class MediaHealthService {
     mtime: Date,
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
     importedBytes = 0,
-    options: { ignoreQuota?: boolean; checkOpens?: boolean } = {},
+    options: { ignoreQuota?: boolean; checkOpens?: boolean; matchOnly?: boolean } = {},
   ): Promise<UntrackedPlacement> {
     const checksums = [digests.sha1, digests.sha256];
     const found = await this.assetRepository.getByChecksumsForAnyOwner(checksums);
@@ -5440,10 +5443,13 @@ export class MediaHealthService {
       return spare(copied);
     }
     if (!owner) {
-      return { outcome: 'no-owner' };
+      return { outcome: options.matchOnly ? 'no-match' : 'no-owner' };
     }
     if (await this.forkSchemaRepository.hasAssetChecksum(owner.id, digests.sha1, digests.sha256)) {
       return { outcome: 'spare' };
+    }
+    if (options.matchOnly) {
+      return { outcome: 'no-match' };
     }
     if (
       !options.ignoreQuota &&
