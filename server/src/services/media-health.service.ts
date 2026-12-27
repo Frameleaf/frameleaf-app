@@ -281,6 +281,10 @@ const wantsOriginal = (finding: MediaHealthFinding) =>
   isOpenFinding(finding) &&
   (finding.resolution as Record<string, unknown> | null)?.reuploadRecommended === true;
 
+/** A person undid a fix. With `redo` Library care undid an old repair itself, to make it again. */
+const isUndoneByPerson = ({ step, facts }: Pick<FileStep, 'step' | 'facts'>) =>
+  step === 'undone' && facts?.redo !== true;
+
 /**
  * FL-1362: a person's fix that a newer Try again replaced. Each Try again records its `retryId` with `retriedAt`;
  * the latest one recorded is the fix that runs.
@@ -1778,7 +1782,7 @@ export class MediaHealthService {
     const exists = await this.storageRepository.checkFileExists(asset.originalPath, constants.R_OK);
     const category = exists ? MediaHealthCategory.Corrupt : MediaHealthCategory.Missing;
     if (
-      this.isSettledFeed(
+      await this.isSettledFeed(
         job,
         open.find((finding) => finding.category === category),
       )
@@ -1832,18 +1836,23 @@ export class MediaHealthService {
    * A feed the fix leaves alone (FL-1337): a check, preview or import asking about a problem a fix already
    * settled (apart from "couldn't check", which may be tried again), or the shared search's feed for a
    * finding already decided. A person's Try again always runs. A fix carrying on (after it began, a busy
-   * retry or a later stage) is left alone once the owner chose Keep as it is, or someone chose Try again,
-   * after it began: the later choice wins, and Try again starts a fix of its own. A fix that only waited
+   * retry or a later stage) is left alone once the owner chose Keep as it is or undid a fix (FL-2458), or someone
+   * chose Try again, after it began: the later choice wins, and Try again starts a fix of its own. A fix that only waited
    * for a drive has done nothing yet, so it is still the feed that asked (F1): a problem settled meanwhile,
    * or a person's Keep, is left as it is. A copy that turned up of a missing photo (`found`, FL-2458) reopens a
    * settled problem too, but not one a person chose to keep as it is or whose repair they undid.
    */
-  private isSettledFeed(job: FixJob, finding?: MediaHealthFinding): boolean {
+  private async isSettledFeed(job: FixJob, finding?: MediaHealthFinding): Promise<boolean> {
     const evidence = (finding?.evidence ?? {}) as Record<string, unknown>;
     if (job.startedAt || job.stage || (job.attempt ?? 0) > 0) {
       // a fix from before these times were kept began before every choice it can see
       const began = job.startedAt ? Date.parse(job.startedAt) : -Infinity;
-      return [evidence.keptAt, evidence.retriedAt].some((at) => typeof at === 'string' && Date.parse(at) > began);
+      if ([evidence.keptAt, evidence.retriedAt].some((at) => typeof at === 'string' && Date.parse(at) > began)) {
+        return true;
+      }
+      // the history is asked for an Undo: a check that finds the problem again writes the finding anew
+      const steps = finding ? await this.mediaHealthRepository.listSteps(finding.id) : [];
+      return steps.some((step) => isUndoneByPerson(step) && new Date(step.at).getTime() > began);
     }
     if (job.searched) {
       return !evidence.searchPending;
@@ -2623,8 +2632,7 @@ export class MediaHealthService {
       return true;
     }
     const steps = await this.mediaHealthRepository.listSteps(finding.id);
-    // `redo`: Library care undid an old repair itself, to make it again
-    return steps.some(({ step, facts }) => step === 'undone' && facts?.redo !== true);
+    return steps.some((step) => isUndoneByPerson(step));
   }
 
   /** An upload's bytes; undefined when it is gone. Any other read error throws: it may be the only good copy. */

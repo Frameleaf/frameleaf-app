@@ -6,7 +6,16 @@ import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { AssetStatus, AssetVisibility, ChecksumAlgorithm, JobName, StorageFolder } from 'src/enum.js';
+import {
+  AssetStatus,
+  AssetVisibility,
+  ChecksumAlgorithm,
+  JobName,
+  MediaHealthCategory,
+  MediaHealthSeverity,
+  MediaHealthStatus,
+  StorageFolder,
+} from 'src/enum.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
@@ -65,6 +74,7 @@ const setup = async () => {
     queueAll: vi.fn().mockResolvedValue(undefined),
     queueOutsideRun: vi.fn().mockResolvedValue(undefined),
     isOtherFixRunning: vi.fn().mockResolvedValue(false),
+    cancelWaitingFixes: vi.fn().mockResolvedValue(undefined),
   };
   const cloud = { restoreLostOriginal: vi.fn().mockResolvedValue({ outcome: 'not-in-backup' }) };
   const integrity = { validate: vi.fn().mockResolvedValue({ status: 'healthy' }) };
@@ -455,4 +465,67 @@ describe('files found on the drive', () => {
       await expect(db.selectFrom('asset').select('id').where('ownerId', '=', user.id).execute()).resolves.toEqual([]);
     },
   );
+
+  it('leaves a damaged photo as it is after a person’s Undo, also when its fix was waiting to try again', async () => {
+    const { ctx, mediaHealth, integrity, jobs, asked, photo, write, originalPath, user } = await setup();
+    const auth = { user: { id: user.id, name: 'Ann' }, session: { hasElevatedPermission: false } } as AuthDto;
+    const { bytes, sha256 } = photo();
+    const damaged = await write(user.id, randomBytes(64));
+    const good = await write(user.id, bytes);
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalPath: damaged,
+      originalFileName: 'IMG_0001.jpg',
+      checksum: sha256,
+      checksumAlgorithm: ChecksumAlgorithm.sha256File,
+    });
+    await ctx.get(MediaHealthRepository).upsertFinding({
+      runId: null,
+      assetId: asset.id,
+      category: MediaHealthCategory.Corrupt,
+      status: MediaHealthStatus.CorruptConfirmed,
+      severity: MediaHealthSeverity.Critical,
+      originalPath: damaged,
+      originalFileName: 'IMG_0001.jpg',
+      evidence: {},
+      resolution: { reuploadRecommended: true },
+      checkedAt: new Date(),
+    });
+    const opens = async ({ path }: { path: string }) => {
+      const file = await readFile(path).catch(() => null);
+      return file?.equals(bytes)
+        ? { status: 'healthy' }
+        : { status: file ? 'corrupt' : 'missing', reason: file ? 'decode_failed' : 'missing' };
+    };
+    // the found file takes the damaged one's place while the fix is looking at it
+    integrity.validate.mockImplementationOnce(async () => {
+      integrity.validate.mockImplementation(opens);
+      await mediaHealth.handlePutBackUpload({ id: asset.id, path: good, keepSource: true });
+      return { status: 'transient', reason: 'source_changed' };
+    });
+    await mediaHealth.handleFixAsset({ id: asset.id, from: 'check' });
+    const retry = jobs.queue.mock.calls
+      .map(([job]) => job as { name: JobName; data: never })
+      .find(({ name }) => name === JobName.MediaHealthFixAsset);
+    expect(retry).toMatchObject({ data: { attempt: 1, startedAt: expect.any(String) } });
+    const repaired = await originalPath(asset.id);
+    await expect(readFile(repaired!)).resolves.toEqual(bytes);
+
+    const [{ id }] = await ctx.get(MediaHealthRepository).getFindingsForAsset(asset.id);
+    await mediaHealth.undoFileProblemFix(auth, id);
+    const undone = await originalPath(asset.id);
+    expect(undone).not.toBe(repaired);
+    asked();
+
+    await mediaHealth.handleFixAsset(retry.data);
+    expect(asked()).toEqual([]);
+    await expect(originalPath(asset.id)).resolves.toBe(undone);
+
+    // that person's own Try again still looks for it
+    jobs.queue.mockClear();
+    await mediaHealth.tryFileProblemAgain(auth, id);
+    const again = jobs.queue.mock.calls.map(([job]) => job as { data: never })[0];
+    await mediaHealth.handleFixAsset(again.data);
+    expect(asked()).toEqual([{ name: JobName.MediaHealthLocateMissing, data: { userId: user.id, pending: true } }]);
+  });
 });
