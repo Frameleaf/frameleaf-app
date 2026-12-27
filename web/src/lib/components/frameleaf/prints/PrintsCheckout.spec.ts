@@ -122,6 +122,12 @@ describe('PrintsCheckout', () => {
       address: { countryCode: 'US' },
     });
     expect(await screen.findByText(en.frameleaf_prints_price_changed_title)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: en.frameleaf_prints_continue_to_store })).toBeEnabled(),
+    );
+    vi.mocked(printsApi.createOrder).mockRejectedValue(new PrintError('edit_pending', 409));
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_continue_to_store }));
+    expect(await screen.findByText(en.frameleaf_prints_edit_pending_title)).toBeInTheDocument();
   });
 
   it('does not offer express where it is only standard again', async () => {

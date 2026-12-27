@@ -6,6 +6,10 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -39,6 +43,7 @@ const facts = (overrides: Partial<PrintAssetFacts> = {}): PrintAssetFacts => ({
   partnerCopy: false,
   trashed: false,
   revisionId: null,
+  editPending: false,
   title: 'IMG_1.jpg',
   ...overrides,
 });
@@ -427,6 +432,17 @@ describe(PrintService.name, () => {
       expect(prints.createOrder).not.toHaveBeenCalled();
     });
 
+    it('waits for an edit that is still being made instead of printing the version before it', async () => {
+      const pending = { status: 409, response: { code: 'edit_pending' } };
+      prints.getAssetFacts.mockResolvedValue([facts({ revisionId: 'before', editPending: true })]);
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject(pending);
+      // finished between pricing the photo and placing the order
+      prints.getAssetFacts.mockResolvedValue([facts({ revisionId: 'after' })]);
+      prints.getAssetFacts.mockResolvedValueOnce([facts({ revisionId: 'before' })]);
+      await expect(sut.createOrder(auth, dto)).rejects.toMatchObject(pending);
+      expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
     it('leaves the order unpaid and unmade for a declined card, no card, or no connection', async () => {
       await expect(sut.createOrder(auth, { ...dto, paymentToken: 'sandbox-declined' })).rejects.toMatchObject({
         status: 402,
@@ -681,6 +697,37 @@ describe(PrintService.name, () => {
     });
   });
 
+  it('makes a print from the ordered edit, at exact inches for store pickup', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'print-order-'));
+    try {
+      const edit = join(folder, 'edit.jpg');
+      const input = { width: 3000, height: 2000, channels: 3 as const, background: { r: 200, g: 60, b: 50 } };
+      await sharp({ create: input })
+        .withExif({ IFD3: { GPSLatitudeRef: 'N' } })
+        .jpeg()
+        .toFile(edit);
+      vi.spyOn(sut as never as { orderFolder: () => string }, 'orderFolder').mockReturnValue(folder);
+      const submit = vi.spyOn(sut.lab, 'submit').mockResolvedValue({ labOrderId: 'lab' } as never);
+      prints.getPrintSource.mockResolvedValue({ path: edit, revisionId: 'edit' });
+      const item = { ...line, revisionId: 'edit', projectId: null, crop: null, title: '', detail: '', unitPrice: 1 };
+      const made = async (speedId: string, sizeId: string) => {
+        prints.getOrder.mockResolvedValue(orderRow({ speedId, items: [{ ...item, sizeId }] }));
+        await sut.handleOrderRender({ id: ORDER });
+        const { path } = submit.mock.lastCall![0].files[0];
+        const { width, height, exif } = await sharp(await readFile(path)).metadata();
+        await rm(path);
+        return { width, height, exif };
+      };
+      expect(await made('pickup_1hr', '10x15')).toEqual({ width: 1800, height: 1200, exif: undefined });
+      expect(await made('pickup_1hr', '13x18')).toEqual({ width: 2100, height: 1500, exif: undefined });
+      expect(await made('pickup_1hr', '20x25')).toEqual({ width: 3000, height: 2400, exif: undefined });
+      expect(await made('standard', '13x18')).toEqual({ width: 2126, height: 1535, exif: undefined });
+      expect(prints.getPrintSource).toHaveBeenCalledWith(PHOTO, 'edit', false);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('tries an order again when something other than the order itself went wrong, for a few days', async () => {
     prints.getOrder.mockResolvedValue(orderRow({ createdAt: new Date() }));
     vi.spyOn(sut.lab, 'submit').mockRejectedValue(new Error('The lab did not answer'));
@@ -811,6 +858,22 @@ describe(PrintService.name, () => {
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(prints.createOrder).not.toHaveBeenCalled();
+    });
+
+    it('offers no pickup for more copies or fewer pixels than Walgreens prints', async () => {
+      const pickup = async (quantity: number, width: number, height: number) => {
+        prints.getAssetFacts.mockResolvedValue([facts({ width, height })]);
+        const items = [{ ...line, sizeId: '10x15', quantity }];
+        const quote = await sut.quote(auth, { items, country: 'US', fulfillmentMode: 'pickup' });
+        return quote.lines[0].available;
+      };
+      for (const printCloud of [undefined, linkedCloud({})]) {
+        Object.assign(sut, { printCloud });
+        await expect(pickup(20, 4000, 3000)).resolves.toBe(true);
+        await expect(pickup(21, 4000, 3000)).resolves.toBe(false);
+        await expect(pickup(1, 540, 360)).resolves.toBe(true);
+        await expect(pickup(1, 530, 353)).resolves.toBe(false);
+      }
     });
 
     it('places a US Walgreens 1-hour pickup order with pay_in_store and pickup code', async () => {
