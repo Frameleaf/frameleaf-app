@@ -27,7 +27,7 @@ export const IDENTICAL_FILES_PROBLEM_KINDS = [
   'check-before-merging',
   /** An extra copy something still uses (often a backup); the next run tries again. */
   'kept-for-now',
-  /** An orphaned file that is damaged; it waits in Unused files and was not imported. */
+  /** An orphaned file that is damaged; it stays where it is and was not imported. */
   'damaged',
   /** An orphaned file its owner has no quota left for. */
   'over-quota',
@@ -48,9 +48,12 @@ const IdenticalFilesCountsSchema = z
     filesMovedToUnused: z.int().nonnegative().describe('Extra copies moved to Unused files'),
     bytesMovedToUnused: z.int().nonnegative().describe('Bytes moved to Unused files'),
     orphansFound: z.int().nonnegative().describe('Media files nothing pointed at'),
-    orphanDuplicates: z.int().nonnegative().describe('Orphans whose content the owner already had'),
-    photosRecovered: z.int().nonnegative().describe('Orphans brought back as photos'),
-    damaged: z.int().nonnegative().describe('Damaged orphans moved to Unused files'),
+    orphanDuplicates: z
+      .int()
+      .nonnegative()
+      .describe('Orphans that were a spare copy of a photo their owner has, moved to Unused files'),
+    photosRecovered: z.int().nonnegative().describe('Orphans added to a library as photos'),
+    damaged: z.int().nonnegative().describe('Damaged orphans, left where they are'),
     problems: z.int().nonnegative().describe('Problems found, including those past the listed ones'),
   })
   .meta({ id: 'IdenticalFilesCountsDto' });
@@ -170,7 +173,7 @@ export class IdenticalFilesRecentChangesQueryDto extends createZodDto(IdenticalF
 export type IdenticalFilesState = {
   runId: string;
   trigger: IdenticalFilesTrigger;
-  /** The administrator who asked for the run; orphans in a deleted user's folder become theirs. */
+  /** The administrator who asked for the run. */
   requestedBy: string | null;
   /** FL-414: the Immich import's derived run this run was started for. */
   importRunId?: string | null;

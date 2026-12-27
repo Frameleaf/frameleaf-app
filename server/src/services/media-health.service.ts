@@ -5953,7 +5953,7 @@ export class MediaHealthService {
   }
 
   /** FL-2458: whether a person undid putting this missing photo's original back, or chose to keep it as it is. */
-  private async isPutBackDeclined(assetId: string): Promise<boolean> {
+  async isPutBackDeclined(assetId: string): Promise<boolean> {
     if (await this.foundFileRepository.isPutBackUndone(assetId)) {
       return true;
     }

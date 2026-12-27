@@ -22,7 +22,6 @@ import {
   AlbumUserRole,
   AssetFileType,
   AssetStatus,
-  AssetVisibility,
   ChecksumAlgorithm,
   DatabaseLock,
   DuplicateDecisionKind,
@@ -35,17 +34,18 @@ import {
 } from 'src/enum.js';
 import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
-import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
+import { type FoundFile, FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import {
   IdenticalFilesContent,
   IdenticalFilesMember,
   IdenticalFilesOriginal,
   IdenticalFilesRepository,
 } from 'src/repositories/identical-files.repository.js';
+import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
@@ -53,7 +53,7 @@ import { PhysicalFileRepository } from 'src/repositories/physical-file.repositor
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
-import { MediaIntegrityService } from 'src/services/media-integrity.service.js';
+import { MediaHealthService } from 'src/services/media-health.service.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
 import { isSameDirectoryEntry } from 'src/utils/file-identity.js';
 import { fileIdentity, libraryHoldsFile, moveFileWithin, verifyStoredCopy } from 'src/utils/file-trash.js';
@@ -103,10 +103,10 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
  *    description over and can be undone. Pairs it cannot carry over (edits, stacks, Live Photo motion,
  *    shares, partner copies, face corrections, a different Locked state, an undone merge) are listed
  *    "check before merging" and grouped for Duplicate review instead.
- * 4. **orphans**: media files in the managed folders that nothing points at. The owner comes from the
- *    folder. Content already in the owner's library goes to Unused files; content in someone else's comes
- *    back as a photo sharing that file; anything else is imported in place. Every recovered photo goes
- *    into the owner's "Recovered Media" album. Damaged files are not imported: they go to Unused files.
+ * 4. **orphans**: media files in the managed folders that nothing points at. FL-2458: this only finds them;
+ *    `FoundFilesService` sorts them, by the same rules as the files every other check finds. A photo that was
+ *    added goes into its owner's "Recovered Media" album, and a spare copy of a photo its account has goes
+ *    to Unused files. Every other file stays where it is.
  * 5. **done**: the report.
  *
  * No step deletes a file: extra copies go to Unused files, which only an administrator empties. External
@@ -120,7 +120,6 @@ export class IdenticalFilesService {
     private repository: IdenticalFilesRepository,
     private assetRepository: AssetRepository,
     private albumRepository: AlbumRepository,
-    private checksums: AssetChecksumRepository,
     private cryptoRepository: CryptoRepository,
     private databaseRepository: DatabaseRepository,
     private eventRepository: EventRepository,
@@ -130,8 +129,10 @@ export class IdenticalFilesService {
     private storageRepository: StorageRepository,
     private systemMetadataRepository: SystemMetadataRepository,
     private userRepository: UserRepository,
-    private integrityService: MediaIntegrityService,
     private mediaOperations: MediaOperationService,
+    private foundFileRepository: FoundFileRepository,
+    private integrityRepository: IntegrityRepository,
+    private mediaHealthService: MediaHealthService,
   ) {
     this.logger.setContext(IdenticalFilesService.name);
   }
@@ -608,6 +609,10 @@ export class IdenticalFilesService {
       this.addProblem(state, 'changed', { assetId: member.id });
       return;
     }
+    if (!ownExists && (await this.mediaHealthService.isPutBackDeclined(member.id))) {
+      // FL-2458: a person undid putting this photo's file back, or keeps the photo as it is
+      return;
+    }
     // FL-2160: two spellings of the exact same directory entry (e.g., case-insensitive FS or symlink alias)
     // must never have `ownPath` moved/unlinked, because doing so would remove `kept.file.path` too.
     const aliased = ownExists && (await isSameDirectoryEntry(ownPath, kept.file.path));
@@ -857,33 +862,15 @@ export class IdenticalFilesService {
     const known = await this.repository.getKnownPaths(candidates);
     const unknown = candidates.filter((path) => !known.has(path));
     const originals = await this.repository.getOriginalsNamed(unknown.map((path) => parse(path).base));
-    const owners = await this.repository.getOwners();
+    const orphans: string[] = [];
     for (const path of unknown) {
-      if (await this.isAnOriginal(path, originals)) {
-        continue;
+      if (!(await this.isAnOriginal(path, originals)) && (await this.isOrphan(state, path))) {
+        orphans.push(path);
       }
-      await this.recoverOrphan(state, path, owners);
     }
+    await this.sortOrphans(state, orphans);
     advanceJobProgress(Math.max(paths.length, 1));
     return state.walk.length === 0;
-  }
-
-  private ownerOf(
-    state: IdenticalFilesState,
-    path: string,
-    owners: Awaited<ReturnType<IdenticalFilesRepository['getOwners']>>,
-  ) {
-    const segments = relative(StorageCore.getMediaLocation(), path).split(sep);
-    const [folder, owner] = segments;
-    const live = owners.filter((user) => !user.deletedAt);
-    const found =
-      folder === StorageFolder.Upload
-        ? live.find((user) => user.id === owner)
-        : live.find((user) => (user.storageLabel || user.id) === owner || user.id === owner);
-    // a folder whose user no longer exists belongs to the administrator who ran the import
-    return (
-      found ?? live.find((user) => user.id === state.requestedBy && user.isAdmin) ?? live.find((user) => user.isAdmin)
-    );
   }
 
   /**
@@ -901,221 +888,110 @@ export class IdenticalFilesService {
     return false;
   }
 
-  private async recoverOrphan(
-    state: IdenticalFilesState,
-    path: string,
-    owners: Awaited<ReturnType<IdenticalFilesRepository['getOwners']>>,
-  ) {
-    const identity = await fileIdentity(this.storageRepository, path);
-    if (!identity) {
-      return;
+  private async isOrphan(state: IdenticalFilesState, path: string): Promise<boolean> {
+    if (!(await fileIdentity(this.storageRepository, path))) {
+      return false;
     }
-    const stat = await this.storageRepository.stat(path);
-    if (Date.now() - stat.mtimeMs < ORPHAN_SETTLE_MS) {
-      return;
-    }
+    const { mtimeMs } = await this.storageRepository.stat(path);
     // the authoritative check, under the path's lock: a file any feature still uses is never an orphan
-    if (!(await this.repository.isUnreferenced(path))) {
-      return;
+    if (Date.now() - mtimeMs < ORPHAN_SETTLE_MS || !(await this.repository.isUnreferenced(path))) {
+      return false;
     }
-    const owner = this.ownerOf(state, path, owners);
-    if (!owner) {
-      this.addProblem(state, 'needs-a-look', { path: this.shown(path), detail: 'no owner' });
-      return;
-    }
-    state.counts.orphansFound++;
-
-    const originalFileName = parse(path).base;
-    const type = mimeTypes.assetType(path);
-    const checked = await this.integrityService.validate({ path, originalFileName, type, deep: true });
-    if (checked.status === 'encrypted') {
+    if (await isLockedPath(path)) {
       // FL-721: a sealed Locked file nothing references is never imported (or moved): a person looks
       this.addProblem(state, 'needs-a-look', { path: this.shown(path), detail: 'encrypted Locked file' });
+      return false;
+    }
+    state.counts.orphansFound++;
+    return true;
+  }
+
+  /** FL-2458: the sorter decides about each orphan; what it came to is counted, and a spare copy is moved away. */
+  private async sortOrphans(state: IdenticalFilesState, paths: string[]) {
+    if (paths.length === 0) {
       return;
     }
-    if (checked.status !== 'healthy') {
-      if (checked.status === 'corrupt' || checked.status === 'unsupported') {
-        // damaged files (often a failed upload) are never imported: they wait in Unused files
-        const digests = await this.readFile(path);
-        if (digests.status === 'read') {
-          await this.moveToUnused(state, {
-            assetId: null,
-            ownerId: owner.id,
-            path,
-            content: { sha256: digests.sha256, sizeInBytes: digests.sizeInBytes },
-          });
+    const placed: string[] = [];
+    await this.eventRepository.emit('IntegrityUntrackedFound', { paths, placed, fullScan: true });
+    for (const file of await this.foundFileRepository.getByPaths(paths)) {
+      if (placed.includes(file.path)) {
+        if (file.outcome === 'added' && file.ownerId && file.assetId) {
+          await this.addToRecoveredMedia(state, file.ownerId, file.assetId);
+          state.counts.photosRecovered++;
+          state.recovered[file.ownerId] = (state.recovered[file.ownerId] ?? 0) + 1;
+        }
+      } else if (file.outcome === 'spare') {
+        await this.tidySpare(state, file);
+      } else if (file.outcome === 'needs') {
+        this.addWaiting(state, file);
+      }
+    }
+  }
+
+  private addWaiting(state: IdenticalFilesState, file: FoundFile) {
+    const path = this.shown(file.path);
+    switch (file.reason) {
+      case 'over-limit': {
+        return this.addProblem(state, 'over-quota', { path });
+      }
+      case 'wont-open': {
+        if (!file.sha256) {
+          return this.addProblem(state, 'unreadable', { path });
         }
         state.counts.damaged++;
-        this.addProblem(state, 'damaged', { path: this.shown(path) });
-      } else {
-        this.addProblem(state, 'unreadable', { path: this.shown(path) });
+        return this.addProblem(state, 'damaged', { path });
       }
+      default: {
+        const detail = file.reason === 'no-owner' ? 'no owner' : 'putting found files back is switched off';
+        return this.addProblem(state, 'needs-a-look', { path, detail });
+      }
+    }
+  }
+
+  /** A spare copy goes to Unused files as the file of the account it is recorded as, and is forgotten here. */
+  private async tidySpare(state: IdenticalFilesState, file: FoundFile) {
+    const { path, ownerId, sha256 } = file;
+    if (!ownerId || !sha256 || !(await this.isExtraCopy(file))) {
       return;
     }
-    const content = { sha256: checked.sha256, sizeInBytes: checked.sizeInBytes };
-
-    // FL-2160: only classify as a duplicate when the owner holds a healthy copy on disk; if the owner's
-    // matching active managed photo is missing on disk, restore it from this verified copy instead of
-    // moving the healthy file to Unused files.
-    const ownerMatches = await this.repository.findOwnerMatches(owner.id, { ...content, sha1: checked.sha1 });
-    if (ownerMatches.length > 0) {
-      let hasHealthyCopy = false;
-      let missingManaged: (typeof ownerMatches)[number] | undefined;
-      for (const match of ownerMatches) {
-        if (match.status === AssetStatus.Deleted) {
-          continue;
-        }
-        const present = !!(await fileIdentity(this.storageRepository, match.originalPath));
-        const intact =
-          present &&
-          !!(await verifyStoredCopy(this.storageRepository, this.cryptoRepository, match.originalPath, {
-            checksum: content.sha256,
-            sizeInBytes: content.sizeInBytes,
-          }));
-        if (intact && !match.isOffline && !match.hasOpenHealth) {
-          hasHealthyCopy = true;
-          break;
-        }
-        if (
-          !present &&
-          !match.deletedAt &&
-          match.status === AssetStatus.Active &&
-          !match.libraryId &&
-          !match.isExternal
-        ) {
-          missingManaged ??= match;
-        }
-      }
-      if (hasHealthyCopy) {
-        state.counts.orphanDuplicates++;
-        await this.moveToUnused(state, { assetId: null, ownerId: owner.id, path, content });
-        return;
-      }
-      if (missingManaged) {
-        const restored = await this.physicalFileRepository.restoreLostOriginal({
-          assetId: missingManaged.id,
-          expectedOriginalPath: missingManaged.originalPath,
-          originalPath: path,
-          sha1: checked.sha1,
-          sha256: checked.sha256,
-          sizeInBytes: checked.sizeInBytes,
-          reason: 'restored_from_untracked_file',
-        });
-        if (restored) {
-          await this.jobRepository.queue({
-            name: JobName.AssetExtractMetadata,
-            data: { id: missingManaged.id, source: 'upload' },
-          });
-          return;
-        }
-      }
-      // Owner's only matching copy is damaged/offline or could not be restored automatically: keep the healthy file in place.
-      this.addProblem(state, 'needs-a-look', { path: this.shown(path), detail: 'owner copy damaged or offline' });
-      return;
+    const content = { sha256, sizeInBytes: Number(file.sizeInBytes) };
+    if (await this.moveToUnused(state, { assetId: null, ownerId, path, content })) {
+      state.counts.orphanDuplicates++;
+      await this.foundFileRepository.delete(file.id);
+      await this.integrityRepository.deleteUntrackedByPaths([path]);
     }
+  }
 
+  /**
+   * FL-2458: whether a spare copy can go: the account it belongs to has the photo, with its own file intact on
+   * disk. While any photo it is a copy of is Locked, missing, damaged or repaired it stays, as that photo's
+   * account may still need it, or decided about it.
+   */
+  private async isExtraCopy({ path, ownerId, sha1, sha256, sizeInBytes }: FoundFile): Promise<boolean> {
+    if (!sha1 || !sha256) {
+      return false;
+    }
+    const expected = { checksum: sha256, sizeInBytes: Number(sizeInBytes) };
+    const isIntact = (file: string) => verifyStoredCopy(this.storageRepository, this.cryptoRepository, file, expected);
+    const photos = await this.assetRepository.getByChecksumsForAnyOwner([sha1, sha256]);
     if (
-      owner.quotaSizeInBytes !== null &&
-      Number(owner.quotaUsageInBytes) + content.sizeInBytes > Number(owner.quotaSizeInBytes)
+      photos.some(({ isLocked }) => isLocked) ||
+      (await this.foundFileRepository.troubledAssetIds(photos.map(({ id }) => id))).size > 0 ||
+      (await this.assetRepository.getRepairedByOriginalForAnyOwner([sha1, sha256])).length > 0
     ) {
-      this.addProblem(state, 'over-quota', { path: this.shown(path) });
-      return;
+      return false;
     }
-
-    // Re-check under the path lock after validation in case another operation adopted this file meanwhile.
-    if (!(await this.repository.isUnreferenced(path))) {
-      return;
-    }
-
-    const asset = await this.assetRepository.create(
-      {
-        ownerId: owner.id,
-        libraryId: null,
-        checksum: checked.sha256,
-        checksumAlgorithm: ChecksumAlgorithm.sha256File,
-        originalPath: path,
-        fileCreatedAt: stat.mtime,
-        fileModifiedAt: stat.mtime,
-        localDateTime: stat.mtime,
-        type,
-        isFavorite: false,
-        duration: null,
-        visibility: AssetVisibility.Timeline,
-        livePhotoVideoId: null,
-        originalFileName,
-      },
-      undefined,
-      undefined,
-      'recovered',
-    );
-    await this.assetRepository.upsertExif({
-      exif: { assetId: asset.id, fileSizeInByte: content.sizeInBytes },
-      lockedPropertiesBehavior: 'override',
-    });
-    await this.checksums.recordAssetChecksums({
-      assetId: asset.id,
-      sha1: checked.sha1,
-      sha256: checked.sha256,
-      sizeInBytes: content.sizeInBytes,
-      path,
-      source: 'recovery',
-    });
-
-    // in someone else's library already: the recovered photo shares that file, using no space
-    const elsewhere = (await this.repository.findContent(content)).find(
-      (row) => row.id !== asset.id && row.ownerId !== owner.id && row.physicalOriginalFileId,
-    );
-    let shared = false;
-    if (elsewhere?.physicalOriginalFileId) {
-      const file = await this.physicalFileRepository.getPhysicalFile(elsewhere.physicalOriginalFileId);
-      const identity =
-        file &&
-        (await verifyStoredCopy(this.storageRepository, this.cryptoRepository, file.path, {
-          checksum: content.sha256,
-          sizeInBytes: content.sizeInBytes,
-        }));
-      if (file && identity) {
-        const aliased = await isSameDirectoryEntry(path, file.path);
-        const changeId = await this.repository.linkToKept({
-          runId: state.runId,
-          assetId: asset.id,
-          ownPath: path,
-          keptAssetId: elsewhere.id,
-          kept: file,
-          content,
-          unchanged: async () => (await fileIdentity(this.storageRepository, file.path))?.key === identity,
-          by: state.requestedBy,
-        });
-        if (changeId) {
-          shared = true;
-          asset.originalPath = file.path;
-          asset.physicalOriginalFileId = file.id;
-          state.counts.linked++;
-          if (!aliased) {
-            await this.moveToUnused(state, { changeId, assetId: asset.id, ownerId: owner.id, path, content });
-          }
-        }
+    let kept = false;
+    for (const photo of photos) {
+      if (photo.deletedAt || photo.status !== AssetStatus.Active || photo.libraryId || photo.isExternal) {
+        continue;
       }
+      if (!(await fileIdentity(this.storageRepository, photo.originalPath))) {
+        return false;
+      }
+      kept ||= photo.ownerId === ownerId && photo.originalPath !== path && !!(await isIntact(photo.originalPath));
     }
-    if (!shared) {
-      await this.physicalFileRepository.ensureOriginalPhysicalFile(asset.id);
-    }
-
-    await this.addToRecoveredMedia(state, owner.id, asset.id);
-    state.counts.photosRecovered++;
-    state.recovered[owner.id] = (state.recovered[owner.id] ?? 0) + 1;
-    await this.jobRepository.queue({ name: JobName.AssetExtractMetadata, data: { id: asset.id, source: 'upload' } });
-    await this.eventRepository.emit('AssetCreate', {
-      asset,
-      file: {
-        uuid: asset.id,
-        checksum: checked.sha256,
-        legacyChecksum: checked.sha1,
-        originalPath: asset.originalPath,
-        originalName: originalFileName,
-        size: content.sizeInBytes,
-      },
-    });
+    return kept && !!(await isIntact(path));
   }
 
   /**
