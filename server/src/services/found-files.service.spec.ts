@@ -53,6 +53,7 @@ const setup = () => {
     counts: vi.fn().mockResolvedValue([]),
     needsGroups: vi.fn().mockResolvedValue([]),
     delete: vi.fn().mockResolvedValue(undefined),
+    transaction: vi.fn((run: (trx: unknown) => Promise<unknown>) => run('trx')),
     keepAsModified: vi.fn().mockResolvedValue(undefined),
     remember: vi.fn().mockResolvedValue(undefined),
     existingAssetIds: vi.fn().mockResolvedValue(new Set()),
@@ -1178,17 +1179,17 @@ describe(FoundFilesService.name, () => {
         const { sut, found, physical, storage } = setup();
         found.get.mockResolvedValue(listed({ outcome: 'back', previousPath: '/data/library/taylor/IMG_3310.jpg' }));
         await sut.undo(auth, ID);
-        expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith({
-          assetId: 'asset-1',
-          foundPath: photo,
-          previousPath: '/data/library/taylor/IMG_3310.jpg',
-        });
+        expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith(
+          { assetId: 'asset-1', foundPath: photo, previousPath: '/data/library/taylor/IMG_3310.jpg' },
+          'trx',
+        );
         expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
             path: photo,
             outcome: 'left',
             steps: expect.arrayContaining([expect.objectContaining({ step: 'undone', facts: { was: 'back' } })]),
           }),
+          'trx',
         );
         expect(found.upsert.mock.calls[0][0]).not.toHaveProperty('id');
         expect(storage.unlink).not.toHaveBeenCalled();
@@ -1216,31 +1217,31 @@ describe(FoundFilesService.name, () => {
         it('is missing again, and the file is left alone where it is now', async () => {
           const { sut, found, physical, storage } = arrange({}, [moved]);
           await sut.undo(auth, ID);
-          expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith({
-            assetId: 'asset-1',
-            foundPath: moved,
-            previousPath,
-          });
+          expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith(
+            { assetId: 'asset-1', foundPath: moved, previousPath },
+            'trx',
+          );
           expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ path: moved, outcome: 'left', assetId: 'asset-1', previousPath }),
+            'trx',
           );
           expect(found.upsert.mock.calls[0][0].steps.at(-1)).toEqual(
             expect.objectContaining({ step: 'undone', facts: { was: 'back', foundAt: photo, movedTo: moved } }),
           );
-          expect(found.delete).toHaveBeenCalledExactlyOnceWith(ID);
+          expect(found.delete).toHaveBeenCalledExactlyOnceWith(ID, 'trx');
           expect(storage.unlink).not.toHaveBeenCalled();
         });
 
         it('points where the file was found when the file was moved to where the photo pointed before', async () => {
           const { sut, found, physical } = arrange({ originalPath: previousPath }, [previousPath]);
           await sut.undo(auth, ID);
-          expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith({
-            assetId: 'asset-1',
-            foundPath: previousPath,
-            previousPath: photo,
-          });
+          expect(physical.revertRestoredOriginal).toHaveBeenCalledExactlyOnceWith(
+            { assetId: 'asset-1', foundPath: previousPath, previousPath: photo },
+            'trx',
+          );
           expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ path: previousPath, outcome: 'left', previousPath: photo }),
+            'trx',
           );
         });
 
@@ -1254,6 +1255,13 @@ describe(FoundFilesService.name, () => {
           physical.revertRestoredOriginal.mockImplementation(({ foundPath }) => Promise.resolve(foundPath === moved));
           await expect(sut.undo(auth, ID)).rejects.toThrow('changed since');
           expect(found.upsert).not.toHaveBeenCalled();
+        });
+
+        it('is not changed when the file cannot be looked at', async () => {
+          const { sut, physical, storage } = arrange({}, [moved]);
+          storage.stat.mockRejectedValue(new Error('EIO'));
+          await expect(sut.undo(auth, ID)).rejects.toThrow('EIO');
+          expect(physical.revertRestoredOriginal).not.toHaveBeenCalled();
         });
 
         it('is left as it is once it is Locked', async () => {

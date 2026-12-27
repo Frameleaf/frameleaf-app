@@ -1140,11 +1140,14 @@ export class PhysicalFileRepository {
    * point at the path the photo had before again, so the photo is missing as it was and the found file is
    * in nobody's library. No file is touched. False when the photo has moved on since (deleted, moved by the
    * storage template, or pointed elsewhere). FL-2458: only ever this one photo changes, so also false while
-   * another photo uses its file, which would go missing with it.
+   * another photo uses its file, which would go missing with it. Part of the caller's transaction, which records it.
    */
-  async revertRestoredOriginal(input: { assetId: string; foundPath: string; previousPath: string }): Promise<boolean> {
+  async revertRestoredOriginal(
+    input: { assetId: string; foundPath: string; previousPath: string },
+    transaction?: Transaction<DB>,
+  ): Promise<boolean> {
     const found = normalize(input.foundPath);
-    return this.db.transaction().execute(async (trx) => {
+    const execute = async (trx: Transaction<DB>) => {
       for (const path of [input.previousPath, found].sort()) {
         await lockFilePath(trx, path);
       }
@@ -1193,7 +1196,8 @@ export class PhysicalFileRepository {
         .where('id', '=', asset.id)
         .execute();
       return true;
-    });
+    };
+    return transaction ? execute(transaction) : this.db.transaction().execute(execute);
   }
 
   getPhysicalFile(id: string, kysely: Kysely<DB> = this.db): Promise<PhysicalFile | undefined> {

@@ -609,6 +609,13 @@ export class FoundFilesService {
     this.requireViewable(auth, file);
     /** FL-1579: where the file is now, when the photo it became was moved to its dated folder since. */
     let movedTo: string | undefined;
+    /** How the file is remembered from now on: left alone, where it is. */
+    let left: FoundFileWrite = {
+      ...this.remembered(file),
+      outcome: 'left',
+      reason: null,
+      steps: [...file.steps, { step: 'undone', at: now(), facts: { was: file.outcome } }],
+    };
     if (file.outcome === 'back' && file.assetId && file.previousPath) {
       const asset = await this.assetRepository.getById(file.assetId);
       if (asset?.isLocked) {
@@ -618,19 +625,27 @@ export class FoundFilesService {
       if (asset && (await this.isMovedSince(file, asset))) {
         movedTo = asset.originalPath;
       }
+      const foundPath = movedTo ?? file.path;
       // FL-2458: when the file was moved to the very place the photo pointed to before, the photo points to where
       // the file was found: nothing is there, so it is missing again
       const previousPath = movedTo === file.previousPath ? file.path : file.previousPath;
-      const reverted = await this.physicalFileRepository.revertRestoredOriginal({
-        assetId: file.assetId,
-        foundPath: movedTo ?? file.path,
-        previousPath,
+      if (movedTo) {
+        left = await this.leftAt({ ...file, previousPath }, movedTo);
+      }
+      const { id: foundId, assetId } = file;
+      // FL-2458: together, or a photo that is missing again could neither be put back nor undone
+      const reverted = await this.foundFileRepository.transaction(async (trx) => {
+        if (!(await this.physicalFileRepository.revertRestoredOriginal({ assetId, foundPath, previousPath }, trx))) {
+          return false;
+        }
+        await this.foundFileRepository.upsert(left, trx);
+        if (movedTo) {
+          await this.foundFileRepository.delete(foundId, trx);
+        }
+        return true;
       });
       if (!reverted) {
         throw new BadRequestException('The photo has changed since this file was put back');
-      }
-      if (movedTo) {
-        await this.leaveMoved({ ...file, previousPath }, movedTo);
       }
     } else if (file.outcome === 'added' && file.assetId) {
       const asset = await this.assetRepository.getById(file.assetId);
@@ -644,28 +659,20 @@ export class FoundFilesService {
       }
       if (asset && asset.originalPath !== file.path) {
         // the photo's file was moved to its dated folder since: that is the file to leave alone now
-        await this.leaveMoved(file, asset.originalPath);
         movedTo = asset.originalPath;
+        left = await this.leftAt(file, movedTo);
+        await this.foundFileRepository.upsert(left);
       }
       if (asset) {
         // out of the library for good, and its file is kept: only what Frameleaf made from it goes
         await this.assetRepository.updateAll([asset.id], { deletedAt: new Date(), status: AssetStatus.Deleted });
         await this.jobRepository.queue({ name: JobName.AssetDelete, data: { id: asset.id, deleteOnDisk: false } });
       }
+      // FL-2054: a file that is no longer where it was found has no row there: one file, one row, and the count
+      // stays right. A second row for the old path would be a file nobody can sort again.
+      await (movedTo ? this.foundFileRepository.delete(file.id) : this.foundFileRepository.upsert(left));
     } else {
       throw new BadRequestException('Nothing was done with this file that can be undone');
-    }
-    if (movedTo) {
-      // FL-2054: the file is no longer where it was found, so that row is gone: one file, one row, and the
-      // count stays right. A second row for the old path would be a file nobody can sort again.
-      await this.foundFileRepository.delete(file.id);
-    } else {
-      await this.foundFileRepository.upsert({
-        ...this.remembered(file),
-        outcome: 'left',
-        reason: null,
-        steps: [...file.steps, { step: 'undone', at: now(), facts: { was: file.outcome } }],
-      });
     }
     // the answer is the file that is left on the drive, which is the one that can be sorted again
     const [moved] = movedTo ? await this.foundFileRepository.getByPaths([movedTo]) : [];
@@ -685,10 +692,10 @@ export class FoundFilesService {
     );
   }
 
-  /** The file is left alone at `path`, where it was moved to since it was found. */
-  private async leaveMoved(file: FoundFile, path: string): Promise<void> {
+  /** How the file is remembered when it is left alone at `path`, where it was moved to since it was found. */
+  private async leftAt(file: FoundFile, path: string): Promise<FoundFileWrite> {
     const stat = await this.storageRepository.stat(path);
-    await this.foundFileRepository.upsert({
+    return {
       ...this.remembered(file),
       path,
       sizeInBytes: stat.size,
@@ -698,7 +705,7 @@ export class FoundFilesService {
         ...file.steps,
         { step: 'undone', at: now(), facts: { was: file.outcome, foundAt: file.path, movedTo: path } },
       ],
-    });
+    };
   }
 
   /**

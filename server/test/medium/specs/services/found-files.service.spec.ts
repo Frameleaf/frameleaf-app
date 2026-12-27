@@ -433,6 +433,38 @@ describe('files found on the drive', () => {
     },
   );
 
+  it.each([false, true])('can be undone again when an Undo was not recorded (moved since: %s)', async (isMoved) => {
+    const { ctx, sut, found, photo, write, check, row, originalPath, user, auth } = await setup();
+    const { bytes, sha256 } = photo();
+    const library = StorageCore.getLibraryFolder(user);
+    const lost = join(library, '2020', 'IMG_0001.jpg');
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalPath: lost,
+      checksum: sha256,
+      checksumAlgorithm: ChecksumAlgorithm.sha256File,
+    });
+    const file = await write(user.id, bytes);
+    await check(file);
+    const { id } = await row(file);
+    let now = file;
+    if (isMoved) {
+      now = join(library, '2021', 'IMG_0001.jpg');
+      await write(user.id, bytes, now);
+      await rm(file);
+      await db.updateTable('asset').set({ originalPath: now }).where('id', '=', asset.id).execute();
+      await db.updateTable('physical_file').set({ path: now }).where('path', '=', file).execute();
+    }
+
+    vi.spyOn(found, 'upsert').mockRejectedValueOnce(new Error('connection lost'));
+    await expect(sut.undo(auth, id)).rejects.toThrow('connection lost');
+    await expect(originalPath(asset.id)).resolves.toBe(now);
+    await expect(row(file)).resolves.toMatchObject({ outcome: 'back' });
+
+    await expect(sut.undo(auth, id)).resolves.toMatchObject({ outcome: 'left', path: now });
+    await expect(originalPath(asset.id)).resolves.toBe(lost);
+  });
+
   it.each([
     ['another account’s folder', 'missing'],
     ['another account’s folder', 'Locked'],

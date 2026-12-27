@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Expression, Insertable, Kysely, Selectable, sql } from 'kysely';
+import { Expression, Insertable, Kysely, Selectable, sql, Transaction } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type {
   FoundFileOutcome as SortedOutcome,
@@ -106,6 +106,11 @@ export class FoundFileRepository {
     const { rows } = await sql<{ undone: boolean }>`
       SELECT ${putBackUndone(sql`${assetId}::uuid`)} AS undone`.execute(this.db);
     return rows[0].undone;
+  }
+
+  /** FL-2458: what is written with `run`'s transaction is written all together, or not at all when it throws. */
+  transaction<T>(run: (trx: Transaction<DB>) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(run);
   }
 
   /** What was learned about the file at this path replaces what was known about it; in the caller's transaction, if any. */
@@ -252,9 +257,9 @@ export class FoundFileRepository {
     return rows.map((row) => ({ ...row, count: Number(row.count), sizeInBytes: Number(row.sizeInBytes) }));
   }
 
-  /** FL-1537: the file is forgotten: it was deleted, at a person's word. */
-  async delete(id: string): Promise<void> {
-    await this.db.deleteFrom('found_file').where('id', '=', asUuid(id)).execute();
+  /** FL-1537: the file is forgotten: it was deleted, at a person's word; in the caller's transaction, if any. */
+  async delete(id: string, transaction: Kysely<DB> = this.db): Promise<void> {
+    await transaction.deleteFrom('found_file').where('id', '=', asUuid(id)).execute();
   }
 
   /** FL-1537: which of these photos are still in a library (in the Trash counts). */
