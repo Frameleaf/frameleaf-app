@@ -125,6 +125,14 @@ Bound prediction verifies current artifacts and preprocessing before and after i
 
 Changing the producer implementation changes preprocessing identity. The existing signed CPU runtime and catalogue remain pinned to their independently qualified fc1a632 bytes; this endpoint does not qualify a replacement runtime or authorize model scope. A freshly signed runtime/catalogue, producer-pair/index admission, explicit pool/LAN authority and automatic orchestration remain required. Never relabel existing unknown vectors or reindex on sign-in.
 
+## Epoch 43: the server's own AI after ObjectClear and Generate take turns (FL-2456)
+
+Epoch 43 appends 19 processor profiles for runtime source `6e528585` (`6e528585c9c998a722d177336172f4b117131eae`): a twin of every smart-search request, as in epoch 42. `model-spaces.json` epoch 30 gives each of the eight models' twins a space. Nothing before them changes.
+
+Why: FL-2456 changed `main.py` and `models/cache.py` so that ObjectClear and Generate never share a graphics card, so the preprocessing identity became `821508e8…`. Neither changes a search model's input or output.
+
+How: `machine-learning/scripts/recut_desktop_catalogue.py`. The nine reproduced their reference output (`ready-cpu`, macOS arm64, onnxruntime 1.31.0); the ten protocol 3 profiles are cloned. No desktop runtime has been built or factory-signed from `6e528585`.
+
 ## Epoch 42: the server's own AI after ObjectClear and Generate on desktops (FL-2456)
 
 Epoch 42 appends 19 processor profiles for runtime source `761e1a28` (`761e1a283974a38fdcc4095c3a591208dca76cfe`): a twin of every smart-search request the catalogue has, the nine of `ViT-B-16-SigLIP-384__webli`, `ViT-B-32__openai` and `ViT-SO400M-16-SigLIP2-384__webli` and the ten protocol 3 ones of the five expanded models. `model-spaces.json` epoch 29 gives each of the eight models' twins a space. Nothing before them changes.
