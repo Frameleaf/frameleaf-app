@@ -11,6 +11,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import path from 'node:path';
+import type { Transaction } from 'kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type {
   FileProblemDto,
@@ -26,6 +27,7 @@ import type {
   LostOriginalsResponseDto,
 } from 'src/dtos/lost-originals.dto.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { DB } from 'src/schema/index.js';
 import type { LostOriginalRestore } from 'src/services/cloud-backup-lost-original.js';
 import type { JobOf } from 'src/types.js';
 import type { FileStep, FindingStep, FixState, NewFileStep } from 'src/utils/file-steps.js';
@@ -2068,8 +2070,8 @@ export class MediaHealthService {
         if ((await this.mayPutBackKnownCopy(job, finding)) && (await this.putBackKnownCopy(asset, finding, lead))) {
           return 'done';
         }
-        if (job.from === 'found' && this.fixStateOf(finding)) {
-          // FL-2458: the copy can't be used now. The problem stays as it was settled: no search of the drive each night
+        if (job.from === 'found') {
+          // FL-2458: the copy can't be used now. The problem stays as it was: no search of the drive each night
           return 'done';
         }
         await this.askForSearch(job, asset, finding, lead);
@@ -2231,7 +2233,16 @@ export class MediaHealthService {
         }
         continue;
       }
-      if (await this.restoreFrom(asset, file.path, digests, [...lead, putBackStep({ foundOnDrive: true })])) {
+      // its size and time say it is the file that was read; only its bytes prove it. Reading them can take minutes
+      if (
+        (await verifyStoredCopy(this.storageRepository, this.cryptoRepository, file.path, {
+          checksum: digests.sha256,
+          sizeInBytes: digests.sizeInBytes,
+        })) &&
+        (await this.untrackedAsRead(file)) &&
+        (await this.isStillMissing(asset, digests)) &&
+        (await this.restoreFrom(asset, file.path, digests, [...lead, putBackStep({ foundOnDrive: true })]))
+      ) {
         await this.queueRelinkJobs(asset.id);
         const { id: _id, sortedAt, ...known } = file;
         const steps =
@@ -2262,6 +2273,22 @@ export class MediaHealthService {
     return { sha1: file.sha1, sha256: file.sha256, sizeInBytes: settled.size };
   }
 
+  /**
+   * Whether the photo, read again just before its original goes back, is still missing and still to be put back: not
+   * Locked nor deleted meanwhile, on a drive that is there, and with no file at its old path.
+   */
+  private async isStillMissing(asset: MediaHealthAsset, digests: FileDigests): Promise<boolean> {
+    const [current] = await this.mediaHealthRepository.getAssets([asset.id]);
+    return (
+      !!current &&
+      !current.isLocked &&
+      !current.deletedAt &&
+      !(await this.isLockedContents(digests)) &&
+      (await this.canReach(asset.originalPath)) &&
+      !(await this.storageRepository.checkFileExists(asset.originalPath))
+    );
+  }
+
   /** Whether any account's Locked photo has these contents: its owner decides about them. */
   private async isLockedContents({ sha1, sha256 }: FileDigests): Promise<boolean> {
     const photos = await this.assetRepository.getByChecksumsForAnyOwner([sha1, sha256]);
@@ -2289,7 +2316,7 @@ export class MediaHealthService {
     originalPath: string,
     digests: FileDigests,
     steps: FindingStep[],
-    transaction?: Parameters<PhysicalFileRepository['restoreLostOriginal']>[1],
+    transaction?: Transaction<DB>,
   ): Promise<boolean> {
     return this.physicalFileRepository.restoreLostOriginal(
       {
@@ -2308,23 +2335,28 @@ export class MediaHealthService {
   private rememberPutBack(
     asset: MediaHealthAsset,
     file: Pick<FoundFile, 'path' | 'sizeInBytes' | 'modifiedAt' | 'sha1' | 'sha256' | 'steps'>,
+    transaction?: Transaction<DB>,
   ): Promise<void> {
     const previousPath = asset.originalPath;
-    return this.foundFileRepository.upsert({
-      ...file,
-      outcome: 'back',
-      reason: null,
-      ownerId: asset.ownerId,
-      assetId: asset.id,
-      previousPath,
-      steps: [...file.steps, { step: 'back', at: new Date().toISOString(), facts: { previousPath } }],
-    });
+    return this.foundFileRepository.upsert(
+      {
+        ...file,
+        outcome: 'back',
+        reason: null,
+        ownerId: asset.ownerId,
+        assetId: asset.id,
+        previousPath,
+        steps: [...file.steps, { step: 'back', at: new Date().toISOString(), facts: { previousPath } }],
+      },
+      transaction,
+    );
   }
 
   /**
    * FL-2458: the missing photo's original is in Unused files: it is moved into its owner's upload folder and goes back
-   * under the photo, in one transaction. When either fails the file goes back to Unused files, as it was there. Only a
-   * file last in the same account's library, and never one that was or may have been Locked.
+   * under the photo and is remembered for its Undo, in one transaction. When any of it fails the file goes back to
+   * Unused files, as it was there. Only a file last in the same account's library, and never one that was or may have
+   * been Locked.
    */
   private async putBackUnusedFile(asset: MediaHealthAsset, lead: FindingStep[]): Promise<boolean> {
     const [stored] = await this.mediaHealthRepository.getAssetChecksums([asset.id]);
@@ -2351,19 +2383,24 @@ export class MediaHealthService {
     }
     const extension = path.extname(entry.originalFileName) || path.extname(entry.path);
     const target = StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${randomUUID()}${extension}`);
-    let modifiedAt!: Date;
     try {
       const taken = await this.physicalFileTrashRepository.untrash(
         entry.id,
         target,
         (from, to) => moveFileWithin(this.storageRepository, from, to),
         async (trx, current) => {
-          modifiedAt = (await this.storageRepository.stat(target)).mtime;
           const steps = [...lead, putBackStep({ fromUnusedFiles: true })];
-          // read again under its lock: the photo it was last may have been put in Locked meanwhile
-          if (current.wasLocked !== false || !(await this.restoreFrom(asset, target, digests, steps, trx))) {
+          if (
+            // the entry, read again under its lock: the photo this file was last the original of may have been Locked
+            current.wasLocked !== false ||
+            // the photo being fixed, read again: moving a large file can take minutes
+            !(await this.isStillMissing(asset, digests)) ||
+            !(await this.restoreFrom(asset, target, digests, steps, trx))
+          ) {
             throw new Error('the photo changed meanwhile');
           }
+          const { mtime: modifiedAt } = await this.storageRepository.stat(target);
+          await this.rememberPutBack(asset, { path: target, ...digests, modifiedAt, steps: [] }, trx);
         },
       );
       if (!taken) {
@@ -2374,14 +2411,6 @@ export class MediaHealthService {
       return false;
     }
     await this.queueRelinkJobs(asset.id);
-    await this.rememberPutBack(asset, {
-      path: target,
-      sizeInBytes: digests.sizeInBytes,
-      modifiedAt,
-      sha1: digests.sha1,
-      sha256: digests.sha256,
-      steps: [],
-    });
     return true;
   }
 

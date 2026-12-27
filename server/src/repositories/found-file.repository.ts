@@ -93,8 +93,8 @@ export class FoundFileRepository {
     return rows[0].undone;
   }
 
-  /** What was learned about the file at this path replaces what was known about it. */
-  async upsert(file: FoundFileWrite): Promise<void> {
+  /** What was learned about the file at this path replaces what was known about it; in the caller's transaction, if any. */
+  async upsert(file: FoundFileWrite, transaction: Kysely<DB> = this.db): Promise<void> {
     // A JSON array has to be sent as JSON text: the driver would send a JavaScript array as a Postgres
     // array, and JSON cast straight to jsonb would be stored as one JSON string (see jsonb-cast.spec.ts).
     const row = {
@@ -102,7 +102,7 @@ export class FoundFileRepository {
       steps: sql<FoundFileStep[]>`${JSON.stringify(file.steps ?? [])}::text::jsonb`,
     };
     const { path: _path, ...changes } = row;
-    await this.db
+    await transaction
       .insertInto('found_file')
       .values(row)
       .onConflict((oc) => oc.column('path').doUpdateSet({ ...changes, sortedAt: sql`now()` }))

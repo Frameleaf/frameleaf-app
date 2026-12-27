@@ -16,6 +16,7 @@ import {
   PhysicalFileType,
 } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { FoundFileRepository } from 'src/repositories/found-file.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PhysicalFileTrashRepository } from 'src/repositories/physical-file-trash.repository.js';
 import { PhysicalFileRepository } from 'src/repositories/physical-file.repository.js';
@@ -280,13 +281,31 @@ describe(PhysicalFileTrashRepository.name, () => {
         VALUES (${id}::uuid, ${source}, ${digests.sha256}, ${bytes.length}, ${user.id}::uuid, 'photo.jpg', now() - interval '1 day'),
           (${randomUUID()}::uuid, ${join(directory, 'theirs.jpg')}, ${digests.sha256}, ${bytes.length}, ${other.id}::uuid,
             'photo.jpg', now())`.execute(defaultDatabase);
-      const putBack = (expectedOriginalPath: string) =>
+      const foundFiles = new FoundFileRepository(defaultDatabase);
+      const putBack = (expectedOriginalPath: string, fail = false) =>
         sut.untrash(id, target, rename, async (trx) => {
           const input = { assetId: asset.id, expectedOriginalPath, originalPath: target, ...digests };
           if (!(await files.restoreLostOriginal({ ...input, reason: 'restored_from_untracked_file' }, trx))) {
             throw new Error('the photo changed');
           }
+          await foundFiles.upsert(
+            {
+              path: target,
+              ...digests,
+              modifiedAt: new Date(),
+              outcome: 'back',
+              reason: null,
+              ownerId: user.id,
+              assetId: asset.id,
+              previousPath: asset.originalPath,
+            },
+            trx,
+          );
+          if (fail) {
+            throw new Error('connection lost');
+          }
         });
+      const remembered = async () => (await foundFiles.getByPaths([target])).map(({ outcome }) => outcome);
       const originalPath = async () =>
         (await defaultDatabase.selectFrom('asset').selectAll().where('id', '=', asset.id).executeTakeFirstOrThrow())
           .originalPath;
@@ -294,16 +313,23 @@ describe(PhysicalFileTrashRepository.name, () => {
       // the newest one is another account's
       await expect(sut.findByChecksum(digests.sha256, bytes.length, user.id)).resolves.toMatchObject({ id });
 
-      await expect(putBack('/data/upload/moved-meanwhile.jpg')).rejects.toThrow('the photo changed');
-      await expect(readFile(source)).resolves.toEqual(bytes);
-      await expect(access(target)).rejects.toMatchObject({ code: 'ENOENT' });
-      await expect(sut.getById(id)).resolves.toMatchObject({ path: source });
-      await expect(originalPath()).resolves.toBe(asset.originalPath);
+      for (const [path, fail, message] of [
+        ['/data/upload/moved-meanwhile.jpg', false, 'the photo changed'],
+        [asset.originalPath, true, 'connection lost'],
+      ] as const) {
+        await expect(putBack(path, fail)).rejects.toThrow(message);
+        await expect(readFile(source)).resolves.toEqual(bytes);
+        await expect(access(target)).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(sut.getById(id)).resolves.toMatchObject({ path: source });
+        await expect(originalPath()).resolves.toBe(asset.originalPath);
+        await expect(remembered()).resolves.toEqual([]);
+      }
 
       await expect(putBack(asset.originalPath)).resolves.toMatchObject({ id });
       await expect(readFile(target)).resolves.toEqual(bytes);
       await expect(sut.getById(id)).resolves.toBeUndefined();
       await expect(originalPath()).resolves.toBe(target);
+      await expect(remembered()).resolves.toEqual(['back']);
       const journal = await sql`SELECT id FROM public.move_history WHERE "oldPath" = ${source}`.execute(
         defaultDatabase,
       );
