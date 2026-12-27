@@ -447,6 +447,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.machineLearning.probe.mockResolvedValue(mlProbeStub.healthy);
 
   mocks.clusterGroup.create.mockResolvedValue(ClusterGroupFactory.create());
+  mocks.integrityReport.getReportedWithoutFinding.mockResolvedValue([]);
 
   mocks.album.deleteCollection.mockResolvedValue({ access: [], childIds: [] });
   mocks.album.softDeleteAll.mockResolvedValue([]);

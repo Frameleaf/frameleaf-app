@@ -5,7 +5,7 @@ import type { InteractiveAdmissionSource } from 'src/repositories/studio-source-
 import { EXTERNAL_SCAN_CHECKSUM } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetFileType, AssetStatus, ChecksumAlgorithm, IntegrityReport } from 'src/enum.js';
+import { AssetFileType, AssetStatus, ChecksumAlgorithm, IntegrityReport, MediaHealthCategory } from 'src/enum.js';
 import { AssetLocalEffectRepository } from 'src/repositories/asset-local-effect.repository.js';
 import { KEPT_STATUSES, recentlyVerified, unreadableWhenAdded } from 'src/repositories/media-health.repository.js';
 import { countPathReferences } from 'src/repositories/physical-file.repository.js';
@@ -251,6 +251,50 @@ export class IntegrityRepository {
       .where('integrity_report.id', '=', id)
       .executeTakeFirst();
     return row?.ownerId ?? null;
+  }
+
+  /**
+   * FL-2458: a page of the photos whose own original a check reported missing or changed and that Library care has
+   * no finding of yet, in id order after `cursor`; among `assetIds` when given. Not a Locked or external photo, one
+   * in the Trash, one whose original is elsewhere by now, or one a person dismissed.
+   */
+  getReportedWithoutFinding(
+    type: IntegrityReport.MissingFile | IntegrityReport.ChecksumFail,
+    options: { assetIds?: string[]; cursor?: string; limit: number },
+  ): Promise<{ id: string; originalPath: string }[]> {
+    const category = type === IntegrityReport.MissingFile ? MediaHealthCategory.Missing : MediaHealthCategory.Corrupt;
+    return this.db
+      .selectFrom('integrity_report')
+      .innerJoin('asset', (join) =>
+        join
+          .onRef('asset.id', '=', 'integrity_report.assetId')
+          .onRef('asset.originalPath', '=', 'integrity_report.path'),
+      )
+      .select(['asset.id', 'asset.originalPath'])
+      .where('integrity_report.type', '=', type)
+      .$if(!!options.assetIds, (qb) => qb.where(sql<boolean>`asset.id = any(${options.assetIds}::uuid[])`))
+      .$if(!!options.cursor, (qb) => qb.where('asset.id', '>', options.cursor!))
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.libraryId', 'is', null)
+      .where('asset.isExternal', '=', false)
+      .where(isNotLocked('asset'))
+      .where((eb) => eb.not(isMotionOfLockedStill(eb)))
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('asset_health')
+              .select('asset_health.id')
+              .whereRef('asset_health.assetId', '=', 'asset.id')
+              .where('asset_health.category', '=', category)
+              .where((or) => or.or([or('resolvedAt', 'is', null), or('dismissedAt', 'is not', null)])),
+          ),
+        ),
+      )
+      .orderBy('asset.id')
+      .limit(options.limit)
+      .execute();
   }
 
   @GenerateSql({ params: [] })

@@ -9,6 +9,8 @@ import { NEEDS_ATTENTION_MEDIA_HEALTH_STATUSES } from 'src/dtos/media-health.dto
 import {
   AssetFileType,
   AssetPathType,
+  AssetStatus,
+  AssetVisibility,
   ChecksumAlgorithm,
   IntegrityReport,
   JobName,
@@ -1202,6 +1204,7 @@ describe(IntegrityService.name, () => {
     it('deduplicates repeated paths within a batch using the final entry (FL-1488)', async () => {
       const { sut, ctx } = createHarness();
       const storageMock = ctx.getMock(StorageRepository);
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue(undefined);
 
       const { user } = await ctx.newUser();
       const { asset: firstAsset } = await ctx.newAsset({ ownerId: user.id, originalPath: '/path/to/shared-1488' });
@@ -1229,6 +1232,123 @@ describe(IntegrityService.name, () => {
         { path: '/path/to/other-1488', assetId: secondAsset.id },
         { path: '/path/to/shared-1488', assetId: secondAsset.id },
       ]);
+    });
+  });
+
+  describe('photos a check reports go to the fix (FL-2458)', () => {
+    const arrange = async () => {
+      const { sut, ctx } = createHarness();
+      const { user } = await ctx.newUser();
+      const jobMock = ctx.getMock(JobRepository);
+      jobMock.queueAll.mockResolvedValue(undefined);
+      const storageMock = ctx.getMock(StorageRepository);
+      const unreachable: string[] = [];
+      // every file is gone, and a drive's own mark is there unless it is unplugged
+      storageMock.stat.mockImplementation((path) =>
+        path.endsWith('/.frameleaf') && !unreachable.some((folder) => path.startsWith(folder))
+          ? Promise.resolve({} as never)
+          : Promise.reject(makeEnoentError()),
+      );
+      const photo = async (dto: object = {}) => {
+        const originalPath = join(StorageCore.getBaseFolder(StorageFolder.Upload), `${randomUUID()}.jpg`);
+        const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath, ...dto });
+        return asset;
+      };
+      const checkMissing = (...assets: { id: string; originalPath: string }[]) =>
+        sut.handleMissingFiles({
+          items: assets.map(({ id, originalPath }) => ({
+            path: originalPath,
+            assetId: id,
+            fileAssetId: null,
+            reportId: null,
+          })),
+        });
+      const fixes = () => jobMock.queueAll.mock.calls.flatMap(([jobs]) => jobs);
+      return { sut, ctx, user, photo, checkMissing, fixes, jobMock, storageMock, unreachable };
+    };
+    const fixOf = ({ id }: { id: string }) => ({ name: JobName.MediaHealthFixAsset, data: { id, from: 'check' } });
+
+    afterEach(clearHealthFindings);
+
+    it('hands over a missing original once: also one reported before, not one with a finding', async () => {
+      const { ctx, photo, checkMissing, fixes, jobMock } = await arrange();
+      const [fresh, reported, known, dismissed] = [await photo(), await photo(), await photo(), await photo()];
+      await ctx.get(IntegrityRepository).create({
+        type: IntegrityReport.MissingFile,
+        path: reported.originalPath,
+        assetId: reported.id,
+      });
+      await insertHealthFinding({ assetId: known.id, category: 'missing', status: 'missing' });
+      await insertHealthFinding({ assetId: dismissed.id, category: 'missing', status: 'missing' });
+      await sql`UPDATE asset_health SET "dismissedAt" = now() WHERE "assetId" = ${dismissed.id}`.execute(database);
+
+      await checkMissing(fresh, reported, known, dismissed);
+
+      expect(fixes()).toHaveLength(2);
+      expect(fixes()).toEqual(expect.arrayContaining([fixOf(fresh), fixOf(reported)]));
+      jobMock.queueAll.mockClear();
+      await insertHealthFinding({ assetId: fresh.id, category: 'missing', status: 'missing' });
+      await insertHealthFinding({ assetId: reported.id, category: 'missing', status: 'missing' });
+      await checkMissing(fresh, reported, known, dismissed);
+      expect(jobMock.queueAll).not.toHaveBeenCalled();
+    });
+
+    it('leaves out Locked, deleted and external photos, and files that are not an original', async () => {
+      const { sut, ctx, user, photo, checkMissing, fixes } = await arrange();
+      const library = await ctx
+        .get(LibraryRepository)
+        .create({ ownerId: user.id, name: 'external', importPaths: [], exclusionPatterns: [] });
+      const preview = randomUUID();
+      const path = `/${preview}.jpg`;
+      await ctx.newAssetFile({ id: preview, assetId: (await photo()).id, type: AssetFileType.Preview, path });
+      await checkMissing(
+        await photo({ visibility: AssetVisibility.Locked }),
+        await photo({ deletedAt: new Date(), status: AssetStatus.Trashed }),
+        await photo({ libraryId: library.id, isExternal: true }),
+      );
+      await sut.handleMissingFiles({ items: [{ path, assetId: null, fileAssetId: preview, reportId: null }] });
+      expect(fixes()).toEqual([]);
+    });
+
+    it('hands over nothing on a drive that is not there', async () => {
+      const { photo, checkMissing, fixes, unreachable } = await arrange();
+      unreachable.push(StorageCore.getBaseFolder(StorageFolder.Upload));
+      const there = await photo({
+        originalPath: join(StorageCore.getBaseFolder(StorageFolder.Library), `${randomUUID()}.jpg`),
+      });
+      await checkMissing(await photo(), there);
+      expect(fixes()).toEqual([fixOf(there)]);
+    });
+
+    it('hands over nothing while putting found files back is switched off', async () => {
+      const { sut, photo, checkMissing, fixes } = await arrange();
+      Object.assign(sut, { getConfig: () => Promise.resolve({ libraryCare: { putBackFoundFiles: false } }) });
+      await checkMissing(await photo());
+      expect(fixes()).toEqual([]);
+    });
+
+    it('hands over every reported photo with changed contents after a checksum check, a page at a time', async () => {
+      const { sut, ctx, user, photo, fixes, jobMock, storageMock } = await arrange();
+      storageMock.createPlainReadStream.mockImplementation(() => Readable.from('garbage data'));
+      const changed = await photo({ checksum: computeSha1(Buffer.from('its contents')) });
+      // reported by an older version, and more than one page of them
+      const { rows } = await sql<{ id: string; originalPath: string }>`
+        INSERT INTO asset ("ownerId", "originalPath", "originalFileName", checksum, "checksumAlgorithm", type,
+          "fileCreatedAt", "fileModifiedAt", "localDateTime")
+        SELECT ${user.id}::uuid, ${StorageCore.getBaseFolder(StorageFolder.Upload)} || '/' || gen_random_uuid(), 'a.jpg',
+          uuid_send(gen_random_uuid()), 'sha1-path', 'IMAGE', now(), now(), now() FROM generate_series(1, 1100)
+        RETURNING id, "originalPath"`.execute(database);
+      await ctx.get(IntegrityRepository).create(
+        rows.map(({ id, originalPath }) => ({
+          type: IntegrityReport.ChecksumFail,
+          path: originalPath,
+          assetId: id,
+        })),
+      );
+      await sut.handleChecksumFiles({});
+      expect(jobMock.queueAll).toHaveBeenCalledTimes(2);
+      const ids = new Set(fixes().map((job) => (job as { data: { id: string } }).data.id));
+      expect(ids).toEqual(new Set([changed.id, ...rows.map(({ id }) => id)]));
     });
   });
 
@@ -1312,6 +1432,7 @@ describe(IntegrityService.name, () => {
       const { sut, ctx } = createHarness();
       const storageMock = ctx.getMock(StorageRepository);
       ctx.getMock(JobRepository).queue.mockResolvedValue(undefined);
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue(undefined);
 
       const { user } = await ctx.newUser();
       const { asset: mismatchedAsset } = await ctx.newAsset({

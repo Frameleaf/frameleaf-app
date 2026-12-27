@@ -50,6 +50,7 @@ import { moveFileWithin } from 'src/utils/file-trash.js';
 import { FileDownloadResponse } from 'src/utils/file.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
 import { madeFile } from 'src/utils/made-file.js';
+import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { batched, handlePromiseError } from 'src/utils/misc.js';
 import { unreachableRoots } from 'src/utils/storage-reach.js';
@@ -64,6 +65,7 @@ const CHECKSUM_REFRESH_CONCURRENCY = 4;
 const UNIFIED_SCAN_PROGRESS_EVERY = 2000;
 const UNIFIED_SCAN_LIVENESS_MS = 30_000;
 const RESOLVED_REPORT_BATCH_SIZE = 1000;
+const FIX_REPORTED_PAGE_SIZE = 1000;
 const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
 const normalizeRootPath = (root: string): string => root.replace(/\/+$/, '') || '/';
@@ -602,6 +604,9 @@ export class IntegrityService extends BaseService {
       date: lastCreatedAt?.toISOString(),
     });
     logProgress();
+    if (!stopped) {
+      await this.fixReported(IntegrityReport.ChecksumFail);
+    }
 
     if (lastCreatedAt) {
       this.logger.log(`Finished checksum job, will continue from ${lastCreatedAt.toISOString()}.`);
@@ -1177,10 +1182,48 @@ export class IntegrityService extends BaseService {
     }
     if (newMissingReports.length > 0) {
       await this.integrityRepository.create(newMissingReports);
+      await this.fixReported(
+        IntegrityReport.MissingFile,
+        newMissingReports.flatMap(({ assetId }) => (assetId ? [assetId] : [])),
+      );
     }
 
     this.logger.log(`Processed ${items.length} and found ${newMissingReports.length} missing file(s).`);
     return JobStatus.Success;
+  }
+
+  /**
+   * FL-2458: hand the photos a check reported to the fix, which looks for their original among the files Frameleaf
+   * knows first. Each photo once: the fix records a finding, and one with a finding is not handed over again, so
+   * photos an older version reported go too. A file on a drive that is not there may be fine.
+   */
+  private async fixReported(
+    type: IntegrityReport.MissingFile | IntegrityReport.ChecksumFail,
+    assetIds?: string[],
+  ): Promise<void> {
+    const { libraryCare } = await this.getConfig({ withCache: true });
+    if (!libraryCare.putBackFoundFiles || assetIds?.length === 0) {
+      return;
+    }
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.integrityRepository.getReportedWithoutFinding(type, {
+        assetIds,
+        cursor,
+        limit: FIX_REPORTED_PAGE_SIZE,
+      });
+      if (page.length === 0) {
+        return;
+      }
+      const away = await unreachableRoots(this.storageRepository, []);
+      const reachable = page.filter(({ originalPath }) => !away.some((root) => isPathWithin(root.path, originalPath)));
+      if (reachable.length > 0) {
+        await this.jobRepository.queueAll(
+          reachable.map(({ id }) => ({ name: JobName.MediaHealthFixAsset, data: { id, from: 'check' } })),
+        );
+      }
+      cursor = page.at(-1)!.id;
+    }
   }
 
   private async verifyAssetChecksum(

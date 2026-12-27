@@ -517,7 +517,7 @@ describe('files found on the drive', () => {
     expect(undone).not.toBe(repaired);
     asked();
 
-    await mediaHealth.handleFixAsset(retry.data);
+    await mediaHealth.handleFixAsset(retry!.data);
     expect(asked()).toEqual([]);
     await expect(originalPath(asset.id)).resolves.toBe(undone);
 
