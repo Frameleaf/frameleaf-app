@@ -4662,7 +4662,7 @@ export class MediaHealthService {
     return page;
   }
 
-  /** The scan's last step: bring back supported media in library storage that no asset tracks. */
+  /** The scan's last step: supported media in library storage that no asset tracks is found, and sorted. */
   async restoreUntracked(userId: string): Promise<void> {
     await this.restoreUntrackedFiles(userId);
   }
@@ -5626,13 +5626,16 @@ export class MediaHealthService {
     }
   }
 
+  /**
+   * The files in the account's own folders that no library lists. FL-2458: this only finds them; they are sorted
+   * by `FoundFilesService`, by the same rules as the files the untracked-file check finds.
+   */
   private async restoreUntrackedFiles(userId: string): Promise<void> {
     const user = await this.userRepository.get(userId, {});
     if (!user) {
       return;
     }
 
-    let importedBytes = 0;
     const pathsToCrawl = [
       StorageCore.getFolderLocation(StorageFolder.Upload, user.id),
       StorageCore.getLibraryFolder(user),
@@ -5645,58 +5648,9 @@ export class MediaHealthService {
     })) {
       const mediaPaths = batch.filter((candidatePath) => mimeTypes.isAsset(candidatePath));
       const tracked = await this.mediaHealthRepository.getTrackedPaths(mediaPaths);
-      const untracked = mediaPaths.filter((candidatePath) => !tracked.has(candidatePath));
-      // FL-1534: a file read before is not read again while it is the same file
-      const remembered = new Map(
-        (await this.foundFileRepository.getByPaths(untracked)).map((file) => [file.path, file]),
-      );
-      for (const candidatePath of untracked) {
-        if (await isLockedPath(candidatePath)) {
-          // FL-721: a sealed Locked file is never brought back as a new photo of its ciphertext
-          continue;
-        }
-
-        const settled = await this.settledUntrackedFile(candidatePath);
-        if (!settled) {
-          continue;
-        }
-        const known = remembered.get(candidatePath);
-        const unchanged =
-          !!known &&
-          Number(known.sizeInBytes) === settled.size &&
-          new Date(known.modifiedAt).getTime() === settled.mtime.getTime();
-        if (unchanged && known.outcome === 'left') {
-          // a person undid what was done with this file, or left it: it is not sorted again while it is the same file
-          continue;
-        }
-        let digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>;
-        if (unchanged) {
-          if (!known.sha1 || !known.sha256) {
-            // it could not be read, and it is the same file: reading it again gives the same answer
-            continue;
-          }
-          digests = { sha1: known.sha1, sha256: known.sha256, sizeInBytes: settled.size };
-        } else {
-          try {
-            digests = await this.cryptoRepository.hashFileDigests(candidatePath);
-          } catch (error) {
-            this.logger.warn(`Skipping unreadable recovered file ${candidatePath}: ${getErrorMessage(error)}`);
-            continue;
-          }
-          // the digests speak for the file only if it is still the same file, unchanged, that was read
-          const after = await fileIdentity(this.storageRepository, candidatePath);
-          if (!after || after.key !== settled.key || digests.sizeInBytes !== settled.size) {
-            this.logger.debug(`Skipping recovered file ${candidatePath}: it changed while it was read`);
-            continue;
-          }
-          await this.remember({ path: candidatePath, size: settled.size, mtime: settled.mtime }, digests);
-        }
-        const placed = await this.placeUntrackedFile(user, candidatePath, settled.mtime, digests, importedBytes);
-        if (placed.outcome === 'added') {
-          importedBytes += digests.sizeInBytes;
-        } else if (placed.outcome === 'over-limit') {
-          this.logger.warn(`Skipping recovered file because user ${userId} has exceeded their quota`);
-        }
+      const paths = mediaPaths.filter((candidatePath) => !tracked.has(candidatePath));
+      if (paths.length > 0) {
+        await this.eventRepository.emit('IntegrityUntrackedFound', { paths, placed: [] });
       }
     }
   }

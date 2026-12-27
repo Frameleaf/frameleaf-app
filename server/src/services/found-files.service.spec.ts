@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
 import type { FoundFile } from 'src/repositories/found-file.repository.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -384,6 +387,24 @@ describe(FoundFilesService.name, () => {
 
     expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
     expect(found.upsert).not.toHaveBeenCalled();
+  });
+
+  it('never brings a sealed Locked file back as a new photo of its ciphertext', async () => {
+    const { sort, mediaHealth, crypto } = setup();
+    const directory = await mkdtemp(join(tmpdir(), 'found-files-'));
+    try {
+      StorageCore.setMediaLocation(directory);
+      const sealed = join(directory, 'upload', USER, 'sealed.jpg');
+      await mkdir(dirname(sealed), { recursive: true });
+      await writeFile(sealed, Buffer.concat([Buffer.from('FLLK'), Buffer.alloc(64, 1)]));
+
+      await expect(sort([sealed])).resolves.toEqual([]);
+
+      expect(crypto.hashFileDigests).not.toHaveBeenCalled();
+      expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('leaves a file that is still being written alone, without reading it', async () => {
