@@ -166,7 +166,7 @@ class ObjectClearModel(InferenceModel):
             pipeline.to(self.device)
 
         # Small enough to stay in main memory: they run once per picture.
-        self.see = CLIPVisionModelWithProjection.from_pretrained(
+        self.see = CLIPVisionModelWithProjection.from_pretrained(  # type: ignore[no-untyped-call]
             self.cache_dir / "image_prompt_encoder", torch_dtype=torch.float32, variant="fp16", local_files_only=True
         ).eval()
         weights = load_file(self.cache_dir / "postfuse_module" / "model.fp16.safetensors")

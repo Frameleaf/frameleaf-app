@@ -76,7 +76,8 @@ export class DesktopCapabilitiesDto extends createZodDto(
       workerProtocolV3: z.boolean().optional(),
       renderAdmission: z.boolean().optional(),
       hardwareTranscode: z.boolean().optional(),
-      supportedWorkloads: z.array(DesktopV3WorkloadKeySchema).optional(),
+      // Read by every installed desktop, so a job some do not know (`object-removal`) is not named here.
+      supportedWorkloads: z.array(DesktopV3WorkloadKeySchema.exclude(['object-removal'])).optional(),
     }),
     enrollmentPolicy: z.enum(['administrators', 'account-approved']).meta({ id: 'DesktopEnrollmentPolicy' }),
   }),

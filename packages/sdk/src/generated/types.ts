@@ -767,6 +767,7 @@ import type {
   Style,
   Subject,
   SuggestedAdministrativeLabel,
+  SupportedWorkloads,
   SuppressionScope,
   SyncEntityType,
   SyncRequestType,
@@ -13215,7 +13216,7 @@ export type DesktopCapabilitiesDto = {
     nativeHost: false;
     renderAdmission?: boolean;
     sources: false;
-    supportedWorkloads?: DesktopV3WorkloadKey[];
+    supportedWorkloads?: SupportedWorkloads[];
     worker: false;
     workerAutoSetup: true;
     workerConcurrentLeases: true;

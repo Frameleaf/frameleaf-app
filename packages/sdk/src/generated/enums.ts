@@ -3166,7 +3166,7 @@ export enum DesktopEnrollmentPolicy {
   AccountApproved = "account-approved",
 }
 
-export enum DesktopV3WorkloadKey {
+export enum SupportedWorkloads {
   Clip = "clip",
   Ocr = "ocr",
   Face = "face",
@@ -3191,7 +3191,6 @@ export enum DesktopV3WorkloadKey {
   Interpolation = "interpolation",
   GenerativeEdit = "generative-edit",
   SemanticMask = "semantic-mask",
-  ObjectRemoval = "object-removal",
 }
 
 export enum DesktopArchitecture {
@@ -3257,6 +3256,34 @@ export enum DesktopV3ModelAvailabilityState {
   Unavailable = "unavailable",
   Unsupported = "unsupported",
   ProGpuRequired = "pro-gpu-required",
+}
+
+export enum DesktopV3WorkloadKey {
+  Clip = "clip",
+  Ocr = "ocr",
+  Face = "face",
+  Description = "description",
+  FaceEyeScore = "face-eye-score",
+  AnimalDetect = "animal-detect",
+  AnimalEmbed = "animal-embed",
+  NsfwDetection = "nsfw-detection",
+  Inpaint = "inpaint",
+  ScanSplit = "scan-split",
+  VideoMomentCaptions = "video-moment-captions",
+  SubjectMatte = "subject-matte",
+  VoiceCleanup = "voice-cleanup",
+  MusicGen = "music-gen",
+  SpeechTranscribe = "speech-transcribe",
+  SpeechTranslate = "speech-translate",
+  AssistantPlan = "assistant-plan",
+  RestorationFaithful = "restoration-faithful",
+  RestorationCreative = "restoration-creative",
+  PhotoRepair = "photo-repair",
+  Colourise = "colourise",
+  Interpolation = "interpolation",
+  GenerativeEdit = "generative-edit",
+  SemanticMask = "semantic-mask",
+  ObjectRemoval = "object-removal",
 }
 
 export enum DesktopModelAvailability {

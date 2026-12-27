@@ -125357,7 +125357,33 @@
               },
               "supportedWorkloads": {
                 "items": {
-                  "$ref": "#/components/schemas/DesktopV3WorkloadKey"
+                  "enum": [
+                    "clip",
+                    "ocr",
+                    "face",
+                    "description",
+                    "face-eye-score",
+                    "animal-detect",
+                    "animal-embed",
+                    "nsfw-detection",
+                    "inpaint",
+                    "scan-split",
+                    "video-moment-captions",
+                    "subject-matte",
+                    "voice-cleanup",
+                    "music-gen",
+                    "speech-transcribe",
+                    "speech-translate",
+                    "assistant-plan",
+                    "restoration-faithful",
+                    "restoration-creative",
+                    "photo-repair",
+                    "colourise",
+                    "interpolation",
+                    "generative-edit",
+                    "semantic-mask"
+                  ],
+                  "type": "string"
                 },
                 "type": "array"
               },
