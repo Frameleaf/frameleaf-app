@@ -186,10 +186,13 @@ const MANAGED_LOOKUP_MAX_BYTES = 10 * 1024 ** 3;
 const RECOVERY_FOLDER = LIBRARY_CARE_FOLDER;
 /** A repair as the reviewer sees it: whether every detail the original carried is in the result. */
 type RepairOutcome = Omit<JpegRepairResult, 'metadataLost'> & { metadataKept: boolean };
+/** A photo, any account's, with the contents of a found file. */
+type ChecksumMatch = Awaited<ReturnType<AssetRepository['getByChecksumsForAnyOwner']>>[number];
 /** What became of an untracked media file once its contents were read (FL-1532). */
 export type UntrackedPlacement =
-  | { outcome: 'back'; assetId: string; previousPath: string }
-  | { outcome: 'spare'; assetId?: string }
+  | { outcome: 'back'; assetId: string; ownerId: string; previousPath: string }
+  /** FL-2458: `ownerId` is set when the copy is of another account's photo. */
+  | { outcome: 'spare'; assetId?: string; ownerId?: string }
   | { outcome: 'added'; assetId: string }
   | { outcome: 'no-owner' }
   | { outcome: 'over-limit' }
@@ -5394,8 +5397,11 @@ export class MediaHealthService {
   /**
    * What an untracked media file is, once its contents have been read (FL-1532): the original of a photo
    * that went missing (it goes back under that photo), a copy of a photo the library already has (left where
-   * it is), or a photo no library has (added to `owner`'s). A file in a folder no account owns is never
-   * added: without a match it is `no-owner`. `importedBytes` is what this pass already added for `owner`.
+   * it is), or a photo `owner`'s library does not have (added to it). A file in a folder no account owns is
+   * never added: without a match it is `no-owner`. `importedBytes` is what this pass already added for `owner`.
+   *
+   * FL-2458: the missing photo may be any account's, `owner`'s first. The contents of a Locked photo, any
+   * account's, are always left where they are: its owner decides.
    *
    * FL-1537: `ignoreQuota` adds over the account's storage limit (an administrator said so, once);
    * `checkOpens` decodes a file before it becomes a new photo, and one that does not decode is `wont-open`.
@@ -5409,17 +5415,29 @@ export class MediaHealthService {
     options: { ignoreQuota?: boolean; checkOpens?: boolean } = {},
   ): Promise<UntrackedPlacement> {
     const checksums = [digests.sha1, digests.sha256];
-    const matches = owner
-      ? await this.assetRepository.getByChecksums(owner.id, checksums)
-      : await this.assetRepository.getByChecksumsForAnyOwner(checksums);
+    const found = await this.assetRepository.getByChecksumsForAnyOwner(checksums);
+    const own = found.filter(({ ownerId }) => ownerId === owner?.id);
+    const matches = [...own, ...found.filter(({ ownerId }) => ownerId !== owner?.id)];
+    const spare = (match: ChecksumMatch): UntrackedPlacement => ({
+      outcome: 'spare',
+      assetId: match.id,
+      ...(match.ownerId !== owner?.id && { ownerId: match.ownerId }),
+    });
+
+    const locked = matches.find(({ isLocked }) => isLocked);
+    if (locked) {
+      return spare(locked);
+    }
     // The photo whose original went missing (an interrupted storage move, typically): this file is that
     // original, so it goes back under the photo instead of being skipped.
-    const back = await this.restoreLostOriginalFrom(candidatePath, matches, digests);
+    const { back, unreachable } = await this.restoreLostOriginalFrom(candidatePath, matches, digests);
     if (back) {
-      return { outcome: 'back', assetId: back.id, previousPath: back.originalPath };
+      return { outcome: 'back', assetId: back.id, ownerId: back.ownerId, previousPath: back.originalPath };
     }
-    if (matches.length > 0) {
-      return { outcome: 'spare', assetId: matches[0].id };
+    // a photo whose drive cannot be reached may be missing or not: nothing is added until that is known
+    const copied = own[0] ?? unreachable ?? (owner ? undefined : matches[0]);
+    if (copied) {
+      return spare(copied);
     }
     if (!owner) {
       return { outcome: 'no-owner' };
@@ -5536,19 +5554,27 @@ export class MediaHealthService {
     return identity ? { ...identity, mtime: stat.mtime } : null;
   }
 
+  /**
+   * Puts the file back under the first of `matches` whose own file is missing. A photo whose drive cannot be
+   * reached is not taken for missing; the first of those is `unreachable`.
+   */
   private async restoreLostOriginalFrom(
     candidatePath: string,
-    matches: Awaited<ReturnType<AssetRepository['getByChecksums']>>,
+    matches: ChecksumMatch[],
     digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>,
-  ): Promise<{ id: string; originalPath: string } | undefined> {
-    const present = await Promise.all(
-      matches.map(({ originalPath }) => this.storageRepository.checkFileExists(originalPath)),
-    );
-    if (matches.length === 0 || present.some(Boolean)) {
-      return;
-    }
+  ): Promise<{ back?: ChecksumMatch; unreachable?: ChecksumMatch }> {
+    let unreachable: ChecksumMatch | undefined;
     for (const asset of matches) {
-      if (asset.deletedAt || asset.libraryId || asset.isExternal) {
+      if (
+        asset.deletedAt ||
+        asset.libraryId ||
+        asset.isExternal ||
+        (await this.storageRepository.checkFileExists(asset.originalPath))
+      ) {
+        continue;
+      }
+      if (!(await this.canReach(asset.originalPath))) {
+        unreachable ??= asset;
         continue;
       }
       const restored = await this.physicalFileRepository.restoreLostOriginal({
@@ -5560,9 +5586,10 @@ export class MediaHealthService {
       });
       if (restored) {
         await this.queueRelinkJobs(asset.id);
-        return { id: asset.id, originalPath: asset.originalPath };
+        return { back: asset };
       }
     }
+    return { unreachable };
   }
 
   private async validateReadableAssetIntegrity(

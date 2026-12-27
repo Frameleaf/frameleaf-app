@@ -456,6 +456,64 @@ describe(FoundFilesService.name, () => {
       expect(found.upsert).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'needs', reason: 'wont-open' }));
     });
 
+    describe('FL-2458: a file matched to another account’s photo belongs to that account', () => {
+      const placements = [
+        { outcome: 'back', assetId: 'asset-2', ownerId: OTHER, previousPath: '/data/library/other/IMG_3310.jpg' },
+        { outcome: 'spare', assetId: 'asset-2', ownerId: OTHER },
+      ];
+
+      it.each(placements)('when it is sorted: $outcome', async (placement) => {
+        const { sort, found, mediaHealth } = setup();
+        mediaHealth.placeUntrackedFile.mockResolvedValue(placement);
+        await sort([photo]);
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(placement));
+      });
+
+      it.each(placements)('when it is sorted again: $outcome', async (placement) => {
+        const { sut, found, mediaHealth } = setup();
+        found.get.mockResolvedValue(listed({ outcome: 'left' }));
+        mediaHealth.placeUntrackedFile.mockResolvedValue(placement);
+        await sut.sortAgain(auth, ID);
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(placement));
+      });
+
+      it.each(placements)('when a person decides about it: $outcome', async (placement) => {
+        const { sut, found, mediaHealth } = setup();
+        found.list.mockResolvedValue([listed({ outcome: 'needs', reason: 'asked' })]);
+        mediaHealth.placeUntrackedFile.mockResolvedValue(placement);
+        await sut.resolve({ reason: 'asked' });
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(placement));
+      });
+
+      it('when the file was remembered as the folder’s account’s, with the same outcome', async () => {
+        const { sort, found, mediaHealth } = setup();
+        found.getByPaths.mockResolvedValue([remembered()]);
+        mediaHealth.placeUntrackedFile.mockResolvedValue(placements[1]);
+        await sort([photo]);
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(placements[1]));
+      });
+
+      it('until no photo matches it: sorted again, it goes to the account whose folder it is in', async () => {
+        const { sut, found, mediaHealth } = setup();
+        const theirs = { user: { id: OTHER } } as never;
+        found.get.mockResolvedValue(listed({ outcome: 'left', ownerId: OTHER, effectiveOwnerId: OTHER }));
+        await sut.sortAgain(theirs, ID);
+        expect(mediaHealth.placeUntrackedFile.mock.calls[0][0]).toEqual(expect.objectContaining({ id: USER }));
+        expect(found.upsert).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ outcome: 'added', ownerId: USER }),
+        );
+      });
+
+      it('sorts a file in a folder no account owns again for the account it was given to', async () => {
+        const { sut, found, mediaHealth, user } = setup();
+        user.getList.mockResolvedValue([]);
+        found.get.mockResolvedValue(listed({ outcome: 'left' }));
+        await sut.sortAgain(auth, ID);
+        expect(user.get).toHaveBeenCalledWith(USER, {});
+        expect(mediaHealth.placeUntrackedFile.mock.calls[0][0]).toEqual(expect.objectContaining({ id: USER }));
+      });
+    });
+
     describe('tidying', () => {
       const GONE = '11111111-2222-4333-8444-555555555555';
       const HERE = '66666666-7777-4888-9999-aaaaaaaaaaaa';
@@ -701,11 +759,10 @@ describe(FoundFilesService.name, () => {
         listed({ outcome: 'left', steps: [{ step: 'undone', at: '2026-11-12T04:00:00.000Z' }], ...patch });
 
       it('places the file as a new one would be, from the contents that were read, and says so', async () => {
-        const { sut, found, mediaHealth, crypto, integrity, user } = setup();
+        const { sut, found, mediaHealth, crypto, integrity } = setup();
         found.get.mockResolvedValue(left({ assetId: null }));
         await sut.sortAgain(auth, ID);
         expect(crypto.hashFileDigests).not.toHaveBeenCalled();
-        expect(user.get).toHaveBeenCalledWith(USER, {});
         expect(mediaHealth.placeUntrackedFile).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ id: USER }),
           photo,

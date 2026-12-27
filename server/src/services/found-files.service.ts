@@ -63,6 +63,13 @@ const OUTCOME: Record<
   'wont-open': { outcome: 'needs', reason: 'wont-open' },
 };
 
+/**
+ * FL-2458: the account a sorted file belongs to: the one whose photo it matched, else the account it was
+ * sorted for. An administrator is not shown another account's picture because it was in their folder.
+ */
+const ownerOf = (placement: UntrackedPlacement, sortedFor: string | null): string | null =>
+  ('ownerId' in placement ? placement.ownerId : undefined) ?? sortedFor;
+
 /** How many files one request decides or deletes; the caller asks again with the cursor it is given. */
 const DECIDE_BATCH = 50;
 const DELETE_BATCH = 25;
@@ -87,16 +94,20 @@ const ARCHIVE_LIMIT = 5000;
 
 const now = () => new Date().toISOString();
 
+/** The account whose folder a file is in, if any. */
+const ownerOfFolder = (owners: Owner[], path: string): Owner | undefined =>
+  owners.find(({ folders }) => folders.some((folder) => isPathWithin(folder, path)));
+
 /**
  * FL-1532: photos found on the drive that no library lists are put back by themselves.
  *
  * The stray-file check hands over what it found. Each photo or video among it is read once, and the
  * file's digests are remembered for the size and modified time it had, so a file that has not changed
  * is never read again. From its contents the file is one of: the original of a photo that went missing
- * (it goes back under that photo), a photo no library has (it is added to the library of the account
- * whose folder it is in), a second copy of a photo that is already there (left where it is), or one a
- * person has to decide about (a folder no account owns, a file that cannot be read, an account that
- * has no room for it). Nothing is moved, renamed or deleted.
+ * (it goes back under that photo, whichever account's it is), a photo no library has (it is added to the
+ * library of the account whose folder it is in), a second copy of a photo that is already there (left
+ * where it is), or one a person has to decide about (a folder no account owns, a file that cannot be
+ * read, an account that has no room for it). Nothing is moved, renamed or deleted.
  *
  * FL-1537: files Frameleaf makes itself are tidied instead: a preview whose photo is gone is cleared,
  * and an XMP file beside an original of the same name is joined to that photo. A person can look at
@@ -208,7 +219,7 @@ export class FoundFilesService {
               ? [{ step: 'read', at: new Date(known.sortedAt).toISOString(), outcome: 'ok' } satisfies FoundFileStep]
               : []),
           ];
-    const owner = owners.find(({ folders }) => folders.some((folder) => isPathWithin(folder, path)));
+    const owner = ownerOfFolder(owners, path);
     const about = { path, sizeInBytes: settled.size, modifiedAt: settled.mtime, ownerId: owner?.id ?? null };
 
     let digests: Awaited<ReturnType<CryptoRepository['hashFileDigests']>>;
@@ -276,7 +287,8 @@ export class FoundFilesService {
       added.set(owner.id, (added.get(owner.id) ?? 0) + digests.sizeInBytes);
     }
     const { outcome, reason } = OUTCOME[placement.outcome];
-    if (unchanged && known.outcome === outcome && known.reason === reason) {
+    const ownerId = ownerOf(placement, about.ownerId);
+    if (unchanged && known.outcome === outcome && known.reason === reason && known.ownerId === ownerId) {
       // the same file with the same answer: nothing new to remember
       return outcome;
     }
@@ -284,6 +296,7 @@ export class FoundFilesService {
     const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
     await this.foundFileRepository.upsert({
       ...about,
+      ownerId,
       sha1: digests.sha1,
       sha256: digests.sha256,
       outcome,
@@ -553,7 +566,11 @@ export class FoundFilesService {
       // taken out a moment ago and not gone yet: sorted now, the file would be called a copy of it
       throw new BadRequestException('The photo this file was is still leaving the library. Try again in a moment');
     }
-    const owner = file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined;
+    // FL-2458: the recorded account may be that of a photo the file went back under; a file that matches
+    // no photo now goes to the account whose folder it is in, as any found file does
+    const owner =
+      ownerOfFolder(await this.owners(), file.path) ??
+      (file.ownerId ? await this.userRepository.get(file.ownerId, {}) : undefined);
     const placement = await this.mediaHealthService.placeUntrackedFile(
       owner ?? null,
       file.path,
@@ -566,6 +583,7 @@ export class FoundFilesService {
     const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
     await this.foundFileRepository.upsert({
       ...this.remembered(file),
+      ownerId: ownerOf(placement, owner?.id ?? file.ownerId),
       outcome,
       reason,
       assetId: 'assetId' in placement ? (placement.assetId ?? null) : null,
@@ -674,7 +692,7 @@ export class FoundFilesService {
         const previousPath = placement.outcome === 'back' ? placement.previousPath : null;
         await this.foundFileRepository.upsert({
           ...this.remembered(file),
-          ownerId: owner?.id ?? file.ownerId,
+          ownerId: ownerOf(placement, owner?.id ?? file.ownerId),
           outcome,
           reason,
           assetId: 'assetId' in placement ? (placement.assetId ?? null) : null,

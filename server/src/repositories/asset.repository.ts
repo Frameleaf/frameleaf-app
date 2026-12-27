@@ -1544,10 +1544,12 @@ export class AssetRepository {
       .execute();
   }
 
+  /** Every account's photos with these contents, Locked ones included (and marked). */
   getByChecksumsForAnyOwner(checksums: Buffer[]) {
     return this.db
       .selectFrom('asset')
-      .select(['id', 'checksum', 'deletedAt', 'status', 'originalPath', 'libraryId', 'isExternal'])
+      .select(['id', 'ownerId', 'checksum', 'deletedAt', 'status', 'originalPath', 'libraryId', 'isExternal'])
+      .select(isLocked('asset').as('isLocked'))
       .where('checksum', 'in', checksums)
       .execute();
   }
