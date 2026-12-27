@@ -3785,17 +3785,24 @@ export class MachineLearningRepository implements RestorationInference, OnModule
       throw error;
     }
     const auth = this.buildAuthHeaders({ url: worker.url, authToken: process.env.FRAMELEAF_ML_AUTH_TOKEN?.trim() });
-    const response = await fetch(new URL(path, worker.base), {
-      ...init,
-      headers: { ...auth, ...(init.headers as Record<string, string>) },
-      redirect: 'error',
-    });
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, worker.base), {
+        ...init,
+        headers: { ...auth, ...(init.headers as Record<string, string>) },
+        redirect: 'error',
+      });
+    } catch {
+      // restarting after a quiet spell, or still preparing the files
+      throw new ServiceUnavailableException('The machine learning worker did not answer. Try again later.');
+    }
     if (response.ok) {
       return response;
     }
     await response.body?.cancel();
     if (response.status !== 404) {
-      throw new Error(`phone model request returned ${response.status}`);
+      this.logger.warn(`Phone search model request returned ${response.status}`);
+      throw new ServiceUnavailableException('The search model for phones is not ready. Try again later.');
     }
   }
 

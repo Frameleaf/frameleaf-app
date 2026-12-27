@@ -234,6 +234,13 @@ describe(MachineLearningRepository.name, () => {
       await expect(sut.getPhoneModel('ViT-B-32__openai')).rejects.toThrow();
     });
 
+    it('can be asked again when the worker is away or cannot make the files yet', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+      await expect(sut.getPhoneModel('ViT-B-32__openai')).rejects.toMatchObject({ status: 503 });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ detail: 'download failed' }, 503)));
+      await expect(sut.getPhoneModel('ViT-B-32__openai')).rejects.toMatchObject({ status: 503 });
+    });
+
     it('streams a file with its size', async () => {
       const fetch = vi.fn().mockResolvedValue(new Response('abc', { headers: { 'content-length': '3' } }));
       vi.stubGlobal('fetch', fetch);

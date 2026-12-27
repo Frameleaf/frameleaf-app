@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,10 @@ import pytest
 from fastapi.testclient import TestClient
 from onnx import TensorProto, helper, numpy_helper
 
+from frameleaf_ml import main
 from frameleaf_ml.config import settings
-from frameleaf_ml.main import app
-from frameleaf_ml.models.clip.phone import PhoneModelError, prepare_phone_model
+from frameleaf_ml.nas_app import app, phone_model_file
+from frameleaf_ml.phone_model import PhoneModelError, prepare_phone_model
 
 MODEL = "ViT-B-32__openai"
 CONTEXT, WIDTH, LAYERS = 4, 32, 2
@@ -161,3 +163,31 @@ def test_endpoints(cache: Path) -> None:
             assert len(client.get(f"/clip/phone-model/{MODEL}/{file['name']}").content) == file["size"]
         assert client.get(f"/clip/phone-model/{MODEL}/files.json").status_code == 404
         assert client.get(f"/clip/phone-model/{MODEL}/..%2F..%2Fclip").status_code == 404
+
+
+def test_a_download_counts_as_work_until_its_last_byte(cache: Path) -> None:
+    prepare_phone_model(MODEL)
+    active: list[int] = []
+
+    async def receive() -> dict[str, Any]:
+        await asyncio.Event().wait()
+        return {}
+
+    async def send(message: Any) -> None:
+        active.append(main.active_requests)
+
+    async def download() -> None:
+        response = phone_model_file(MODEL, "model.data")
+        await response({"type": "http", "method": "GET", "path": "/", "headers": []}, receive, send)
+
+    before = main.active_requests
+    asyncio.run(download())
+    assert len(active) > 1 and set(active) == {before + 1}
+    assert main.active_requests == before
+
+
+def test_clears_what_a_stopped_worker_left(cache: Path) -> None:
+    left = cache / "phone-search" / f".{MODEL}-abcd"
+    left.mkdir(parents=True)
+    prepare_phone_model(MODEL)
+    assert not left.exists()

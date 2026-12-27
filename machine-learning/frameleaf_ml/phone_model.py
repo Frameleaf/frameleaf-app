@@ -251,6 +251,9 @@ def prepare_phone_model(model_name: str) -> list[dict[str, Any]]:
                 return files
         except (OSError, ValueError, KeyError, TypeError):
             pass  # not made yet, or not completely
+        # Left by a worker that was stopped part-way.
+        for left in folder.parent.glob(f".{folder.name}-*"):
+            shutil.rmtree(left, ignore_errors=True)
         log.info(f"Preparing search model '{model_name}' for phones")
         with TemporaryDirectory(prefix=f".{folder.name}-", dir=folder.parent) as temporary:
             made = Path(temporary) / "made"
