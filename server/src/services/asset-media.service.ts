@@ -280,16 +280,14 @@ export class AssetMediaService extends BaseService {
 
   /**
    * FL-813: removing the row of an upload that failed half-way is recorded like any removal. It was not the
-   * owner's deletion, so those bytes are allowed again at once.
+   * owner's deletion, so those bytes are allowed again at once. FL-2458: also while the option is off, or a check
+   * of the drive would take them for a photo that was permanently deleted.
    */
   private async allowFailedUpload(auth: AuthDto, file: UploadFile): Promise<void> {
     if (auth.sharedLink) {
       return;
     }
-    const since = uploadSkipSince(getPreferences(await this.userRepository.getMetadata(auth.user.id)));
-    if (since) {
-      await this.assetRepository.allowUploadSkips(auth.user.id, [file.checksum], since, { includeLocked: true });
-    }
+    await this.assetRepository.allowUploadSkips(auth.user.id, [file.checksum], new Date(0), { includeLocked: true });
   }
 
   /** FL-813: `refuseDeletedByOwner` for a file that is already here (multipart): a refused file is removed. */

@@ -229,21 +229,26 @@ function runOuterServiceSuite() {
       ).resolves.toEqual({ results: [{ id: 'deleted', action: AssetUploadAction.ACCEPT }] });
       expect(mocks.asset.getUploadSkipped).not.toHaveBeenCalled();
     });
-    it('does not count the row of an upload that failed half-way as the owner’s deletion', async () => {
-      turnOn();
-      mocks.asset.create.mockResolvedValue(AssetFactory.create());
-      mocks.physicalFile.linkUploadedOriginal.mockRejectedValue(new Error('storage went away'));
-      await expect(sut.uploadAsset(authStub.user1, createDto, upload)).rejects.toThrow('storage went away');
-      expect(mocks.asset.remove).toHaveBeenCalled();
-      expect(mocks.asset.allowUploadSkips).toHaveBeenCalledWith(authStub.user1.user.id, [sha256], new Date(since), {
-        includeLocked: true,
-      });
-      // FileDelete keeps a path a row still names, so the row must be gone before it is queued
-      const fileDelete = mocks.job.queue.mock.calls.findIndex(([job]) => job.name === JobName.FileDelete);
-      expect(mocks.asset.remove.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.job.queue.mock.invocationCallOrder[fileDelete],
-      );
-    });
+    it.each([true, false])(
+      'does not count a half-made upload’s row as the owner’s deletion (option on: %s)',
+      async (on) => {
+        if (on) {
+          turnOn();
+        }
+        mocks.asset.create.mockResolvedValue(AssetFactory.create());
+        mocks.physicalFile.linkUploadedOriginal.mockRejectedValue(new Error('storage went away'));
+        await expect(sut.uploadAsset(authStub.user1, createDto, upload)).rejects.toThrow('storage went away');
+        expect(mocks.asset.remove).toHaveBeenCalled();
+        expect(mocks.asset.allowUploadSkips).toHaveBeenCalledWith(authStub.user1.user.id, [sha256], new Date(0), {
+          includeLocked: true,
+        });
+        // FileDelete keeps a path a row still names, so the row must be gone before it is queued
+        const fileDelete = mocks.job.queue.mock.calls.findIndex(([job]) => job.name === JobName.FileDelete);
+        expect(mocks.asset.remove.mock.invocationCallOrder[0]).toBeLessThan(
+          mocks.job.queue.mock.invocationCallOrder[fileDelete],
+        );
+      },
+    );
   }
   describe('upload-only links (FL-887)', runMovedSuite_2);
   function runMovedSuite_2() {
