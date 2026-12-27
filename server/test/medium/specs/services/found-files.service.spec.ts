@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
-import { AssetStatus, AssetVisibility, ChecksumAlgorithm, StorageFolder } from 'src/enum.js';
+import { AssetStatus, AssetVisibility, ChecksumAlgorithm, JobName, StorageFolder } from 'src/enum.js';
 import { AssetChecksumRepository } from 'src/repositories/asset-checksum.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
@@ -60,7 +60,13 @@ afterEach(async () => {
 const setup = async () => {
   const { ctx } = newMediumService(BaseService, { database: db, real: [AssetRepository], mock: [LoggingRepository] });
   const logger = ctx.getMock(LoggingRepository);
-  const jobs = { queue: vi.fn().mockResolvedValue(undefined), queueAll: vi.fn().mockResolvedValue(undefined) };
+  const jobs = {
+    queue: vi.fn().mockResolvedValue(undefined),
+    queueAll: vi.fn().mockResolvedValue(undefined),
+    queueOutsideRun: vi.fn().mockResolvedValue(undefined),
+    isOtherFixRunning: vi.fn().mockResolvedValue(false),
+  };
+  const cloud = { restoreLostOriginal: vi.fn().mockResolvedValue({ outcome: 'not-in-backup' }) };
   const integrity = { validate: vi.fn().mockResolvedValue({ status: 'healthy' }) };
   const crypto = ctx.get(CryptoRepository);
   const storage = ctx.get(StorageRepository);
@@ -79,15 +85,15 @@ const setup = async () => {
     storage,
     ctx.get(UserRepository),
     integrity as never,
+    { getEnv: () => ({ storage: { ignoreMountCheckErrors: false, recoveryRoots: [] } }) } as never,
+    { list: vi.fn().mockResolvedValue({ items: [], total: 0 }) } as never,
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
+    { get: vi.fn().mockResolvedValue({}) } as never,
+    cloud as never,
+    { getByUserId: vi.fn().mockResolvedValue([]) } as never,
+    { requestRepair: vi.fn().mockResolvedValue([]) } as never,
     found,
     ctx.get(PhysicalFileTrashRepository),
   );
@@ -137,7 +143,31 @@ const setup = async () => {
     (await db.selectFrom('asset').select('originalPath').where('id', '=', id).executeTakeFirst())?.originalPath;
   const { user } = await ctx.newUser();
   const auth = { user: { id: user.id } } as AuthDto;
-  return { ctx, sut, found, settings, integrity, jobs, hashed, photo, write, check, row, originalPath, user, auth };
+  /** The jobs a fix, or its search, asked for since the last call, by name and data. */
+  const asked = () => {
+    const items = jobs.queueOutsideRun.mock.calls.flatMap(([list]) => list as { name: JobName; data: never }[]);
+    jobs.queueOutsideRun.mockClear();
+    return items;
+  };
+  return {
+    ctx,
+    sut,
+    found,
+    mediaHealth,
+    settings,
+    integrity,
+    jobs,
+    asked,
+    cloud,
+    hashed,
+    photo,
+    write,
+    check,
+    row,
+    originalPath,
+    user,
+    auth,
+  };
 };
 
 describe('files found on the drive', () => {
@@ -211,6 +241,42 @@ describe('files found on the drive', () => {
 
     await expect(sut.sortAgain(auth, (await row(one)).id)).resolves.toMatchObject({ outcome: 'back' });
     await expect(originalPath(asset.id)).resolves.toBe(one);
+  });
+
+  it('leaves a photo missing after a person’s Undo, also when a search of the drive would find another copy', async () => {
+    const { ctx, sut, mediaHealth, asked, cloud, photo, write, check, row, originalPath, user, auth } = await setup();
+    const { bytes, sha256 } = photo();
+    const lost = join(StorageCore.getFolderLocation(StorageFolder.Upload, user.id), 'gone', 'IMG_0001.jpg');
+    const { asset } = await ctx.newAsset({
+      ownerId: user.id,
+      originalPath: lost,
+      checksum: sha256,
+      checksumAlgorithm: ChecksumAlgorithm.sha256File,
+    });
+    const one = await write(user.id, bytes);
+    await expect(check(one)).resolves.toEqual([one]);
+    await sut.undo(auth, (await row(one)).id);
+    // no check has read this one yet: only a search of the drive finds it
+    const two = await write(user.id, bytes);
+
+    await mediaHealth.handleFixAsset({ id: asset.id, from: 'check' });
+    expect(asked()).toEqual([]);
+    await mediaHealth.handleLocateMissing({ userId: user.id, pending: true });
+    expect(asked()).toEqual([]);
+    expect(cloud.restoreLostOriginal).not.toHaveBeenCalled();
+    await expect(originalPath(asset.id)).resolves.toBe(lost);
+
+    // that person's Try again searches, and what it finds goes back
+    await mediaHealth.handleFixAsset({ id: asset.id, from: 'person' });
+    const [search] = asked();
+    expect(search.name).toBe(JobName.MediaHealthLocateMissing);
+    await mediaHealth.handleLocateMissing(search.data);
+    const [fix] = asked();
+    expect(fix).toMatchObject({ name: JobName.MediaHealthFixAsset, data: { id: asset.id, searched: true } });
+    await mediaHealth.handleFixAsset(fix.data);
+    await expect(originalPath(asset.id)).resolves.not.toBe(lost);
+    await expect(readFile((await originalPath(asset.id))!)).resolves.toEqual(bytes);
+    await expect(readFile(two)).resolves.toEqual(bytes);
   });
 
   it.each(['another dated folder', 'where the photo pointed before'])(

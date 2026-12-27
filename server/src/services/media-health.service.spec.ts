@@ -6291,6 +6291,29 @@ describe(MediaHealthService.name, () => {
         expect(restore()).toHaveBeenCalledOnce();
       });
 
+      it.each([
+        ['a person took a found file back out', () => void foundFileRepository.isPutBackUndone.mockResolvedValue(true)],
+        ['a person undid a fix', undone],
+      ])('neither searches the drive nor asks Cloud Backup by itself once %s', async (_, arrange) => {
+        arrange();
+        foundFileRepository.getByDigests.mockResolvedValue([]);
+
+        await expect(fix()).resolves.toBe(JobStatus.Success);
+        expect(searched()).toBe(false);
+        expect((sut as any).cloudBackupService.restoreLostOriginal).not.toHaveBeenCalled();
+        expect(fixState()).toEqual({ fixState: 'missing' });
+
+        // a person's Try again searches, and a check meanwhile leaves that search to finish
+        await fix('person');
+        expect(searched()).toBe(true);
+        vi.mocked(mocks.job.queueOutsideRun).mockClear();
+        missing({ searchPending: true });
+        vi.mocked(mediaHealthRepository.settleFinding).mockClear();
+        await fix();
+        expect(searched()).toBe(true);
+        expect(fixState()).not.toEqual(expect.objectContaining({ searchPending: false }));
+      });
+
       describe('in Unused files', () => {
         let entry: Record<string, unknown>;
         let undoMove: Mock<(target: string) => void>;

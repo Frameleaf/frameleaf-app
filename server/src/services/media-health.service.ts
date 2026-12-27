@@ -2076,6 +2076,17 @@ export class MediaHealthService {
           // FL-2458: the copy can't be used now. The problem stays as it was: no search of the drive each night
           return 'done';
         }
+        if (
+          job.from !== 'person' &&
+          finding.category === MediaHealthCategory.Missing &&
+          // a search that is waited for already is one a person asked for since
+          !(finding.evidence as Record<string, unknown> | null)?.searchPending &&
+          (await this.isPutBackDeclined(asset.id))
+        ) {
+          // FL-2458: neither a search of the drive nor Cloud Backup overrides a person's Undo
+          await this.settle(finding, 'missing', lead);
+          return 'done';
+        }
         await this.askForSearch(job, asset, finding, lead);
         return 'done';
       }
