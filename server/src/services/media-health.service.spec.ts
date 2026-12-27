@@ -2363,6 +2363,10 @@ describe(MediaHealthService.name, () => {
                   .mockResolvedValue([{ ...lost, isLocked: true }] as never),
             ],
             [
+              'a person took a found file back out',
+              () => void foundFileRepository.isPutBackUndone.mockResolvedValue(true),
+            ],
+            [
               'another photo took the file',
               () => void vi.mocked(mediaHealthRepository.getTrackedPaths).mockResolvedValue(new Set([file])),
             ],
@@ -6146,6 +6150,12 @@ describe(MediaHealthService.name, () => {
         ],
       ];
 
+      // and what its owner may have decided, which holds until that person asks
+      const decided: [string, () => void][] = [
+        ['was kept as it is', () => missing({ fixState: 'left-as-is' })],
+        ['had a found file taken back out', () => void foundFileRepository.isPutBackUndone.mockResolvedValue(true)],
+      ];
+
       beforeEach(async () => {
         copy = join(root, 'found.jpg');
         await writeFile(copy, good);
@@ -6250,6 +6260,7 @@ describe(MediaHealthService.name, () => {
 
       it.each([
         ...meanwhile,
+        ...decided,
         [
           'lost the file to another photo',
           () => void vi.mocked(mediaHealthRepository.getTrackedPaths).mockResolvedValue(new Set([copy])),
@@ -6266,6 +6277,14 @@ describe(MediaHealthService.name, () => {
         expect(mocks.crypto.hashFileMatching).toHaveBeenCalled();
         expect(restore()).not.toHaveBeenCalled();
         expect(foundFileRepository.upsert).not.toHaveBeenCalled();
+      });
+
+      it('puts a remembered file back for a person whatever was decided before', async () => {
+        for (const [, happen] of decided) {
+          happen();
+        }
+        await fix('person');
+        expect(restore()).toHaveBeenCalledOnce();
       });
 
       it('never puts anything back under a Locked photo by itself', async () => {
@@ -6511,7 +6530,7 @@ describe(MediaHealthService.name, () => {
           expect(searched()).toBe(true);
         });
 
-        it.each(meanwhile)(
+        it.each([...meanwhile, ...decided])(
           'puts the file back in Unused files when, while it moved, the photo %s',
           async (_, happen) => {
             const untrash = fileTrashRepository.untrash.getMockImplementation() as (...args: unknown[]) => unknown;

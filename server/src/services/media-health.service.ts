@@ -2088,7 +2088,10 @@ export class MediaHealthService {
     }
     if (job.stage !== 'backups') {
       if (!job.searched) {
-        if ((await this.mayPutBackKnownCopy(job, finding)) && (await this.putBackKnownCopy(asset, finding, lead))) {
+        if (
+          (await this.mayPutBackKnownCopy(job, finding)) &&
+          (await this.putBackKnownCopy(job, asset, finding, lead))
+        ) {
           return 'done';
         }
         if (job.from === 'found') {
@@ -2235,6 +2238,7 @@ export class MediaHealthService {
    * itself; over a damaged one a copy is put by the same job as `offerGoodCopy`'s. Whether that was done or asked for.
    */
   private async putBackKnownCopy(
+    job: FixJob,
     asset: MediaHealthAsset,
     finding: MediaHealthFinding,
     lead: FindingStep[],
@@ -2246,6 +2250,7 @@ export class MediaHealthService {
     if (!isMissing && !wantsOriginal(finding)) {
       return false;
     }
+    const byPerson = job.from === 'person';
     const files = await this.foundFileRepository.getByDigests([asset.checksum]);
     // the photo's own account's files first
     files.sort((a, b) => Number(b.ownerId === asset.ownerId) - Number(a.ownerId === asset.ownerId));
@@ -2272,7 +2277,7 @@ export class MediaHealthService {
           sizeInBytes: digests.sizeInBytes,
         })) &&
         (await this.untrackedAsRead(file)) &&
-        (await this.isStillMissing(asset, digests))
+        (await this.isStillMissing(asset, digests, byPerson))
       ) {
         const { id: _id, sortedAt, ...known } = file;
         const steps =
@@ -2294,7 +2299,7 @@ export class MediaHealthService {
         }
       }
     }
-    return isMissing && this.putBackUnusedFile(asset, lead);
+    return isMissing && this.putBackUnusedFile(asset, lead, byPerson);
   }
 
   /** The digests of a remembered file that is still the file that was read, and that nothing uses. */
@@ -2316,11 +2321,13 @@ export class MediaHealthService {
 
   /**
    * Whether the photo, read again just before its original goes back, is still missing and still to be put back: not
-   * Locked nor deleted meanwhile, on a drive that is there, and with no file at its old path.
+   * Locked nor deleted meanwhile, on a drive that is there, and with no file at its old path. Unless a person asks for
+   * it, nor did one decide against it meanwhile.
    */
   private async isStillMissing(
     asset: Pick<MediaHealthAsset, 'id' | 'originalPath'>,
     digests: FileDigests,
+    byPerson: boolean,
   ): Promise<boolean> {
     const [current] = await this.mediaHealthRepository.getAssets([asset.id]);
     return (
@@ -2329,7 +2336,8 @@ export class MediaHealthService {
       !current.deletedAt &&
       !(await this.isLockedContents(digests)) &&
       (await this.canReach(asset.originalPath)) &&
-      !(await this.storageRepository.checkFileExists(asset.originalPath))
+      !(await this.storageRepository.checkFileExists(asset.originalPath)) &&
+      (byPerson || !(await this.isPutBackDeclined(asset.id)))
     );
   }
 
@@ -2402,7 +2410,7 @@ export class MediaHealthService {
    * Unused files, as it was there, and an older one is tried. Only a file last in the same account's library, and
    * never one that was or may have been Locked.
    */
-  private async putBackUnusedFile(asset: MediaHealthAsset, lead: FindingStep[]): Promise<boolean> {
+  private async putBackUnusedFile(asset: MediaHealthAsset, lead: FindingStep[], byPerson: boolean): Promise<boolean> {
     const [stored] = await this.mediaHealthRepository.getAssetChecksums([asset.id]);
     if (!stored?.sha1 || !stored.sha256 || ![stored.sha1, stored.sha256].some((sum) => sum.equals(asset.checksum))) {
       return false;
@@ -2427,11 +2435,11 @@ export class MediaHealthService {
       ) {
         continue;
       }
-      if (await this.takeUnusedFile(asset, entry, digests, lead)) {
+      if (await this.takeUnusedFile(asset, entry, digests, lead, byPerson)) {
         await this.queueRelinkJobs(asset.id);
         return true;
       }
-      if (!(await this.isStillMissing(asset, digests))) {
+      if (!(await this.isStillMissing(asset, digests, byPerson))) {
         // it was the photo or its drive that changed: no other file would do
         return false;
       }
@@ -2445,6 +2453,7 @@ export class MediaHealthService {
     entry: PhysicalFileTrashEntry,
     digests: FileDigests,
     lead: FindingStep[],
+    byPerson: boolean,
   ): Promise<boolean> {
     const extension = path.extname(entry.originalFileName) || path.extname(entry.path);
     const target = StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, `${randomUUID()}${extension}`);
@@ -2464,7 +2473,7 @@ export class MediaHealthService {
             current.wasLocked !== false ||
             // the drive and the photo being fixed, read again: moving a large file can take minutes
             !(await this.canReach(target)) ||
-            !(await this.isStillMissing(asset, digests)) ||
+            !(await this.isStillMissing(asset, digests, byPerson)) ||
             !(await this.restoreFrom(asset, target, digests, steps, trx))
           ) {
             throw new Error('the photo or its drive changed meanwhile');
@@ -5973,7 +5982,7 @@ export class MediaHealthService {
             sizeInBytes: digests.sizeInBytes,
           })) &&
           !(await this.mediaHealthRepository.getTrackedPaths([candidatePath])).has(candidatePath) &&
-          (await this.isStillMissing(asset, digests))
+          (await this.isStillMissing(asset, digests, !!options.byPerson))
         )
       ) {
         return { changed: true };
