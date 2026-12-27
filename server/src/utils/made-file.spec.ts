@@ -29,6 +29,8 @@ describe(madeFile.name, () => {
   });
 
   it.each([
+    ['the preview of a video', `_preview_${'0a'.repeat(32)}.jpeg`],
+    ['the thumbnail of a video', `_thumbnail_${'0a'.repeat(32)}.webp`],
     ['a picture of a video version', `_preview_edited_${OTHER}_${OTHER}.jpeg`],
     ['a frame of a video', '_moment_mf0k3x1a_12.jpeg'],
     ['a frame older versions compared videos by', '_video_duplicate_7.jpeg'],
@@ -55,6 +57,7 @@ describe(madeFile.name, () => {
     `/data/thumbs/u/a1/b2/${ID}_backup.jpg`,
     `/data/thumbs/u/a1/b2/${ID}_preview.jpg`,
     `/data/thumbs/u/a1/b2/${ID}_preview copy.jpeg`,
+    `/data/thumbs/u/a1/b2/${ID}_preview_0a0a.jpeg`,
     `/data/thumbs/u/a1/b2/${ID}_preview.jpeg.bak`,
     `/data/thumbs/u/a1/b2/${ID}_edited.jpeg`,
     `/data/thumbs/u/a1/b2/${ID}_moment.jpeg`,

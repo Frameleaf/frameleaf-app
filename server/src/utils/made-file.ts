@@ -12,6 +12,8 @@ const PICTURES = [
   // `StorageCore.getImagePath`, and the pictures of a version of a video (`generateVideoThumbnails`)
   String.raw`(fullsize|preview|hdr_preview|hdr_fullsize|thumbnail)(_edited)?\.(jpeg|webp|jxl|tiff)`,
   String.raw`(preview|thumbnail)_edited_${UUID}_${UUID}\.(jpeg|webp)`,
+  // a video's cover, named after what it was made from (`renditionIdentity` in `generateVideoThumbnails`)
+  String.raw`(preview|thumbnail)_[0-9a-f]{64}\.(jpeg|webp)`,
   // frames of a video: `cutAndPublish`, `getLegacyVideoDuplicateFramePaths`, `ImageEnrichmentService`
   String.raw`moment_[0-9a-z]+_\d+\.jpeg`,
   String.raw`video_duplicate_[0-7]\.jpeg`,
