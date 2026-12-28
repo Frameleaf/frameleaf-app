@@ -4925,7 +4925,7 @@
   "frameleaf_bell_dismissed": "Notification dismissed",
   "frameleaf_bell_earlier": "Earlier",
   "frameleaf_bell_empty": "Invitations, new photos from other people and anything that needs you show up here.",
-  "frameleaf_bell_label_needs": "Notifications: {count} unread, {needs, plural, one {# needs you} other {# need you}}",
+  "frameleaf_bell_label_needs": "Notifications: {count} unread, {needs} waiting for you",
   "frameleaf_bell_mark_read": "Mark as Read",
   "frameleaf_bell_mark_unread": "Mark as Unread",
   "frameleaf_bell_needs": "Needs You",

@@ -50,7 +50,7 @@
   import WorkBar from '$lib/components/frameleaf/look2/WorkBar.svelte';
   import { workPercent } from '$lib/frameleaf/look2-work';
   import { look } from '$lib/frameleaf/look.svelte';
-  import { setFeaturePaused } from '$lib/frameleaf/pause-work';
+  import { setAllWorkPaused, setFeaturePaused } from '$lib/frameleaf/pause-work';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { buildWorkAnswer, SPOKEN_WORDS_FEATURE } from '$lib/frameleaf/work-answer';
   import JobsConcurrencyDialog from '$lib/components/frameleaf/jobs/JobsConcurrencyDialog.svelte';
@@ -328,6 +328,8 @@
       await runningJobsSession.refresh();
     }
   };
+  /** While one of those presses is on its way another would be lost, so their buttons wait. */
+  const busy = $derived(look.isV2 && (working || spokenBusy));
   /** In 2.0 pausing and starting work are one press, as in Activity; everything else is still reviewed. */
   const isOnePress = ({ command, error }: Review) =>
     look.isV2 && !error && ['pause', 'resume', 'pause-all', 'resume-all'].includes(command);
@@ -863,22 +865,8 @@
     return performOne(current);
   };
   const performOne = async ({ command, name, manual, kind }: Review): Promise<string | undefined> => {
-    if (command === 'resume-all') {
-      for (const { queue } of pausedQueues) {
-        await handleResumeQueue(queue);
-      }
-      if (spokenWords?.isPaused) {
-        await setFeaturePaused(SPOKEN_WORDS_FEATURE, false);
-      }
-      return;
-    }
-    if (command === 'pause-all') {
-      for (const { queue } of pausable) {
-        await handlePauseQueue(queue);
-      }
-      if (spokenWords && !spokenWords.isPaused) {
-        await setFeaturePaused(SPOKEN_WORDS_FEATURE, true);
-      }
+    if (command === 'resume-all' || command === 'pause-all') {
+      await setAllWorkPaused(command === 'pause-all');
       return;
     }
     if (command === 'manual') {
@@ -1424,6 +1412,7 @@
     href={(name, next) => scoped(Route.viewQueue({ name, tab: next }))}
     computersHref={commandCenterUrl('processing', 'computers')}
     overnightHref={commandCenterUrl('processing', 'nightly-tasks')}
+    {busy}
     onPauseAll={() => request('pause-all')}
     onResumeAll={() => request('resume-all')}
     onFeature={requestFeature}
@@ -1458,6 +1447,7 @@
         activityHref={Route.activity()}
         onOpen={(name, next) => void open(name, next)}
         onCommand={(command, row) => request(command, row)}
+        {busy}
         onPauseAll={() => request('pause-all')}
         onResumeAll={() => request('resume-all')}
         onConcurrency={() => (concurrencyOpen = true)}
@@ -1502,7 +1492,7 @@
               everyday={view === 'everyday'}
               {summary}
               {spokenWords}
-              {spokenBusy}
+              {busy}
               start={featureFilter?.id}
               computersHref={commandCenterUrl('processing', 'computers')}
               onFeature={requestFeature}
@@ -1582,7 +1572,7 @@
             </span>
           {/if}
           {#if pausedQueues.length > 0}
-            <Button onclick={() => request('resume-all')}>
+            <Button disabled={busy} onclick={() => request('resume-all')}>
               <Icon icon={mdiPlay} size="1rem" aria-hidden={true} />
               {$t('frameleaf_jobs_resume_paused', { values: { count: pausedQueues.length } })}
             </Button>
@@ -1657,7 +1647,7 @@
           <div>
             <span title={definition.canPause ? undefined : $t('frameleaf_jobs_pause_unavailable')}>
               <Button
-                disabled={!definition.canPause}
+                disabled={!definition.canPause || busy}
                 onclick={() => request(queue.isPaused ? 'resume' : 'pause', selected)}
               >
                 <Icon icon={queue.isPaused ? mdiPlay : mdiPause} size="1rem" aria-hidden={true} />

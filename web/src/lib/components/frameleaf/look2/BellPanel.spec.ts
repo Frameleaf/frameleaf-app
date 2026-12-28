@@ -2,6 +2,7 @@ import { NotificationLevel, NotificationType, WorkflowApprovalAnswer, type Notif
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import BellPanel from '$lib/components/frameleaf/look2/BellPanel.svelte';
 import { look2Bell } from '$lib/frameleaf/look2-bell.svelte';
@@ -9,8 +10,9 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
-const view = vi.hoisted(() => ({ isAdvanced: false }));
-const toast = vi.hoisted(() => ({ primary: vi.fn() }));
+const view = vi.hoisted(() => ({ isV2: true, isAdvanced: false }));
+const toast = vi.hoisted(() => ({ primary: vi.fn(), undo: vi.fn() }));
+vi.mock('$lib/frameleaf/toast', () => ({ toastUndo: toast.undo }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$lib/frameleaf/look.svelte', () => ({ look: view }));
 vi.mock('$lib/frameleaf/user-notifications', () => ({ isNotificationsConfigured: () => false }));
@@ -66,14 +68,37 @@ describe('the 2.0 notification panel (FL-2491)', () => {
 
   it('dismisses with an Undo that brings it back', async () => {
     await mount([notice('1')]);
-    sdkMock.deleteNotification.mockResolvedValue(undefined as never);
-    await fireEvent.click(screen.getByRole('button', { name: /^Dismiss/ }));
-    await waitFor(() => expect(toast.primary).toHaveBeenCalled());
-    expect(sdkMock.deleteNotification).toHaveBeenCalledWith({ id: '1' });
-    const { button } = toast.primary.mock.calls[0][0];
+    sdkMock.deleteNotifications.mockResolvedValue(undefined as never);
     sdkMock.restoreNotifications.mockResolvedValue(undefined as never);
-    button(vi.fn()).onclick();
+    await fireEvent.click(screen.getByRole('button', { name: /^Dismiss/ }));
+    expect(sdkMock.deleteNotifications).toHaveBeenCalledWith({ notificationDeleteAllDto: { ids: ['1'] } });
+    // the toast is outside the panel, where Tab does not go: the panel has the same button
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(toast.undo).toHaveBeenCalledWith('Notification dismissed', expect.any(Function));
+    await fireEvent.click(undo);
     expect(sdkMock.restoreNotifications).toHaveBeenCalledWith({ notificationRestoreDto: { ids: ['1'] } });
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('puts a row back when it could not be dismissed', async () => {
+    await mount([notice('1'), notice('2')]);
+    sdkMock.deleteNotifications.mockRejectedValue(new TypeError('Failed to fetch'));
+    sdkMock.getNotifications.mockRejectedValue(new TypeError('Failed to fetch'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Dismiss Title 1' }));
+    await waitFor(() => expect(screen.getByText('Title 1')).toBeInTheDocument());
+    expect(look2Bell.items).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it.each([
+    ['cloud-backup:failed', 'cloud'],
+    ['cloud-backup:prune-failed', 'cloud'],
+    ['cloud-backup:restore-failed', 'restore'],
+    ['cloud-backup:drill:1', 'restore'],
+  ])('opens the page that explains %s', async (dedupeKey, section) => {
+    await mount([notice('1', { type: NotificationType.BackupFailed, data: { dedupeKey } })]);
+    await fireEvent.click(screen.getByRole('button', { name: 'See why' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(expect.stringContaining(`area=backups&section=${section}`)));
   });
 
   it('answers an automation that asks first, photo by photo', async () => {
@@ -89,6 +114,39 @@ describe('the 2.0 notification panel (FL-2491)', () => {
       id: 'p1',
       workflowApprovalAnswerDto: { answer: WorkflowApprovalAnswer.Yes },
     });
+  });
+
+  it('puts the “is asking first” notices away once every photo is answered, and not before', async () => {
+    const request = (id: string) => ({
+      id,
+      workflowId: 'w1',
+      workflowName: 'Tidy',
+      askedAt: '2026-12-28T09:00:00.000Z',
+    });
+    sdkMock.getWorkflowApprovals.mockResolvedValue([request('p1'), request('p2')] as never);
+    sdkMock.deleteNotifications.mockResolvedValue(undefined as never);
+    view.isAdvanced = true;
+    const asks = { type: NotificationType.Custom, data: { kind: 'automation', workflowId: 'w1' } };
+    await mount([notice('asks1', asks), notice('asks2', asks)]);
+    expect(look2Bell.count).toBe(1);
+
+    sdkMock.answerWorkflowApproval
+      .mockResolvedValueOnce(undefined as never)
+      .mockRejectedValueOnce(new Error('offline'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Yes to all' }));
+    await waitFor(() => expect(look2Bell.items[0].approval?.requests).toHaveLength(1));
+    expect(look2Bell.items).toHaveLength(1);
+    expect(sdkMock.deleteNotifications).not.toHaveBeenCalled();
+
+    sdkMock.answerWorkflowApproval.mockResolvedValue(undefined as never);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Yes to all' })).toBeEnabled());
+    await fireEvent.click(screen.getByRole('button', { name: 'Yes to all' }));
+    await waitFor(() =>
+      expect(sdkMock.deleteNotifications).toHaveBeenCalledWith({
+        notificationDeleteAllDto: { ids: ['asks1', 'asks2'] },
+      }),
+    );
+    expect(look2Bell.count).toBe(0);
   });
 
   it('accepts an invitation where it is', async () => {

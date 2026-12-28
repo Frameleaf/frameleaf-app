@@ -2,7 +2,7 @@
 :root[data-look='2'] .fl2-bell {
   position: absolute;
   top: 100%;
-  right: var(--fl-gutter);
+  inset-inline-end: var(--fl-gutter);
   z-index: var(--fl-z-menu);
   display: flex;
   flex-direction: column;
@@ -47,7 +47,7 @@
     color: var(--fl-text);
   }
   section > .fl-control {
-    margin-left: 56px; /* fl-tokens-allow: lines up with the text after the 44px icon and its 12px gap */
+    margin-inline-start: 56px; /* fl-tokens-allow: lines up with the text after the 44px icon and its 12px gap */
   }
 
   .fl2-bell-tabs {
@@ -78,9 +78,19 @@
     font-weight: 600;
   }
   .fl2-bell-tabs small {
-    margin-left: var(--fl-space-1h);
+    margin-inline-start: var(--fl-space-1h);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
+  }
+
+  .fl2-bell-undo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    margin: 0 var(--fl-space-5) var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
   }
 
   .fl2-bell-body {
@@ -133,7 +143,7 @@
   }
   .fl2-bell-face > i {
     position: absolute;
-    right: -4px;
+    inset-inline-end: -4px;
     bottom: -4px;
     display: grid;
     place-items: center;
@@ -233,7 +243,7 @@
     opacity: 0;
   }
   .fl2-bell-end button:not(:last-child) {
-    margin-right: 30px; /* fl-tokens-allow: room for the row’s own buttons */
+    margin-inline-end: 30px; /* fl-tokens-allow: room for the row’s own buttons */
   }
   .fl2-bell-end button:hover {
     background: var(--fl-hover);
@@ -282,7 +292,7 @@
       opacity: 1;
     }
     .fl2-bell-end button:not(:last-child) {
-      margin-right: calc(-1 * var(--fl-space-2));
+      margin-inline-end: calc(-1 * var(--fl-space-2));
     }
     .fl2-bell-list > li:is(:hover, :has(:focus-visible)) .fl2-bell-end time {
       visibility: visible;
@@ -293,8 +303,8 @@
     }
   }
   @media (max-width: 700px) {
-    right: var(--fl-space-2);
-    left: var(--fl-space-2);
+    inset-inline-end: var(--fl-space-2);
+    inset-inline-start: var(--fl-space-2);
     width: auto;
 
     .fl2-bell-busy {

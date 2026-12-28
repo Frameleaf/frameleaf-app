@@ -295,8 +295,8 @@
     }
     return features.filter(({ state }) => state !== 'idle' && !(everyday && state === 'stuck'));
   });
-  /** What came in says it all for the features it needs; listening to videos comes with no arrival. */
-  const besideArrivals = $derived(two ? shownFeatures.filter(({ feature }) => feature.id === 'spoken') : []);
+  /** The answer above counts every feature's work, so what is not part of anything that came in is listed below it. */
+  const besideArrivals = $derived(two ? two.besideArrivals(shownFeatures, arrivals) : []);
   const timeLeft = $derived(
     two &&
       ((row: (typeof features)[number]) => {
@@ -365,7 +365,7 @@
   };
   const pauseAll = (isPaused: boolean) =>
     void sendPause(
-      () => setAllWorkPaused(isPaused, runningJobsSession.summary.spokenWords),
+      () => setAllWorkPaused(isPaused),
       $t(isPaused ? 'frameleaf_activity_work_paused_all' : 'frameleaf_activity_work_resumed_all'),
     );
   const pauseFeature = (feature: WorkFeature, isPaused: boolean) =>

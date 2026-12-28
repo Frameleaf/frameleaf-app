@@ -139,7 +139,7 @@
   const pauseAll = async (isPaused: boolean) => {
     pausing = true;
     try {
-      await setAllWorkPaused(isPaused, summary.spokenWords);
+      await setAllWorkPaused(isPaused);
     } catch (error) {
       handleError(error, $t('errors.something_went_wrong'));
     } finally {

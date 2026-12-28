@@ -31,6 +31,7 @@ import {
   triggerImageDescriptionRequeue,
   triggerSmartAlbumReevaluate,
   updateQueue,
+  updateQueues,
   type QueueResponseDto,
 } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
@@ -63,6 +64,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   getAssetInfo: vi.fn(),
   runQueueCommandLegacy: vi.fn(),
   updateQueue: vi.fn(),
+  updateQueues: vi.fn(),
   emptyQueue: vi.fn(),
   getQueue: vi.fn(),
   createJob: vi.fn(),
@@ -871,6 +873,18 @@ describe('Background work › Everyday (approved design, 2026-11-04)', () => {
     }
     // Faces has a failed task; Text is paused.
     expect(screen.getAllByText('Needs a look').length).toBeGreaterThan(0);
+  });
+
+  it('starts again everything that Pause all in Activity paused, finding spoken words included (FL-2491)', async () => {
+    at('');
+    queues.list = [queue(QueueName.ThumbnailGeneration, { waiting: 2 }, true)];
+    render(JobsManager);
+    await fireEvent.click(screen.getByRole('button', { name: /^Resume/ }));
+    const dialog = await screen.findByRole('dialog');
+    await fireEvent.click(within(dialog).getByRole('button', { name: /^Resume/ }));
+    // the server knows everything that is paused; this page is not told about spoken words
+    await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }));
+    expect(updateQueue).not.toHaveBeenCalled();
   });
 
   it('pauses one feature’s tasks after one review', async () => {

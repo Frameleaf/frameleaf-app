@@ -80,6 +80,47 @@ describe('Activity in 2.0 (FL-2491)', () => {
     expect(screen.queryByLabelText('Group by')).toBeNull();
   });
 
+  it('lists other work below what came in, since the heading counts it, and lets it be paused', async () => {
+    const counts = {
+      completed: 5,
+      failed: 0,
+      needsAttention: 0,
+      cancelled: 0,
+      active: 1,
+      retrying: 0,
+      delayed: 0,
+      paused: 0,
+      waiting: 4,
+      blocked: 0,
+      total: 10,
+    };
+    const run = {
+      ...counts,
+      id: 'r1',
+      kind: 'upload',
+      origin: 'phone',
+      label: 'Pixel 8',
+      itemCount: 10,
+      createdAt: new Date().toISOString(),
+      status: 'running',
+      steps: [{ queue: QueueName.ThumbnailGeneration, ...counts }],
+    };
+    sdkMock.getRunningJobs.mockResolvedValue({
+      ...running,
+      canReadJobRuns: true,
+      durableRuns: [run],
+      queues: [
+        queue(QueueName.ThumbnailGeneration, { active: 1, waiting: 4, total: 10 }),
+        queue(QueueName.Ocr, { active: 2, waiting: 998, total: 1000 }),
+      ],
+    } as never);
+    await mount(LookView.Everyday);
+    expect(await screen.findByText('10 photos from Pixel 8')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause Text, documents & receipts' })).toBeInTheDocument();
+    // the phone's own photos are the card above
+    expect(screen.queryByRole('button', { name: 'Pause Ready to browse' })).toBeNull();
+  });
+
   it('adds the filters, the grouping and the technical details in Advanced', async () => {
     await mount(LookView.Advanced);
     expect(await screen.findByLabelText('Group by')).toBeInTheDocument();

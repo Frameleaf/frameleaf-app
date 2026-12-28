@@ -73,9 +73,6 @@ describe('the ring beside the bell (FL-2491)', () => {
     await fireEvent.click(screen.getByTestId('frameleaf-work-ring'));
     expect(screen.getByText('Text, documents & receipts')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Pause all' }));
-    await waitFor(() =>
-      expect(sdkMock.updateSpeechWork).toHaveBeenCalledWith({ speechWorkUpdateDto: { isPaused: true } }),
-    );
-    expect(sdkMock.updateQueue).toHaveBeenCalledWith({ name: QueueName.Ocr, queueUpdateDto: { isPaused: true } });
+    await waitFor(() => expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: true } }));
   });
 });

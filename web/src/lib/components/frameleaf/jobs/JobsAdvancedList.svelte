@@ -98,6 +98,7 @@
     activityHref,
     onOpen,
     onCommand,
+    busy = false,
     onPauseAll,
     onResumeAll,
     onConcurrency,
@@ -125,6 +126,8 @@
     onOpen: (name: QueueName, tab?: JobTab) => void;
     /** Pause or resume one task, through the Job manager's review. */
     onCommand: (command: 'pause' | 'resume', row: Row) => void;
+    /** 2.0: a pause or start is on its way to the server (FL-2491). */
+    busy?: boolean;
     onPauseAll: () => void;
     onResumeAll: () => void;
     onConcurrency: () => void;
@@ -467,6 +470,7 @@
                   : 'frameleaf_jobs_adv_start_named',
               { values: { name } },
             )}
+            disabled={busy}
             onclick={() => onCommand(button === 'pause' ? 'pause' : 'resume', row)}
           >
             <Icon icon={button === 'pause' ? mdiPause : mdiPlay} size="1rem" aria-hidden={true} />
@@ -698,13 +702,13 @@
       </div>
       <div class="ja-head-actions">
         {#if yours.length > 0}
-          <Button onclick={onResumeAll}>
+          <Button disabled={busy} onclick={onResumeAll}>
             <Icon icon={mdiPlay} size="1rem" aria-hidden={true} />
             {$t('frameleaf_jobs_adv_resume_yours', { values: { count: yours.length } })}
           </Button>
         {/if}
         {#if pausable.length > 0}
-          <Button onclick={onPauseAll}>
+          <Button disabled={busy} onclick={onPauseAll}>
             <Icon icon={mdiPause} size="1rem" aria-hidden={true} />
             {$t('frameleaf_bgwork_pause_all')}
           </Button>

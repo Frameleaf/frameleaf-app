@@ -1,5 +1,5 @@
 import {
-  deleteNotification,
+  deleteNotifications,
   getHouseholdShares,
   getNotifications,
   getSharedSpaceInvitations,
@@ -7,6 +7,7 @@ import {
   NotificationType,
   restoreNotifications,
   updateNotifications,
+  type NotificationDto,
 } from '@frameleaf/sdk';
 import { untrack } from 'svelte';
 import { householdInviteShareId } from '$lib/frameleaf/linked-households';
@@ -73,12 +74,29 @@ class Look2Bell {
     }
   }
 
-  /** Shows `next` now, asks the server, and reads the truth back whatever it answered. */
-  async #write(next: BellSources, send: () => Promise<unknown>) {
+  /** Changes these notifications now (`null` takes one away) and puts them back as they were if the server refuses. */
+  async #write(
+    ids: readonly string[],
+    change: (item: NotificationDto) => NotificationDto | null,
+    send: () => Promise<unknown>,
+  ) {
     this.#generation++;
-    this.#sources = next;
+    const mine = (item: NotificationDto) => ids.includes(item.id);
+    const before = this.#sources.notifications.filter((item) => mine(item));
+    const isCurrentSession = authManager.captureSession();
+    this.#sources = {
+      ...this.#sources,
+      notifications: this.#sources.notifications.flatMap((item) => (mine(item) ? (change(item) ?? []) : [item])),
+    };
     try {
       await send();
+    } catch (error) {
+      if (isCurrentSession()) {
+        // reading the list again cannot do this: without a connection it stays as it is here
+        const others = this.#sources.notifications.filter((item) => !mine(item));
+        this.#sources = { ...this.#sources, notifications: [...others, ...before] };
+      }
+      throw error;
     } finally {
       await notificationManager.refresh();
     }
@@ -86,34 +104,39 @@ class Look2Bell {
 
   setRead(ids: string[], read: boolean) {
     const readAt = read ? new Date().toISOString() : null;
-    const notifications = this.#sources.notifications.map((item) =>
-      ids.includes(item.id) ? { ...item, readAt: readAt ?? undefined } : item,
+    return this.#write(
+      ids,
+      (item) => ({ ...item, readAt: readAt ?? undefined }),
+      () => updateNotifications({ notificationUpdateAllDto: { ids, readAt } }),
     );
-    return this.#write({ ...this.#sources, notifications }, () =>
-      updateNotifications({ notificationUpdateAllDto: { ids, readAt } }),
+  }
+
+  dismiss(ids: string[]) {
+    return this.#write(
+      ids,
+      () => null,
+      () => deleteNotifications({ notificationDeleteAllDto: { ids } }),
     );
   }
 
-  dismiss(id: string) {
-    const notifications = this.#sources.notifications.filter((item) => item.id !== id);
-    return this.#write({ ...this.#sources, notifications }, () => deleteNotification({ id }));
-  }
-
-  restore(id: string) {
-    return this.#write(this.#sources, () => restoreNotifications({ notificationRestoreDto: { ids: [id] } }));
-  }
-
-  /** Answered: the row goes, with the notification it came as. */
-  async answered(item: BellItem, approvalIds: string[] = []) {
-    if (item.notification) {
-      await this.dismiss(item.notification.id);
-      return;
+  async restore(ids: string[]) {
+    try {
+      await restoreNotifications({ notificationRestoreDto: { ids } });
+    } finally {
+      await notificationManager.refresh();
     }
+  }
+
+  /** Answered: the row goes, with the notifications it came as. With only some photos answered, it stays for the rest. */
+  async answered(item: BellItem, approvalIds: string[] = []) {
+    const approvals = this.#sources.approvals.filter(({ id }) => !approvalIds.includes(id));
     this.#generation++;
-    this.#sources = {
-      ...this.#sources,
-      approvals: this.#sources.approvals.filter(({ id }) => !approvalIds.includes(id)),
-    };
+    this.#sources = { ...this.#sources, approvals };
+    const left = approvals.some(({ workflowId }) => workflowId === item.approval?.id);
+    const ids = item.notification ? [item.notification.id] : left ? [] : (item.asked ?? []);
+    if (ids.length > 0) {
+      await this.dismiss(ids);
+    }
   }
 }
 

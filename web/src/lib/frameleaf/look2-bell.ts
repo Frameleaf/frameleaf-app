@@ -6,7 +6,7 @@ import {
   type SharedSpacePreviewResponseDto,
   type WorkflowApprovalResponseDto,
 } from '@frameleaf/sdk';
-import { approvalGroups, type ApprovalGroup } from '$lib/frameleaf/automations';
+import { approvalGroups, type ApprovalGroup } from '$lib/frameleaf/automation-approvals';
 import { householdInviteShareId } from '$lib/frameleaf/linked-households';
 import { notificationKind, type NotificationKind } from '$lib/frameleaf/notification-kind';
 import { notificationPayload } from '$lib/frameleaf/notification-open';
@@ -28,6 +28,8 @@ export type BellItem = {
   space?: SharedSpacePreviewResponseDto;
   household?: HouseholdInboundShareDto;
   approval?: ApprovalGroup;
+  /** The "is asking first" notifications `approval` stands for; they go once it is answered. */
+  asked?: string[];
 };
 
 export type BellSources = {
@@ -53,11 +55,13 @@ export const bellTone = ({ notification }: BellItem) => notification && TONES[no
 
 export const bellItems = ({ notifications, spaces, households, approvals }: BellSources): BellItem[] => {
   const groups = approvalGroups(approvals, []);
-  const asking = new Set<unknown>(groups.map(({ id }) => id));
+  const asked = new Map<unknown, string[]>(groups.map(({ id }) => [id, []]));
   const items = notifications.flatMap((notification): BellItem[] => {
     const facts = factsOf(notification);
     // "X is asking first" is the row with its answers instead.
-    if (facts.kind === 'automation' && asking.has(facts.workflowId)) {
+    const row = facts.kind === 'automation' && asked.get(facts.workflowId);
+    if (row) {
+      row.push(notification.id);
       return [];
     }
     const shareId = householdInviteShareId(notification.data);
@@ -70,7 +74,7 @@ export const bellItems = ({ notifications, spaces, households, approvals }: Bell
       {
         id: notification.id,
         kind: notificationKind(notification),
-        // The server takes a failed backup's notice away once one succeeds.
+        // The server takes the notice away once the same kind of run succeeds: a backup, its check, a restore.
         needs: !!household || !!space || notification.type === NotificationType.BackupFailed,
         read: !!notification.readAt,
         at: notification.createdAt,
@@ -82,7 +86,15 @@ export const bellItems = ({ notifications, spaces, households, approvals }: Bell
   });
   for (const approval of groups) {
     const at = approval.requests.map(({ askedAt }) => askedAt).sort()[0];
-    items.push({ id: `approval:${approval.id}`, kind: 'approval', needs: true, read: false, at, approval });
+    items.push({
+      id: `approval:${approval.id}`,
+      kind: 'approval',
+      needs: true,
+      read: false,
+      at,
+      approval,
+      asked: asked.get(approval.id),
+    });
   }
   return items.sort((a, b) => b.at.localeCompare(a.at));
 };

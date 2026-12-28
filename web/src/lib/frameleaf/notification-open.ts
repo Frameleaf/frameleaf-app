@@ -1,6 +1,7 @@
 import { NotificationType, type NotificationDto } from '@frameleaf/sdk';
 import { goto } from '$app/navigation';
 import { OpenQueryParam } from '$lib/constants';
+import { look } from '$lib/frameleaf/look.svelte';
 import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { Route } from '$lib/route';
 import { withBase } from '$lib/utils/base-path';
@@ -63,9 +64,13 @@ export const openNotification = async (entry: NotificationDto) => {
     }
 
     case NotificationType.BackupFailed: {
-      const payload = entry.data && typeof entry.data === 'object' ? (entry.data as { kind?: unknown }) : undefined;
+      const payload = notificationPayload(entry.data);
       if (payload?.kind === 'library-snapshot-failed') {
         await goto(backupPageUrl('local'));
+      } else if (look.isV2) {
+        // the rest are Cloud Backup's: a restore or its drill, or a backup, its check or clean-up (FL-2491)
+        const isRestore = /^cloud-backup:(?:restore|drill)/.test(String(payload?.dedupeKey));
+        await goto(backupPageUrl(isRestore ? 'restore' : 'cloud'));
       }
       break;
     }

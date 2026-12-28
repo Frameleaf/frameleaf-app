@@ -81,6 +81,7 @@
     href,
     computersHref,
     overnightHref,
+    busy = false,
     onPauseAll,
     onResumeAll,
     onFeature,
@@ -109,6 +110,8 @@
     href: (name: QueueName, tab?: JobTab) => string;
     computersHref: string;
     overnightHref: string;
+    /** 2.0: a pause or start is on its way to the server (FL-2491). */
+    busy?: boolean;
     onPauseAll: () => void;
     onResumeAll: () => void;
     onFeature: (feature: WorkFeature, action: FeatureAction) => void;
@@ -323,12 +326,12 @@
     {:else}
       <!-- FL-2108: a feature that is partly paused offers both -->
       {#if state === 'paused' || held > 0}
-        <MenuItem onSelect={() => onFeature(feature, 'resume')}>
+        <MenuItem disabled={busy} onSelect={() => onFeature(feature, 'resume')}>
           <Icon icon={mdiPlay} size="16" aria-hidden />{$t('frameleaf_bgwork_resume')}
         </MenuItem>
       {/if}
       {#if state !== 'paused'}
-        <MenuItem onSelect={() => onFeature(feature, 'pause')}>
+        <MenuItem disabled={busy} onSelect={() => onFeature(feature, 'pause')}>
           <Icon icon={mdiPause} size="16" aria-hidden />{$t('frameleaf_bgwork_pause')}
         </MenuItem>
       {/if}
@@ -392,13 +395,13 @@
   >
     {#snippet actions()}
       {#if pausedCount > 0}
-        <Button variant={allPaused ? 'primary' : 'default'} onclick={onResumeAll}>
+        <Button variant={allPaused ? 'primary' : 'default'} disabled={busy} onclick={onResumeAll}>
           <Icon icon={mdiPlay} size="1rem" aria-hidden />
           {$t('frameleaf_bgwork_resume_all', { values: { count: pausedCount } })}
         </Button>
       {/if}
       {#if !allPaused}
-        <Button onclick={onPauseAll}>
+        <Button disabled={busy} onclick={onPauseAll}>
           <Icon icon={mdiPause} size="1rem" aria-hidden />{$t('frameleaf_bgwork_pause_all')}
         </Button>
       {/if}

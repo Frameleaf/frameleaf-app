@@ -49,7 +49,7 @@ describe('the 2.0 bell (FL-2491)', () => {
     const approval = { id: 'p1', workflowId: 'w1', workflowName: 'Tidy', askedAt: '2026-12-28T09:00:00.000Z' };
     const items = from({ notifications: [asks], approvals: [approval as never] });
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ kind: 'approval', needs: true });
+    expect(items[0]).toMatchObject({ kind: 'approval', needs: true, asked: ['asks'] });
     expect(from({ notifications: [asks] })).toHaveLength(1);
   });
 

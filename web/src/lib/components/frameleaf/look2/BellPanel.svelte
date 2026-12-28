@@ -24,6 +24,7 @@
   import { openNotification } from '$lib/frameleaf/notification-open';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
@@ -139,19 +140,30 @@
       busy.delete(item.id);
     }
   };
-  const said = (description: string, undo?: () => Promise<unknown>) =>
-    toastManager.primary({
-      description,
-      ...(undo && {
-        button: (close: () => void) => ({
-          label: $t('undo'),
-          onclick: () => {
-            close();
-            void undo().catch((error: unknown) => handleError(error, $t('errors.something_went_wrong')));
-          },
-        }),
-      }),
-    });
+  /** What was just done and can be taken back. The toast says it too, but Tab stays inside the panel. */
+  let undoable = $state.raw<{ words: string; undo: () => void }>();
+  const said = (words: string, undo?: () => Promise<unknown>) => {
+    if (!undo) {
+      undoable = undefined;
+      toastManager.primary(words);
+      return;
+    }
+    const isCurrentSession = authManager.captureSession();
+    const offer = {
+      words,
+      undo: () => {
+        if (undoable === offer) {
+          undoable = undefined;
+          panel?.focus();
+        }
+        if (isCurrentSession()) {
+          void undo().catch((error: unknown) => handleError(error, $t('errors.something_went_wrong')));
+        }
+      },
+    };
+    undoable = offer;
+    toastUndo(words, offer.undo);
+  };
 
   const answer = async (item: BellItem, run: () => Promise<unknown>, words: string, failed: string) => {
     if (await change(item, run, failed)) {
@@ -294,8 +306,8 @@
   };
   const dismiss = async (item: BellItem) => {
     panel?.focus();
-    if (await change(item, () => look2Bell.dismiss(item.id), $t('errors.frameleaf_notification_dismiss_failed'))) {
-      said($t('frameleaf_bell_dismissed'), () => look2Bell.restore(item.id));
+    if (await change(item, () => look2Bell.dismiss([item.id]), $t('errors.frameleaf_notification_dismiss_failed'))) {
+      said($t('frameleaf_bell_dismissed'), () => look2Bell.restore([item.id]));
     }
   };
 
@@ -417,6 +429,12 @@
           {$t(`frameleaf_bell_show_${id}` as Translations)}{#if count > 0}<small>{count}</small>{/if}
         </button>
       {/each}
+    </div>
+  {/if}
+  {#if undoable}
+    <div class="fl2-bell-undo">
+      <span>{undoable.words}</span>
+      <Button onclick={undoable.undo}>{$t('undo')}</Button>
     </div>
   {/if}
   <div class="fl2-bell-body">

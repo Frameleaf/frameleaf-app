@@ -682,15 +682,11 @@ describe('Frameleaf Activity page', () => {
       );
       expect(screen.queryByText(/stage|prerequisite|queue/i)).not.toBeInTheDocument();
 
-      // Pause all is a request to the server for every task that can pause; the rows wait for its answer.
+      // Pause all is one request to the server, the one Settings' Resume all takes back; the rows wait for its answer.
       await fireEvent.click(screen.getByRole('button', { name: 'Pause all' }));
       await vi.waitFor(() =>
-        expect(sdkMock.updateQueue).toHaveBeenCalledWith({
-          name: QueueName.ThumbnailGeneration,
-          queueUpdateDto: { isPaused: true },
-        }),
+        expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: true } }),
       );
-      expect(sdkMock.updateQueue).not.toHaveBeenCalledWith(expect.objectContaining({ name: QueueName.BackgroundTask }));
       expect(within(rows[0]).getByText('70 of 100')).toBeInTheDocument();
 
       // A feature's own control resumes just its tasks, once the page is done asking.

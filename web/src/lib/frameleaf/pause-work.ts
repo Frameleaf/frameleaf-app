@@ -1,5 +1,5 @@
-import { updateQueue, updateSpeechWork, type QueueName, type RunningJobsResponseDto } from '@frameleaf/sdk';
-import { JOB_QUEUES, jobQueue } from '$lib/frameleaf/job-queues';
+import { updateQueue, updateQueues, updateSpeechWork, type QueueName } from '@frameleaf/sdk';
+import { jobQueue } from '$lib/frameleaf/job-queues';
 import type { WorkFeature } from '$lib/frameleaf/work-features';
 
 const setTasksPaused = async (names: readonly QueueName[], isPaused: boolean) => {
@@ -9,18 +9,10 @@ const setTasksPaused = async (names: readonly QueueName[], isPaused: boolean) =>
 };
 
 /**
- * Pause or start everything the server does in the background: every task that can pause, and listening to videos
- * where somebody uses it (FL-2491). What is running finishes first.
+ * Pause everything the server does in the background, or start everything that is paused, finding spoken words
+ * included. One request, so whatever one page paused, any other page starts again (FL-2491).
  */
-export const setAllWorkPaused = async (isPaused: boolean, spokenWords?: RunningJobsResponseDto['spokenWords']) => {
-  await setTasksPaused(
-    JOB_QUEUES.filter((queue) => queue.canPause).map(({ name }) => name),
-    isPaused,
-  );
-  if (spokenWords) {
-    await updateSpeechWork({ speechWorkUpdateDto: { isPaused } });
-  }
-};
+export const setAllWorkPaused = (isPaused: boolean) => updateQueues({ queueUpdateAllDto: { isPaused } });
 
 /** One feature's own pause: its tasks that can pause, or listening to videos. */
 export const setFeaturePaused = (feature: WorkFeature, isPaused: boolean) =>

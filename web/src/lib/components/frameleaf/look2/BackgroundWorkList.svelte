@@ -38,7 +38,7 @@
     everyday,
     summary,
     spokenWords,
-    spokenBusy,
+    busy,
     start,
     computersHref,
     onFeature,
@@ -51,7 +51,8 @@
     /** The server's own summary, for the time left; null while the page shows one account's counts. */
     summary: DurableRunningJobs | null;
     spokenWords: SpokenWordsWork | null;
-    spokenBusy: boolean;
+    /** A pause or start is on its way to the server; another press would be lost. */
+    busy: boolean;
     /** The feature the page was opened for. */
     start: WorkFeatureId | undefined;
     computersHref: string;
@@ -238,7 +239,7 @@
         <button
           type="button"
           class="fl2-bw-act"
-          disabled={feature.id === 'spoken' && spokenBusy}
+          disabled={busy}
           aria-label={$t(
             row.paused
               ? 'frameleaf_jobs_resume_named'

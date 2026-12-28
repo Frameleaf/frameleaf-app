@@ -131,9 +131,31 @@ describe('Background Work in 2.0 (FL-2491)', () => {
     await waitFor(() =>
       expect(sdkMock.updateSpeechWork).toHaveBeenCalledWith({ speechWorkUpdateDto: { isPaused: true } }),
     );
-    sdkMock.updateSpeechWork.mockClear();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause everything' })).toBeEnabled());
     await fireEvent.click(screen.getByRole('button', { name: 'Pause everything' }));
-    await waitFor(() => expect(sdkMock.updateSpeechWork).toHaveBeenCalled());
+    await waitFor(() => expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: true } }));
+  });
+
+  it('takes one press at a time: the other buttons wait instead of doing nothing', async () => {
+    look.isAdvanced = true;
+    let answer = () => {};
+    sdkMock.updateQueue.mockReturnValue(new Promise((resolve) => (answer = () => resolve({} as never))) as never);
+    await mount();
+    const resume = screen.getByRole('button', { name: 'Resume Text, documents & receipts' });
+    const others = () => [
+      screen.getByRole('button', { name: 'Start Visual search now' }),
+      screen.getByRole('button', { name: 'Pause Spoken Words' }),
+      screen.getByRole('button', { name: 'Pause everything' }),
+    ];
+    await fireEvent.click(resume);
+    for (const button of [resume, ...others()]) {
+      expect(button).toBeDisabled();
+    }
+    answer();
+    await waitFor(() => expect(resume).toBeEnabled());
+    for (const button of others()) {
+      expect(button).toBeEnabled();
+    }
   });
 
   it('opens each feature to its tasks in Advanced, and finds one', async () => {
