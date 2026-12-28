@@ -634,6 +634,22 @@ describe('LibraryRail', () => {
     expect(await screen.findByRole('link', { name: /Settings.*Library care: 3 things/ })).toBeInTheDocument();
   });
 
+  it('counts only missing originals on Settings, not XMP files or previews (FL-2465)', async () => {
+    authManager.setUser(userAdminFactory.build({ isAdmin: true }));
+    sidebar({});
+    sdkMock.getIntegrityOverview.mockResolvedValue({
+      missing: 9,
+      missingKinds: { originals: 1, sidecars: 3, remakeable: 5 },
+      damaged: 2,
+      unreadable: 0,
+      stray: 1,
+    } as never);
+    careAttention.set(5);
+    render(LibraryRail);
+    eventManager.emit('SessionLocked');
+    expect(await screen.findByRole('link', { name: /Settings.*Library care: 4 things/ })).toBeInTheDocument();
+  });
+
   it('lists the spaces in Shared, as many as the account chose and always the open one (FL-2069)', async () => {
     const space = (id: string) => ({
       album: albumFactory.build({ id, albumName: `Space ${id}`, kind: AlbumKind.Space, parentId: null }),

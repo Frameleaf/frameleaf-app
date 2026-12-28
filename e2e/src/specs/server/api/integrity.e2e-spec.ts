@@ -496,7 +496,7 @@ describe('/admin/integrity API', () => {
       expect(res.body).toEqual(expect.objectContaining({ missing_file: 0, checksum_mismatch: 0 }));
     });
 
-    it('trashes assets with missing files via bulk delete job', { concurrent: false }, async () => {
+    it('refuses to trash every photo with a missing file at once', { concurrent: false }, async () => {
       await utils.deleteFolder(`/data/upload/${memberA.userId}`);
       await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFiles);
 
@@ -504,11 +504,24 @@ describe('/admin/integrity API', () => {
       expect(before.status).toBe(200);
       expect(before.body).toEqual(expect.objectContaining({ missing_file: 1 }));
 
-      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityMissingFilesDeleteAll);
+      const refused = await request(app)
+        .post('/jobs')
+        .set(bearer(adminSession))
+        .send({ name: ManualJobName.IntegrityMissingFilesDeleteAll });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toBe('Photos are moved to Trash one at a time');
 
-      const after = await fetchSummary(adminSession);
+      const after = await fetchReport(adminSession, 'missing_file');
       expect(after.status).toBe(200);
-      expect(after.body).toEqual(expect.objectContaining({ missing_file: 0 }));
+      const { items } = after.body as IntegrityReportResponseDto;
+      expect(items).toEqual([expect.objectContaining({ assetId: memberAAsset.id })]);
+      await expect(utils.getAssetInfo(memberA.accessToken, memberAAsset.id)).resolves.toEqual(
+        expect.objectContaining({ isTrashed: false }),
+      );
+
+      // one at a time still works
+      const single = await removeReport(adminSession, items[0].id);
+      expect(single.status).toBe(200);
       await expect(utils.getAssetInfo(memberA.accessToken, memberAAsset.id)).resolves.toEqual(
         expect.objectContaining({ isTrashed: true }),
       );
@@ -531,7 +544,7 @@ describe('/admin/integrity API', () => {
       expect(res.body).toEqual(expect.objectContaining({ checksum_mismatch: 0 }));
     });
 
-    it('trashes assets with mismatched checksums via bulk delete job', { concurrent: false }, async () => {
+    it('refuses to trash every damaged photo at once', { concurrent: false }, async () => {
       await utils.truncateFolder(`/data/upload/${memberB.userId}`);
       await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatch);
 
@@ -539,11 +552,24 @@ describe('/admin/integrity API', () => {
       expect(before.status).toBe(200);
       expect(before.body).toEqual(expect.objectContaining({ checksum_mismatch: 1 }));
 
-      await enqueueAndDrainIntegrity(adminSession.accessToken, ManualJobName.IntegrityChecksumMismatchDeleteAll);
+      const refused = await request(app)
+        .post('/jobs')
+        .set(bearer(adminSession))
+        .send({ name: ManualJobName.IntegrityChecksumMismatchDeleteAll });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toBe('Photos are moved to Trash one at a time');
 
-      const after = await fetchSummary(adminSession);
+      const after = await fetchReport(adminSession, 'checksum_mismatch');
       expect(after.status).toBe(200);
-      expect(after.body).toEqual(expect.objectContaining({ checksum_mismatch: 0 }));
+      const { items } = after.body as IntegrityReportResponseDto;
+      expect(items).toEqual([expect.objectContaining({ assetId: memberBAsset.id })]);
+      await expect(utils.getAssetInfo(memberB.accessToken, memberBAsset.id)).resolves.toEqual(
+        expect.objectContaining({ isTrashed: false }),
+      );
+
+      // one at a time still works
+      const single = await removeReport(adminSession, items[0].id);
+      expect(single.status).toBe(200);
       await expect(utils.getAssetInfo(memberB.accessToken, memberBAsset.id)).resolves.toEqual(
         expect.objectContaining({ isTrashed: true }),
       );

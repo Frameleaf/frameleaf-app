@@ -425,26 +425,13 @@ function runIntegrityServiceSpecs() {
       expect(mocks.asset.updateAll).not.toHaveBeenCalled();
     });
 
-    it('Delete all trashes only the items whose originals are not sealed', async () => {
-      mocks.asset.getByIds.mockResolvedValue([
-        { id: 'sealed-asset', originalPath: sealed },
-        { id: 'plain-asset', originalPath: '/data/library/plain.jpg' },
-      ] as never);
+    it('Delete all never removes an untracked sealed file', async () => {
       mocks.integrityReport.getTrackedPaths.mockResolvedValue([]);
 
       await sut.handleDeleteIntegrityReports({
-        reports: [
-          { id: 'sealed-report', assetId: 'sealed-asset', fileAssetId: null, path: sealed },
-          { id: 'plain-report', assetId: 'plain-asset', fileAssetId: null, path: '/data/library/plain.jpg' },
-          { id: 'orphan-report', assetId: null, fileAssetId: null, path: sealed },
-        ],
+        reports: [{ id: 'orphan-report', assetId: null, fileAssetId: null, path: sealed }],
       });
 
-      expect(mocks.asset.updateAll).toHaveBeenCalledExactlyOnceWith(['plain-asset'], expect.anything());
-      expect(mocks.event.emit).toHaveBeenCalledWith('AssetTrashAll', { assetIds: ['plain-asset'], userId: '' });
-      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['sealed-report']);
-      expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['plain-report']);
-      // an untracked sealed file is never unlinked or moved
       expect(mocks.physicalFile.deleteUnreferencedPath).not.toHaveBeenCalled();
     });
 
@@ -1238,6 +1225,23 @@ function runIntegrityServiceSpecs() {
       });
       expect(mocks.storage.unlink).toHaveBeenCalledExactlyOnceWith(unreferenced);
       expect(mocks.integrityReport.deleteByIds).toHaveBeenCalledWith(['tracked-rep', 'untracked-rep']);
+    });
+
+    it('trashes nothing and keeps the findings, even from a job queued before an upgrade (FL-2465)', async () => {
+      const result = await sut.handleDeleteIntegrityReports({
+        reports: [
+          { id: 'photo', assetId: 'asset-1', fileAssetId: null, path: '/data/upload/u/IMG_1.JPG' },
+          { id: 'preview', assetId: null, fileAssetId: 'file-1', path: preview },
+        ],
+      });
+
+      // the queue's history says it was skipped, not that the list was dealt with
+      expect(result).toBe(JobStatus.Skipped);
+      expect(mocks.asset.updateAll).not.toHaveBeenCalled();
+      expect(mocks.asset.deleteFiles).not.toHaveBeenCalled();
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetTrashAll', expect.anything());
+      expect(mocks.storage.unlink).not.toHaveBeenCalled();
+      expect(mocks.integrityReport.deleteByIds).not.toHaveBeenCalled();
     });
 
     it('keeps real media and its report, and deletes a preview Frameleaf made', async () => {

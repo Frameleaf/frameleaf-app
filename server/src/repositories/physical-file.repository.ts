@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { join, normalize, parse } from 'node:path';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { FindingStep } from 'src/utils/file-steps.js';
 import type { ReleasingPublicationRole } from 'src/utils/studio-import-reference-roles.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -11,6 +12,7 @@ import {
   AssetFileType,
   AssetStatus,
   AssetType,
+  AssetVisibility,
   DatabaseLock,
   MediaOperationCheckpointState,
   PhysicalFileType,
@@ -21,11 +23,13 @@ import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
 import { PhysicalFileTable } from 'src/schema/tables/physical-file.table.js';
 import { sweepAttemptOutputs } from 'src/utils/attempt-sweep.js';
-import { asUuid } from 'src/utils/database.js';
+import { asUuid, hiddenFromSession } from 'src/utils/database.js';
 import { isSameDirectoryEntry } from 'src/utils/file-identity.js';
+import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { libraryPathOnRelink } from 'src/utils/library-path.js';
 import { encryptsFilesOf, holdsEncryptedOriginal } from 'src/utils/locked-encryption-set.js';
 import { isLockedPath } from 'src/utils/locked-read.js';
+import { isNotLocked } from 'src/utils/locked.js';
 import { LIBRARY_CARE_FOLDER } from 'src/utils/media-health-roots.js';
 
 type PhysicalFile = Selectable<PhysicalFileTable>;
@@ -991,6 +995,38 @@ export class PhysicalFileRepository {
       LIMIT 1`.execute(kysely);
     return rows.length > 0;
   }
+  /**
+   * FL-2465: one photo of the signed-in person's own that uses `assetId`'s original too and that this session
+   * shows them, to say which photo is in the way of an Undo. Never one that is Locked, hidden or in the trash,
+   * and never another account's: `isOriginalShared` alone says that there is one.
+   */
+  async getOwnOriginalSharer(auth: AuthDto, assetId: string): Promise<{ id: string; name: string } | undefined> {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('asset as shared', (join) =>
+        join
+          .on('shared.id', '=', asUuid(assetId))
+          .on((eb) =>
+            eb.or([
+              eb('asset.originalPath', '=', eb.ref('shared.originalPath')),
+              eb('asset.physicalOriginalFileId', '=', eb.ref('shared.physicalOriginalFileId')),
+            ]),
+          ),
+      )
+      .where('asset.id', '!=', asUuid(assetId))
+      .where('asset.ownerId', '=', auth.user.id)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.status', '=', AssetStatus.Active)
+      .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .where(isNotLocked('asset'))
+      .where(sql<boolean>`not ${hiddenFromSession(getHiddenContentQueryOptions(auth))}`)
+      .select(['asset.id', 'asset.originalFileName as name'])
+      .orderBy('asset.createdAt')
+      .orderBy('asset.id')
+      .limit(1)
+      .executeTakeFirst();
+  }
+
   /**
    * Media health: a verified copy of an asset's lost original (a re-upload, or an untracked file found
    * in the owner's storage) becomes its original again. Every record that pointed at the lost file

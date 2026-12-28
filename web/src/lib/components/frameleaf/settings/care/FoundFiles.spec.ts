@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
+import { Route } from '$lib/route';
 import en from '../../../../../../../i18n/en.json';
 import FoundFiles from './FoundFiles.svelte';
 
@@ -221,6 +222,55 @@ describe('FoundFiles (FL-1533)', () => {
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(sdkMock.undoFoundFile).toHaveBeenCalledExactlyOnceWith({ id: 'img-3310' }));
     expect(await screen.findByText(/listed as missing again/)).toBeInTheDocument();
+  });
+
+  describe('FL-2465: Undo refused because another photo uses the same file', () => {
+    const refuse = async (data: Record<string, unknown>, status = 409) => {
+      sdkMock.isHttpError.mockReturnValue(true);
+      sdkMock.getFoundFile.mockResolvedValue({
+        ...backFile,
+        previousPath: '/data/library/taylor/IMG_3310.jpg',
+        steps: [],
+      });
+      sdkMock.undoFoundFile.mockRejectedValue(Object.assign(new Error('refused'), { status, data }));
+      await show();
+      await tab(/Put back · 1/);
+      await fireEvent.click(screen.getByRole('button', { name: 'What happened to img-3310.jpg' }));
+      const dialog = await screen.findByRole('dialog', { name: 'img-3310.jpg' });
+      await fireEvent.click(await within(dialog).findByRole('button', { name: 'Undo' }));
+      return within(dialog);
+    };
+    const title = 'This can’t be undone, because another photo uses the same file';
+
+    it('names the person’s own photo and opens it', async () => {
+      const dialog = await refuse({ code: 'original_shared', usedBy: { id: 'asset-2', name: 'IMG_9001.jpg' } });
+      expect(await dialog.findByText(title)).toBeInTheDocument();
+      expect(
+        dialog.getByText(
+          'IMG_9001.jpg uses this file too. Undoing would leave that photo without its file. Nothing was changed.',
+        ),
+      ).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: 'Undo' })).toBeDisabled();
+      await fireEvent.click(dialog.getByRole('button', { name: 'See that photo' }));
+      expect(navigation.goto).toHaveBeenCalledWith(Route.viewAsset({ id: 'asset-2' }));
+    });
+
+    it('says only that there is another photo when it is not one to show', async () => {
+      const dialog = await refuse({ code: 'original_shared' });
+      expect(await dialog.findByText(title)).toBeInTheDocument();
+      expect(
+        dialog.getByText('Undoing would leave the other photo without its file. Nothing was changed.'),
+      ).toBeInTheDocument();
+      expect(dialog.queryByRole('button', { name: 'See that photo' })).toBeNull();
+      expect(dialog.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    });
+
+    it('keeps the general words for any other failure, and Undo can be tried again', async () => {
+      const dialog = await refuse({ message: 'changed since' }, 400);
+      expect(await dialog.findByText(en.frameleaf_found_failed)).toBeInTheDocument();
+      expect(dialog.queryByText(title)).toBeNull();
+      expect(dialog.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    });
   });
 
   it('FL-2054: names the check that found a file, and where an undone file is now', async () => {

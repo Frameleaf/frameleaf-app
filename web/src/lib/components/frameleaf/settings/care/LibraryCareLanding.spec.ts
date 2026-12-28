@@ -320,6 +320,17 @@ describe('Library care landing (FL-366)', () => {
     expect(getSummary).toHaveBeenCalledWith({ allAccounts: true });
   });
 
+  it('does not say nothing is wrong when only XMP files are missing (FL-2465)', async () => {
+    vi.mocked(getIntegrityOverview).mockResolvedValue({
+      ...reports(96),
+      missingKinds: { originals: 0, sidecars: 96, remakeable: 0 },
+    } as never);
+    render(LibraryCareLanding);
+
+    expect(await screen.findByText('96 to look at')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing wrong')).toBeNull();
+  });
+
   it('counts a missing file both scanners found once, and lists what needs attention', async () => {
     vi.mocked(getSummary).mockResolvedValue(summary({ missing: 2, damagedConfirmed: 1 }));
     vi.mocked(getIntegrityOverview).mockResolvedValue(reports(2, 1, 1) as never);

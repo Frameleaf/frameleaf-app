@@ -37,6 +37,7 @@ import {
   livePairsWaiting,
   lookingForLivePairs,
   thingsToFixCounts,
+  fileProblemCounts,
 } from '$lib/frameleaf/library-care';
 
 const candidate = (overrides: Partial<MediaHealthCandidateDto> = {}): MediaHealthCandidateDto => ({
@@ -395,5 +396,28 @@ describe('livePairsWaiting', () => {
     expect(livePairsWaiting({ total: 3, suggestionsEnabled: false })).toBe(0);
     expect(livePairsWaiting({ total: 3, suggestionsEnabled: false }, true)).toBe(3);
     expect(livePairsWaiting(undefined)).toBe(0);
+  });
+});
+
+describe('fileProblemCounts: only originals are missing photos (FL-2465)', () => {
+  it('counts XMP files and what Frameleaf can make again apart', () => {
+    expect(
+      fileProblemCounts({
+        missing: 6012,
+        missingKinds: { originals: 3204, sidecars: 96, remakeable: 2712 },
+        damaged: 3,
+        unreadable: 1,
+      }),
+    ).toEqual({ missing: 3204, otherMissing: 2808, damaged: 2, unreadable: 1, total: 3207 });
+  });
+
+  it('uses the whole count where the kinds are not known', () => {
+    expect(fileProblemCounts({ missing: 6012, damaged: 0, unreadable: 0 })).toEqual({
+      missing: 6012,
+      otherMissing: 0,
+      damaged: 0,
+      unreadable: 0,
+      total: 6012,
+    });
   });
 });

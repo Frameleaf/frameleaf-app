@@ -40,7 +40,7 @@ export class UtilitiesService extends BaseService {
     return {
       duplicateGroups,
       withoutPlace,
-      missingFiles: findings.missing,
+      missingFiles: findings.missingKinds.originals,
       damagedFiles: findings.damaged,
       unusedFiles: unused ? unused.total : null,
       unusedBytes: unused ? Math.round(unused.totalBytes) : null,

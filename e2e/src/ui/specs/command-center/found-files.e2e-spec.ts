@@ -225,4 +225,51 @@ test.describe('Photos found on the drive (FL-1533)', () => {
     await expect(page).toHaveURL(/section=found-files/);
     await expect(page.getByRole('region', { name: 'Photos found on the drive' })).toBeVisible();
   });
+
+  // FL-2465: only originals are lost photos, so only they count as missing; no button takes a whole list.
+  test('File checks counts missing photos apart from their other files', async ({ context, page }) => {
+    const me = faker.string.uuid();
+    await setupBaseMockApiRoutes(context, me);
+    await setupFoundFilesMocks(context, me);
+    const at = '2026-11-12T08:40:00.000Z';
+    const kinds = { originals: 14, sidecars: 212, remakeable: 5774 };
+    await context.route('**/api/admin/integrity/summary', (route) =>
+      route.fulfill(json({ missing_file: 6000, untracked_file: 0, checksum_mismatch: 0 })),
+    );
+    await context.route('**/api/admin/integrity/overview', (route) =>
+      route.fulfill(
+        json({
+          missing: kinds.originals + kinds.sidecars + kinds.remakeable,
+          missingKinds: kinds,
+          damaged: 0,
+          unreadable: 0,
+          stray: 0,
+          rawToMatch: 0,
+          unreachable: [],
+          running: [],
+          history: ['missing_file', 'untracked_file', 'checksum_mismatch'].map((type) => ({
+            type,
+            startedAt: at,
+            finishedAt: at,
+            outcome: 'completed',
+            found: 0,
+            checked: 40_000,
+          })),
+        }),
+      ),
+    );
+    await page.goto('/user-settings?area=care&section=integrity-checks');
+
+    await expect(page.getByRole('heading', { name: '14 photos and videos are missing' })).toBeVisible();
+    await expect(page.getByText('212 XMP files')).toBeVisible();
+    await expect(page.getByText('5,774 files Frameleaf can make again')).toBeVisible();
+    await expect(page.getByRole('button', { name: /to Trash|delete/i })).toHaveCount(0);
+    await shot(page, '6-missing-kinds');
+
+    kinds.originals = 0;
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Missing Files' })).toBeVisible();
+    await expect(page.getByText(/photos and videos are missing|Every file is present/)).toHaveCount(0);
+    await shot(page, '7-only-other-files-missing');
+  });
 });

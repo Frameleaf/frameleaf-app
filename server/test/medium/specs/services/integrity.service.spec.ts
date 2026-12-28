@@ -1735,7 +1735,7 @@ describe(IntegrityService.name, () => {
       await expect(sut.handleDeleteIntegrityReports({ reports: [] })).resolves.toBe(JobStatus.Success);
     });
 
-    it('trashes assets, removes asset_file rows, unlinks untracked files, and clears all report rows', async () => {
+    it('never trashes a photo or drops a preview from a whole list, and still clears what Frameleaf made (FL-2465)', async () => {
       StorageCore.setMediaLocation('/data');
       const untracked = `/data/thumbs/u/a1/b2/${randomUUID()}_preview.jpeg`;
       const { sut, ctx } = createHarness();
@@ -1789,24 +1789,24 @@ describe(IntegrityService.name, () => {
         ],
       });
 
-      expect(eventMock.emit).toHaveBeenCalledWith('AssetTrashAll', {
-        assetIds: [checksumAsset.id, missingAsset.id],
-        userId: '',
-      });
-      expect(storageMock.unlink).toHaveBeenCalledWith(untracked);
+      expect(eventMock.emit).not.toHaveBeenCalledWith('AssetTrashAll', expect.anything());
+      expect(storageMock.unlink).toHaveBeenCalledExactlyOnceWith(untracked);
 
       await expect(
         ctx.get(AssetRepository).getByIds([checksumAsset.id, missingAsset.id, thumbOwnerAsset.id]),
       ).resolves.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: checksumAsset.id, status: 'trashed' }),
-          expect.objectContaining({ id: missingAsset.id, status: 'trashed' }),
+          expect.objectContaining({ id: checksumAsset.id, status: 'active' }),
+          expect.objectContaining({ id: missingAsset.id, status: 'active' }),
           expect.objectContaining({ id: thumbOwnerAsset.id, status: 'active' }),
         ]),
       );
 
-      await expect(database.selectFrom('asset_file').execute()).resolves.toEqual([]);
-      await expect(database.selectFrom('integrity_report').execute()).resolves.toEqual([]);
+      await expect(database.selectFrom('asset_file').select('id').execute()).resolves.toEqual([{ id: thumbId }]);
+      const left = await database.selectFrom('integrity_report').select('id').execute();
+      expect(left.map(({ id }) => id).toSorted()).toEqual(
+        [checksumReport.id, missingAssetReport.id, missingThumbReport.id].toSorted(),
+      );
     });
   });
 });

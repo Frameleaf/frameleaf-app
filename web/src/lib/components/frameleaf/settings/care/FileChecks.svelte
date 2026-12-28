@@ -12,8 +12,9 @@
    * settings are on.
    *
    * What was found is listed with its fixes in order of safety: finding the file again or restoring
-   * it, then "Clear this list" (forgets the findings, touches nothing), then the destructive action
-   * named for what it does, whose confirmation carries the count.
+   * it, then "Clear this list" (forgets the findings, touches nothing). FL-2465: nothing here moves a
+   * whole list to Trash; a photo goes there one at a time, from its own page. Missing files are counted
+   * by kind: only originals are lost photos, so only they count as missing.
    *
    * FL-520: the counts and the "drive unplugged" signal come from the server's one source of findings
    * (`getIntegrityOverview`): a folder of originals whose drive or share cannot be reached is said as such,
@@ -71,11 +72,7 @@
   import { utilitiesUrl } from '$lib/frameleaf/utilities';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
-  import {
-    handleClearIntegrityReports,
-    handleDismissIntegrityReport,
-    handleRemoveAllIntegrityReportItems,
-  } from '$lib/services/integrity.service';
+  import { handleClearIntegrityReports, handleDismissIntegrityReport } from '$lib/services/integrity.service';
   import { handleCreateJob } from '$lib/services/job.service';
   import { handleError } from '$lib/utils/handle-error';
   import { locale } from '$lib/stores/preferences.store';
@@ -117,11 +114,14 @@
     mdiContentCopy,
     mdiDownload,
     mdiFileAlertOutline,
+    mdiFileDocumentOutline,
     mdiFileHidden,
     mdiFileQuestionOutline,
     mdiFolderAlertOutline,
     mdiHarddiskRemove,
+    mdiImageOffOutline,
     mdiImageSearchOutline,
+    mdiImageSizeSelectLarge,
     mdiImageSyncOutline,
     mdiMagnify,
     mdiPlayOutline,
@@ -308,12 +308,16 @@
       },
     ),
   );
-  const { missing, damaged, unreadable } = $derived(problemCounts);
+  const { missing, otherMissing, damaged, unreadable } = $derived(problemCounts);
   const stray = $derived(count(IntegrityReport.UntrackedFile));
   const problems = $derived(problemCounts.total);
   /** FL-520: a folder of originals the server cannot reach (a drive unplugged, a share not mounted). */
   const unreachable = $derived(unreachableFolder(overview?.unreachable ?? []));
   const unplugged = $derived(unreachable ? unreachable.name || unreachable.path : undefined);
+  /** FL-2465: the missing files are told apart by kind, unless a drive that is away holds them all. */
+  const split = $derived(otherMissing > 0 && !unplugged);
+  const kinds = $derived(overview?.missingKinds ?? { sidecars: 0, remakeable: 0 });
+  const allMissing = $derived(missing + otherMissing);
   const rawToMatch = $derived(overview?.rawToMatch ?? 0);
 
   const lastRun = (type: IntegrityReport) => runs?.[type] ?? null;
@@ -329,7 +333,7 @@
   const foundSpare = $derived(foundFiles?.spare ?? 0);
   const foundNeeds = $derived(foundFiles?.needs ?? 0);
   const foundTotal = $derived(foundPhotos + foundSpare + foundNeeds);
-  const neverChecked = $derived(!lastChecked && problems + stray === 0);
+  const neverChecked = $derived(!lastChecked && problems + otherMissing + stray === 0);
 
   const when = (value: Date | string, sentence = false) => {
     const said = backupWhen(new Date(value), { locale: $locale, sentence });
@@ -359,17 +363,28 @@
         return {
           tone: 'bad',
           icon: mdiHarddiskRemove,
-          title: $t('frameleaf_care_fc_hero_unplugged', { values: { count: unreachable?.missing ?? missing } }),
+          title: $t('frameleaf_care_fc_hero_unplugged', { values: { count: unreachable?.missing ?? allMissing } }),
           body: $t('frameleaf_care_fc_hero_unplugged_body', { values: { folder: unplugged } }),
         };
       }
       if (problems > 0) {
+        const onlyMissing = split && missing === problems;
         return {
           tone: 'warn',
           icon: mdiShieldAlertOutline,
-          title: $t('frameleaf_care_fc_hero_attention', { values: { count: problems } }),
+          title: onlyMissing
+            ? $t('frameleaf_care_fc_hero_missing', { values: { count: missing } })
+            : $t('frameleaf_care_fc_hero_attention', { values: { count: problems } }),
           body: [
-            missing + damaged > 0 ? $t('frameleaf_care_fc_hero_attention_body', { values: { missing, damaged } }) : '',
+            // beside other missing files "No file is missing" would be untrue; the title counts the damaged ones
+            missing + damaged > 0 && !onlyMissing && !(split && missing === 0)
+              ? $t('frameleaf_care_fc_hero_attention_body', { values: { missing, damaged } })
+              : '',
+            split
+              ? $t(missing > 0 ? 'frameleaf_care_fc_hero_other_missing' : 'frameleaf_care_fc_hero_only_other_missing', {
+                  values: { count: otherMissing },
+                })
+              : '',
             unreadable > 0 ? $t('frameleaf_care_files_unreadable_body', { values: { count: unreadable } }) : '',
             stray > 0 ? $t('frameleaf_care_fc_hero_attention_stray', { values: { count: stray } }) : '',
             $t('frameleaf_care_fc_hero_nothing_removed'),
@@ -389,10 +404,12 @@
       return {
         tone: 'good',
         icon: mdiShieldCheckOutline,
-        title: stray > 0 ? $t('frameleaf_care_fc_hero_ok_photos') : $t('frameleaf_care_fc_hero_ok'),
-        body: lastChecked
-          ? $t('frameleaf_care_fc_hero_ok_body', { values: { when: when(lastChecked, true) } })
-          : $t('frameleaf_care_fc_hero_ok_body_unknown'),
+        title: stray + otherMissing > 0 ? $t('frameleaf_care_fc_hero_ok_photos') : $t('frameleaf_care_fc_hero_ok'),
+        body: split
+          ? $t('frameleaf_care_fc_hero_only_other_missing', { values: { count: otherMissing } })
+          : lastChecked
+            ? $t('frameleaf_care_fc_hero_ok_body', { values: { when: when(lastChecked, true) } })
+            : $t('frameleaf_care_fc_hero_ok_body_unknown'),
       };
     },
   );
@@ -533,18 +550,23 @@
       utilitiesUrl(kind === IntegrityFindingKind.Missing ? 'missing-media' : 'corrupt-media', { from: 'care' }),
     );
   };
-  const actOnAll = (type: IntegrityReport) => handleRemoveAllIntegrityReportItems(type, count(type));
   const onIntegrityReportDeleted = () => void load();
 
   // ---- the check rows ----
   const checkStatus = (check: Check): { tone: KitTone; status: string; note: string } => {
     const listed =
       check.type === IntegrityReport.MissingFile
-        ? missing
+        ? unplugged
+          ? allMissing
+          : missing
         : check.type === IntegrityReport.ChecksumMismatch
           ? damaged + unreadable
           : count(check.type);
     const ran = lastRun(check.type);
+    const others =
+      split && check.type === IntegrityReport.MissingFile
+        ? $t('frameleaf_care_fc_other_missing', { values: { count: otherMissing } })
+        : undefined;
     if (!isOn(check.id)) {
       return { tone: 'off', status: $t('frameleaf_care_fc_off'), note: words(check.id, 'off') };
     }
@@ -552,7 +574,7 @@
       return {
         tone: unplugged && check.type === IntegrityReport.MissingFile ? 'bad' : 'warn',
         status: $t('frameleaf_care_fc_found', { values: { count: listed } }),
-        note: ran ? $t('frameleaf_care_fc_checked', { values: { when: when(ran) } }) : '',
+        note: others ?? (ran ? $t('frameleaf_care_fc_checked', { values: { when: when(ran) } }) : ''),
       };
     }
     if (!ran) {
@@ -565,7 +587,7 @@
     return {
       tone: 'good',
       status: words(check.id, 'none'),
-      note: $t('frameleaf_care_fc_checked', { values: { when: when(ran) } }),
+      note: others ?? $t('frameleaf_care_fc_checked', { values: { when: when(ran) } }),
     };
   };
 
@@ -647,12 +669,67 @@
       {/if}
     </Hero>
 
-    {#if missing > 0}
+    {#if split}
       <Section
-        title={$t('frameleaf_care_fc_missing_title', { values: { count: missing } })}
+        title={$t('frameleaf_care_fc_kinds_title')}
+        description={missing > 0
+          ? $t('frameleaf_care_fc_kinds_description')
+          : $t('frameleaf_care_fc_kinds_description_none')}
+      >
+        <ItemList>
+          {#if missing > 0}
+            <Item
+              icon={mdiImageOffOutline}
+              name={$t('frameleaf_care_fc_folder_count', { values: { count: missing } })}
+              detail={$t('frameleaf_care_fc_kinds_originals_detail')}
+              tone="warn"
+              status={$t('frameleaf_care_fc_kinds_originals_status')}
+            >
+              {#snippet action()}
+                <Button variant="primary" onclick={() => openTool(IntegrityFindingKind.Missing)}>
+                  {$t('frameleaf_care_fc_find_again', { values: { count: missing } })}
+                </Button>
+              {/snippet}
+            </Item>
+          {/if}
+          {#if kinds.sidecars > 0}
+            <Item
+              icon={mdiFileDocumentOutline}
+              quiet
+              name={$t('frameleaf_care_fc_kinds_sidecars', { values: { count: kinds.sidecars } })}
+              detail={$t('frameleaf_care_fc_kinds_sidecars_detail')}
+              tone="off"
+              status={$t('frameleaf_care_fc_kinds_sidecars_status')}
+            />
+          {/if}
+          {#if kinds.remakeable > 0}
+            <Item
+              icon={mdiImageSizeSelectLarge}
+              quiet
+              name={$t('frameleaf_care_fc_kinds_remakeable', { values: { count: kinds.remakeable } })}
+              detail={$t('frameleaf_care_fc_kinds_remakeable_detail')}
+              tone="off"
+              status={$t('frameleaf_care_fc_kinds_remakeable_status')}
+            />
+          {/if}
+        </ItemList>
+        {#if rawToMatch > 0}
+          <p class="hint raw">{$t('frameleaf_care_fc_raw_to_match', { values: { count: rawToMatch } })}</p>
+        {/if}
+        <div class="actions">
+          {#if missing > 0}
+            <Button onclick={() => goto(problemFiles)}>{$t('frameleaf_care_fc_kinds_see')}</Button>
+            <Button onclick={() => goto(restoreUrl('missing'))}>{$t('frameleaf_care_fc_restore')}</Button>
+          {/if}
+          {@render clearButton(IntegrityReport.MissingFile)}
+        </div>
+      </Section>
+    {:else if allMissing > 0}
+      <Section
+        title={$t('frameleaf_care_fc_missing_title', { values: { count: allMissing } })}
         description={unplugged
           ? $t('frameleaf_care_fc_missing_unplugged_description')
-          : $t('frameleaf_care_fc_missing_description', { values: { count: missing } })}
+          : $t('frameleaf_care_fc_missing_description', { values: { count: allMissing } })}
       >
         {#if unplugged}
           <Notice tone="warn" title={$t('frameleaf_care_fc_unplugged_notice')}>
@@ -665,7 +742,7 @@
             <Item
               icon={mdiFolderAlertOutline}
               name={unplugged}
-              detail={$t('frameleaf_care_fc_folder_count', { values: { count: missing } })}
+              detail={missing > 0 ? $t('frameleaf_care_fc_folder_count', { values: { count: missing } }) : undefined}
               tone="bad"
               status={$t('frameleaf_care_fc_folder_unreachable')}
             />
@@ -678,10 +755,10 @@
         {/if}
         <div class="actions">
           <Button variant="primary" onclick={() => openTool(IntegrityFindingKind.Missing)}>
-            {$t('frameleaf_care_fc_find_again', { values: { count: missing } })}
+            {$t('frameleaf_care_fc_find_again', { values: { count: allMissing } })}
           </Button>
           <Button onclick={() => goto(restoreUrl('missing'))}>{$t('frameleaf_care_fc_restore')}</Button>
-          {@render listActions(IntegrityReport.MissingFile, missing)}
+          {@render listActions(IntegrityReport.MissingFile, allMissing)}
         </div>
       </Section>
     {/if}
@@ -927,7 +1004,7 @@
       </Advanced>
       <Advanced summary={$t('frameleaf_care_fc_support')}>
         <p class="hint">{$t('frameleaf_care_fc_support_hint')}</p>
-        {#if missing + damaged + stray === 0}
+        {#if CHECKS.every((check) => count(check.type) === 0)}
           <p class="hint">{$t('frameleaf_care_fc_support_empty')}</p>
         {:else}
           <ul class="support">
@@ -971,16 +1048,17 @@
   </KitPage>
 {/if}
 
-<!-- Clearing and Trash act on these checks' own list; what Library care found is on Damaged and missing files. -->
+<!-- Clearing acts on these checks' own list; what Library care found is on Damaged and missing files. -->
 {#snippet listActions(type: IntegrityReport, total: number)}
   {#if count(type) < total}
     <Button onclick={() => goto(problemFiles)}>{$t('frameleaf_care_fc_when_problem_see_files')}</Button>
   {/if}
+  {@render clearButton(type)}
+{/snippet}
+
+{#snippet clearButton(type: IntegrityReport)}
   {#if count(type) > 0}
     <Button onclick={() => clearList(type)}>{$t('frameleaf_care_fc_clear')}</Button>
-    <Button variant="danger" onclick={() => actOnAll(type)}>
-      {$t('frameleaf_care_fc_trash', { values: { count: count(type) } })}
-    </Button>
   {/if}
 {/snippet}
 

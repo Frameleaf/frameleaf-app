@@ -63,9 +63,14 @@ const ALLOWED_FAILURE_CAUSES: Record<'retry' | 'stop', readonly RunFailureCause[
   stop: ['unsupported'],
 };
 
-const RETIRED_MANUAL_JOBS = new Set<ManualJobName>([
-  ManualJobName.PhysicalDeduplicationDryRun,
-  ManualJobName.PhysicalDeduplicationApply,
+/** Names older apps may still send, with the reason each is refused. */
+const RETIRED_MANUAL_JOBS = new Map<ManualJobName, string>([
+  // FL-413: per-account deduplication was retired in favor of automatic identical-file merging.
+  [ManualJobName.PhysicalDeduplicationDryRun, 'Replaced by identical-files-check'],
+  [ManualJobName.PhysicalDeduplicationApply, 'Replaced by identical-files-check'],
+  // FL-2465: a missing or damaged file may still come back, so no list moves its photos to Trash at once.
+  [ManualJobName.IntegrityMissingFilesDeleteAll, 'Photos are moved to Trash one at a time'],
+  [ManualJobName.IntegrityChecksumFilesDeleteAll, 'Photos are moved to Trash one at a time'],
 ]);
 
 const MANUAL_JOB_MAP = new Map<ManualJobName, () => JobItem>([
@@ -117,32 +122,18 @@ const MANUAL_JOB_MAP = new Map<ManualJobName, () => JobItem>([
     }),
   ],
   [
-    ManualJobName.IntegrityMissingFilesDeleteAll,
-    () => ({
-      name: JobName.IntegrityDeleteReportType,
-      data: { type: IntegrityReport.MissingFile },
-    }),
-  ],
-  [
     ManualJobName.IntegrityUntrackedFilesDeleteAll,
     () => ({
       name: JobName.IntegrityDeleteReportType,
       data: { type: IntegrityReport.UntrackedFile },
     }),
   ],
-  [
-    ManualJobName.IntegrityChecksumFilesDeleteAll,
-    () => ({
-      name: JobName.IntegrityDeleteReportType,
-      data: { type: IntegrityReport.ChecksumFail },
-    }),
-  ],
 ]);
 
 const resolveManualJob = (dto: JobCreateDto): JobItem => {
-  if (RETIRED_MANUAL_JOBS.has(dto.name)) {
-    // FL-413: per-account deduplication was retired in favor of automatic identical-file merging.
-    throw new BadRequestException('Replaced by identical-files-check');
+  const retired = RETIRED_MANUAL_JOBS.get(dto.name);
+  if (retired) {
+    throw new BadRequestException(retired);
   }
 
   const factory = MANUAL_JOB_MAP.get(dto.name);

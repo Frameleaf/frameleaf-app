@@ -25,6 +25,7 @@
     FoundFileOutcome,
     FoundFileReason,
     getFoundFile,
+    isHttpError,
     sortFoundFileAgain,
     undoFoundFile,
     type FoundFileDetailResponseDto,
@@ -56,6 +57,8 @@
   let loadFailed = $state(false);
   let failure = $state('');
   let working = $state(false);
+  /** FL-2465: another photo uses the file, so Undo stays off; `usedBy` names it only when it is the person's own. */
+  let shared = $state<{ usedBy?: { id: string; name: string } }>();
   /** Deleting a spare copy asks once more, in the sheet. */
   let confirming = $state(false);
 
@@ -180,8 +183,15 @@
     failure = '';
     try {
       finish(await action());
-    } catch {
-      failure = $t('frameleaf_found_failed');
+    } catch (error) {
+      const refusal = isHttpError(error)
+        ? (error.data as { code?: string; usedBy?: { id: string; name: string } } | undefined)
+        : undefined;
+      if (refusal?.code === 'original_shared') {
+        shared = { usedBy: refusal.usedBy };
+      } else {
+        failure = $t('frameleaf_found_failed');
+      }
     } finally {
       working = false;
     }
@@ -239,6 +249,19 @@
       {#if failure}
         <Notice tone="warn">{failure}</Notice>
       {/if}
+      {#if shared}
+        {@const usedBy = shared.usedBy}
+        {#snippet seePhoto()}
+          <Button onclick={() => void goto(Route.viewAsset({ id: usedBy!.id }))}
+            >{$t('frameleaf_found_shared_see')}</Button
+          >
+        {/snippet}
+        <Notice tone="warn" title={$t('frameleaf_found_shared_title')} action={usedBy && seePhoto}>
+          {usedBy
+            ? $t('frameleaf_found_shared_own', { values: { name: usedBy.name } })
+            : $t('frameleaf_found_shared_other')}
+        </Notice>
+      {/if}
       {#if !file.viewable}
         <!-- Library care never shows one account another's pictures: no picture and no request for one. -->
         <Notice
@@ -287,9 +310,9 @@
   {#snippet actions()}
     {#if file?.viewable}
       {#if file.outcome === FoundFileOutcome.Back}
-        <Button disabled={working} onclick={() => void undo()}>{$t('frameleaf_found_undo')}</Button>
+        <Button disabled={working || !!shared} onclick={() => void undo()}>{$t('frameleaf_found_undo')}</Button>
       {:else if file.outcome === FoundFileOutcome.Added}
-        <Button disabled={working} onclick={() => void undo()}>{$t('frameleaf_found_take_out')}</Button>
+        <Button disabled={working || !!shared} onclick={() => void undo()}>{$t('frameleaf_found_take_out')}</Button>
       {:else if file.outcome === FoundFileOutcome.Spare}
         {#if confirming}
           <Button disabled={working} onclick={() => (confirming = false)}>{$t('cancel')}</Button>

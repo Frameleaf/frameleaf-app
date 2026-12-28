@@ -4,7 +4,16 @@ import type { VideoEditVersion } from 'src/repositories/asset-edit.repository.js
 import type { JobItem } from 'src/types.js';
 import { JOBS_NOT_RETRIED } from 'src/constants.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetType, FrameleafWorker, JobName, JobStatus, LibraryScope, ManualJobName, QueueName } from 'src/enum.js';
+import {
+  AssetType,
+  FrameleafWorker,
+  IntegrityReport,
+  JobName,
+  JobStatus,
+  LibraryScope,
+  ManualJobName,
+  QueueName,
+} from 'src/enum.js';
 import { NO_FAILURE_REASON, noteJobHandedToCare, noteJobProblem, queueExecution } from 'src/queue/context.js';
 import * as jobServiceModule from 'src/services/job.service.js';
 import { LockedKeyUnavailableError } from 'src/utils/locked-read.js';
@@ -34,6 +43,22 @@ function runJobServiceSpecs() {
         expect(mocks.job.queue).not.toHaveBeenCalled();
       },
     );
+
+    it.each([ManualJobName.IntegrityMissingFilesDeleteAll, ManualJobName.IntegrityChecksumFilesDeleteAll])(
+      'refuses %s, which would trash a whole list of photos (FL-2465)',
+      async (name) => {
+        await expect(sut.create({ name })).rejects.toThrow('Photos are moved to Trash one at a time');
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still removes the files Frameleaf made from the not-in-a-library list (FL-2465)', async () => {
+      await sut.create({ name: ManualJobName.IntegrityUntrackedFilesDeleteAll });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.IntegrityDeleteReportType,
+        data: { type: IntegrityReport.UntrackedFile },
+      });
+    });
 
     it('queues an identical-files check (FL-413)', async () => {
       await sut.create({ name: ManualJobName.IdenticalFilesCheck });

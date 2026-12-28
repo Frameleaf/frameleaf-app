@@ -14,13 +14,13 @@ Review findings on **Settings → Library care → File checks**, where you can 
 
 ### Interpreting Common Findings {#common-causes}
 
-- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. Deleting the whole list removes only the thumbnails and playback copies Frameleaf made itself, except those of a photo whose original is missing or damaged. Face pictures Frameleaf made are removed too, while XMP files and files it does not recognise are kept. Photos and videos stay until you handle them on **Photos found on the drive**.
+- **Untracked files** most frequently turn out to be partial thumbnails or interrupted video transcodes left behind by an unexpected stop. File checks has no button that deletes the whole list. Frameleaf reads each file once and sorts it by itself, and **Photos found on the drive** shows what each one is. In the list itself, **Delete file** removes one file at a time, and asks first.
 
   :::info Regenerating derived files
   Run the missing-items jobs for thumbnails and encoded videos under **Settings → Computers & background work → Background work** and monitor server logs for any decode failures.
   :::
 
-- **Missing files** indicate either manual file deletion inside Frameleaf's managed upload tree (which is unsupported) or an underlying storage/mount failure. Investigate storage health carefully and ask in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) if you need help diagnosing the gap.
+- **Missing files** indicate either manual file deletion inside Frameleaf's managed upload tree (which is unsupported) or an underlying storage/mount failure. Investigate storage health carefully and ask in [GitHub Discussions](https://github.com/Frameleaf/frameleaf-app/discussions) if you need help diagnosing the gap. **File checks** counts missing photos and videos apart from missing XMP files and from previews and playback copies, which Frameleaf can make again. Only photos and videos count as missing elsewhere in Settings. A photo is moved to Trash one at a time, never as a whole list.
 - **Checksum mismatches** point either to silent disk/filesystem bit-rot or to in-place edits made directly to managed internal library files (unsupported). Inspect each reported asset; if you intentionally modified a file outside Frameleaf, remove the mismatched entry in the UI and upload the revised file cleanly.
 
 ## Startup Mount Verification {#folder-checks}

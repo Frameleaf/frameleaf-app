@@ -124,4 +124,19 @@ describe('IntegrityReportSection (FL-81)', () => {
     await waitFor(() => expect(screen.queryByText('/data/upload/b.png')).not.toBeInTheDocument());
     expect(sdkMock.createJob).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [IntegrityReport.UntrackedFile, 'Open Photos Found on the Drive', 'section=found-files', /^Delete file /],
+    [IntegrityReport.MissingFile, 'Open Damaged and Missing Files', 'section=files', /^Move to Trash /],
+    [IntegrityReport.ChecksumMismatch, 'Open Damaged and Missing Files', 'section=files', /^Move to Trash /],
+  ])('%s: acts on one file at a time, and leads to the pictures (FL-2465)', async (type, link, href, single) => {
+    sdkMock.getIntegrityReport.mockResolvedValue({ items: [{ ...finding('a'), type }] });
+    render(IntegrityReportSection, { type, pollMs: 60_000 });
+    expect(await screen.findByText('/data/upload/a.png')).toBeInTheDocument();
+
+    expect(screen.getAllByRole('button', { name: /delete|trash/i })).toEqual([
+      screen.getByRole('button', { name: single }),
+    ]);
+    expect(screen.getByRole('link', { name: link })).toHaveAttribute('href', expect.stringContaining(href));
+  });
 });
