@@ -22,6 +22,8 @@
   import SharedSpacePeople from '$lib/components/frameleaf/SharedSpacePeople.svelte';
   import SharedLinkForm from '$lib/components/frameleaf/SharedLinkForm.svelte';
   import SharedSpaceTimeline from '$lib/components/frameleaf/SharedSpaceTimeline.svelte';
+  import { deleteAlbumsWithUndo } from '$lib/frameleaf/album-delete.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import SpaceMediaComments from '$lib/components/frameleaf/SpaceMediaComments.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { spaceDetails } from '$lib/frameleaf/space-details.svelte';
@@ -37,6 +39,7 @@
     newSinceFilter,
     panelFromSearch,
     spaceOwner,
+    LOOK2_SPACE_PANELS,
     SPACE_PANELS,
     type SpacePanel,
   } from '$lib/frameleaf/shared-space';
@@ -242,7 +245,9 @@
   /* ------------------------------------------------------------------ */
   /* Panels                                                              */
   /* ------------------------------------------------------------------ */
-  let panel = $state<SpacePanel>(panelFromSearch(new URLSearchParams(page.url.searchParams.toString())));
+  let chosenPanel = $state<SpacePanel>(panelFromSearch(new URLSearchParams(page.url.searchParams.toString())));
+  /** The classic look has comments and activity on one page. */
+  const panel = $derived(chosenPanel === 'comments' && !look.isV2 ? 'activity' : chosenPanel);
 
   const panelLabels: Record<SpacePanel, string> = $derived({
     timeline: $t('frameleaf_spaces_panel_timeline'),
@@ -250,14 +255,15 @@
     people: $t('frameleaf_spaces_panel_people'),
     places: $t('frameleaf_spaces_panel_places'),
     // Owner, 2026-10-16: "Comments", so it is never taken for the app's own Activity.
-    activity: $t('frameleaf_spaces_panel_comments'),
+    activity: $t(look.isV2 ? 'activity' : 'frameleaf_spaces_panel_comments'),
+    comments: $t('frameleaf_spaces_panel_comments'),
     members: $t('frameleaf_spaces_panel_members'),
   });
   // The loader's feed until the member marks the space seen; then the server's newer one.
   let activityFeed = $derived<SharedSpaceActivityResponseDto | null>(activity);
   // The Comments segment carries how much has happened since this member last marked the space seen.
   const panelOptions = $derived(
-    SPACE_PANELS.map((value) => ({
+    (look.isV2 ? LOOK2_SPACE_PANELS : SPACE_PANELS).map((value) => ({
       value,
       label: panelLabels[value],
       hint: value === 'activity' ? activityUnreadHint(activityFeed) : undefined,
@@ -269,7 +275,7 @@
   // `?panel=members`, Photos compared against the first address, found nothing to change and left
   // the old panel in the address for a reload to open.
   const choosePanel = (next: string) => {
-    panel = panelFromSearch(new URLSearchParams({ panel: next }));
+    chosenPanel = panelFromSearch(new URLSearchParams({ panel: next }));
     const current = new URL(globalThis.location?.href ?? page.url.href);
     const url = new URL(current);
     if (panel === 'timeline') {
@@ -449,6 +455,7 @@
     name,
     previewAssetIds: space.albumThumbnailAssetId ? [space.albumThumbnailAssetId] : [],
     count: space.assetCount,
+    isSpace: true,
   });
 
   /** "Select from library": the Library picks, its selection bar adds straight to this space (as on an album). */
@@ -502,6 +509,11 @@
   };
 
   const confirmDelete = async () => {
+    if (look.isV2) {
+      deleteAlbumsWithUndo([space], $t('frameleaf_albums_deleted', { values: { name } }));
+      await goto(Route.sharing());
+      return;
+    }
     busy = true;
     try {
       if (await handleDeleteAlbum(space)) {
@@ -513,10 +525,10 @@
   };
 </script>
 
-<section class="space" aria-label={name}>
+<section class="space fl2-shared-space" aria-label={name}>
   <header class="head" aria-label={$t('frameleaf_album_kind_space')}>
     <nav class="crumbs" aria-label={$t('frameleaf_album_breadcrumb')}>
-      <a href={Route.sharing()}>{$t('frameleaf_shared_spaces')}</a>
+      <a href={Route.sharing()}>{$t(look.isV2 ? 'frameleaf_look_name_all_shared' : 'frameleaf_shared_spaces')}</a>
       <span aria-hidden="true"><Icon icon={mdiChevronRight} size="16" /></span>
       <span aria-current="page">{name}</span>
     </nav>
@@ -712,9 +724,9 @@
         <button
           type="button"
           class="action fl-control"
-          aria-pressed={panel === 'activity'}
+          aria-pressed={panel === (look.isV2 ? 'comments' : 'activity')}
           aria-label={$t('frameleaf_spaces_activity_button', { values: { count: activityCount } })}
-          onclick={() => choosePanel('activity')}
+          onclick={() => choosePanel(look.isV2 ? 'comments' : 'activity')}
         >
           <Icon icon={mdiCommentTextOutline} size="18" />
           <span>{$t('frameleaf_album_comments_title')}</span>
@@ -749,7 +761,10 @@
             <Icon icon={mdiDownloadOutline} size="18" />
             {$t('download')}
           </MenuItem>
-          <MenuItem checked={panel === 'activity'} onSelect={() => choosePanel('activity')}>
+          <MenuItem
+            checked={panel === (look.isV2 ? 'comments' : 'activity')}
+            onSelect={() => choosePanel(look.isV2 ? 'comments' : 'activity')}
+          >
             <Icon icon={mdiCommentTextOutline} size="18" />
             {activityCount > 0
               ? $t('frameleaf_album_activity_menu', { values: { count: activityCount } })
@@ -841,8 +856,11 @@
         />
       {:else if panel === 'places'}
         <SharedSpaceMap {space} onSelect={openFirst} />
+      {:else if panel === 'comments'}
+        <SpaceMediaComments spaceId={space.id} canComment={space.isActivityEnabled} />
       {:else if panel === 'activity'}
         <SharedSpaceActivity
+          title={look.isV2 ? $t('activity') : undefined}
           {space}
           {members}
           feed={activityFeed}

@@ -5,6 +5,7 @@
   import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import { refreshAlbumTrees } from '$lib/frameleaf/album-tree-cache';
   import { pollAlbumStats } from '$lib/frameleaf/album-stats-poll.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { Theme as UiTheme, themeManager } from '@frameleaf/ui';
   import type { PageData as SharingPageData } from './$types';
 
@@ -19,6 +20,10 @@
   pollAlbumStats(() => [...data.spaces, ...data.sharedAlbums.map((entry) => entry.album)], reloadSpaces);
 </script>
 
+{#snippet sharedWithYou()}
+  <SharedWithYouSection albums={data.sharedAlbums} />
+{/snippet}
+
 <PageShell>
   <SurfaceTheme theme={surfaceTheme}>
     <div class="spaces-surface">
@@ -28,8 +33,9 @@
         sharingWith={data.sharingWith}
         invitations={data.invitations}
         onRefresh={reloadSpaces}
+        sharedWithYou={look.isV2 ? sharedWithYou : undefined}
       />
-      <SharedWithYouSection albums={data.sharedAlbums} />
+      {#if !look.isV2}{@render sharedWithYou()}{/if}
     </div>
   </SurfaceTheme>
 </PageShell>

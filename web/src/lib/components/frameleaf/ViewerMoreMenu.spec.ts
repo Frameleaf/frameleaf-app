@@ -1,4 +1,4 @@
-import { AssetTypeEnum, AssetVisibility, DynamicRange } from '@frameleaf/sdk';
+import { AlbumUserRole, AssetTypeEnum, AssetVisibility, DynamicRange } from '@frameleaf/sdk';
 import { modalManager, toastManager } from '@frameleaf/ui';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -7,6 +7,7 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 import { setSharedLink } from '$lib/utils';
 import { downloadAssetFile } from '$lib/utils/asset-utils';
 import { deferredPromise } from '@test-data/deferred';
+import { albumFactory } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { personFactory } from '@test-data/factories/person-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
@@ -374,4 +375,23 @@ describe('the short list and its sections (FL-1811)', () => {
     // Nothing to share or export from the trash here (no edit, no clipboard, no still), so that section is not drawn.
     expect(names()).toEqual(['download', 'restore', 'frameleaf_viewer_delete_permanently', VIEWER]);
   });
+});
+
+it.each([
+  [AlbumUserRole.Viewer, false],
+  [AlbumUserRole.Editor, true],
+])('offers removing from an album and its cover by the role there: %s, %s (FL-2485)', async (role, offered) => {
+  const viewer = userAdminFactory.build({ id: 'owner' });
+  // The photo is the person's own: that alone does not let a viewer change somebody else's album.
+  const asset = assetFactory.build({ ownerId: 'owner', type: AssetTypeEnum.Image });
+  const album = albumFactory.build({
+    albumUsers: [
+      { user: userAdminFactory.build(), role: AlbumUserRole.Owner },
+      { user: viewer, role },
+    ],
+  });
+  render(ViewerMoreMenu, { asset, album, preAction: vi.fn(), onAction: vi.fn() });
+  expect(!!screen.queryByText('remove_from_album')).toBe(offered);
+  await toggleSection('frameleaf_viewer_group_set_as');
+  expect(!!screen.queryByText('frameleaf_viewer_menu_album_cover')).toBe(offered);
 });

@@ -1,7 +1,11 @@
 import { persisted } from 'svelte-persisted-store';
 import { browser } from '$app/env';
 import { defaultLang } from '$lib/constants';
-import { defaultAlbumDirectoryView, type AlbumDirectoryView } from '$lib/frameleaf/album-directory';
+import {
+  defaultAlbumDirectoryView,
+  defaultLook2AlbumView,
+  type AlbumDirectoryView,
+} from '$lib/frameleaf/album-directory';
 import type { LibraryLayout } from '$lib/frameleaf/library-session';
 import { convertBCP47, getPreferredLocale } from '$lib/utils/i18n';
 
@@ -127,6 +131,9 @@ export const albumViewSettings = persisted<AlbumViewSettings>('album-view-settin
 export const albumDirectoryView = persisted<AlbumDirectoryView>('frameleaf-album-directory', {
   ...defaultAlbumDirectoryView,
 });
+
+/** The 2.0 Albums page's own choices (FL-2485). */
+export const look2AlbumsView = persisted<AlbumDirectoryView>('frameleaf-albums-2', { ...defaultLook2AlbumView });
 
 export const placesViewSettings = persisted<PlacesViewSettings>('places-view-settings', {
   groupBy: PlacesGroupBy.CountryState,

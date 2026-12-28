@@ -13,12 +13,17 @@
   import SmartAlbumRuleDialog from '$lib/components/frameleaf/SmartAlbumRuleDialog.svelte';
   import {
     canEdit,
+    canJoinSpace,
     canMerge,
     directoryAlbums,
     isOwner,
     moveTargets,
+    spaceContents,
     type AlbumDetailsDraft,
   } from '$lib/frameleaf/album-directory';
+  import { deleteAlbumsWithUndo } from '$lib/frameleaf/album-delete.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { downloadArchive } from '$lib/utils/asset-utils';
   import { ensureLockedPin, prepareAlbumLock, undoAlbumLocks, type AlbumLock } from '$lib/frameleaf/locked-access';
   import { loadRuleSources, type RuleSources } from '$lib/frameleaf/classification-sources';
   import { searchContextFor } from '$lib/frameleaf/search-context';
@@ -270,7 +275,7 @@
     moveDialog = { open: true, albums };
   };
   /** Moves each chosen album that is not already there; Undo puts each back where it was. */
-  const moveMany = async (albums: AlbumResponseDto[], parentId: string | null, undoable = true) => {
+  export const moveMany = async (albums: AlbumResponseDto[], parentId: string | null, undoable = true) => {
     const moving = albums.filter((album) => album.parentId !== parentId);
     const before = new Map(moving.map((album) => [album.id, album.parentId ?? null]));
     const moved = await eachAlbum(moving, (album) =>
@@ -310,6 +315,32 @@
   /** FL-846: hand the album or space to a member or a partner (the dialog reads the partners). */
   export const openTransfer = (album: AlbumResponseDto) => {
     transferDialog = { open: true, album };
+  };
+
+  /** Several albums as one download (FL-2485): a photo in two of them is in it once. */
+  export const downloadMany = (albums: AlbumResponseDto[]) => {
+    const name =
+      albums.length === 1 ? nameOf(albums[0]) : $t('frameleaf_albums_count', { values: { count: albums.length } });
+    // The download panel reports what went wrong and offers another try.
+    void downloadArchive(name, { albumIds: albums.map(({ id }) => id) }).catch(() => undefined);
+  };
+
+  /** Several albums become one new shared space, with people invited to it or a link (owner, 2026-12-28). */
+  let shareManyDialog = $state<{ open: boolean; albums: AlbumResponseDto[]; left: number }>({
+    open: false,
+    albums: [],
+    left: 0,
+  });
+  export const shareMany = (albums: AlbumResponseDto[]) => {
+    const own = albums.filter((album) => canJoinSpace(album, currentUserId));
+    shareManyDialog = { open: true, albums: own, left: albums.length - own.length };
+  };
+  const onSpaceMade = async (space: AlbumResponseDto, withLink: boolean) => {
+    announce($t('frameleaf_albums_space_made', { values: { name: nameOf(space) } }));
+    if (withLink) {
+      linkDialog = { open: true, album: space };
+    }
+    await refresh();
   };
 
   export const openMergeInto = (albums: AlbumResponseDto[]) => {
@@ -386,6 +417,11 @@
     bulkDeleteDialog = { open: true, albums };
   };
   const confirmDeleteMany = async () => {
+    if (look.isV2) {
+      const { albums } = bulkDeleteDialog;
+      deleteAlbumsWithUndo(albums, $t('frameleaf_albums_deleted_many', { values: { count: albums.length } }));
+      return;
+    }
     const done = await eachAlbum(bulkDeleteDialog.albums, (album) => deleteAlbum({ id: album.id }));
     if (done.length > 0) {
       announce($t('frameleaf_albums_deleted_many', { values: { count: done.length } }));
@@ -450,13 +486,17 @@
     if (!album) {
       return;
     }
+    const message =
+      album.kind === AlbumKind.Collection
+        ? $t('frameleaf_albums_deleted_collection', { values: { name: nameOf(album) } })
+        : $t('frameleaf_albums_deleted', { values: { name: nameOf(album) } });
+    if (look.isV2) {
+      deleteAlbumsWithUndo([album], message);
+      return;
+    }
     const ok = await handleDeleteAlbum(album, { notify: false });
     if (ok) {
-      announce(
-        album.kind === AlbumKind.Collection
-          ? $t('frameleaf_albums_deleted_collection', { values: { name: nameOf(album) } })
-          : $t('frameleaf_albums_deleted', { values: { name: nameOf(album) } }),
-      );
+      announce(message);
     }
     await refresh();
   };
@@ -619,6 +659,15 @@
   />
 {/if}
 
+{#if shareManyDialog.albums.length > 0}{#await import('$lib/components/frameleaf/look2/ShareAlbumsDialog.svelte') then { default: ShareAlbumsDialog }}
+    <ShareAlbumsDialog
+      albums={shareManyDialog.albums}
+      left={shareManyDialog.left}
+      bind:open={shareManyDialog.open}
+      onMade={onSpaceMade}
+    />
+  {/await}{/if}
+
 {#if transferDialog.album}
   {@const album = transferDialog.album}
   <!-- Loaded only when first asked for, so it adds nothing to the pages that show these menus. -->
@@ -706,7 +755,8 @@
       albumId: linkDialog.album.id,
       name: nameOf(linkDialog.album),
       previewAssetIds: linkDialog.album.albumThumbnailAssetId ? [linkDialog.album.albumThumbnailAssetId] : [],
-      count: linkDialog.album.assetCount,
+      count: spaceContents(linkDialog.album)?.items ?? linkDialog.album.assetCount,
+      isSpace: isSpace(linkDialog.album),
     }}
   />
 {/if}

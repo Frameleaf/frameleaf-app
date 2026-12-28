@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import AssetCollage from './AssetCollage.svelte';
   import Button from './Button.svelte';
   import Dialog from './Dialog.svelte';
@@ -28,6 +29,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import {
+    AlbumKind,
     AlbumUserRole,
     getSharedLinkById,
     getSharedLinkPage,
@@ -88,6 +90,7 @@
           albumId?: string;
           assetIds?: string[];
           name: string;
+          isSpace?: boolean;
           previewAssetIds?: string[];
           count?: number;
         };
@@ -358,6 +361,7 @@
         name: album.albumName,
         previewAssetIds: cover ? [cover] : [],
         count: album.assetCount,
+        isSpace: album.kind === AlbumKind.Space,
       },
     };
     formOpen = true;
@@ -412,7 +416,7 @@
 <section class="frameleaf sl-screen" data-theme={appTheme} aria-labelledby="sl-heading">
   <header class="sl-head">
     <div>
-      <h1 id="sl-heading">{$t('shared_links')}</h1>
+      <h1 id="sl-heading">{$t(look.isV2 ? 'frameleaf_look_name_shared_links' : 'shared_links')}</h1>
       <p>{$t('frameleaf_sharing.links_intro')}</p>
     </div>
     <Button variant="primary" disabled={loading} onclick={openPicker}>
