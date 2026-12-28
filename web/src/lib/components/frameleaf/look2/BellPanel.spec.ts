@@ -6,6 +6,7 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import BellPanel from '$lib/components/frameleaf/look2/BellPanel.svelte';
 import { look2Bell } from '$lib/frameleaf/look2-bell.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const view = vi.hoisted(() => ({ isAdvanced: false }));
@@ -35,6 +36,7 @@ describe('the 2.0 notification panel (FL-2491)', () => {
     view.isAdvanced = false;
     look2Bell.clear();
     authManager.setUser(userAdminFactory.build({ isAdmin: false }));
+    authManager.setPreferences(preferencesFactory.build());
     sdkMock.getWorkflowApprovals.mockResolvedValue([]);
     sdkMock.getSharedSpaceInvitations.mockResolvedValue([]);
   });

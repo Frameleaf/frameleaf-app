@@ -210,7 +210,7 @@
     {#if answer.look > 0}<i></i>{/if}
   </button>
   {#if open}
-    <section bind:this={panel} class="fl2-ring-pop" role="dialog" aria-labelledby={titleId} tabindex="-1">
+    <div bind:this={panel} class="fl2-ring-pop" role="dialog" aria-labelledby={titleId} tabindex="-1">
       <h2 id={titleId}>{title}</h2>
       <!-- what needs a look is on the page, not in here -->
       {#if !settling && answer.status !== 'attention'}<p>{answer.body}</p>{/if}
@@ -255,7 +255,7 @@
         {/if}
         <a class="fl2-ring-go" href={Route.activity()} onclick={() => close()}>{$t('frameleaf_activity_open')}</a>
       </footer>
-    </section>
+    </div>
   {/if}
 </div>
 

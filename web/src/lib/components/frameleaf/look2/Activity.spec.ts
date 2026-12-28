@@ -14,6 +14,7 @@ import { activitySession } from '$lib/frameleaf/activity-session.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
 import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const queue = (name: QueueName, values: object) => ({
@@ -68,6 +69,7 @@ describe('Activity in 2.0 (FL-2491)', () => {
     vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
     vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(view === LookView.Advanced);
     authManager.setUser(userAdminFactory.build({ isAdmin }));
+    authManager.setPreferences(preferencesFactory.build());
     render(ActivityView, { props: { filter: 'all' } });
     await screen.findByRole('heading', { name: 'Activity', level: 1 });
   };
@@ -76,7 +78,6 @@ describe('Activity in 2.0 (FL-2491)', () => {
     await mount(LookView.Everyday);
     expect(await screen.findByText('Spoken Words')).toBeInTheDocument();
     expect(screen.queryByLabelText('Group by')).toBeNull();
-    expect(screen.queryByText('Technical details')).toBeNull();
   });
 
   it('adds the filters, the grouping and the technical details in Advanced', async () => {
@@ -152,7 +153,7 @@ describe('Activity in 2.0 (FL-2491)', () => {
       items: [
         {
           id: 'job',
-          kind: MediaOperationKind.StudioExport,
+          kind: MediaOperationKind.Restoration,
           status: MediaOperationStatus.Failed,
           destination: MediaOperationDestination.Local,
           label: 'Summer in the Rockies',

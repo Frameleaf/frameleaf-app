@@ -7,6 +7,7 @@ import WorkRing from '$lib/components/frameleaf/look2/WorkRing.svelte';
 import { activitySession } from '$lib/frameleaf/activity-session.svelte';
 import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const EMPTY = { operations: [], memoryExports: [], queues: [], canManageQueues: false };
@@ -46,6 +47,7 @@ describe('the ring beside the bell (FL-2491)', () => {
 
   it('is always there and always leads to Activity', async () => {
     authManager.setUser(userAdminFactory.build({ isAdmin: false }));
+    authManager.setPreferences(preferencesFactory.build());
     render(WorkRing);
     await fireEvent.click(screen.getByTestId('frameleaf-work-ring'));
     expect(screen.getByRole('link', { name: 'Open Activity' })).toHaveAttribute('href', '/activity');
@@ -53,6 +55,7 @@ describe('the ring beside the bell (FL-2491)', () => {
 
   it('never asks about, shows or pauses server work for a member', async () => {
     authManager.setUser(userAdminFactory.build({ isAdmin: false }));
+    authManager.setPreferences(preferencesFactory.build());
     render(WorkRing);
     await waitFor(() => expect(sdkMock.searchMediaOperations).toHaveBeenCalled());
     await fireEvent.click(screen.getByTestId('frameleaf-work-ring'));
@@ -64,6 +67,7 @@ describe('the ring beside the bell (FL-2491)', () => {
 
   it('lets an administrator pause everything, listening to videos included', async () => {
     authManager.setUser(userAdminFactory.build({ isAdmin: true }));
+    authManager.setPreferences(preferencesFactory.build());
     render(WorkRing);
     await waitFor(() => expect(runningJobsSession.loading).toBe(false));
     await fireEvent.click(screen.getByTestId('frameleaf-work-ring'));

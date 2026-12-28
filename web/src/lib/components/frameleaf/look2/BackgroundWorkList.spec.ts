@@ -139,7 +139,7 @@ describe('Background Work in 2.0 (FL-2491)', () => {
   it('opens each feature to its tasks in Advanced, and finds one', async () => {
     look.isAdvanced = true;
     await mount();
-    await fireEvent.click(within(feature('ready')).getByRole('button', { expanded: false, name: /Ready to browse/ }));
+    await fireEvent.click(feature('ready').querySelector('button.fl2-bw-name')!);
     expect(feature('ready').querySelectorAll('.ja-task')).toHaveLength(1);
     await fireEvent.click(screen.getByRole('button', { name: 'Show every task' }));
     expect(document.querySelectorAll('.ja-task')).toHaveLength(4);

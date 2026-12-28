@@ -307,7 +307,7 @@
   );
   const overallPercent = $derived.by(() => {
     const features = workAnswer?.features ?? [];
-    const done = features.reduce((sum, row) => sum + row.done, 0);
+    const done = features.reduce((sum, row) => sum + (row.done ?? 0), 0);
     return workPercent(
       done,
       features.reduce((sum, row) => sum + row.left, 0),
