@@ -764,10 +764,7 @@ describe('Frameleaf Activity page', () => {
       expect(screen.queryByRole('button', { name: 'Pause all' })).not.toBeInTheDocument();
       await fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
       await vi.waitFor(() =>
-        expect(sdkMock.updateQueue).toHaveBeenCalledWith({
-          name: QueueName.FaceDetection,
-          queueUpdateDto: { isPaused: false },
-        }),
+        expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }),
       );
     } finally {
       runningJobsSession.summary = idle;

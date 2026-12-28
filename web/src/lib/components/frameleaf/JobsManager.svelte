@@ -328,8 +328,6 @@
       await runningJobsSession.refresh();
     }
   };
-  /** While one of those presses is on its way another would be lost, so their buttons wait. */
-  const busy = $derived(look.isV2 && (working || spokenBusy));
   /** In 2.0 pausing and starting work are one press, as in Activity; everything else is still reviewed. */
   const isOnePress = ({ command, error }: Review) =>
     look.isV2 && !error && ['pause', 'resume', 'pause-all', 'resume-all'].includes(command);
@@ -626,6 +624,8 @@
   let reviewOpen = $state(false);
   let acknowledged = $state(false);
   let working = $state(false);
+  /** While a one-press command is on its way another would be lost, so their buttons wait. */
+  const busy = $derived(look.isV2 && (working || spokenBusy));
 
   const RUN_LABELS: Record<NonNullable<JobQueueDefinition['run']>, Translations> = {
     missing: 'frameleaf_bgwork_catch_up',
