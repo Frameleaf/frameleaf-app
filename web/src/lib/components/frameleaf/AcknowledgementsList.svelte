@@ -40,6 +40,7 @@
   };
 
   const groupTitles: Record<string, Translations> = {
+    'photo-library': 'frameleaf_ack_group_photo_library',
     'studio-editor': 'frameleaf_ack_group_studio_editor',
     'studio-models': 'frameleaf_ack_group_studio_models',
     'studio-assets': 'frameleaf_ack_group_studio_assets',
@@ -111,7 +112,11 @@
               · {$t(shippedLabels[component.shipped])}
             </span>
           </div>
-          {#if component.notice}
+          {#if component.id === 'immich'}
+            <p class="ack-notice">
+              {$t('frameleaf_ack_includes_code', { values: { name: component.name, licence: component.licence } })}
+            </p>
+          {:else if component.notice}
             <p class="ack-notice">{component.notice}</p>
           {/if}
           {#if component.voices?.length}

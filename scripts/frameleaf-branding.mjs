@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * FL-190 (owner decision 2026-09-26): other than the attribution on the About screen, no user-visible
+ * FL-190 (owner decision 2026-09-26): other than the attribution in Acknowledgements, no user-visible
  * surface names Immich, shows its logo or original interface, or sends people to its sites, apps or
  * packages. FL-333 additionally permits exact one-way offline source-import wording below.
  * Frozen import fixture data and license files remain provenance, not product surfaces.
@@ -53,18 +53,6 @@ export const ANY = /immich/gi;
  * removes before the scan, and why. Nothing else may name Immich.
  */
 export const ALLOWLIST = [
-  {
-    reason: "About attribution: the upstream link and its licence (web)",
-    files: /^web\/src\/lib\/components\/frameleaf\/AboutDialog\.svelte$/,
-    allow:
-      /https:\/\/github\.com\/immich-app\/immich(?:\/blob\/main\/LICENSE)?/g,
-  },
-  {
-    reason:
-      "About attribution: the one sentence that names the upstream project (translations)",
-    keys: /^frameleaf_about_attribution$/,
-    allow: /<upstream>Immich<\/upstream>/g,
-  },
   {
     reason:
       "Acknowledgements page: generated attribution and licence notices (scripts/frameleaf-acknowledgements.mjs)",

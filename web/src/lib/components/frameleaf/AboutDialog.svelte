@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * About Frameleaf (S-4): the prototype's `About` (`design/frameleaf/template/src/SystemPanels.jsx:
-   * 317-431`) — the symbol with product and version, a facts grid, the Immich attribution, version
-   * history and Done — in place of the upstream modal and its `ServerAboutItem` grid (which titled a
+   * 317-431`) — the symbol with product and version, a facts grid, version history
+   * and Done — in place of the upstream modal and its `ServerAboutItem` grid (which titled a
    * row "Immich"). The facts are what this server reports: version, build, server, runtime, media
    * tools, licence and source.
    *
@@ -12,7 +12,6 @@
    * the server's last recorded check. A newer version links to its GitHub release notes.
    */
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
-  import FormatMessage from '$lib/elements/FormatMessage.svelte';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { providerAccountLink } from '$lib/frameleaf/personal-access';
   import {
@@ -46,7 +45,7 @@
     }
   });
 
-  const licenceUrl = 'https://github.com/immich-app/immich/blob/main/LICENSE';
+  const licenceUrl = 'https://github.com/Frameleaf/frameleaf-app/blob/main/LICENSE';
 
   type Fact = { label: string; value?: string; href?: string; code?: boolean };
   /** An address from the server's settings, as written, only when it is a web page. */
@@ -132,27 +131,11 @@
     {/each}
   </dl>
   {#if info.repository === 'Frameleaf/frameleaf-app' && isPrereleaseVersion(info.version)}
-    <p class="about-attribution warning">
+    <p class="about-warning">
       <Icon icon={mdiAlertOutline} size="16" aria-hidden={true} />
       <span>{$t('main_branch_warning')}</span>
     </p>
   {/if}
-  <p class="about-attribution">
-    <Icon icon={mdiInformationOutline} size="16" aria-hidden={true} />
-    <span>
-      <FormatMessage key="frameleaf_about_attribution">
-        {#snippet children({ tag, message })}
-          {#if tag === 'upstream'}
-            <a href="https://github.com/immich-app/immich" target="_blank" rel="noopener noreferrer">{message}</a>
-          {:else if tag === 'licence'}
-            <a href={licenceUrl} target="_blank" rel="noopener noreferrer">{message}</a>
-          {:else}
-            {message}
-          {/if}
-        {/snippet}
-      </FormatMessage>
-    </span>
-  </p>
   <div
     class="about-check"
     class:ok={result && result !== 'failed' && result.status === 'current'}
@@ -260,7 +243,7 @@
     font-variant-numeric: tabular-nums;
     font-size: var(--fl-font-small);
   }
-  .about-attribution {
+  .about-warning {
     display: flex;
     gap: var(--fl-space-2);
     align-items: flex-start;
@@ -268,15 +251,10 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
   }
-  .about-attribution :global(svg) {
+  .about-warning :global(svg) {
     flex-shrink: 0;
     margin-top: var(--fl-space-half);
-  }
-  .about-attribution.warning :global(svg) {
     color: var(--fl-warning);
-  }
-  .about-attribution a {
-    color: var(--fl-text);
   }
   .about-check {
     margin-top: var(--fl-space-4);

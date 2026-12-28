@@ -15,7 +15,7 @@ import {
 
 /**
  * FL-190: no user-visible surface names Immich, shows its logo or sends people to its sites, apps
- * or packages, except the attribution on the About screen, the README licence notice and the
+ * or packages, except the attribution in Acknowledgements, the README licence notice and the
  * compatibility identifiers listed in the scanner.
  */
 test("no user-visible surface names Immich outside the allowlist", () => {
@@ -190,26 +190,18 @@ test("every spelling in a translation value is found, keys are not", () => {
   );
 });
 
-test("the allowlist covers only the attribution and its named exceptions", () => {
+test("the allowlist covers only its named exceptions", () => {
   assert.deepEqual(
     scanCatalogue("i18n/en.json", {
-      frameleaf_about_attribution:
-        "Built on <upstream>Immich</upstream>, the open-source photo library (<licence>AGPL-3.0</licence>).",
       frameleaf_other: "Built on <upstream>Immich</upstream>",
       admin: { map_implications: "The map uses tiles.immich.cloud" },
     }).map(({ key }) => key),
     ["frameleaf_other", "admin.map_implications"],
   );
   const about = '<a href="https://github.com/immich-app/immich">x</a>';
-  assert.deepEqual(
-    scanText(about, [NAME, SITES], {
-      file: "web/src/lib/components/frameleaf/AboutDialog.svelte",
-    }),
-    [],
-  );
   assert.equal(
     scanText(about, [NAME, SITES], {
-      file: "web/src/lib/components/frameleaf/HelpFeedbackDialog.svelte",
+      file: "web/src/lib/components/frameleaf/AboutDialog.svelte",
     }).length,
     1,
   );

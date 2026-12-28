@@ -5,9 +5,7 @@ import { join } from 'node:path';
 /**
  * FL-168: the naming rule for customer-facing copy. The strings people read — `i18n/en.json`, the
  * text of every web component and the Frameleaf Cloud documentation — never say "fork", "DTO" or
- * "worker-admission proof", never name Immich as the product (naming it as the project Frameleaf is
- * built on, `<upstream>Immich</upstream>`, is the attribution) and never name the previous
- * GPU-provider integration. Identifiers such as `@frameleaf/ui`, `frameleaf-server` or `IMMICH_*` are not
+ * "worker-admission proof", never name Immich and never name the previous GPU-provider integration. Identifiers such as `@frameleaf/ui`, `frameleaf-server` or `IMMICH_*` are not
  * copy, so the check is case-sensitive and runs on text rather than on code.
  */
 
@@ -63,10 +61,7 @@ describe('customer-facing copy (FL-168 naming rule)', () => {
   it('keeps i18n/en.json free of internal terms and product names', () => {
     const messages = flat(JSON.parse(read('i18n/en.json')) as Record<string, unknown>);
     expect(messages.length).toBeGreaterThan(1000);
-    const bad = messages
-      .map(([key, text]) => [key, text.replaceAll('<upstream>Immich</upstream>', '')] as const)
-      .filter(([, text]) => BANNED.test(text))
-      .map(([key]) => key);
+    const bad = messages.filter(([, text]) => BANNED.test(text)).map(([key]) => key);
     expect(bad).toEqual([]);
   });
 
