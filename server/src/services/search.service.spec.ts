@@ -1,9 +1,11 @@
 import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vi } from 'vitest';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SyncRepository } from 'src/repositories/sync.repository.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import {
+  SEARCH_FACET_DEFAULTS,
   SearchFacetField,
   SearchHistogramGranularity,
   SearchMatchKind,
@@ -1757,6 +1759,7 @@ function suiteBlock_1() {
         suppressedTagIds: ['tag-locked'],
         suppressedPetIds: ['pet-locked'],
         covers: false,
+        library: {},
       });
     });
 
@@ -1785,10 +1788,43 @@ function suiteBlock_1() {
       expect(facetOptions).toEqual(expect.objectContaining({ covers: true }));
     });
 
+    it('tells an API key only what its own permissions let it read (FL-2484)', async () => {
+      mocks.user.getMetadata.mockResolvedValue([]);
+      mocks.search.searchFacetsV3.mockResolvedValue({ total: 0, rows: [] });
+      const names = [
+        SearchFacetField.People,
+        SearchFacetField.PersonCategories,
+        SearchFacetField.Tags,
+        SearchFacetField.Albums,
+        SearchFacetField.AlbumSubtrees,
+        SearchFacetField.NamedPlaces,
+        SearchFacetField.City,
+      ];
+      const answered = async (...permissions: Permission[]) => {
+        const auth = { ...authStub.user1, apiKey: { id: 'key', permissions } } as AuthDto;
+        const { facets } = await sut.searchFacets(auth, { filter: {}, facets: names });
+        expect(mocks.search.searchFacetsV3.mock.lastCall![2].facets).toEqual(facets.map(({ fieldName }) => fieldName));
+        return facets.map(({ fieldName }) => fieldName);
+      };
+
+      await expect(answered(Permission.AssetRead)).resolves.toEqual([SearchFacetField.City]);
+      await expect(answered(Permission.AssetRead, Permission.PersonRead)).resolves.toEqual([
+        SearchFacetField.People,
+        SearchFacetField.PersonCategories,
+        SearchFacetField.City,
+      ]);
+      await expect(answered(Permission.AssetRead, Permission.TagRead, Permission.UserRead)).resolves.toEqual([
+        SearchFacetField.Tags,
+        SearchFacetField.NamedPlaces,
+        SearchFacetField.City,
+      ]);
+      await expect(answered(Permission.All)).resolves.toEqual(names);
+    });
+
     it('uses the structured scope for a filter body', async () => {
       mocks.search.searchFacetsV3.mockResolvedValue({ total: 0, rows: [] });
       const result = await sut.searchFacets(authStub.user1, { filter: { isFavorite: { eq: true } } });
-      expect(result.facets.map(({ fieldName }) => fieldName)).toEqual(Object.values(SearchFacetField));
+      expect(result.facets.map(({ fieldName }) => fieldName)).toEqual([...SEARCH_FACET_DEFAULTS]);
       expect(mocks.search.searchFacetsV3).toHaveBeenCalledWith(
         expect.objectContaining({ filter: expect.objectContaining({ isFavorite: { eq: true } }) }),
         expect.objectContaining({ userIds: [authStub.user1.user.id], lockedOwnerId: authStub.user1.user.id }),

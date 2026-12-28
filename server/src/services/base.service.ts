@@ -148,6 +148,7 @@ import { LockedEncryptionService } from 'src/services/locked-encryption.service.
 import { checkAccess, requireAccess } from 'src/utils/access.js';
 import { recordConfigHistory } from 'src/utils/config-history.js';
 import { getConfig, readConfig, updateConfig, withEffectiveConfigWrite } from 'src/utils/config.js';
+import { getPreferences } from 'src/utils/preferences.js';
 import { resolvePublicUrl } from 'src/utils/public-url.js';
 import { isServerOwner, requireServerOwner } from 'src/utils/server-owner.js';
 
@@ -771,6 +772,13 @@ export class BaseService {
       { accountEventRepository: this.accountEventRepository, logger: this.logger },
       event,
     );
+  }
+
+  /** The partner albums this account turned off (`albums.showPartnerAlbums`): in no list of its albums. */
+  protected async hiddenPartnerAlbumIds(ownerId: string): Promise<string[]> {
+    return getPreferences(await this.userRepository.getMetadata(ownerId)).albums.showPartnerAlbums
+      ? []
+      : this.partnerOriginRepository.getPartnerAlbumIds(ownerId);
   }
 
   protected recordSharedLinkActivity(
