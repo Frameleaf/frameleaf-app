@@ -548,3 +548,17 @@ describe('HDR and Dolby Vision clips (FL-113)', () => {
     expect(drawImage).toHaveBeenCalledTimes(5);
   });
 });
+
+it('leaves Space to a fold in focus, and plays with it elsewhere', async () => {
+  vi.mocked(getAssetEdits).mockResolvedValue({ assetId: 'asset', edits: [], originalVideo });
+  const { component } = render(VideoQuickEditor, { asset: video(), onClose: vi.fn() });
+  await loaded();
+  const space = (tag: string) => {
+    const event = new KeyboardEvent('keydown', { key: ' ', cancelable: true });
+    document.createElement(tag).dispatchEvent(event);
+    component.keyDown(event);
+    return event.defaultPrevented;
+  };
+  expect(space('summary')).toBe(false);
+  expect(space('div')).toBe(true);
+});

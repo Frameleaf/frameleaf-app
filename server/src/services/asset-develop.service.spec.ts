@@ -1542,6 +1542,42 @@ describe(AssetDevelopService.name, () => {
       const pixels = mocks.media.encodeDevelopOutput.mock.calls[0][0];
       expect(pixels[0]).toBeGreaterThan(128);
     });
+    it('draws a tone curve and color mix the same in the preview and the saved version', async () => {
+      const source = [200, 40, 30, 40, 160, 60, 30, 30, 210, 120, 120, 120];
+      mocks.media.decodeImage.mockImplementation(() =>
+        Promise.resolve({ data: Buffer.from(source), info: { width: 4, height: 1, channels: 3 } } as never),
+      );
+      mocks.media.renderDevelopGeometry.mockImplementation((data, info) => Promise.resolve({ data, info } as never));
+      const drawn = async (imported?: object) => {
+        mocks.media.encodeDevelopOutput.mockClear();
+        const recipe = { ...defaultDevelopRecipe(), ...(imported && { imported }) } as never;
+        const revision = revisionStub({ assetId: asset.id, recipe, status: AssetDevelopRevisionStatus.Queued });
+        developRepository.get.mockResolvedValue(revision);
+        await sut.preview(authStub.user1, asset.id, { recipe, size: 256 });
+        await expect(sut.handleRender({ id: revision.id })).resolves.toBe(JobStatus.Success);
+        const [preview, ...saved] = mocks.media.encodeDevelopOutput.mock.calls.map(([data]) => [...(data as Buffer)]);
+        expect(saved.length).toBeGreaterThan(0);
+        for (const pixels of saved) {
+          expect(pixels).toEqual(preview);
+        }
+        return preview;
+      };
+      const curve = [
+        { x: 0, y: 0 },
+        { x: 0.5, y: 0.7 },
+        { x: 1, y: 1 },
+      ];
+      const hsl = Array.from({ length: 8 }, (_, band) => ({ hue: 0, saturation: band === 5 ? -100 : 0, luminance: 0 }));
+      const plain = await drawn();
+      const curved = await drawn({ curve });
+      const mixed = await drawn({ hsl });
+      expect(plain).toEqual(source);
+      expect(curved.at(-1)).toBeGreaterThan(source.at(-1)!);
+      // only the blue pixel loses its color
+      expect(mixed.slice(0, 6)).toEqual(source.slice(0, 6));
+      expect(new Set(mixed.slice(6, 9)).size).toBe(1);
+      expect(await drawn({ curve, hsl })).not.toEqual(curved);
+    });
     it.each([
       { keyFrame: { timeMs: 1 } },
       {
