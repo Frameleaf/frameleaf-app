@@ -894,12 +894,20 @@ import type {
 export type ActivityResponseDto = {
   /** Asset ID (if activity is for an asset) */
   assetId: string | null;
-  /** Comment text (for comment activities) */
+  /** Comment text (for comment activities), with @{userId} mention tokens */
   comment?: string | null;
   /** Creation date */
   createdAt: string;
+  /** When the author last changed the comment. Absent when never */
+  editedAt?: string;
   /** Activity ID */
   id: string;
+  /** Comments only: who likes the comment, the first one first */
+  likes?: UserResponseDto[];
+  /** Comments only: the members named in the text */
+  mentions?: UserResponseDto[];
+  /** The top-level comment this reply answers. Absent when it is no reply */
+  parentId?: string;
   type: ReactionType;
   user: UserResponseDto;
 };
@@ -924,8 +932,10 @@ export type ActivityCreateDto = {
   albumId: string;
   /** Asset ID (if activity is for an asset) */
   assetId?: string;
-  /** Comment text (required if type is comment) */
+  /** Comment text (required if type is comment). Mention a member with @{userId}; every mention must name a current member. */
   comment?: string;
+  /** Reply to this comment. Replying to a reply joins the same thread, under its top-level comment. A reply is on the same item as the comment it answers. */
+  parentId?: string;
   type: ReactionType;
 };
 
@@ -934,6 +944,11 @@ export type ActivityStatisticsResponseDto = {
   comments: number;
   /** Number of likes */
   likes: number;
+};
+
+export type ActivityUpdateDto = {
+  /** The new text. Mention a member with @{userId}; every mention must name a current member. */
+  comment: string;
 };
 
 export type AccountRequestResponseDto = {
@@ -8045,6 +8060,8 @@ export type ExifResponseDto = {
   city?: string | null;
   /** Recorded color space */
   colorspace?: string | null;
+  /** The community inside `city` the photo was taken in, such as Bowness in Calgary. Absent when in none */
+  community?: string;
   /** Copyright notice */
   copyright?: string | null;
   /** Country name */
@@ -12179,6 +12196,7 @@ export type SearchFilter = {
   checksum?: StringFilter;
   city?: StringFilterNullable;
   color?: ColorFilter;
+  community?: StringFilterNullable;
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
@@ -12346,6 +12364,7 @@ export type SearchFilterBranch = {
   checksum?: StringFilter;
   city?: StringFilterNullable;
   color?: ColorFilter;
+  community?: StringFilterNullable;
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
@@ -25476,6 +25495,8 @@ export type PlacesResponseDto = {
   admin1name?: string;
   /** Administrative level 2 name (county/district) */
   admin2name?: string;
+  /** The city the place is a community of. Absent when it is no community */
+  city?: string;
   /** Latitude coordinate */
   latitude: number;
   /** Longitude coordinate */
@@ -26792,6 +26813,8 @@ export type SharedSpaceCommentResponseDto = {
   createdAt: string;
   /** Comment ID */
   id: string;
+  /** Who likes the comment, the first one first (PUT /activities/{id}/like) */
+  likes?: UserResponseDto[];
   /** Members named in the comment */
   mentions: UserResponseDto[];
   /** The top-level comment this reply answers; null for a top-level comment */
@@ -32359,6 +32382,8 @@ export type SearchPlacesDto = {
 };
 
 export type SearchSuggestionRequestDto = {
+  /** Filter by city (communities only) */
+  city?: string;
   /** Filter by country */
   country?: string;
   /** Include null values in suggestions */

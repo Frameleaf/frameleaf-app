@@ -1346,18 +1346,27 @@ export class SharedSpaceService extends BaseService {
       ...spaceViewerOptions(auth),
     });
     const ids = rows.map(({ id }) => id);
-    const [mentions, parents] = await Promise.all([
+    const [mentions, parents, likes] = await Promise.all([
       this.mentionsByActivity(ids),
       this.albumUserRepository.getCommentParents(ids),
+      this.likesByActivity(ids),
     ]);
     const threads = threadComments(ids, parents);
     const users = this.userMemo();
 
     const comments: SharedSpaceCommentResponseDto[] = [];
     for (const row of rows) {
-      comments.push(
-        await this.mapComment(space, auth, row, mentions.get(row.id) ?? [], users, threads.get(row.id) ?? TOP_LEVEL),
-      );
+      comments.push({
+        ...(await this.mapComment(
+          space,
+          auth,
+          row,
+          mentions.get(row.id) ?? [],
+          users,
+          threads.get(row.id) ?? TOP_LEVEL,
+        )),
+        likes: likes.get(row.id) ?? [],
+      });
     }
     return { comments };
   }
@@ -1478,7 +1487,10 @@ export class SharedSpaceService extends BaseService {
     requireMentionableMembers(space, mentioned);
 
     const previous = (await this.albumUserRepository.getMentions([commentId])).map(({ userId }) => userId);
-    const updated = await this.activityRepository.update(commentId, { comment: dto.comment });
+    const updated = await this.activityRepository.update(commentId, {
+      comment: dto.comment,
+      ...(dto.comment !== existing.comment && { editedAt: new Date() }),
+    });
     await this.albumUserRepository.deleteMentions(commentId);
     await this.albumUserRepository.createMentions(commentId, mentioned);
     await this.notifyMentioned(auth, id, updated.assetId, commentId, mentioned, previous);
@@ -1490,10 +1502,11 @@ export class SharedSpaceService extends BaseService {
       this.albumUserRepository.getCommentReplies([commentId]),
     ]);
 
-    return this.mapComment(space, auth, updated, mentioned, this.userMemo(), {
+    const comment = await this.mapComment(space, auth, updated, mentioned, this.userMemo(), {
       parentId: parent?.parentActivityId ?? null,
       replyCount: parent ? 0 : replies.length,
     });
+    return { ...comment, likes: (await this.likesByActivity([commentId])).get(commentId) ?? [] };
   }
 
   /**
@@ -1643,6 +1656,14 @@ export class SharedSpaceService extends BaseService {
       userIds,
       senderName: auth.user.name,
     });
+  }
+
+  private async likesByActivity(activityIds: string[]): Promise<Map<string, UserResponseDto[]>> {
+    const byActivity = new Map<string, UserResponseDto[]>();
+    for (const { activityId, ...user } of (await this.activityRepository.getCommentLikes(activityIds)) ?? []) {
+      byActivity.set(activityId, [...(byActivity.get(activityId) ?? []), mapMember(user)]);
+    }
+    return byActivity;
   }
 
   private async mentionsByActivity(activityIds: string[]): Promise<Map<string, string[]>> {

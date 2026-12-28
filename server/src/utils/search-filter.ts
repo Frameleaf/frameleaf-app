@@ -10,7 +10,7 @@ type EnumOperands<T> = { eq: T; ne: T; in: T[]; notIn: T[] };
 type EnumPredicate<T> = { [K in EnumOperatorKey]?: EnumOperands<T>[K] };
 type IdCollectionField = 'albumSubtreeIds' | 'albumIds' | 'personIds' | 'petIds' | 'tagIds';
 
-const PLACE_FILTER_KEYS = ['city', 'state', 'country'] as const;
+const PLACE_FILTER_KEYS = ['community', 'city', 'state', 'country'] as const;
 const ID_OPERATORS = ['any', 'all', 'none'] as const;
 const INCLUSIVE_PERSON_OPERATORS = ['any', 'all'] as const;
 
@@ -65,6 +65,7 @@ export const filterUsesLocation = (filter: SearchFilter): boolean =>
   allBranches(filter).some((branch) => PLACE_FILTER_KEYS.some((field) => branch[field] !== undefined));
 
 export const usesLocationFilter = (dto: {
+  community?: string | null;
   city?: string | null;
   state?: string | null;
   country?: string | null;

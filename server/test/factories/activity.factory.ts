@@ -14,6 +14,7 @@ function createActivityRow(overrides: ActivityLike, resolvedUserId: string): Sel
     remoteAuthorId: null,
     comment: null,
     isLiked: false,
+    editedAt: null,
     createdAt: newDate(),
     updatedAt: newDate(),
     updateId: newUuidV7(),

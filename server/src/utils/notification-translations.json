@@ -30,6 +30,10 @@
         "title": "Réponse dans un espace partagé",
         "body": "{senderName} a répondu à votre commentaire dans {albumName}"
       },
+      "album-mention": {
+        "title": "Mention dans un album",
+        "body": "{senderName} vous a mentionné dans {albumName}"
+      },
       "album-invite": {
         "title": "Invitation à un album partagé",
         "body": "{senderName} a partagé un album ({albumName}) avec vous"
@@ -538,6 +542,10 @@
       "space-reply": {
         "title": "Respuesta en un espacio compartido",
         "body": "{senderName} ha respondido a tu comentario en {albumName}"
+      },
+      "album-mention": {
+        "title": "Mención en un álbum",
+        "body": "{senderName} te ha mencionado en {albumName}"
       },
       "album-invite": {
         "title": "Invitación a un álbum compartido",
@@ -1048,6 +1056,10 @@
         "title": "Antwort in einem geteilten Bereich",
         "body": "{senderName} hat auf deinen Kommentar in {albumName} geantwortet"
       },
+      "album-mention": {
+        "title": "In einem Album erwähnt",
+        "body": "{senderName} hat dich in {albumName} erwähnt"
+      },
       "album-invite": {
         "title": "Einladung zu einem geteilten Album",
         "body": "{senderName} hat ein Album ({albumName}) mit dir geteilt"
@@ -1556,6 +1568,10 @@
       "space-reply": {
         "title": "Risposta in uno spazio condiviso",
         "body": "{senderName} ha risposto al tuo commento in {albumName}"
+      },
+      "album-mention": {
+        "title": "Menzione in un album",
+        "body": "{senderName} ti ha menzionato in {albumName}"
       },
       "album-invite": {
         "title": "Invito a un album condiviso",
@@ -2066,6 +2082,10 @@
         "title": "Resposta num espaço partilhado",
         "body": "{senderName} respondeu ao seu comentário em {albumName}"
       },
+      "album-mention": {
+        "title": "Mencionado num álbum",
+        "body": "{senderName} mencionou-o em {albumName}"
+      },
       "album-invite": {
         "title": "Convite para álbum partilhado",
         "body": "{senderName} partilhou consigo um álbum ({albumName})"
@@ -2574,6 +2594,10 @@
       "space-reply": {
         "title": "Antwoord in een gedeelde ruimte",
         "body": "{senderName} heeft gereageerd op je opmerking in {albumName}"
+      },
+      "album-mention": {
+        "title": "Vermeld in een album",
+        "body": "{senderName} heeft je vermeld in {albumName}"
       },
       "album-invite": {
         "title": "Uitnodiging voor gedeeld album",
@@ -3084,6 +3108,10 @@
         "title": "Odpowiedź we wspólnej przestrzeni",
         "body": "{senderName} odpowiada na Twój komentarz w {albumName}"
       },
+      "album-mention": {
+        "title": "Wspomniano o Tobie w albumie",
+        "body": "{senderName} wspomina o Tobie w {albumName}"
+      },
       "album-invite": {
         "title": "Zaproszenie do udostępnionego albumu",
         "body": "{senderName} udostępnia Ci album ({albumName})"
@@ -3592,6 +3620,10 @@
       "space-reply": {
         "title": "Svar i ett delat utrymme",
         "body": "{senderName} svarade på din kommentar i {albumName}"
+      },
+      "album-mention": {
+        "title": "Nämnd i ett album",
+        "body": "{senderName} nämnde dig i {albumName}"
       },
       "album-invite": {
         "title": "Inbjudan till delat album",
@@ -4102,6 +4134,10 @@
         "title": "Svar i et delt område",
         "body": "{senderName} svarede på din kommentar i {albumName}"
       },
+      "album-mention": {
+        "title": "Nævnt i et album",
+        "body": "{senderName} nævnte dig i {albumName}"
+      },
       "album-invite": {
         "title": "Invitation til delt album",
         "body": "{senderName} delte et album ({albumName}) med dig"
@@ -4610,6 +4646,10 @@
       "space-reply": {
         "title": "Svar i et delt område",
         "body": "{senderName} svarte på kommentaren din i {albumName}"
+      },
+      "album-mention": {
+        "title": "Nevnt i et album",
+        "body": "{senderName} nevnte deg i {albumName}"
       },
       "album-invite": {
         "title": "Invitasjon til delt album",
@@ -5120,6 +5160,10 @@
         "title": "共享空间中的回复",
         "body": "{senderName} 在 {albumName} 中回复了您的评论"
       },
+      "album-mention": {
+        "title": "在相册中提及了您",
+        "body": "{senderName} 在 {albumName} 中提及了您"
+      },
       "album-invite": {
         "title": "共享相册邀请",
         "body": "{senderName} 与您共享了相册（{albumName}）"
@@ -5628,6 +5672,10 @@
       "space-reply": {
         "title": "साझा स्पेस में उत्तर",
         "body": "{senderName} ने {albumName} में आपकी टिप्पणी का उत्तर दिया"
+      },
+      "album-mention": {
+        "title": "एल्बम में आपका उल्लेख किया गया",
+        "body": "{senderName} ने {albumName} में आपका उल्लेख किया"
       },
       "album-invite": {
         "title": "साझा एल्बम निमंत्रण",
@@ -6138,6 +6186,10 @@
         "title": "رد في مساحة مشتركة",
         "body": "رد {senderName} على تعليقك في {albumName}"
       },
+      "album-mention": {
+        "title": "تمت الإشارة إليك في ألبوم",
+        "body": "أشار إليك {senderName} في {albumName}"
+      },
       "album-invite": {
         "title": "دعوة إلى ألبوم مشترك",
         "body": "شارك {senderName} ألبومًا ({albumName}) معك"
@@ -6646,6 +6698,10 @@
       "space-reply": {
         "title": "শেয়ার করা স্পেসে উত্তর",
         "body": "{senderName} {albumName}-এ আপনার মন্তব্যের উত্তর দিয়েছেন"
+      },
+      "album-mention": {
+        "title": "অ্যালবামে উল্লেখ করা হয়েছে",
+        "body": "{senderName} আপনাকে {albumName}-এ উল্লেখ করেছেন"
       },
       "album-invite": {
         "title": "শেয়ার করা অ্যালবামের আমন্ত্রণ",
@@ -7156,6 +7212,10 @@
         "title": "Ответ в общем пространстве",
         "body": "Пользователь {senderName} ответил на ваш комментарий в «{albumName}»"
       },
+      "album-mention": {
+        "title": "Упоминание в альбоме",
+        "body": "Пользователь {senderName} упомянул вас в «{albumName}»"
+      },
       "album-invite": {
         "title": "Приглашение в общий альбом",
         "body": "Пользователь {senderName} поделился с вами альбомом ({albumName})"
@@ -7664,6 +7724,10 @@
       "space-reply": {
         "title": "Balasan di ruang bersama",
         "body": "{senderName} membalas komentar Anda di {albumName}"
+      },
+      "album-mention": {
+        "title": "Disebut di album",
+        "body": "{senderName} menyebut Anda di {albumName}"
       },
       "album-invite": {
         "title": "Undangan album bersama",
@@ -8174,6 +8238,10 @@
         "title": "مشترکہ اسپیس میں جواب",
         "body": "{senderName} نے {albumName} میں آپ کے تبصرے کا جواب دیا"
       },
+      "album-mention": {
+        "title": "البم میں آپ کا ذکر کیا گیا",
+        "body": "{senderName} نے {albumName} میں آپ کا ذکر کیا"
+      },
       "album-invite": {
         "title": "مشترکہ البم کا دعوت نامہ",
         "body": "{senderName} نے آپ کے ساتھ ایک البم ({albumName}) شیئر کیا"
@@ -8682,6 +8750,10 @@
       "space-reply": {
         "title": "共有スペースでの返信",
         "body": "{senderName} さんが「{albumName}」のあなたのコメントに返信しました"
+      },
+      "album-mention": {
+        "title": "アルバムでメンションされました",
+        "body": "{senderName} さんが「{albumName}」であなたをメンションしました"
       },
       "album-invite": {
         "title": "共有アルバムへの招待",
@@ -9192,6 +9264,10 @@
         "title": "शेअर केलेल्या जागेत उत्तर",
         "body": "{senderName} यांनी {albumName} मधील तुमच्या टिप्पणीला उत्तर दिले"
       },
+      "album-mention": {
+        "title": "अल्बममध्ये उल्लेख केला",
+        "body": "{senderName} यांनी {albumName} मध्ये तुमचा उल्लेख केला"
+      },
       "album-invite": {
         "title": "शेअर केलेल्या अल्बमचे निमंत्रण",
         "body": "{senderName} यांनी तुमच्यासोबत एक अल्बम ({albumName}) शेअर केला"
@@ -9700,6 +9776,10 @@
       "space-reply": {
         "title": "Phản hồi trong không gian chung",
         "body": "{senderName} đã trả lời bình luận của bạn trong {albumName}"
+      },
+      "album-mention": {
+        "title": "Được nhắc đến trong album",
+        "body": "{senderName} đã nhắc đến bạn trong {albumName}"
       },
       "album-invite": {
         "title": "Lời mời vào album chia sẻ",
@@ -10210,6 +10290,10 @@
         "title": "భాగస్వామ్య స్థలంలో ప్రత్యుత్తరం",
         "body": "{albumName}లో మీ వ్యాఖ్యకు {senderName} ప్రత్యుత్తరం ఇచ్చారు"
       },
+      "album-mention": {
+        "title": "ఆల్బమ్‌లో మిమ్మల్ని ప్రస్తావించారు",
+        "body": "{senderName} మిమ్మల్ని {albumName}లో ప్రస్తావించారు"
+      },
       "album-invite": {
         "title": "భాగస్వామ్య ఆల్బమ్ ఆహ్వానం",
         "body": "{senderName} మీతో ఒక ఆల్బమ్ ({albumName})ను భాగస్వామ్యం చేశారు"
@@ -10718,6 +10802,10 @@
       "space-reply": {
         "title": "Paylaşılan bir alanda yanıt",
         "body": "{senderName}, {albumName} içindeki yorumunuza yanıt verdi"
+      },
+      "album-mention": {
+        "title": "Bir albümde sizden bahsedildi",
+        "body": "{senderName}, {albumName} içinde sizden bahsetti"
       },
       "album-invite": {
         "title": "Paylaşılan albüm daveti",
@@ -11228,6 +11316,10 @@
         "title": "Jibu katika nafasi iliyoshirikiwa",
         "body": "{senderName} amejibu maoni yako katika {albumName}"
       },
+      "album-mention": {
+        "title": "Umetajwa katika albamu",
+        "body": "{senderName} amekutaja katika {albumName}"
+      },
       "album-invite": {
         "title": "Mwaliko wa albamu iliyoshirikiwa",
         "body": "{senderName} ameshiriki albamu ({albumName}) nawe"
@@ -11736,6 +11828,10 @@
       "space-reply": {
         "title": "Tugon sa isang nakabahaging espasyo",
         "body": "Tumugon si {senderName} sa iyong komento sa {albumName}"
+      },
+      "album-mention": {
+        "title": "Binanggit sa isang album",
+        "body": "Binanggit ka ni {senderName} sa {albumName}"
       },
       "album-invite": {
         "title": "Imbitasyon sa nakabahaging album",
@@ -12246,6 +12342,10 @@
         "title": "பகிரப்பட்ட இடத்தில் பதில்",
         "body": "{albumName} என்பதில் உங்கள் கருத்துக்கு {senderName} பதிலளித்துள்ளார்"
       },
+      "album-mention": {
+        "title": "ஆல்பத்தில் குறிப்பிடப்பட்டது",
+        "body": "{albumName} என்பதில் {senderName} உங்களைக் குறிப்பிட்டுள்ளார்"
+      },
       "album-invite": {
         "title": "பகிரப்பட்ட ஆல்பம் அழைப்பு",
         "body": "{senderName} உங்களுடன் ஒரு ஆல்பத்தை ({albumName}) பகிர்ந்துள்ளார்"
@@ -12754,6 +12854,10 @@
       "space-reply": {
         "title": "共用空間中的回覆",
         "body": "{senderName} 回覆了您在 {albumName} 中的留言"
+      },
+      "album-mention": {
+        "title": "在相簿中被提及",
+        "body": "{senderName} 在 {albumName} 中提及了您"
       },
       "album-invite": {
         "title": "共用相簿邀請",
@@ -13264,6 +13368,10 @@
         "title": "پاسخ در یک فضای مشترک",
         "body": "{senderName} به دیدگاه شما در {albumName} پاسخ داد"
       },
+      "album-mention": {
+        "title": "اشاره به شما در یک آلبوم",
+        "body": "{senderName} در {albumName} به شما اشاره کرد"
+      },
       "album-invite": {
         "title": "دعوت به آلبوم مشترک",
         "body": "{senderName} یک آلبوم ({albumName}) را با شما به اشتراک گذاشت"
@@ -13772,6 +13880,10 @@
       "space-reply": {
         "title": "공유 공간의 답글",
         "body": "{senderName}님이 {albumName}의 내 댓글에 답글을 남겼습니다"
+      },
+      "album-mention": {
+        "title": "앨범에서 언급됨",
+        "body": "{senderName}님이 {albumName}에서 회원님을 멘션했습니다"
       },
       "album-invite": {
         "title": "공유 앨범 초대",
@@ -14282,6 +14394,10 @@
         "title": "Balasan dalam ruang kongsi",
         "body": "{senderName} membalas komen anda dalam {albumName}"
       },
+      "album-mention": {
+        "title": "Disebut dalam album",
+        "body": "{senderName} menyebut anda dalam {albumName}"
+      },
       "album-invite": {
         "title": "Jemputan album kongsi",
         "body": "{senderName} telah berkongsi album ({albumName}) dengan anda"
@@ -14790,6 +14906,10 @@
       "space-reply": {
         "title": "การตอบกลับในพื้นที่ที่แชร์",
         "body": "{senderName} ตอบกลับความคิดเห็นของคุณใน {albumName}"
+      },
+      "album-mention": {
+        "title": "กล่าวถึงคุณในอัลบั้ม",
+        "body": "{senderName} กล่าวถึงคุณใน {albumName}"
       },
       "album-invite": {
         "title": "คำเชิญอัลบั้มที่แชร์",

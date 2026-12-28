@@ -169,7 +169,7 @@ export const parseMentions = (comment: string): string[] => {
 /** Every mention must name a current member. A pending invitee or a stranger is refused, not dropped. */
 export const requireMentionableMembers = (album: SpaceLike, userIds: string[]): void => {
   if (userIds.some((id) => !isSpaceMember(album, id))) {
-    throw new BadRequestException('A mention must name a current member of this shared space');
+    throw new BadRequestException('A mention must name a current member');
   }
 };
 

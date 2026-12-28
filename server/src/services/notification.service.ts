@@ -45,6 +45,7 @@ import { notificationLocaleOf, renderSystemNotification } from 'src/utils/notifi
 import { isEqualObject } from 'src/utils/object.js';
 import { getPreferences, localeOf } from 'src/utils/preferences.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
+import { isSharedSpace } from 'src/utils/shared-space.js';
 
 /** The notice, and its dedupe key, for a library data snapshot that didn't finish (FL-657). */
 const LIBRARY_SNAPSHOT_FAILED = 'library-snapshot-failed';
@@ -548,12 +549,13 @@ export class NotificationService extends BaseService {
   }
 
   /**
-   * Somebody was named in a shared space comment (FL-55). One in-app
+   * Somebody was named in a comment, in a shared space (FL-55) or an album (FL-2487). One in-app
    * notification per mentioned member, through the same repository and socket
-   * as every other notification. This reads only the space's name — never an
+   * as every other notification. This reads only the album's name — never an
    * asset — so it runs for every comment whatever the item's visibility, and
    * needs no elevated session; the client decides what to show when the
-   * notification is opened.
+   * notification is opened. In an album it is an `AlbumUpdate`, which every app
+   * already opens at the album, and `about` says it was a mention or a reply.
    */
   @OnEvent({ name: 'SharedSpaceMention' })
   async onSharedSpaceMention({ id, assetId, activityId, userIds, senderName }: ArgOf<'SharedSpaceMention'>) {
@@ -562,17 +564,25 @@ export class NotificationService extends BaseService {
       return;
     }
 
+    const inSpace = isSharedSpace(album);
     for (const userId of userIds) {
       const item = await this.notificationRepository.create({
         userId,
-        type: NotificationType.SharedSpaceMention,
+        type: inSpace ? NotificationType.SharedSpaceMention : NotificationType.AlbumUpdate,
         level: NotificationLevel.Info,
         ...(await this.localText(
           userId,
-          { version: 1, key: 'space-mention', args: { senderName, albumName: album.albumName } },
-          { title: 'Mentioned in a shared space', body: `${senderName} mentioned you in ${album.albumName}` },
+          {
+            version: 1,
+            key: inSpace ? 'space-mention' : 'album-mention',
+            args: { senderName, albumName: album.albumName },
+          },
+          {
+            title: inSpace ? 'Mentioned in a shared space' : 'Mentioned in an album',
+            body: `${senderName} mentioned you in ${album.albumName}`,
+          },
         )),
-        data: JSON.stringify({ albumId: id, assetId, activityId }),
+        data: JSON.stringify({ albumId: id, assetId, activityId, ...(!inSpace && { about: 'mention' }) }),
       });
 
       this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
@@ -580,8 +590,8 @@ export class NotificationService extends BaseService {
   }
 
   /**
-   * Somebody answered a member's comment in a shared space (FL-55, threaded
-   * replies). One in-app notification to the author of the comment that was
+   * Somebody answered a member's comment, in a shared space (FL-55) or an album
+   * (FL-2487). One in-app notification to the author of the comment that was
    * answered, and no email, as for mentions. Like the mention handler this
    * reads only the space's name, never an asset, so it needs no elevated
    * session; the service has already checked the recipient is still a member.
@@ -600,16 +610,30 @@ export class NotificationService extends BaseService {
       return;
     }
 
+    const inSpace = isSharedSpace(album);
     const item = await this.notificationRepository.create({
       userId,
-      type: NotificationType.SharedSpaceReply,
+      type: inSpace ? NotificationType.SharedSpaceReply : NotificationType.AlbumUpdate,
       level: NotificationLevel.Info,
       ...(await this.localText(
         userId,
-        { version: 1, key: 'space-reply', args: { senderName, albumName: album.albumName } },
-        { title: 'Reply in a shared space', body: `${senderName} replied to your comment in ${album.albumName}` },
+        {
+          version: 1,
+          key: inSpace ? 'space-reply' : 'push-space-reply',
+          args: { senderName, albumName: album.albumName },
+        },
+        {
+          title: inSpace ? 'Reply in a shared space' : 'New reply',
+          body: `${senderName} replied to your comment in ${album.albumName}`,
+        },
       )),
-      data: JSON.stringify({ albumId: id, assetId, activityId, parentActivityId }),
+      data: JSON.stringify({
+        albumId: id,
+        assetId,
+        activityId,
+        parentActivityId,
+        ...(!inSpace && { about: 'reply' }),
+      }),
     });
 
     this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
