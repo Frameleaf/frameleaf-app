@@ -381,21 +381,33 @@ describe('MetadataService', () => {
           onPage: expect.any(Function),
         });
         expect(mocks.map.setLandmarkPassState).not.toHaveBeenCalled();
-        expect(mocks.map.advanceLandmarkPass).toHaveBeenCalledExactlyOnceWith({
-          signature: 'now',
-          since: now.toISOString(),
-        });
+        // as the pass the last one left, and no other
+        expect(mocks.map.advanceLandmarkPass).toHaveBeenCalledExactlyOnceWith(
+          { signature: 'now', since: '2026-12-27T03:00:00.000Z' },
+          { signature: 'now', since: now.toISOString() },
+        );
+      });
+
+      it('does not begin while every landmark is being matched again, which asks for a pass itself when it ends', async () => {
+        last({ signature: 'before' });
+        mocks.systemMetadata.get.mockImplementation((key) =>
+          Promise.resolve(
+            (key === Enums.SystemMetadataKey.ReverseGeocodingState ? { restoring: true } : null) as never,
+          ),
+        );
+        await expect(sut.handleLandmarkInfer({})).resolves.toBe(JobStatus.Skipped);
+        expect(mocks.map.inferLandmarks).not.toHaveBeenCalled();
+        expect(mocks.map.setLandmarkPassState).not.toHaveBeenCalled();
       });
 
       it('goes on from where a pass was stopped, and remembers how far it has come', async () => {
         last({ signature: 'now', after: 'photo-500', since: '2026-12-26T03:00:00.000Z' });
         mocks.map.inferLandmarks.mockImplementation(async (_id, pass) => {
           await pass?.onPage('photo-600');
-          expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith({
-            signature: 'now',
-            after: 'photo-600',
-            since: '2026-12-26T03:00:00.000Z',
-          });
+          expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith(
+            { signature: 'now', since: '2026-12-26T03:00:00.000Z' },
+            { signature: 'now', after: 'photo-600', since: '2026-12-26T03:00:00.000Z' },
+          );
         });
         await expect(sut.handleLandmarkInfer({})).resolves.toBe(JobStatus.Success);
         expect(mocks.map.inferLandmarks).toHaveBeenCalledWith(undefined, {
@@ -403,10 +415,10 @@ describe('MetadataService', () => {
           onPage: expect.any(Function),
         });
         // finished: the next one looks at what changed after this pass began, two days ago
-        expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith({
-          signature: 'now',
-          since: '2026-12-26T03:00:00.000Z',
-        });
+        expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith(
+          { signature: 'now', since: '2026-12-26T03:00:00.000Z' },
+          { signature: 'now', since: '2026-12-26T03:00:00.000Z' },
+        );
       });
 
       it.each([
@@ -426,7 +438,10 @@ describe('MetadataService', () => {
           after: '',
           onPage: expect.any(Function),
         });
-        expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith({ signature: 'now', since: now.toISOString() });
+        expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith(
+          { signature: 'now', since: now.toISOString() },
+          { signature: 'now', since: now.toISOString() },
+        );
       });
 
       it('leaves a stopped pass to be taken up again', async () => {
@@ -474,6 +489,16 @@ describe('MetadataService', () => {
         await sut.handleLandmarkMatchAll();
         expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LandmarkInfer });
         expect(mocks.map.setLandmarkPassState).toHaveBeenNthCalledWith(2);
+      });
+
+      it('asks for the next pass only once matching is no longer under way, or that pass would not begin', async () => {
+        mocks.map.matchAllLandmarks.mockResolvedValue();
+        mocks.job.queue.mockImplementation(() => {
+          expect(mocks.map.setPlacesRestoring).toHaveBeenCalledWith(false);
+          return Promise.resolve() as never;
+        });
+        await sut.handleLandmarkMatchAll();
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LandmarkInfer });
       });
 
       it('forgets it again when matching fails part of the way', async () => {

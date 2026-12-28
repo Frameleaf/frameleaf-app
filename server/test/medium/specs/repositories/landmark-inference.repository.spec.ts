@@ -1,4 +1,5 @@
 import { Kysely, sql } from 'kysely';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AssetLockReason, AssetVisibility, UserMetadataKey } from 'src/enum.js';
@@ -365,23 +366,27 @@ describe('landmarks inferred from local photos (FL-358)', () => {
   });
 
   it('lets a pass record its progress only while its state stands (FL-2473)', async () => {
-    await sut.setLandmarkPassState({ signature: 'mine', after: '', since: '2026-12-01T00:00:00.000Z' });
-    await sut.advanceLandmarkPass({ signature: 'mine', after: 'photo', since: '2026-12-01T00:00:00.000Z' });
-    await expect(sut.landmarkPassState()).resolves.toEqual({
-      signature: 'mine',
-      after: 'photo',
-      since: '2026-12-01T00:00:00.000Z',
-    });
+    const mine = { signature: 'mine', since: '2026-12-01T00:00:00.000Z' };
+    await sut.setLandmarkPassState({ ...mine, after: '' });
+    await sut.advanceLandmarkPass(mine, { ...mine, after: 'photo' });
+    await expect(sut.landmarkPassState()).resolves.toEqual({ ...mine, after: 'photo' });
 
     // forgotten meanwhile (landmarks switched off, or every landmark re-matched): the pass must not bring it back
     await sut.setLandmarkPassState();
-    await sut.advanceLandmarkPass({ signature: 'mine', since: '2026-12-01T00:00:00.000Z' });
+    await sut.advanceLandmarkPass(mine, mine);
     await expect(sut.landmarkPassState()).resolves.toBeUndefined();
 
-    // or replaced by a newer pass
-    await sut.setLandmarkPassState({ signature: 'newer', after: '' });
-    await sut.advanceLandmarkPass({ signature: 'mine' });
-    await expect(sut.landmarkPassState()).resolves.toEqual({ signature: 'newer', after: '' });
+    // or replaced by a pass against other located photos
+    await sut.setLandmarkPassState({ signature: 'newer', after: '', since: mine.since });
+    await sut.advanceLandmarkPass(mine, mine);
+    await expect(sut.landmarkPassState()).resolves.toEqual({ signature: 'newer', after: '', since: mine.since });
+
+    // or by one against the same located photos that began later: an earlier run of the job, still going after
+    // the queue gave its work to another, must not mark the later one finished
+    const later = { signature: 'mine', after: '', since: '2026-12-02T00:00:00.000Z' };
+    await sut.setLandmarkPassState(later);
+    await sut.advanceLandmarkPass(mine, mine);
+    await expect(sut.landmarkPassState()).resolves.toEqual(later);
   });
 
   it('looks only at photos changed since a given time when asked to (FL-2473)', async () => {
@@ -431,5 +436,27 @@ describe('landmarks inferred from local photos (FL-358)', () => {
 
     await db.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', donor).execute();
     await expect(sut.landmarkDonorSignature()).resolves.not.toBe(reembedded);
+    const trashed = await sut.landmarkDonorSignature();
+
+    // an owner's rules decide which photos take part at all, and changing one touches no photo
+    const preferences = (value: object) =>
+      db
+        .insertInto('user_metadata')
+        .values({ userId: ownerId, key: UserMetadataKey.Preferences, value } as never)
+        .onConflict((oc) => oc.columns(['userId', 'key']).doUpdateSet({ value } as never))
+        .execute();
+    await preferences({ download: { archiveSize: 1 } });
+    await expect(sut.landmarkDonorSignature()).resolves.toBe(trashed);
+    await preferences({
+      download: { archiveSize: 1 },
+      privacy: { suppression: { tagIds: [randomUUID()], personIds: [], petIds: [], scope: 'owned' } },
+    });
+    const ruled = await sut.landmarkDonorSignature();
+    expect(ruled).not.toBe(trashed);
+    await preferences({
+      download: { archiveSize: 2 },
+      privacy: { suppression: { tagIds: [], personIds: [], petIds: [] } },
+    });
+    await expect(sut.landmarkDonorSignature()).resolves.not.toBe(ruled);
   });
 });

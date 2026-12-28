@@ -1,5 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
+import { UserMetadataKey } from 'src/enum.js';
 import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
 import { landmarkInferenceEligible } from 'src/utils/database.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
@@ -18,9 +19,19 @@ const LANDMARK_INFERENCE_RULES = 1;
  * replaced under the same model). A pass over the whole library is only needed when this differs from the pass
  * before; a photo's own changes are followed up one photo at a time, or by `pass.changedSince` below.
  */
+/**
+ * Every owner's rules for what to hide, which decide the photos that take part at all (`hiddenByOwnerRules`).
+ * Changing one touches no photo, so nothing else would bring a photo it lets back in up again.
+ * ponytail: a tag or a person put on or taken off one unlocated photo, under an unchanged rule, is not seen; a
+ * count of the photos the rules hide, kept with the pass state, if that turns out to matter.
+ */
+const ownerRulesHash = sql<string>`(select coalesce(sum(hashtextextended(
+  row("userId", value #> '{privacy,suppression}')::text, 0)), 0)::text
+  from user_metadata where key = ${sql.lit(UserMetadataKey.Preferences)} and value #> '{privacy,suppression}' is not null)`;
+
 export const landmarkDonorSignature = async (db: Kysely<DB>): Promise<string> => {
-  const { rows } = await sql<{ donors: string; hash: string }>`
-    select count(*)::text as donors, coalesce(sum(hashtextextended(row(
+  const { rows } = await sql<{ donors: string; hash: string; rules: string }>`
+    select count(*)::text as donors, ${ownerRulesHash} as rules, coalesce(sum(hashtextextended(row(
       donor.id, donor."ownerId", donor."libraryId", donor."fileCreatedAt", donor."dateAccuracy", donor.checksum,
       donor_exif.make, donor_exif.model, donor_exif.latitude, donor_exif.longitude,
       (select "producerModelKey" from smart_search where "assetId" = donor.id),
@@ -31,7 +42,7 @@ export const landmarkDonorSignature = async (db: Kysely<DB>): Promise<string> =>
     inner join asset_exif as donor_exif on donor_exif."assetId" = donor.id
     where ${landmarkInferenceEligible('donor')}
       and donor_exif.latitude is not null and donor_exif.longitude is not null`.execute(db);
-  return `${LANDMARK_INFERENCE_RULES}:${rows[0].donors}:${rows[0].hash}`;
+  return `${LANDMARK_INFERENCE_RULES}:${rows[0].donors}:${rows[0].hash}:${rows[0].rules}`;
 };
 
 /**
@@ -63,12 +74,18 @@ export const setLandmarkPassState = async (db: Kysely<DB>, state?: LandmarkPassS
 };
 
 /**
- * A pass records how far it has come, or that it has finished, only while the state it began with still stands:
- * one forgotten meanwhile (landmarks switched off, every landmark matched again) or replaced stays as it is.
+ * A pass, known by its signature and when it began, records how far it has come or that it has finished, only
+ * while the state is still its own: one forgotten meanwhile (landmarks switched off, every landmark matched again)
+ * or replaced, also by a later pass against the same located photos, stays as it is.
  */
-export const advanceLandmarkPass = async (db: Kysely<DB>, state: LandmarkPassState): Promise<void> => {
+export const advanceLandmarkPass = async (
+  db: Kysely<DB>,
+  pass: { signature: string; since: string },
+  state: LandmarkPassState,
+): Promise<void> => {
   await sql`update system_metadata set value = ${passStateValue(state)}
-    where key = ${LANDMARK_PASS_STATE} and value->>'signature' = ${state.signature}`.execute(db);
+    where key = ${LANDMARK_PASS_STATE} and value->>'signature' = ${pass.signature}
+      and value->>'since' = ${pass.since}`.execute(db);
 };
 
 /**

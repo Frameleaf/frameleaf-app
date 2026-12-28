@@ -574,11 +574,12 @@ export class MetadataService extends BaseService {
       } finally {
         await this.mapRepository.setLandmarkPassState();
       }
-      await this.queueLandmarkInference();
     } finally {
       // FL-402: always clear the restoring indicator even if matching fails.
       await this.mapRepository.setPlacesRestoring(false);
     }
+    // after the indicator is cleared: a pass over the whole library does not begin while it is set
+    await this.queueLandmarkInference();
     return JobStatus.Success;
   }
 
@@ -627,6 +628,12 @@ export class MetadataService extends BaseService {
     // 890,000 photos and always began again at the first, so it never finished and never stopped. It now looks at
     // every photo only when a located photo has changed since the last pass, goes on from where it was stopped, and
     // otherwise looks only at photos that changed themselves since the last pass began.
+    const places = await this.systemMetadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
+    if (places?.restoring) {
+      // every landmark is being matched again, or is about to be: what a pass finds now may be removed, and the
+      // matching asks for a pass itself when it ends
+      return JobStatus.Skipped;
+    }
     const signature = await this.mapRepository.landmarkDonorSignature();
     const last = await this.mapRepository.landmarkPassState();
     const same = last?.signature === signature;
@@ -636,19 +643,20 @@ export class MetadataService extends BaseService {
         changedSince: new Date(new Date(last.since).getTime() - LANDMARK_PASS_OVERLAP_MS),
         onPage: () => Promise.resolve(),
       });
-      await this.mapRepository.advanceLandmarkPass({ signature, since: began });
+      await this.mapRepository.advanceLandmarkPass({ signature, since: last.since }, { signature, since: began });
       return JobStatus.Success;
     }
-    const resumed = same && last.after !== undefined;
-    const pass = { signature, after: resumed ? last.after! : '', since: (resumed && last.since) || began };
+    const resumed = same && last.after !== undefined && !!last.since;
+    const pass = { signature, since: resumed ? last.since! : began };
+    const after = resumed ? last.after! : '';
     if (!resumed) {
-      await this.mapRepository.setLandmarkPassState(pass);
+      await this.mapRepository.setLandmarkPassState({ ...pass, after });
     }
     await this.mapRepository.inferLandmarks(undefined, {
-      after: pass.after,
-      onPage: (after) => this.mapRepository.advanceLandmarkPass({ ...pass, after }),
+      after,
+      onPage: (after) => this.mapRepository.advanceLandmarkPass(pass, { ...pass, after }),
     });
-    await this.mapRepository.advanceLandmarkPass({ signature, since: pass.since });
+    await this.mapRepository.advanceLandmarkPass(pass, pass);
     return JobStatus.Success;
   }
 

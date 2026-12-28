@@ -494,8 +494,8 @@ export class MapRepository {
   }
 
   /** A pass records its progress or its end; does nothing if its state was forgotten or replaced meanwhile. */
-  advanceLandmarkPass(state: LandmarkPassState): Promise<void> {
-    return advanceLandmarkPass(this.db, state);
+  advanceLandmarkPass(pass: { signature: string; since: string }, state: LandmarkPassState): Promise<void> {
+    return advanceLandmarkPass(this.db, pass, state);
   }
 
   /** Returns located markers inside an album respecting album, locked, and hidden-content visibility. */
