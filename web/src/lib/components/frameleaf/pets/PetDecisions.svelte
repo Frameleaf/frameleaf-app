@@ -28,11 +28,13 @@
     petId: string;
     /** The pet's species, so its photo thumbnails crop towards the head (`petThumbnailFocus`). */
     species?: PetSpecies;
+    /** Open from the start, where the answers are what somebody came for. */
+    expanded?: boolean;
     /** Called after a decision changed, so the page can reload the pet's photos. */
     onChanged?: () => void;
   }
 
-  let { petId, species, onChanged }: Props = $props();
+  let { petId, species, expanded = false, onChanged }: Props = $props();
 
   let observations = $state<PetObservationResponseDto[]>([]);
   let loadedFor = $state<string | null>(null);
@@ -124,7 +126,7 @@
   };
 </script>
 
-<details class="decisions fl-continuous-corners" open={staleCount > 0} data-testid="pet-decisions">
+<details class="decisions fl-continuous-corners" open={expanded || staleCount > 0} data-testid="pet-decisions">
   <summary>
     {$t('frameleaf_pet_decisions_title')}
     <span class="count">{$t('frameleaf_pet_decisions_count', { values: { count: observations.length } })}</span>

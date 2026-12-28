@@ -19,7 +19,7 @@
    * say what they are to this person. A refusal is the server's own sentence, shown here with nothing changed.
    */
   interface Props {
-    person: PersonResponseDto;
+    person: Pick<PersonResponseDto, 'id' | 'name'>;
     onAdded: (family: PersonRelationshipsResponseDto, message: string) => void;
     onClosed: () => void;
   }

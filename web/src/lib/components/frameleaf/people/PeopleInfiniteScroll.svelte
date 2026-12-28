@@ -1,5 +1,4 @@
-<script lang="ts" generics="T extends PersonResponseDto">
-  import type { PersonResponseDto } from '@frameleaf/sdk';
+<script lang="ts" generics="T extends { id: string }">
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { listEnter, listFlip, listLeave } from '$lib/components/frameleaf/people/list-motion';
   import { cellGrid } from '$lib/frameleaf/library-grid';

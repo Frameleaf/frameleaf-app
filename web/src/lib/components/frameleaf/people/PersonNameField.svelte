@@ -23,11 +23,13 @@
     placeholder?: string;
     /** Accessible name of the text field; defaults to "Name for {name}". */
     label?: string;
+    /** Offer names already in use; a pet's name is not looked up among people. */
+    suggest?: boolean;
     onCommit: (name: string) => void;
     onCancel: () => void;
   }
 
-  let { person, placeholder, label, onCommit, onCancel }: Props = $props();
+  let { person, placeholder, label, suggest = true, onCommit, onCancel }: Props = $props();
 
   const SEARCH_DELAY = 200;
   const MAX_SUGGESTIONS = 6;
@@ -73,7 +75,7 @@
 
   const search = (text: string) => {
     cancelSearch();
-    if (!text.trim()) {
+    if (!suggest || !text.trim()) {
       found = [];
       return;
     }
