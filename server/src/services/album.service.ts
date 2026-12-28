@@ -527,13 +527,6 @@ export class AlbumService extends BaseService {
     return this.withSupporters(auth, mappedItems);
   }
 
-  /** The partner albums this account turned off (`albums.showPartnerAlbums`): not listed in its album directory. */
-  private async hiddenPartnerAlbumIds(ownerId: string): Promise<string[]> {
-    return readUserPreferences(await this.userRepository.getMetadata(ownerId)).albums.showPartnerAlbums
-      ? []
-      : this.partnerOriginRepository.getPartnerAlbumIds(ownerId);
-  }
-
   /** FL-2068: mark the members whose share also covers the sub-albums. */
   private async withSubtreeMembers(album: AlbumResponseDto): Promise<AlbumResponseDto> {
     const userIds = new Set(await this.albumUserRepository.getSubtreeUserIds(album.id));

@@ -1,5 +1,11 @@
-import { Kysely } from 'kysely';
-import { SearchFacetField, SearchSuggestionType } from 'src/dtos/search.dto.js';
+import { Kysely, sql } from 'kysely';
+import {
+  SearchDescriptionStatus,
+  SearchFacetField,
+  SearchHistogramGranularity,
+  SearchSensitivity,
+  SearchSuggestionType,
+} from 'src/dtos/search.dto.js';
 import {
   AlbumUserRole,
   AssetLockReason,
@@ -9,6 +15,7 @@ import {
   AssetVisibility,
   ImageEnrichmentFilter,
   SearchOrderField,
+  UserMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -17,11 +24,13 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MapRepository } from 'src/repositories/map.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SearchService } from 'src/services/search.service.js';
 import { type HiddenContentFilter, emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
@@ -41,11 +50,13 @@ const createSearchHarness = (database?: Kysely<DB>) =>
       ConfigRepository,
       DatabaseRepository,
       MapRepository,
+      PartnerOriginRepository,
       PartnerRepository,
       PersonRepository,
       SearchRepository,
       SystemMetadataRepository,
       TagRepository,
+      UserRepository,
     ],
     mock: [LoggingRepository],
   });
@@ -1231,6 +1242,227 @@ describe(SearchService.name, () => {
         ]),
       );
       expect(facetResult.facets[0].counts).toHaveLength(5);
+    });
+
+    it('counts where photos are, whose they show, and what is known of them, for the viewer only (FL-2484)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const [{ user }, { user: other }] = [await ctx.newUser(), await ctx.newUser()];
+      const db = ctx.database;
+      const exif = { city: 'Calgary', state: 'Alberta', country: 'Canada', latitude: 51.09, longitude: -114.18 };
+      const photo = async (values: object = {}, asset: object = {}) =>
+        (await createAssetWithExif(ctx, { ownerId: user.id, ...asset }, values)).id;
+      const enrich = (assetId: string, value: object) =>
+        db
+          .insertInto('asset_metadata')
+          .values({ assetId, key: AssetMetadataKey.MlEnrichment, value: value as never })
+          .execute();
+      const described = (description: string) => ({
+        description: { status: 'success', appliedDescriptionHash: 'hash', result: { description } },
+      });
+
+      const generated = await photo({ ...exif, description: 'AI description: A lake.' });
+      await enrich(generated, { ...described('A lake.'), nsfwDetection: { status: 'success' } });
+      const both = await photo({ ...exif, description: 'Our lake\n\nAI description: A lake.' });
+      await enrich(both, { ...described('A lake.'), nsfwDetection: { status: 'failed' } });
+      const written = await photo({ description: 'By hand' }, { is_nsfw: true });
+      await enrich(written, { description: { status: 'failed' }, nsfwDetection: { status: 'success' } });
+      const missing = await photo({ description: ' ' }, { visibility: AssetVisibility.Archive, is_nsfw: true });
+      await enrich(missing, { nsfwDetection: { status: 'success', review: { action: 'marked-nsfw' } } });
+      const locked = await photo({ ...exif, state: 'Secret' }, { visibility: AssetVisibility.Locked });
+
+      await sql`insert into asset_community ("assetId", "communityId", name) values (${generated}, 1, 'Bowness'), (${locked}, 2, 'Hidden')
+        on conflict ("assetId") do update set name = excluded.name`.execute(db);
+      const places = await db
+        .insertInto('user_place')
+        .values([
+          { ownerId: user.id, name: 'Home', latitude: 51.09, longitude: -114.18, radiusMeters: 200 },
+          { ownerId: other.id, name: 'Theirs', latitude: 51.09, longitude: -114.18, radiusMeters: 200 },
+        ])
+        .returning(['id', 'ownerId'])
+        .execute();
+      const home = places.find(({ ownerId }) => ownerId === user.id)!.id;
+
+      const { album: trips } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Trips' }, [missing]);
+      const { album: lake } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Lake', parentId: trips.id }, [
+        generated,
+        both,
+        locked,
+      ]);
+      await ctx.newAlbum({ ownerId: user.id, albumName: 'Private', isLocked: true }, [generated]);
+      await ctx.newAlbum({ ownerId: other.id, albumName: 'Not mine' }, [generated]);
+
+      const viewer = factory.auth({ user });
+      const all = Object.values(SearchFacetField);
+      const { facets } = await sut.searchFacets(viewer, { filter: {}, facets: all });
+      const countsOf = (name: SearchFacetField) =>
+        Object.fromEntries(
+          facets.find(({ fieldName }) => fieldName === name)!.counts.map(({ value, count }) => [value, count]),
+        );
+
+      expect(countsOf(SearchFacetField.State)).toEqual({ Alberta: 2 });
+      expect(countsOf(SearchFacetField.Community)).toEqual({ Bowness: 1 });
+      expect(countsOf(SearchFacetField.NamedPlaces)).toEqual({ [home]: 2 });
+      expect(countsOf(SearchFacetField.Visibility)).toEqual({ timeline: 3, archive: 1 });
+      expect(countsOf(SearchFacetField.Albums)).toEqual({ [lake.id]: 2, [trips.id]: 1 });
+      expect(countsOf(SearchFacetField.AlbumSubtrees)).toEqual({ [lake.id]: 2, [trips.id]: 3 });
+      expect(countsOf(SearchFacetField.DescriptionStatus)).toEqual({ generated: 2, written: 2, missing: 1, failed: 1 });
+      expect(countsOf(SearchFacetField.Sensitivity)).toEqual({
+        flagged: 2,
+        'needs-review': 1,
+        reviewed: 1,
+        overridden: 1,
+        failed: 1,
+        'not-checked': 1,
+      });
+
+      // each count is what its filter finds, and the two kinds combine
+      const find = (filter: object) => querySortedAssetIds(sut, viewer, { filter });
+      for (const status of Object.values(SearchDescriptionStatus)) {
+        await expect(find({ descriptionStatus: { any: [status] } })).resolves.toHaveLength(
+          countsOf(SearchFacetField.DescriptionStatus)[status],
+        );
+      }
+      for (const state of Object.values(SearchSensitivity)) {
+        await expect(find({ sensitivity: { any: [state] } })).resolves.toHaveLength(
+          countsOf(SearchFacetField.Sensitivity)[state],
+        );
+      }
+      await expect(
+        find({ descriptionStatus: { any: ['written'] }, sensitivity: { any: ['needs-review', 'failed'] } }),
+      ).resolves.toEqual([both, written].toSorted());
+      await expect(find({ descriptionStatus: { none: ['generated'] } })).resolves.toEqual(
+        [written, missing].toSorted(),
+      );
+
+      // somebody else sees none of it
+      const theirs = await sut.searchFacets(factory.auth({ user: other }), { filter: {}, facets: all });
+      expect(theirs.total).toBe(0);
+      expect(theirs.facets.flatMap(({ counts }) => counts)).toEqual([]);
+    });
+
+    it('counts as a timeline with stacks together shows, when asked (FL-2484)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const viewer = factory.auth({ user });
+      const inCity = async (city: string) =>
+        (
+          await createAssetWithExif(
+            ctx,
+            { ownerId: user.id, localDateTime: new Date('2025-07-04T10:00:00Z') },
+            { city, country: 'Canada' },
+          )
+        ).id;
+      await inCity('Vancouver');
+      const [cover, behind] = [await inCity('Vancouver'), await inCity('Vancouver')];
+      await ctx.newStack({ ownerId: user.id }, [cover, behind]);
+      // behind a cover from somewhere else, so the grid narrowed to Vancouver never shows it
+      const [elsewhere, hiddenBehind] = [await inCity('Banff'), await inCity('Vancouver')];
+      await ctx.newStack({ ownerId: user.id }, [elsewhere, hiddenBehind]);
+      const shared = await inCity('Vancouver');
+      await sql`insert into asset_origin ("assetId", "ownerId", "rootOwnerId", "partnerSharedById")
+        values (${shared}, ${user.id}, ${user.id}, ${user.id})`.execute(ctx.database);
+
+      const shown = async (options: { withStacked?: boolean; withPartners?: boolean }, filter: object = {}) => {
+        const buckets = await ctx
+          .get(AssetRepository)
+          .getTimeBuckets({ userIds: [user.id], visibility: AssetVisibility.Timeline, ...options, filter }, viewer);
+        return buckets.reduce((sum, { count }) => sum + Number(count), 0);
+      };
+      const cities = async (options: object) => {
+        const { total, facets } = await sut.searchFacets(viewer, {
+          filter: {},
+          facets: [SearchFacetField.City],
+          ...options,
+        });
+        return { total, ...Object.fromEntries(facets[0].counts.map(({ value, count }) => [value, count])) };
+      };
+      const vancouver = { city: { eq: 'Vancouver' } };
+
+      await expect(cities({})).resolves.toEqual({ total: 6, Vancouver: 5, Banff: 1 });
+      await expect(shown({}, vancouver)).resolves.toBe(5);
+      await expect(cities({ collapseStacks: true })).resolves.toEqual({ total: 4, Vancouver: 3, Banff: 1 });
+      await expect(shown({ withStacked: true }, vancouver)).resolves.toBe(3);
+      await expect(cities({ collapseStacks: true, withPartners: false })).resolves.toEqual({
+        total: 3,
+        Vancouver: 2,
+        Banff: 1,
+      });
+      await expect(shown({ withStacked: true, withPartners: false }, vancouver)).resolves.toBe(2);
+
+      const months = (options: object) =>
+        sut.searchHistogram(viewer, { filter: vancouver, granularity: SearchHistogramGranularity.Month, ...options });
+      await expect(months({})).resolves.toMatchObject({ total: 5 });
+      await expect(months({ collapseStacks: true, withPartners: false })).resolves.toMatchObject({ total: 2 });
+    });
+
+    it('counts Locked photos as Locked, and names Locked albums, only while Locked is open (FL-2484)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const photo = async (visibility = AssetVisibility.Timeline) =>
+        (await createAssetWithExif(ctx, { ownerId: user.id, visibility }, { city: null })).id;
+      const [open, marked, filed] = [await photo(), await photo(), await photo(AssetVisibility.Archive)];
+      await ctx.database
+        .insertInto('asset_lock')
+        .values([marked, filed].map((assetId) => ({ assetId, reason: AssetLockReason.Marked })))
+        .execute();
+      const { album: trips } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Trips' }, [open]);
+      const { album: secret } = await ctx.newAlbum(
+        { ownerId: user.id, albumName: 'Secret', parentId: trips.id, isLocked: true },
+        [marked],
+      );
+
+      const closed = factory.auth({ user });
+      const opened = factory.auth({ user, session: { hasElevatedPermission: true } });
+      const app = { ...opened, oauthApp: { grantId: 'grant' } } as unknown as typeof opened;
+      const names = [SearchFacetField.Visibility, SearchFacetField.Albums, SearchFacetField.AlbumSubtrees];
+      const counts = async (auth: typeof opened) => {
+        const { facets } = await sut.searchFacets(auth, { filter: {}, facets: names });
+        return facets.map((facet) => Object.fromEntries(facet.counts.map(({ value, count }) => [value, count])));
+      };
+
+      await expect(counts(closed)).resolves.toEqual([{ timeline: 1 }, { [trips.id]: 1 }, { [trips.id]: 1 }]);
+      // each photo under what is stored as well, which is what choosing Timeline or Archive finds then
+      const inside = { [trips.id]: 2, [secret.id]: 1 };
+      await expect(counts(opened)).resolves.toEqual([
+        { timeline: 2, archive: 1, locked: 2 },
+        { [trips.id]: 1, [secret.id]: 1 },
+        inside,
+      ]);
+      const find = (filter: object) => querySortedAssetIds(sut, opened, { filter });
+      await expect(find({ visibility: { eq: AssetVisibility.Locked } })).resolves.toEqual([marked, filed].toSorted());
+      await expect(find({ albumSubtreeIds: { any: [trips.id] } })).resolves.toEqual([open, marked].toSorted());
+      // a connected app is never told of a Locked album
+      expect((await counts(app)).slice(1)).toEqual([{ [trips.id]: 1 }, { [trips.id]: 1 }]);
+    });
+
+    it('names no partner album the viewer turned off (FL-2484)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const [{ user }, { user: partner }] = [await ctx.newUser(), await ctx.newUser()];
+      const { id } = await createAssetWithExif(ctx, { ownerId: user.id }, { city: null });
+      const { album: mine } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Mine' }, []);
+      const { album: theirs } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Theirs', parentId: mine.id }, [id]);
+      await sql`insert into album_origin ("albumId", "ownerId", "rootOwnerId", "partnerSharedById")
+        values (${theirs.id}, ${user.id}, ${partner.id}, ${partner.id})`.execute(ctx.database);
+      const albums = async () => {
+        const { facets } = await sut.searchFacets(factory.auth({ user }), {
+          filter: {},
+          facets: [SearchFacetField.Albums, SearchFacetField.AlbumSubtrees],
+        });
+        return facets.map(({ counts }) =>
+          counts.map(({ label }) => String(label)).toSorted((a, b) => a.localeCompare(b)),
+        );
+      };
+
+      await expect(albums()).resolves.toEqual([['Theirs'], ['Mine', 'Theirs']]);
+      await ctx.database
+        .insertInto('user_metadata')
+        .values({
+          userId: user.id,
+          key: UserMetadataKey.Preferences,
+          value: { albums: { showPartnerAlbums: false } },
+        } as never)
+        .execute();
+      await expect(albums()).resolves.toEqual([[], ['Mine']]);
     });
 
     it('aligns localDateTime filtering with monthly histogram buckets separately from UTC takenAt', async () => {
