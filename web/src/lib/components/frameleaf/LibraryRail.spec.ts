@@ -2,6 +2,7 @@ import {
   LibraryViewScope,
   AlbumKind,
   AlbumUserRole,
+  LookDesign,
   MediaConnectionStatus,
   MediaSubscriptionState,
   type AlbumRailItemDto,
@@ -19,6 +20,7 @@ import { careAttention } from '$lib/frameleaf/care-attention.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
 import { resetIconCatalogueCache } from '$lib/frameleaf/icon-catalogue';
+import { look } from '$lib/frameleaf/look.svelte';
 import { RAIL_CLOSED_SECTIONS_KEY } from '$lib/frameleaf/navigation';
 import { providePhotoSelection, startPhotoDrag } from '$lib/frameleaf/photo-drag';
 import { recentAlbumIds } from '$lib/frameleaf/pinned-albums';
@@ -1585,5 +1587,36 @@ describe('LibraryRail right-click menu (approved design, 2026-11-04)', () => {
       albumOrderDto: { parentId: null, albumIds: ['zion', 'family'], hierarchy: true },
     });
     expect(sdkMock.setAlbumOrder).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('the 2.0 sidebar (FL-2481)', () => {
+  beforeEach(async () => {
+    const preferences = preferencesFactory.build();
+    authManager.setPreferences({ ...preferences, look: { ...preferences.look!, design: LookDesign.V2 } });
+    await look.loadShell();
+  });
+
+  it('puts the view switch at the top, and Explore and Tools folded at the end', async () => {
+    render(LibraryRail);
+    expect(screen.getByRole('button', { name: 'Everyday' })).toHaveAttribute('aria-pressed', 'true');
+    expect(headings()).toEqual(['Albums', 'Shared', 'Explore and Tools']);
+    expect(screen.getByRole('button', { name: 'Explore and Tools' })).toHaveAttribute('aria-expanded', 'false');
+    // Everyday always shows the whole sidebar
+    expect(screen.queryByRole('button', { name: 'Collapse navigation' })).toBeNull();
+    await fireEvent.contextMenu(screen.getByRole('link', { name: 'Favorites' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Move to Top Bar' })).toBeInTheDocument();
+  });
+
+  it('says why an album does not take the photos', async () => {
+    const warning = vi.spyOn(toastManager, 'warning').mockImplementation(() => undefined as never);
+    serve(treeWithIcon(null));
+    render(LibraryRail);
+    const collection = await screen.findByRole('link', { name: /^Collection/ });
+    startPhotoDrag(new Event('dragstart') as DragEvent, 'photo-1');
+    await fireEvent.drop(collection);
+    expect(warning).toHaveBeenCalledWith('“Collection” holds albums, not photos. Drop them on an album inside it.');
+    expect(sdkMock.addAssetsToAlbums).not.toHaveBeenCalled();
   });
 });

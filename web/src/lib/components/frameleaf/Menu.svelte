@@ -76,7 +76,18 @@
     }
     document.body.append(menu);
     place(menu, point);
-    return { destroy: () => menu.remove() };
+    if (typeof ResizeObserver === 'undefined') {
+      return { destroy: () => menu.remove() };
+    }
+    // Some items arrive after it opens; placed again, the last ones are never below the window.
+    const observer = new ResizeObserver(() => place(menu, at ?? point));
+    observer.observe(menu);
+    return {
+      destroy: () => {
+        observer.disconnect();
+        menu.remove();
+      },
+    };
   };
 
   /**
@@ -329,6 +340,7 @@
     <div
       bind:this={menuElement}
       id={menuId}
+      class="fl-menu-popup"
       role="menu"
       aria-label={label}
       aria-hidden={leaving && !open ? 'true' : undefined}

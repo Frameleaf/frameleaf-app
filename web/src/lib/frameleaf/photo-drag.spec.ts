@@ -1,4 +1,12 @@
-import { draggedPhotos, endPhotoDrag, providePhotoSelection, startPhotoDrag } from './photo-drag';
+import {
+  draggedPhotos,
+  endPhotoDrag,
+  heldPhotos,
+  holdsPhotos,
+  providePhotoSelection,
+  startPeriodDrag,
+  startPhotoDrag,
+} from './photo-drag';
 
 describe('photos dragged onto a sidebar album', () => {
   const drag = () => new Event('dragstart') as DragEvent;
@@ -25,5 +33,16 @@ describe('photos dragged onto a sidebar album', () => {
     startPhotoDrag(drag(), 'a');
     expect(draggedPhotos()).toEqual(['a']);
     endPhotoDrag();
+  });
+
+  it('reads what is in a month only when it lands (FL-2481)', async () => {
+    const load = vi.fn().mockResolvedValue(['a', 'b', 'c']);
+    startPeriodDrag(drag(), 3, load);
+    expect(holdsPhotos()).toBe(true);
+    expect(load).not.toHaveBeenCalled();
+    const held = heldPhotos();
+    endPhotoDrag();
+    await expect(held).resolves.toEqual(['a', 'b', 'c']);
+    expect(holdsPhotos()).toBe(false);
   });
 });

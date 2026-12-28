@@ -7,7 +7,8 @@
   import type { ShellPage } from '$lib/components/layouts/user-shell.svelte';
   import NavigationBar from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import UserSidebar from '$lib/components/shared-components/side-bar/UserSidebar.svelte';
-  import { sidebarCollapsed, sidebarWidth } from '$lib/stores/preferences.store';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { SIDEBAR_DEFAULT_WIDTH, sidebarCollapsed, sidebarWidth } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { onDestroy, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -41,10 +42,16 @@
   // `.sidebar.rail-collapsed` (styles.css:1703): 60px. The icon-only rows centre their icon
   // (LibraryRail `.fl-icon-only .fl-link`), so no start padding has to fit.
   const COLLAPSED_WIDTH = '3.75rem';
+  /** `--fl-rail-width` in look2.css. */
+  const LOOK2_RAIL_WIDTH = 252;
   const clampWidth = (value: number) => Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, value));
   // Clamp the persisted value too: a stale/edited localStorage entry could be out of range.
-  const effectiveWidth = $derived(clampWidth($sidebarWidth));
-  const railWidth = $derived($sidebarCollapsed ? COLLAPSED_WIDTH : `${effectiveWidth}px`);
+  // Frameleaf 2.0's sidebar starts a little wider; a width the person chose stays theirs in both looks.
+  const effectiveWidth = $derived(
+    look.isV2 && $sidebarWidth === SIDEBAR_DEFAULT_WIDTH ? LOOK2_RAIL_WIDTH : clampWidth($sidebarWidth),
+  );
+  const collapsed = $derived($sidebarCollapsed && look.canCollapseRail);
+  const railWidth = $derived(collapsed ? COLLAPSED_WIDTH : `${effectiveWidth}px`);
 
   let container = $state<HTMLDivElement>();
 
@@ -81,12 +88,12 @@
       return;
     }
     event.preventDefault();
-    $sidebarWidth = clampWidth($sidebarWidth + step);
+    $sidebarWidth = clampWidth(effectiveWidth + step);
   };
 
   // A handle that goes away mid-drag (the page changed to one without the rail) ends the drag.
   $effect(() => {
-    if (!page?.rail || $sidebarCollapsed) {
+    if (!page?.rail || collapsed) {
       stopResize?.();
     }
   });
@@ -122,7 +129,7 @@
     <UserSidebar>{@render page?.railExtra?.()}</UserSidebar>
   {/if}
 
-  {#if page?.rail && !$sidebarCollapsed}
+  {#if page?.rail && !collapsed}
     <!-- Drag handle to resize the sidebar; sits on the sidebar/content boundary (desktop only). -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div

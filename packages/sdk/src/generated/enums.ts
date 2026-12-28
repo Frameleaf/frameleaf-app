@@ -1673,6 +1673,44 @@ export enum LookDesign {
   V2 = "v2",
 }
 
+/** A page the Frameleaf 2.0 sidebar and top bar can show */
+export enum LookFeature {
+  Favorites = "favorites",
+  BestPhotos = "bestPhotos",
+  RecentlyAdded = "recentlyAdded",
+  Memories = "memories",
+  People = "people",
+  Places = "places",
+  Explore = "explore",
+  Documents = "documents",
+  Tags = "tags",
+  Folders = "folders",
+  Feed = "feed",
+  AllShared = "allShared",
+  SharedLinks = "sharedLinks",
+  Boards = "boards",
+  Studio = "studio",
+  Clients = "clients",
+  Create = "create",
+  Prints = "prints",
+  SentOut = "sentOut",
+  Tidy = "tidy",
+  LibraryCare = "libraryCare",
+  Activity = "activity",
+  Automations = "automations",
+  Support = "support",
+  Locked = "locked",
+  Archive = "archive",
+  Trash = "trash",
+}
+
+/** A section of the web sidebar */
+export enum SidebarSection {
+  Shared = "shared",
+  Explore = "explore",
+  Albums = "albums",
+}
+
 /** A workspace */
 export enum LookWorkspace {
   Boards = "boards",
@@ -1689,13 +1727,6 @@ export enum LookView {
 export enum SuppressionScope {
   Owned = "owned",
   Visible = "visible",
-}
-
-/** A section of the web sidebar */
-export enum SidebarSection {
-  Shared = "shared",
-  Explore = "explore",
-  Albums = "albums",
 }
 
 /** Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw */

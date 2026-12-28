@@ -2350,6 +2350,19 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'used:',
   },
   {
+    // FL-2481: Tools and Sidebar in Frameleaf 2.0 arranges each view.
+    pattern: 'look.layouts.*.*',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/look2/ToolsLayout.svelte',
+    evidence: 'look.setLayout(',
+  },
+  {
+    pattern: 'look.layouts.*.lists.*',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/look2/ToolsLayout.svelte',
+    evidence: 'look.setLayout(',
+  },
+  {
     pattern: 'topNav.boards',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',
