@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Carregados do Google Fonts quando um título os usa; não estão incluídos no Frameleaf.",
   "frameleaf_ack_group_fonts": "Tipos de letra para títulos do Studio",
   "frameleaf_ack_group_library_models": "Modelos de aprendizagem automática da biblioteca de fotos",
+  "frameleaf_ack_group_photo_library": "Biblioteca de fotografias",
   "frameleaf_ack_group_studio_assets": "Recursos e ferramentas do Studio",
   "frameleaf_ack_group_studio_editor": "Editor de vídeo do Studio",
   "frameleaf_ack_group_studio_models": "Modelos, vozes e ambientes de execução do Studio",

@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Nilo-load mula sa Google Fonts kapag ginagamit ng isang pamagat ang mga ito; hindi kasama sa Frameleaf.",
   "frameleaf_ack_group_fonts": "Mga font para sa mga pamagat sa Studio",
   "frameleaf_ack_group_library_models": "Mga machine learning model ng library ng larawan",
+  "frameleaf_ack_group_photo_library": "Library ng larawan",
   "frameleaf_ack_group_studio_assets": "Mga asset at tool sa Studio",
   "frameleaf_ack_group_studio_editor": "Video editor ng Studio",
   "frameleaf_ack_group_studio_models": "Mga modelo, boses, at runtime ng Studio",

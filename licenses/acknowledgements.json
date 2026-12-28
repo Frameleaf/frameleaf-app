@@ -3,6 +3,7 @@
   "description": "Every third-party engine, model, voice, font and asset Frameleaf uses that needs credit. Source of truth for the About screen, docs/docs/overview/acknowledgements.md and licenses/THIRD-PARTY-NOTICES.md; scripts/frameleaf-acknowledgements.mjs checks coverage and regenerates both documents.",
   "decisions": "Owner decisions FL-146 comments 34941, 34943 and 34944 (2026-09-25). Legal review 2026-10-17 (FL-445, FL-451): all model and asset use by users is personal use by the user, on their own server or in a Frameleaf Cloud container that Frameleaf only rents to them; this is the recorded basis for every licence, and no model is kept off Frameleaf Cloud for its licence.",
   "groups": {
+    "photo-library": "Photo library",
     "studio-editor": "Studio video editor",
     "studio-models": "Studio models, voices and runtimes",
     "studio-assets": "Studio assets and tools",
@@ -12,6 +13,20 @@
     "icons": "Album and collection icons"
   },
   "components": [
+    {
+      "status": "recorded",
+      "notice": "Frameleaf includes code from Immich, used and distributed under the AGPL-3.0 licence.",
+      "id": "immich",
+      "group": "photo-library",
+      "name": "Immich",
+      "author": "Immich contributors",
+      "licence": "AGPL-3.0",
+      "link": "https://github.com/immich-app/immich",
+      "shipped": "bundled",
+      "noticeFiles": [],
+      "covers": [],
+      "source": "LICENSE (shipped as /licenses/LICENSE.txt)"
+    },
     {
       "status": "recorded",
       "notice": null,

@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Läses in från Google Fonts när en titel använder dem. Ingår inte i Frameleaf.",
   "frameleaf_ack_group_fonts": "Typsnitt för Studio-titlar",
   "frameleaf_ack_group_library_models": "Maskininlärningsmodeller för fotobiblioteket",
+  "frameleaf_ack_group_photo_library": "Bildbibliotek",
   "frameleaf_ack_group_studio_assets": "Studio-tillgångar och verktyg",
   "frameleaf_ack_group_studio_editor": "Studios videoredigerare",
   "frameleaf_ack_group_studio_models": "Studio-modeller, röster och körmiljöer",

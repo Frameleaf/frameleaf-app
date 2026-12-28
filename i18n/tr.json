@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Bir başlık kullandığında Google Fonts üzerinden yüklenir; Frameleaf içinde yer almaz.",
   "frameleaf_ack_group_fonts": "Studio başlıkları için yazı tipleri",
   "frameleaf_ack_group_library_models": "Fotoğraf kitaplığı makine öğrenimi modelleri",
+  "frameleaf_ack_group_photo_library": "Fotoğraf kitaplığı",
   "frameleaf_ack_group_studio_assets": "Studio varlıkları ve araçları",
   "frameleaf_ack_group_studio_editor": "Studio video düzenleyici",
   "frameleaf_ack_group_studio_models": "Studio modelleri, sesleri ve çalışma zamanları",

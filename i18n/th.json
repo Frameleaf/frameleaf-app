@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "โหลดจาก Google Fonts เมื่อชื่อเรื่องใช้งาน ไม่ได้รวมอยู่ใน Frameleaf",
   "frameleaf_ack_group_fonts": "ฟอนต์สำหรับชื่อเรื่องใน Studio",
   "frameleaf_ack_group_library_models": "โมเดลการเรียนรู้ของเครื่องสำหรับคลังรูปภาพ",
+  "frameleaf_ack_group_photo_library": "คลังรูปภาพ",
   "frameleaf_ack_group_studio_assets": "แอสเซตและเครื่องมือของ Studio",
   "frameleaf_ack_group_studio_editor": "โปรแกรมตัดต่อวิดีโอ Studio",
   "frameleaf_ack_group_studio_models": "โมเดล เสียง และรันไทม์ของ Studio",

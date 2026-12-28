@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Загружаются из Google Fonts, когда используются в титрах; не включены в Frameleaf.",
   "frameleaf_ack_group_fonts": "Шрифты для титров Studio",
   "frameleaf_ack_group_library_models": "Модели машинного обучения для фотобиблиотеки",
+  "frameleaf_ack_group_photo_library": "Фототека",
   "frameleaf_ack_group_studio_assets": "Ресурсы и инструменты Studio",
   "frameleaf_ack_group_studio_editor": "Видеоредактор Studio",
   "frameleaf_ack_group_studio_models": "Модели, голоса и среды выполнения Studio",

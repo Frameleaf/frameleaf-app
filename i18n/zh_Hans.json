@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "当标题使用这些字体时会从 Google Fonts 加载；它们不包含在 Frameleaf 中。",
   "frameleaf_ack_group_fonts": "Studio 标题字体",
   "frameleaf_ack_group_library_models": "照片库机器学习模型",
+  "frameleaf_ack_group_photo_library": "照片库",
   "frameleaf_ack_group_studio_assets": "Studio 素材与工具",
   "frameleaf_ack_group_studio_editor": "Studio 视频编辑器",
   "frameleaf_ack_group_studio_models": "Studio 模型、语音与运行时",

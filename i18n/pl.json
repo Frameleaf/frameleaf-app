@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Wczytywane z Google Fonts, gdy tytuł ich używa; nie są dołączone do aplikacji Frameleaf.",
   "frameleaf_ack_group_fonts": "Czcionki tytułów w aplikacji Studio",
   "frameleaf_ack_group_library_models": "Modele uczenia maszynowego biblioteki zdjęć",
+  "frameleaf_ack_group_photo_library": "Biblioteka zdjęć",
   "frameleaf_ack_group_studio_assets": "Zasoby i narzędzia aplikacji Studio",
   "frameleaf_ack_group_studio_editor": "Edytor wideo aplikacji Studio",
   "frameleaf_ack_group_studio_models": "Modele, głosy i środowiska uruchomieniowe aplikacji Studio",

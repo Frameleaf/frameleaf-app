@@ -8,9 +8,13 @@ sidebar_position: 7
 
 Frameleaf is built on the work of other open-source projects and model authors. The full licence texts ship with the application (Support and feedback → Third-party notices), in every server image under `/licenses`, next to the Studio editor at `/studio-engine/notices`, and in the repository (`licenses/THIRD-PARTY-NOTICES.md`).
 
-## Immich
+## Photo library
 
-Frameleaf is built on [Immich](https://github.com/immich-app/immich), the open-source, self-hosted photo and video backup solution, and is distributed under its AGPL-3.0 licence.
+| Name                                           | Author              | Licence  | How it reaches you |
+| ---------------------------------------------- | ------------------- | -------- | ------------------ |
+| [Immich](https://github.com/immich-app/immich) | Immich contributors | AGPL-3.0 | bundled            |
+
+- **Immich:** Frameleaf includes code from Immich, used and distributed under the AGPL-3.0 licence.
 
 ## Studio video editor
 

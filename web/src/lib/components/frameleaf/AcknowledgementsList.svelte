@@ -40,6 +40,7 @@
   };
 
   const groupTitles: Record<string, Translations> = {
+    'photo-library': 'frameleaf_ack_group_photo_library',
     'studio-editor': 'frameleaf_ack_group_studio_editor',
     'studio-models': 'frameleaf_ack_group_studio_models',
     'studio-assets': 'frameleaf_ack_group_studio_assets',

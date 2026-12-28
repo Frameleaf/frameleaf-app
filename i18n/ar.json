@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "تُحمَّل من Google Fonts عندما يستخدمها عنوان؛ وليست مضمّنة في Frameleaf.",
   "frameleaf_ack_group_fonts": "خطوط لعناوين Studio",
   "frameleaf_ack_group_library_models": "نماذج التعلّم الآلي لمكتبة الصور",
+  "frameleaf_ack_group_photo_library": "مكتبة الصور",
   "frameleaf_ack_group_studio_assets": "أصول Studio وأدواته",
   "frameleaf_ack_group_studio_editor": "محرر فيديو Studio",
   "frameleaf_ack_group_studio_models": "نماذج Studio وأصواته وبيئات تشغيله",

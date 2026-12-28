@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "जब कोई शीर्षक इनका उपयोग करता है, तो Google Fonts से लोड होते हैं; Frameleaf में शामिल नहीं हैं।",
   "frameleaf_ack_group_fonts": "Studio शीर्षकों के लिए फ़ॉन्ट",
   "frameleaf_ack_group_library_models": "फ़ोटो लाइब्रेरी मशीन लर्निंग मॉडल",
+  "frameleaf_ack_group_photo_library": "फ़ोटो लाइब्रेरी",
   "frameleaf_ack_group_studio_assets": "Studio एसेट और टूल",
   "frameleaf_ack_group_studio_editor": "Studio वीडियो संपादक",
   "frameleaf_ack_group_studio_models": "Studio मॉडल, आवाज़ें और रनटाइम",

@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "কোনো টাইটেল এগুলো ব্যবহার করলে Google Fonts থেকে লোড হয়; Frameleaf-এ অন্তর্ভুক্ত নয়।",
   "frameleaf_ack_group_fonts": "Studio টাইটেলের জন্য ফন্ট",
   "frameleaf_ack_group_library_models": "ফটো লাইব্রেরির মেশিন লার্নিং মডেল",
+  "frameleaf_ack_group_photo_library": "ফটো লাইব্রেরি",
   "frameleaf_ack_group_studio_assets": "Studio অ্যাসেট ও টুলসমূহ",
   "frameleaf_ack_group_studio_editor": "Studio ভিডিও এডিটর",
   "frameleaf_ack_group_studio_models": "Studio মডেল, ভয়েস ও রানটাইম",

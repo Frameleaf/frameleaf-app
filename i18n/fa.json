@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "هنگامی که عنوانی از آن‌ها استفاده می‌کند از Google Fonts بارگیری می‌شوند؛ در Frameleaf گنجانده نشده‌اند.",
   "frameleaf_ack_group_fonts": "قلم‌ها برای عنوان‌های استودیو",
   "frameleaf_ack_group_library_models": "مدل‌های یادگیری ماشین کتابخانه عکس",
+  "frameleaf_ack_group_photo_library": "کتابخانه عکس",
   "frameleaf_ack_group_studio_assets": "دارایی‌ها و ابزارهای استودیو",
   "frameleaf_ack_group_studio_editor": "ویرایشگر ویدیوی استودیو",
   "frameleaf_ack_group_studio_models": "مدل‌ها، صداها و زمان‌های اجرای استودیو",

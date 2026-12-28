@@ -106,6 +106,11 @@ describe('HelpFeedbackDialog (S-3)', () => {
     });
 
     const list = screen.getByTestId('acknowledgements');
+    // Frameleaf still includes Immich's AGPL-3.0 code, so the app must keep crediting it.
+    expect(within(list).getByRole('link', { name: 'Immich' })).toHaveAttribute(
+      'href',
+      'https://github.com/immich-app/immich',
+    );
     for (const name of [
       /InsightFace face detection/,
       /Parakeet TDT/,

@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "제목에서 사용할 때 Google Fonts에서 불러오며, Frameleaf에는 포함되어 있지 않습니다.",
   "frameleaf_ack_group_fonts": "Studio 제목용 글꼴",
   "frameleaf_ack_group_library_models": "사진 라이브러리 머신러닝 모델",
+  "frameleaf_ack_group_photo_library": "사진 라이브러리",
   "frameleaf_ack_group_studio_assets": "Studio 에셋 및 도구",
   "frameleaf_ack_group_studio_editor": "Studio 동영상 편집기",
   "frameleaf_ack_group_studio_models": "Studio 모델, 음성 및 런타임",

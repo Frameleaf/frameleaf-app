@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "タイトルで使用される際に Google Fonts から読み込まれます（Frameleaf には含まれません）。",
   "frameleaf_ack_group_fonts": "Studio タイトル用フォント",
   "frameleaf_ack_group_library_models": "写真ライブラリの機械学習モデル",
+  "frameleaf_ack_group_photo_library": "フォトライブラリ",
   "frameleaf_ack_group_studio_assets": "Studio アセットおよびツール",
   "frameleaf_ack_group_studio_editor": "Studio ビデオエディター",
   "frameleaf_ack_group_studio_models": "Studio モデル、音声、ランタイム",

@@ -2599,6 +2599,7 @@
   "frameleaf_ack_fonts_note": "Được tải từ Google Fonts khi tiêu đề sử dụng chúng; không đi kèm trong Frameleaf.",
   "frameleaf_ack_group_fonts": "Phông chữ cho tiêu đề Studio",
   "frameleaf_ack_group_library_models": "Mô hình học máy cho thư viện ảnh",
+  "frameleaf_ack_group_photo_library": "Thư viện ảnh",
   "frameleaf_ack_group_studio_assets": "Tài nguyên và công cụ Studio",
   "frameleaf_ack_group_studio_editor": "Trình chỉnh sửa video Studio",
   "frameleaf_ack_group_studio_models": "Mô hình, giọng đọc và môi trường chạy Studio",
