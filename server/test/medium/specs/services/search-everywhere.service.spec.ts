@@ -1,6 +1,7 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { EverywhereSearchDto, SearchMatchKind, SearchMatchStatus } from 'src/dtos/search.dto.js';
 import { AssetLockReason, AssetType, AssetVisibility, MediaOperationKind } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -33,6 +34,7 @@ let db: Kysely<DB>;
 let dimensions: number;
 
 beforeAll(async () => {
+  StorageCore.setMediaLocation('/data');
   db = await getActiveForkKyselyDB();
   dimensions = (await new DatabaseRepository(db, LoggingRepository.create(), new ConfigRepository()).getDimensionSize(
     'smart_search',
@@ -191,6 +193,71 @@ describe('SearchService.searchEverywhere', () => {
     expect(reasons(result, credited)).toEqual([{ kind: 'camera', text: 'Harbour Studio' }]);
   });
 
+  it('finds folders by the path shown for the photo, never by the file in it', async () => {
+    const { user, photo, search } = await setup();
+    const own = `/data/library/${user.id}`;
+    const id = await photo({ originalPath: `${own}/2019/Été en Provence/IMG_1.jpg` });
+    const moved = await photo({ originalPath: '/data/library/x/provence/2.jpg', libraryPath: `${own}/2020/2.jpg` });
+    await photo({ originalPath: `${own}/2019/provence.jpg` });
+    expect(reasons(await search('ete en prov'), id)).toEqual([
+      { kind: 'fileName', text: 'IMG_1.jpg', folder: '2019/Été en Provence' },
+    ]);
+    expect(idsOf(await search('provence'))).toEqual([id]);
+    expect(reasons(await search('/2020'), moved)).toEqual([{ kind: 'fileName', text: 'IMG_1.jpg', folder: '2020' }]);
+  });
+
+  it('counts a photo once when its file name and its folder both have the words, and names the file only', async () => {
+    const { user, photo, search } = await setup();
+    const originalPath = `/data/library/${user.id}/Été/ete.jpg`;
+    const both = await photo({ originalFileName: 'ete.jpg', originalPath });
+    const inFolder = await photo({ originalPath: `/data/library/${user.id}/Été/IMG_1.jpg` });
+    const result = await search('été', { foundIn: [SearchMatchKind.FileName] });
+    expect(new Set(idsOf(result))).toEqual(new Set([both, inFolder]));
+    expect(result.total).toBe(2);
+    expect(counts(result)).toEqual({ fileName: 2 });
+    expect(reasons(result, both)).toEqual([{ kind: 'fileName', text: 'ete.jpg' }]);
+    expect(reasons(result, inFolder)).toEqual([{ kind: 'fileName', text: 'IMG_1.jpg', folder: 'Été' }]);
+  });
+
+  it('never finds folders by where Frameleaf keeps its files, only by folders people named', async () => {
+    const { user, photo, search } = await setup();
+    await photo({ originalPath: `/data/upload/${user.id}/ab/cd/1.jpg` });
+    await photo({ originalPath: '/data/library/sarah/2020/2.jpg' });
+    await photo({ originalPath: '/mnt/x/3.jpg', libraryPath: '/library/sarah/2020/3.jpg' });
+    for (const word of ['data', 'upload', 'library', 'sarah', user.id, 'ab/cd', 'library/sarah']) {
+      expect((await search(word)).total, word).toBe(0);
+    }
+
+    for (const word of ['data', 'upload', 'library', 'sarah']) {
+      const id = await photo({ originalPath: `/data/library/sarah/My ${word}/4.jpg` });
+      const result = await search(word);
+      expect(idsOf(result), word).toEqual([id]);
+      expect(reasons(result, id)).toEqual([{ kind: 'fileName', text: 'IMG_1.jpg', folder: `My ${word}` }]);
+    }
+  });
+
+  it('never finds folders by the import path of an external library, only by those below it', async () => {
+    const { user, photo, search } = await setup();
+    const { id: libraryId } = await db
+      .insertInto('library')
+      .values({ ownerId: user.id, name: 'Home', importPaths: ['/mnt/photos', '/mnt/scans/'], exclusionPatterns: [] })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await photo({ libraryId, originalPath: '/mnt/photos/1.jpg' });
+    await photo({ libraryId, originalPath: '/mnt/scans/upload/2.jpg' });
+    expect((await search('mnt')).total).toBe(0);
+    expect((await search('photos')).total).toBe(0);
+    expect((await search('scans')).total).toBe(0);
+
+    const below = await photo({ libraryId, originalPath: '/mnt/photos/Old photos/library/3.jpg' });
+    expect(reasons(await search('photos'), below)).toEqual([
+      { kind: 'fileName', text: 'IMG_1.jpg', folder: 'Old photos/library' },
+    ]);
+    expect(idsOf(await search('photos'))).toEqual([below]);
+    expect(idsOf(await search('library'))).toEqual([below]);
+    expect((await search('upload')).total).toBe(1);
+  });
+
   it('finds cameras, lenses and credits by the words in any of them, and never by part of a word', async () => {
     const { photo, search } = await setup();
     const id = await photo(
@@ -244,6 +311,34 @@ describe('SearchService.searchEverywhere', () => {
     const art = await search('art');
     expect(idsOf(art)).toEqual([home]);
     expect(reasons(art, home)).toEqual([{ kind: 'places', text: 'Artist cabin' }]);
+  });
+
+  it('finds photos by the community they were taken in, alone or with its city', async () => {
+    const { photo, search, unlocked, lock } = await setup();
+    const { photo: photoOfOther } = await setup();
+    const inCommunity = async (take: typeof photo, name: string, communityId: number) => {
+      const assetId = await take({}, { city: 'Calgary', state: 'Alberta', country: 'Canada' });
+      await sql`insert into asset_community ("assetId", "communityId", name)
+        values (${assetId}, ${communityId}, ${name})`.execute(db);
+      return assetId;
+    };
+    const bowness = await inCommunity(photo, 'Bowness', 1);
+    const inglewood = await inCommunity(photo, 'Inglewood', 2);
+    const secret = await inCommunity(photo, 'Bowness', 1);
+    await lock(secret);
+    await inCommunity(photoOfOther, 'Bowness', 1);
+
+    for (const words of ['bowness', 'bown', 'Bowness Calgary']) {
+      const result = await search(words);
+      expect(idsOf(result), words).toEqual([bowness]);
+      expect(counts(result), words).toEqual({ places: 1 });
+      expect(reasons(result, bowness), words).toEqual([{ kind: 'places', text: 'Bowness' }]);
+    }
+    expect(new Set(idsOf(await search('bowness', {}, unlocked)))).toEqual(new Set([bowness, secret]));
+
+    const city = await search('calgary');
+    expect(new Set(idsOf(city))).toEqual(new Set([bowness, inglewood]));
+    expect(reasons(city, bowness)).toEqual([{ kind: 'places', text: 'Calgary' }]);
   });
 
   it('pages without a repeat or a gap, also when photos arrive in between', async () => {
