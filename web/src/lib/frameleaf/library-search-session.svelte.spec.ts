@@ -9,7 +9,11 @@ import {
   type LibraryItemSearchResponseDto,
   AssetOrder,
   searchAssets,
+  searchEverywhere,
   searchSmart,
+  HttpError,
+  SearchMatchKind,
+  type EverywhereSearchResponseDto,
   type SearchResponseDto,
   type AskSearchResponseDto,
   type AssistantAskResponseDto,
@@ -25,6 +29,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   recordAssistantSwitchBack: vi.fn(),
   askSearch: vi.fn(),
   searchAssets: vi.fn(),
+  searchEverywhere: vi.fn(),
   searchLibraryItems: vi.fn(),
   searchSmart: vi.fn(),
 }));
@@ -520,4 +525,49 @@ it('does not report a switch from a previous login or a server without tokens', 
   await session.loadNextPage({ ...options, isCurrent: () => true });
   await session.reportSwitchBack();
   expect(recordAssistantSwitchBack).not.toHaveBeenCalled();
+});
+
+describe('LibrarySearchSession: looking everywhere (FL-2484)', () => {
+  const page = (ids: string[], nextCursor: string | null = null) =>
+    ({
+      total: 3,
+      capped: false,
+      kinds: [],
+      items: ids.map((id) => ({ asset: { id }, matches: [{ kind: SearchMatchKind.Text, text: id }] })),
+      nextCursor,
+    }) as unknown as EverywhereSearchResponseDto;
+  const query: LibrarySearchQuery = { kind: 'everywhere', terms: { query: 'beach', filter: {} } };
+
+  it('pages by cursor, keeping how many there are and why each is there', async () => {
+    const session = createSession();
+    session.reset(query);
+    vi.mocked(searchEverywhere)
+      .mockResolvedValueOnce(page(['a', 'b'], 'next'))
+      .mockResolvedValueOnce(page(['b', 'c']));
+    await session.loadNextPage(options);
+    await session.loadNextPage(options);
+    expect(
+      vi.mocked(searchEverywhere).mock.calls.map(([{ everywhereSearchDto }]) => everywhereSearchDto.cursor),
+    ).toEqual([undefined, 'next']);
+    expect(session.assets.map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+    expect(session.count).toBe(3);
+    expect(session.matches.get('c')).toEqual([{ kind: SearchMatchKind.Text, text: 'c' }]);
+    session.removeAssets(['a']);
+    expect(session.count).toBe(2);
+    session.reset(null);
+    expect(session.matches.size).toBe(0);
+    expect(session.kinds).toEqual([]);
+  });
+
+  it('starts over when what is searched changed between two pages', async () => {
+    const session = createSession();
+    session.reset(query);
+    vi.mocked(searchEverywhere)
+      .mockResolvedValueOnce(page(['a'], 'next'))
+      .mockRejectedValueOnce(new HttpError(409, '', new Headers(), { message: 'Stale', statusCode: 409 }))
+      .mockResolvedValueOnce(page(['b', 'a']));
+    await session.loadNextPage(options);
+    await session.loadNextPage(options);
+    expect(session.assets.map(({ id }) => id)).toEqual(['b', 'a']);
+  });
 });

@@ -12,15 +12,18 @@
   import FilterPanel from '$lib/components/frameleaf/FilterPanel.svelte';
   import SearchSaveDialog from '$lib/components/frameleaf/SearchSaveDialog.svelte';
   import type { DiscoveryFilterSection, DiscoveryQuery } from '$lib/components/discovery/query';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import {
+    ALL_FACET_FIELDS,
     emptyFilterPanelOptions,
     loadEnrichmentCounts,
     loadFilterPanelOptions,
     loadPaletteFacets,
+    loadPaletteMonths,
   } from '$lib/frameleaf/search-options';
   import { paletteSearchBody, type PaletteFacets } from '$lib/frameleaf/search-palette';
-  import { ImageEnrichmentFilter } from '@frameleaf/sdk';
+  import { ImageEnrichmentFilter, type SearchHistogramBucketDto } from '@frameleaf/sdk';
   import { onDestroy } from 'svelte';
 
   type Props = {
@@ -36,6 +39,8 @@
     /** How many items match, for "Save search" (a smart album collects them). */
     count?: number | null;
     mediaCounts?: boolean;
+    /** Whether the counts are of what is shown; a search's words are not part of them (2.0). */
+    counted?: boolean;
     onChange: (query: DiscoveryQuery) => void;
     onClose: () => void;
   };
@@ -48,6 +53,7 @@
     scopeLabel,
     count = null,
     mediaCounts = true,
+    counted = true,
     onChange,
     onClose,
   }: Props = $props();
@@ -61,6 +67,7 @@
   let options = $state.raw(emptyFilterPanelOptions());
   let facets = $state.raw<PaletteFacets>({});
   let enrichmentCounts = $state.raw<Partial<Record<ImageEnrichmentFilter, number>>>({});
+  let months = $state.raw<SearchHistogramBucketDto[]>([]);
   /** Bumped when access changes (locked, unlocked, another account): everything is asked again. */
   let generation = $state(0);
 
@@ -82,9 +89,42 @@
     return () => controller.abort();
   });
 
+  /** 2.0 draws its own panel over the same lists and counts. */
+  const AllFilters = $derived(look.shell && mediaCounts ? look.shell.AllFilters : undefined);
+  /** The most a list may hold: every tag, place and album with a photo, not the busiest ten. */
+  const EVERY_VALUE = 1000;
+
+  // The years and months to pick from, whatever date is picked now.
+  const monthKey = $derived.by(() => {
+    const { localDateTime: _, takenAt: __, ...filter } = countQuery.filter;
+    return AllFilters ? JSON.stringify(paletteSearchBody({ ...countQuery, filter })) : '';
+  });
+  $effect(() => {
+    if (!monthKey) {
+      return;
+    }
+    const key = monthKey;
+    void generation;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      loadPaletteMonths(JSON.parse(key), signal)
+        .then((result) => !signal.aborted && (months = result))
+        .catch(() => !signal.aborted && (months = []));
+    }, COUNT_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+
   const countKey = $derived(JSON.stringify(paletteSearchBody(countQuery)));
   $effect(() => {
-    facets = {};
+    const all = !!AllFilters;
+    // 2.0 keeps the last counts until the next arrive, so its lists do not jump at every press.
+    if (!all) {
+      facets = {};
+    }
     enrichmentCounts = {};
     if (!mediaCounts) {
       return;
@@ -95,6 +135,12 @@
     const { signal } = controller;
     const timer = setTimeout(() => {
       const body = JSON.parse(key);
+      if (all) {
+        loadPaletteFacets(body, signal, EVERY_VALUE, ALL_FACET_FIELDS)
+          .then((result) => !signal.aborted && (facets = result))
+          .catch(() => !signal.aborted && (facets = {}));
+        return;
+      }
       loadPaletteFacets(body, signal)
         .then((result) => !signal.aborted && (facets = result))
         .catch(() => !signal.aborted && (facets = {}));
@@ -112,6 +158,7 @@
     onLibraryAccessChange(() => {
       options = emptyFilterPanelOptions();
       facets = {};
+      months = [];
       enrichmentCounts = {};
       generation++;
     }),
@@ -131,19 +178,34 @@
     }
   }}
 >
-  <FilterPanel
-    {query}
-    {options}
-    {section}
-    {matchingLabel}
-    {scopeLabel}
-    {facets}
-    {enrichmentCounts}
-    showEnrichment={mediaCounts}
-    {onChange}
-    {onClose}
-    onSave={() => (saving = true)}
-  />
+  {#if AllFilters}
+    <AllFilters
+      {query}
+      {options}
+      {facets}
+      {months}
+      {counted}
+      {section}
+      {matchingLabel}
+      {onChange}
+      {onClose}
+      onSave={() => (saving = true)}
+    />
+  {:else}
+    <FilterPanel
+      {query}
+      {options}
+      {section}
+      {matchingLabel}
+      {scopeLabel}
+      {facets}
+      {enrichmentCounts}
+      showEnrichment={mediaCounts}
+      {onChange}
+      {onClose}
+      onSave={() => (saving = true)}
+    />
+  {/if}
 </div>
 
 {#if saving}

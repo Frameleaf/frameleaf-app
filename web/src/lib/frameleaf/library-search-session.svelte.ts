@@ -8,16 +8,21 @@ import {
   type LibraryItemDto,
   type LibraryItemSearchDto,
   AssetVisibility,
+  isHttpError,
   searchAssets,
+  searchEverywhere,
   searchSmart,
   type AlbumResponseDto,
   type AskSearchResponseDto,
   type AssistantAskResponseDto,
   type AssetResponseDto,
   type MetadataSearchDto,
+  type SearchMatchDto,
+  type SearchMatchKindResultDto,
   type SmartSearchDto,
 } from '@frameleaf/sdk';
 import { withSearchDefaults } from '$lib/components/discovery/query';
+import type { EverywhereTerms } from '$lib/frameleaf/search-everywhere';
 import { withAllText } from '$lib/frameleaf/search-palette';
 
 export type LibrarySearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
@@ -26,6 +31,8 @@ export type LibrarySearchQuery =
   /** FL-918: the Library Assistant answers in one page; it has no next page. */
   | { kind: 'assistant'; query: string }
   | { kind: 'metadata' | 'smart'; terms: LibrarySearchTerms }
+  /** FL-2484: every place words can be, in one list, with why each photo is in it. */
+  | { kind: 'everywhere'; terms: EverywhereTerms }
   | { kind: 'library'; terms: LibraryItemSearchDto };
 
 /**
@@ -67,6 +74,10 @@ export class LibrarySearchSession {
   albums = $state<AlbumResponseDto[]>([]);
   askResponse = $state<AskSearchResponseDto>();
   assistantResponse = $state<AssistantAskResponseDto>();
+  /** FL-2484: where the words were found and how often, for a search that looks everywhere. */
+  kinds = $state.raw<SearchMatchKindResultDto[]>([]);
+  /** Why each result is there. */
+  matches = $state.raw<ReadonlyMap<string, SearchMatchDto[]>>(new Map());
   loading = $state(false);
   /** A live refresh of the same library query: what is on screen stays until the new first page replaces it. */
   refreshing = $state(false);
@@ -101,6 +112,8 @@ export class LibrarySearchSession {
     this.albums = [];
     this.askResponse = undefined;
     this.assistantResponse = undefined;
+    this.kinds = [];
+    this.matches = new Map();
     this.#switchBack = undefined;
     this.nextPage = query ? 1 : null;
     this.nextCursor = null;
@@ -118,7 +131,11 @@ export class LibrarySearchSession {
     if (this.closeMatches !== null) {
       this.closeMatches -= this.assets.slice(0, this.closeMatches).filter(({ id }) => gone.has(id)).length;
     }
-    this.assets = this.assets.filter(({ id }) => !gone.has(id));
+    const left = this.assets.filter(({ id }) => !gone.has(id));
+    if (this.#query?.kind === 'everywhere' && this.count !== null) {
+      this.count -= this.assets.length - left.length;
+    }
+    this.assets = left;
   }
 
   /** Replace an asset in-place by reassigning the raw array so reactive readers update cleanly. */
@@ -289,6 +306,39 @@ export class LibrarySearchSession {
         }
         this.nextPage = null;
         this.nextCursor = null;
+        return;
+      }
+      if (query.kind === 'everywhere') {
+        const page = (cursor?: string) =>
+          searchEverywhere(
+            { everywhereSearchDto: { ...query.terms, language: options.language, cursor } },
+            { signal: request.signal },
+          );
+        let again = false;
+        const answer = await page(this.nextCursor ?? undefined).catch((error: unknown) => {
+          if (!this.nextCursor || !isHttpError(error) || error.status !== 409) {
+            throw error;
+          }
+          // What was searched changed since the page before, so the order did too: start the list over.
+          again = true;
+          return page();
+        });
+        if (this.#request !== request) {
+          return;
+        }
+        const before = again ? [] : this.assets;
+        const known = new Set(before.map(({ id }) => id));
+        const items = answer.items.filter(({ asset }) => !known.has(asset.id));
+        this.assets = [...before, ...items.map(({ asset }) => asset)];
+        this.matches = new Map([
+          ...(again ? [] : this.matches),
+          ...items.map(({ asset, matches }) => [asset.id, matches] as const),
+        ]);
+        this.kinds = answer.kinds;
+        this.count = answer.total;
+        this.countCapped = answer.capped;
+        this.nextPage = null;
+        this.nextCursor = answer.nextCursor;
         return;
       }
       let response;

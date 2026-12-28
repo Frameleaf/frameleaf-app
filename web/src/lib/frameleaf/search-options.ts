@@ -251,16 +251,32 @@ const isAbort = (error: unknown, signal?: AbortSignal) =>
   signal?.aborted || (error instanceof DOMException && error.name === 'AbortError');
 
 /** Every facet the palette refines by (`SearchPalette.jsx` side panel and typeahead). */
-export const PALETTE_FACET_FIELDS: readonly SearchFacetField[] = Object.values(SearchFacetField);
+export const PALETTE_FACET_FIELDS: readonly SearchFacetField[] = [
+  SearchFacetField.People,
+  SearchFacetField.Type,
+  SearchFacetField.City,
+  SearchFacetField.Country,
+  SearchFacetField.Make,
+  SearchFacetField.Model,
+  SearchFacetField.LensModel,
+  SearchFacetField.Rating,
+  SearchFacetField.IsFavorite,
+  SearchFacetField.Tags,
+  SearchFacetField.Pets,
+  SearchFacetField.MediaKinds,
+];
+/** What 2.0's All Filters counts (FL-2484): the same and where, whose, which album and which state. */
+export const ALL_FACET_FIELDS: readonly SearchFacetField[] = Object.values(SearchFacetField);
 
 /** Facet counts for a search body; `limit` is values per facet (the typeahead asks for more). */
 export const loadPaletteFacets = async (
   body: DiscoverySearchDto,
   signal?: AbortSignal,
   limit = 10,
+  fields = PALETTE_FACET_FIELDS,
 ): Promise<PaletteFacets> => {
   const response = await searchFacets(
-    { searchFacetsDto: { ...paletteStatisticsBody(body), facets: [...PALETTE_FACET_FIELDS], facetLimit: limit } },
+    { searchFacetsDto: { ...paletteStatisticsBody(body), facets: [...fields], facetLimit: limit } },
     { signal },
   );
   return facetsByField(response);
@@ -300,6 +316,15 @@ export const loadPaletteYears = async (body: DiscoverySearchDto, signal?: AbortS
     { signal },
   );
   return years.buckets;
+};
+
+/** Photos per month, for a list of dates (FL-2484). */
+export const loadPaletteMonths = async (body: DiscoverySearchDto, signal?: AbortSignal) => {
+  const months = await searchHistogram(
+    { searchHistogramDto: { ...paletteStatisticsBody(body), granularity: SearchHistogramGranularity.Month } },
+    { signal },
+  );
+  return months.buckets;
 };
 
 export type PaletteCount = { total: number; capped: boolean };
