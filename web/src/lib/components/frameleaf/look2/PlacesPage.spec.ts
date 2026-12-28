@@ -160,6 +160,10 @@ beforeEach(() => {
   sdkMock.searchAssetStatistics.mockResolvedValue({ total: 3 } as never);
   sdkMock.deleteUserPlace.mockResolvedValue(undefined as never);
   namedPlaces.reset();
+  // what an earlier test read stays on screen while it is read again
+  atlas.towns = [];
+  atlas.loaded = false;
+  atlas.failed = false;
 });
 afterEach(() => vi.restoreAllMocks());
 
