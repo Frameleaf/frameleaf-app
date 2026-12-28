@@ -58,6 +58,11 @@ export const coordinatesOf = (exif: ExifResponseDto | undefined): Coordinates | 
 export const coordinateLabel = (point: Coordinates | null): string | null =>
   point ? `${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}` : null;
 
+/** The eight compass points, clockwise from north, as the Info panel names them. */
+const COMPASS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const;
+export const compassKey = (degrees: number) =>
+  `frameleaf_info2_compass_${COMPASS[Math.round(degrees / 45) % 8]}` as const;
+
 /** The OpenStreetMap deep link the design puts under the location row. */
 export const osmLink = (point: Coordinates | null): string | null =>
   point
