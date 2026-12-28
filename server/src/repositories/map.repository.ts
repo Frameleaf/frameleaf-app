@@ -19,6 +19,7 @@ import { AssetType, AssetVisibility, LibraryScope, StorageFolder, SystemMetadata
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import {
   LandmarkPassState,
+  advanceLandmarkPass,
   inferLandmarks,
   landmarkDonorSignature,
   landmarkPassState,
@@ -487,9 +488,14 @@ export class MapRepository {
     return landmarkPassState(this.db);
   }
 
-  /** With no state, forgets the last pass: the next one looks at every photo. */
+  /** A pass begins. With no state, forgets the last pass: the next one looks at every photo. */
   setLandmarkPassState(state?: LandmarkPassState): Promise<void> {
     return setLandmarkPassState(this.db, state);
+  }
+
+  /** A pass records its progress or its end; does nothing if its state was forgotten or replaced meanwhile. */
+  advanceLandmarkPass(state: LandmarkPassState): Promise<void> {
+    return advanceLandmarkPass(this.db, state);
   }
 
   /** Returns located markers inside an album respecting album, locked, and hidden-content visibility. */

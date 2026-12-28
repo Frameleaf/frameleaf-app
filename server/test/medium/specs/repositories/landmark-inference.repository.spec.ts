@@ -364,6 +364,46 @@ describe('landmarks inferred from local photos (FL-358)', () => {
     await expect(sut.landmarkPassState()).resolves.toBeUndefined();
   });
 
+  it('lets a pass record its progress only while its state stands (FL-2473)', async () => {
+    await sut.setLandmarkPassState({ signature: 'mine', after: '', since: '2026-12-01T00:00:00.000Z' });
+    await sut.advanceLandmarkPass({ signature: 'mine', after: 'photo', since: '2026-12-01T00:00:00.000Z' });
+    await expect(sut.landmarkPassState()).resolves.toEqual({
+      signature: 'mine',
+      after: 'photo',
+      since: '2026-12-01T00:00:00.000Z',
+    });
+
+    // forgotten meanwhile (landmarks switched off, or every landmark re-matched): the pass must not bring it back
+    await sut.setLandmarkPassState();
+    await sut.advanceLandmarkPass({ signature: 'mine', since: '2026-12-01T00:00:00.000Z' });
+    await expect(sut.landmarkPassState()).resolves.toBeUndefined();
+
+    // or replaced by a newer pass
+    await sut.setLandmarkPassState({ signature: 'newer', after: '' });
+    await sut.advanceLandmarkPass({ signature: 'mine' });
+    await expect(sut.landmarkPassState()).resolves.toEqual({ signature: 'newer', after: '' });
+  });
+
+  it('looks only at photos changed since a given time when asked to (FL-2473)', async () => {
+    await makeAsset({ located: true });
+    const old = await makeAsset({ minute: 1, visibility: AssetVisibility.Archive });
+    const untouched = await makeAsset({ minute: 2 });
+    // the database's clock, as asset."updatedAt" is
+    const { rows } = await sql<{ since: Date }>`select clock_timestamp() as since`.execute(db);
+    const { since } = rows[0];
+    // taken out of the archive: nothing about a located photo changed, and no metadata is read again
+    await db.updateTable('asset').set({ visibility: AssetVisibility.Timeline }).where('id', '=', old).execute();
+
+    let completed = 0;
+    const progress = (units: number) => void (completed = units);
+    await queueExecution.run({ signal: new AbortController().signal, progress, progressUnits: 0 } as never, () =>
+      sut.inferLandmarks(undefined, { changedSince: since, onPage: () => Promise.resolve() }),
+    );
+    expect(completed).toBe(1);
+    await expect(matches(old)).resolves.toHaveLength(1);
+    await expect(matches(untouched)).resolves.toEqual([]);
+  });
+
   it('gives the located photos one fingerprint, which changes when one of them does and only then (FL-2473)', async () => {
     const donor = await makeAsset({ located: true });
     const first = await sut.landmarkDonorSignature();
@@ -380,7 +420,16 @@ describe('landmarks inferred from local photos (FL-358)', () => {
     const embedded = await sut.landmarkDonorSignature();
     expect(embedded).not.toBe(moved);
 
+    // the same model gave it another vector: what it looks like to other photos has changed
+    await db
+      .updateTable('smart_search')
+      .set({ embedding: vector(1) })
+      .where('assetId', '=', donor)
+      .execute();
+    const reembedded = await sut.landmarkDonorSignature();
+    expect(reembedded).not.toBe(embedded);
+
     await db.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', donor).execute();
-    await expect(sut.landmarkDonorSignature()).resolves.not.toBe(embedded);
+    await expect(sut.landmarkDonorSignature()).resolves.not.toBe(reembedded);
   });
 });
