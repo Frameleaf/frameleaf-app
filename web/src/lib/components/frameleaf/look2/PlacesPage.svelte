@@ -25,8 +25,9 @@
     type AtlasSort,
   } from '$lib/frameleaf/atlas';
   import { atlas, atlasView, type AtlasOnly } from '$lib/frameleaf/atlas.svelte';
+  import { SNAPSHOT_MAX_ITEMS } from '$lib/frameleaf/bulk-operations';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
-  import { createPlaceAlbum } from '$lib/frameleaf/landmark-albums';
+  import { createPlaceAlbum, PlaceTooLargeError } from '$lib/frameleaf/landmark-albums';
   import { landmarkKind } from '$lib/frameleaf/landmarks';
   import { look } from '$lib/frameleaf/look.svelte';
   import '$lib/frameleaf/look2-albums.css';
@@ -37,6 +38,7 @@
   import { formatRadius } from '$lib/frameleaf/named-places';
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
   import { toastAction } from '$lib/frameleaf/toast';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { memoryManager } from '$lib/managers/memory-manager.svelte';
   import { Route } from '$lib/route';
@@ -52,6 +54,7 @@
     type SearchFilter,
   } from '@frameleaf/sdk';
   import { Icon, modalManager, toastManager } from '@frameleaf/ui';
+  import { asQueryString } from '@frameleaf/ui/common';
   import {
     mdiArrowCollapseAll,
     mdiArrowDown,
@@ -74,7 +77,7 @@
     mdiPencilOutline,
     mdiPlay,
   } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   /**
@@ -90,6 +93,8 @@
 
   /** So many tiles or rows to start with; a library with thousands of towns asks for the rest. */
   const FIRST_TILES = 48;
+  /** Grouped, every region on the page starts with these. */
+  const FIRST_IN_REGION = 12;
   const FIRST_ROWS = 200;
 
   const everyday = $derived(!look.isAdvanced);
@@ -112,11 +117,6 @@
       .then(({ total }) => (unplaced = total))
       .catch(() => {});
   });
-  $effect(() => {
-    void namedPlaces.places;
-    void namedPlaces.revision;
-    return atlas.readYours();
-  });
 
   const openedId = $derived(page.url.searchParams.get('place'));
   const opened = $derived(atlas.find(openedId));
@@ -135,6 +135,26 @@
   const itemTotal = $derived(atlas.cities.reduce((sum, { count }) => sum + count, 0));
   const nothing = $derived(atlas.loaded && atlas.places.length === 0);
   const allFolded = $derived(countries.length > 0 && countries.every(({ id }) => $atlasView.folded.includes(id)));
+  /** How many of your places are on screen: only those are asked what they hold. */
+  const yoursShown = $derived(
+    opened || (!everyday && (!wants('yours') || isFolded('yours')))
+      ? 0
+      : everyday && !every.yours && !searching
+        ? FIRST_TILES
+        : Infinity,
+  );
+  $effect(() => {
+    void namedPlaces.places;
+    void namedPlaces.revision;
+    void atlas.changes;
+    return atlas.readYours(yoursShown);
+  });
+  // A photo was trashed, locked or changed; while it is open in the viewer, once that closes.
+  $effect(() => {
+    if (atlas.due && !assetViewerManager.isViewing) {
+      untrack(() => atlas.refresh());
+    }
+  });
   const patch = (change: Partial<typeof $atlasView>) => atlasView.update((view) => ({ ...view, ...change }));
   const isFolded = (id: string) => !searching && $atlasView.folded.includes(id);
   const fold = (id: string) =>
@@ -213,12 +233,14 @@
         title: $t('frameleaf_places_newest'),
         line: line(placeOf(newest), dayWords(newest.localDateTime)),
       },
-    ].filter((entry) => !!entry);
+    ].filter((entry) => !!entry && !atlas.gone.has(entry.id));
   });
 
   /* ---- going places ---- */
+  /** The map at a place with its card, moving one of your places, or playing a trip. Here, as every page loads `Route`. */
+  const mapAt = (params: { place?: string; move?: string; trip?: string }) => Route.map() + asQueryString(params);
   const hrefOf = (item: AtlasItem) =>
-    item.kind === 'near' ? Route.mapAt({ place: item.id }) : Route.places({ place: item.id });
+    item.kind === 'near' ? mapAt({ place: item.id }) : Route.places({ place: item.id });
   const photosOf = ({ filter }: { filter: SearchFilter }) => Route.search({ filter });
   const areaSpot = (area: Area) => spotOf(area.items);
   /** In Advanced the map beside the list does what the Map page would. */
@@ -230,7 +252,7 @@
   };
   const showOnMap = ({ item, area }: Target) => {
     if (item) {
-      return side ? side.showPlace(item) : void goto(Route.mapAt({ place: item.id }));
+      return side ? side.showPlace(item) : void goto(mapAt({ place: item.id }));
     }
     const spot = areaSpot(area);
     if (spot && side) {
@@ -239,7 +261,7 @@
       void goto(Route.map({ zoom: spot.zoom, lat: spot.latitude, lng: spot.longitude }));
     }
   };
-  const playTrip = (trip: AtlasTrip) => (side ? void side.playTrip(trip) : void goto(Route.mapAt({ trip: trip.id })));
+  const playTrip = (trip: AtlasTrip) => (side ? void side.playTrip(trip) : void goto(mapAt({ trip: trip.id })));
   const nameHere = (spot?: { latitude: number | null; longitude: number | null }) => {
     const lat = spot?.latitude;
     const lng = spot?.longitude;
@@ -248,7 +270,7 @@
       side.showPlace({ id: '', latitude: lat, longitude: lng, zoom: 13 }, false);
       side.nameAt(lat, lng);
     } else {
-      void goto(Route.mapNaming(known ? { zoom: 13, lat, lng } : undefined));
+      void goto(`${Route.mapNaming()}${known ? `#13/${lat}/${lng}` : ''}`);
     }
   };
   const movePin = (item: AtlasItem) => {
@@ -256,7 +278,7 @@
       side.showPlace(item, false);
       side.changeAt(item.place!);
     } else {
-      void goto(Route.mapAt({ move: item.place!.id }));
+      void goto(mapAt({ move: item.place!.id }));
     }
   };
 
@@ -271,6 +293,10 @@
         });
       }
     } catch (error) {
+      if (error instanceof PlaceTooLargeError) {
+        toastManager.warning($t('frameleaf_places_album_too_large', { values: { name, count: SNAPSHOT_MAX_ITEMS } }));
+        return;
+      }
       handleError(error, $t('errors.failed_to_create_album'));
     }
   };
@@ -443,7 +469,7 @@
 </script>
 
 {#snippet picture(item: Pick<AtlasItem, 'coverId'>, size = AssetMediaSize.Thumbnail)}
-  {#if item.coverId}
+  {#if item.coverId && !atlas.gone.has(item.coverId)}
     <img
       src={getAssetMediaUrl({ id: item.coverId, size })}
       alt=""
@@ -481,11 +507,11 @@
   </article>
 {/snippet}
 
-{#snippet grid(id: string, list: AtlasItem[])}
+{#snippet grid(id: string, list: AtlasItem[], first = FIRST_TILES)}
   <div class="fl2-al-grid">
-    {#each every[id] ? list : list.slice(0, FIRST_TILES) as item (item.id)}{@render tile(item)}{/each}
+    {#each every[id] ? list : list.slice(0, first) as item (item.id)}{@render tile(item)}{/each}
   </div>
-  {#if list.length > FIRST_TILES && !every[id]}
+  {#if list.length > first && !every[id]}
     <button type="button" class="fl2-al-all" onclick={() => (every[id] = true)}>
       {$t('frameleaf_albums_show_all', { values: { count: list.length } })}
     </button>
@@ -493,22 +519,24 @@
 {/snippet}
 
 {#snippet pair(photos: MapThenAndNowResponseDto)}
-  <section class="fl2-pl-section fl2-pl-then" aria-label={$t('frameleaf_places_then_and_now')}>
-    <h2>{$t('frameleaf_places_years_apart', { values: { name: placeOf(photos), count: photos.years } })}</h2>
-    <div>
-      {#each [photos.then, photos.now] as photo (photo.assetId)}
-        {@const year = photo.localDateTime.slice(0, 4)}
-        <button
-          type="button"
-          aria-label={$t('frameleaf_map_open_named', { values: { name: year } })}
-          onclick={() => onOpenAsset(photo.assetId, [photos.then.assetId, photos.now.assetId])}
-        >
-          <img src={getAssetMediaUrl({ id: photo.assetId, size: AssetMediaSize.Preview })} alt="" loading="lazy" />
-          <strong>{year}</strong>
-        </button>
-      {/each}
-    </div>
-  </section>
+  {#if !atlas.gone.has(photos.then.assetId) && !atlas.gone.has(photos.now.assetId)}
+    <section class="fl2-pl-section fl2-pl-then" aria-label={$t('frameleaf_places_then_and_now')}>
+      <h2>{$t('frameleaf_places_years_apart', { values: { name: placeOf(photos), count: photos.years } })}</h2>
+      <div>
+        {#each [photos.then, photos.now] as photo (photo.assetId)}
+          {@const year = photo.localDateTime.slice(0, 4)}
+          <button
+            type="button"
+            aria-label={$t('frameleaf_map_open_named', { values: { name: year } })}
+            onclick={() => onOpenAsset(photo.assetId, [photos.then.assetId, photos.now.assetId])}
+          >
+            <img src={getAssetMediaUrl({ id: photo.assetId, size: AssetMediaSize.Preview })} alt="" loading="lazy" />
+            <strong>{year}</strong>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
 {/snippet}
 
 {#snippet closeBy(list: AtlasItem[])}
@@ -650,7 +678,8 @@
 {/snippet}
 
 {#snippet story(item: AtlasItem)}
-  {#key `${item.id}:${atlas.access}`}
+  <!-- Made again when the place is moved or resized: what it holds is then something else. -->
+  {#key `${item.id}:${item.place?.updatedAt ?? ''}:${atlas.access}`}
     <PlaceStory
       {item}
       {everyday}
@@ -717,7 +746,7 @@
             {#each trips as trip (trip.id)}
               <article class="fl2-pl-photo is-wide">
                 <a
-                  href={Route.mapAt({ trip: trip.id })}
+                  href={mapAt({ trip: trip.id })}
                   aria-label={$t('frameleaf_places_play_trip', { values: { name: trip.title } })}
                 >
                   {@render picture(trip, AssetMediaSize.Preview)}
@@ -784,7 +813,7 @@
           {#each country.regions as region (region.id)}
             <div class="fl2-pl-region">
               <h3 {...menuOn({ area: region })}><a href={photosOf(region)}>{region.name}</a></h3>
-              {@render grid(region.id, region.items)}
+              {@render grid(region.id, region.items, FIRST_IN_REGION)}
             </div>
           {/each}
         {/if}

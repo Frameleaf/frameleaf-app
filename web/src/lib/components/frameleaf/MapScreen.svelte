@@ -26,6 +26,8 @@
     /** Drawn on the map: outlines, a trip, attractions close by. */
     layers?: Snippet<[Map]>;
     onLandmark?: (landmark: SearchLandmarkResponseDto) => void;
+    /** Photos trashed or locked since the map was read: not drawn. */
+    gone?: ReadonlySet<string>;
     /** The person moved the map themselves. */
     onMoved?: () => void;
   }
@@ -865,6 +867,8 @@
     videos: number;
     /** 2.0: the way the camera faced, in degrees from north. */
     direction?: number;
+    /** 2.0: metres above sea level, put into words only on the card. */
+    altitude?: number;
   };
   /**
    * FL-2309: each point's id is its feature id. MapLibre reads a source's features tile by tile, so a
@@ -873,13 +877,12 @@
    * time, which drew those photos twice. MapLibre's own bubbles keep their `cluster_id`.
    */
   const FEATURE_ID = 'id';
-  const altitudeOf = ({ marker }: MapPoint) =>
-    typeof marker?.altitude === 'number'
-      ? altitudeWords(marker.altitude, $locale === 'default' ? undefined : $locale)
-      : '';
+  const drawn = $derived(
+    look2?.gone?.size ? points.filter(({ id, marker }) => !marker || !look2.gone!.has(id)) : points,
+  );
   const features = $derived({
     type: 'FeatureCollection' as const,
-    features: points.map((point): Feature<Point, PointProperties> => {
+    features: drawn.map((point): Feature<Point, PointProperties> => {
       const detail = point.marker && markerDetail(point.marker);
       return {
         type: 'Feature',
@@ -888,15 +891,24 @@
           id: point.id,
           place: point.place,
           name: detail?.name ?? '',
-          line: [detail && markerCardLine(detail), look2 && altitudeOf(point)].filter(Boolean).join(' · '),
+          line: detail ? markerCardLine(detail) : '',
           video: detail?.video ?? false,
           count: point.count,
           videos: point.videos,
+          ...(look2 && typeof point.marker?.altitude === 'number' && { altitude: point.marker.altitude }),
           ...(look2 && typeof point.marker?.imageDirection === 'number' && { direction: point.marker.imageDirection }),
         },
       };
     }),
   });
+  const singleLine = ({ properties }: Feature) =>
+    [
+      properties?.line as string,
+      typeof properties?.altitude === 'number' &&
+        altitudeWords(properties.altitude, $locale === 'default' ? undefined : $locale),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   /** One bubble's identity: MapLibre's cluster, or (FL-1214) the server's cell by its preview item. */
   const bubbleKey = (feature: Feature | undefined) =>
     (feature?.properties?.cluster_id as number | undefined) ?? (feature?.properties?.id as string | undefined);
@@ -992,6 +1004,8 @@
     fitted = true;
     target = next;
   };
+  /** Reads the items again; those here stay until the answer. */
+  export const refresh = () => (attempt += 1);
   /** Starts naming a place at this spot. */
   export const nameAt = (latitude: number, longitude: number) => (asked = { name: [latitude, longitude] });
   /** Opens one of the person's places to move its pin, rename or resize it. */
@@ -1317,15 +1331,15 @@
               aria-label={$t('frameleaf_map_cluster_label', { values: { count } })}
             >
               {#if look2}
-                <img
-                  class="fl2-map-photo"
-                  src={getAssetMediaUrl({
-                    id: (feature.properties?.cover ?? feature.properties?.id) as string,
-                    size: AssetMediaSize.Thumbnail,
-                  })}
-                  alt=""
-                  loading="lazy"
-                />
+                {@const cover = (feature.properties?.cover ?? feature.properties?.id) as string}
+                {#if !look2.gone?.has(cover)}
+                  <img
+                    class="fl2-map-photo"
+                    src={getAssetMediaUrl({ id: cover, size: AssetMediaSize.Thumbnail })}
+                    alt=""
+                    loading="lazy"
+                  />
+                {/if}
                 <b class="fl2-map-count">{count.toLocaleString($locale)}</b>
               {:else}
                 {count.toLocaleString($locale)}
@@ -1357,7 +1371,6 @@
             {@const id = feature.properties?.id as string}
             {@const place = feature.properties?.place as string}
             {@const name = (feature.properties?.name as string) || $t('frameleaf_map_item')}
-            {@const line = feature.properties?.line as string}
             <!-- MapView.jsx:582-584, 626-628, 634-658: "Open name, place", a video dot, and the hover
                  card with the file name over the capture day and place. -->
             <span class="single">
@@ -1381,7 +1394,7 @@
                   <img src={getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail })} alt="" />
                   <span class="card-copy">
                     <strong>{name}</strong>
-                    <small>{line || coordinatesOf(feature)}</small>
+                    <small>{singleLine(feature) || coordinatesOf(feature)}</small>
                   </span>
                 </span>
               {/if}

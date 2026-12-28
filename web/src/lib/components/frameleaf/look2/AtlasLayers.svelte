@@ -105,7 +105,12 @@
     ),
   );
   const tripData = $derived.by(() => {
-    const spots = trip?.stops.map(({ longitude, latitude }) => [longitude, latitude]) ?? [];
+    // Across 180 degrees each stop is drawn on the side nearest the one before, or the line goes round the world.
+    let before: number | undefined;
+    const spots = (trip?.stops ?? []).map(({ longitude, latitude }) => {
+      before = longitude + 360 * Math.round(((before ?? longitude) - longitude) / 360);
+      return [before, latitude];
+    });
     const line = (kind: string, coordinates: number[][]): Feature[] =>
       coordinates.length > 1
         ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { kind } }]

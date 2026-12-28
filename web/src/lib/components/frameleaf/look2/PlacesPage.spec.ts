@@ -7,15 +7,19 @@ import {
   type SearchLandmarkResponseDto,
   type UserPlaceResponseDto,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import AtlasMap from '$lib/components/frameleaf/look2/AtlasMap.svelte';
 import PlacesPage from '$lib/components/frameleaf/look2/PlacesPage.svelte';
 import { atlas, atlasView } from '$lib/frameleaf/atlas.svelte';
+import { SNAPSHOT_MAX_ITEMS } from '$lib/frameleaf/bulk-operations';
 import { look } from '$lib/frameleaf/look.svelte';
 import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
+import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { atlasMapStub } from '@test-data/frameleaf/atlas-map-stub';
 
@@ -147,6 +151,7 @@ beforeEach(() => {
   state.memories = [];
   atlasView.set({ grouped: false, folded: [], sort: 'items', ascending: false, only: 'all' });
   vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(false);
+  sdkMock.getAssetThumbnailPath.mockImplementation((id) => `/assets/${id}/thumbnail`);
   sdkMock.getMapTowns.mockResolvedValue([calgary, inglewood]);
   sdkMock.getVisitedLandmarks.mockResolvedValue([banff]);
   sdkMock.getMapAttractions.mockResolvedValue([
@@ -164,6 +169,8 @@ beforeEach(() => {
   atlas.towns = [];
   atlas.loaded = false;
   atlas.failed = false;
+  atlas.changed = false;
+  atlas.gone.clear();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -297,6 +304,121 @@ describe('Places in Frameleaf 2.0 (FL-2489)', () => {
     expect(screen.queryByRole('button', { name: 'Show all 30' })).not.toBeInTheDocument();
   });
 
+  it('shows a place with two stops of one name', async () => {
+    const stop = { name: 'Tim Hortons', assetCount: 2, coverAssetId: 's1', relation: 'in' };
+    sdkMock.getMapPlace.mockResolvedValue({ ...place, stops: [stop, { ...stop, coverAssetId: 's2' }] as never });
+    state.url = new URL('http://localhost/places?place=landmark:Q41858');
+    show();
+    expect(await screen.findAllByText(/Tim Hortons/)).toHaveLength(2);
+  });
+
+  it('keeps its places when the same person’s account is read again', async () => {
+    show();
+    await region('Your Places');
+    eventManager.emit('AuthUserLoaded', { id: 'me' } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(atlas.towns).toHaveLength(2);
+    expect(namedPlaces.places).toEqual([home]);
+  });
+
+  it('reads one of your places again once it is moved or resized', async () => {
+    const saved = { ...home, updatedAt: '2024-01-01T00:00:00.000Z' };
+    sdkMock.getUserPlaces.mockResolvedValue([saved]);
+    state.url = new URL('http://localhost/places?place=yours:home');
+    show();
+    expect(await screen.findByText('Ana')).toBeInTheDocument();
+    sdkMock.getMapPlace.mockResolvedValue({ ...place, people: [{ ...place.people[0], id: 'bo', name: 'Bo' }] });
+    sdkMock.updateUserPlace.mockResolvedValue({ ...saved, radiusMeters: 900, updatedAt: '2024-01-02T00:00:00.000Z' });
+    await namedPlaces.update('home', { radiusMeters: 900 });
+    expect(await screen.findByText('Bo')).toBeInTheDocument();
+    expect(screen.queryByText('Ana')).not.toBeInTheDocument();
+  });
+
+  it('takes a photo that was locked off the page at once, and reads the page again when the viewer closes', async () => {
+    assetViewerManager.showAssetViewer(true);
+    const { container } = show();
+    await region('Highlights');
+    const shows = (id: string) => [...container.querySelectorAll('img')].some(({ src }) => src.includes(`/${id}/`));
+    expect(shows('banff-cover')).toBe(true);
+    expect(shows('high')).toBe(true);
+    const reads = sdkMock.getMapTowns.mock.calls.length;
+    eventManager.emit('AssetsMarkNsfw', ['banff-cover', 'high']);
+    await waitFor(() => expect(shows('banff-cover')).toBe(false));
+    expect(shows('high')).toBe(false);
+    expect(shows('calgary-cover')).toBe(true);
+    expect(sdkMock.getMapTowns).toHaveBeenCalledTimes(reads);
+
+    assetViewerManager.showAssetViewer(false);
+    await waitFor(() => expect(sdkMock.getMapTowns).toHaveBeenCalledTimes(reads + 1));
+    // opened and closed with nothing changed: nothing is read
+    assetViewerManager.showAssetViewer(true);
+    await tick();
+    assetViewerManager.showAssetViewer(false);
+    await tick();
+    expect(sdkMock.getMapTowns).toHaveBeenCalledTimes(reads + 1);
+  });
+
+  it('reads an open place again when one of its photos was trashed, and nothing when none was', async () => {
+    state.url = new URL('http://localhost/places?place=landmark:Q41858');
+    const { container } = show();
+    await screen.findByText('Ana');
+    const shows = (id: string) => [...container.querySelectorAll('img')].some(({ src }) => src.includes(`/${id}/`));
+    expect(shows('v1')).toBe(true);
+    const reads = sdkMock.getMapPlace.mock.calls.length;
+    eventManager.emit('AssetRemoteUpdate', { id: 'v2' } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sdkMock.getMapPlace).toHaveBeenCalledTimes(reads);
+    eventManager.emit('AssetsDelete', ['v1']);
+    await waitFor(() => expect(shows('v1')).toBe(false));
+    await waitFor(() => expect(sdkMock.getMapPlace).toHaveBeenCalledTimes(reads + 1));
+    expect(shows('v2')).toBe(true);
+  });
+
+  it('says plainly that a place is too large for an album, with the limit', async () => {
+    const warning = vi.spyOn(toastManager, 'warning').mockReturnValue(undefined as never);
+    show();
+    const towns = await region('Towns and Communities');
+    sdkMock.searchAssetStatistics.mockResolvedValue({ total: SNAPSHOT_MAX_ITEMS + 1 } as never);
+    await fireEvent.click(within(towns).getByRole('button', { name: 'More for Calgary' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Save as Album' }));
+    await waitFor(() => expect(warning).toHaveBeenCalledWith(expect.stringContaining('more than 50,000 photos')));
+    expect(sdkMock.searchAssets).not.toHaveBeenCalled();
+  });
+
+  it('asks what your places hold only for those on screen', async () => {
+    const many = Array.from({ length: 100 }, (_, index) => ({ ...home, id: `p${index}`, name: `Place ${index}` }));
+    sdkMock.getUserPlaces.mockResolvedValue(many);
+    show();
+    await region('Your Places');
+    await waitFor(() => expect(sdkMock.getMapPlace).toHaveBeenCalledTimes(48));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sdkMock.getMapPlace).toHaveBeenCalledTimes(48);
+  });
+
+  it('starts every region with a few places when they are grouped', async () => {
+    atlasView.update((view) => ({ ...view, grouped: true }));
+    sdkMock.getMapTowns.mockResolvedValue(
+      Array.from({ length: 40 }, (_, index) => ({ ...calgary, city: `Town ${index}`, assetCount: 100 - index })),
+    );
+    show();
+    expect(await screen.findByRole('button', { name: 'Show all 41' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /^Town / })).toHaveLength(12);
+  });
+
+  it('leaves the map beside the list where it is when only a count changes', async () => {
+    vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(true);
+    state.url = new URL('http://localhost/places?place=yours:home');
+    show();
+    await screen.findByTestId('map-side');
+    await waitFor(() => expect(atlasMapStub.show).toHaveBeenCalledTimes(1));
+    sdkMock.getMapPlace.mockResolvedValue({ ...place, assetCount: 77 });
+    const stop = atlas.readYours();
+    await waitFor(() => expect(atlas.find('yours:home')?.count).toBe(77));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(atlasMapStub.show).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('lists every place beside the map in Advanced, narrowed and sorted', async () => {
     vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(true);
     show();
@@ -362,6 +484,48 @@ describe('the map in Frameleaf 2.0 (FL-2489)', () => {
     const card = await screen.findByRole('group', { name: 'Banff National Park' });
     expect(within(card).getByText('National park · 5 items')).toBeInTheDocument();
     expect(atlasMapStub.show).toHaveBeenCalledWith(expect.objectContaining({ latitude: 51.5, longitude: -116 }));
+  });
+
+  const tower = { id: 'Q9', name: 'Calgary Tower', kind: 'tower', latitude: 51.04, longitude: -114.06, distance: 90 };
+
+  it('opens an attraction close by that only the address names', async () => {
+    sdkMock.getMapPlace.mockResolvedValue({ ...place, name: 'Calgary Tower' });
+    sdkMock.getMapAttractions.mockImplementation(({ name }) => Promise.resolve((name ? [tower] : []) as never));
+    state.url = new URL('http://localhost/map?place=near:Q9');
+    showMap();
+    expect(await screen.findByRole('group', { name: 'Calgary Tower' })).toBeInTheDocument();
+    expect(atlasMapStub.show).toHaveBeenCalledWith(expect.objectContaining({ latitude: 51.04, longitude: -114.06 }));
+  });
+
+  it('knows the attractions a place’s own page found', async () => {
+    sdkMock.getMapAttractions.mockImplementation(({ name, landmarkId }) =>
+      Promise.resolve((landmarkId && !name ? [tower] : []) as never),
+    );
+    state.url = new URL('http://localhost/places?place=landmark:Q41858');
+    const { unmount } = show();
+    await screen.findByText('Calgary Tower');
+    unmount();
+    const reads = sdkMock.getMapPlace.mock.calls.length;
+    state.url = new URL('http://localhost/map?place=near:Q9');
+    showMap();
+    expect(await screen.findByRole('group', { name: 'Calgary Tower' })).toBeInTheDocument();
+    expect(sdkMock.getMapPlace).toHaveBeenCalledTimes(reads);
+  });
+
+  it('counts an attraction inside a resort as visited', async () => {
+    const ride = { ...banff, id: 'Q3', name: 'Haunted Mansion', resortId: 'Q41858' };
+    sdkMock.getVisitedLandmarks.mockResolvedValue([banff, ride] as never);
+    await atlas.load(false);
+    expect([...atlas.visitedIds]).toEqual(['Q41858', 'Q3']);
+  });
+
+  it('says so when no photo of a trip has a location', async () => {
+    const info = vi.spyOn(toastManager, 'info').mockReturnValue(undefined as never);
+    sdkMock.getMemoryStops.mockResolvedValue([]);
+    state.url = new URL('http://localhost/map?trip=trip-1');
+    state.memories = [trip];
+    showMap();
+    await waitFor(() => expect(info).toHaveBeenCalledWith(expect.stringContaining('have a location')));
   });
 
   it('is only the album on an album’s map', async () => {

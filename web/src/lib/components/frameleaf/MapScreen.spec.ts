@@ -983,4 +983,27 @@ describe('MapScreen in Frameleaf 2.0 (FL-2489)', () => {
     expect(screen.queryByRole('button', { name: en.frameleaf_map_show_list })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: en.frameleaf_map_search_label })).not.toBeInTheDocument();
   });
+
+  it('keeps the altitude a number until a card shows it, and leaves out a photo that is gone', async () => {
+    const at = (id: string) => ({ id, lat: 51, lon: -114, city: null, state: null, country: null, altitude: 1045 });
+    sdkMock.getMapClusters.mockResolvedValue({
+      complete: true,
+      total: 2,
+      bounds: null,
+      clusters: [],
+      markers: [at('a'), at('b')],
+    } as never);
+    setMapLibreStubRenderChildren(true);
+    const formatter = vi.spyOn(Intl, 'NumberFormat');
+    render(MapScreen, { title: 'Map', onOpenAsset: vi.fn(), look2: { mode: 'page', gone: new Set(['b']) } });
+    type Data = { features: { properties: object }[] };
+    await waitFor(() => expect((getGeoJsonStubProps().data as Data).features).toHaveLength(1));
+    expect((getGeoJsonStubProps().data as Data).features[0].properties).toMatchObject({
+      id: 'a',
+      line: '',
+      altitude: 1045,
+    });
+    expect(formatter.mock.calls.filter(([, options]) => options?.unit === 'meter')).toEqual([]);
+    formatter.mockRestore();
+  });
 });

@@ -1,5 +1,6 @@
 import { getMemoryShowLess, searchMemories, updateMemory, type MemoryResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import MemoriesPage from '$lib/components/frameleaf/look2/MemoriesPage.svelte';
@@ -79,6 +80,38 @@ describe('Memories in Frameleaf 2.0 (FL-2489)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Lake Day' })).toBeInTheDocument();
     expect(cards()).toEqual(['Snow', 'Banff', 'Lima']);
     expect(within(screen.getByRole('region', { name: 'Also Today' })).getByText('Snow')).toBeInTheDocument();
+  });
+
+  it('changes the cover when today’s memory arrives late, the list is read anew or a new day starts', async () => {
+    const lead = (name: string) => screen.findByRole('heading', { level: 1, name });
+    const best = trip('Banff', 2024, { importanceScore: 90 });
+    const favorite = trip('Lima', 2023, { importanceScore: 10 });
+    memoryManager.memories = [favorite];
+    render(MemoriesPage);
+    await lead('Lima');
+    // Only Favorites turned off: the list is emptied, then read
+    memoryManager.memories = [];
+    await tick();
+    memoryManager.memories = [favorite, best];
+    await lead('Banff');
+    memoryManager.memories = [favorite, best, memory('Lake Day')];
+    await lead('Lake Day');
+  });
+
+  it('starts a new day with its own best memory', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 8, 24, 23, 59, 30) });
+    try {
+      const lima = trip('Lima', 2023, { importanceScore: 10 });
+      memoryManager.memories = [lima];
+      render(MemoriesPage);
+      memoryManager.memories = [lima, trip('Banff', 2024, { importanceScore: 90 })];
+      await tick();
+      expect(screen.getByRole('heading', { level: 1, name: 'Lima' })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(screen.getByRole('heading', { level: 1, name: 'Banff' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps every choice of the classic menu', async () => {

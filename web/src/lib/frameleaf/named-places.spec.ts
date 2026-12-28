@@ -1,3 +1,4 @@
+import type { UserPlaceResponseDto } from '@frameleaf/sdk';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { formatRadius, isPlaceNameTaken, placeAtPoint, radiusAt, radiusStep } from '$lib/frameleaf/named-places';
 import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
@@ -7,7 +8,7 @@ import { emptyPaletteCatalog, parseSearchInput, suggestSearchTokens } from '$lib
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
-  authManager: { isSharedLink: false, authenticated: true, captureSession: () => () => true },
+  authManager: { user: { id: 'me' }, isSharedLink: false, authenticated: true, captureSession: () => () => true },
 }));
 
 const shared = (value: boolean) => ((authManager as { isSharedLink: boolean }).isSharedLink = value);
@@ -34,6 +35,30 @@ describe('named places (FL-1019)', () => {
 
     expect(sdkMock.getUserPlaces).not.toHaveBeenCalled();
     expect(options.namedPlaces).toEqual([]);
+  });
+
+  it.each(['create', 'update'] as const)('frees the name of a place being deleted before a %s', async (how) => {
+    const cabin = { id: 'a', name: 'Cabin', latitude: 1, longitude: 1, radiusMeters: 100 } as UserPlaceResponseDto;
+    const lake = { ...cabin, id: 'b', name: 'Lake' };
+    sdkMock.getUserPlaces.mockResolvedValue([cabin, lake]);
+    const order: string[] = [];
+    sdkMock.deleteUserPlace.mockImplementation(() => {
+      order.push('delete');
+      return Promise.resolve() as never;
+    });
+    const answer = { ...cabin, id: how === 'create' ? 'c' : 'b', name: 'cabin' };
+    const save = () => {
+      order.push('save');
+      return Promise.resolve(answer);
+    };
+    sdkMock.createUserPlace.mockImplementation(save);
+    sdkMock.updateUserPlace.mockImplementation(save);
+    await namedPlaces.load(true);
+    namedPlaces.removeWithUndo(cabin, 'Deleted', vi.fn());
+    await (how === 'create'
+      ? namedPlaces.create({ name: ' cabin ', latitude: 1, longitude: 1, radiusMeters: 100 })
+      : namedPlaces.update('b', { name: ' cabin ' }));
+    expect(order).toEqual(['delete', 'save']);
   });
 
   it('moves the slider through its stops from 25 m to 5 km', () => {

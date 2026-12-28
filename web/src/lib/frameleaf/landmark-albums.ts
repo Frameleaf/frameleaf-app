@@ -2,6 +2,7 @@ import {
   addAssetsToAlbum,
   createAlbum,
   searchAssets,
+  searchAssetStatistics,
   searchHistogram,
   SearchHistogramGranularity,
   searchSmart,
@@ -9,7 +10,7 @@ import {
 } from '@frameleaf/sdk';
 import { DateTime } from 'luxon';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
-import { chunk, resolveMatchingIds } from '$lib/frameleaf/bulk-operations';
+import { chunk, countMatching, resolveMatchingIds, SNAPSHOT_MAX_ITEMS } from '$lib/frameleaf/bulk-operations';
 import type { LandmarkCard } from '$lib/frameleaf/landmarks';
 import type { LibraryViewState } from '$lib/frameleaf/library-session';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
@@ -39,6 +40,13 @@ export const createLandmarkAlbum = async (visit: {
   });
 };
 
+/** More than an album can be made from in one go (`SNAPSHOT_MAX_ITEMS`). */
+export class PlaceTooLargeError extends Error {
+  constructor() {
+    super('The complete place could not be collected');
+  }
+}
+
 /** Everything `filter` finds as a new album, with `assetIds` besides. Null when that is nothing. */
 export const createPlaceAlbum = async (visit: {
   filter: SearchFilter;
@@ -53,9 +61,13 @@ export const createPlaceAlbum = async (visit: {
     grouping: 'all',
     view: 'grid',
   };
+  const count = await countMatching(state as LibraryViewState, { searchAssetStatistics });
+  if (count !== null && count > SNAPSHOT_MAX_ITEMS) {
+    throw new PlaceTooLargeError();
+  }
   const taken = await resolveMatchingIds(state as LibraryViewState, { gateway: { searchAssets, searchSmart } });
   if (taken.truncated) {
-    throw new Error('The complete place could not be collected');
+    throw new PlaceTooLargeError();
   }
   const ids = [...new Set([...taken.ids, ...(visit.assetIds ?? [])])];
   if (ids.length === 0) {

@@ -11,6 +11,7 @@ const localTime = (description: string) => z.string().meta({ format: 'date-time'
 const edge = (limit: 90 | 180, description: string) =>
   z.coerce.number().min(-limit).max(limit).meta({ format: 'double' }).describe(description);
 const text = () => z.string().trim().min(1).max(200);
+const orNone = () => z.string().trim().max(200);
 
 const placeNames = {
   city: z.string().nullable().describe('City name'),
@@ -31,8 +32,8 @@ const placeFields = {
   landmarkId: text().optional().describe('An attraction or park, by its id in the landmark list'),
   namedPlaceId: z.uuidv4().optional().describe("One of the caller's own named places"),
   city: text().optional().describe('A town or city, as photos name it'),
-  state: text().optional().describe('With city: its state or province'),
-  country: text().optional().describe('With city: its country'),
+  state: orNone().optional().describe('With city: its state or province; empty for photos stored without one'),
+  country: orNone().optional().describe('With city: its country; empty for photos stored without one'),
   community: text().optional().describe('With city: only this community inside it, such as Bowness in Calgary'),
 };
 

@@ -50,6 +50,13 @@ describe('memory rows (FL-2489)', () => {
     expect(memoryRows(groupMemories([], { today: '2026-09-24' }), []).lead).toBeUndefined();
   });
 
+  it('gives way to a memory of today that arrives late, and to one with a picture', () => {
+    expect(memoryRows(sections, [], 'banff').lead?.memory.id).toBe('day');
+    expect(memoryRows(sections, [], 'also').lead?.memory.id).toBe('also');
+    const bare = groupMemories([memory('bare', { slimAssets: [] }), banff], { today: '2026-09-24' });
+    expect(memoryRows(bare, [], 'bare').lead?.memory.id).toBe('banff');
+  });
+
   it('sorts by score, date, name and items', () => {
     const rows = [day, banff, lima].map((entry) => memoryRow({ memory: entry }));
     const by = (sort: 'best' | 'date' | 'name' | 'items', ascending: boolean) =>

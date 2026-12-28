@@ -8,6 +8,7 @@
   // svelte-ignore state_referenced_locally
   atlasMapStub.look2 = look2;
   export const show = (target: MapTarget) => atlasMapStub.show(target);
+  export const refresh = () => atlasMapStub.refresh();
   export const nameAt = (latitude: number, longitude: number) => atlasMapStub.nameAt(latitude, longitude);
   export const changeAt = (place: UserPlaceResponseDto) => atlasMapStub.changeAt(place);
 </script>

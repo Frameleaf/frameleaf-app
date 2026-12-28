@@ -75,7 +75,12 @@
       .catch(() => {});
     if (hasMap) {
       void getMapAttractions({ ...choice, take: 4 })
-        .then((list) => !gone && (near = list.map((attraction) => nearItem(attraction))))
+        .then((list) => {
+          if (!gone) {
+            near = list.map((attraction) => nearItem(attraction));
+            atlas.meet(near);
+          }
+        })
         .catch(() => {});
     }
     try {
@@ -92,6 +97,16 @@
     void load();
     return () => (gone = true);
   });
+  // A photo of it was trashed, locked or changed: what is here stays until the answer.
+  let seen = atlas.changes;
+  $effect(() => {
+    if (atlas.changes > seen) {
+      seen = atlas.changes;
+      void load();
+    }
+  });
+  const kept = (id: string) => !atlas.gone.has(id);
+  const cover = $derived([place?.coverAssetId, item.coverId].find((id) => id && kept(id)));
   const retry = async () => {
     retrying = true;
     await load();
@@ -173,7 +188,7 @@
 <section class="fl2-place" aria-label={item.name}>
   <a class="fl2-pl-back" href={Route.places()}><Icon icon={mdiArrowLeft} size="20" />{$t('places')}</a>
   {#if everyday}
-    <PageCover assetId={place?.coverAssetId ?? item.coverId} title={item.name} {line}>
+    <PageCover assetId={cover} title={item.name} {line}>
       {@render actions()}
     </PageCover>
   {:else}
@@ -206,14 +221,16 @@
           <div>
             <h2>{$t('frameleaf_places_stops')}</h2>
             <ul class="fl2-pl-spots">
-              {#each place.stops as spot (spot.name)}
+              {#each place.stops as spot, index (index)}
                 <li>
                   <button type="button" onclick={() => onOpenAsset(spot.coverAssetId)}>
-                    <img
-                      src={getAssetMediaUrl({ id: spot.coverAssetId, size: AssetMediaSize.Thumbnail })}
-                      alt=""
-                      loading="lazy"
-                    />
+                    {#if kept(spot.coverAssetId)}
+                      <img
+                        src={getAssetMediaUrl({ id: spot.coverAssetId, size: AssetMediaSize.Thumbnail })}
+                        alt=""
+                        loading="lazy"
+                      />
+                    {/if}
                     <span>
                       {spot.relation === MapPlaceStopRelation.Near
                         ? $t('frameleaf_location_insight_near', { values: { name: spot.name } })
@@ -236,6 +253,7 @@
     {#if photos}{@render pair(photos)}{/if}
     {#each everyVisit ? place.visits : place.visits.slice(0, FIRST_VISITS) as visit (visit.startDate)}
       {@const days = daysWords(visit.startDate, visit.endDate)}
+      {@const shots = visit.assetIds.filter((id) => kept(id))}
       <section class="fl2-pl-section" aria-label={days}>
         <h2>
           {days}
@@ -244,11 +262,11 @@
           {/if}
         </h2>
         <div class="fl2-pl-photos">
-          {#each visit.assetIds as id, index (id)}
+          {#each shots as id, index (id)}
             <button
               type="button"
               aria-label={$t('frameleaf_map_open_named', { values: { name: `${days} (${index + 1})` } })}
-              onclick={() => onOpenAsset(id, visit.assetIds)}
+              onclick={() => onOpenAsset(id, shots)}
             >
               <img
                 src={getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail })}

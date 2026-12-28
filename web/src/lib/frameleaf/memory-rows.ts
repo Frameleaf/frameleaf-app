@@ -66,7 +66,7 @@ export const sortMemories = <M extends MemoryLike>(
 /**
  * The Everyday page: one memory leads it, and none is listed twice. Today's first memory leads, else the best of the
  * earlier ones, else the next to come. `keep` is the one already on the cover: marking another as a favorite changes
- * the order, but must not swap the cover under someone's hands.
+ * the order, but must not swap the cover under someone's hands. It gives way to a memory of today, which can arrive late.
  */
 export const memoryRows = <M extends MemoryLike>(
   sections: MemorySections<M>,
@@ -78,9 +78,11 @@ export const memoryRows = <M extends MemoryLike>(
   const earlier = sections.earlier.map((entry) => memoryRow(entry));
   const all = [...today, ...upcoming, ...earlier];
   const best = [...earlier].sort((a, b) => b.importanceScore - a.importanceScore);
-  const withCover = (rows: MemoryRow<M>[]) => rows.find(({ coverIds }) => coverIds.length > 0);
-  const lead =
-    all.find(({ memory }) => memory.id === keep) ?? withCover(today) ?? withCover(best) ?? withCover(upcoming);
+  const leads =
+    [today, best, upcoming]
+      .map((rows) => rows.filter(({ coverIds }) => coverIds.length > 0))
+      .find(({ length }) => length > 0) ?? [];
+  const lead = leads.find(({ memory }) => memory.id === keep) ?? leads.at(0);
   const seen = new Set([lead?.memory.id]);
   const take = (rows: MemoryRow<M>[]) => rows.filter(({ memory }) => !seen.has(memory.id) && seen.add(memory.id));
   const byId = new Map(all.map((row) => [row.memory.id, row]));

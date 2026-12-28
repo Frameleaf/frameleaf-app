@@ -104,13 +104,18 @@
   let year = $state<number | null>(null);
   let top = $state<HTMLElement>();
   /** Deliberately not $state: which memory is on the cover, so that it stays there. */
-  let led: string | undefined;
+  let led: { id?: string; today: string } | undefined;
 
   const preferences = $derived(userPreferencesManager.memories);
   const sections = $derived(groupMemories(memoryManager.memories, { today, showUpcoming: preferences.showUpcoming }));
   const rows = $derived.by(() => {
-    const found = memoryRows(sections, actions.autoMovies ? pickMadeForYou(memoryManager.memories, 6) : [], led);
-    led = found.lead?.memory.id;
+    const found = memoryRows(
+      sections,
+      actions.autoMovies ? pickMadeForYou(memoryManager.memories, 6) : [],
+      // a new day opens on its own
+      led?.today === today ? led.id : undefined,
+    );
+    led = { id: found.lead?.memory.id, today };
     return found;
   });
   const lead = $derived(rows.lead);

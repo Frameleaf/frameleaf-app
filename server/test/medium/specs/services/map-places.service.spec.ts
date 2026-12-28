@@ -777,6 +777,27 @@ describe('Places page (FL-2488)', () => {
       expect(place).toMatchObject({ name: 'Bowness', assetCount: 1, coverAssetId: bowness });
     });
 
+    it('opens a town stored without a state as itself, not as every town of its name', async () => {
+      const { sut, auth, photo } = await setup();
+      const named = await photo({ at: home, on: '2021-06-01', city: 'Springfield' });
+      await db.updateTable('asset_exif').set({ state: 'Illinois' }).where('assetId', '=', named).execute();
+      const without = await photo({ at: banff, on: '2020-06-01', city: 'Springfield' });
+      await db.updateTable('asset_exif').set({ state: null }).where('assetId', '=', without).execute();
+      const cleared = await photo({ at: banff, on: '2019-06-01', city: 'Springfield' });
+      await db.updateTable('asset_exif').set({ state: '' }).where('assetId', '=', cleared).execute();
+
+      const towns = await sut.getTowns(auth);
+      expect(towns.map(({ state, assetCount }) => [state, assetCount])).toEqual([
+        [null, 2],
+        ['Illinois', 1],
+      ]);
+      const count = async (dto: object) => (await sut.getPlace(auth, { city: 'Springfield', ...dto })).assetCount;
+      await expect(count({ state: '' })).resolves.toBe(2);
+      await expect(count({ state: 'Illinois' })).resolves.toBe(1);
+      // without a state it is still every one, as before
+      await expect(count({})).resolves.toBe(3);
+    });
+
     it('counts and shows nothing hidden', async () => {
       const { sut, unlocked, hiddenPhotos } = await setup();
       const { auth, locked, ofPerson } = await hiddenPhotos({ at: banff, city: 'Banff' });

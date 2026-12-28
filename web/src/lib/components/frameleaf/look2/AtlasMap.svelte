@@ -17,6 +17,8 @@
   import '$lib/frameleaf/look2-atlas.css';
   import type { MapArea } from '$lib/frameleaf/map-settings';
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { memoryManager } from '$lib/managers/memory-manager.svelte';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl, memoryHeadline } from '$lib/utils';
@@ -28,9 +30,9 @@
     type MemoryStopResponseDto,
     type UserPlaceResponseDto,
   } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
+  import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiClose, mdiMapMarkerOutline, mdiPause, mdiPlay, mdiSkipNext, mdiSkipPrevious } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   /**
@@ -68,12 +70,11 @@
   const stop = $derived(trip?.stops[step]);
   const lang = $derived($locale ?? undefined);
 
-  const visited = $derived(
-    new Set(
-      atlas.landmarks
-        .concat(picked ?? [], opened ?? [])
-        .flatMap((item) => (item.kind === 'landmark' ? item.landmark!.id : [])),
-    ),
+  /** With the one chosen, which may be close by another place than most of your photos. */
+  const nearby = $derived(
+    picked?.kind === 'near' && atlas.nearby.every(({ id }) => id !== picked.id)
+      ? [...atlas.nearby, picked]
+      : atlas.nearby,
   );
 
   const closeTrip = () => {
@@ -102,11 +103,13 @@
       if (mine !== tripAsked) {
         return;
       }
-      if (stops.length > 0) {
-        pickedId = undefined;
-        trip = { id, title: name, stops };
-        goStep(0, stops.length > 1);
+      if (stops.length === 0) {
+        toastManager.info($t('frameleaf_places_trip_no_stops', { values: { name } }));
+        return;
       }
+      pickedId = undefined;
+      trip = { id, title: name, stops };
+      goStep(0, stops.length > 1);
     } catch (error) {
       handleError(error, $t('frameleaf_places_trip_failed'));
     }
@@ -128,16 +131,34 @@
     return () => clearTimeout(timer);
   });
 
+  let seen = atlas.changes;
   onMount(() => {
     if (mode === 'page') {
-      void atlas.load(false);
+      void atlas.load(false).then(() => {
+        const place = asked?.get('place');
+        return place && atlas.seek(place).catch((error) => handleError(error, $t('frameleaf_places_failed_title')));
+      });
     }
     // The stops of a trip may hold photos that have just been locked.
-    return onLibraryAccessChange(() => {
-      tripAsked++;
-      closeTrip();
-      pickedId = undefined;
-    });
+    return onLibraryAccessChange(
+      () => {
+        tripAsked++;
+        closeTrip();
+        pickedId = undefined;
+      },
+      authManager.authenticated ? authManager.user.id : undefined,
+    );
+  });
+  $effect(() => {
+    if (mode === 'page' && atlas.due && !assetViewerManager.isViewing) {
+      untrack(() => atlas.refresh());
+    }
+  });
+  $effect(() => {
+    if (atlas.changes > seen) {
+      seen = atlas.changes;
+      screen?.refresh();
+    }
   });
 
   /* What the address asks for, once: a place, one of your places to move, or a trip to play. */
@@ -171,10 +192,12 @@
     }
   });
 
-  // The place beside the map is where the map looks.
+  // The place beside the map is where the map looks. Only when that is somewhere else: a count or a cover read since
+  // makes the item anew, and must not take the map back.
+  const openedAt = $derived(opened && [opened.id, opened.latitude, opened.longitude, opened.zoom].join(' '));
   $effect(() => {
-    if (mode !== 'page' && screen && opened) {
-      showPlace(opened, false);
+    if (mode !== 'page' && screen && openedAt) {
+      untrack(() => showPlace(opened!, false));
     }
   });
 
@@ -198,6 +221,7 @@
     controls,
     card,
     layers,
+    gone: atlas.gone,
     onLandmark: ({ id }) => {
       const item = atlas.find(`landmark:${id}`);
       if (item) {
@@ -230,8 +254,8 @@
 {#snippet layers(map: Parameters<NonNullable<MapLook2['layers']>>[0])}
   <AtlasLayers
     {map}
-    {visited}
-    nearby={album ? [] : atlas.nearby}
+    visited={atlas.visitedIds}
+    nearby={album ? [] : nearby}
     highlight={(picked ?? opened)?.landmark?.id}
     trip={trip && { stops: trip.stops, step }}
     onNear={(item) => showPlace(item)}
@@ -242,22 +266,25 @@
   {#if trip && stop}
     {@const name = stopName(stop)}
     {@const last = step === trip.stops.length - 1}
+    {@const shots = stop.assetIds.filter((id) => !atlas.gone.has(id))}
     <div class="fl2-pl-card is-trip" role="group" aria-label={trip.title}>
-      <button
-        type="button"
-        class="fl2-pl-shot"
-        aria-label={$t('frameleaf_map_open_named', { values: { name } })}
-        onclick={() => ((playing = false), onOpenAsset(stop.assetIds[0], stop.assetIds))}
-      >
-        {#key stop.id}
-          <img src={getAssetMediaUrl({ id: stop.assetIds[0], size: AssetMediaSize.Preview })} alt="" />
-        {/key}
-      </button>
+      {#if shots.length > 0}
+        <button
+          type="button"
+          class="fl2-pl-shot"
+          aria-label={$t('frameleaf_map_open_named', { values: { name } })}
+          onclick={() => ((playing = false), onOpenAsset(shots[0], shots))}
+        >
+          {#key stop.id}
+            <img src={getAssetMediaUrl({ id: shots[0], size: AssetMediaSize.Preview })} alt="" />
+          {/key}
+        </button>
+      {/if}
       <span aria-live="polite">
         <strong>{name}</strong>
         <small>
           {daysWords(stop.startAt, stop.endAt)} · {$t('frameleaf_places_items', {
-            values: { count: stop.assetIds.length },
+            values: { count: shots.length },
           })}
         </small>
       </span>
@@ -283,7 +310,7 @@
   {:else if picked}
     {@const item = picked}
     <div class="fl2-pl-card" role="group" aria-label={item.name}>
-      {#if item.coverId}
+      {#if item.coverId && !atlas.gone.has(item.coverId)}
         <img src={getAssetMediaUrl({ id: item.coverId, size: AssetMediaSize.Thumbnail })} alt="" />
       {:else}
         <Icon icon={mdiMapMarkerOutline} size="24" />

@@ -4,6 +4,7 @@ import {
   createLandmarkAlbum,
   dismissLandmarkAlbum,
   landmarkVisits,
+  PlaceTooLargeError,
   suggestLandmarkAlbum,
 } from '$lib/frameleaf/landmark-albums';
 import type { LandmarkCard } from '$lib/frameleaf/landmarks';
@@ -14,7 +15,16 @@ describe('createLandmarkAlbum', () => {
   const visit = { landmarkId: 'Q181185', startDate: '2026-06-01', endDate: '2026-06-02', albumName: 'Disneyland' };
   const found = (ids: string[]) => ({ assets: { items: ids.map((id) => ({ id })), total: ids.length } }) as never;
 
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    sdkMock.searchAssetStatistics.mockResolvedValue({ total: 2 } as never);
+  });
+
+  it('counts first, and reads none of a place that is too large', async () => {
+    sdkMock.searchAssetStatistics.mockResolvedValue({ total: SNAPSHOT_MAX_ITEMS + 1 } as never);
+    await expect(createLandmarkAlbum(visit)).rejects.toThrow(PlaceTooLargeError);
+    expect(sdkMock.searchAssets).not.toHaveBeenCalled();
+  });
 
   it.each([SNAPSHOT_MAX_ITEMS, SNAPSHOT_MAX_ITEMS + 1])(
     'creates only a complete matching set (%s items)',

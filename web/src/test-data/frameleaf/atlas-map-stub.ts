@@ -6,5 +6,6 @@ export const atlasMapStub = {
   show: vi.fn<(target: MapTarget) => void>(),
   nameAt: vi.fn(),
   changeAt: vi.fn(),
+  refresh: vi.fn(),
   look2: undefined as MapLook2 | undefined,
 };

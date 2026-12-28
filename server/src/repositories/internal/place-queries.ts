@@ -23,6 +23,7 @@ import { distanceMeters } from 'src/utils/named-place.js';
 export type PlaceScope =
   | { landmarkId: string }
   | { circle: { latitude: number; longitude: number; radiusMeters: number } }
+  /** An empty state or country is a photo stored without one. */
   | { city: string; state?: string; country?: string; community?: string };
 
 export type PlaceNames = { city: string | null; state: string | null; country: string | null };
@@ -78,8 +79,8 @@ const inScope = (scope: PlaceScope): RawBuilder<SqlBool> => {
   }
   const { city, state, country, community } = scope;
   return sql<SqlBool>`(asset_exif.city = ${city}
-    ${state === undefined ? sql`` : sql`and asset_exif.state = ${state}`}
-    ${country === undefined ? sql`` : sql`and asset_exif.country = ${country}`}
+    ${state === undefined ? sql`` : sql`and coalesce(asset_exif.state, '') = ${state}`}
+    ${country === undefined ? sql`` : sql`and coalesce(asset_exif.country, '') = ${country}`}
     ${
       community === undefined
         ? sql``
@@ -548,8 +549,11 @@ export const getTowns = async (
       'asset_exif.latitude',
       'asset_exif.longitude',
       'asset_exif.city',
-      'asset_exif.state',
-      'asset_exif.country',
+    ])
+    // Cleared by hand, a state is stored as '': the same town as one stored without.
+    .select([
+      sql<string | null>`nullif(asset_exif.state, '')`.as('state'),
+      sql<string | null>`nullif(asset_exif.country, '')`.as('country'),
     ])
     .select(sql<boolean>`asset."dateAccuracy" is null and ${hasGoodDate('asset')}`.as('dated'));
   const { rows } = await sql<TownRow>`

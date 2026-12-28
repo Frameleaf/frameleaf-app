@@ -114,10 +114,7 @@ const rawRoutes = {
   // map
   map: (point?: { zoom: number; lat: number; lng: number }) =>
     point ? `/map#${point.zoom}/${point.lat}/${point.lng}` : '/map',
-  mapNaming: (point?: { zoom: number; lat: number; lng: number }) =>
-    point ? `/map?naming=1#${point.zoom}/${point.lat}/${point.lng}` : '/map?naming=1',
-  /** Frameleaf 2.0: the map at a place with its card, moving one of your places, or playing a trip memory. */
-  mapAt: (params: { place?: string; move?: string; trip?: string }) => `/map${asQueryString(params)}`,
+  mapNaming: () => '/map?naming=1',
   mapAlbum: ({ id }: { id: string }) => `/map${asQueryString({ albumId: id })}`,
 
   // memories

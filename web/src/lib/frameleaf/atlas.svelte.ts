@@ -11,6 +11,7 @@ import {
 } from '@frameleaf/sdk';
 import { untrack } from 'svelte';
 import { persisted } from 'svelte-persisted-store';
+import { SvelteSet } from 'svelte/reactivity';
 import {
   landmarkItem,
   landmarkItems,
@@ -24,9 +25,15 @@ import {
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { nearestTown } from '$lib/frameleaf/named-places';
 import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
+import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 
 /** As many attractions close by as the page and the map list. */
 const NEARBY = 24;
+/** As many as the server names at once. */
+const NAMED = 50;
+const NEAR = 'near:';
 /** A person can have 200 places, so what each holds is read a few at a time. */
 const YOURS_READERS = 4;
 
@@ -52,6 +59,8 @@ class Atlas {
   towns = $state.raw<AtlasItem[]>([]);
   #visited = $state.raw<SearchLandmarkResponseDto[]>([]);
   nearby = $state.raw<AtlasItem[]>([]);
+  /** Attractions close by one place, or named in an address; `nearby` holds only the best known ones. */
+  #met = $state.raw<AtlasItem[]>([]);
   highlights = $state.raw<MapHighlightsResponseDto>();
   pair = $state.raw<MapThenAndNowResponseDto>();
   loaded = $state(false);
@@ -61,11 +70,22 @@ class Atlas {
   #generation = 0;
   /** Moves when the library locks or unlocks: an answer from before must not land after, and a place is read again. */
   access = $state(0);
+  /** Photos trashed or locked since the lists were read: no cover, count or fact shows one of them meanwhile. */
+  readonly gone = new SvelteSet<string>();
+  /** Something was trashed, locked or changed, so what is here is to be read again (`refresh`). */
+  changed = $state(false);
+  /** Moves when it is: a place's page and the map read theirs again too. */
+  changes = $state(0);
+  /** One reading at a time: deleting many photos elsewhere says so once for each. */
+  #refreshing = $state(false);
+  due = $derived(this.changed && !this.#refreshing);
   #watching = false;
   /** Highlights and Then and Now are only on the Places page, so the map never waits for them. */
   #forPage = false;
 
   landmarks = $derived(landmarkItems(this.#visited));
+  /** Every attraction with photos, those inside a resort too. */
+  visitedIds = $derived(new Set(this.#visited.map(({ id }) => id)));
   /** Those inside a resort too: the map tells them apart, and so does a link to one. */
   #everyLandmark = $derived(this.#visited.map((landmark) => landmarkItem(landmark)));
   #spots = $derived(
@@ -73,8 +93,10 @@ class Atlas {
       kind === 'city' ? { latitude, longitude, label: [name, region.stateName].filter(Boolean).join(', ') } : [],
     ),
   );
+  /** Apart from `yours`, which changes with each answer about one of them. */
+  #nearestTowns = $derived(namedPlaces.places.map((place) => nearestTown(this.#spots, place) ?? ''));
   yours = $derived(
-    namedPlaces.places.map((place) => yoursItem(place, nearestTown(this.#spots, place) ?? '', this.#yours[place.id])),
+    namedPlaces.places.map((place, index) => yoursItem(place, this.#nearestTowns[index], this.#yours[place.id])),
   );
   cities = $derived(this.towns.filter(({ kind }) => kind === 'city'));
   communities = $derived(this.towns.filter(({ kind }) => kind === 'community'));
@@ -90,12 +112,44 @@ class Atlas {
       this.yours.find((item) => by(item)) ??
       this.#everyLandmark.find((item) => by(item)) ??
       this.towns.find((item) => by(item)) ??
-      this.nearby.find((item) => by(item))
+      this.nearby.find((item) => by(item)) ??
+      this.#met.find((item) => by(item)) ??
+      // a link to one close by still works once there is a photo of it
+      (id.startsWith(NEAR) ? this.find(`landmark:${id.slice(NEAR.length)}`) : undefined)
     );
   }
 
+  /** Keeps attractions another list holds, so the map can show them. */
+  meet(items: AtlasItem[]) {
+    this.#met = [...this.#met.filter(({ id }) => items.every((item) => item.id !== id)), ...items];
+  }
+
+  /** Reads an attraction that only an address names. */
+  async seek(id: string): Promise<void> {
+    if (!id.startsWith(NEAR) || this.find(id)) {
+      return;
+    }
+    const access = this.access;
+    const { name } = await getMapPlace({ landmarkId: decodeURIComponent(id.slice(NEAR.length)) });
+    const named = await getMapAttractions({ name, take: NAMED });
+    if (access === this.access) {
+      this.meet(named.map((item) => nearItem(item)).filter((item) => item.id === id));
+    }
+  }
+
+  /** Reads everything again after a change; what is on screen stays until the answers are here. */
+  refresh() {
+    this.changed = false;
+    this.changes++;
+    this.#refreshing = true;
+    void this.load().finally(() => (this.#refreshing = false));
+  }
+
   /** `page`: the Places page, which also shows highlights and Then and Now. */
-  async load(page = this.#forPage): Promise<void> {
+  async load(page?: boolean): Promise<void> {
+    // Whoever opens the page or the map reads everything anew, so a photo restored since may show again.
+    const left = page === undefined ? [] : [...this.gone];
+    page ??= this.#forPage;
     this.#forPage = page;
     untrack(() => this.#watch());
     const generation = ++this.#generation;
@@ -112,9 +166,13 @@ class Atlas {
     void namedPlaces.load();
     const extras = [
       put(getMapAttractions({ take: NEARBY }), (found) => (this.nearby = (found ?? []).map((item) => nearItem(item)))),
-      page && put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
-      page && put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
     ];
+    if (page) {
+      extras.push(
+        put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
+        put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
+      );
+    }
     try {
       const [towns] = await Promise.all([
         getMapTowns(),
@@ -124,6 +182,9 @@ class Atlas {
         this.towns = towns.map((town) => townItem(town));
         this.loaded = true;
         this.failed = false;
+        for (const id of left) {
+          this.gone.delete(id);
+        }
       }
     } catch {
       if (current()) {
@@ -133,11 +194,11 @@ class Atlas {
     await Promise.all(extras);
   }
 
-  /** What each of the person's places holds. Returns a stop, for the page that shows them. */
-  readYours(): () => void {
+  /** What each of the person's places holds, or only of the `shown` ones. Returns a stop, for the page that shows them. */
+  readYours(shown = Infinity): () => void {
     let stale = false;
     const access = this.access;
-    const queue = [...namedPlaces.places];
+    const queue = namedPlaces.places.slice(0, shown);
     const read = async () => {
       for (let place = queue.shift(); place && !stale && access === this.access; place = queue.shift()) {
         const { id } = place;
@@ -162,22 +223,51 @@ class Atlas {
       return;
     }
     this.#watching = true;
-    onLibraryAccessChange((change) => {
-      this.#generation++;
-      this.access++;
-      this.towns = [];
-      this.#visited = [];
-      this.nearby = [];
-      this.highlights = undefined;
-      this.pair = undefined;
-      this.#yours = {};
-      this.loaded = false;
-      this.failed = false;
-      if (change === 'restricted' || change === 'expanded') {
-        void this.load();
-        // what is on screen now, whoever shows it
-        this.readYours();
+    onLibraryAccessChange(
+      (change) => {
+        this.#generation++;
+        this.access++;
+        this.towns = [];
+        this.#visited = [];
+        this.nearby = [];
+        this.#met = [];
+        this.gone.clear();
+        this.changed = false;
+        this.highlights = undefined;
+        this.pair = undefined;
+        this.#yours = {};
+        this.loaded = false;
+        this.failed = false;
+        if (change === 'restricted' || change === 'expanded') {
+          void this.load();
+          // what is on screen now, whoever shows it
+          this.readYours();
+        }
+      },
+      authManager.authenticated ? authManager.user.id : undefined,
+    );
+    const leave = (ids: string[]) => {
+      for (const id of ids) {
+        this.gone.add(id);
       }
+      this.changed = true;
+    };
+    const back = (assets: { id: string }[]) => {
+      for (const { id } of assets) {
+        this.gone.delete(id);
+      }
+      this.changed = true;
+    };
+    eventManager.on({
+      AssetsDelete: leave,
+      AssetsMarkNsfw: leave,
+      AssetsArchive: leave,
+      AssetsUnarchive: back,
+      AssetsUndoArchive: back,
+      // Another place, day or visibility, from the viewer's own panels. An import says this too, all day long.
+      AssetRemoteUpdate: () => {
+        this.changed ||= assetViewerManager.isViewing;
+      },
     });
   }
 }

@@ -12,6 +12,8 @@ import { deleteWithUndo } from '$lib/frameleaf/delayed-delete';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
+/** As the server compares them. */
+const nameKey = (name: string) => name.trim().toLowerCase();
 const byName = (a: UserPlaceResponseDto, b: UserPlaceResponseDto) => a.name.localeCompare(b.name);
 
 /**
@@ -29,6 +31,8 @@ class NamedPlacesManager {
   #watching = false;
   /** Places being deleted, whose Undo still shows: a fresh list must not bring them back. */
   #gone = new Set<string>();
+  /** Those deletes by name: the server keeps a name taken until the place is gone. */
+  #waiting = new Map<string, () => Promise<void>>();
 
   /** Reads the list once; `force` asks again (Try again). Safe to call from an effect. */
   load(force = false): Promise<void> {
@@ -39,11 +43,14 @@ class NamedPlacesManager {
       if (!this.#watching) {
         this.#watching = true;
         // One account's names must never be shown to the next.
-        onLibraryAccessChange((change) => {
-          if (change === 'account' || change === 'revoked') {
-            this.reset();
-          }
-        });
+        onLibraryAccessChange(
+          (change) => {
+            if (change === 'account' || change === 'revoked') {
+              this.reset();
+            }
+          },
+          authManager.authenticated ? authManager.user.id : undefined,
+        );
       }
       if (this.#request && !force) {
         return this.#request;
@@ -76,12 +83,14 @@ class NamedPlacesManager {
   }
 
   async create(dto: UserPlaceCreateDto) {
+    await this.#waiting.get(nameKey(dto.name))?.();
     const place = await createUserPlace({ userPlaceCreateDto: dto });
     this.#changed([...this.places, place]);
     return place;
   }
 
   async update(id: string, dto: UserPlaceUpdateDto) {
+    await (dto.name && this.#waiting.get(nameKey(dto.name))?.());
     const place = await updateUserPlace({ id, userPlaceUpdateDto: dto });
     this.#changed(this.places.map((item) => (item.id === id ? place : item)));
     return place;
@@ -97,7 +106,9 @@ class NamedPlacesManager {
    * It keeps its id that way, so searches and albums that name it still work after an Undo.
    */
   removeWithUndo(place: UserPlaceResponseDto, message: string, onFailed: (error: unknown) => void) {
+    const name = nameKey(place.name);
     const restore = () => {
+      this.#waiting.delete(name);
       // Not there after a change of account: the place is not the next person's.
       if (this.#gone.delete(place.id)) {
         this.#changed([...this.places, place]);
@@ -105,10 +116,11 @@ class NamedPlacesManager {
     };
     this.#gone.add(place.id);
     this.#changed(this.places.filter(({ id }) => id !== place.id));
-    deleteWithUndo(message, {
+    const finish = deleteWithUndo(message, {
       remove: async (closing) => {
         try {
           await deleteUserPlace({ id: place.id }, closing ? { keepalive: true } : undefined);
+          this.#waiting.delete(name);
           this.#gone.delete(place.id);
           this.revision += 1;
         } catch (error) {
@@ -118,10 +130,12 @@ class NamedPlacesManager {
       },
       restore,
     });
+    this.#waiting.set(name, finish);
   }
 
   reset() {
     this.#gone.clear();
+    this.#waiting.clear();
     this.#generation++;
     this.#request = undefined;
     this.places = [];

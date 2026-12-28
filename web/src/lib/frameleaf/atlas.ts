@@ -109,8 +109,9 @@ export const townItem = (
     region,
     choice: {
       city: city ?? undefined,
-      state: state ?? undefined,
-      country: country ?? undefined,
+      // '' asks for photos stored without one, not for the same name anywhere
+      state: state ?? '',
+      country: country ?? '',
       community: community ?? undefined,
     },
     filter: {

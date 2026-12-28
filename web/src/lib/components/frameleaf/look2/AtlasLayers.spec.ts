@@ -9,7 +9,7 @@ vi.mock('svelte-maplibre', () => ({ Marker: vi.fn() }));
 
 /** The parts of a map the layers use: what was added to it, bottom layer first. */
 const fakeMap = () => {
-  const sources: Record<string, { attribution?: string; setData: () => void }> = {};
+  const sources: Record<string, { attribution?: string; data?: unknown; setData: () => void }> = {};
   const order: string[] = ['names'];
   const bounds = { getWest: () => -117, getSouth: () => 50, getEast: () => -114, getNorth: () => 52 };
   const map = {
@@ -45,6 +45,26 @@ describe('AtlasLayers', () => {
       'fl-trip-done',
       'fl-trip-stop',
       'names',
+    ]);
+  });
+
+  it('draws a trip across 180 degrees the short way', async () => {
+    vi.mocked(getMapOutlines).mockResolvedValue({ attribution: '', outlines: [] });
+    const { map, sources } = fakeMap();
+    const stops = [177, -179, -172, 178].map((longitude, index) => ({ id: String(index), longitude, latitude: -17 }));
+    render(AtlasLayers, {
+      map,
+      visited: new Set<string>(),
+      nearby: [],
+      onNear: vi.fn(),
+      trip: { stops: stops as never, step: 2 },
+    });
+    await waitFor(() => expect(sources['geojson-trip']).toBeDefined());
+    const { features } = sources['geojson-trip'].data as { features: { geometry: { coordinates: unknown } }[] };
+    expect(features.map(({ geometry }) => geometry.coordinates)).toEqual([
+      [177, 181, 188, 178].map((longitude) => [longitude, -17]),
+      [177, 181, 188].map((longitude) => [longitude, -17]),
+      [188, -17],
     ]);
   });
 });
