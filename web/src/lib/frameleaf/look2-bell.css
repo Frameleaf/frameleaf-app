@@ -47,7 +47,7 @@
     color: var(--fl-text);
   }
   section > .fl-control {
-    margin-left: 56px;
+    margin-left: 56px; /* fl-tokens-allow: lines up with the text after the 44px icon and its 12px gap */
   }
 
   .fl2-bell-tabs {
@@ -55,7 +55,7 @@
     align-self: flex-start;
     gap: var(--fl-space-half);
     margin: var(--fl-space-half) var(--fl-space-5) var(--fl-space-2);
-    padding: 3px;
+    padding: 3px; /* fl-tokens-allow: the inset of a 2.0 switch */
     border-radius: var(--fl-shape-chip);
     background: var(--fl-raised);
   }
@@ -172,7 +172,7 @@
   .fl2-bell-photos {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 3px;
+    gap: 3px; /* fl-tokens-allow: optical, below the 4px step */
     margin-top: var(--fl-space-2);
     overflow: hidden;
     border-radius: 12px 12px 12px 4px;
@@ -213,7 +213,7 @@
     grid-area: 1 / 1;
   }
   .fl2-bell-end time {
-    padding-top: 3px;
+    padding-top: 3px; /* fl-tokens-allow: optical, below the 4px step */
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
     white-space: nowrap;
@@ -224,7 +224,7 @@
     width: 30px;
     min-height: 0;
     height: 30px;
-    margin: -3px 0 0;
+    margin: -3px 0 0; /* fl-tokens-allow: optical, below the 4px step */
     padding: 0;
     border: 0;
     border-radius: 10px;
@@ -233,7 +233,7 @@
     opacity: 0;
   }
   .fl2-bell-end button:not(:last-child) {
-    margin-right: 30px;
+    margin-right: 30px; /* fl-tokens-allow: room for the row’s own buttons */
   }
   .fl2-bell-end button:hover {
     background: var(--fl-hover);

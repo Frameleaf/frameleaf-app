@@ -6,7 +6,7 @@
   /* Sections stand further apart than the rows in them */
   .ja-section,
   .fl2-bw-group {
-    margin-top: 36px;
+    margin-top: var(--fl-space-8);
   }
   > :first-child {
     margin-top: var(--fl-space-2);
@@ -165,7 +165,7 @@
 
   /* One feature's tasks */
   .fl2-bw-feature > ul {
-    margin: 0 0 var(--fl-space-4) 38px;
+    margin: 0 0 var(--fl-space-4) 38px; /* fl-tokens-allow: lines up with the name after the 22px icon and its gap */
     padding: var(--fl-space-1) var(--fl-space-4);
     border-radius: var(--fl-shape-card);
     background: var(--fl-panel);
@@ -262,13 +262,13 @@
     font-size: var(--fl-font-callout);
   }
   .ja-fold {
-    margin: var(--fl-space-1) 0 0 38px;
+    margin: var(--fl-space-1) 0 0 38px; /* fl-tokens-allow: lines up with the name after the 22px icon and its gap */
   }
 
   /* Find a task, and what can be started by hand */
   .ja-tools {
     gap: var(--fl-space-2);
-    margin-top: 36px;
+    margin-top: var(--fl-space-8);
     padding: 0;
     border: 0;
   }
