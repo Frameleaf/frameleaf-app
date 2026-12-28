@@ -192,16 +192,20 @@
       const source = map.getSource<GeoJSONSource>(id);
       if (source) {
         void source.setData(data);
-      } else {
-        // The credit joins the map's own line at its foot.
-        map.addSource(id, { type: 'geojson', data, ...(id === OUTLINES && attribution && { attribution }) });
+      } else if (id === TRIP) {
+        map.addSource(id, { type: 'geojson', data });
+      } else if (attribution) {
+        // The credit joins the map's own line at its foot. It can only be given with the source, so that waits for it.
+        map.addSource(id, { type: 'geojson', data, attribution });
       }
     }
     // Under the place names.
     const names = map.getStyle().layers.find(({ type }) => type === 'symbol')?.id;
     for (const layer of layers()) {
-      if (!map.getLayer(layer.id)) {
-        map.addLayer(layer, names);
+      if (!map.getLayer(layer.id) && 'source' in layer && map.getSource(layer.source as string)) {
+        // The outlines can come after the trip, and go under it.
+        const above = layer.source === OUTLINES && map.getLayer('fl-trip-way') ? 'fl-trip-way' : names;
+        map.addLayer(layer, above);
       }
     }
   };

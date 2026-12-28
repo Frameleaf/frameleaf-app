@@ -282,6 +282,21 @@ describe('Places in Frameleaf 2.0 (FL-2489)', () => {
     expect(sdkMock.getMapPlace).toHaveBeenCalledWith({ landmarkId: 'Q41858' });
   });
 
+  it('shows the latest visits of a place with many, then all of them', async () => {
+    const visits = Array.from({ length: 30 }, (_, index) => {
+      const day = `2023-06-${String(30 - index).padStart(2, '0')}`;
+      return { startDate: day, endDate: day, assetCount: 1, assetIds: [`v${index}`] };
+    });
+    sdkMock.getMapPlace.mockResolvedValue({ ...place, visits });
+    state.url = new URL('http://localhost/places?place=landmark:Q41858');
+    show();
+    const all = await screen.findByRole('button', { name: 'Show all 30' });
+    expect(screen.getAllByRole('heading', { level: 2, name: /2023/ })).toHaveLength(12);
+    await fireEvent.click(all);
+    expect(screen.getAllByRole('heading', { level: 2, name: /2023/ })).toHaveLength(30);
+    expect(screen.queryByRole('button', { name: 'Show all 30' })).not.toBeInTheDocument();
+  });
+
   it('lists every place beside the map in Advanced, narrowed and sorted', async () => {
     vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(true);
     show();

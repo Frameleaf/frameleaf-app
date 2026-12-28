@@ -338,6 +338,13 @@
 .fl2-pl-back:hover {
   background: color-mix(in srgb, var(--fl-text) 12%, transparent);
 }
+/* Over the photo at the top of the page, which can be any colour. */
+.fl2-pl-back:has(+ .has-picture) {
+  background: color-mix(in srgb, var(--fl-canvas) 78%, transparent);
+}
+.fl2-pl-back:has(+ .has-picture):hover {
+  background: var(--fl-raised);
+}
 [dir='rtl'] .fl2-pl-back svg {
   scale: -1 1;
 }

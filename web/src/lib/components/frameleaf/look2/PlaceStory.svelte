@@ -56,6 +56,9 @@
     onMap: () => void;
   } = $props();
 
+  /** The place's towns, map and what is close by come after the visits, so a town with hundreds shows the latest ones. */
+  const FIRST_VISITS = 12;
+  let everyVisit = $state(false);
   let place = $state.raw<MapPlaceResponseDto>();
   let photos = $state.raw<MapThenAndNowResponseDto>();
   let near = $state.raw<AtlasItem[]>([]);
@@ -231,7 +234,7 @@
       </div>
     {/if}
     {#if photos}{@render pair(photos)}{/if}
-    {#each place.visits as visit (visit.startDate)}
+    {#each everyVisit ? place.visits : place.visits.slice(0, FIRST_VISITS) as visit (visit.startDate)}
       {@const days = daysWords(visit.startDate, visit.endDate)}
       <section class="fl2-pl-section" aria-label={days}>
         <h2>
@@ -258,6 +261,11 @@
         </div>
       </section>
     {/each}
+    {#if place.visits.length > FIRST_VISITS && !everyVisit}
+      <button type="button" class="fl2-al-all" onclick={() => (everyVisit = true)}>
+        {$t('frameleaf_albums_show_all', { values: { count: place.visits.length } })}
+      </button>
+    {/if}
     {#if count === 0}<p class="fl2-al-bare">{$t('frameleaf_map_search_no_items')}</p>{/if}
     {#if inside.length > 0}
       <section class="fl2-pl-section" aria-label={$t('frameleaf_places_inside', { values: { name: item.name } })}>
