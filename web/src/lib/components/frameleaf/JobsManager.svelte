@@ -39,13 +39,20 @@
   import CloudBackgroundWork from '$lib/components/frameleaf/cloud/CloudBackgroundWork.svelte';
   import BackgroundWorkEveryday, {
     type FeatureAction,
+    type FeatureParts,
   } from '$lib/components/frameleaf/jobs/BackgroundWorkEveryday.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import { featureOfQueue, workFeature, type WorkFeature, type WorkFeatureId } from '$lib/frameleaf/work-features';
   import type { OverviewTask } from '$lib/components/frameleaf/jobs/BackgroundWorkOverview.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
-  import JobsAdvancedList from '$lib/components/frameleaf/jobs/JobsAdvancedList.svelte';
+  import JobsAdvancedList, { type AdvancedParts } from '$lib/components/frameleaf/jobs/JobsAdvancedList.svelte';
+  import WorkBar from '$lib/components/frameleaf/look2/WorkBar.svelte';
+  import { workPercent } from '$lib/frameleaf/look2-work';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { setFeaturePaused } from '$lib/frameleaf/pause-work';
+  import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
+  import { buildWorkAnswer, SPOKEN_WORDS_FEATURE } from '$lib/frameleaf/work-answer';
   import JobsConcurrencyDialog from '$lib/components/frameleaf/jobs/JobsConcurrencyDialog.svelte';
   import JobsCreateDialog from '$lib/components/frameleaf/jobs/JobsCreateDialog.svelte';
   import JobsEnrichmentDialog from '$lib/components/frameleaf/jobs/JobsEnrichmentDialog.svelte';
@@ -114,6 +121,7 @@
     getQueueOwnerStatistics,
     QueueCommand,
     QueueJobWorkerKind,
+    LookView,
     ManualJobName,
     QueueName,
     runQueueCommandLegacy,
@@ -153,7 +161,7 @@
     mdiShieldCheckOutline,
     mdiTuneVariant,
   } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import { json, t, type Translations } from 'svelte-i18n';
 
   onMount(() => queueManager.listen());
@@ -252,10 +260,14 @@
   /**
    * Everyday or Advanced (approved design, 2026-11-04). Everyday is the pace, when heavy work runs and
    * the eight features; Advanced is the prototype's Jobs manager: every task in a table (optionally
-   * one feature's), and one task's own screen (`?queue=`), which is always part of Advanced.
+   * one feature's), and one task's own screen (`?queue=`), which is always part of Advanced. In 2.0 the
+   * app's own view switch decides, and the page has none (FL-2491).
    */
   const view = $derived(
-    page.url.searchParams.has('queue') || page.url.searchParams.get('view') === 'advanced' ? 'advanced' : 'everyday',
+    page.url.searchParams.has('queue') ||
+      (look.isV2 ? look.isAdvanced : page.url.searchParams.get('view') === 'advanced')
+      ? 'advanced'
+      : 'everyday',
   );
   const featureFilter = $derived(workFeature(page.url.searchParams.get('feature')));
   const showView = (next: 'everyday' | 'advanced', feature?: WorkFeatureId) => {
@@ -272,8 +284,53 @@
     } else {
       url.searchParams.delete('feature');
     }
+    if (look.isV2) {
+      void look.set({ view: next === 'advanced' ? LookView.Advanced : LookView.Everyday });
+    }
     void gotoWithFocusAndScroll(url.pathname + url.search, { keepFocus: true, noScroll: true });
   };
+
+  // ---- 2.0 (FL-2491): the server's own summary, for the time left and for listening to videos ------
+
+  $effect(() => (look.isV2 ? runningJobsSession.watch() : undefined));
+  const summary = $derived(look.isV2 && owner === 'all' ? runningJobsSession.summary : null);
+  /** Listening to videos has no queue: the server reports it, and pauses it, on its own. */
+  const spokenWords = $derived(summary?.spokenWords ?? null);
+  const workAnswer = $derived(
+    summary && !runningJobsSession.loading
+      ? buildWorkAnswer(
+          { summary, items: [], cloudWork: [], stale: runningJobsSession.unreachable, spokenWords },
+          $t,
+          $locale ?? undefined,
+        )
+      : undefined,
+  );
+  const overallPercent = $derived.by(() => {
+    const features = workAnswer?.features ?? [];
+    const done = features.reduce((sum, row) => sum + row.done, 0);
+    return workPercent(
+      done,
+      features.reduce((sum, row) => sum + row.left, 0),
+    );
+  });
+  /** Recent Work reads the runs only once it is opened. */
+  let recentOpen = $state(false);
+  let spokenBusy = $state(false);
+  const pauseSpoken = async (isPaused: boolean) => {
+    spokenBusy = true;
+    error = '';
+    try {
+      await setFeaturePaused(SPOKEN_WORDS_FEATURE, isPaused);
+    } catch (error_) {
+      error = getServerErrorMessage(error_) ?? $t('errors.something_went_wrong');
+    } finally {
+      spokenBusy = false;
+      await runningJobsSession.refresh();
+    }
+  };
+  /** In 2.0 pausing and starting work are one press, as in Activity; everything else is still reviewed. */
+  const isOnePress = ({ command, error }: Review) =>
+    look.isV2 && !error && ['pause', 'resume', 'pause-all', 'resume-all'].includes(command);
 
   const counts = $derived(
     selected
@@ -402,7 +459,8 @@
   let failedItemsGeneration = 0;
   $effect(() => {
     void overviewToken;
-    if (view !== 'everyday') {
+    // 2.0's list reads the overview itself, in both views
+    if (view !== 'everyday' || look.isV2) {
       return;
     }
     const mine = ++failedItemsGeneration;
@@ -578,6 +636,14 @@
   const forceLabel = (definition: JobQueueDefinition) =>
     $t(definition.force === 'reset' ? 'frameleaf_bgwork_redo_faces' : 'frameleaf_bgwork_redo_all');
 
+  const ask = (next: Review) => {
+    acknowledged = false;
+    if (isOnePress(next)) {
+      void confirm();
+    } else {
+      reviewOpen = true;
+    }
+  };
   const request = (
     command: QueueCommand,
     row?: { definition: JobQueueDefinition; queue: QueueResponseDto },
@@ -661,8 +727,7 @@
       },
     };
     review = { command, name: manual?.queue ?? row?.definition.name, manual, ...reviews[command] };
-    acknowledged = false;
-    reviewOpen = true;
+    ask(review);
   };
 
   // The template's review of an enrichment task (`jobs-data.mjs` 819-864).
@@ -741,32 +806,34 @@
   };
 
   /** Everyday's feature menu: one review, then the command on each of the feature's tasks it applies to. */
-  const requestFeature = (feature: WorkFeature, action: FeatureAction) => {
-    const names = rows
-      .filter((row) => {
-        const { definition, queue } = row;
-        if (!feature.queues.includes(definition.name)) {
-          return false;
-        }
-        switch (action) {
-          case 'pause': {
-            return definition.canPause && !queue.isPaused;
+  const requestFeature = (feature: WorkFeature, action: FeatureAction, only?: QueueName[]) => {
+    const names =
+      only ??
+      rows
+        .filter((row) => {
+          const { definition, queue } = row;
+          if (!feature.queues.includes(definition.name)) {
+            return false;
           }
-          case 'resume': {
-            return queue.isPaused;
+          switch (action) {
+            case 'pause': {
+              return definition.canPause && !queue.isPaused;
+            }
+            case 'resume': {
+              return queue.isPaused;
+            }
+            // a task that can't start now (its feature is off, or it is busy) is left out, as on its own row
+            // catching up a feature starts only what has a missing-only run; a whole-library task (pet
+            // recognition's "Start now") is started from its own row
+            case 'run': {
+              return definition.run === 'missing' && !blockedReason(row);
+            }
+            default: {
+              return !!definition.force && !blockedReason(row);
+            }
           }
-          // a task that can't start now (its feature is off, or it is busy) is left out, as on its own row
-          // catching up a feature starts only what has a missing-only run; a whole-library task (pet
-          // recognition's "Start now") is started from its own row
-          case 'run': {
-            return definition.run === 'missing' && !blockedReason(row);
-          }
-          default: {
-            return !!definition.force && !blockedReason(row);
-          }
-        }
-      })
-      .map(({ definition }) => definition.name);
+        })
+        .map(({ definition }) => definition.name);
     const name = $t(`frameleaf_work_feature_${feature.id}` as Translations);
     review = {
       command: action,
@@ -782,8 +849,7 @@
       dangerous: action === 'force',
       error: names.length === 0 ? $t('frameleaf_bgwork_feature_review_nothing') : undefined,
     };
-    acknowledged = false;
-    reviewOpen = true;
+    ask(review);
   };
 
   /** Runs a reviewed command; a returned message replaces the done notice. */
@@ -801,11 +867,17 @@
       for (const { queue } of pausedQueues) {
         await handleResumeQueue(queue);
       }
+      if (spokenWords?.isPaused) {
+        await setFeaturePaused(SPOKEN_WORDS_FEATURE, false);
+      }
       return;
     }
     if (command === 'pause-all') {
       for (const { queue } of pausable) {
         await handlePauseQueue(queue);
+      }
+      if (spokenWords && !spokenWords.isPaused) {
+        await setFeaturePaused(SPOKEN_WORDS_FEATURE, true);
       }
       return;
     }
@@ -899,7 +971,7 @@
       reviewOpen = false;
     } finally {
       working = false;
-      await queueManager.refresh();
+      await Promise.all([queueManager.refresh(), look.isV2 ? runningJobsSession.refresh() : undefined]);
       jobsReload++;
     }
   };
@@ -1323,31 +1395,140 @@
   <DurableRuns refreshToken={jobsReload} focusRunId={submittedRunId} />
 {/snippet}
 
-{#if view === 'everyday'}
+{#snippet overall()}
+  {#if summary}
+    <div class="jm-overall">
+      <WorkBar label={$t('frameleaf_bgwork_all')} value={overallPercent} />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet account()}
+  {#if owner !== 'all'}
+    <p class="jm-scope">
+      <Icon icon={mdiAccountMultipleOutline} size="15px" aria-hidden={true} />
+      {$t('frameleaf_jobs_account_scope', { values: { name: ownerName } })}
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet everydayPage(parts?: AdvancedParts, list?: Snippet<[FeatureParts]>)}
+  <BackgroundWorkEveryday
+    rows={overviewRows}
+    unknown={owner === 'all' ? undefined : failedStats}
+    failedItems={owner === 'all' ? (parts ? parts.failed : failedItems) : undefined}
+    pending={queuesPending || countsLoading}
+    unavailable={queuesUnavailable}
+    store={draft}
+    locked={flags.configFile}
+    href={(name, next) => scoped(Route.viewQueue({ name, tab: next }))}
+    computersHref={commandCenterUrl('processing', 'computers')}
+    overnightHref={commandCenterUrl('processing', 'nightly-tasks')}
+    onPauseAll={() => request('pause-all')}
+    onResumeAll={() => request('resume-all')}
+    onFeature={requestFeature}
+    onTask={runTask}
+    onAdvanced={(feature) => showView('advanced', feature)}
+    onRetry={() => void queueManager.refresh()}
+    simple={view === 'everyday'}
+    answer={parts ? workAnswer : undefined}
+    spokenPaused={spokenWords?.isPaused}
+    onAtOnce={() => (concurrencyOpen = true)}
+    bar={parts && workAnswer?.tone === 'busy' ? overall : undefined}
+    {list}
+  />
+{/snippet}
+
+{#snippet advancedPage(layout?: Snippet<[AdvancedParts]>)}
+  {#if queuesUnavailable}
+    <InlineError message={$t('frameleaf_jobs_queues_load_failed')} onRetry={() => void queueManager.refresh()} />
+  {:else}
+    {#key featureFilter?.id}
+      <JobsAdvancedList
+        rows={overviewRows}
+        unknown={countsLoading ? 'all' : owner === 'all' ? undefined : failedStats}
+        refreshToken={overviewToken}
+        initialQuery={featureFilter && !layout ? $t(`frameleaf_work_feature_${featureFilter.id}` as Translations) : ''}
+        {pendingConcurrency}
+        canChangeWorkers={!!draft}
+        {title}
+        {featureName}
+        {workersOf}
+        careHref={commandCenterUrl('care')}
+        activityHref={Route.activity()}
+        onOpen={(name, next) => void open(name, next)}
+        onCommand={(command, row) => request(command, row)}
+        onPauseAll={() => request('pause-all')}
+        onResumeAll={() => request('resume-all')}
+        onConcurrency={() => (concurrencyOpen = true)}
+        onEnrichment={openEnrichmentTasks}
+        onCreate={() => (createOpen = true)}
+        simple={view === 'everyday'}
+        page={layout}
+        onChanged={() => {
+          jobsReload++;
+          void queueManager.refresh();
+        }}
+      />
+    {/key}
+  {/if}
+{/snippet}
+
+{#snippet recent()}
+  <details class="fl2-bw-recent" bind:open={recentOpen}>
+    <summary>{$t('frameleaf_bgwork_recent_work')}</summary>
+    {#if recentOpen}
+      {@render earlier()}
+    {/if}
+  </details>
+{/snippet}
+
+{#if look.isV2 && !selectedName}
+  <!-- 2.0 (FL-2491): one list in both views; Advanced opens each feature to its tasks. -->
+  <KitPage wide={view === 'advanced'}>
+    {#if hasMessages}
+      <div class="jm-first">{@render messages()}</div>
+    {/if}
+    {@render account()}
+    {#await import('$lib/components/frameleaf/look2/BackgroundWorkList.svelte')}
+      <div aria-busy="true"></div>
+    {:then { default: BackgroundWorkList }}
+      {#key `${view}${featureFilter?.id}`}
+        {#snippet layout(parts: AdvancedParts)}
+          {#snippet list(kit: FeatureParts)}
+            <BackgroundWorkList
+              {parts}
+              {kit}
+              everyday={view === 'everyday'}
+              {summary}
+              {spokenWords}
+              {spokenBusy}
+              start={featureFilter?.id}
+              computersHref={commandCenterUrl('processing', 'computers')}
+              onFeature={requestFeature}
+              onSpoken={(isPaused) => void pauseSpoken(isPaused)}
+              {recent}
+            />
+          {/snippet}
+          <div class="kit-rhythm">{@render everydayPage(parts, list)}</div>
+        {/snippet}
+        {@render advancedPage(layout)}
+      {/key}
+      {#if view === 'advanced'}
+        <CloudBackgroundWork />
+      {/if}
+    {:catch}
+      <InlineError message={$t('frameleaf_jobs_queues_load_failed')} onRetry={() => location.reload()} />
+    {/await}
+  </KitPage>
+{:else if view === 'everyday'}
   <!-- Everyday (approved design, 2026-11-04): pace, when heavy work runs, and each feature. -->
   <KitPage>
     {#if hasMessages}
       <div class="jm-first">{@render messages()}</div>
     {/if}
     {@render views()}
-    <BackgroundWorkEveryday
-      rows={overviewRows}
-      unknown={owner === 'all' ? undefined : failedStats}
-      failedItems={owner === 'all' ? failedItems : undefined}
-      pending={queuesPending || countsLoading}
-      unavailable={queuesUnavailable}
-      store={draft}
-      locked={flags.configFile}
-      href={(name, next) => scoped(Route.viewQueue({ name, tab: next }))}
-      computersHref={commandCenterUrl('processing', 'computers')}
-      overnightHref={commandCenterUrl('processing', 'nightly-tasks')}
-      onPauseAll={() => request('pause-all')}
-      onResumeAll={() => request('resume-all')}
-      onFeature={requestFeature}
-      onTask={runTask}
-      onAdvanced={(feature) => showView('advanced', feature)}
-      onRetry={() => void queueManager.refresh()}
-    />
+    {@render everydayPage()}
   </KitPage>
 {:else if !selectedName}
   <!--
@@ -1359,42 +1540,8 @@
     {@render views()}
     <section class="jobs-manager" aria-label={$t('frameleaf_jobs_label')} bind:this={main}>
       {@render messages()}
-      {#if owner !== 'all'}
-        <p class="jm-scope">
-          <Icon icon={mdiAccountMultipleOutline} size="15px" aria-hidden={true} />
-          {$t('frameleaf_jobs_account_scope', { values: { name: ownerName } })}
-        </p>
-      {/if}
-      {#if queuesUnavailable}
-        <InlineError message={$t('frameleaf_jobs_queues_load_failed')} onRetry={() => void queueManager.refresh()} />
-      {:else}
-        {#key featureFilter?.id}
-          <JobsAdvancedList
-            rows={overviewRows}
-            unknown={countsLoading ? 'all' : owner === 'all' ? undefined : failedStats}
-            refreshToken={overviewToken}
-            initialQuery={featureFilter ? $t(`frameleaf_work_feature_${featureFilter.id}` as Translations) : ''}
-            {pendingConcurrency}
-            canChangeWorkers={!!draft}
-            {title}
-            {featureName}
-            {workersOf}
-            careHref={commandCenterUrl('care')}
-            activityHref={Route.activity()}
-            onOpen={(name, next) => void open(name, next)}
-            onCommand={(command, row) => request(command, row)}
-            onPauseAll={() => request('pause-all')}
-            onResumeAll={() => request('resume-all')}
-            onConcurrency={() => (concurrencyOpen = true)}
-            onEnrichment={openEnrichmentTasks}
-            onCreate={() => (createOpen = true)}
-            onChanged={() => {
-              jobsReload++;
-              void queueManager.refresh();
-            }}
-          />
-        {/key}
-      {/if}
+      {@render account()}
+      {@render advancedPage()}
       <!-- FL-164: Frameleaf Cloud backup and restore work, with pause, resume and cancel -->
       <CloudBackgroundWork />
     </section>
@@ -1721,22 +1868,25 @@
 {/if}
 
 {#snippet views()}
-  <div class="jm-views">
-    <SegmentedControl
-      label={$t('frameleaf_bgwork_view_label')}
-      options={[
-        { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
-        { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
-      ]}
-      value={view}
-      onChange={(next) => showView(next as 'everyday' | 'advanced')}
-    />
-    <span
-      >{view === 'advanced'
-        ? $t('frameleaf_bgwork_view_advanced_hint')
-        : $t('frameleaf_bgwork_view_everyday_hint')}</span
-    >
-  </div>
+  <!-- 2.0 has one view switch for the whole app -->
+  {#if !look.isV2}
+    <div class="jm-views">
+      <SegmentedControl
+        label={$t('frameleaf_bgwork_view_label')}
+        options={[
+          { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
+          { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
+        ]}
+        value={view}
+        onChange={(next) => showView(next as 'everyday' | 'advanced')}
+      />
+      <span
+        >{view === 'advanced'
+          ? $t('frameleaf_bgwork_view_advanced_hint')
+          : $t('frameleaf_bgwork_view_everyday_hint')}</span
+      >
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet worker(job: JobRow)}
@@ -1971,6 +2121,25 @@
     display: grid;
     gap: var(--fl-space-2);
     font-size: var(--fl-font-callout);
+  }
+  /* 2.0: the parts of the one list keep the page's rhythm between them */
+  .kit-rhythm {
+    container: kit / inline-size;
+    display: grid;
+    gap: var(--fl-space-6);
+    min-width: 0;
+  }
+  .jm-overall {
+    padding: 0 var(--fl-space-6) var(--fl-space-6);
+  }
+  .fl2-bw-recent {
+    margin-top: var(--fl-space-8);
+  }
+  .fl2-bw-recent > summary {
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    cursor: pointer;
   }
   .jm-sr {
     position: absolute;

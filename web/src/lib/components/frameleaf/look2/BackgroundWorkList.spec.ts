@@ -1,0 +1,159 @@
+import { QueueIdleReason, QueueName, QueueProblemCause, QueueProblemUnit, type QueueResponseDto } from '@frameleaf/sdk';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { init, register, waitLocale } from 'svelte-i18n';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import JobsManager from '$lib/components/frameleaf/JobsManager.svelte';
+import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
+
+/** Background Work in 2.0 (FL-2491): one list; the app's own view switch decides how much of it opens. */
+const state = vi.hoisted(() => ({ url: new URL('https://example.test/user-settings?section=queues') }));
+const look = vi.hoisted(() => ({ isV2: true, isAdvanced: false, set: vi.fn(() => Promise.resolve()) }));
+const queues = vi.hoisted(() => ({ list: [] as QueueResponseDto[] }));
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return state.url;
+    },
+  },
+}));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
+vi.mock('$lib/frameleaf/look.svelte', () => ({ look }));
+vi.mock('$lib/managers/queue-manager.svelte', () => ({
+  queueManager: {
+    get queues() {
+      return queues.list;
+    },
+    snapshots: [{ timestamp: 0, snapshot: [] }],
+    listen: () => () => {},
+    refresh: vi.fn(),
+  },
+}));
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
+  featureFlagsManager: { value: { facialRecognition: true, smartSearch: true, ocr: true } },
+}));
+
+const queue = (name: QueueName, statistics: Partial<QueueResponseDto['statistics']> = {}, isPaused = false) =>
+  ({
+    name,
+    isPaused,
+    hasUnfinishedWork: false,
+    statistics: { active: 0, completed: 0, delayed: 0, failed: 0, paused: 0, waiting: 0, ...statistics },
+  }) as QueueResponseDto;
+
+const spokenWords = { done: 6, waiting: 4, failed: 1, perHour: 2, isPaused: false };
+
+describe('Background Work in 2.0 (FL-2491)', () => {
+  beforeAll(async () => {
+    await init({ fallbackLocale: 'en-US' });
+    register('en-US', () => import('$i18n/en.json'));
+    await waitLocale('en-US');
+  });
+  beforeEach(() => {
+    vi.resetAllMocks();
+    look.isAdvanced = false;
+    state.url = new URL('https://example.test/user-settings?section=queues');
+    queues.list = [
+      queue(QueueName.ThumbnailGeneration, { active: 2, waiting: 5 }),
+      queue(QueueName.SmartSearch, { waiting: 8 }),
+      queue(QueueName.Ocr, {}, true),
+      queue(QueueName.BackupDatabase),
+    ];
+    runningJobsSession.loading = true;
+    sdkMock.getRunningJobs.mockResolvedValue({
+      operations: [],
+      memoryExports: [],
+      queues: [],
+      canManageQueues: true,
+      spokenWords,
+    } as never);
+    sdkMock.getQueueOverview.mockResolvedValue({
+      problems: [
+        {
+          cause: QueueProblemCause.Other,
+          count: 3,
+          unit: QueueProblemUnit.Photos,
+          queues: [QueueName.ThumbnailGeneration],
+          message: 'spawn ffmpeg ENOENT',
+        },
+      ],
+      tasks: [{ name: QueueName.SmartSearch, reason: QueueIdleReason.QuietHours, closedUntil: null }],
+    } as never);
+    sdkMock.listMlDestinations.mockResolvedValue([]);
+    sdkMock.getMlWorkloadRoutes.mockResolvedValue({ routes: [] } as never);
+    sdkMock.searchUsersAdmin.mockResolvedValue([]);
+    sdkMock.updateQueue.mockResolvedValue({} as never);
+  });
+  const mount = async () => {
+    render(JobsManager);
+    await screen.findByRole('region', { name: 'Working Now' });
+    await screen.findByText('Spoken Words');
+  };
+  const feature = (id: string) => document.querySelector<HTMLElement>(`[data-feature="${id}"]`)!;
+
+  it('has no view switch of its own, and groups the features', async () => {
+    await mount();
+    expect(screen.queryByRole('button', { name: 'Advanced' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Working Now' })).toContainElement(feature('ready'));
+    const waiting = screen.getByRole('region', { name: 'Waiting' });
+    expect(waiting).toContainElement(feature('search'));
+    expect(waiting).toContainElement(feature('text'));
+    expect(within(feature('search')).getByText(/tonight/i)).toBeInTheDocument();
+  });
+
+  it('keeps Everyday simple: no tasks, no server words', async () => {
+    await mount();
+    await screen.findByRole('heading', { name: /Needs a Look/ });
+    expect(screen.queryByText('Show every task')).toBeNull();
+    expect(screen.queryByText(/ffmpeg/)).toBeNull();
+    expect(within(feature('ready')).queryByRole('button', { expanded: false })).not.toHaveClass('fl2-bw-name');
+  });
+
+  it('pauses, resumes and starts a feature with one press', async () => {
+    await mount();
+    await fireEvent.click(screen.getByRole('button', { name: 'Resume Text, documents & receipts' }));
+    await waitFor(() =>
+      expect(sdkMock.updateQueue).toHaveBeenCalledWith({ name: QueueName.Ocr, queueUpdateDto: { isPaused: false } }),
+    );
+    await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument());
+    await fireEvent.click(screen.getByRole('button', { name: 'Start Visual search now' }));
+    await waitFor(() =>
+      expect(sdkMock.updateQueue).toHaveBeenCalledWith({
+        name: QueueName.SmartSearch,
+        queueUpdateDto: { isPaused: false },
+      }),
+    );
+  });
+
+  it('pauses listening to videos, on its own and with everything', async () => {
+    await mount();
+    await fireEvent.click(screen.getByRole('button', { name: 'Pause Spoken Words' }));
+    await waitFor(() =>
+      expect(sdkMock.updateSpeechWork).toHaveBeenCalledWith({ speechWorkUpdateDto: { isPaused: true } }),
+    );
+    sdkMock.updateSpeechWork.mockClear();
+    await fireEvent.click(screen.getByRole('button', { name: 'Pause everything' }));
+    await waitFor(() => expect(sdkMock.updateSpeechWork).toHaveBeenCalled());
+  });
+
+  it('opens each feature to its tasks in Advanced, and finds one', async () => {
+    look.isAdvanced = true;
+    await mount();
+    await fireEvent.click(within(feature('ready')).getByRole('button', { expanded: false, name: /Ready to browse/ }));
+    expect(feature('ready').querySelectorAll('.ja-task')).toHaveLength(1);
+    await fireEvent.click(screen.getByRole('button', { name: 'Show every task' }));
+    expect(document.querySelectorAll('.ja-task')).toHaveLength(4);
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
+    expect(screen.getByText('No task matches “zzz”.')).toBeInTheDocument();
+    for (const name of ['Search and recognition tasks', 'Create a job', 'Set each task']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+  });
+
+  it('takes a feature to its tasks by turning Advanced on', async () => {
+    await mount();
+    await fireEvent.click(within(feature('ready')).getByRole('button', { name: /Ready to browse.*/, expanded: false }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: /in Advanced/ }));
+    expect(look.set).toHaveBeenCalledWith({ view: 'advanced' });
+  });
+});

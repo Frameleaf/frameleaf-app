@@ -1,0 +1,362 @@
+/*
+ * Activity in 2.0 (FL-2491, prototype look2.css "Activity"). The page's own markup, without its cards and boxes:
+ * one answer at the top, then rows with a rule between them. Loaded with the page's 2.0 parts (look2-activity.ts).
+ */
+:root[data-look='2'] .fla {
+  padding: var(--fl-space-6) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-12);
+
+  .fl2-ac-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--fl-space-4h) var(--fl-space-6);
+    margin-bottom: var(--fl-space-6);
+  }
+  .fl2-ac-head h1 {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.04;
+  }
+  &.is-everyday .fl2-ac-head h1 {
+    font-size: clamp(40px, 4.2vw, 56px);
+    letter-spacing: -0.04em;
+  }
+  .fl2-ac-answer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--fl-space-3h);
+  }
+  .fl2-ac-answer > svg {
+    color: var(--fl-accent);
+  }
+  .fl2-ac-answer:is([data-tone='look'], [data-tone='paused']) > svg {
+    color: var(--fl-warning);
+  }
+  .fl2-ac-answer h2 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  &.is-everyday .fl2-ac-answer h2 {
+    font-size: 24px;
+  }
+  .fl2-ac-answer p {
+    max-width: 64ch;
+    margin: var(--fl-space-1) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+  }
+  .fl2-ac-tools {
+    display: flex;
+    grid-column: 2;
+    gap: var(--fl-space-1h);
+  }
+  .fl2-ac-tools .fl-control:not(.primary),
+  .fl2-ac-bar > .fl-control,
+  .fla-heading-row > .fl-control,
+  .fla-section > .fl-control,
+  .fla-actions .fl-control,
+  .fla-edits .fl-control,
+  .act-notice-actions > * {
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    font-size: var(--fl-font-callout);
+  }
+  :is(.fl2-ac-tools, .fl2-ac-bar, .fla-heading-row, .fla-actions, .act-notice-actions)
+    > .fl-control:not(.primary):hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+
+  &.is-everyday > :not(.sr-only) {
+    max-width: 860px;
+  }
+
+  /* Tabs, in Advanced */
+  .fl2-ac-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    margin-bottom: var(--fl-space-6);
+  }
+  .fla-filters {
+    flex: none;
+    max-width: 100%;
+    overflow-x: auto;
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    gap: var(--fl-space-half);
+    padding: 3px;
+  }
+  .fla-filters button {
+    min-height: 34px;
+    padding: 0 var(--fl-space-3h);
+    border-radius: var(--fl-shape-chip);
+    font-size: var(--fl-font-callout);
+  }
+  .fla-filters button.is-on {
+    background: var(--fl-overlay);
+    font-weight: 600;
+  }
+  .fla-filters b {
+    padding: 0;
+    background: none;
+    font-size: var(--fl-font-small);
+  }
+
+  .fla-offline {
+    max-width: none;
+    margin-bottom: var(--fl-space-6);
+    padding: var(--fl-space-2h) var(--fl-space-2h) var(--fl-space-2h) var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+    font-size: var(--fl-font-size);
+  }
+
+  /* Sections */
+  .fla-section {
+    margin-bottom: 36px;
+  }
+  .fla-heading-row {
+    min-height: 36px;
+    margin-bottom: 0;
+  }
+  .fla-section-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .fla-group-title {
+    margin-top: var(--fl-space-4);
+    font-size: var(--fl-font-small);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .fl2-ac-by {
+    display: flex;
+    align-items: baseline;
+    gap: var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    white-space: nowrap;
+  }
+  .fl2-ac-by select {
+    height: 36px;
+    padding: 0 var(--fl-space-8) 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background-color: var(--fl-raised);
+    color: var(--fl-text);
+    font: inherit;
+  }
+  .fw3-quiet {
+    padding: var(--fl-space-3) 0;
+    border: 0;
+    font-size: var(--fl-font-size);
+  }
+
+  /* Rows: what needs a look, what came in, the viewer's own jobs */
+  .fla-list {
+    gap: 0;
+    max-width: none;
+  }
+  :is(.act-notice, .fla-job, .fw3-batch, .fw3-feature, .fla-edits li) {
+    padding: var(--fl-space-4) 0;
+    border: 0;
+    border-bottom: 1px solid var(--fl-border);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .fla-section > :is(ul, .fla-list):last-child > :last-child,
+  .fla-group:last-child .fla-job:last-child {
+    border-bottom: 0;
+  }
+  :is(.act-notice-icon, .fw3-icon, .fla-thumb) {
+    border-radius: var(--fl-shape-choice);
+  }
+  .act-notice {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .act-notice-icon,
+  .fw3-batch .fw3-icon {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+  .act-notice-icon {
+    color: var(--fl-warning);
+  }
+  :is(.act-notice-title, .fla-name, .fw3-batch-text strong, .fla-edits-text strong) {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  :is(.act-notice-text p, .act-notice-text details, .fla-meta, .fla-status, .fw3-batch-text small, .fla-edits small) {
+    font-size: var(--fl-font-callout);
+  }
+  .act-notice-text ul {
+    margin: var(--fl-space-1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .act-notice-text li {
+    padding: var(--fl-space-1) 0;
+  }
+  .act-notice-text li a {
+    margin-inline-end: var(--fl-space-1h);
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+
+  .fla-job {
+    align-items: start;
+  }
+  :is(.fla-progress > span, .fw3-meter > span) {
+    background: var(--fl-accent);
+  }
+  .fw3-meter {
+    background: var(--fl-raised);
+  }
+  .is-warning .fw3-meter > span {
+    background: var(--fl-muted);
+  }
+
+  .fw3-batches {
+    gap: 0;
+  }
+  .fw3-batch {
+    gap: var(--fl-space-3h);
+  }
+  .fw3-batch > .fw3-meter {
+    height: 6px;
+    margin-inline-start: 56px;
+  }
+  .fw3-stages {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--fl-space-3h) var(--fl-space-6);
+    max-width: 1100px;
+    padding-inline-start: 56px;
+  }
+  .fw3-stage {
+    align-content: start;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .fw3-stage:not(.is-failed, .is-paused, .is-done) {
+    color: var(--fl-muted);
+  }
+  .fw3-stage.is-running strong {
+    color: var(--fl-text);
+    font-weight: 550;
+  }
+
+  .fw3-features {
+    margin-bottom: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    overflow: visible;
+  }
+  .fw3-feature {
+    grid-template-columns: 24px minmax(0, 1fr) 150px minmax(150px, 220px) 44px;
+    padding: var(--fl-space-3) 0;
+  }
+  .fw3-feature + .fw3-feature {
+    border-top: 0;
+  }
+  .fw3-feature .fw3-icon {
+    width: 24px;
+    height: 24px;
+    background: none;
+    color: var(--fl-text);
+  }
+  :is(.fw3-name small, .fw3-name details, .fw3-where, .fw3-tag) {
+    font-size: var(--fl-font-callout);
+  }
+  .fw3-feature > .fl-control {
+    border: 0;
+    background: var(--fl-raised);
+  }
+
+  .fla-edits {
+    gap: 0;
+  }
+  .fla-edits-hint {
+    margin: var(--fl-space-1) 0 0;
+    font-size: var(--fl-font-callout);
+  }
+
+  .fw3-finished li {
+    border-top: 0;
+    padding: var(--fl-space-2h) 0;
+    font-size: var(--fl-font-size);
+  }
+  .fw3-finished strong {
+    font-weight: 550;
+  }
+  :is(.fw3-finished-detail, .fw3-finished time) {
+    font-size: var(--fl-font-callout);
+  }
+
+  /* Everyday leaves out how and where. Failures keep their words. */
+  &.is-everyday :is(.fla-meta, .fla-chip, .fw3-name details, .fw3-where) {
+    display: none;
+  }
+  &.is-everyday .fw3-feature {
+    grid-template-columns: 24px minmax(0, 1fr) minmax(150px, 220px) 44px;
+  }
+
+  @media (max-width: 900px) {
+    .fw3-feature,
+    &.is-everyday .fw3-feature {
+      grid-template-columns: 24px minmax(0, 1fr) 44px;
+    }
+    :is(.fw3-where, .fw3-progress) {
+      grid-column: 2;
+    }
+    :is(.fw3-feature > .fl-control, .fw3-end) {
+      grid-area: 1 / 3;
+    }
+  }
+  @media (max-width: 700px) {
+    padding: var(--fl-space-2) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-10);
+
+    .fl2-ac-head {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .fl2-ac-tools {
+      grid-column: 1;
+    }
+    .act-notice {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+    }
+    .act-notice-actions {
+      grid-column: 2;
+      flex-wrap: wrap;
+      margin: 0;
+    }
+    .fw3-batch > .fw3-meter,
+    .fw3-stages {
+      margin-inline-start: 0;
+      padding-inline-start: 0;
+    }
+  }
+  @media (pointer: coarse) {
+    .fla-filters button,
+    .fl2-ac-by select {
+      min-height: 44px;
+    }
+  }
+}

@@ -1,0 +1,351 @@
+/*
+ * Background Work in 2.0 (FL-2491, prototype look2.css "Background Work"). The problem and task rows are the classic
+ * list's (JobsAdvancedList.svelte `.ja-*`), without its cards.
+ */
+:root[data-look='2'] .fl2-bw {
+  /* Sections stand further apart than the rows in them */
+  .ja-section,
+  .fl2-bw-group {
+    margin-top: 36px;
+  }
+  > :first-child {
+    margin-top: var(--fl-space-2);
+  }
+  :is(.ja-section-head h3, .fl2-bw-group > h2) {
+    margin: 0 0 var(--fl-space-1h);
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .ja-section-head {
+    margin: 0;
+  }
+  .fl2-bw-group > h2 button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fl2-bw-group > ul > li + li {
+    border-top: 1px solid var(--fl-border);
+  }
+
+  .fl2-bw-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) 190px 124px 44px;
+    align-items: center;
+    gap: var(--fl-space-4);
+    min-height: 68px;
+  }
+  .fl2-bw-row:has(.fl2-bw-where) {
+    grid-template-columns: 22px minmax(0, 1fr) 190px 116px 124px 44px;
+  }
+  .fl2-bw-row > svg {
+    color: var(--fl-muted);
+  }
+  .is-running > .fl2-bw-row > svg {
+    color: var(--fl-accent);
+  }
+  .fl2-bw-name {
+    display: grid;
+    gap: 3px; /* fl-tokens-allow: the prototype's own step between a name and its line */
+    min-width: 0;
+    padding: var(--fl-space-2h) 0;
+    border: 0;
+    background: none;
+    color: var(--fl-text);
+    font: inherit;
+    text-align: start;
+  }
+  button.fl2-bw-name {
+    cursor: pointer;
+  }
+  .fl2-bw-name strong {
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+  .fl2-bw-name strong svg {
+    display: inline-block;
+    margin-inline-start: var(--fl-space-half);
+    color: var(--fl-muted);
+    vertical-align: -4px;
+  }
+  :is(.fl2-bw-name small, .fl2-bw-left small, .fl2-bw-where) {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+  }
+  .fl2-bw-name small::first-letter {
+    text-transform: uppercase;
+  }
+  a.fl2-bw-where:hover {
+    color: var(--fl-text);
+    text-decoration: underline;
+  }
+  .fl2-bw-name small em {
+    margin-inline-start: var(--fl-space-3);
+    color: var(--fl-warning);
+    font-style: normal;
+  }
+  small.is-look.is-look {
+    color: var(--fl-warning);
+  }
+  .fl2-bw-left {
+    display: grid;
+    gap: var(--fl-space-1h);
+  }
+  .fl2-bw-left .fl2-work-bar {
+    height: 4px;
+    margin: 0;
+  }
+  .fl2-bw-act {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    justify-self: start;
+    min-height: 36px;
+    padding: 0 var(--fl-space-2h);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: none;
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .fl2-bw-act svg {
+    color: var(--fl-muted);
+  }
+  .fl2-bw-act:hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+  :is(.fl2-bw-name, .fl2-bw-act, .fl2-bw-group > h2 button):focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  .fl2-bw-done {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    padding-top: var(--fl-space-1);
+  }
+  .fl2-bw-done > li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-height: 34px;
+    padding: 0 var(--fl-space-3);
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    font-size: var(--fl-font-callout);
+  }
+  .fl2-bw-group > .fl2-bw-done > li + li {
+    border: 0;
+  }
+  .fl2-bw-done svg {
+    color: var(--fl-muted);
+  }
+  .fl2-bw-hint {
+    margin: var(--fl-space-6) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+
+  /* One feature's tasks */
+  .fl2-bw-feature > ul {
+    margin: 0 0 var(--fl-space-4) 38px;
+    padding: var(--fl-space-1) var(--fl-space-4);
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-panel);
+  }
+  .ja-task {
+    padding: 0;
+  }
+  .ja-task-main {
+    grid-template-columns: minmax(130px, 1.1fr) minmax(150px, 1.3fr) minmax(130px, 1fr) minmax(80px, 0.5fr);
+    padding: var(--fl-space-2h) 0;
+  }
+  .ja-task-main:hover {
+    background: none;
+  }
+  .ja-task-main:hover .ja-task-name {
+    text-decoration: underline;
+  }
+  :is(.ja-task-icon, .ja-task-name small, .ja-state i) {
+    display: none;
+  }
+  .ja-task-name {
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  .is-found .ja-task-name {
+    color: var(--fl-accent);
+  }
+  :is(.ja-state, .ja-num) {
+    font-size: var(--fl-font-small);
+  }
+  .ja-state[data-state] {
+    color: var(--fl-muted);
+  }
+  .ja-failed {
+    color: var(--fl-warning);
+  }
+  .ja-bar {
+    height: 4px;
+  }
+  .ja-bar[data-state='held'] > span {
+    background: var(--fl-muted);
+  }
+  .ja-task-button .fl-control {
+    justify-content: flex-start;
+    border: 0;
+    background: none;
+    font-size: var(--fl-font-callout);
+  }
+  .ja-task-button .fl-control:hover {
+    background: var(--fl-hover);
+  }
+
+  /* What needs a look */
+  .ja-problems {
+    display: block;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    overflow: visible;
+  }
+  .ja-problem.ja-problem {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    padding: var(--fl-space-3h) 0;
+    background: none;
+  }
+  .ja-problem + .ja-problem {
+    border-top: 1px solid var(--fl-border);
+  }
+  .ja-problem-icon {
+    width: 22px;
+    height: 24px;
+    border-radius: 0;
+    background: none;
+    color: var(--fl-warning);
+  }
+  .ja-settled .ja-problem-icon {
+    background: none;
+    color: var(--fl-accent);
+  }
+  .ja-count {
+    color: var(--fl-muted);
+  }
+  .ja-problem-text summary {
+    width: fit-content;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    cursor: pointer;
+  }
+  .ja-problem-text details[open] summary {
+    margin-bottom: var(--fl-space-2);
+  }
+  .ja-problem-text p {
+    max-width: 68ch;
+    font-size: var(--fl-font-callout);
+  }
+  .ja-fold {
+    margin: var(--fl-space-1) 0 0 38px;
+  }
+
+  /* Find a task, and what can be started by hand */
+  .ja-tools {
+    gap: var(--fl-space-2);
+    margin-top: 36px;
+    padding: 0;
+    border: 0;
+  }
+  .ja-tools + .fl2-bw-group {
+    margin-top: var(--fl-space-6);
+  }
+  .ja-tools .fl-control {
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+  }
+  .ja-tools .fl-control:hover {
+    background: var(--fl-hover);
+  }
+  .ja-search {
+    flex: 1 1 200px;
+    max-width: 320px;
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+  }
+
+  @container (max-width: 900px) {
+    .fl2-bw-row,
+    .fl2-bw-row:has(.fl2-bw-where) {
+      grid-template-columns: 22px minmax(0, 1fr) auto 44px;
+      gap: var(--fl-space-1) var(--fl-space-3);
+      padding: var(--fl-space-1h) 0;
+    }
+    .fl2-bw-row > .fl2-bw-left {
+      grid-row: 2;
+      grid-column: 2 / -1;
+      padding-bottom: var(--fl-space-2);
+    }
+    .fl2-bw-row > .fl2-bw-left:empty {
+      display: none;
+    }
+    .fl2-bw-row > .fl2-bw-where {
+      display: none;
+    }
+    .fl2-bw-feature > ul {
+      margin-inline-start: 0;
+    }
+    .ja-task {
+      gap: 0 var(--fl-space-3);
+      padding: 0 0 var(--fl-space-1);
+    }
+    .ja-task-main {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--fl-space-half) var(--fl-space-4);
+      padding-bottom: 0;
+    }
+    .ja-task-main :is(.ja-task-name, .ja-state) {
+      grid-column: 1 / -1;
+    }
+    .ja-progress {
+      grid-column: 1;
+    }
+    .ja-task-actions {
+      flex: 1;
+      margin-inline-start: 0;
+    }
+    .ja-task-actions > :last-child {
+      margin-inline-start: auto;
+    }
+  }
+  @container (max-width: 640px) {
+    .fl2-bw-act {
+      width: 44px;
+      min-height: 44px;
+      padding: 0 13px; /* fl-tokens-allow: centres the 18px icon in a 44px target */
+      overflow: hidden;
+      gap: var(--fl-space-6);
+    }
+    .ja-search {
+      max-width: none;
+      flex-basis: 100%;
+    }
+  }
+}

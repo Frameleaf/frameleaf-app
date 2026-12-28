@@ -37,24 +37,15 @@
   } from '$lib/frameleaf/activity';
   import { activitySession } from '$lib/frameleaf/activity-session.svelte';
   import { buildArrivals } from '$lib/frameleaf/arrivals';
-  import {
-    activityWorkStatus,
-    stuckWorkRows,
-    buildBackgroundWorkCards,
-    buildWorkFeatureRows,
-    leftOverRuns,
-    otherWorkCards,
-    tonightLabel,
-    workEtaSeconds,
-  } from '$lib/frameleaf/background-work';
-  import { cardFacts, pausedTitle, workStatus } from '$lib/frameleaf/work-status';
   import { cloudWorkSession } from '$lib/frameleaf/cloud-work-session.svelte';
   import { cloudCostFacts } from '$lib/frameleaf/cloud-jobs';
-  import { JOB_QUEUES, jobQueue } from '$lib/frameleaf/job-queues';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { setAllWorkPaused, setFeaturePaused } from '$lib/frameleaf/pause-work';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import '$lib/frameleaf/tokens.css';
+  import { buildWorkAnswer } from '$lib/frameleaf/work-answer';
   import type { WorkFeature } from '$lib/frameleaf/work-features';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { downloadManager } from '$lib/managers/download-manager.svelte';
@@ -71,13 +62,10 @@
     getDevelopBatches,
     getStudioBundleOperation,
     scanLibrary,
-    updateQueue,
     type DevelopBatchSummaryDto,
-    type QueueName,
   } from '@frameleaf/sdk';
   import { Icon, Theme, themeManager } from '@frameleaf/ui';
   import {
-    mdiAlertCircleOutline,
     mdiAutoFix,
     mdiCancel,
     mdiCheckAll,
@@ -91,12 +79,10 @@
     mdiLockAlertOutline,
     mdiMovieEditOutline,
     mdiPause,
-    mdiPauseCircleOutline,
     mdiPlay,
     mdiProgressClock,
     mdiRefresh,
     mdiUploadOutline,
-    mdiWeatherNight,
     mdiWifi,
     mdiWifiOff,
   } from '@mdi/js';
@@ -133,6 +119,25 @@
   /** No ancestor sets the token scope for this page, so it declares its own, as AuthShell does. */
   const theme = $derived(themeManager.value === Theme.Dark ? 'dark' : 'light');
   let announcement = $state('');
+
+  /**
+   * Frameleaf 2.0 (FL-2491): the same page and the same work, drawn by the 2.0 look, whose own parts load with it.
+   * Everyday answers one question, is my library all right and when is it ready; Advanced shows every step.
+   */
+  let parts = $state.raw<typeof import('$lib/frameleaf/look2-activity')>();
+  let partsFailed = $state(false);
+  $effect(() => {
+    if (look.isV2 && !parts) {
+      import('$lib/frameleaf/look2-activity').then(
+        (loaded) => (parts = loaded),
+        // Offline, or an update replaced the file: the classic page does everything too.
+        () => (partsFailed = true),
+      );
+    }
+  });
+  const two = $derived(look.isV2 ? parts : undefined);
+  const everyday = $derived(!!two && !look.isAdvanced);
+  $effect(() => two?.spokenWordsSession.watch(true));
 
   // FL-164: an administrator sees the server's cloud backup operations and restores in progress as
   // read-only background work, not among their own jobs; finished, they list here. FL-162: that work is
@@ -180,15 +185,34 @@
   const needsLook = $derived(endedBadly.filter((item) => !stoppedScans.includes(item)));
   /** What the Done chip counts whatever the filter: lines, not runs. */
   const finishedCount = $derived(buildFinishedRows(items.filter((item) => !isProgressStage(item.stage))).length);
+  /** A read failed, so "up to date" would be a guess about numbers that may be old. */
+  const stale = $derived(
+    activitySession.unreachable || runningJobsSession.unreachable || (isAdmin && cloudWorkSession.unreachable),
+  );
+  /** 2.0: everybody's for an administrator, otherwise the viewer's own. The classic page has its own panel for it. */
+  const spokenWords = $derived(two ? (runningJobsSession.summary.spokenWords ?? two.spokenWordsSession.own) : null);
+  const spokenBusy = $derived(!!spokenWords && spokenWords.waiting > 0);
   /**
-   * SHARING-P1: the server's busy kinds of work, one card each (prototype `BackgroundRow`). The
-   * server sends queues and runs to administrators only. The notifications panel no longer lists
-   * them (SHELL-P1), so this page watches the running-jobs summary itself.
+   * How the work is going, in one sentence, and the rows behind it (`work-answer.ts`; the 2.0 ring says the same).
+   * The server sends queues and runs to administrators only, so everybody else's answer is about their own jobs. The
+   * notifications panel no longer lists them (SHELL-P1), so this page watches the running-jobs summary itself.
    */
-  const serverWork = $derived(buildBackgroundWorkCards(runningJobsSession.summary));
+  const answer = $derived(
+    buildWorkAnswer(
+      {
+        summary: runningJobsSession.summary,
+        items,
+        cloudWork,
+        stale,
+        spokenWords,
+        spokenLooks: two?.spokenWordsSession.looks,
+      },
+      $t,
+      $locale ?? undefined,
+    ),
+  );
+  const { serverWork, features, stuckRows, otherWork, work, status } = $derived(answer);
   const busyServer = $derived(serverWork.length + cloudWork.length);
-  /** FL-1388: the same work as people know it, one row for each feature of Settings › Background work. */
-  const features = $derived(buildWorkFeatureRows(serverWork));
   /** FL-1459: the same work by what came in: an upload from a phone, a folder scan, an import. */
   const arrivals = $derived(buildArrivals(runningJobsSession.summary));
   /**
@@ -206,7 +230,10 @@
     }
   };
   let chosenView = $state<WorkView | null>(readWorkView());
-  const workView = $derived<WorkView>(chosenView ?? (arrivals.length > 0 ? 'arrival' : 'feature'));
+  const workView = $derived<WorkView>(
+    // Everyday has no switch: what came in, or what is being done when nothing did.
+    (everyday ? null : chosenView) ?? (arrivals.length > 0 ? 'arrival' : 'feature'),
+  );
   const chooseWorkView = (value: string) => {
     const view: WorkView = value === 'feature' ? 'feature' : 'arrival';
     chosenView = view;
@@ -218,82 +245,90 @@
   };
 
   /**
-   * FL-1457: features whose work can't go on by itself need a look. The banner counts them, and so does the Failed
-   * chip, whose filter lists them under Needs a look (All shows them under In progress, where their row warns).
-   */
-  const stuckRows = $derived(stuckWorkRows(features));
-  /**
    * FL-1409: finished work that left photos over. Recent work says "312 photos need a look" for it, so this page
    * counts it too and never says "Everything is up to date" beside that card. Shown under All and Needs a look.
    */
-  const allLeftOver = $derived(leftOverRuns(runningJobsSession.summary));
-  const leftOver = $derived(filter === 'all' || filter === 'failed' ? allLeftOver : []);
-  const leftOverCount = $derived(allLeftOver.length);
+  const leftOver = $derived(filter === 'all' || filter === 'failed' ? answer.leftOver : []);
+  const leftOverCount = $derived(answer.leftOver.length);
   /** Pausing the server's work is an administrator's: the server says who may, and sends its work to nobody else. */
   const canManage = $derived(runningJobsSession.summary.canManageQueues);
   /** In progress shows under All and In progress (the `running` filter). */
   const showProgress = $derived(filter === 'all' || filter === 'running');
   const backgroundCount = $derived(showProgress ? busyServer : 0);
   /** The server's work shows, by what came in or by feature, whenever there is any. */
-  const showServerWork = $derived(backgroundCount > 0 || (showProgress && arrivals.length > 0));
+  const showServerWork = $derived(backgroundCount > 0 || (showProgress && (arrivals.length > 0 || spokenBusy)));
   /**
    * FL-1457: a feature waiting on another step is listed under Needs a look with the Failed filter. FL-1459: under
    * All the feature rows show it, unless In progress shows what came in; then Needs a look lists it too.
    */
   const stuckShown = $derived(
-    filter === 'failed' || (filter === 'all' && showServerWork && workView === 'arrival') ? stuckRows : [],
+    filter === 'failed' || (filter === 'all' && (everyday || (showServerWork && workView === 'arrival')))
+      ? stuckRows
+      : [],
   );
+  const shownSpokenLooks = $derived(filter === 'all' || filter === 'failed' ? (two?.spokenWordsSession.looks ?? 0) : 0);
+  const lookCount = $derived(needsLook.length + leftOver.length + stuckShown.length + shownSpokenLooks);
   /**
    * A chip counts what its filter shows: background work under All, and finished lines, not runs. In progress leaves
    * out the paused work its list still shows, as the top bar does (FL-2108).
    */
+  const spokenChip = $derived(spokenBusy ? 1 : 0);
   const chipCount = (name: ActivityFilter) =>
     name === 'done'
       ? finishedCount
       : name === 'failed'
-        ? counts.failed + leftOverCount + stuckRows.length
+        ? answer.look
         : name === 'all'
-          ? counts.all - counts.done + finishedCount + leftOverCount + busyServer
-          : activityInProgressCount(items, [...serverWork, ...cloudWork]);
+          ? counts.all - counts.done + finishedCount + leftOverCount + busyServer + spokenChip
+          : activityInProgressCount(items, [...serverWork, ...cloudWork]) + (spokenWords?.isPaused ? 0 : spokenChip);
   const hasFinished = $derived(items.some((item) => item.canDismiss));
 
-  /** The one sentence the page opens on (prototype `summaryFor`): how the work is going, most urgent first. */
-  /** A run that is no feature's task (FL-1177: a held import): it has a row of its own, and counts as work. */
-  const otherWork = $derived(otherWorkCards(serverWork));
-  /** Work in progress that is not a feature's: the viewer's own jobs, cloud backups or restores, and those runs. */
-  const otherMoving = $derived(activityInProgressCount(items, [...cloudWork, ...otherWork]));
-  /** The same, paused: not in progress, and not finished either (FL-2108). */
-  const otherPaused = $derived(
-    items.filter((item) => item.paused).length +
-      [...cloudWork, ...otherWork].filter(({ stage }) => stage === 'paused').length,
+  /**
+   * The rows of "by feature". Every feature while any of them is busy, so what is up to date shows beside what is
+   * not; Everyday, and everybody who is not sent the server's work, sees only what is going on.
+   */
+  const shownFeatures = $derived.by(() => {
+    if (!two) {
+      return serverWork.length > 0 ? features : [];
+    }
+    if (serverWork.length > 0 && !everyday) {
+      return features;
+    }
+    return features.filter(({ state }) => state !== 'idle' && !(everyday && state === 'stuck'));
+  });
+  /** What came in says it all for the features it needs; listening to videos comes with no arrival. */
+  const besideArrivals = $derived(two ? shownFeatures.filter(({ feature }) => feature.id === 'spoken') : []);
+  const timeLeft = $derived(
+    two &&
+      ((row: (typeof features)[number]) => {
+        const seconds = two.featureEtaSeconds(row, runningJobsSession.summary, spokenWords);
+        return seconds === null
+          ? null
+          : $t('frameleaf_activity_time_left', {
+              values: { time: formatActivityDuration(seconds, $locale ?? undefined) },
+            });
+      }),
   );
+  const lineOf = $derived(
+    two &&
+      ((arrival: (typeof arrivals)[number]) =>
+        two.arrivalLine(arrival, runningJobsSession.summary, $t, $locale ?? undefined)),
+  );
+  /** Everyday folds what finished to the last few. */
+  const FEW = 3;
+  let everyFinished = $state(false);
+  const shownFinished = $derived(everyday && !everyFinished ? finishedRows.slice(0, FEW) : finishedRows);
+
+  /** Whether In Progress has anything of the server's or of spoken words to list. */
+  const showsWork = $derived(
+    showServerWork &&
+      (workView === 'arrival'
+        ? arrivals.length + besideArrivals.length > 0
+        : shownFeatures.length + otherWork.length + cloudWork.length > 0),
+  );
+
   /** The first answers are not in yet: the page does not know how the work is going, so it does not say. */
   const settling = $derived(activitySession.loading || runningJobsSession.loading);
-  /** A read failed, so "up to date" would be a guess about numbers that may be old. */
-  const stale = $derived(
-    activitySession.unreachable || runningJobsSession.unreachable || (isAdmin && cloudWorkSession.unreachable),
-  );
-  /** The features' tasks, not the runs that are no feature's (`otherWork`). */
-  const work = $derived(
-    workStatus(
-      cardFacts(serverWork.filter((card) => !otherWork.includes(card))),
-      runningJobsSession.summary.allPaused === true,
-    ),
-  );
-  const status = $derived.by(() => {
-    if (work.state === 'all-paused') {
-      return 'paused';
-    }
-    const known = activityWorkStatus({
-      rows: features,
-      needsLook: counts.failed + leftOverCount,
-      jobs: otherMoving,
-    });
-    if (known === 'idle') {
-      return stale ? 'unread' : otherPaused > 0 ? 'paused' : 'idle';
-    }
-    return known;
-  });
   /**
    * FL-1412 (M13): nothing is running, nothing finished and nothing needs a look, so the page is its
    * empty state: no filters, no status line, no empty section. `status` is idle only under the run rules
@@ -306,110 +341,21 @@
       status === 'idle' &&
       items.length === 0 &&
       busyServer === 0 &&
+      !spokenBusy &&
+      (two?.spokenWordsSession.looks ?? 0) === 0 &&
       leftOverCount === 0 &&
       arrivals.length === 0,
   );
-  const banner = $derived.by(() => {
-    const left = features.reduce((sum, row) => sum + row.left, 0);
-    switch (status) {
-      case 'paused': {
-        const allPaused = work.state === 'all-paused';
-        const title = pausedTitle(
-          { paused: work.paused, allPaused },
-          {
-            words: ({ key, values }) => $t(key, { values }),
-            list: (names) => new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names),
-          },
-        );
-        return {
-          warn: true,
-          icon: mdiPauseCircleOutline,
-          title: $t(title.key, { values: title.values }),
-          body: allPaused
-            ? $t('frameleaf_bgwork_all_paused_body')
-            : $t('frameleaf_bgwork_paused_body', { values: { count: work.pausedLeft || otherPaused } }),
-        };
-      }
-      case 'attention': {
-        return {
-          warn: true,
-          icon: mdiAlertCircleOutline,
-          title: $t('frameleaf_activity_work_attention', {
-            values: { count: counts.failed + leftOverCount + stuckRows.length },
-          }),
-          body: $t('frameleaf_activity_work_attention_body'),
-        };
-      }
-      case 'working': {
-        const eta = workEtaSeconds(runningJobsSession.summary);
-        return {
-          warn: false,
-          icon: mdiProgressClock,
-          title: $t('frameleaf_bgwork_working', { values: { count: left } }),
-          body:
-            eta === null
-              ? $t('frameleaf_activity_work_working_body')
-              : $t('frameleaf_activity_work_working_eta', {
-                  values: { time: formatActivityDuration(eta, $locale ?? undefined) },
-                }),
-        };
-      }
-      case 'unread': {
-        return {
-          warn: true,
-          icon: mdiAlertCircleOutline,
-          title: $t('frameleaf_computers_cover_unknown'),
-          body: $t('frameleaf_computers_unread'),
-        };
-      }
-      case 'tonight': {
-        const saved = features.filter((row) => row.state === 'tonight');
-        const starts = saved.flatMap((row) => (row.tonight?.startsAt ? [row.tonight.startsAt] : [])).sort();
-        return {
-          warn: false,
-          icon: mdiWeatherNight,
-          title: tonightLabel(starts[0] ?? null, $t, $locale ?? undefined),
-          body: $t('frameleaf_activity_work_tonight_body', {
-            values: {
-              count: saved.reduce((sum, row) => sum + row.left, 0),
-              features: new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(
-                saved.map((row) => $t(`frameleaf_work_feature_${row.feature.id}` as Translations)),
-              ),
-            },
-          }),
-        };
-      }
-      case 'jobs': {
-        return {
-          warn: false,
-          icon: mdiProgressClock,
-          title: $t('frameleaf_activity_work_jobs', { values: { count: otherMoving } }),
-          body: $t('frameleaf_activity_work_jobs_body'),
-        };
-      }
-      default: {
-        return {
-          warn: false,
-          icon: mdiCheckCircleOutline,
-          title: $t('frameleaf_activity_work_idle'),
-          body: $t('frameleaf_activity_work_idle_body'),
-        };
-      }
-    }
-  });
-
   /**
    * Pause all, and a feature's own pause (prototype `ActivityWorkV3.jsx`). Each is the same request Settings ›
    * Background work sends, for every task that can pause: nothing new starts, and what is running finishes.
    * The rows change when the server's next answer says so, never before.
    */
   let pausing = $state(false);
-  const setPaused = async (names: readonly QueueName[], isPaused: boolean, said: string) => {
+  const sendPause = async (ask: () => Promise<unknown>, said: string) => {
     pausing = true;
     try {
-      for (const name of names) {
-        await updateQueue({ name, queueUpdateDto: { isPaused } });
-      }
+      await ask();
       announcement = said;
     } catch (error) {
       handleError(error, $t('errors.something_went_wrong'));
@@ -419,15 +365,13 @@
     }
   };
   const pauseAll = (isPaused: boolean) =>
-    void setPaused(
-      JOB_QUEUES.filter((queue) => queue.canPause).map((queue) => queue.name),
-      isPaused,
+    void sendPause(
+      () => setAllWorkPaused(isPaused, runningJobsSession.summary.spokenWords),
       $t(isPaused ? 'frameleaf_activity_work_paused_all' : 'frameleaf_activity_work_resumed_all'),
     );
   const pauseFeature = (feature: WorkFeature, isPaused: boolean) =>
-    void setPaused(
-      feature.queues.filter((name) => jobQueue(name)?.canPause),
-      isPaused,
+    void sendPause(
+      () => setFeaturePaused(feature, isPaused),
       $t(isPaused ? 'frameleaf_activity_pause_requested' : 'frameleaf_activity_resumed', {
         values: { name: $t(`frameleaf_work_feature_${feature.id}` as Translations) },
       }),
@@ -461,6 +405,11 @@
         (filter === 'done' && batch.status === DevelopBatchStatus.Completed),
     ),
   );
+  /** 2.0 names the album the photos went out from (S20). */
+  const editName = (batch: DevelopBatchSummaryDto) =>
+    two && batch.albumName
+      ? $t('frameleaf_activity_edits_from', { values: { count: batch.itemCount, album: batch.albumName } })
+      : $t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } });
   // "2 days ago" reads in the middle of a sentence, in every language, where "Yesterday, 3:04 PM" does not.
   const sentOut = (batch: DevelopBatchSummaryDto) =>
     $t(
@@ -717,48 +666,76 @@
   };
 </script>
 
-<section class="frameleaf fla" data-theme={theme} aria-labelledby="fl-activity-title">
-  <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
-
-  <header class="fla-head">
-    <div class="fla-head-text">
-      <p class="eyebrow">{$t('frameleaf_activity_eyebrow')}</p>
-      <h1 id="fl-activity-title">{$t('frameleaf_activity_title')}</h1>
-      <p class="fla-intro">{$t('frameleaf_activity_intro')}</p>
-    </div>
-
-    {#if !allQuiet}
-      <div class="fla-head-actions">
-        <div class="fla-filters" role="group" aria-label={$t('frameleaf_activity_filter_group')}>
-          {#each ACTIVITY_FILTERS as name (name)}
-            <button
-              type="button"
-              class="fl-control"
-              class:is-on={filter === name}
-              aria-pressed={filter === name}
-              onclick={() => setFilter(name)}
-            >
-              {$t(`frameleaf_activity_filter_${name}`)}
-              {#if chipCount(name) > 0}
-                <b aria-hidden="true">{chipCount(name)}</b>
-                <span class="sr-only"
-                  >{$t('frameleaf_activity_filter_count', { values: { count: chipCount(name) } })}</span
-                >
-              {/if}
-            </button>
-          {/each}
-        </div>
-
-        {#if hasFinished}
-          <Button onclick={() => void clearFinished()}>
-            <Icon icon={mdiCheckAll} size="1.125rem" aria-hidden={true} />{$t('frameleaf_activity_clear_finished')}
-          </Button>
+{#snippet filters()}
+  <div class="fla-filters" role="group" aria-label={$t('frameleaf_activity_filter_group')}>
+    {#each ACTIVITY_FILTERS as name (name)}
+      <button
+        type="button"
+        class="fl-control"
+        class:is-on={filter === name}
+        aria-pressed={filter === name}
+        onclick={() => setFilter(name)}
+      >
+        {$t(two && name === 'running' ? 'frameleaf_activity_in_progress' : `frameleaf_activity_filter_${name}`)}
+        {#if chipCount(name) > 0}
+          <b aria-hidden="true">{chipCount(name)}</b>
+          <span class="sr-only">{$t('frameleaf_activity_filter_count', { values: { count: chipCount(name) } })}</span>
         {/if}
-      </div>
-    {/if}
-  </header>
+      </button>
+    {/each}
+  </div>
+{/snippet}
 
-  <SpokenWordsActivity />
+{#snippet clearFinishedButton()}
+  <Button onclick={() => void clearFinished()}>
+    <Icon icon={mdiCheckAll} size="1.125rem" aria-hidden={true} />{$t('frameleaf_activity_clear_finished')}
+  </Button>
+{/snippet}
+
+<section
+  class="frameleaf fla"
+  class:is-everyday={everyday}
+  data-theme={theme}
+  aria-labelledby={look.isV2 && !two && !partsFailed ? undefined : 'fl-activity-title'}
+>
+  <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
+  {#if look.isV2 && !two && !partsFailed}
+    <ListSkeleton rows={4} />
+  {:else}
+    {@render page()}
+  {/if}
+</section>
+
+{#snippet page()}
+  {#if two}
+    <two.ActivityHead
+      {answer}
+      settling={settling && status === 'idle'}
+      {canManage}
+      busy={pausing}
+      onPauseAll={pauseAll}
+    />
+  {:else}
+    <header class="fla-head">
+      <div class="fla-head-text">
+        <p class="eyebrow">{$t('frameleaf_activity_eyebrow')}</p>
+        <h1 id="fl-activity-title">{$t('frameleaf_activity_title')}</h1>
+        <p class="fla-intro">{$t('frameleaf_activity_intro')}</p>
+      </div>
+
+      {#if !allQuiet}
+        <div class="fla-head-actions">
+          {@render filters()}
+
+          {#if hasFinished}
+            {@render clearFinishedButton()}
+          {/if}
+        </div>
+      {/if}
+    </header>
+
+    <SpokenWordsActivity />
+  {/if}
 
   {#if activitySession.unreachable}
     <div class="fla-offline" role="status">
@@ -790,19 +767,35 @@
     </div>
   {/if}
 
+  {#if two}
+    <!-- Everyday has no tabs, unless a link asked for one of them. -->
+    {#if !everyday || filter !== 'all'}
+      <div class="fl2-ac-bar">
+        {@render filters()}
+        {#if hasFinished}{@render clearFinishedButton()}{/if}
+      </div>
+    {/if}
+  {/if}
+
   <!-- The page's answer (prototype `.fw3-status`): how the work is going, Pause all, and its settings. -->
-  {#if allQuiet}
+  {#if two}
+    <!-- `ActivityHead` said it. -->
+  {:else if allQuiet}
     <EmptyState
       icon={mdiCheckCircleOutline}
       title={$t('frameleaf_activity_work_idle')}
       message={$t(isAdmin ? 'frameleaf_activity_work_quiet' : 'frameleaf_activity_empty_help_own')}
     />
   {:else if !(settling && status === 'idle')}
-    <section class="fw3-status" class:is-warn={banner.warn} aria-label={$t('frameleaf_activity_work_status')}>
-      <Icon icon={banner.icon} size="28" aria-hidden={true} />
+    <section
+      class="fw3-status"
+      class:is-warn={answer.tone === 'look' || answer.tone === 'paused'}
+      aria-label={$t('frameleaf_activity_work_status')}
+    >
+      <Icon icon={answer.icon} size="28" aria-hidden={true} />
       <div class="fw3-status-text">
-        <h2>{banner.title}</h2>
-        <p>{banner.body}</p>
+        <h2>{answer.title}</h2>
+        <p>{answer.body}</p>
       </div>
       {#if canManage}
         <div class="fw3-status-actions">
@@ -829,7 +822,7 @@
 
   {#if activitySession.loading && items.length === 0}
     <div class="fla-list"><ListSkeleton rows={4} /></div>
-  {:else if !showProgress && visible.length + leftOver.length + stuckShown.length === 0}
+  {:else if !showProgress && visible.length + lookCount === 0}
     <EmptyState
       icon={filter === 'failed' ? mdiCheckCircleOutline : mdiProgressClock}
       title={filter === 'done' ? $t('frameleaf_activity_empty_done') : undefined}
@@ -1014,11 +1007,11 @@
     </article>
   {/snippet}
 
-  {#if needsLook.length + leftOver.length + stuckShown.length > 0}
+  {#if lookCount > 0}
     <section class="fla-section" aria-labelledby="{rowIdPrefix}-needs-look">
       <h2 id="{rowIdPrefix}-needs-look" class="fla-section-title">
-        {$t('frameleaf_activity_section_needs_look')}
-        <span class="fla-count">{needsLook.length + leftOver.length + stuckShown.length}</span>
+        {$t(two ? 'frameleaf_activity_needs_look' : 'frameleaf_activity_section_needs_look')}
+        {#if !two}<span class="fla-count">{lookCount}</span>{/if}
       </h2>
       {#if stuckShown.length > 0}
         <ActivityWorkFeatures
@@ -1031,6 +1024,7 @@
         />
       {/if}
       <div class="fla-list">
+        {#if two && shownSpokenLooks > 0}<two.SpokenWordsNotice />{/if}
         {#each needsLook as item (item.id)}
           {@render card(item, visible.indexOf(item), 'h3')}
         {/each}
@@ -1039,13 +1033,21 @@
     </section>
   {/if}
 
-  {#if showProgress && !allQuiet && !(activitySession.loading && items.length === 0)}
+  {#if showProgress && !allQuiet && !(activitySession.loading && items.length === 0) && !(everyday && inProgress.length === 0 && !showsWork)}
     <section class="fla-section" aria-labelledby="{rowIdPrefix}-in-progress">
       <div class="fla-heading-row">
         <h2 id="{rowIdPrefix}-in-progress" class="fla-section-title">
-          {$t('frameleaf_activity_section_in_progress')}
+          {$t(two ? 'frameleaf_activity_in_progress' : 'frameleaf_activity_section_in_progress')}
         </h2>
-        {#if showServerWork}
+        {#if showServerWork && two && !everyday}
+          <label class="fl2-ac-by">
+            {$t('frameleaf_activity_group_by')}
+            <select value={workView} onchange={({ currentTarget }) => chooseWorkView(currentTarget.value)}>
+              <option value="arrival">{$t('frameleaf_activity_group_arrival')}</option>
+              <option value="feature">{$t('frameleaf_activity_group_feature')}</option>
+            </select>
+          </label>
+        {:else if showServerWork && !two}
           <SegmentedControl
             label={$t('frameleaf_activity_view')}
             options={[
@@ -1058,23 +1060,41 @@
         {/if}
       </div>
       {#if showServerWork && workView === 'arrival'}
-        <ActivityWorkArrivals {arrivals} viewerId={authManager.authenticated ? authManager.user.id : null} />
+        {#if arrivals.length > 0 || besideArrivals.length === 0}
+          <ActivityWorkArrivals
+            {arrivals}
+            viewerId={authManager.authenticated ? authManager.user.id : null}
+            line={lineOf}
+            simple={everyday}
+          />
+        {/if}
+        {#if besideArrivals.length > 0 || (two && otherWork.length + cloudWork.length > 0)}
+          <ActivityWorkFeatures
+            rows={besideArrivals}
+            others={otherWork}
+            cloudStatus={isAdmin ? cloudWorkSession.status : null}
+            canPause={canManage}
+            busy={pausing}
+            onPause={pauseFeature}
+            {timeLeft}
+          />
+        {/if}
       {:else if showServerWork}
-        <!-- Every feature while any of them is busy, so what is up to date shows beside what is not. -->
         <ActivityWorkFeatures
-          rows={serverWork.length > 0 ? features : []}
+          rows={shownFeatures}
           others={otherWork}
           cloudStatus={isAdmin ? cloudWorkSession.status : null}
           canPause={canManage}
           busy={pausing}
           onPause={pauseFeature}
+          {timeLeft}
         />
       {/if}
       {#each ACTIVITY_PROGRESS_STAGES as stage (stage)}
         {@const group = inProgress.filter((item) => item.stage === stage)}
         {#if group.length > 0}
           <div class="fla-group" role="group" aria-labelledby="{rowIdPrefix}-stage-{stage}">
-            <h3 id="{rowIdPrefix}-stage-{stage}" class="fla-group-title">
+            <h3 id="{rowIdPrefix}-stage-{stage}" class="fla-group-title" class:sr-only={everyday}>
               {$t(ACTIVITY_STAGE_KEYS[stage])}
               <span class="fla-count">{group.length}</span>
               <span class="fla-group-hint">{$t(ACTIVITY_STAGE_HINT_KEYS[stage])}</span>
@@ -1100,7 +1120,8 @@
   {#if shownEditBatches.length > 0}
     <section class="fla-section" aria-labelledby="{rowIdPrefix}-edits">
       <h2 id="{rowIdPrefix}-edits" class="fla-section-title">
-        {$t('frameleaf_activity_edits_title')} <span class="fla-edits-count">{shownEditBatches.length}</span>
+        {$t(two ? 'frameleaf_activity_edits_out' : 'frameleaf_activity_edits_title')}
+        <span class="fla-edits-count">{shownEditBatches.length}</span>
       </h2>
       <p class="fla-edits-hint">{$t('frameleaf_activity_edits_hint')}</p>
       <ul class="fla-edits">
@@ -1110,12 +1131,16 @@
           <li>
             <Icon icon={mdiExportVariant} size="20" aria-hidden="true" />
             <span class="fla-edits-text">
-              <strong>{$t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } })}</strong>
-              <small>{sentOut(batch)}</small>
+              <strong>{editName(batch)}</strong>
+              <small
+                >{sentOut(batch)}{#if two && batch.returnedCount}{' · '}{$t('frameleaf_activity_edits_matched', {
+                    values: { done: batch.returnedCount, total: batch.itemCount },
+                  })}{/if}</small
+              >
             </span>
             <Button
               label={$t('frameleaf_activity_edits_label', {
-                values: { action, name: $t('frameleaf_batch.photo_count', { values: { count: batch.itemCount } }) },
+                values: { action, name: editName(batch) },
               })}
               onclick={() => goto(withBase(`/develop-batches?batch=${batch.id}`))}>{action}</Button
             >
@@ -1127,9 +1152,12 @@
 
   {#if finishedRows.length > 0}
     <section class="fla-section" aria-labelledby="{rowIdPrefix}-finished">
-      <h2 id="{rowIdPrefix}-finished" class="fla-section-title">{$t('frameleaf_activity_section_finished')}</h2>
+      <div class="fla-heading-row">
+        <h2 id="{rowIdPrefix}-finished" class="fla-section-title">{$t('frameleaf_activity_section_finished')}</h2>
+        {#if everyday && hasFinished && filter === 'all'}{@render clearFinishedButton()}{/if}
+      </div>
       <ul class="fw3-finished">
-        {#each finishedRows as row (row.id)}
+        {#each shownFinished as row (row.id)}
           {@const item = row.item}
           {@const name = nameOf(item)}
           <li>
@@ -1201,16 +1229,21 @@
           </li>
         {/each}
       </ul>
+      {#if shownFinished.length < finishedRows.length}
+        <Button onclick={() => (everyFinished = true)}>
+          {$t('frameleaf_files_show_more', { values: { count: finishedRows.length - shownFinished.length } })}
+        </Button>
+      {/if}
     </section>
   {/if}
 
   <!-- FL-1457 (N8): an empty page has nothing for the footnote to be about. -->
-  {#if !allQuiet}
+  {#if !allQuiet && !two}
     <footer class="fla-footer">
       <span class="muted">{$t('frameleaf_activity_footnote')}</span>
     </footer>
   {/if}
-</section>
+{/snippet}
 
 <style>
   /* template/src/activity.css, the Activity screen's half (the topbar indicator is ActivityIndicator). */

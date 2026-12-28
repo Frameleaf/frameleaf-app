@@ -98,6 +98,12 @@ export const arrivalSteps = (steps: ReadonlyArray<DurableJobCounts & { queue: Qu
   });
 };
 
+/** How far everything that came in together has got, in percent; null while nothing of it is counted. */
+export const arrivalProgress = ({ steps }: Arrival) => {
+  const total = steps.reduce((sum, step) => sum + step.total, 0);
+  return total > 0 ? Math.floor((steps.reduce((sum, step) => sum + step.done, 0) / total) * 100) : null;
+};
+
 /** "1,240 photos from Pixel 8"; one with no name says what it was. */
 export const arrivalTitle = (
   { origin, name, count }: Pick<Arrival, 'origin' | 'name' | 'count'>,
