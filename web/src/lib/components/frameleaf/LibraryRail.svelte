@@ -197,7 +197,7 @@
       setTimeout(
         () =>
           railElement
-            ?.querySelector(`[data-section="${id}"]`)
+            ?.querySelector(`[data-section="${CSS.escape(id)}"]`)
             ?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }),
         60,
       );

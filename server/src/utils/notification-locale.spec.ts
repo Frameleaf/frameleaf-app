@@ -144,7 +144,7 @@ describe('origin-only system notification contract (FL-329)', () => {
   it('uses session overrides only for push, keeps account authority for web, and persists changes through existing preferences', () => {
     const notifications = { locale: 'en-XA', devices: [{ sessionId, locale: 'en-XB' }] };
     const dto = UserPreferencesUpdateDto.schema.parse({ notifications });
-    const first = getPreferences([{ key: UserMetadataKey.Preferences, value: dto }]);
+    const first = getPreferences([{ key: UserMetadataKey.Preferences, value: { notifications: dto.notifications } }]);
     expect(notificationLocaleOf(first)).toBe('en-XA');
     expect(notificationLocaleOf(first, sessionId)).toBe('en-XB');
     expect(notificationLocaleOf(first, 'revoked-session')).toBe('en-XA');

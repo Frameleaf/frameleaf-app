@@ -1,6 +1,6 @@
 <script lang="ts">
   import ViewSwitch from '$lib/components/frameleaf/look2/ViewSwitch.svelte';
-  import { LOOK_BLOCKS, type LookSpot, listed, step } from '$lib/frameleaf/look-layout';
+  import { LOOK_BLOCKS, type LookSpot, listed } from '$lib/frameleaf/look-layout';
   import { keepFocus, look2Places as places } from '$lib/frameleaf/look2-places.svelte';
   import { SIDEBAR_ALL } from '$lib/frameleaf/navigation';
   import { type LookFeature, SidebarSection } from '@frameleaf/sdk';
@@ -30,7 +30,7 @@
   // What was just moved is brought into view, inside the picture only.
   $effect(() => {
     void layout;
-    const item = selected && rail?.querySelector<HTMLElement>(`[data-feature="${selected}"]`);
+    const item = selected && rail?.querySelector<HTMLElement>(`[data-feature="${CSS.escape(selected)}"]`);
     if (item && rail) {
       const frame = rail.getBoundingClientRect();
       const at = item.getBoundingClientRect();

@@ -57,7 +57,7 @@ export const LOOK_WORKSPACES = [
   LookFeature.Studio,
   LookFeature.Clients,
 ] as const satisfies readonly LookFeature[];
-export const isWorkspace = (id: LookFeature): boolean => LOOK_WORKSPACES.some((workspace) => workspace === id);
+export const isWorkspace = (id: LookFeature): boolean => (LOOK_WORKSPACES as readonly LookFeature[]).includes(id);
 
 const LISTS = {
   main: [
@@ -170,7 +170,7 @@ export const lookDestinations = ({
   ];
   const known = new Set<string>(Object.values(LookFeature));
   const shown = [...pages, ...workspaces].filter(
-    ({ id }) => known.has(id) && !(id === 'bestPhotos' && !use.bestPhotos) && !(id === 'support' && supporter),
+    ({ id }) => known.has(id) && (id !== 'bestPhotos' || use.bestPhotos) && !(id === 'support' && supporter),
   ) as LookDestination[];
   return new Map(
     shown.map((page) => {
@@ -194,7 +194,7 @@ export const listed = (layout: LookLayout, pages: Pages, spot: LookSpot) =>
 /** What the top bar shows beside Library: its own features, then the workspaces that wait until they are used. */
 export const barOf = (layout: LookLayout, pages: Pages, used: readonly LookWorkspace[]): LookFeature[] => [
   ...listed(layout, pages, 'bar'),
-  ...listed(layout, pages, 'used').filter((id) => used.some((workspace) => workspace === (id as string))),
+  ...listed(layout, pages, 'used').filter((id) => (used as readonly string[]).includes(id)),
 ];
 
 /** The sidebar's sections, in the shape the rail draws. Settings stays first at the foot. */

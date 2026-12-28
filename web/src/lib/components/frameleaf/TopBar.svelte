@@ -115,7 +115,7 @@
       current: item.id === 'boards' ? currentPrimary === 'pro' : isDestinationCurrent(new URL(page.url.href), item),
     }));
     const library = primaryDestinations.find(({ id }) => id === 'library')!;
-    return [{ ...library, current: currentPrimary === 'library' && !pages.some(({ current }) => current) }, ...pages];
+    return [{ ...library, current: currentPrimary === 'library' && pages.every(({ current }) => !current) }, ...pages];
   });
   $effect(() => {
     const workspace = currentPrimary && WORKSPACES[currentPrimary];

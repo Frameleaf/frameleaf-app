@@ -118,7 +118,7 @@ describe('LookStore (FL-2480)', () => {
     sdkMock.updateMyPreferences.mockImplementation(
       ({ userPreferencesUpdateDto: { look } }) =>
         new Promise((resolve) => {
-          answers.push(() => resolve(account({ ...preferences.look, ...look })));
+          answers.push(() => resolve(account({ ...preferences.look, view: look?.view })));
         }),
     );
     const store = new LookStore();

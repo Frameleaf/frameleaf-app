@@ -433,6 +433,7 @@
   }
   > .fl-link[data-fixed] {
     flex: 1 0 auto;
+    width: auto;
     justify-content: flex-start;
     padding: 0 var(--fl-space-3);
   }
