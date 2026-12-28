@@ -328,16 +328,16 @@
     padding-inline-start: var(--fl-space-3);
   }
   .fl-branch > .fl-link {
-    padding-inline-start: calc(var(--fl-space-3) + var(--depth, 0) * 18px);
+    padding-inline-start: calc(var(--fl-space-3) + var(--depth, 0) * var(--fl-space-4h));
   }
   .nested-branch > .fl-nested.fl-nested {
-    padding-inline-start: calc(var(--fl-space-3) + (var(--depth, 0) + 1) * 18px);
+    padding-inline-start: calc(var(--fl-space-3) + (var(--depth, 0) + 1) * var(--fl-space-4h));
   }
   .fl-twisty {
     position: absolute;
     z-index: 1;
     inset-block: 0;
-    inset-inline-start: calc(var(--fl-space-1) + var(--depth, 0) * 18px);
+    inset-inline-start: calc(var(--fl-space-1) + var(--depth, 0) * var(--fl-space-4h));
     width: 18px;
     min-width: 18px;
     min-height: 0;
