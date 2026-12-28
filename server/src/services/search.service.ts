@@ -25,6 +25,7 @@ import {
   MetadataSearchDto,
   PlacesResponseDto,
   RandomSearchDto,
+  SEARCH_FACET_DEFAULTS,
   SEARCH_FACET_DEFAULT_LIMIT,
   SMART_SEARCH_COPY_PAGE,
   SearchCityCountResponseDto,
@@ -104,6 +105,7 @@ import {
   searchWords,
   staleCursor,
   textExcerpt,
+  withoutQuotes,
 } from 'src/utils/search-everywhere.js';
 import {
   applyLockedVisibilityPolicy,
@@ -151,6 +153,26 @@ const NONSENSE_CACHE_CAPACITY = 1000;
 const DEFAULT_METADATA_PAGE_SIZE = 250;
 const DEFAULT_SMART_PAGE_SIZE = 100;
 const PLACE_RESULTS_LIMIT = 20;
+/** Facets whose values are ids, so each count comes with a name. */
+const LABELLED_FACETS = new Set([
+  SearchFacetField.People,
+  SearchFacetField.Tags,
+  SearchFacetField.Pets,
+  SearchFacetField.NamedPlaces,
+  SearchFacetField.Landmarks,
+  SearchFacetField.PersonCategories,
+  SearchFacetField.Albums,
+  SearchFacetField.AlbumSubtrees,
+]);
+/** Facets that name something with a permission of its own: an API key without it is not told (FL-2484). */
+const FACET_PERMISSIONS: Partial<Record<SearchFacetField, Permission>> = {
+  [SearchFacetField.People]: Permission.PersonRead,
+  [SearchFacetField.PersonCategories]: Permission.PersonRead,
+  [SearchFacetField.Tags]: Permission.TagRead,
+  [SearchFacetField.Albums]: Permission.AlbumRead,
+  [SearchFacetField.AlbumSubtrees]: Permission.AlbumRead,
+  [SearchFacetField.NamedPlaces]: Permission.UserRead,
+};
 const COMMUNITY_RESULTS_LIMIT = 5;
 
 @Injectable()
@@ -392,16 +414,26 @@ export class SearchService extends BaseService {
    * shared, so no owner's places are left out.
    */
   async searchFacets(auth: AuthDto, dto: SearchFacetsDto): Promise<SearchFacetsResponseDto> {
-    const { facets: requested, facetLimit, facetCovers, ...body } = dto;
+    const { facets: requested, facetLimit, facetCovers, collapseStacks, withPartners, ...body } = dto;
+    // each facet once, in the order asked, without those this API key may not read
+    const facets = [...new Set(requested ?? SEARCH_FACET_DEFAULTS)].filter((facet) => {
+      const needed = FACET_PERMISSIONS[facet];
+      return !needed || !auth.apiKey || isGranted({ requested: [needed], current: auth.apiKey.permissions });
+    });
+    const namesAlbums = facets.some((facet) => FACET_PERMISSIONS[facet] === Permission.AlbumRead);
     const facetOptions: SearchFacetOptions = {
       viewerId: auth.user.id,
-      // each facet once, in the order asked
-      facets: [...new Set(requested ?? Object.values(SearchFacetField))],
+      facets,
       limit: facetLimit ?? SEARCH_FACET_DEFAULT_LIMIT,
       suppressedPersonIds: auth.hiddenContent?.personIds ?? [],
       suppressedTagIds: auth.hiddenContent?.tagIds ?? [],
       suppressedPetIds: auth.hiddenContent?.petIds ?? [],
+      ...(namesAlbums && {
+        suppressedAlbumIds: await this.hiddenPartnerAlbumIds(auth.user.id),
+        lockedAlbums: !auth.oauthApp && getLockedOwnerId(auth) === auth.user.id,
+      }),
       covers: facetCovers ?? false,
+      library: { collapseStacks, withPartners },
     };
 
     // the total comes from the facet statement itself: one scan of the matched assets, not two
@@ -425,9 +457,7 @@ export class SearchService extends BaseService {
         counts: rows
           .filter((row) => row.field === fieldName)
           .map(({ value, label, count, coverAssetId }) => ({
-            ...([SearchFacetField.People, SearchFacetField.Tags, SearchFacetField.Pets].includes(fieldName)
-              ? { value, label, count }
-              : { value, count }),
+            ...(LABELLED_FACETS.has(fieldName) ? { value, label, count } : { value, count }),
             // only when asked for (Explore's cards): the newest match, inside the same scope as the count
             ...(facetOptions.covers && { coverAssetId }),
           })),
@@ -437,7 +467,8 @@ export class SearchService extends BaseService {
 
   /** FL-49: the search body's matches per local capture day, month or year (the palette's date histogram) */
   async searchHistogram(auth: AuthDto, dto: SearchHistogramDto): Promise<SearchHistogramResponseDto> {
-    const { granularity, ...body } = dto;
+    const { granularity, collapseStacks, withPartners, ...body } = dto;
+    const library = { collapseStacks, withPartners };
     let buckets: Array<{ date: string; count: number }>;
     if (isNewShapeRequest(body)) {
       const { filter, scope } = await this.resolveSearchScopeV3(auth, body);
@@ -445,9 +476,14 @@ export class SearchService extends BaseService {
         { filter, ...getPrivacyQueryOptions(auth, body.suppressedOnly), imageEnrichment: body.imageEnrichment },
         scope,
         granularity,
+        library,
       );
     } else {
-      buckets = await this.searchRepository.searchHistogram(this.getLegacyStatisticsOptions(auth, body), granularity);
+      buckets = await this.searchRepository.searchHistogram(
+        this.getLegacyStatisticsOptions(auth, body),
+        granularity,
+        library,
+      );
     }
 
     return { granularity, total: buckets.reduce((sum, { count }) => sum + count, 0), buckets };
@@ -835,6 +871,7 @@ export class SearchService extends BaseService {
     const timings = startTimings();
     const { machineLearning, reverseGeocoding } = await this.getConfig({ withCache: false });
     const terms = searchWords(dto.query);
+    const plain = withoutQuotes(dto.query);
     const run = async <T>(kind: SearchMatchKind, look: () => Promise<KindResult<T>>): Promise<KindResult<T>> => {
       if (cursor && (cursor.skipped & matchKindBits([kind])) !== 0) {
         return { status: cursor.status[kind], found: null };
@@ -848,7 +885,7 @@ export class SearchService extends BaseService {
     };
     const [shows, names, places, spoken, cameras] = await Promise.all([
       run(SearchMatchKind.Shows, () => this.findShown(auth, dto, search, machineLearning, cursor)),
-      run(SearchMatchKind.Names, () => this.findNamed(auth, dto.query, terms)),
+      run(SearchMatchKind.Names, () => this.findNamed(auth, plain, terms)),
       run(SearchMatchKind.Places, () => this.findPlaces(auth, terms, reverseGeocoding.enabled)),
       run(SearchMatchKind.Spoken, () => this.findSpoken(auth, dto.query, search.options, cursor)),
       run(SearchMatchKind.Camera, () => this.findCameras(terms)),
@@ -878,7 +915,7 @@ export class SearchService extends BaseService {
     }
 
     const hits: EverywhereHits = {
-      words: dto.query,
+      words: plain,
       mediaLocation: resolve(StorageCore.getMediaLocation()),
       shows: shows.found?.hits ?? [],
       closeUpTo: shows.found?.closeUpTo ?? null,
