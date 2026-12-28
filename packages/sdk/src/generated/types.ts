@@ -25159,7 +25159,7 @@ export type EverywhereSearchDto = {
   cursor?: string;
   /** Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out */
   filter?: SearchFilter;
-  /** Return only photos found in one of these. Counts are still given for every kind */
+  /** Return only photos found in one of these; `fileName` includes the folders the files are in. Counts are still given for every kind */
   foundIn?: SearchMatchKind[];
   imageEnrichment?: ImageEnrichmentFilter;
   /** Search language code */
@@ -25197,6 +25197,8 @@ export type EverywhereSearchItemDto = {
 export type SearchMatchDto = {
   /** Spoken words: when they end in the video */
   endMs?: number;
+  /** File names: the folder the words were found in, when they were not in the file name */
+  folder?: string;
   kind: SearchMatchKind;
   /** Spoken words: when they start in the video */
   startMs?: number;
