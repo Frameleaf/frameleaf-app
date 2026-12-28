@@ -130,7 +130,7 @@
 
   onMount(() => {
     if (mode === 'page') {
-      void atlas.load();
+      void atlas.load(false);
     }
     // The stops of a trip may hold photos that have just been locked.
     return onLibraryAccessChange(() => {

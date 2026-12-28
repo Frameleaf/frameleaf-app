@@ -3,7 +3,6 @@ import type {
   MapAttractionResponseDto,
   MapPlaceTownDto,
   MapTownResponseDto,
-  MetadataSearchDto,
   SearchFilter,
   SearchLandmarkResponseDto,
   UserPlaceResponseDto,
@@ -196,8 +195,6 @@ export const yoursItem = (place: UserPlaceResponseDto, where: string, detail?: Y
   choice: { namedPlaceId: place.id },
   filter: { namedPlaceIds: { any: [place.id] } },
 });
-
-export const atlasQuery = (filter: SearchFilter): MetadataSearchDto => ({ filter });
 
 /** Places the search box finds: by name first of all, and a town by its region or country too. */
 export const findAtlas = (items: AtlasItem[], text: string) =>

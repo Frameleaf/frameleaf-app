@@ -103,7 +103,7 @@
   let every = $state<Record<string, boolean>>({});
 
   onMount(() => {
-    void atlas.load();
+    void atlas.load(true);
     // The trips; the server makes them, and they may be here already.
     void memoryManager.refresh();
     searchAssetStatistics({
@@ -375,7 +375,7 @@
 
   const retry = async () => {
     retrying = true;
-    await atlas.load();
+    await atlas.load(true);
     retrying = false;
   };
 

@@ -231,8 +231,8 @@
     padding-block-start: 0.75rem;
     border-block-start: 1px solid var(--fl-border);
     color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-    line-height: 1.5;
+    font-size: 0.8125rem;
+    line-height: 1.6;
   }
   .fm-show-less {
     margin-block-start: 0.5rem;

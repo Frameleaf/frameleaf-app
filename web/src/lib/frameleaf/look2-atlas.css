@@ -83,7 +83,7 @@
     height: 100%;
     min-height: 0;
   }
-  > :is(a, button) {
+  > :is(a, button):not(.fl2-al-more) {
     position: absolute;
     inset: 0;
     z-index: 5;
@@ -94,7 +94,7 @@
     background: none;
     cursor: pointer;
   }
-  > :is(a, button):focus-visible {
+  > :is(a, button):not(.fl2-al-more):focus-visible {
     outline-offset: -3px;
   }
 }
@@ -156,7 +156,7 @@
   /* The photo fades over black by itself: a dark layer on top leaves bright specks at the round corners. */
   background: #000; /* fl-tokens-allow: what the photo fades into, in both themes */
 
-  > :is(a, button) {
+  > :is(a, button):not(.fl2-al-more) {
     position: relative;
     display: block;
     width: 100%;
@@ -168,10 +168,10 @@
     text-align: start;
     cursor: pointer;
   }
-  > :is(a, button):focus-visible {
+  > :is(a, button):not(.fl2-al-more):focus-visible {
     outline-offset: -3px;
   }
-  > :is(a, button) > img {
+  > :is(a, button):not(.fl2-al-more) > img {
     display: block;
     width: 100%;
     height: 100%;
@@ -180,7 +180,7 @@
     -webkit-mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 28%)); /* fl-tokens-allow: mask */
     mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 28%)); /* fl-tokens-allow: mask */
   }
-  > :is(a, button) > span:last-child {
+  > :is(a, button):not(.fl2-al-more) > span:last-child {
     position: absolute;
     inset: auto 0 0;
     display: grid;
@@ -673,6 +673,7 @@
   align-items: center;
   gap: var(--fl-space-3);
   box-sizing: border-box;
+  width: max-content;
   max-width: calc(100% - 32px);
   padding: var(--fl-space-2h);
   border-radius: var(--fl-shape-card);
@@ -809,4 +810,8 @@
   .fl2-al-tabs a {
     height: 40px;
   }
+}
+.fl2-map.fl2-map .settings legend {
+  letter-spacing: 0;
+  text-transform: none;
 }

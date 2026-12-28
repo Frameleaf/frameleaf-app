@@ -62,6 +62,8 @@ class Atlas {
   /** Moves when the library locks or unlocks: an answer from before must not land after, and a place is read again. */
   access = $state(0);
   #watching = false;
+  /** Highlights and Then and Now are only on the Places page, so the map never waits for them. */
+  #forPage = false;
 
   landmarks = $derived(landmarkItems(this.#visited));
   /** Those inside a resort too: the map tells them apart, and so does a link to one. */
@@ -92,7 +94,9 @@ class Atlas {
     );
   }
 
-  async load(): Promise<void> {
+  /** `page`: the Places page, which also shows highlights and Then and Now. */
+  async load(page = this.#forPage): Promise<void> {
+    this.#forPage = page;
     untrack(() => this.#watch());
     const generation = ++this.#generation;
     const current = () => generation === this.#generation;
@@ -105,8 +109,8 @@ class Atlas {
     void namedPlaces.load();
     const extras = [
       put(getMapAttractions({ take: NEARBY }), (found) => (this.nearby = (found ?? []).map((item) => nearItem(item)))),
-      put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
-      put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
+      page && put(getMapHighlights(), (highlights) => (this.highlights = highlights)),
+      page && put(getMapThenAndNow({ take: 1 }), (pairs) => (this.pair = pairs?.[0])),
     ];
     try {
       const [towns] = await Promise.all([

@@ -1234,7 +1234,7 @@
       class="fl-map-canvas"
       attributionControl={false}
       diffStyleUpdates={true}
-      minZoom={MIN_ZOOM}
+      minZoom={mode === 'still' ? 0 : MIN_ZOOM}
       maxZoom={MAX_ZOOM}
       onerror={(event) => {
         // FL-193: attached here, not inside onload, so a style or tile fetch that fails before the
