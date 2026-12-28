@@ -1,9 +1,10 @@
 <script lang="ts">
   import { appPath } from '$lib/utils/base-path';
-  import { LibraryScope, type AlbumResponseDto } from '@frameleaf/sdk';
+  import { LibraryScope, LookFeature, type AlbumResponseDto } from '@frameleaf/sdk';
   import { libraryUploadScope } from '$lib/frameleaf/search-context';
   import { page } from '$app/state';
   import { currentTab, showsTabBar, type TabBarId } from '$lib/frameleaf/navigation';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
   import '$lib/frameleaf/tokens.css';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -49,7 +50,9 @@
   const memories = $derived(
     authManager.authenticated &&
       authManager.preferences.memories.enabled &&
-      authManager.preferences.memories.sidebarWeb,
+      (look.isV2
+        ? !look.layoutOf(look.view)?.lists.hidden.includes(LookFeature.Memories)
+        : authManager.preferences.memories.sidebarWeb),
   );
   const TABS = $derived(
     ALL_TABS.filter(

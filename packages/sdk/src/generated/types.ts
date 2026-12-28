@@ -426,6 +426,7 @@ import type {
   LogoPosition,
   LogoVariant,
   LookDesign,
+  LookFeature,
   LookView,
   LookWorkspace,
   MachineLearningHardwareAcceleration,
@@ -6213,9 +6214,48 @@ export type LockedPinResponse = {
 
 export type LookResponse = {
   design: LookDesign;
+  layouts: LookLayoutsResponse;
   /** The workspaces this account has opened */
   used: LookWorkspace[];
   view: LookView;
+};
+
+/** How each view of Frameleaf 2.0 is arranged */
+export type LookLayoutsResponse = {
+  advanced: LookLayoutResponse;
+  everyday: LookLayoutResponse;
+};
+
+export type LookLayoutResponse = {
+  /** How many top-level albums the sidebar lists: 0 lists none, -1 every one */
+  albumsCount: number;
+  /** Whether the sidebar shows All Albums */
+  allAlbums: boolean;
+  lists: LookListsResponse;
+  /** How many recently opened albums the sidebar lists */
+  recentAlbumsCount: number;
+  /** The order of the sidebar sections. Names every section once */
+  sectionOrder: SidebarSection[];
+  /** How many shared spaces the sidebar lists: 0 lists none, -1 every one */
+  spacesCount: number;
+};
+
+/** The features in each place, in order. Names every feature once */
+export type LookListsResponse = {
+  /** The top bar, beside Library */
+  bar: LookFeature[];
+  /** The Explore and Tools section */
+  explore: LookFeature[];
+  /** The bottom of the sidebar, beside Settings */
+  foot: LookFeature[];
+  /** Only in search */
+  hidden: LookFeature[];
+  /** The main list, under Library */
+  main: LookFeature[];
+  /** The Shared section */
+  shared: LookFeature[];
+  /** Workspaces that join the top bar once they have been opened */
+  used: LookFeature[];
 };
 
 export type MemoriesResponse = {
@@ -6590,9 +6630,48 @@ export type LockedPinUpdate = {
 
 export type LookUpdate = {
   design?: LookDesign;
+  layouts?: LookLayoutsUpdate;
   /** The workspaces this account has opened. They join the Everyday menu */
   used?: LookWorkspace[];
   view?: LookView;
+};
+
+/** How each view of Frameleaf 2.0 is arranged */
+export type LookLayoutsUpdate = {
+  advanced?: LookLayoutUpdate;
+  everyday?: LookLayoutUpdate;
+};
+
+export type LookLayoutUpdate = {
+  /** How many top-level albums the sidebar lists: 0 lists none, -1 every one */
+  albumsCount?: number;
+  /** Whether the sidebar shows All Albums */
+  allAlbums?: boolean;
+  lists?: LookListsUpdate;
+  /** How many recently opened albums it lists */
+  recentAlbumsCount?: number;
+  /** The order of the sidebar sections */
+  sectionOrder?: string[];
+  /** How many shared spaces the sidebar lists: 0 lists none, -1 every one */
+  spacesCount?: number;
+};
+
+/** The features in each place, in order. Each is kept once, unknown names are dropped, and one that is missing goes to its usual place */
+export type LookListsUpdate = {
+  /** The top bar, beside Library; five at most */
+  bar: string[];
+  /** The Explore and Tools section */
+  explore: string[];
+  /** The bottom of the sidebar, beside Settings */
+  foot: string[];
+  /** Only in search */
+  hidden: string[];
+  /** The main list, under Library */
+  main: string[];
+  /** The Shared section */
+  shared: string[];
+  /** Workspaces that join the top bar once they have been opened */
+  used: string[];
 };
 
 export type MemoriesUpdate = {

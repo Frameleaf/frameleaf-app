@@ -14,6 +14,7 @@
   import { openAboutDialog, openSupportDialog } from '$lib/frameleaf/system-dialogs';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { dev } from '$app/env';
+  import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { getCloudMlStatus, LookDesign, LookView } from '@frameleaf/sdk';
   import { Icon, modalManager, Theme, themeManager } from '@frameleaf/ui';
@@ -27,6 +28,7 @@
     mdiCogOutline,
     mdiCreationOutline,
     mdiHandHeartOutline,
+    mdiHelpCircleOutline,
     mdiImageFrame,
     mdiImageMultipleOutline,
     mdiInformationOutline,
@@ -424,6 +426,14 @@
       {/if}
 
       <hr />
+
+      <!-- 2.0's top bar has no Help button (FL-2481). -->
+      {#if look.shell}
+        <button type="button" role="menuitem" class="fl-item" onclick={() => run(() => (helpPanel.open = true))}>
+          <Icon icon={mdiHelpCircleOutline} size="1.125em" aria-hidden={true} />
+          <span>{$t('frameleaf_help_panel_open')}</span>
+        </button>
+      {/if}
 
       <button type="button" role="menuitem" class="fl-item" onclick={() => void openSupport()}>
         <Icon icon={mdiLifebuoy} size="1.125em" aria-hidden={true} />

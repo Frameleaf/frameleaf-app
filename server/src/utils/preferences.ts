@@ -3,10 +3,18 @@ import { get, isEqual, isNil, set } from 'lodash-es';
 import { createHash } from 'node:crypto';
 import { SAVED_SEARCH_MAX_COUNT, type UserPreferencesUpdateDto } from 'src/dtos/user-preferences.dto.js';
 import { AssetOrder, UserMetadataKey } from 'src/enum.js';
-import { DeepPartial, SIDEBAR_SECTIONS, SavedSearch, UserMetadataItem, UserPreferences } from 'src/types.js';
+import {
+  DeepPartial,
+  LOOK_VIEWS,
+  SIDEBAR_SECTIONS,
+  SavedSearch,
+  UserMetadataItem,
+  UserPreferences,
+} from 'src/types.js';
 import { DEFAULT_AUTO_STACK_SUFFIXES } from 'src/utils/auto-stack.js';
 import { DecimalSize } from 'src/utils/bytes.js';
 import { emptySuppressionPreferences } from 'src/utils/hidden-content.js';
+import { lookLayoutOf } from 'src/utils/look-layout.js';
 import { getKeysDeep } from 'src/utils/misc.js';
 import {
   type NotificationText,
@@ -198,6 +206,7 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
     design: 'classic',
     view: 'everyday',
     used: [],
+    layouts: { everyday: null, advanced: null },
   },
   topNav: {
     boards: true,
@@ -464,6 +473,11 @@ export const mergePreferences = (
   const previousSkipDeleted = { ...preferences.backup.skipDeleted };
   for (const path of getKeysDeep(sanitized)) {
     set(preferences, path, get(sanitized, path));
+  }
+  for (const view of LOOK_VIEWS) {
+    if (sanitized.look?.layouts?.[view]) {
+      preferences.look.layouts[view] = lookLayoutOf(preferences, view);
+    }
   }
 
   const maxReuploadTimestamp = Date.now() + TRASH_REUPLOAD_WINDOW_MS;

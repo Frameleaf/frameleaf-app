@@ -5,6 +5,11 @@
 let selection: (() => string[] | undefined) | undefined;
 let refused: (() => void) | undefined;
 let dragged: string[] | null = null;
+/** A month or a year being dragged: what is in it is asked for only when it lands on an album. */
+let period: (() => Promise<string[]>) | null = null;
+
+/** For styles: the page is told a moment after the drag starts, so nothing changes under the pointer first. */
+const tellPage = () => setTimeout(() => holdsPhotos() && (document.documentElement.dataset.photosHeld = ''), 0);
 
 /** The grid on screen says what is selected; returns its undo, for when it leaves. */
 export const providePhotoSelection = (get: () => string[] | undefined, onRefused?: () => void) => {
@@ -29,16 +34,35 @@ export const startPhotoDrag = (event: DragEvent, assetId: string) => {
     return;
   }
   dragged = selected.includes(assetId) ? [...selected] : [assetId];
+  hold(event, dragged.length);
+};
+
+const hold = (event: DragEvent, count: number) => {
+  tellPage();
   if (event.dataTransfer) {
     // copy into an album in the sidebar, or move within an album's own order (FL-869)
     event.dataTransfer.effectAllowed = 'copyMove';
     // a type of its own: a browser needs some data to start a drag, and text would be typed into a field it lands on
-    event.dataTransfer.setData('application/x-frameleaf-photos', String(dragged.length));
+    event.dataTransfer.setData('application/x-frameleaf-photos', String(count));
   }
+};
+
+/** Dragging a whole month or year (its card) takes everything in it. */
+export const startPeriodDrag = (event: DragEvent, count: number, load: () => Promise<string[]>) => {
+  period = load;
+  hold(event, count);
 };
 
 export const endPhotoDrag = () => {
   dragged = null;
+  period = null;
+  delete document.documentElement.dataset.photosHeld;
 };
+
+/** Photos are being dragged, one by one or as a whole period. */
+export const holdsPhotos = () => !!dragged || !!period;
+
+/** Everything held, read from the server first for a whole period. */
+export const heldPhotos = async (): Promise<string[]> => dragged ?? (await period?.()) ?? [];
 
 export const draggedPhotos = () => dragged;

@@ -1465,6 +1465,90 @@
       "v2"
     ]
   },
+  "preferences.look.layouts.advanced.albumsCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
+  "preferences.look.layouts.advanced.allAlbums": {
+    "type": "boolean"
+  },
+  "preferences.look.layouts.advanced.lists.bar": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.lists.explore": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.lists.foot": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.lists.hidden": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.lists.main": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.lists.shared": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.lists.used": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.recentAlbumsCount": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 10
+  },
+  "preferences.look.layouts.advanced.sectionOrder": {
+    "type": "array"
+  },
+  "preferences.look.layouts.advanced.spacesCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
+  "preferences.look.layouts.everyday.albumsCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
+  "preferences.look.layouts.everyday.allAlbums": {
+    "type": "boolean"
+  },
+  "preferences.look.layouts.everyday.lists.bar": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.lists.explore": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.lists.foot": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.lists.hidden": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.lists.main": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.lists.shared": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.lists.used": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.recentAlbumsCount": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 10
+  },
+  "preferences.look.layouts.everyday.sectionOrder": {
+    "type": "array"
+  },
+  "preferences.look.layouts.everyday.spacesCount": {
+    "type": "integer",
+    "minimum": -1,
+    "maximum": 1000
+  },
   "preferences.look.used": {
     "type": "array",
     "itemEnum": [

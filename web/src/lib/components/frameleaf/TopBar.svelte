@@ -17,8 +17,11 @@
   import {
     buildPrimaryDestinations,
     currentPrimaryDestination,
+    isDestinationCurrent,
+    type PrimaryDestinationId,
     topNavOptionsFromPreferences,
   } from '$lib/frameleaf/navigation';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { sessionAccess, trackSessionModals } from '$lib/frameleaf/session-access.svelte';
   import { requestSessionLock } from '$lib/frameleaf/session-lock';
   import '$lib/frameleaf/tokens.css';
@@ -33,7 +36,7 @@
   import { handlePromiseError } from '$lib/utils';
   import { readAuthStatus } from '$lib/utils/auth-status-read';
   import { isAlbumsRoute, isLockedFolderRoute } from '$lib/utils/navigation';
-  import { LibraryScope, type AlbumResponseDto } from '@frameleaf/sdk';
+  import { LibraryScope, type LookFeature, LookWorkspace, type AlbumResponseDto } from '@frameleaf/sdk';
   import { Icon, IconButton, modalManager, Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import {
     mdiBellOutline,
@@ -44,11 +47,17 @@
     mdiMoonWaningCrescent,
     mdiWhiteBalanceSunny,
   } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { MediaQuery } from 'svelte/reactivity';
 
   trackSessionModals(modalManager);
+
+  const WORKSPACES: Partial<Record<PrimaryDestinationId, LookWorkspace>> = {
+    pro: LookWorkspace.Boards,
+    studio: LookWorkspace.Studio,
+    clients: LookWorkspace.Clients,
+  };
 
   /**
    * Frameleaf top bar (FL-30), ported from the prototype's `App.jsx` header.
@@ -88,6 +97,32 @@
       topNavOptionsFromPreferences(authManager.authenticated ? authManager.preferences : undefined),
     ),
   );
+  /**
+   * Frameleaf 2.0 (FL-2481): the menu is Library and what the account put in the top bar, and goes when that is
+   * Library alone. Boards, Studio and Clients can join it once they have been opened.
+   */
+  const shell = $derived(look.shell);
+  const navDestinations = $derived.by(() => {
+    if (!shell) {
+      return primaryDestinations.map((item) => ({ ...item, current: currentPrimary === item.id }));
+    }
+    const { bar } = shell.look2Places;
+    if (bar.length === 0) {
+      return [];
+    }
+    const pages = bar.map((item) => ({
+      ...item,
+      current: item.id === 'boards' ? currentPrimary === 'pro' : isDestinationCurrent(new URL(page.url.href), item),
+    }));
+    const library = primaryDestinations.find(({ id }) => id === 'library')!;
+    return [{ ...library, current: currentPrimary === 'library' && pages.every(({ current }) => !current) }, ...pages];
+  });
+  $effect(() => {
+    const workspace = currentPrimary && WORKSPACES[currentPrimary];
+    if (shell && workspace) {
+      untrack(() => look.noteUsed(workspace));
+    }
+  });
   /** apple-style.css: phones show the Frameleaf symbol only. */
   const phone = new MediaQuery('max-width: 700px');
   const proContext = $derived(
@@ -306,29 +341,39 @@
           href={Route.photos()}
           aria-label={$t('frameleaf_brand_name')}
         >
-          <FrameleafLogo
-            variant={mediaQueryManager.isFullSidebar && !phone.current ? 'inline' : 'icon'}
-            theme={appTheme}
-            decorative
-            custom={serverLogo()}
-            class="h-8"
-          />
+          {#if shell && !serverLogo()}
+            <shell.Look2Logo />
+          {:else}
+            <FrameleafLogo
+              variant={mediaQueryManager.isFullSidebar && !phone.current ? 'inline' : 'icon'}
+              theme={appTheme}
+              decorative
+              custom={serverLogo()}
+              class="h-8"
+            />
+          {/if}
         </a>
       </div>
 
       <!-- The prototype's `.primary-nav`: the workspaces, text only, in this order. -->
-      <nav class="fl-primary-nav" aria-label={$t('frameleaf_primary_navigation')}>
-        {#each primaryDestinations as destination (destination.id)}
-          <a
-            href={destination.href}
-            data-sveltekit-preload-data="hover"
-            class:fl-current={currentPrimary === destination.id}
-            aria-current={currentPrimary === destination.id ? 'page' : undefined}
-          >
-            {$t(destination.labelKey)}
-          </a>
-        {/each}
-      </nav>
+      {#if navDestinations.length > 0}
+        <nav class="fl-primary-nav" aria-label={$t('frameleaf_primary_navigation')}>
+          {#each navDestinations as destination (destination.id)}
+            <a
+              href={destination.href}
+              data-sveltekit-preload-data="hover"
+              class:fl-current={destination.current}
+              aria-current={destination.current ? 'page' : undefined}
+              {...shell && destination.id !== 'library'
+                ? shell.look2Places.pageAttrs(destination.id as LookFeature, false)
+                : {}}
+              data-fixed={shell && destination.id === 'library' ? 'library' : undefined}
+            >
+              {$t(destination.labelKey)}
+            </a>
+          {/each}
+        </nav>
+      {/if}
     </div>
 
     <!--
@@ -356,18 +401,20 @@
       <ActivityIndicator />
 
       <!-- FL-489: help for this screen, every help article and Ask Frameleaf (frameleaf-prototype #5). -->
-      <button
-        type="button"
-        class="fl-topbar-button fl-help-button"
-        onclick={() => (helpPanel.open = true)}
-        title={$t('frameleaf_help_panel_open')}
-        aria-label={$t('frameleaf_help_panel_open')}
-        aria-haspopup="dialog"
-        aria-expanded={helpPanel.open}
-        data-testid="help-button"
-      >
-        <Icon icon={mdiHelpCircleOutline} size="20" aria-hidden="true" />
-      </button>
+      {#if !shell}
+        <button
+          type="button"
+          class="fl-topbar-button fl-help-button"
+          onclick={() => (helpPanel.open = true)}
+          title={$t('frameleaf_help_panel_open')}
+          aria-label={$t('frameleaf_help_panel_open')}
+          aria-haspopup="dialog"
+          aria-expanded={helpPanel.open}
+          data-testid="help-button"
+        >
+          <Icon icon={mdiHelpCircleOutline} size="20" aria-hidden="true" />
+        </button>
+      {/if}
       {#if helpPanel.open}
         <!-- Loaded on first use: the panel, its Markdown renderer and sanitizer stay out of every page's bundle (FL-139). -->
         {#await import('$lib/components/frameleaf/HelpPalette.svelte') then { default: HelpPalette }}
@@ -412,35 +459,44 @@
         {/if}
       </div>
 
-      <div class="fl-locked-control" class:is-revealed={isElevated}>
-        <button
-          type="button"
-          class="fl-locked-toggle"
-          disabled={isSessionLoading}
-          onclick={toggleSession}
-          title={lockedLabel}
-          aria-label={lockedLabel}
-        >
-          <Icon icon={isElevated ? mdiLockOpenVariantOutline : mdiLockOutline} size="18" aria-hidden="true" />
-          <span class="fl-locked-state"
-            >{isElevated ? $t('frameleaf_locked_revealed_short') : $t('frameleaf_locked')}</span
+      <!-- 2.0: Help and Locked are in the account menu, so the bar keeps to what is used every day. -->
+      {#if !shell}
+        <div class="fl-locked-control" class:is-revealed={isElevated}>
+          <button
+            type="button"
+            class="fl-locked-toggle"
+            disabled={isSessionLoading}
+            onclick={toggleSession}
+            title={lockedLabel}
+            aria-label={lockedLabel}
           >
-        </button>
-        <!-- SHELL-P6 (styles.css "Topbar: Locked becomes an icon-only control"): no "Open Locked"
+            <Icon icon={isElevated ? mdiLockOpenVariantOutline : mdiLockOutline} size="18" aria-hidden="true" />
+            <span class="fl-locked-state"
+              >{isElevated ? $t('frameleaf_locked_revealed_short') : $t('frameleaf_locked')}</span
+            >
+          </button>
+          <!-- SHELL-P6 (styles.css "Topbar: Locked becomes an icon-only control"): no "Open Locked"
              chevron here; the account menu and the rail carry it. -->
-      </div>
+        </div>
+      {/if}
 
       <!-- The prototype's theme Button (App.jsx): a bordered `.button`, 36px square in the bar. On a
            desktop it lives in the account menu instead (approved design, 2026-11-04); phones keep it here. -->
-      <button
-        type="button"
-        class="fl-topbar-button fl-topbar-theme"
-        onclick={() => themeManager.toggle()}
-        title={themeLabel}
-        aria-label={themeLabel}
-      >
-        <Icon icon={appTheme === 'dark' ? mdiWhiteBalanceSunny : mdiMoonWaningCrescent} size="20" aria-hidden="true" />
-      </button>
+      {#if !shell}
+        <button
+          type="button"
+          class="fl-topbar-button fl-topbar-theme"
+          onclick={() => themeManager.toggle()}
+          title={themeLabel}
+          aria-label={themeLabel}
+        >
+          <Icon
+            icon={appTheme === 'dark' ? mdiWhiteBalanceSunny : mdiMoonWaningCrescent}
+            size="20"
+            aria-hidden="true"
+          />
+        </button>
+      {/if}
 
       <AccountMenu
         {isElevated}

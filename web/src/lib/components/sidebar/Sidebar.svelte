@@ -2,6 +2,7 @@
   import { clickOutside } from '$lib/actions/click-outside';
   import { focusTrap } from '$lib/actions/focus-trap';
   import { menuButtonId } from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { sidebarCollapsed } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
@@ -24,7 +25,7 @@
   const colorScheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const isHidden = $derived(!sidebarStore.isOpen && !mediaQueryManager.isFullSidebar);
   const isDrawerOpen = $derived(sidebarStore.isOpen && !mediaQueryManager.isFullSidebar);
-  const isCollapsed = $derived($sidebarCollapsed && mediaQueryManager.isFullSidebar);
+  const isCollapsed = $derived($sidebarCollapsed && look.canCollapseRail && mediaQueryManager.isFullSidebar);
 
   const toggleCollapsed = () => {
     $sidebarCollapsed = !$sidebarCollapsed;
