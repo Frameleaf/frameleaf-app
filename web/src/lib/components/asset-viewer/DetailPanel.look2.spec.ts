@@ -6,7 +6,7 @@ import {
   type LookResponse,
   type ServerFeaturesDto,
 } from '@frameleaf/sdk';
-import { cleanup, render, waitFor } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import type { Mock } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -205,6 +205,20 @@ describe('Info in Frameleaf 2.0', () => {
     expect([...document.querySelectorAll<HTMLDetailsElement>('details[data-fold]')].some((fold) => fold.open)).toBe(
       false,
     );
+  });
+
+  it('has the button to write the description again in its heading, and in classic under the field', async () => {
+    const asset = { ...items[0][1], exifInfo: { ...items[0][1].exifInfo, description: '' } } as AssetResponseDto;
+    const inHeading = () =>
+      !!screen.getByRole('button', { name: 'Rewrite description with AI' }).closest('.fl-info-heading-row');
+    wear(LookDesign.V2, LookView.Everyday);
+    await facts(asset);
+    expect(inHeading()).toBe(true);
+    expect(screen.queryByTestId('frameleaf-enrichment-description')).toBeNull();
+    cleanup();
+    wear(LookDesign.Classic, LookView.Everyday);
+    await facts(asset);
+    expect(inHeading()).toBe(false);
   });
 
   it('keeps the rating, tags and title open in Advanced', async () => {

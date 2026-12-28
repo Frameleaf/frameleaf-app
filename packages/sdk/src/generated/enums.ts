@@ -1917,6 +1917,12 @@ export enum AlbumFolderVersions {
   Each = "each",
 }
 
+export enum FolderAlbumSubfolderRule {
+  Join = "join",
+  Own = "own",
+  Skip = "skip",
+}
+
 export enum LibraryItemKind {
   Asset = "asset",
   Bookmark = "bookmark",
@@ -3975,12 +3981,6 @@ export enum FolderAlbumShape {
   Level = "level",
 }
 
-export enum FolderAlbumSubfolderRule {
-  Join = "join",
-  Own = "own",
-  Skip = "skip",
-}
-
 /** Scan phase */
 export enum LibraryScanPhase {
   Crawl = "crawl",
@@ -6017,6 +6017,7 @@ export enum SearchSuggestionType {
   Country = "country",
   State = "state",
   City = "city",
+  Community = "community",
   CameraMake = "camera-make",
   CameraModel = "camera-model",
   CameraLensModel = "camera-lens-model",

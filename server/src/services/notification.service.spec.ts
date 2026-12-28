@@ -805,7 +805,7 @@ function suiteBlock_1() {
   }
   describe('onSharedSpaceReply', () => {
     it('tells the author of the answered comment in the app only, never by email', async () => {
-      const album = AlbumFactory.create({ albumName: 'Family' });
+      const album = AlbumFactory.create({ albumName: 'Family', kind: AlbumKind.Space });
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
       mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
 
@@ -833,6 +833,27 @@ function suiteBlock_1() {
       );
       expect(mocks.websocket.clientSend).toHaveBeenCalledWith('on_notification', '42', expect.anything());
       expect(mocks.job.queue).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [AlbumKind.Space, NotificationType.SharedSpaceMention, 'Mentioned in a shared space'],
+      [AlbumKind.Album, NotificationType.AlbumUpdate, 'Mentioned in an album'],
+    ])('says where somebody was mentioned: %s', async (kind, type, title) => {
+      const album = AlbumFactory.create({ albumName: 'Family', kind });
+      mocks.album.getById.mockResolvedValue(getForAlbum(album));
+      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent);
+
+      await sut.onSharedSpaceMention({
+        id: album.id,
+        assetId: null,
+        activityId: 'c',
+        userIds: ['42'],
+        senderName: 'Bo',
+      });
+
+      expect(mocks.notification.create).toHaveBeenCalledWith(expect.objectContaining({ userId: '42', type, title }));
+      const { data } = mocks.notification.create.mock.calls[0][0];
+      expect(JSON.parse(data as string).about).toBe(kind === AlbumKind.Album ? 'mention' : undefined);
     });
 
     it('does nothing once the space is gone', async () => {

@@ -22,6 +22,7 @@ import {
   AlbumCover,
   AlbumDescendantCountResponseDto,
   AlbumFoldersResponseDto,
+  AlbumFoldersUndoDto,
   AlbumFoldersUpdateDto,
   AlbumHierarchyResponseDto,
   AlbumIconCatalogueResponseDto,
@@ -84,6 +85,7 @@ import {
 } from 'src/services/partner-copy.service.js';
 import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import {
+  type AlbumFolderChoices,
   type VersionViewer,
   albumFolderView,
   folderDisplay,
@@ -1067,6 +1069,7 @@ export class AlbumService extends BaseService {
       throw new ForbiddenException("Only the library's owner chooses how its folders show");
     }
     const { applyToLibrary, ...choices } = dto;
+    const undo: AlbumFoldersUndoDto = { choices: link.displayChoices };
     const saved = resolveAlbumFolderChoices(choices);
     const before = await this.getFolders(auth, id);
     const insideBefore = before.folders
@@ -1078,6 +1081,7 @@ export class AlbumService extends BaseService {
       const library = await this.libraryRepository.get(link.libraryId);
       if (library) {
         const options = resolveFolderAlbumOptions(library.folderAlbumOptions);
+        undo.library = { choices: link.libraryDisplay, subfolders: options.subfolders };
         const subfolders = Object.fromEntries(
           Object.entries(options.subfolders).filter(([name]) => !(name.toLowerCase() in subfolderRulesOf(saved))),
         );
@@ -1085,16 +1089,7 @@ export class AlbumService extends BaseService {
           folderAlbumOptions: { ...options, subfolders: { ...subfolders, ...subfolderRulesOf(saved) } },
         });
       }
-      for (const other of await this.albumRepository.getFolderAlbumsFollowingLibrary(link.libraryId)) {
-        if (other.albumId !== id) {
-          await refreshAlbumFolderVersions(this.albumRepository, other.albumId, other.folderPath, saved);
-          await this.eventRepository.emit('AlbumUpdate', {
-            id: other.albumId,
-            userIds: [auth.user.id],
-            recipientIds: [],
-          });
-        }
-      }
+      await this.refreshLibraryFollowers(auth, link.libraryId, id, saved);
       await this.jobRepository.queue({ name: JobName.LibraryFolderAlbumSync, data: { id: link.libraryId } });
     } else {
       await this.albumRepository.setFolderAlbumChoices(link.id, saved);
@@ -1106,7 +1101,52 @@ export class AlbumService extends BaseService {
         await this.jobRepository.queue({ name: JobName.LibraryFolderAlbumSync, data: { id: link.libraryId } });
       }
     }
+    return { ...(await this.getFolders(auth, id)), undo };
+  }
+
+  /**
+   * FL-2485: puts back what a save of `updateFolders` replaced: the album's own choices, or having none, and after
+   * `applyToLibrary` the library's choices and rules too. The same person, the same rights.
+   */
+  async undoFolders(auth: AuthDto, id: string, dto: AlbumFoldersUndoDto): Promise<AlbumFoldersResponseDto> {
+    await this.requireAccess({ auth, permission: Permission.AlbumUpdate, ids: [id] });
+    const link = await this.requireFolderAlbumLink(id);
+    if (auth.sharedLink || link.libraryOwnerId !== auth.user.id) {
+      throw new ForbiddenException("Only the library's owner chooses how its folders show");
+    }
+    if (dto.library) {
+      await this.albumRepository.setLibraryFolderChoices(link.libraryId, dto.library.choices);
+      const library = await this.libraryRepository.get(link.libraryId);
+      if (library) {
+        const options = resolveFolderAlbumOptions(library.folderAlbumOptions);
+        await this.libraryRepository.update(link.libraryId, {
+          folderAlbumOptions: { ...options, subfolders: dto.library.subfolders },
+        });
+      }
+      await this.refreshLibraryFollowers(auth, link.libraryId, id, resolveAlbumFolderChoices(dto.library.choices));
+    }
+    await this.albumRepository.setFolderAlbumChoices(link.id, dto.choices);
+    await this.jobRepository.queue({ name: JobName.LibraryFolderAlbumSync, data: { id: link.libraryId } });
     return this.getFolders(auth, id);
+  }
+
+  /** The other albums of a library that have no choice of their own show the library's new one. */
+  private async refreshLibraryFollowers(
+    auth: AuthDto,
+    libraryId: string,
+    exceptId: string,
+    choices: AlbumFolderChoices,
+  ) {
+    for (const other of await this.albumRepository.getFolderAlbumsFollowingLibrary(libraryId)) {
+      if (other.albumId !== exceptId) {
+        await refreshAlbumFolderVersions(this.albumRepository, other.albumId, other.folderPath, choices);
+        await this.eventRepository.emit('AlbumUpdate', {
+          id: other.albumId,
+          userIds: [auth.user.id],
+          recipientIds: [],
+        });
+      }
+    }
   }
 
   /** FL-1838: the versions of one photo in an album made from a folder, the one in front first. */

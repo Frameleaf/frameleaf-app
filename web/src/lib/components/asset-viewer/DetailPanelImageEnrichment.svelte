@@ -79,7 +79,7 @@
      * FL-707 item 13: the description editor, drawn here so the description's AI evidence (passed
      * in, undefined when there is none) sits beneath it, before the sensitive-content band.
      */
-    descriptionEditor?: Snippet<[Snippet | undefined]>;
+    descriptionEditor?: Snippet<[evidence: Snippet, headingAction: Snippet]>;
     /** FL-1811: what the panel shows between the description and the folded sensitive-content check. */
     beforeSensitivity?: Snippet;
     /** The administrator's local description draft; 2.0 Everyday leaves it to Advanced. */
@@ -421,6 +421,19 @@
     enrichmentController?.abort();
     enrichmentController = undefined;
   });
+
+  /** Whether the row under the description has anything but the rewrite, which 2.0 shows in the heading. */
+  const hasEvidence = $derived(
+    !!description &&
+      (!!descriptionDetail ||
+        !!description.suggestion ||
+        !!description.error ||
+        description.canAccept ||
+        description.source !== 'none' ||
+        !!enrichment?.description.staleReason ||
+        !!enrichment?.description.appliedTags ||
+        !!enrichment?.nsfwDetection.appliedTags),
+  );
 </script>
 
 <!--
@@ -440,8 +453,29 @@
   {/if}
 {/snippet}
 
+{#snippet rewrite()}
+  <button
+    type="button"
+    class="fl-icon"
+    aria-label={$t('frameleaf_info_rewrite_description')}
+    title={$t('frameleaf_info_rewrite')}
+    disabled={activeAction !== null}
+    aria-busy={activeAction === AssetImageEnrichmentAction.RerunImageDescription}
+    onclick={() => runAction(AssetImageEnrichmentAction.RerunImageDescription)}
+  >
+    <Icon icon={mdiRefresh} size="14" aria-hidden />
+  </button>
+{/snippet}
+
+<!-- 2.0 has the rewrite in the description's heading, not on a line of its own under the field. -->
+{#snippet headingAction()}
+  {#if look.isV2 && canReview && enrichment && description}
+    <div class="fl-enrich-actions">{@render rewrite()}</div>
+  {/if}
+{/snippet}
+
 {#snippet evidence()}
-  {#if canReview && enrichment && description}
+  {#if canReview && enrichment && description && (!look.isV2 || hasEvidence)}
     <div class="fl-enrich-row fl-enrich-evidence" data-testid="frameleaf-enrichment-description">
       {#if descriptionDetail || description.suggestion}
         <span class={['fl-enrich-icon', aiDescription && 'ai']} aria-hidden="true">
@@ -478,17 +512,9 @@
             {$t('frameleaf_info_accept_description')}
           </button>
         {/if}
-        <button
-          type="button"
-          class="fl-icon"
-          aria-label={$t('frameleaf_info_rewrite_description')}
-          title={$t('frameleaf_info_rewrite')}
-          disabled={activeAction !== null}
-          aria-busy={activeAction === AssetImageEnrichmentAction.RerunImageDescription}
-          onclick={() => runAction(AssetImageEnrichmentAction.RerunImageDescription)}
-        >
-          <Icon icon={mdiRefresh} size="14" aria-hidden />
-        </button>
+        {#if !look.isV2}
+          {@render rewrite()}
+        {/if}
         {#if enrichment.description.appliedTags || enrichment.nsfwDetection.appliedTags}
           <button
             type="button"
@@ -525,7 +551,7 @@
 {/snippet}
 
 {#if descriptionEditor}
-  {@render descriptionEditor(evidence)}
+  {@render descriptionEditor(evidence, headingAction)}
 {:else}
   <!-- Without an editor beside it (a spec, another host), the evidence stands on its own. -->
   {@render evidence()}

@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "W domu",
   "frameleaf_computers_where_server": "Wbudowane",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {Pozostało: #} few {Pozostało: #} many {Pozostało: #} other {Pozostało: #}}",
+  "frameleaf_confirm_you_body": "To wymaga logowania z ostatnich 10 minut. Zaloguj się u swojego dostawcy, a potem wróć tutaj i zacznij od nowa.",
+  "frameleaf_confirm_you_title": "Zaloguj się ponownie, aby kontynuować",
   "frameleaf_connect_all_read": "Widzenie całej mojej biblioteki",
   "frameleaf_connect_callback_help": "Skopiuj dokładny adres powrotu wyświetlany przez aplikację. Użyj HTTPS lub adresu pętli zwrotnej dla aplikacji na tym komputerze.",
   "frameleaf_connect_client_ready": "Skopiuj ten identyfikator do aplikacji. To nie jest hasło.",

@@ -241,6 +241,7 @@ export type Activity = {
   assetId: string | null;
   comment: string | null;
   isLiked: boolean;
+  editedAt?: Date | null;
   updateId: string;
 };
 

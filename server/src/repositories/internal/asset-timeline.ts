@@ -17,7 +17,7 @@ import {
   TimeBucketDateType,
 } from 'src/enum.js';
 import { albumFolderPredicate, albumVersionCount } from 'src/utils/album-folders.js';
-import { assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { assetInAlbums, linkAlbumContentIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -64,7 +64,10 @@ export interface AssetBuilderOptions extends HiddenContentQueryOptions {
   isTrashed?: boolean;
   isDuplicate?: boolean;
   albumId?: string;
+  /** The owner of a public link that reaches more than the album itself. */
   subAlbumsOf?: string;
+  /** The album that link is for. */
+  linkAlbumId?: string;
   albumView?: AlbumFolderView;
   tagId?: string;
   personId?: string;
@@ -298,7 +301,15 @@ export const buildTimelineAssetsQuery = (
         .where('album_asset.albumId', '=', asUuid(options.albumId!)),
     )
     .$if(Boolean(options.albumId) && Boolean(options.subAlbumsOf), (qb) =>
-      qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
+      qb.where(
+        assetInAlbums(
+          linkAlbumContentIds(
+            asUuid(options.albumId!),
+            asUuid(options.linkAlbumId ?? options.albumId!),
+            asUuid(options.subAlbumsOf!),
+          ),
+        ),
+      ),
     )
     .$if(Boolean(options.albumId) && Boolean(options.albumView), (qb) =>
       qb.where(albumFolderPredicate(options.albumView!, options)),
@@ -586,7 +597,15 @@ export const executeTimelineAssetColumns = (
           ),
         )
         .$if(Boolean(options.albumId) && Boolean(options.subAlbumsOf), (qb) =>
-          qb.where(assetInAlbums(sharedAlbumIds(asUuid(options.albumId!), asUuid(options.subAlbumsOf!)))),
+          qb.where(
+            assetInAlbums(
+              linkAlbumContentIds(
+                asUuid(options.albumId!),
+                asUuid(options.linkAlbumId ?? options.albumId!),
+                asUuid(options.subAlbumsOf!),
+              ),
+            ),
+          ),
         )
         .$if(Boolean(options.albumId) && Boolean(options.albumView), (qb) =>
           qb.where(albumFolderPredicate(options.albumView!, options)),

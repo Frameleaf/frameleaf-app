@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "Di rumah",
   "frameleaf_computers_where_server": "Bawaan",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {tersisa #} other {tersisa #}}",
+  "frameleaf_confirm_you_body": "Tindakan ini memerlukan proses masuk dalam 10 menit terakhir. Masuk dengan penyedia Anda, lalu kembali ke sini dan mulai lagi.",
+  "frameleaf_confirm_you_title": "Masuk lagi untuk melanjutkan",
   "frameleaf_connect_all_read": "Lihat seluruh perpustakaan saya",
   "frameleaf_connect_callback_help": "Salin alamat kembali persis seperti yang ditampilkan aplikasi. Gunakan HTTPS, atau alamat loopback untuk aplikasi di komputer ini.",
   "frameleaf_connect_client_ready": "Salin ID aplikasi ini ke dalam aplikasi. Ini bukan kata sandi.",

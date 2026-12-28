@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "Thuis",
   "frameleaf_computers_where_server": "Ingebouwd",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# over} other {# over}}",
+  "frameleaf_confirm_you_body": "Hiervoor moet je in de afgelopen 10 minuten zijn ingelogd. Log in bij je provider, kom hier terug en begin opnieuw.",
+  "frameleaf_confirm_you_title": "Log opnieuw in om door te gaan",
   "frameleaf_connect_all_read": "Mijn hele bibliotheek zien",
   "frameleaf_connect_callback_help": "Kopieer het exacte retouradres dat de app toont. Gebruik HTTPS of een loopbackadres voor een app op deze computer.",
   "frameleaf_connect_client_ready": "Kopieer deze app-ID naar de app. Het is geen wachtwoord.",

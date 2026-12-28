@@ -104,7 +104,7 @@
         "x-frameleaf-state": "Stable"
       },
       "post": {
-        "description": "Create a like or a comment for an album, or an asset in an album.",
+        "description": "Create a like or a comment for an album, or an asset in an album. Reply to a comment with `parentId`: a reply to a reply joins the same thread under its top-level comment, and that comment’s author is notified. Mention a member with `@{userId}`: every mention must name a current member (400 otherwise), and each mentioned member other than the author is notified.",
         "operationId": "createActivity",
         "parameters": [],
         "requestBody": {
@@ -237,7 +237,7 @@
     },
     "/activities/{id}": {
       "delete": {
-        "description": "Removes a like or comment from a given album or asset in an album.",
+        "description": "Removes a like or comment from a given album or asset in an album. Removing a comment removes its replies.",
         "operationId": "deleteActivity",
         "parameters": [
           {
@@ -287,6 +287,154 @@
         ],
         "x-frameleaf-permission": "activity.delete",
         "x-frameleaf-state": "Stable"
+      },
+      "put": {
+        "description": "Change what a comment says. Only its author may, while a member of the album. Mentions are read again from the new text, and members newly mentioned are notified.",
+        "operationId": "updateActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Edit a comment",
+        "tags": [
+          "Activities"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "activity.update"
+      }
+    },
+    "/activities/{id}/like": {
+      "delete": {
+        "description": "Take back the caller’s own like on a comment.",
+        "operationId": "unlikeActivityComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Take back a like on a comment",
+        "tags": [
+          "Activities"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "activity.create"
+      },
+      "put": {
+        "description": "Like a comment in an album or a shared space the caller is a member of, while its comments and likes are on. Liking it again changes nothing.",
+        "operationId": "likeActivityComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Like a comment",
+        "tags": [
+          "Activities"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "activity.create"
       }
     },
     "/admin/account-requests": {
@@ -16255,6 +16403,68 @@
         ],
         "x-frameleaf-permission": "album.update",
         "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/albums/{id}/folders/undo": {
+      "post": {
+        "description": "Put back what saving the choices replaced, as the `undo` of that save: the album's own choices or having none, and the library's where they were changed too. The library's owner only.",
+        "operationId": "undoAlbumFolders",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumFoldersUndoDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumFoldersResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo how folders show in an album",
+        "tags": [
+          "Albums"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "album.update"
       }
     },
     "/albums/{id}/items": {
@@ -70342,6 +70552,15 @@
         "operationId": "getSearchSuggestions",
         "parameters": [
           {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "description": "Filter by city (communities only)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "country",
             "required": false,
             "in": "query",
@@ -73132,6 +73351,57 @@
           }
         ],
         "x-frameleaf-permission": "sharedLink.read"
+      }
+    },
+    "/shared-spaces": {
+      "post": {
+        "description": "Make a shared space that holds several albums you own, and invite people to it, in one step: if anything is refused, nothing is made. The albums stay where they are in your own library. To share by link, make a link to the new space with `includeSubAlbums` on. Needs permission to share each album.",
+        "operationId": "createSharedSpace",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpaceCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Share albums as one shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "album.create"
       }
     },
     "/shared-spaces/invitations": {
@@ -94691,7 +94961,13 @@
             "type": "string"
           },
           "comment": {
-            "description": "Comment text (required if type is comment)",
+            "description": "Comment text (required if type is comment). Mention a member with @{userId}; every mention must name a current member.",
+            "type": "string"
+          },
+          "parentId": {
+            "description": "Reply to this comment. Replying to a reply joins the same thread, under its top-level comment. A reply is on the same item as the comment it answers.",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
           "type": {
@@ -94714,7 +94990,7 @@
             "type": "string"
           },
           "comment": {
-            "description": "Comment text (for comment activities)",
+            "description": "Comment text (for comment activities), with @{userId} mention tokens",
             "nullable": true,
             "type": "string"
           },
@@ -94725,8 +95001,35 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
+          "editedAt": {
+            "description": "When the author last changed the comment. Absent when never",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
           "id": {
             "description": "Activity ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "likes": {
+            "description": "Comments only: who likes the comment, the first one first",
+            "items": {
+              "$ref": "#/components/schemas/UserResponseDto"
+            },
+            "type": "array"
+          },
+          "mentions": {
+            "description": "Comments only: the members named in the text",
+            "items": {
+              "$ref": "#/components/schemas/UserResponseDto"
+            },
+            "type": "array"
+          },
+          "parentId": {
+            "description": "The top-level comment this reply answers. Absent when it is no reply",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
@@ -94765,6 +95068,20 @@
         "required": [
           "comments",
           "likes"
+        ],
+        "type": "object"
+      },
+      "ActivityUpdateDto": {
+        "properties": {
+          "comment": {
+            "description": "The new text. Mention a member with @{userId}; every mention must name a current member.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment"
         ],
         "type": "object"
       },
@@ -98913,6 +99230,36 @@
         ],
         "type": "object"
       },
+      "AlbumFolderChoicesDto": {
+        "properties": {
+          "folders": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AlbumFolderDisplay"
+            },
+            "description": "Per folder name (matched without regard to case). A folder left out uses the default: RAW hidden, Video and Videos in their own section, any other with the others",
+            "type": "object"
+          },
+          "prefer": {
+            "description": "The folders whose version stands in front, first wins",
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "versions": {
+            "$ref": "#/components/schemas/AlbumFolderVersions"
+          }
+        },
+        "required": [
+          "folders",
+          "prefer",
+          "versions"
+        ],
+        "type": "object"
+      },
       "AlbumFolderDisplay": {
         "description": "with: its photos sit with the others; section: in a headed section of their own below them; album: as an album inside this one; hidden: not shown in the album (they stay in the library, in search and in the folder)",
         "enum": [
@@ -99056,6 +99403,31 @@
         ],
         "type": "string"
       },
+      "AlbumFoldersLibraryUndoDto": {
+        "properties": {
+          "choices": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumFolderChoicesDto"
+              }
+            ],
+            "description": "The library's choices as they were; null when it had none",
+            "nullable": true
+          },
+          "subfolders": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FolderAlbumSubfolderRule"
+            },
+            "description": "Which folders inside an album had an album of their own, by the rules of the library",
+            "type": "object"
+          }
+        },
+        "required": [
+          "choices",
+          "subfolders"
+        ],
+        "type": "object"
+      },
       "AlbumFoldersResponseDto": {
         "properties": {
           "albums": {
@@ -99131,6 +99503,16 @@
             "minimum": 0,
             "type": "integer"
           },
+          "undo": {
+            "$ref": "#/components/schemas/AlbumFoldersUndoDto",
+            "description": "Only after saving: what the save replaced. Send it to POST /albums/{id}/folders/undo to put it back",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "usesLibraryChoice": {
             "description": "The album has no choice of its own and follows its library's",
             "type": "boolean"
@@ -99156,6 +99538,27 @@
           "usesLibraryChoice",
           "versions",
           "versionsChanged"
+        ],
+        "type": "object"
+      },
+      "AlbumFoldersUndoDto": {
+        "properties": {
+          "choices": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumFolderChoicesDto"
+              }
+            ],
+            "description": "The album's own choices as they were; null when it had none and followed its library",
+            "nullable": true
+          },
+          "library": {
+            "$ref": "#/components/schemas/AlbumFoldersLibraryUndoDto",
+            "description": "Only after `applyToLibrary`"
+          }
+        },
+        "required": [
+          "choices"
         ],
         "type": "object"
       },
@@ -129483,6 +129886,23 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "albumIds": {
+            "description": "Several albums to download together. An item in more than one of them is included once",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "archiveSize": {
             "description": "Archive size limit in bytes",
             "maximum": 9007199254740991,
@@ -131705,6 +132125,10 @@
             "default": null,
             "description": "Recorded color space",
             "nullable": true,
+            "type": "string"
+          },
+          "community": {
+            "description": "The community inside `city` the photo was taken in, such as Bowness in Calgary. Absent when in none",
             "type": "string"
           },
           "copyright": {
@@ -183107,6 +183531,10 @@
             "description": "Administrative level 2 name (county/district)",
             "type": "string"
           },
+          "city": {
+            "description": "The city the place is a community of. Absent when it is no community",
+            "type": "string"
+          },
           "latitude": {
             "description": "Latitude coordinate",
             "format": "double",
@@ -195318,6 +195746,9 @@
           "color": {
             "$ref": "#/components/schemas/ColorFilter"
           },
+          "community": {
+            "$ref": "#/components/schemas/StringFilterNullable"
+          },
           "country": {
             "$ref": "#/components/schemas/StringFilterNullable"
           },
@@ -195504,6 +195935,9 @@
           },
           "color": {
             "$ref": "#/components/schemas/ColorFilter"
+          },
+          "community": {
+            "$ref": "#/components/schemas/StringFilterNullable"
           },
           "country": {
             "$ref": "#/components/schemas/StringFilterNullable"
@@ -196664,6 +197098,10 @@
       },
       "SearchSuggestionRequestDto": {
         "properties": {
+          "city": {
+            "description": "Filter by city (communities only)",
+            "type": "string"
+          },
           "country": {
             "description": "Filter by country",
             "type": "string"
@@ -196714,6 +197152,7 @@
           "country",
           "state",
           "city",
+          "community",
           "camera-make",
           "camera-model",
           "camera-lens-model"
@@ -198000,7 +198439,7 @@
             "type": "string"
           },
           "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off",
+            "description": "Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: off",
             "type": "boolean",
             "x-frameleaf-history": [
               {
@@ -198120,7 +198559,7 @@
             "type": "string"
           },
           "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged",
+            "description": "Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: unchanged",
             "type": "boolean",
             "x-frameleaf-history": [
               {
@@ -198350,7 +198789,7 @@
             "type": "string"
           },
           "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Always sent",
+            "description": "Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Always sent",
             "type": "boolean",
             "x-frameleaf-history": [
               {
@@ -198397,7 +198836,7 @@
             ]
           },
           "subAlbums": {
-            "description": "Sub-albums reachable through this link when includeSubAlbums is enabled",
+            "description": "Sub-albums, or albums in the shared space, reachable through this link when includeSubAlbums is enabled",
             "items": {
               "$ref": "#/components/schemas/SharedLinkSubAlbumResponseDto"
             },
@@ -199064,6 +199503,13 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "likes": {
+            "description": "Who likes the comment, the first one first (PUT /activities/{id}/like)",
+            "items": {
+              "$ref": "#/components/schemas/UserResponseDto"
+            },
+            "type": "array"
+          },
           "mentions": {
             "description": "Members named in the comment",
             "items": {
@@ -199212,6 +199658,39 @@
           "cleanup",
           "editedCount",
           "lockedCount"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceCreateDto": {
+        "properties": {
+          "albumIds": {
+            "description": "The albums and collections to put in it, with the sub-albums below them. Each must be yours and none of them Locked or a shared space; if one is not, nothing is made",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "albumName": {
+            "description": "Shared space name",
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "albumUsers": {
+            "description": "People to invite, each as an editor or a viewer",
+            "items": {
+              "$ref": "#/components/schemas/AlbumUserCreateDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "albumIds",
+          "albumName"
         ],
         "type": "object"
       },

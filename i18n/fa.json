@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "در خانه",
   "frameleaf_computers_where_server": "داخلی",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# باقی‌مانده} other {# باقی‌مانده}}",
+  "frameleaf_confirm_you_body": "این کار به ورودی در ۱۰ دقیقهٔ گذشته نیاز دارد. با ارائه‌دهندهٔ خود وارد شوید، سپس به اینجا برگردید و دوباره شروع کنید.",
+  "frameleaf_confirm_you_title": "برای ادامه دوباره وارد شوید",
   "frameleaf_connect_all_read": "مشاهده کل کتابخانه من",
   "frameleaf_connect_callback_help": "نشانی بازگشت دقیقی را که برنامه نشان می‌دهد کپی کنید. از HTTPS یا یک نشانی loopback برای برنامه‌ای روی همین کامپیوتر استفاده کنید.",
   "frameleaf_connect_client_ready": "این شناسه برنامه را در برنامه کپی کنید. این یک رمز عبور نیست.",

@@ -3,16 +3,18 @@ import { type ExpressionBuilder, type Insertable, type Kysely, type NotNull, typ
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import type { Activity } from 'src/database.js';
+import type { ActivityCommentLikeTables } from 'src/schema/tables/activity-comment-like.table.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
-import { asUuid, dummy, withHiddenContentFilter } from 'src/utils/database.js';
+import { anyUuid, asUuid, dummy, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked, notLockedOrOwnedBy } from 'src/utils/locked.js';
 
 export interface ActivitySearch extends HiddenContentQueryOptions, LockedVisibilityOptions {
+  id?: string;
   albumId?: string;
   assetId?: string | null;
   userId?: string;
@@ -47,7 +49,7 @@ export class ActivityRepository {
 
   @GenerateSql({ params: [{ albumId: DummyValue.UUID, excludeNsfw: true }] })
   search(criteria: ActivitySearch) {
-    const { userId, assetId, albumId, isLiked, includeLocked, lockedOwnerId } = criteria;
+    const { id, userId, assetId, albumId, isLiked, includeLocked, lockedOwnerId } = criteria;
 
     return this.db
       .selectFrom('activity')
@@ -66,6 +68,7 @@ export class ActivityRepository {
         >`case when activity."remoteAuthorId" is null then to_json("user") else ${remoteAuthorJson} end`.as('user'),
       )
       .leftJoin('asset', 'asset.id', 'activity.assetId')
+      .$if(Boolean(id), (qb) => qb.where('activity.id', '=', id!))
       .$if(Boolean(userId), (qb) => qb.where('activity.userId', '=', userId!))
       .$if(assetId === null, (qb) => qb.where('assetId', 'is', null))
       .$if(Boolean(assetId), (qb) => qb.where('activity.assetId', '=', assetId!))
@@ -89,6 +92,76 @@ export class ActivityRepository {
       .returning((eb) => selectLocalAuthor(eb).as('user'))
       .$narrowType<{ user: NotNull }>()
       .executeTakeFirstOrThrow();
+  }
+
+  /** Writes a reply with the comment it answers, or neither: null when that comment is gone. */
+  async createReply(entry: Insertable<ActivityTable>, parentActivityId: string) {
+    try {
+      return await this.db.transaction().execute(async (tx) => {
+        const reply = await new ActivityRepository(tx).create(entry);
+        await tx
+          .insertInto('shared_space_comment_thread')
+          .values({ activityId: reply.id, parentActivityId, albumId: entry.albumId })
+          .execute();
+        return reply;
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23503') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  async likeComment(activityId: string, userId: string): Promise<void> {
+    await this.db
+      .withTables<ActivityCommentLikeTables>()
+      .insertInto('activity_comment_like')
+      .values({ activityId, userId })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute();
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  async unlikeComment(activityId: string, userId: string): Promise<void> {
+    await this.db
+      .withTables<ActivityCommentLikeTables>()
+      .deleteFrom('activity_comment_like')
+      .where('activityId', '=', activityId)
+      .where('userId', '=', userId)
+      .execute();
+  }
+
+  /** Who likes each of these comments, the first to like it first. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getCommentLikes(activityIds: string[]) {
+    return this.db
+      .withTables<ActivityCommentLikeTables>()
+      .selectFrom('activity_comment_like')
+      .innerJoin('user', (join) =>
+        join.onRef('user.id', '=', 'activity_comment_like.userId').on('user.deletedAt', 'is', null),
+      )
+      .select('activity_comment_like.activityId')
+      .select(columns.user)
+      .where('activity_comment_like.activityId', '=', anyUuid(activityIds))
+      .orderBy('activity_comment_like.createdAt')
+      .orderBy('user.id')
+      .execute();
+  }
+
+  /** The people each of these comments names. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getMentionedUsers(activityIds: string[]) {
+    return this.db
+      .selectFrom('shared_space_mention')
+      .innerJoin('user', (join) =>
+        join.onRef('user.id', '=', 'shared_space_mention.userId').on('user.deletedAt', 'is', null),
+      )
+      .select('shared_space_mention.activityId')
+      .select(columns.user)
+      .where('shared_space_mention.activityId', '=', anyUuid(activityIds))
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

@@ -627,6 +627,9 @@ describe('LibraryWorkInspector', () => {
 
   // FL-2490: in 2.0 the panel is the viewer's own Info.
   describe('in Frameleaf 2.0', () => {
+    // The panel loads it on demand, and on a cold machine that takes longer than findBy waits.
+    beforeAll(() => import('$lib/components/frameleaf/look2/WorkInfo.svelte'), 60_000);
+
     beforeEach(() => {
       // Whatever a section reads that is not given below has not answered yet.
       for (const call of Object.values(sdkMock) as unknown[]) {

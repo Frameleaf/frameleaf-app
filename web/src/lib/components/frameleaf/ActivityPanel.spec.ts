@@ -82,6 +82,13 @@ describe('ActivityPanel', () => {
     await waitFor(() => expect(state.deleteActivity).toHaveBeenCalledWith(state.activities[0]));
   });
 
+  it('shows the name of a mentioned person, not the token the server stores (FL-2487)', () => {
+    const id = '7e8ce30a-8a4c-4a5b-9f4c-2f3f7c1f2f11';
+    state.activities = [{ ...comment('c1', jamie, `Look @{${id}}`), mentions: [{ ...kim, id }] }];
+    render(ActivityPanel, { album, assetId: 'asset-1', onClose: vi.fn() });
+    expect(screen.getByText('Look @Kim')).toBeInTheDocument();
+  });
+
   it('lets the album owner delete another member’s comment', async () => {
     render(ActivityPanel, { album, assetId: 'asset-1', onClose: vi.fn() });
     expect(screen.getByRole('button', { name: 'Delete Jamie’s comment' })).toBeInTheDocument();

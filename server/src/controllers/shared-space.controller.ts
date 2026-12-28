@@ -38,6 +38,7 @@ import {
   SharedSpaceCommentSearchDto,
   SharedSpaceCommentUpdateDto,
   SharedSpaceCommentsResponseDto,
+  SharedSpaceCreateDto,
   SharedSpaceInviteParamDto,
   SharedSpaceMembersResponseDto,
   SharedSpaceNewResponseDto,
@@ -71,6 +72,18 @@ export class SharedSpaceController {
     private service: SharedSpaceService,
     private logger: LoggingRepository,
   ) {}
+
+  @Post()
+  @Authenticated({ permission: Permission.AlbumCreate })
+  @Endpoint({
+    summary: 'Share albums as one shared space',
+    description:
+      'Make a shared space that holds several albums you own, and invite people to it, in one step: if anything is refused, nothing is made. The albums stay where they are in your own library. To share by link, make a link to the new space with `includeSubAlbums` on. Needs permission to share each album.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  createSharedSpace(@Auth() auth: AuthDto, @Body() dto: SharedSpaceCreateDto): Promise<AlbumResponseDto> {
+    return this.service.create(auth, dto);
+  }
 
   @Get('recipient-groups')
   @Authenticated({ permission: Permission.AlbumRead })

@@ -30,6 +30,7 @@ import type {
   SharedSpaceCommentResponseDto,
   SharedSpaceCommentUpdateDto,
   SharedSpaceCommentsResponseDto,
+  SharedSpaceCreateDto,
   SharedSpaceMembersResponseDto,
   SharedSpaceNewResponseDto,
   SharedSpacePeopleResponseDto,
@@ -76,6 +77,22 @@ export function declineHouseholdShare({
     ...opts,
     method: "POST",
   }));
+}
+
+/** Share albums as one shared space */
+export function createSharedSpace({
+  sharedSpaceCreateDto,
+}: {
+  sharedSpaceCreateDto: SharedSpaceCreateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 201;
+    data: AlbumResponseDto;
+  }>("/shared-spaces", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: sharedSpaceCreateDto,
+  })));
 }
 
 /** List shared space invitations */

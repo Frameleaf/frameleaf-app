@@ -715,6 +715,30 @@ order by
 limit
   $9
 
+-- SearchRepository.searchCommunities
+select
+  "geodata_community"."name",
+  "geodata_community"."latitude",
+  "geodata_community"."longitude",
+  "geodata_community"."admin1Name",
+  "geodata_places"."name" as "city"
+from
+  "geodata_community"
+  left join "geodata_places" on "geodata_places"."id" = "geodata_community"."cityId"
+where
+  (
+    f_unaccent (geodata_community.name) %>> f_unaccent ($1)
+    or f_unaccent (geodata_community."alternateNames") %>> f_unaccent ($2)
+  )
+order by
+  least(
+    f_unaccent (geodata_community.name) <->>> f_unaccent ($3),
+    f_unaccent (geodata_community."alternateNames") <->>> f_unaccent ($4)
+  ),
+  "geodata_community"."id"
+limit
+  $5
+
 -- SearchRepository.getAssetsByCity
 with recursive
   "cte" as (
@@ -2527,6 +2551,29 @@ where
   and "deletedAt" is null
   and "city" is not null
   and "city" != $4
+
+-- SearchRepository.getCommunities
+select distinct
+  on ("asset_community"."name") "asset_community"."name"
+from
+  "asset_exif"
+  inner join "asset" on "asset"."id" = "asset_exif"."assetId"
+  inner join "asset_community" on "asset_community"."assetId" = "asset"."id"
+where
+  "ownerId" = any ($1::uuid[])
+  and (
+    "asset"."visibility" = 'timeline'
+    and not exists (
+      select
+        1
+      from
+        asset_lock
+      where
+        asset_lock."assetId" = "asset"."id"
+    )
+  )
+  and "asset"."libraryScope" in ($2, $3)
+  and "deletedAt" is null
 
 -- SearchRepository.getCameraMakes
 select distinct

@@ -814,6 +814,8 @@ export enum SystemMetadataKey {
   ReverseGeocodingState = 'reverse-geocoding-state',
   /** Tracks which place-name dataset digest populates `geodata_place_name`. */
   PlaceNamesState = 'place-names-state',
+  /** Which place data `geodata_community` holds, and how far the photos taken before it have been matched. */
+  CommunityState = 'community-state',
   FacialRecognitionState = 'facial-recognition-state',
   /** Tracks the face model most recently used across the library. */
   FaceModelState = 'face-model-state',

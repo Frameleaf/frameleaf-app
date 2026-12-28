@@ -12,6 +12,8 @@ const BOOTSTRAP_TABLES = new Set([
   'geodata_places',
   // FL-987: the downloaded place-name pack, never library data
   'geodata_place_name',
+  // FL-2487: the communities inside cities, from the bundled place data
+  'geodata_community',
   'naturalearth_countries',
   // FL-1817: transaction IDs that wrote a table a timeline reads (setup writes some), never library data
   'timeline_change',

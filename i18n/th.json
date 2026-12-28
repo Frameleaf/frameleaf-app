@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "ที่บ้าน",
   "frameleaf_computers_where_server": "ในตัว",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {เหลือ #} other {เหลือ #}}",
+  "frameleaf_confirm_you_body": "การดำเนินการนี้ต้องมีการลงชื่อเข้าใช้ภายใน 10 นาทีที่ผ่านมา ลงชื่อเข้าใช้ด้วยผู้ให้บริการของคุณ แล้วกลับมาที่นี่เพื่อเริ่มใหม่อีกครั้ง",
+  "frameleaf_confirm_you_title": "ลงชื่อเข้าใช้อีกครั้งเพื่อดำเนินการต่อ",
   "frameleaf_connect_all_read": "ดูคลังทั้งหมดของฉัน",
   "frameleaf_connect_callback_help": "คัดลอกที่อยู่ส่งกลับให้ตรงตามที่แอปแสดง ใช้ HTTPS หรือที่อยู่ loopback สำหรับแอปบนคอมพิวเตอร์เครื่องนี้",
   "frameleaf_connect_client_ready": "คัดลอกรหัสแอปนี้ไปใส่ในแอป รหัสนี้ไม่ใช่รหัสผ่าน",

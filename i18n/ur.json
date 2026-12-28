@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "گھر پر",
   "frameleaf_computers_where_server": "بلٹ ان",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# باقی} other {# باقی}}",
+  "frameleaf_confirm_you_body": "اس کے لیے پچھلے 10 منٹ کے اندر سائن اِن ہونا ضروری ہے۔ اپنے فراہم کنندہ سے سائن اِن کریں، پھر یہاں واپس آ کر اسے دوبارہ شروع کریں۔",
+  "frameleaf_confirm_you_title": "جاری رکھنے کے لیے دوبارہ سائن اِن کریں",
   "frameleaf_connect_all_read": "میری پوری لائبریری دیکھیں",
   "frameleaf_connect_callback_help": "ایپ میں دکھایا گیا عین واپسی کا پتہ کاپی کریں۔ HTTPS استعمال کریں، یا اس کمپیوٹر پر موجود ایپ کے لیے لوپ بیک پتہ استعمال کریں۔",
   "frameleaf_connect_client_ready": "اس ایپ آئی ڈی کو ایپ میں کاپی کریں۔ یہ پاس ورڈ نہیں ہے۔",

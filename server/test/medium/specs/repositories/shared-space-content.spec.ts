@@ -71,7 +71,7 @@ const setup = async () => {
     (await ctx.get(MapRepository).getAlbumMapMarkers(space, { withSpaceContent })).map(({ id }) => id).sort();
   const download = async (withSpaceContent: boolean) => {
     const ids: string[] = [];
-    for await (const row of ctx.get(DownloadRepository).downloadAlbumId(space, { withSpaceContent })) {
+    for await (const row of ctx.get(DownloadRepository).downloadAlbumIds([space], { withSpaceContent })) {
       ids.push(row.id);
     }
     return ids.sort();

@@ -6,7 +6,7 @@ import { ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { DB } from 'src/schema/index.js';
-import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { linkAlbumIds, linkIncludesSubAlbums } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -198,7 +198,7 @@ class AlbumAccess extends ScopedAccess {
           .on(
             'album.id',
             'in',
-            sharedAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
+            linkAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
           ),
       )
       .select('album.id as albumId')
@@ -392,7 +392,7 @@ class AssetAccess extends ScopedAccess {
           .on(sql<boolean>`not ${hiddenByOwnerRules('asset')}`),
       )
       .leftJoinLateral(
-        sql<{ id: string }>`${sharedAlbumIds(
+        sql<{ id: string }>`${linkAlbumIds(
           sql.ref('album.id'),
           sql.ref('shared_link.userId'),
           linkIncludesSubAlbums(),

@@ -230,7 +230,11 @@ export class TimelineService extends BaseService {
       ...restOptions,
       ...getPrivacyQueryOptions(auth, suppressedOnly),
       ...(dto.albumId && getLockedVisibilityOptions(auth)),
-      ...(dto.albumId && auth.sharedLink?.includeSubAlbums && { subAlbumsOf: auth.user.id }),
+      ...(dto.albumId &&
+        auth.sharedLink?.includeSubAlbums && {
+          subAlbumsOf: auth.user.id,
+          linkAlbumId: auth.sharedLink.albumId ?? undefined,
+        }),
       ...(needsOthersRules && getOthersRulesQueryOptions(auth)),
       userIds,
       ...(albumView && { albumView }),

@@ -94,6 +94,54 @@ returning
       ) as obj
   ) as "user"
 
+-- ActivityRepository.likeComment
+insert into
+  "activity_comment_like" ("activityId", "userId")
+values
+  ($1, $2)
+on conflict do nothing
+
+-- ActivityRepository.unlikeComment
+delete from "activity_comment_like"
+where
+  "activityId" = $1
+  and "userId" = $2
+
+-- ActivityRepository.getCommentLikes
+select
+  "activity_comment_like"."activityId",
+  "id",
+  "name",
+  coalesce("email", '') as "email",
+  "avatarColor",
+  "profileImagePath",
+  "profileChangedAt"
+from
+  "activity_comment_like"
+  inner join "user" on "user"."id" = "activity_comment_like"."userId"
+  and "user"."deletedAt" is null
+where
+  "activity_comment_like"."activityId" = any ($1::uuid[])
+order by
+  "activity_comment_like"."createdAt",
+  "user"."id"
+
+-- ActivityRepository.getMentionedUsers
+select
+  "shared_space_mention"."activityId",
+  "id",
+  "name",
+  coalesce("email", '') as "email",
+  "avatarColor",
+  "profileImagePath",
+  "profileChangedAt"
+from
+  "shared_space_mention"
+  inner join "user" on "user"."id" = "shared_space_mention"."userId"
+  and "user"."deletedAt" is null
+where
+  "shared_space_mention"."activityId" = any ($1::uuid[])
+
 -- ActivityRepository.delete
 delete from "activity"
 where

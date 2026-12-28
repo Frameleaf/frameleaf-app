@@ -10,7 +10,7 @@ import { AlbumUserRole, AssetFileType, AssetType, AssetVisibility, LibraryScope 
 import { assetAnnotationRevision } from 'src/repositories/asset-annotation.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { DB } from 'src/schema/index.js';
-import { albumContentIds, assetInAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { albumsContentIds, assetInAlbums, linkAlbumContentIds } from 'src/utils/album-subtree.js';
 import {
   anyUuid,
   asUuid,
@@ -25,7 +25,9 @@ import { getLockedOwnerId, isLocked, isNotLocked } from 'src/utils/locked.js';
 
 type DownloadPrivacyOptions = HiddenContentQueryOptions &
   LockedVisibilityOptions & {
+    /** The owner of a public link that reaches more than the album itself, and the album that link is for. */
     subAlbumsOf?: string;
+    linkAlbumId?: string;
     /** FL-2279: a shared space's download holds what is linked into it too, as its members see it. */
     withSpaceContent?: boolean;
   };
@@ -130,18 +132,20 @@ export class DownloadRepository {
       .stream();
   }
 
-  downloadAlbumId(albumId: string, options?: DownloadPrivacyOptions) {
+  /** The items of these albums, each once however many of the albums hold it. */
+  downloadAlbumIds(albumIds: string[], options: DownloadPrivacyOptions = {}) {
+    const { subAlbumsOf, linkAlbumId, withSpaceContent } = options;
+    const holding = subAlbumsOf
+      ? sql<string>`(${sql.join(
+          albumIds.map((id) => linkAlbumContentIds(asUuid(id), asUuid(linkAlbumId ?? id), asUuid(subAlbumsOf))),
+          sql` union all `,
+        )})`
+      : withSpaceContent
+        ? albumsContentIds(albumIds)
+        : sql<string>`(select unnest(${albumIds}::uuid[]))`;
     return selectDownloadAssets(this.db, options)
-      .$if(!options?.subAlbumsOf && !options?.withSpaceContent, (qb) =>
-        qb.innerJoin('album_asset', 'asset.id', 'album_asset.assetId').where('album_asset.albumId', '=', albumId),
-      )
-      .$if(!options?.subAlbumsOf && Boolean(options?.withSpaceContent), (qb) =>
-        qb.where(assetInAlbums(albumContentIds(asUuid(albumId)))),
-      )
-      .$if(Boolean(options?.subAlbumsOf), (qb) =>
-        qb.where(assetInAlbums(sharedAlbumIds(asUuid(albumId), asUuid(options!.subAlbumsOf!)))),
-      )
-      .$call((qb) => withAlbumVisibility(qb, options?.lockedOwnerId))
+      .where(assetInAlbums(holding))
+      .$call((qb) => withAlbumVisibility(qb, options.lockedOwnerId))
       .stream();
   }
 
