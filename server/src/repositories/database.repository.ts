@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import z from 'zod';
 import type { DB } from 'src/schema/index.js';
+import type { TableSpace } from 'src/utils/table-space.js';
 import {
   CLIP_MODEL_INFO,
   CUSTOM_CLIP_DIM_SIZE,
@@ -415,6 +416,73 @@ export class DatabaseRepository {
       this.logger.warn(`Failed to vacuum ${table || 'database'}: ${error}`);
       this.logger.warn('If using Docker, consider increasing shm_size for the database.');
     }
+  }
+
+  /**
+   * FL-2475: what each table takes on disk, against an estimate of the rows in it (the row count and column widths
+   * its last ANALYZE recorded, plus each row's header).
+   */
+  async getTableSpace(tables: readonly string[]): Promise<TableSpace[]> {
+    const { rows } = await sql<TableSpace>`
+      SELECT c.relname AS "table",
+        pg_total_relation_size(c.oid)::float8 AS "diskBytes",
+        CASE WHEN c.reltuples >= 0 THEN c.reltuples::float8 * (24 + coalesce((
+          SELECT sum(s.avg_width) FROM pg_stats s WHERE s.schemaname = 'public' AND s.tablename = c.relname
+        ), 0)) END AS "liveBytes",
+        EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND NOT i.indisvalid) AS "invalidIndex"
+      FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname = ANY(${[...tables]}::text[])
+    `.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * FL-2475: whether this server can rebuild a table while it is in use (`version`, `slots`), and how many other
+   * sessions keep an older view of this database (`snapshots`). A rebuilt table looks empty to such a view, so a
+   * backup must never meet one: pg_dump counts from its first moment, and so does any transaction that keeps its
+   * view between statements or has been running for a while. Autovacuum reads no table but its own.
+   */
+  async getRepackState(): Promise<{ version: number; slots: number; snapshots: number }> {
+    const { rows } = await sql<{ version: number; slots: number; snapshots: number }>`
+      SELECT current_setting('server_version_num')::int AS "version",
+        coalesce(current_setting('max_repack_replication_slots', true), '0')::int AS "slots",
+        (
+          SELECT count(*)::int FROM pg_stat_activity a
+          WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.backend_type = 'client backend'
+            AND (a.application_name = 'pg_dump' OR (a.backend_xmin IS NOT NULL
+              AND (a.state LIKE 'idle in transaction%' OR a.xact_start < now() - interval '5 seconds')))
+        ) AS "snapshots"
+    `.execute(this.db);
+    return rows[0];
+  }
+
+  /** Refreshes a table's row estimate. Gives up instead of waiting long behind another session's lock. */
+  async analyze(table: string, lockTimeoutMs: number): Promise<void> {
+    await this.withLockTimeout(lockTimeoutMs, (connection) => sql`ANALYZE ${sql.table(table)}`.execute(connection));
+  }
+
+  /**
+   * FL-2475: writes a table and its indexes again without the space deleted rows left, while it stays in use; only
+   * the swap at the end locks it, for a moment. Needs free disk for the copy. A failure leaves the table as it was.
+   * Never while `getRepackState` reports `snapshots`.
+   */
+  async repack(table: string, lockTimeoutMs: number): Promise<void> {
+    await this.withLockTimeout(lockTimeoutMs, async (connection) => {
+      await sql`REPACK (CONCURRENTLY) ${sql.table(table)}`.execute(connection);
+      await sql`ANALYZE ${sql.table(table)}`.execute(connection);
+    });
+  }
+
+  /** One connection, outside any transaction, whose statements give up on a lock they cannot get in time. */
+  private withLockTimeout<R>(lockTimeoutMs: number, callback: (connection: Kysely<DB>) => Promise<R>): Promise<R> {
+    return this.db.connection().execute(async (connection) => {
+      await sql`SET lock_timeout = ${sql.lit(Math.round(lockTimeoutMs))}`.execute(connection);
+      try {
+        return await callback(connection);
+      } finally {
+        await withDatabaseCleanup(() => sql`RESET lock_timeout`.execute(connection));
+      }
+    });
   }
 
   reindex(table: keyof DB, { concurrently = false } = {}): Promise<unknown> {
