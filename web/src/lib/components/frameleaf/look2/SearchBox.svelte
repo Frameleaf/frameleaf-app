@@ -744,6 +744,7 @@
 {#snippet line(row: Row)}
   {@const index = rows.indexOf(row)}
   <!-- The box moves through the rows and runs them. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id={rowId(index)}
     role="option"
