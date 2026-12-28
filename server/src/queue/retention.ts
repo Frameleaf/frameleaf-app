@@ -20,7 +20,8 @@ export async function pruneQueueHistory(db: Kysely<any>): Promise<number> {
 /**
  * One retention page: how many jobs it deleted, whether it read a full page of candidates (so more history may
  * follow), and whether its newest candidate is old enough to be due (so the history after it may be due too). A full
- * page can delete fewer than a page when some jobs must still be kept.
+ * page can delete fewer than a page when some jobs must still be kept. While a pass rests (FL-2474) a page reads no
+ * history and reports nothing to do.
  *
  * Pass `housekeeping: false` for subsequent pages within the same coordinator sweep so per-sweep batch recording
  * and dead-worker cleanup run once per sweep instead of on every page.
@@ -45,22 +46,31 @@ export async function pruneQueueHistoryPage(
       id: string | null;
       throughAt: string | null;
       throughId: string | null;
+      startedAt: string | null;
+      read: number;
+      pruned: number;
+      resting: boolean;
     }>`select value->>'finishedAt' as "finishedAt", (value->>'id')::uuid as id,
-      value->>'throughAt' as "throughAt", (value->>'throughId')::uuid as "throughId"
+      value->>'throughAt' as "throughAt", (value->>'throughId')::uuid as "throughId",
+      value->>'startedAt' as "startedAt", coalesce((value->>'read')::int, 0) as read,
+      coalesce((value->>'pruned')::int, 0) as pruned,
+      coalesce((value->>'restUntil')::timestamptz > now(), false) as resting
       from system_metadata where key=${RETENTION_CURSOR}`.execute(tx);
     const continuing = !!(cursor?.throughAt && cursor.throughId);
-    const through = continuing
-      ? cursor
-      : (
-          await sql<{
-            throughAt: string;
-            throughId: string;
-          }>`select id as "throughId", "finishedAt"::text as "throughAt" from job
+    const through = cursor?.resting
+      ? undefined
+      : continuing
+        ? cursor
+        : (
+            await sql<{
+              throughAt: string;
+              throughId: string;
+            }>`select id as "throughId", "finishedAt"::text as "throughAt" from job
             where state in ('completed','failed','cancelled','blocked') and "latestPending" is null
               and "finishedAt" is not null
               and "finishedAt" < now() - interval '1 hour'
             order by job."finishedAt" desc, id desc limit 1`.execute(tx)
-        ).rows[0];
+          ).rows[0];
     // LIMIT must precede dependency/evidence checks. Otherwise an ineligible parent prefix
     // can force every coordinator sweep to rescan the entire retained history.
     // Both `through` and `candidates` stay strictly index-only on `job_retention` (`"finishedAt", id`),
@@ -79,19 +89,6 @@ export async function pruneQueueHistoryPage(
       : [];
     const last = candidates.at(-1);
     const advanceCursor = !!(last && candidates.length === QUEUE_PRUNE_BATCH);
-    // Freeze the pass end so new completions cannot prevent revisiting blocked parents.
-    // Cursor and deletion commit together; interruption cannot skip a partially checked page.
-    // Skip writing an empty cursor when no cursor was in progress, avoiding WAL writes on idle sweeps.
-    if (advanceCursor || continuing) {
-      await sql`insert into system_metadata(key,value) values (${RETENTION_CURSOR},
-        ${
-          advanceCursor
-            ? sql`jsonb_build_object('finishedAt',${last.finishedAt}::timestamptz,'id',${last.id}::uuid,
-          'throughAt',${through!.throughAt}::timestamptz,'throughId',${through!.throughId}::uuid)`
-            : sql`'{}'::jsonb`
-        })
-        on conflict(key) do update set value=excluded.value`.execute(tx);
-    }
     let pruned = 0;
     if (candidates.length > 0) {
       // Lock only the selected page. LIMIT with SKIP LOCKED alone scans past every locked row.
@@ -124,6 +121,29 @@ export async function pruneQueueHistoryPage(
         await dropAttemptEvidence(tx, ids);
         await sql`delete from job where id = any(${ids}::uuid[])`.execute(tx);
       }
+    }
+    // Freeze the pass end so new completions cannot prevent revisiting blocked parents.
+    // Cursor and deletion commit together; interruption cannot skip a partially checked page.
+    // Skip writing an empty cursor when no cursor was in progress, avoiding WAL writes on idle sweeps.
+    if (advanceCursor || continuing) {
+      const read = (cursor?.read ?? 0) + candidates.length;
+      const deleted = (cursor?.pruned ?? 0) + pruned;
+      const started = sql`coalesce(${cursor?.startedAt ?? null}::timestamptz, now())`;
+      // FL-2474: jobs that must be kept (ended ones for 30 days, parents of kept jobs) are read again on every
+      // pass, and a new pass began as soon as one ended: 680,000 kept jobs were read and locked over and over for
+      // nothing. A pass that deleted fewer than one job in twenty of those it read now rests for twenty times as
+      // long as it took, six hours at most. One that deletes plenty (a big import finishing) starts again at once.
+      // ponytail: a completed job that comes due during a rest waits for it; a second cursor over only the
+      // newest history would delete those on time, if kept history this large turns out to be common.
+      const value = advanceCursor
+        ? sql`jsonb_build_object('finishedAt',${last.finishedAt}::timestamptz,'id',${last.id}::uuid,
+          'throughAt',${through!.throughAt}::timestamptz,'throughId',${through!.throughId}::uuid,
+          'startedAt',${started},'read',${read}::int,'pruned',${deleted}::int)`
+        : deleted * 20 < read
+          ? sql`jsonb_build_object('restUntil', now() + least((now() - ${started}) * 20, interval '6 hours'))`
+          : sql`'{}'::jsonb`;
+      await sql`insert into system_metadata(key,value) values (${RETENTION_CURSOR}, ${value})
+        on conflict(key) do update set value=excluded.value`.execute(tx);
     }
     if (housekeeping) {
       await sql`delete from job_worker where id in (
