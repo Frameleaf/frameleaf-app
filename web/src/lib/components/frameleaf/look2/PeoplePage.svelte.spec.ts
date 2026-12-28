@@ -247,4 +247,15 @@ describe('People and Pets in Frameleaf 2.0', () => {
     info.onMergedAway!('Bo');
     expect(page.mergedAway).toHaveBeenCalledWith('Ada');
   });
+
+  it('opens somebody pressed twice, also when Info has moved a button under the pointer', async () => {
+    view.isAdvanced = true;
+    render(PeoplePage, { page: tools([person('Ada')]) });
+    await waitFor(() => expect(cards()).toContain('Ada'));
+    await fireEvent.click(within(card('Ada')).getByRole('link'), { detail: 1 });
+    expect(goto).not.toHaveBeenCalled();
+    await fireEvent.click(await screen.findByRole('button', { name: 'close' }), { detail: 2 });
+    expect(goto).toHaveBeenCalledWith(expect.stringContaining('/people/Ada'));
+    expect(screen.getByRole('button', { name: 'close' })).toBeInTheDocument();
+  });
 });

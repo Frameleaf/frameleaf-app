@@ -341,6 +341,20 @@
     list.checkedIds = rows.filter((row) => row.person && row.unnamed && !row.isHidden).map(({ id }) => id);
   };
 
+  /**
+   * Pressing somebody twice opens them. The first press opens Info, which can move a button under the pointer: the
+   * second is taken before it gets there.
+   */
+  let pressed: PeopleRow | undefined;
+  const twice = (event: MouseEvent) => {
+    const row = pressed;
+    pressed = undefined;
+    if (row && event.detail === 2) {
+      event.preventDefault();
+      event.stopPropagation();
+      open(row);
+    }
+  };
   const press = (event: MouseEvent, row: PeopleRow) => {
     if (list.selecting || event.metaKey || event.ctrlKey || event.shiftKey) {
       event.preventDefault();
@@ -348,6 +362,7 @@
     } else if (!everyday) {
       event.preventDefault();
       infoId = row.id;
+      pressed = row;
     }
   };
   const open = (row: PeopleRow) => void goto(hrefOf(row));
@@ -707,7 +722,8 @@
   />
 {/snippet}
 
-<div class="fl2-pp-split">
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="fl2-pp-split" onclickcapture={twice}>
   <section class="fl2-people" class:is-advanced={!everyday} class:is-selecting={list.selecting} aria-label={title}>
     <header class="fl2-pp-head">
       <div>
@@ -901,7 +917,6 @@
           {editingId}
           {nameField}
           onPress={press}
-          onOpen={open}
           onMenu={openMenu}
           onShow={(row, visible) => void setShown([row], visible)}
           previousRoute={here}

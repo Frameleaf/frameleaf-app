@@ -43,7 +43,6 @@
     editingId?: string;
     nameField?: Snippet<[PeopleRow]>;
     onPress?: (event: MouseEvent, row: PeopleRow) => void;
-    onOpen?: (row: PeopleRow) => void;
     onMenu: (event: MouseEvent | KeyboardEvent, row: PeopleRow) => void;
     onShow: (row: PeopleRow, shown: boolean) => void;
     onUndoMerges?: (row: PeopleRow) => void;
@@ -70,7 +69,6 @@
     editingId,
     nameField,
     onPress,
-    onOpen,
     onMenu,
     onShow,
     onUndoMerges,
@@ -167,7 +165,6 @@
               draggable="false"
               aria-label={$t('frameleaf_people_open_person', { values: { name } })}
               onclick={(event) => onPress?.(event, row)}
-              ondblclick={() => onOpen?.(row)}
             >
               <span class="fl2-pp-thumb"><PeopleFace {row} /></span>
               <span class="fl2-pp-who-is">
