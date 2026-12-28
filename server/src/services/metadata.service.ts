@@ -565,9 +565,15 @@ export class MetadataService extends BaseService {
   @OnJob({ name: JobName.LandmarkMatchAll, queue: QueueName.BackgroundTask })
   async handleLandmarkMatchAll(): Promise<JobStatus> {
     try {
-      // FL-2473: matching again removes what was inferred too, and may leave every located photo as it was
+      // FL-2473: matching again removes what was inferred too, and may leave every located photo as it was. The
+      // pass state is forgotten before (a server stopped half way still looks at every photo afterwards) and again
+      // after, before the next pass is asked for: a pass that began meanwhile has looked at photos too early.
       await this.mapRepository.setLandmarkPassState();
-      await this.mapRepository.matchAllLandmarks();
+      try {
+        await this.mapRepository.matchAllLandmarks();
+      } finally {
+        await this.mapRepository.setLandmarkPassState();
+      }
       await this.queueLandmarkInference();
     } finally {
       // FL-402: always clear the restoring indicator even if matching fails.

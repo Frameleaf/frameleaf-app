@@ -464,6 +464,23 @@ describe('MetadataService', () => {
         await sut.handleLandmarkMatchAll();
         expect(mocks.map.matchAllLandmarks).toHaveBeenCalled();
       });
+
+      it('forgets it again once matching is over, before the next pass is asked for: one may have begun meanwhile', async () => {
+        mocks.map.matchAllLandmarks.mockResolvedValue();
+        mocks.job.queue.mockImplementation(() => {
+          expect(mocks.map.setLandmarkPassState).toHaveBeenCalledTimes(2);
+          return Promise.resolve() as never;
+        });
+        await sut.handleLandmarkMatchAll();
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LandmarkInfer });
+        expect(mocks.map.setLandmarkPassState).toHaveBeenNthCalledWith(2);
+      });
+
+      it('forgets it again when matching fails part of the way', async () => {
+        mocks.map.matchAllLandmarks.mockRejectedValue(new Error('database went away'));
+        await expect(sut.handleLandmarkMatchAll()).rejects.toThrow('database went away');
+        expect(mocks.map.setLandmarkPassState).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('queues a backfill for existing photos during nightly maintenance', async () => {
@@ -489,12 +506,12 @@ describe('MetadataService', () => {
       expect(metadataRepo.setMaxConcurrency).toHaveBeenCalledWith(defaults.job.metadataExtraction.concurrency);
     });
 
-    it('updates metadata concurrency when config changes', () => {
+    it('updates metadata concurrency when config changes', async () => {
       const updated = structuredClone(defaults);
       updated.job.metadataExtraction.concurrency = 10;
       const metadataRepo = mocks.metadata;
 
-      sut.onConfigUpdate({ oldConfig: defaults, newConfig: updated });
+      await sut.onConfigUpdate({ oldConfig: defaults, newConfig: updated });
 
       expect(metadataRepo.setMaxConcurrency).toHaveBeenCalledTimes(1);
       expect(metadataRepo.setMaxConcurrency).toHaveBeenCalledWith(10);
