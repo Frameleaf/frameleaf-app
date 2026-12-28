@@ -11,7 +11,10 @@ import {
   removeAssetFromStack,
   updateAsset,
   updatePerson,
+  LookDesign,
+  LookView,
   type AssetResponseDto,
+  type LookResponse,
 } from '@frameleaf/sdk';
 import { modalManager, toastManager } from '@frameleaf/ui';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
@@ -2267,6 +2270,27 @@ function assetViewerSuite() {
     dispatchEvent(up);
 
     await waitFor(() => expect(viewer).toHaveClass('chrome-hidden'));
+  });
+
+  // FL-2490: in 2.0 a right-click on the photo opens the More menu; the classic look leaves the browser's menu.
+  it.each([
+    [LookDesign.V2, true],
+    [LookDesign.Classic, false],
+  ])('answers a right-click on the photo in the %s look: %s', async (design, opens) => {
+    const user = userAdminFactory.build();
+    const asset = assetFactory.build({ ownerId: user.id, type: AssetTypeEnum.Image });
+    authManager.setUser(user);
+    authManager.setPreferences({
+      ...preferencesFactory.build({ cast: { gCastEnabled: false } }),
+      look: { design, view: LookView.Everyday, used: [] } as unknown as LookResponse,
+    });
+    const { container } = renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false });
+    const canvas = container.querySelector<HTMLElement>('[data-viewer-content]')!;
+    const click = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
+    canvas.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(opens);
+    const more = container.querySelector('[aria-label="frameleaf_viewer_more_actions"]')!;
+    await waitFor(() => expect(more).toHaveAttribute('aria-expanded', String(opens)));
   });
 }
 

@@ -80,7 +80,8 @@
   import { isDialogOpen, isTypingTarget } from '$lib/frameleaf/viewer-keys';
   import { isPanorama, isPanoramaVideoProjection } from '$lib/frameleaf/viewer-media';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
-  import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
+  import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -1315,7 +1316,9 @@
    * shows its stack as a small card above it, so the filmstrip button always does what it says.
    * VIEWER-P1: like the rest of the chrome, it stays with a slideshow (MediaViewer.jsx:1635-1666).
    */
-  const showFilmstripStrip = $derived($showFilmstrip && filmstripAssets.length > 1 && !assetViewerManager.isShowEditor);
+  const showFilmstripStrip = $derived(
+    filmstrip.shown && filmstripAssets.length > 1 && !assetViewerManager.isShowEditor,
+  );
   /** The filmstrip's height, so the information card and the floating buttons end above it. */
   let stripsHeight = $state(0);
   /** Everything along the bottom, the stack card included, so a video's controls stay clear of it. */
@@ -1555,6 +1558,19 @@
     }
     if (swipe.active) {
       swipe.cancel();
+    }
+  };
+
+  let navBar = $state<AssetViewerNavBar>();
+  /** 2.0: a right-click on the photo opens the More menu there. On a control, or on a public link, the browser's own. */
+  const onCanvasContextMenu = (event: MouseEvent) => {
+    const touch = event instanceof PointerEvent && event.pointerType === 'touch';
+    if (!look.isV2 || touch || isGestureExempt(event.target) || slideshowActive || assetViewerManager.isFaceEditMode) {
+      return;
+    }
+    viewerSession.chromeHidden = false;
+    if (navBar?.openMoreAt(event.clientX, event.clientY)) {
+      event.preventDefault();
     }
   };
 
@@ -2095,6 +2111,7 @@
       inert={paged}
     >
       <AssetViewerNavBar
+        bind:this={navBar}
         {asset}
         {album}
         {stack}
@@ -2161,6 +2178,7 @@
     inert={paged}
     bind:this={canvasElement}
     onpointerdown={onCanvasPointerDown}
+    oncontextmenu={onCanvasContextMenu}
     {@attach slideshowStage(
       () => ({
         active: slideshowActive,
@@ -2391,7 +2409,11 @@
         onpointercancel={onSheetPointerEnd}
       >
         <span class="fl-viewer-sheet-handle" aria-hidden="true"></span>
-        <h2>{openPanel === 'info' ? $t('frameleaf_viewer_information_heading') : $t('sharing')}</h2>
+        <h2>
+          {openPanel === 'sharing'
+            ? $t('sharing')
+            : $t(look.isV2 ? 'frameleaf_work_inspector_tab_info' : 'frameleaf_viewer_information_heading')}
+        </h2>
         <button type="button" class="fl-viewer-info-close" aria-label={$t('close')} onclick={closeOpenPanel}>
           <Icon icon={mdiClose} size={ICON_SIZE.xl} aria-hidden />
         </button>
