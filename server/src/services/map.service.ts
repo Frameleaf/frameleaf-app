@@ -21,15 +21,10 @@ import {
   MapReverseGeocodeDto,
   MapStatisticsResponseDto,
 } from 'src/dtos/map.dto.js';
-import { costReusedRead } from 'src/queue/coalesced-task.js';
 import { MAP_SINGLES_LIMIT, type MapArea, type MapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import {
-  type HiddenContentQueryOptions,
-  getHiddenContentQueryOptions,
-  getOthersRulesQueryOptions,
-} from 'src/utils/hidden-content.js';
-import { groupVisits, isHomeName, metersToPlace, simplifyRing } from 'src/utils/places.js';
+import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import { groupVisits, isHomeName, simplifyRing } from 'src/utils/places.js';
 
 /** Libraries at or below this count of geotagged items are returned complete for client-side grouping. */
 export const MAP_COMPLETE_LIMIT = 20_000;
@@ -46,8 +41,6 @@ const OUTLINE_MIN_PIXELS = 4;
 const FARTHEST_MIN_METERS = 20_000;
 
 const VISIT_PREVIEWS = 12;
-
-type PlaceRead<T> = { ownerId: string; options: HiddenContentQueryOptions } & T;
 
 const resolveBoundingArea = ({ west, south, east, north }: Partial<MapArea>): MapArea | undefined => {
   if (west === undefined || south === undefined || east === undefined || north === undefined) {
@@ -116,23 +109,6 @@ export class MapService extends BaseService {
   // Places page (FL-2488)
   // ---------------------------------------------------------------------------
 
-  // Each looks through the whole library: like the landmark list, a slow one is reused for a while.
-  private readonly attractionReads = costReusedRead(
-    ({ ownerId, options, ...search }: PlaceRead<{ scope?: PlaceScope; name?: string; take: number }>) =>
-      this.mapRepository.getCloseByAttractions(ownerId, options, search),
-  );
-  private readonly highlightReads = costReusedRead(
-    ({ ownerId, options, home }: PlaceRead<{ home?: { latitude: number; longitude: number } }>) =>
-      this.mapRepository.getPlaceHighlights(ownerId, options, home),
-  );
-  private readonly placeReads = costReusedRead(({ ownerId, options, scope }: PlaceRead<{ scope: PlaceScope }>) =>
-    this.mapRepository.getPlace(ownerId, options, scope),
-  );
-  private readonly thenAndNowReads = costReusedRead(
-    ({ ownerId, options, scope, take }: PlaceRead<{ scope?: PlaceScope; take: number }>) =>
-      this.mapRepository.getThenAndNow(ownerId, options, scope, take),
-  );
-
   /** The parks and attractions in view, with no more detail than the zoom level can show. */
   async getOutlines({ zoom, ...area }: MapOutlinesDto): Promise<MapOutlineListResponseDto> {
     const degreesPerPixel = 360 / (512 * 2 ** zoom);
@@ -156,23 +132,16 @@ export class MapService extends BaseService {
       return [];
     }
     const place = await this.resolvePlace(auth, choice);
-    const rows = await this.attractionReads({
-      ownerId: auth.user.id,
-      options: getHiddenContentQueryOptions(auth),
+    const rows = await this.mapRepository.getCloseByAttractions(auth.user.id, getHiddenContentQueryOptions(auth), {
       scope: place?.scope,
       name,
       take,
     });
     const icons = this.mapRepository.getLandmarkIcons();
-    return rows.map(({ areas, radiusM, photoLatitude, photoLongitude, ...row }) => ({
+    return rows.map(({ distance, ...row }) => ({
       ...row,
       icon: icons.get(row.id),
-      distance:
-        photoLatitude === null || photoLongitude === null
-          ? null
-          : Math.round(
-              metersToPlace({ latitude: photoLatitude, longitude: photoLongitude }, { ...row, radiusM, areas }),
-            ),
+      distance: distance === null ? null : Math.round(distance),
     }));
   }
 
@@ -180,15 +149,8 @@ export class MapService extends BaseService {
   async getHighlights(auth: AuthDto): Promise<MapHighlightsResponseDto> {
     const places = await this.mapRepository.getUserPlaces(auth.user.id);
     const home = places.find(({ name }) => isHomeName(name));
-    const rows = await this.highlightReads({
-      ownerId: auth.user.id,
-      options: getHiddenContentQueryOptions(auth),
-      home: home && { latitude: home.latitude, longitude: home.longitude },
-    });
-    const localized = await this.localizeMarkerPlaces(
-      auth,
-      rows.map((row) => ({ ...row })),
-    );
+    const rows = await this.mapRepository.getPlaceHighlights(auth.user.id, getHiddenContentQueryOptions(auth), home);
+    const localized = await this.localizeMarkerPlaces(auth, rows);
     const find = (kind: HighlightRow['kind']) => localized.find((row) => row.kind === kind);
     const photo = ({ id, kind: _, value: __, localDateTime, ...row }: (typeof localized)[number]) => ({
       ...row,
@@ -197,15 +159,15 @@ export class MapService extends BaseService {
     });
     const [origin, highest, farthest, newest] = [find('origin'), find('highest'), find('farthest'), find('newest')];
     return {
-      measuredFrom: home
-        ? { kind: 'home', name: home.name, latitude: home.latitude, longitude: home.longitude }
-        : origin
-          ? {
-              kind: 'most-photos',
-              name: origin.placeNamesLocalized?.city ?? origin.city,
-              latitude: origin.latitude,
-              longitude: origin.longitude,
-            }
+      measuredFrom: origin
+        ? {
+            kind: 'most-photos',
+            name: origin.placeNamesLocalized?.city ?? origin.city,
+            latitude: origin.latitude,
+            longitude: origin.longitude,
+          }
+        : home && rows.length > 0 // no rows: no located photo to measure to
+          ? { kind: 'home', name: home.name, latitude: home.latitude, longitude: home.longitude }
           : null,
       highest: highest ? { ...photo(highest), altitude: highest.value! } : null,
       farthest:
@@ -219,11 +181,11 @@ export class MapService extends BaseService {
   /** Everything one place's own page shows. A place without visible photos answers with none, whatever the reason. */
   async getPlace(auth: AuthDto, dto: MapPlaceDto): Promise<MapPlaceResponseDto> {
     const place = (await this.resolvePlace(auth, dto))!;
-    const { days, people, towns, landmarks, west, south, east, north, ...row } = await this.placeReads({
-      ownerId: auth.user.id,
-      options: getHiddenContentQueryOptions(auth),
-      scope: place.scope,
-    });
+    const { days, people, towns, landmarks, west, south, east, north, ...row } = await this.mapRepository.getPlace(
+      auth.user.id,
+      getHiddenContentQueryOptions(auth),
+      place.scope,
+    );
     const icons = this.mapRepository.getLandmarkIcons();
     // each town in the caller's language, looked up through its cover photo
     const localizedTowns = await this.localizeMarkerPlaces(
@@ -246,16 +208,13 @@ export class MapService extends BaseService {
   /** Pairs of photos of the same spot, years apart. */
   async getThenAndNow(auth: AuthDto, { take, ...choice }: MapThenAndNowDto): Promise<MapThenAndNowResponseDto[]> {
     const place = await this.resolvePlace(auth, choice);
-    const rows = await this.thenAndNowReads({
-      ownerId: auth.user.id,
-      options: getHiddenContentQueryOptions(auth),
-      scope: place?.scope,
+    const rows = await this.mapRepository.getThenAndNow(
+      auth.user.id,
+      getHiddenContentQueryOptions(auth),
+      place?.scope,
       take,
-    });
-    const localized = await this.localizeMarkerPlaces(
-      auth,
-      rows.map((row) => ({ ...row })),
     );
+    const localized = await this.localizeMarkerPlaces(auth, rows);
     return localized.map(({ id, nowAt, thenId, thenAt, distance, ...row }) => ({
       ...row,
       distance: Math.round(distance),

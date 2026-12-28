@@ -96,11 +96,16 @@ const setup = async () => {
 const landmark = async (
   id: string,
   [latitude, longitude]: [number, number],
-  { rank = 10, size, names = {} }: { rank?: number; size?: number; names?: Record<string, string> } = {},
+  {
+    rank = 10,
+    size,
+    names = {},
+    radiusM = 1000,
+  }: { rank?: number; size?: number; names?: Record<string, string>; radiusM?: number } = {},
 ) => {
   await db
     .insertInto('landmark')
-    .values({ id, name: `Place ${id}`, names, kind: 'park', latitude, longitude, radiusM: 1000, rank })
+    .values({ id, name: `Place ${id}`, names, kind: 'park', latitude, longitude, radiusM, rank })
     .execute();
   if (size) {
     const [w, s, e, n] = [longitude - size, latitude - size, longitude + size, latitude + size];
@@ -257,6 +262,122 @@ describe('Places page (FL-2488)', () => {
     });
   });
 
+  it('finds a wide park by its edge, however far its centre', async () => {
+    const { sut, auth, photo } = await setup();
+    // 200 km across at 51 degrees north: its west edge is 14 km east of the photo, its centre 112 km
+    await landmark('Q1', [51.05, -112.47], { size: 1.4, radiusM: 190_000 });
+    // as far, but round and small
+    await landmark('Q2', [51.05, -112.47]);
+    // its circle reaches the photo, its outline does not come within 60 km
+    await landmark('Q3', [51.05, -112], { size: 1, radiusM: 190_000 });
+    await photo({ at: home });
+
+    const near = await sut.getAttractions(auth, { take: 6 });
+    expect(near.map(({ id }) => id)).toEqual(['Q1']);
+    expect(near[0].distance).toBeGreaterThan(13_800);
+    expect(near[0].distance).toBeLessThan(14_200);
+  });
+
+  it('leaves out an attraction just over 60 km away, so it takes no place from a nearer one', async () => {
+    const { sut, auth, photo } = await setup();
+    await photo({ at: [1, 1] });
+    // north-east, 70 km away: inside the box around the photo, outside the circle
+    await landmark('Q1', [1.45, 1.45], { rank: 99 });
+    await landmark('Q2', [1.3, 1.3], { rank: 1 });
+    expect((await sut.getAttractions(auth, { take: 1 })).map(({ id }) => id)).toEqual(['Q2']);
+  });
+
+  it('measures to the outline from the photo nearest it, not nearest its centre', async () => {
+    const { sut, auth, photo } = await setup();
+    await landmark('Q1', [10, 0], { rank: 99, radiusM: 60_000 });
+    await db
+      .insertInto('landmark_area')
+      .values({ landmarkId: 'Q1', area: '((-0.5,9.99),(0.5,9.99),(0.5,10.01),(-0.5,10.01))' })
+      .execute();
+    await photo({ at: [10.02, 0] });
+    await photo({ at: [10, 0.501] });
+    const [park] = await sut.getAttractions(auth, { take: 1 });
+    expect(park.distance).toBeGreaterThan(100);
+    expect(park.distance).toBeLessThan(120);
+  });
+
+  it('is not inside an attraction on the other side of the world', async () => {
+    const { sut, auth, photo } = await setup();
+    await landmark('Q1', [0, 179.7], { size: 0.4, radiusM: 30_000 });
+    await photo({ at: [0.1, -0.3] });
+    const [found] = await sut.getAttractions(auth, { take: 1, name: 'Q1' });
+    expect(found.distance).toBeGreaterThan(19_000_000);
+  });
+
+  it('names no origin when there is nothing to measure to', async () => {
+    const { sut, auth, user } = await setup();
+    await db
+      .insertInto('user_place')
+      .values({ ownerId: user.id, name: 'Home', latitude: 51, longitude: -114, radiusMeters: 200 })
+      .execute();
+    expect((await sut.getHighlights(auth)).measuredFrom).toBeNull();
+  });
+
+  it('never answers from before a photo was locked, hidden, trashed or deleted', async () => {
+    const { sut, ctx, auth, unlocked, user, photo } = await setup();
+    await landmark('Q1', banff);
+    const kept = await photo({ at: home, on: '2008-07-01', altitude: 1000 });
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Secret' });
+    const map = ctx.get(MapRepository);
+    // a read slow enough that a server would be tempted to keep it
+    for (const method of ['getCloseByAttractions', 'getPlaceHighlights', 'getPlace', 'getThenAndNow'] as const) {
+      const read = map[method].bind(map) as (...args: unknown[]) => Promise<unknown>;
+      vi.spyOn(map, method).mockImplementation((async (...args: unknown[]) => {
+        const rows = await read(...args);
+        await new Promise((resolve) => setTimeout(resolve, 1050));
+        return rows;
+      }) as never);
+    }
+    const ask = async (session = auth) => {
+      const [attractions, highlights, town, pairs] = await Promise.all([
+        sut.getAttractions(session, { take: 6 }),
+        sut.getHighlights(session),
+        sut.getPlace(session, { city: 'Banff' }),
+        sut.getThenAndNow(session, { take: 6 }),
+      ]);
+      return { attractions, highlights, town, pairs };
+    };
+    const without = await ask();
+    expect(without).toMatchObject({ attractions: [], highlights: { highest: { assetId: kept } }, pairs: [] });
+
+    const hide = {
+      lock: (assetId: string) =>
+        db.insertInto('asset_lock').values({ assetId, reason: AssetLockReason.Marked }).execute(),
+      trash: (id: string) => db.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', id).execute(),
+      delete: (id: string) => db.deleteFrom('asset').where('id', '=', id).execute(),
+      person: (assetId: string) => ctx.newAssetFace({ assetId, personGroupId: person.personGroupId }),
+    };
+    for (const [how, apply] of Object.entries(hide)) {
+      const there = await photo({ at: banff, on: '2020-01-01', city: 'Banff', altitude: 3000 });
+      const now = await photo({ at: home, on: '2021-07-01' });
+      const session =
+        how === 'person'
+          ? { ...auth, hiddenContent: { ...emptyHiddenContentFilter(user.id), personIds: [person.personGroupId] } }
+          : auth;
+      const before = await ask(session);
+      expect(before.highlights.highest!.assetId).toBe(there);
+      expect(before.town.assetCount).toBe(1);
+      expect(before.pairs).toHaveLength(1);
+
+      // one asked just before, still being read
+      const early = ask(session);
+      await Promise.all([apply(there), apply(now)]);
+      expect(await ask(session), how).toEqual(without);
+      await early;
+
+      if (how === 'lock') {
+        expect((await ask(unlocked)).highlights.highest!.assetId).toBe(there);
+        expect(await ask(session)).toEqual(without);
+      }
+      await db.deleteFrom('asset').where('id', 'in', [there, now]).execute();
+    }
+  }, 60_000);
+
   describe('one place', () => {
     it('answers alike for a landmark, a town and a named place', async () => {
       const { sut, ctx, auth, user, photo } = await setup();
@@ -373,6 +494,45 @@ describe('Places page (FL-2488)', () => {
       });
       expect(await sut.getThenAndNow(auth, { city: 'Banff', take: 10 })).toEqual([]);
       expect(await sut.getThenAndNow(auth, { city: 'Calgary', take: 10 })).toHaveLength(1);
+    });
+
+    it.each([
+      { from: [0.05, 0.1], degrees: 0.0008 },
+      { from: [51.05, -114.07], degrees: 0.0008 },
+      { from: [-51.05, 179.9], degrees: 0.0008 },
+      { from: [69.6, 18.9], degrees: 0.0008 },
+    ])('pairs photos 90 metres apart wherever the grid runs, near $from', async ({ from, degrees }) => {
+      const { sut, auth, photo } = await setup();
+      const narrow = Math.cos((from[0] * Math.PI) / 180);
+      // six spots a kilometre and a bit apart, so the grid cuts each pair elsewhere, in turn north and east
+      for (let spot = 0; spot < 6; spot++) {
+        const at: [number, number] = [from[0] + spot * 0.0123, from[1]];
+        await photo({ at, on: '2005-01-01' });
+        const north = spot % 2 === 0;
+        await photo({ at: [at[0] + (north ? degrees : 0), at[1] + (north ? 0 : degrees / narrow)], on: '2020-01-01' });
+      }
+
+      const pairs = await sut.getThenAndNow(auth, { take: 50 });
+      expect(pairs).toHaveLength(6);
+      expect(pairs.every(({ distance }) => distance > 85 && distance < 95)).toBe(true);
+    });
+
+    it('needs ten full years, not ten calendar years', async () => {
+      const { sut, auth, photo } = await setup();
+      await photo({ at: banff, on: '2010-12-31' });
+      await photo({ at: banff, on: '2020-01-01' });
+      expect(await sut.getThenAndNow(auth, { take: 6 })).toEqual([]);
+      await photo({ at: banff, on: '2020-12-31' });
+      expect(await sut.getThenAndNow(auth, { take: 6 })).toHaveLength(1);
+    });
+
+    it('gives one spot one pair, though its squares overlap', async () => {
+      const { sut, auth, photo } = await setup();
+      for (let index = 0; index < 4; index++) {
+        await photo({ at: [51 + index * 0.0003, -114], on: `2005-01-0${index + 1}` });
+        await photo({ at: [51 + index * 0.0003, -114], on: `2020-01-0${index + 1}` });
+      }
+      expect(await sut.getThenAndNow(auth, { take: 50 })).toHaveLength(1);
     });
 
     it('never uses a hidden photo', async () => {

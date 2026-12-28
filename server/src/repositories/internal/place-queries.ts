@@ -12,6 +12,7 @@ import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { clipSpaceOf } from 'src/utils/desktop-model-equivalents.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isTimelineVisible } from 'src/utils/locked.js';
+import { distanceMeters } from 'src/utils/named-place.js';
 
 /**
  * FL-2488: what the Places page shows. Every query starts from `placeAssets`, the photos `GET /search/landmarks` and
@@ -142,20 +143,48 @@ export type AttractionRow = {
   kind: string;
   latitude: number;
   longitude: number;
-  radiusM: number;
-  /** The viewer's photo nearest to its centre. */
-  photoLatitude: number | null;
-  photoLongitude: number | null;
-  areas: [number, number][][];
+  /** Metres from the viewer's nearest photo to its nearest edge, 0 inside it. */
+  distance: number | null;
 };
+
+/** Metres in one degree of latitude on the sphere `earthdistance` measures on. */
+const METERS_PER_DEGREE = 111_319.9;
+/** No two points of a cell of 0.1 degrees are farther apart than this. */
+const CELL_METERS = 16_000;
+/** Farther than this from an edge a flat map is no longer near enough, and its circle is. */
+const FLAT_METERS = 300_000;
+
+/**
+ * Metres from a point to the edge of a place `shape` drew: 0 inside. A place without an outline is its circle.
+ */
+const metersToEdge = (place: string, point: string) => {
+  const column = (name: string) => sql.ref(`${place}.${name}`);
+  const latitude = sql.ref(`${point}.latitude`);
+  const longitude = sql.ref(`${point}.longitude`);
+  const centre = metersBetween(column('latitude'), column('longitude'), latitude, longitude);
+  return sql<number>`(case when ${column('rings')} is null or ${centre} > ${column('radiusM')} + ${sql.lit(FLAT_METERS)}
+    then greatest(0, ${centre} - ${column('radiusM')})
+    else (select min(ring <-> point((${longitude} + 360 * round((${column('longitude')} - ${longitude}) / 360)) * ${column('narrow')}, ${latitude}))
+      from unnest(${column('rings')}) ring) * ${sql.lit(METERS_PER_DEGREE)} end)`;
+};
+
+/** The landmark `id`, with its outlines on a flat map true to scale at their centre. */
+const shape = (id: RawBuilder<unknown>) => sql`
+  select l.id, l.latitude, l.longitude, l."radiusM", cos(radians(l.latitude)) as narrow, (
+    select array_agg((
+      select string_agg(format('(%s,%s)', (corner->>0)::float8 * cos(radians(l.latitude)), corner->>1), ',')
+      from jsonb_array_elements(translate(landmark_area.area::text, '()', '[]')::jsonb) corner
+    )::polygon) from landmark_area where landmark_area."landmarkId" = l.id
+  ) as rings
+  from landmark l where l.id = ${id}`;
 
 /**
  * Attractions the viewer has no visible photo at, best known first: those near their photos (of one place, with
- * `scope`), or with `name` any in the world of that name in any language.
+ * `scope`), or with `name` any in the world of that name in any language. A wide place, such as a park, is near when
+ * its edge is, however far its centre.
  *
  * Photos are first counted into cells of about 10 km, which find the attractions, then into points of about 100 m,
  * which measure the distance: nothing here depends on how many photos were taken at one spot.
- * ponytail: near is to the centre, so a park is missed when only its edge is within reach.
  */
 export const getCloseByAttractions = async (
   db: Kysely<DB>,
@@ -175,46 +204,57 @@ export const getCloseByAttractions = async (
     .where(validLandmarkMatch())
     .select('asset_landmark.landmarkId');
   const pattern = name === undefined ? undefined : `%${escapeLike(name)}%`;
+  const cellReach = sql.lit(CLOSE_BY_METERS + CELL_METERS);
   const found =
     pattern === undefined
       ? sql`l.id in (
           select near.id from cell inner join landmark near
-            on earth_box(ll_to_earth_public(cell.latitude, cell.longitude), ${CLOSE_BY_METERS})
-              @> ll_to_earth_public(near.latitude, near.longitude))`
+            on earth_box(ll_to_earth_public(cell.latitude, cell.longitude), ${cellReach} + ${sql.lit(LANDMARK_WIDE_RADIUS_M)})
+              @> ll_to_earth_public(near.latitude, near.longitude)
+          union
+          select wide.id from landmark wide where wide."radiusM" > ${sql.lit(LANDMARK_WIDE_RADIUS_M)} and exists (
+            select from cell
+            where abs(cell.latitude - wide.latitude) * ${sql.lit(METERS_PER_DEGREE)} <= wide."radiusM" + ${cellReach}
+              and ${metersBetween(sql`cell.latitude`, sql`cell.longitude`, sql`wide.latitude`, sql`wide.longitude`)} <= wide."radiusM" + ${cellReach}))`
       : sql`(f_unaccent(l.name) ilike f_unaccent(${pattern}) or exists (
           select from jsonb_each_text(l.names) other where f_unaccent(other.value) ilike f_unaccent(${pattern})))`;
-  const { rows } = await sql<Omit<AttractionRow, 'areas'> & { areas: string[] }>`
+  const near =
+    pattern === undefined
+      ? sql`exists (
+          select from cell inner join spot on spot."cellLat" = cell."cellLat" and spot."cellLon" = cell."cellLon"
+          where ${metersToEdge('shaped', 'cell')} <= ${cellReach} and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)})`
+      : sql`true`;
+  const { rows } = await sql<AttractionRow>`
     with spot as materialized (
       select *, round(latitude::numeric, 1) as "cellLat", round(longitude::numeric, 1) as "cellLon" from (${points}) p
     ), cell as materialized (
       select "cellLat", "cellLon", avg(latitude) as latitude, avg(longitude) as longitude from spot group by 1, 2
     ), visited as materialized (
       select distinct "landmarkId" from (${visited}) v
-    ), chosen as materialized (
-      select l.* from landmark l
-      where ${found} and l.id not in (select "landmarkId" from visited)
-      order by l.rank desc, l.id
+    ), candidate as materialized (
+      select l.id, l.rank from landmark l where l.id not in (select "landmarkId" from visited) and ${found}
+    ), shaped as materialized (
+      -- best known first and one at a time, so outlines are drawn and measured only until enough are near
+      select shaped.* from (select id from candidate order by rank desc, id offset 0) best
+      cross join lateral (${shape(sql`best.id`)} offset 0) shaped
+      where ${near}
       limit ${take}
-    ), near_cell as materialized (
-      select chosen.id, c."cellLat", c."cellLon" from chosen cross join lateral (
-        select "cellLat", "cellLon" from cell
-        order by ${metersBetween(sql`chosen.latitude`, sql`chosen.longitude`, sql`cell.latitude`, sql`cell.longitude`)}
-        limit 4
+    ),
+    near_cell as materialized (
+      select shaped.id, c."cellLat", c."cellLon" from shaped cross join lateral (
+        select "cellLat", "cellLon" from cell order by ${metersToEdge('shaped', 'cell')} limit 4
       ) c
     ), nearest as (
-      select distinct on (chosen.id) chosen.id, spot.latitude, spot.longitude
-      from near_cell inner join chosen on chosen.id = near_cell.id
+      select shaped.id, min(${metersToEdge('shaped', 'spot')}) as distance
+      from near_cell inner join shaped on shaped.id = near_cell.id
       inner join spot on spot."cellLat" = near_cell."cellLat" and spot."cellLon" = near_cell."cellLon"
-      order by chosen.id,
-        ${metersBetween(sql`chosen.latitude`, sql`chosen.longitude`, sql`spot.latitude`, sql`spot.longitude`)}
+      group by shaped.id
     )
-    select chosen.id, chosen.name, chosen.kind, chosen.latitude, chosen.longitude, chosen."radiusM",
-      nearest.latitude as "photoLatitude", nearest.longitude as "photoLongitude",
-      array(select area::text from landmark_area where "landmarkId" = chosen.id order by id) as areas
-    from chosen left join nearest on nearest.id = chosen.id
-    order by chosen.rank desc, chosen.id
+    select l.id, l.name, l.kind, l.latitude, l.longitude, nearest.distance
+    from shaped inner join landmark l on l.id = shaped.id left join nearest on nearest.id = shaped.id
+    order by l.rank desc, l.id
   `.execute(db);
-  return rows.map(({ areas, ...row }) => ({ ...row, areas: areas.map((area) => parseRing(area)) }));
+  return rows;
 };
 
 // ---------------------------------------------------------------------------
@@ -418,13 +458,16 @@ export type ThenAndNowRow = PlaceNames & {
   distance: number;
 };
 
+/** The side of the grid's steps in degrees of latitude: a little over `THEN_AND_NOW_METERS`. */
+const SPOT_STEP = THEN_AND_NOW_METERS / 111_000;
+
 /**
  * Pairs of photos of one spot, ten years or more apart, the most alike first; at most one pair per spot. A pair that
  * is known to look different is left out, and one without vectors to compare comes last.
  *
- * The work is bounded whatever the library: at most 200 squares of about 200 m, those with the longest history, and in
- * each at most 16 older and 16 newer days with one photo a day.
- * ponytail: two photos either side of a square's edge are never compared.
+ * Squares two steps wide overlap by one step, so any two photos near enough share a square; a photo is in four. The
+ * work is bounded whatever the library: at most 600 squares, those with the longest history, and in each at most 12
+ * older and 12 newer days with one photo a day.
  */
 export const getThenAndNow = async (
   db: Kysely<DB>,
@@ -439,53 +482,73 @@ export const getThenAndNow = async (
     .where(sql<SqlBool>`asset."dateAccuracy" is distinct from 'decade'`)
     .where(hasGoodDate('asset'))
     .select(['asset.id', 'asset.localDateTime', 'asset_exif.latitude', 'asset_exif.longitude'])
-    .select([
-      sql<number>`extract(year from asset."localDateTime" at time zone 'UTC')::int`.as('year'),
-      sql<number>`floor(asset_exif.latitude * 500)::int`.as('cellLat'),
-      sql<number>`floor(asset_exif.longitude * 500)::int`.as('cellLon'),
-    ]);
+    .select(sql<number>`extract(year from asset."localDateTime" at time zone 'UTC')::int`.as('year'));
   const years = sql.lit(THEN_AND_NOW_YEARS);
-  const { rows } = await sql<ThenAndNowRow>`
+  const step = sql.lit(SPOT_STEP);
+  const day = sql`("localDateTime" at time zone 'UTC')::date`;
+  const { rows } = await sql<ThenAndNowRow & Point>`
     with photo as materialized (${photos}),
+    placed as materialized (
+      select photo.*, "row", floor(longitude / wide)::int - east as "column"
+      from photo
+      cross join lateral (values (floor(latitude / ${step})::int), (floor(latitude / ${step})::int - 1)) rows("row")
+      -- degrees of longitude narrow towards the poles, so a row's columns are as wide as its narrower edge needs
+      cross join lateral (
+        select ${step} / cos(radians(least(89, greatest(abs("row"), abs("row" + 2)) * ${step}))) as wide
+      ) width
+      cross join (values (0), (1)) columns(east)
+    ),
     spot as materialized (
-      select "cellLat", "cellLon", min(year) as first, max(year) as last from photo
+      select "row", "column", min(year) as first, max(year) as last from placed
       group by 1, 2 having max(year) - min(year) >= ${years}
-      order by max(year) - min(year) desc, count(*) desc, 1, 2 limit 200
+      order by max(year) - min(year) desc, count(*) desc, 1, 2 limit 600
     ),
     daily as (
-      select distinct on ("cellLat", "cellLon", ("localDateTime" at time zone 'UTC')::date) photo.*, spot.first, spot.last
-      from photo inner join spot using ("cellLat", "cellLon")
-      order by "cellLat", "cellLon", ("localDateTime" at time zone 'UTC')::date, "localDateTime", id
+      select distinct on ("row", "column", ${day}) placed.*, spot.first, spot.last
+      from placed inner join spot using ("row", "column")
+      order by "row", "column", ${day}, "localDateTime", id
     ),
     older as materialized (
-      select * from (select *, row_number() over (partition by "cellLat", "cellLon" order by md5(id::text)) as pick
-        from daily where year <= last - ${years}) d where pick <= 16
+      select * from (select *, row_number() over (partition by "row", "column" order by md5(id::text)) as pick
+        from daily where year <= last - ${years}) d where pick <= 12
     ),
     newer as materialized (
-      select * from (select *, row_number() over (partition by "cellLat", "cellLon" order by md5(id::text)) as pick
-        from daily where year >= first + ${years}) d where pick <= 16
+      select * from (select *, row_number() over (partition by "row", "column" order by md5(id::text)) as pick
+        from daily where year >= first + ${years}) d where pick <= 12
     ),
-    pair as (
-      select older."cellLat", older."cellLon", older.id as "thenId", older."localDateTime" as "thenAt",
-        newer.id, newer."localDateTime" as "nowAt", newer.year - older.year as years,
-        ${metersBetween(sql`older.latitude`, sql`older.longitude`, sql`newer.latitude`, sql`newer.longitude`)} as distance,
-        case when ${clipSpaceOf('old_look.producerModelKey')} is not distinct from ${clipSpaceOf('new_look.producerModelKey')}
-          then old_look.embedding <=> new_look.embedding end as looks
-      from older inner join newer using ("cellLat", "cellLon")
-      left join smart_search old_look on old_look."assetId" = older.id
-      left join smart_search new_look on new_look."assetId" = newer.id
-      where newer.year - older.year >= ${years}
+    pair as materialized (
+      select distinct on (older.id, newer.id) older."row", older."column",
+        older.id as "thenId", older."localDateTime" as "thenAt", newer.id, newer."localDateTime" as "nowAt",
+        newer.latitude, newer.longitude, newer.year - older.year as years,
+        ${metersBetween(sql`older.latitude`, sql`older.longitude`, sql`newer.latitude`, sql`newer.longitude`)} as distance
+      from older inner join newer using ("row", "column")
+      where newer."localDateTime" >= older."localDateTime" + make_interval(years => ${years})
+      order by older.id, newer.id, older."row", older."column"
+    ),
+    compared as (
+      select pair.*, case when ${clipSpaceOf('old_look.producerModelKey')} is not distinct from ${clipSpaceOf('new_look.producerModelKey')}
+        then old_look.embedding <=> new_look.embedding end as looks
+      from pair
+      left join smart_search old_look on old_look."assetId" = pair."thenId"
+      left join smart_search new_look on new_look."assetId" = pair.id
+      where distance <= ${THEN_AND_NOW_METERS}
     ),
     best as (
-      select distinct on ("cellLat", "cellLon") * from pair
-      where distance <= ${THEN_AND_NOW_METERS} and (looks is null or looks <= ${THEN_AND_NOW_LOOKS})
-      order by "cellLat", "cellLon", looks nulls last, years desc, "thenId", id
+      select distinct on ("row", "column") * from compared
+      where looks is null or looks <= ${THEN_AND_NOW_LOOKS}
+      order by "row", "column", looks nulls last, years desc, "thenId", id
     )
-    select best."thenId", best."thenAt", best.id, best."nowAt", best.years, best.distance,
+    select best."thenId", best."thenAt", best.id, best."nowAt", best.years, best.distance, best.latitude, best.longitude,
       asset_exif.city, asset_exif.state, asset_exif.country
     from best inner join asset_exif on asset_exif."assetId" = best.id
     order by best.looks nulls last, best.years desc, best.id
-    limit ${take}
   `.execute(db);
-  return rows;
+  // squares overlap, so a spot can have a pair in several: only its best stays
+  const kept: (ThenAndNowRow & Point)[] = [];
+  for (const row of rows) {
+    if (kept.length < take && kept.every((other) => distanceMeters(other, row) > 2 * THEN_AND_NOW_METERS)) {
+      kept.push(row);
+    }
+  }
+  return kept.map(({ latitude: _, longitude: __, ...row }) => row);
 };

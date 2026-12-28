@@ -1,4 +1,4 @@
-import { groupTripStops, groupVisits, isHomeName, metersToPlace, simplifyRing } from 'src/utils/places.js';
+import { groupTripStops, groupVisits, isHomeName, simplifyRing } from 'src/utils/places.js';
 
 describe('places', () => {
   it.each(['Home', ' home ', 'HOME', 'Zuhause', 'дом', 'EV', '自宅'])('takes %s for home', (name) => {
@@ -27,25 +27,6 @@ describe('places', () => {
     ]);
     expect(simplifyRing(ring, 0.001)).toEqual(ring);
     expect(simplifyRing(ring, 100)).toHaveLength(2);
-  });
-
-  it('measures to the nearest edge, also across 180 degrees', () => {
-    const square = (west: number, east: number): [number, number][] => [
-      [west, -1],
-      [east, -1],
-      [east, 1],
-      [west, 1],
-      [west, -1],
-    ];
-    const place = { latitude: 0, longitude: 1.5, radiusM: 1 };
-    expect(metersToPlace({ latitude: 0, longitude: 0 }, { ...place, areas: [square(1, 2)] })).toBeCloseTo(111_320, -1);
-    expect(metersToPlace({ latitude: 0, longitude: 179.5 }, { ...place, areas: [square(-179.5, -178)] })).toBeCloseTo(
-      111_320,
-      -1,
-    );
-    expect(
-      metersToPlace({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 1, radiusM: 1000, areas: [] }),
-    ).toBeCloseTo(110_319, -2);
   });
 
   it('joins days at most two apart into one visit, newest first', () => {
@@ -77,5 +58,20 @@ describe('places', () => {
       photo('5', 'Banff', 4),
     ]);
     expect(stops.map((stop) => stop.map(({ id }) => id))).toEqual([['1', '3'], ['2', '4'], ['5']]);
+  });
+
+  it('splits photos without a place name by distance', () => {
+    const at = (id: string, minute: number, latitude: number, longitude: number) => ({
+      id,
+      localDateTime: new Date(Date.UTC(2020, 0, 1, 0, minute)),
+      latitude,
+      longitude,
+      city: null,
+      state: null,
+      country: null,
+      score: null,
+    });
+    const stops = groupTripStops([at('1', 0, 51, -114), at('2', 1, 51.1, -114), at('3', 2, -33.9, 151.2)]);
+    expect(stops.map((stop) => stop.map(({ id }) => id))).toEqual([['1', '2'], ['3']]);
   });
 });

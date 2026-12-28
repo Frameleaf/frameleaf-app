@@ -1060,6 +1060,78 @@ with
         )
       ) v
   ),
+  wide as materialized (
+    select
+      l.id,
+      l.latitude,
+      l.longitude,
+      l."radiusM",
+      cos(radians(l.latitude)) as narrow,
+      (
+        select
+          array_agg(
+            (
+              select
+                string_agg(
+                  format(
+                    '(%s,%s)',
+                    (corner ->> 0)::float8 * cos(radians(l.latitude)),
+                    corner ->> 1
+                  ),
+                  ','
+                )
+              from
+                jsonb_array_elements(
+                  translate(landmark_area.area::text, '()', '[]')::jsonb
+                ) corner
+            )::polygon
+          )
+        from
+          landmark_area
+        where
+          landmark_area."landmarkId" = l.id
+      ) as rings
+    from
+      landmark l
+    where
+      l.id in (
+        select
+          wide.id
+        from
+          landmark wide
+        where
+          wide."radiusM" > $18
+          and wide.id not in (
+            select
+              "landmarkId"
+            from
+              visited
+          )
+          and exists (
+            select
+            from
+              cell
+            where
+              abs(cell.latitude - wide.latitude) * 111319.9 <= (wide."radiusM" + $19)
+              and (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(radians(wide.latitude - cell.latitude) / 2),
+                        2
+                      ) + cos(radians(cell.latitude)) * cos(radians(wide.latitude)) * power(
+                        sin(radians(wide.longitude - cell.longitude) / 2),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) <= (wide."radiusM" + $20)
+          )
+      )
+  ),
   chosen as materialized (
     select
       l.*
@@ -1073,8 +1145,81 @@ with
           cell
           inner join landmark near on earth_box (
             ll_to_earth_public (cell.latitude, cell.longitude),
-            $18
+            $21
           ) @> ll_to_earth_public (near.latitude, near.longitude)
+        union
+        select
+          wide.id
+        from
+          wide
+        where
+          exists (
+            select
+            from
+              cell
+            where
+              abs(cell.latitude - wide.latitude) * 111319.9 <= (wide."radiusM" + $22)
+              and (
+                case
+                  when "wide"."rings" is null
+                  or (
+                    2 * 6378168 * asin(
+                      least(
+                        1,
+                        sqrt(
+                          power(
+                            sin(
+                              radians("cell"."latitude" - "wide"."latitude") / 2
+                            ),
+                            2
+                          ) + cos(radians("wide"."latitude")) * cos(radians("cell"."latitude")) * power(
+                            sin(
+                              radians("cell"."longitude" - "wide"."longitude") / 2
+                            ),
+                            2
+                          )
+                        )
+                      )
+                    )
+                  ) > "wide"."radiusM" + 300000 then greatest(
+                    0,
+                    (
+                      2 * 6378168 * asin(
+                        least(
+                          1,
+                          sqrt(
+                            power(
+                              sin(
+                                radians("cell"."latitude" - "wide"."latitude") / 2
+                              ),
+                              2
+                            ) + cos(radians("wide"."latitude")) * cos(radians("cell"."latitude")) * power(
+                              sin(
+                                radians("cell"."longitude" - "wide"."longitude") / 2
+                              ),
+                              2
+                            )
+                          )
+                        )
+                      )
+                    ) - "wide"."radiusM"
+                  )
+                  else (
+                    select
+                      min(
+                        ring <-> point(
+                          (
+                            "cell"."longitude" + 360 * round(("wide"."longitude" - "cell"."longitude") / 360)
+                          ) * "wide"."narrow",
+                          "cell"."latitude"
+                        )
+                      )
+                    from
+                      unnest("wide"."rings") ring
+                  ) * 111319.9
+                end
+              ) <= $23
+          )
       )
       and l.id not in (
         select
@@ -1086,15 +1231,56 @@ with
       l.rank desc,
       l.id
     limit
-      $19
+      $24
+  ),
+  shaped as materialized (
+    select
+      l.id,
+      l.latitude,
+      l.longitude,
+      l."radiusM",
+      cos(radians(l.latitude)) as narrow,
+      (
+        select
+          array_agg(
+            (
+              select
+                string_agg(
+                  format(
+                    '(%s,%s)',
+                    (corner ->> 0)::float8 * cos(radians(l.latitude)),
+                    corner ->> 1
+                  ),
+                  ','
+                )
+              from
+                jsonb_array_elements(
+                  translate(landmark_area.area::text, '()', '[]')::jsonb
+                ) corner
+            )::polygon
+          )
+        from
+          landmark_area
+        where
+          landmark_area."landmarkId" = l.id
+      ) as rings
+    from
+      landmark l
+    where
+      l.id in (
+        select
+          id
+        from
+          chosen
+      )
   ),
   near_cell as materialized (
     select
-      chosen.id,
+      shaped.id,
       c."cellLat",
       c."cellLon"
     from
-      chosen
+      shaped
       cross join lateral (
         select
           "cellLat",
@@ -1103,53 +1289,141 @@ with
           cell
         order by
           (
-            2 * 6378168 * asin(
-              least(
-                1,
-                sqrt(
-                  power(
-                    sin(radians(cell.latitude - chosen.latitude) / 2),
-                    2
-                  ) + cos(radians(chosen.latitude)) * cos(radians(cell.latitude)) * power(
-                    sin(radians(cell.longitude - chosen.longitude) / 2),
-                    2
+            case
+              when "shaped"."rings" is null
+              or (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(
+                          radians("cell"."latitude" - "shaped"."latitude") / 2
+                        ),
+                        2
+                      ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                        sin(
+                          radians("cell"."longitude" - "shaped"."longitude") / 2
+                        ),
+                        2
+                      )
+                    )
                   )
                 )
+              ) > "shaped"."radiusM" + 300000 then greatest(
+                0,
+                (
+                  2 * 6378168 * asin(
+                    least(
+                      1,
+                      sqrt(
+                        power(
+                          sin(
+                            radians("cell"."latitude" - "shaped"."latitude") / 2
+                          ),
+                          2
+                        ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                          sin(
+                            radians("cell"."longitude" - "shaped"."longitude") / 2
+                          ),
+                          2
+                        )
+                      )
+                    )
+                  )
+                ) - "shaped"."radiusM"
               )
-            )
+              else (
+                select
+                  min(
+                    ring <-> point(
+                      (
+                        "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                      ) * "shaped"."narrow",
+                      "cell"."latitude"
+                    )
+                  )
+                from
+                  unnest("shaped"."rings") ring
+              ) * 111319.9
+            end
           )
         limit
           4
       ) c
   ),
   nearest as (
-    select distinct
-      on (chosen.id) chosen.id,
-      spot.latitude,
-      spot.longitude
+    select
+      shaped.id,
+      min(
+        (
+          case
+            when "shaped"."rings" is null
+            or (
+              2 * 6378168 * asin(
+                least(
+                  1,
+                  sqrt(
+                    power(
+                      sin(
+                        radians("spot"."latitude" - "shaped"."latitude") / 2
+                      ),
+                      2
+                    ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                      sin(
+                        radians("spot"."longitude" - "shaped"."longitude") / 2
+                      ),
+                      2
+                    )
+                  )
+                )
+              )
+            ) > "shaped"."radiusM" + 300000 then greatest(
+              0,
+              (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(
+                          radians("spot"."latitude" - "shaped"."latitude") / 2
+                        ),
+                        2
+                      ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                        sin(
+                          radians("spot"."longitude" - "shaped"."longitude") / 2
+                        ),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) - "shaped"."radiusM"
+            )
+            else (
+              select
+                min(
+                  ring <-> point(
+                    (
+                      "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                    ) * "shaped"."narrow",
+                    "spot"."latitude"
+                  )
+                )
+              from
+                unnest("shaped"."rings") ring
+            ) * 111319.9
+          end
+        )
+      ) as distance
     from
       near_cell
-      inner join chosen on chosen.id = near_cell.id
+      inner join shaped on shaped.id = near_cell.id
       inner join spot on spot."cellLat" = near_cell."cellLat"
       and spot."cellLon" = near_cell."cellLon"
-    order by
-      chosen.id,
-      (
-        2 * 6378168 * asin(
-          least(
-            1,
-            sqrt(
-              power(
-                sin(radians(spot.latitude - chosen.latitude) / 2),
-                2
-              ) + cos(radians(chosen.latitude)) * cos(radians(spot.latitude)) * power(
-                sin(radians(spot.longitude - chosen.longitude) / 2),
-                2
-              )
-            )
-          )
-        )
-      )
+    group by
+      shaped.id
   )
 select
   chosen.id,
@@ -1157,19 +1431,7 @@ select
   chosen.kind,
   chosen.latitude,
   chosen.longitude,
-  chosen."radiusM",
-  nearest.latitude as "photoLatitude",
-  nearest.longitude as "photoLongitude",
-  array(
-    select
-      area::text
-    from
-      landmark_area
-    where
-      "landmarkId" = chosen.id
-    order by
-      id
-  ) as areas
+  nearest.distance
 from
   chosen
   left join nearest on nearest.id = chosen.id
@@ -1711,9 +1973,7 @@ with
           year
           from
             asset."localDateTime" at time zone 'UTC'
-        )::int as "year",
-        floor(asset_exif.latitude * 500)::int as "cellLat",
-        floor(asset_exif.longitude * 500)::int as "cellLon"
+        )::int as "year"
       from
         "asset"
         inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
@@ -1761,14 +2021,44 @@ with
         )
     )
   ),
+  placed as materialized (
+    select
+      photo.*,
+      "row",
+      floor(longitude / wide)::int - east as "column"
+    from
+      photo
+      cross join lateral (
+        values
+          (floor(latitude / 0.0009009009009009009)::int),
+          (floor(latitude / 0.0009009009009009009)::int - 1)
+      ) rows ("row")
+      -- degrees of longitude narrow towards the poles, so a row's columns are as wide as its narrower edge needs
+      cross join lateral (
+        select
+          0.0009009009009009009 / cos(
+            radians(
+              least(
+                89,
+                greatest(abs("row"), abs("row" + 2)) * 0.0009009009009009009
+              )
+            )
+          ) as wide
+      ) width
+      cross join (
+        values
+          (0),
+          (1)
+      ) columns (east)
+  ),
   spot as materialized (
     select
-      "cellLat",
-      "cellLon",
+      "row",
+      "column",
       min(year) as first,
       max(year) as last
     from
-      photo
+      placed
     group by
       1,
       2
@@ -1780,23 +2070,23 @@ with
       1,
       2
     limit
-      200
+      600
   ),
   daily as (
     select distinct
       on (
-        "cellLat",
-        "cellLon",
+        "row",
+        "column",
         ("localDateTime" at time zone 'UTC')::date
-      ) photo.*,
+      ) placed.*,
       spot.first,
       spot.last
     from
-      photo
-      inner join spot using ("cellLat", "cellLon")
+      placed
+      inner join spot using ("row", "column")
     order by
-      "cellLat",
-      "cellLon",
+      "row",
+      "column",
       ("localDateTime" at time zone 'UTC')::date,
       "localDateTime",
       id
@@ -1810,8 +2100,8 @@ with
           *,
           row_number() over (
             partition by
-              "cellLat",
-              "cellLon"
+              "row",
+              "column"
             order by
               md5(id::text)
           ) as pick
@@ -1821,7 +2111,7 @@ with
           year <= last - 10
       ) d
     where
-      pick <= 16
+      pick <= 12
   ),
   newer as materialized (
     select
@@ -1832,8 +2122,8 @@ with
           *,
           row_number() over (
             partition by
-              "cellLat",
-              "cellLon"
+              "row",
+              "column"
             order by
               md5(id::text)
           ) as pick
@@ -1843,16 +2133,18 @@ with
           year >= first + 10
       ) d
     where
-      pick <= 16
+      pick <= 12
   ),
-  pair as (
-    select
-      older."cellLat",
-      older."cellLon",
+  pair as materialized (
+    select distinct
+      on (older.id, newer.id) older."row",
+      older."column",
       older.id as "thenId",
       older."localDateTime" as "thenAt",
       newer.id,
       newer."localDateTime" as "nowAt",
+      newer.latitude,
+      newer.longitude,
       newer.year - older.year as years,
       (
         2 * 6378168 * asin(
@@ -1869,7 +2161,21 @@ with
             )
           )
         )
-      ) as distance,
+      ) as distance
+    from
+      older
+      inner join newer using ("row", "column")
+    where
+      newer.year - older.year >= 10
+    order by
+      older.id,
+      newer.id,
+      older."row",
+      older."column"
+  ),
+  compared as (
+    select
+      pair.*,
       case
         when coalesce(
           $5::text::jsonb ->> "old_look"."producerModelKey",
@@ -1880,27 +2186,23 @@ with
         ) then old_look.embedding <=> new_look.embedding
       end as looks
     from
-      older
-      inner join newer using ("cellLat", "cellLon")
-      left join smart_search old_look on old_look."assetId" = older.id
-      left join smart_search new_look on new_look."assetId" = newer.id
+      pair
+      left join smart_search old_look on old_look."assetId" = pair."thenId"
+      left join smart_search new_look on new_look."assetId" = pair.id
     where
-      newer.year - older.year >= 10
+      distance <= $7
   ),
   best as (
     select distinct
-      on ("cellLat", "cellLon") *
+      on ("row", "column") *
     from
-      pair
+      compared
     where
-      distance <= $7
-      and (
-        looks is null
-        or looks <= $8
-      )
+      looks is null
+      or looks <= $8
     order by
-      "cellLat",
-      "cellLon",
+      "row",
+      "column",
       looks nulls last,
       years desc,
       "thenId",
@@ -1913,6 +2215,8 @@ select
   best."nowAt",
   best.years,
   best.distance,
+  best.latitude,
+  best.longitude,
   asset_exif.city,
   asset_exif.state,
   asset_exif.country
@@ -1923,8 +2227,6 @@ order by
   best.looks nulls last,
   best.years desc,
   best.id
-limit
-  $9
 
 -- MapRepository.getUserPlaces
 select

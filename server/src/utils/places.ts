@@ -70,31 +70,6 @@ export const simplifyRing = (ring: LonLat[], tolerance: number): LonLat[] => {
   return ring.filter((_, index) => keep.has(index));
 };
 
-/** Metres from a point to an attraction: to the nearest edge of its outline, or of its circle when it has none. */
-export const metersToPlace = (
-  point: { latitude: number; longitude: number },
-  place: { latitude: number; longitude: number; radiusM: number; areas: LonLat[][] },
-) => {
-  if (place.areas.length === 0) {
-    return Math.max(0, distanceMeters(point, place) - place.radiusM);
-  }
-  // flat around the point, which is near enough for a distance worth telling
-  const metresPerDegree = 111_320;
-  const narrow = Math.cos((point.latitude * Math.PI) / 180);
-  let nearest = Infinity;
-  for (const ring of place.areas) {
-    const flat = ring.map(([lon, lat]): LonLat => {
-      const turn = lon - point.longitude;
-      const across = turn > 180 ? turn - 360 : turn < -180 ? turn + 360 : turn;
-      return [across * narrow * metresPerDegree, (lat - point.latitude) * metresPerDegree];
-    });
-    for (let index = 1; index < flat.length; index++) {
-      nearest = Math.min(nearest, toLine([0, 0], flat[index - 1], flat[index]));
-    }
-  }
-  return Math.sqrt(nearest);
-};
-
 /** Days with no more than this between them are one visit. */
 export const VISIT_GAP_DAYS = 2;
 
@@ -130,7 +105,13 @@ export type TripPhoto = {
   score: number | null;
 };
 
-const placeOf = ({ city, state, country }: TripPhoto) => [city, state, country].join('|');
+const placeOf = ({ city, state, country }: TripPhoto) => [city, state, country].filter(Boolean).join('|');
+
+/** Photos without a place name, as with reverse geocoding off, are at one stop while each is this near the last. */
+const UNNAMED_STOP_METERS = 25_000;
+
+const isSameStop = (one: TripPhoto, other: TripPhoto) =>
+  placeOf(one) === placeOf(other) && (placeOf(one) !== '' || distanceMeters(one, other) <= UNNAMED_STOP_METERS);
 
 /**
  * A trip's photos, in order, as the places it went through; one it came back to is there twice. Photos of the same
@@ -138,20 +119,24 @@ const placeOf = ({ city, state, country }: TripPhoto) => [city, state, country].
  */
 export const groupTripStops = <T extends TripPhoto>(photos: T[]): T[][] => {
   const stops: T[][] = [];
-  const left = [...photos];
-  while (left.length > 0) {
-    const here = stops.at(-1);
-    const moment = new Date(left[0].localDateTime).getTime();
-    const same = here
-      ? left.findIndex(
-          (photo) => new Date(photo.localDateTime).getTime() === moment && placeOf(photo) === placeOf(here[0]),
-        )
-      : -1;
-    const [photo] = left.splice(Math.max(0, same), 1);
-    if (here && same !== -1) {
-      here.push(photo);
-    } else {
-      stops.push([photo]);
+  const time = (photo: T) => new Date(photo.localDateTime).getTime();
+  for (let from = 0, to = 0; from < photos.length; from = to) {
+    while (to < photos.length && time(photos[to]) === time(photos[from])) {
+      to++;
+    }
+    let left = photos.slice(from, to);
+    while (left.length > 0) {
+      const here = stops.at(-1);
+      const last = here?.at(-1);
+      const stay = last ? left.filter((photo) => isSameStop(photo, last)) : [];
+      if (here && stay.length > 0) {
+        here.push(...stay);
+        const stayed = new Set(stay);
+        left = left.filter((photo) => !stayed.has(photo));
+      } else {
+        stops.push([left[0]]);
+        left = left.slice(1);
+      }
     }
   }
   return stops;
