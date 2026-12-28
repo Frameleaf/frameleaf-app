@@ -907,4 +907,42 @@ describe('a date imported as an instant (FL-2092)', () => {
       expect(afterSecondCycle.timeZone?.replace(/\+0$/, '')).toBe(expectedZone);
     },
   );
+
+  it('leaves the altitude and direction of the file out once its pin is moved, until the pin is back', async () => {
+    const { sut, ctx, mediaRoot } = await createSidecarHarness();
+    const filePath = join(mediaRoot, `${randomUUID()}.png`);
+    await writeFile(filePath, newRandomImage());
+    const file = { latitude: 51.1784, longitude: -115.5708 };
+    await ctx.get(MetadataRepository).writeTags(filePath, {
+      GPSLatitude: file.latitude,
+      GPSLongitude: file.longitude,
+      GPSLongitudeRef: 'W',
+      GPSAltitude: 1383,
+      GPSImgDirection: 206,
+    } as never);
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+    await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1 });
+    const assets = ctx.get(AssetRepository);
+    const read = async () => {
+      await sut.handleMetadataExtraction({ id: asset.id });
+      return ctx.database
+        .selectFrom('asset_exif')
+        .select(['latitude', 'longitude', 'altitude', 'imageDirection', 'lockedProperties'])
+        .where('assetId', '=', asset.id)
+        .executeTakeFirstOrThrow();
+    };
+    expect(await read()).toMatchObject({ altitude: 1383, imageDirection: 206 });
+
+    // the sidecar takes the new position, and the lock goes
+    const move = async (to: { latitude: number; longitude: number }) => {
+      await assets.updateAllExif([asset.id], to);
+      await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Success);
+      return read();
+    };
+    const moved = await move({ latitude: 48.4284, longitude: -123.3656 });
+    expect(moved).toMatchObject({ altitude: null, imageDirection: null, lockedProperties: null });
+    expect(moved.latitude).toBeCloseTo(48.4284);
+    expect(await move(file)).toMatchObject({ altitude: 1383, imageDirection: 206 });
+  });
 });

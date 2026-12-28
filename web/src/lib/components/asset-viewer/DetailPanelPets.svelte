@@ -23,6 +23,7 @@
   } from '$lib/frameleaf/pets';
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { goto } from '$app/navigation';
   import { Route } from '$lib/route';
   import { handleError } from '$lib/utils/handle-error';
   import {
@@ -37,14 +38,23 @@
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiClose, mdiPlus, mdiVectorRectangle } from '@mdi/js';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   type Props = {
     asset: AssetResponseDto;
     isOwner: boolean;
+    /** 2.0 has one section for people and pets: the people, drawn above the pets under one heading and Add menu. */
+    people?: Snippet;
+    /** How many people `people` shows. */
+    peopleCount?: number;
+    onAddPerson?: () => void;
   };
 
-  const { asset, isOwner }: Props = $props();
+  const { asset, isOwner, people, peopleCount = 0, onAddPerson }: Props = $props();
+
+  // The Work layout's panel and the viewer's can both be on the page.
+  const headingId = $props.id();
 
   let pets = $state<PetResponseDto[]>([]);
   let observations = $state<PetObservationResponseDto[]>([]);
@@ -194,10 +204,87 @@
   };
 </script>
 
-{#if available}
-  <section class="text-sm" aria-labelledby="viewer-pets-heading" data-testid="viewer-pets">
+{#snippet petItems()}
+  {#each addable as pet (pet.id)}
+    <MenuItem disabled={busy} onSelect={() => void addWholePhoto(pet)}>{nameOf(pet)}</MenuItem>
+  {/each}
+  <MenuItem disabled={busy} onSelect={() => (taggerOpen = true)}>
+    <Icon icon={mdiVectorRectangle} size="16" aria-hidden={true} />
+    {$t('frameleaf_viewer_pets_draw')}
+  </MenuItem>
+{/snippet}
+
+{#snippet petList()}
+  <ul class="pets">
+    {#each confirmed as observation (observation.id)}
+      {@const pet = petsById.get(observation.petId)}
+      <li class="pet" data-testid="viewer-pet">
+        <a href={Route.viewPet({ id: observation.petId })} class="pet-link">
+          <!-- Pets get the squircle photo shape, as people do (owner decision, FL-146). -->
+          <PetThumbnail
+            assetId={pet?.featuredAssetId}
+            cacheKey={pet?.updatedAt}
+            species={pet?.species}
+            size={72}
+            alt=""
+          />
+          <span class="name">{nameOf(pet)}</span>
+        </a>
+        {#if isStaleObservation(observation)}
+          <span class="stale" title={$t('frameleaf_viewer_pets_stale')}>
+            <Icon icon={mdiAlertCircleOutline} size="14" aria-hidden={true} />
+            {$t('frameleaf_viewer_pets_stale')}
+          </span>
+        {/if}
+        {#if editable}
+          <span class="remove">
+            <IconButton
+              label={$t('frameleaf_viewer_pets_remove_label', { values: { name: nameOf(pet) } })}
+              disabled={busy}
+              onclick={() => void remove(observation)}
+            >
+              <Icon icon={mdiClose} size="14" />
+            </IconButton>
+          </span>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if people && !authManager.isSharedLink}
+  <!-- Someone who may not add anybody sees the section only when there is somebody to see. -->
+  <section class="text-sm" aria-labelledby={headingId} data-testid="viewer-pets" hidden={!isOwner && !peopleCount}>
     <div class="fl-info-heading-row">
-      <h3 id="viewer-pets-heading" class="fl-info-heading">
+      <h3 id={headingId} class="fl-info-heading">{$t('frameleaf_look_name_people_pets')}</h3>
+      {#if isOwner}
+        <Menu label={$t('frameleaf_info2_add_person_or_pet')} align="end">
+          {#snippet trigger()}
+            <span class="add"
+              ><Icon icon={mdiPlus} size="16" aria-hidden={true} />{$t('frameleaf_viewer_pets_add')}</span
+            >
+          {/snippet}
+          <MenuItem onSelect={() => onAddPerson?.()}>{$t('frameleaf_info2_add_person')}</MenuItem>
+          {#if editable && pets.length > 0}
+            {@render petItems()}
+          {:else if editable && loadedFor === photoKey()}
+            <MenuItem onSelect={() => void goto(Route.pets())}>{$t('frameleaf_viewer_pets_no_pets')}</MenuItem>
+          {/if}
+        </Menu>
+      {/if}
+    </div>
+    {@render people()}
+    {#if isOwner && peopleCount === 0 && confirmed.length === 0}
+      <p class="muted">{$t('frameleaf_info2_no_people_or_pets')}</p>
+    {/if}
+    {#if available}
+      {@render petList()}
+    {/if}
+  </section>
+{:else if available}
+  <section class="text-sm" aria-labelledby={headingId} data-testid="viewer-pets">
+    <div class="fl-info-heading-row">
+      <h3 id={headingId} class="fl-info-heading">
         {$t('frameleaf_viewer_pets')}
       </h3>
       {#if editable && pets.length > 0}
@@ -207,13 +294,7 @@
               ><Icon icon={mdiPlus} size="16" aria-hidden={true} />{$t('frameleaf_viewer_pets_add')}</span
             >
           {/snippet}
-          {#each addable as pet (pet.id)}
-            <MenuItem disabled={busy} onSelect={() => void addWholePhoto(pet)}>{nameOf(pet)}</MenuItem>
-          {/each}
-          <MenuItem disabled={busy} onSelect={() => (taggerOpen = true)}>
-            <Icon icon={mdiVectorRectangle} size="16" aria-hidden={true} />
-            {$t('frameleaf_viewer_pets_draw')}
-          </MenuItem>
+          {@render petItems()}
         </Menu>
       {/if}
     </div>
@@ -226,46 +307,12 @@
       <p class="muted">{$t('frameleaf_viewer_pets_none')}</p>
     {/if}
 
-    <ul class="pets">
-      {#each confirmed as observation (observation.id)}
-        {@const pet = petsById.get(observation.petId)}
-        <li class="pet" data-testid="viewer-pet">
-          <a href={Route.viewPet({ id: observation.petId })} class="pet-link">
-            <!-- Pets get the squircle photo shape, as people do (owner decision, FL-146). -->
-            <PetThumbnail
-              assetId={pet?.featuredAssetId}
-              cacheKey={pet?.updatedAt}
-              species={pet?.species}
-              size={72}
-              alt=""
-            />
-            <span class="name">{nameOf(pet)}</span>
-          </a>
-          {#if isStaleObservation(observation)}
-            <span class="stale" title={$t('frameleaf_viewer_pets_stale')}>
-              <Icon icon={mdiAlertCircleOutline} size="14" aria-hidden={true} />
-              {$t('frameleaf_viewer_pets_stale')}
-            </span>
-          {/if}
-          {#if editable}
-            <span class="remove">
-              <IconButton
-                label={$t('frameleaf_viewer_pets_remove_label', { values: { name: nameOf(pet) } })}
-                disabled={busy}
-                onclick={() => void remove(observation)}
-              >
-                <Icon icon={mdiClose} size="14" />
-              </IconButton>
-            </span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+    {@render petList()}
   </section>
+{/if}
 
-  {#if taggerOpen}
-    <PetTagger {asset} {pets} onClose={() => (taggerOpen = false)} onSaved={added} />
-  {/if}
+{#if available && taggerOpen}
+  <PetTagger {asset} {pets} onClose={() => (taggerOpen = false)} onSaved={added} />
 {/if}
 
 <style>

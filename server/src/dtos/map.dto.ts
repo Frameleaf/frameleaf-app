@@ -102,6 +102,11 @@ const MapMarkerResponseSchema = z
     placeNamesLocalized: PlaceNamesLocalizedSchema.optional().describe(
       'FL-987: city, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise: show `city`, `state` and `country`',
     ),
+    altitude: doubleField().nullable().optional().describe('Metres above sea level, below when negative'),
+    imageDirection: doubleField()
+      .nullable()
+      .optional()
+      .describe('Which way the camera faced, in degrees clockwise from north'),
     originalFileName: z.string().optional().describe('Original file name'),
     fileCreatedAt: dateTimeStringField().optional().describe('UTC timestamp when the asset was captured'),
     localDateTime: dateTimeStringField()

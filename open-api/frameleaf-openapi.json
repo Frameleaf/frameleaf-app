@@ -45498,6 +45498,129 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/map/attractions": {
+      "get": {
+        "description": "Retrieve attractions the caller has no photos at, the best known first: those within 60 km of their photos, those near one place of theirs, or any in the world by name. Empty while place lookup is off.",
+        "operationId": "getMapAttractions",
+        "parameters": [
+          {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "description": "A town or city, as photos name it",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "country",
+            "required": false,
+            "in": "query",
+            "description": "With city: its country",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "landmarkId",
+            "required": false,
+            "in": "query",
+            "description": "An attraction or park, by its id in the landmark list",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": false,
+            "in": "query",
+            "description": "Find attractions anywhere by this part of their name, in any language",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "namedPlaceId",
+            "required": false,
+            "in": "query",
+            "description": "One of the caller's own named places",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "With city: its state or province",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "At most this many, the best known first",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 6,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MapAttractionResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve attractions close by",
+        "tags": [
+          "Map"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "map.read"
+      }
+    },
     "/map/clusters": {
       "get": {
         "description": "Retrieve the located items for one view of the map: items close together at the zoom level come as clusters with a count, the rest as markers. A library small enough to send whole comes as markers only, marked complete.",
@@ -45636,6 +45759,47 @@
         "x-frameleaf-history": [
           {
             "version": "v3.2.1",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "map.read"
+      }
+    },
+    "/map/highlights": {
+      "get": {
+        "description": "Retrieve the caller's highest photo, the one farthest from home and the town they first visited most recently. Home is their place with that name, or else the area with the most photos; the answer says which. An API key without user.read always gets the area with the most photos.",
+        "operationId": "getMapHighlights",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapHighlightsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve place highlights",
+        "tags": [
+          "Map"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
             "state": "Added"
           }
         ],
@@ -45809,6 +45973,205 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/map/outlines": {
+      "get": {
+        "description": "Retrieve the outlines of the parks and attractions in one view of the map, with as much detail as the zoom level shows. The credit that comes with them must be shown. Empty while place lookup is off.",
+        "operationId": "getMapOutlines",
+        "parameters": [
+          {
+            "name": "east",
+            "required": true,
+            "in": "query",
+            "description": "East edge of the area (longitude)",
+            "schema": {
+              "minimum": -180,
+              "maximum": 180,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "name": "north",
+            "required": true,
+            "in": "query",
+            "description": "North edge of the area (latitude)",
+            "schema": {
+              "minimum": -90,
+              "maximum": 90,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "name": "south",
+            "required": true,
+            "in": "query",
+            "description": "South edge of the area (latitude)",
+            "schema": {
+              "minimum": -90,
+              "maximum": 90,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "name": "west",
+            "required": true,
+            "in": "query",
+            "description": "West edge of the area (longitude); past the east edge when it crosses 180°",
+            "schema": {
+              "minimum": -180,
+              "maximum": 180,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          {
+            "name": "zoom",
+            "required": true,
+            "in": "query",
+            "description": "The map zoom level, which sets how much detail comes back",
+            "schema": {
+              "minimum": 0,
+              "maximum": 24,
+              "format": "double",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapOutlineListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve park and attraction outlines",
+        "tags": [
+          "Map"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "map.read"
+      }
+    },
+    "/map/place": {
+      "get": {
+        "description": "Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.",
+        "operationId": "getMapPlace",
+        "parameters": [
+          {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "description": "A town or city, as photos name it",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "country",
+            "required": false,
+            "in": "query",
+            "description": "With city: its country",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "landmarkId",
+            "required": false,
+            "in": "query",
+            "description": "An attraction or park, by its id in the landmark list",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "namedPlaceId",
+            "required": false,
+            "in": "query",
+            "description": "One of the caller's own named places",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "With city: its state or province",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapPlaceResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve one place",
+        "tags": [
+          "Map"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "map.read"
+      }
+    },
     "/map/reverse-geocode": {
       "get": {
         "description": "Retrieve location information (e.g., city, country) for given latitude and longitude coordinates.",
@@ -45970,6 +46333,118 @@
         "x-frameleaf-history": [
           {
             "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "map.read"
+      }
+    },
+    "/map/then-and-now": {
+      "get": {
+        "description": "Retrieve pairs of the caller's photos taken within 100 metres and at least ten years apart, the most alike first, everywhere or at one place.",
+        "operationId": "getMapThenAndNow",
+        "parameters": [
+          {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "description": "A town or city, as photos name it",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "country",
+            "required": false,
+            "in": "query",
+            "description": "With city: its country",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "landmarkId",
+            "required": false,
+            "in": "query",
+            "description": "An attraction or park, by its id in the landmark list",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "namedPlaceId",
+            "required": false,
+            "in": "query",
+            "description": "One of the caller's own named places",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "With city: its state or province",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "At most this many",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MapThenAndNowResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve photos of the same spot years apart",
+        "tags": [
+          "Map"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
             "state": "Added"
           }
         ],
@@ -50991,6 +51466,61 @@
           }
         ],
         "x-frameleaf-permission": "memory.update"
+      }
+    },
+    "/memories/{id}/stops": {
+      "get": {
+        "description": "Retrieve the places a trip or another memory went through, in order, each with its position and a photo. They are made from the memory's own items; items without a location are left out.",
+        "operationId": "getMemoryStops",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryStopResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve the stops of a memory",
+        "tags": [
+          "Memories"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "memory.read"
       }
     },
     "/ml-destinations": {
@@ -56959,103 +57489,6 @@
           },
           {
             "version": "v3.0.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/pets/changes": {
-      "get": {
-        "description": "The merges and deletions of the last 30 days that can be undone now, newest first. One covered by a later change to the same pet is listed once that change is undone.",
-        "operationId": "getPetChanges",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PetChangeResponseDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "Retrieve pet merges and deletions that can be undone",
-        "tags": [
-          "Pets"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
-            "state": "Alpha"
-          }
-        ],
-        "x-frameleaf-state": "Alpha"
-      }
-    },
-    "/pets/changes/{id}/undo": {
-      "post": {
-        "description": "Bring back the pets a merge or a deletion took away, with their photos. Refused with 409 while a later change to the same pet stands.",
-        "operationId": "undoPetChange",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          },
-          {
-            "api_key": []
-          }
-        ],
-        "summary": "Undo a pet merge or deletion",
-        "tags": [
-          "Pets"
-        ],
-        "x-frameleaf-history": [
-          {
-            "version": "v3.5.0",
-            "state": "Added"
-          },
-          {
-            "version": "v3.5.0",
             "state": "Alpha"
           }
         ],
@@ -132199,6 +132632,12 @@
       "ExifResponseDto": {
         "description": "EXIF response",
         "properties": {
+          "altitude": {
+            "description": "Metres above sea level, below when negative. Absent when the file does not say",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
           "artist": {
             "description": "Artist credit",
             "nullable": true,
@@ -132311,6 +132750,12 @@
             "description": "Reported horizontal GPS accuracy in metres",
             "format": "double",
             "minimum": 0,
+            "nullable": true,
+            "type": "number"
+          },
+          "imageDirection": {
+            "description": "Which way the camera faced, in degrees clockwise from north. Absent when the file does not say",
+            "format": "double",
             "nullable": true,
             "type": "number"
           },
@@ -150907,6 +151352,98 @@
         ],
         "type": "string"
       },
+      "MapAttractionResponseDto": {
+        "properties": {
+          "distance": {
+            "description": "Metres from the caller's nearest photo to its nearest edge, accurate to about 100 m; null when they have no located photo",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "icon": {
+            "$ref": "#/components/schemas/LandmarkIconDto",
+            "description": "Present when the landmark has its own brand icon, served by GET /search/landmarks/{id}/icon; without it, show the icon for its kind"
+          },
+          "id": {
+            "description": "Landmark ID (its Wikidata ID, for example Q243)",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind of place, for example theme_park, museum or national_park",
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "Landmark name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "distance",
+          "id",
+          "kind",
+          "latitude",
+          "longitude",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MapAttractionsDto": {
+        "properties": {
+          "city": {
+            "description": "A town or city, as photos name it",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "country": {
+            "description": "With city: its country",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "landmarkId": {
+            "description": "An attraction or park, by its id in the landmark list",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "Find attractions anywhere by this part of their name, in any language",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "namedPlaceId": {
+            "description": "One of the caller's own named places",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "state": {
+            "description": "With city: its state or province",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "take": {
+            "default": 6,
+            "description": "At most this many, the best known first",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "MapBoundsDto": {
         "properties": {
           "east": {
@@ -151125,6 +151662,222 @@
         ],
         "type": "object"
       },
+      "MapFarthestDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo or video",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "city": {
+            "description": "City name",
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "distance": {
+            "description": "Metres from `measuredFrom`",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "localDateTime": {
+            "description": "Capture date and time in the local time zone where it was taken, encoded as UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "city",
+          "country",
+          "distance",
+          "latitude",
+          "localDateTime",
+          "longitude",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MapHighestDto": {
+        "properties": {
+          "altitude": {
+            "description": "Metres above sea level",
+            "format": "double",
+            "type": "number"
+          },
+          "assetId": {
+            "description": "The photo or video",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "city": {
+            "description": "City name",
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "localDateTime": {
+            "description": "Capture date and time in the local time zone where it was taken, encoded as UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "altitude",
+          "assetId",
+          "city",
+          "country",
+          "latitude",
+          "localDateTime",
+          "longitude",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MapHighlightDto": {
+        "properties": {
+          "assetId": {
+            "description": "The photo or video",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "city": {
+            "description": "City name",
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "localDateTime": {
+            "description": "Capture date and time in the local time zone where it was taken, encoded as UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "city",
+          "country",
+          "latitude",
+          "localDateTime",
+          "longitude",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MapHighlightsResponseDto": {
+        "properties": {
+          "farthest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MapFarthestDto"
+              }
+            ],
+            "description": "The photo farthest away; null when all are within 20 km",
+            "nullable": true
+          },
+          "highest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MapHighestDto"
+              }
+            ],
+            "description": "The highest photo; null when none records an altitude",
+            "nullable": true
+          },
+          "measuredFrom": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MapMeasuredFromDto"
+              }
+            ],
+            "description": "Where `farthest` is measured from; null without located photos",
+            "nullable": true
+          },
+          "newest": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MapHighlightDto"
+              }
+            ],
+            "description": "The first photo in the town visited for the first time most recently; null with fewer than two towns",
+            "nullable": true
+          }
+        },
+        "required": [
+          "farthest",
+          "highest",
+          "measuredFrom",
+          "newest"
+        ],
+        "type": "object"
+      },
       "MapMarkerDto": {
         "properties": {
           "fileCreatedAfter": {
@@ -151221,6 +151974,12 @@
       },
       "MapMarkerResponseDto": {
         "properties": {
+          "altitude": {
+            "description": "Metres above sea level, below when negative",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
           "city": {
             "description": "City name",
             "nullable": true,
@@ -151241,6 +152000,12 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "imageDirection": {
+            "description": "Which way the camera faced, in degrees clockwise from north",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
           },
           "lat": {
             "description": "Latitude",
@@ -151281,6 +152046,494 @@
           "lat",
           "lon",
           "state"
+        ],
+        "type": "object"
+      },
+      "MapMeasuredFrom": {
+        "enum": [
+          "home",
+          "most-photos"
+        ],
+        "type": "string"
+      },
+      "MapMeasuredFromDto": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MapMeasuredFrom",
+            "description": "The place named Home, or, without one, the area with the most photos"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "What that place is called; null when the area has no town",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "latitude",
+          "longitude",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MapOutlineListResponseDto": {
+        "properties": {
+          "attribution": {
+            "description": "The credit that must be shown with the outlines",
+            "type": "string"
+          },
+          "outlines": {
+            "items": {
+              "$ref": "#/components/schemas/MapOutlineResponseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attribution",
+          "outlines"
+        ],
+        "type": "object"
+      },
+      "MapOutlineResponseDto": {
+        "properties": {
+          "areas": {
+            "description": "Its outer boundaries: closed rings of [longitude, latitude] pairs",
+            "items": {
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Landmark ID (its Wikidata ID, for example Q243)",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind of place, for example theme_park, museum or national_park",
+            "type": "string"
+          },
+          "name": {
+            "description": "Landmark name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "areas",
+          "id",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MapOutlinesDto": {
+        "properties": {
+          "east": {
+            "description": "East edge of the area (longitude)",
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "north": {
+            "description": "North edge of the area (latitude)",
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "south": {
+            "description": "South edge of the area (latitude)",
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "west": {
+            "description": "West edge of the area (longitude); past the east edge when it crosses 180°",
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "zoom": {
+            "description": "The map zoom level, which sets how much detail comes back",
+            "format": "double",
+            "maximum": 24,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "east",
+          "north",
+          "south",
+          "west",
+          "zoom"
+        ],
+        "type": "object"
+      },
+      "MapPlaceBoundsDto": {
+        "properties": {
+          "east": {
+            "format": "double",
+            "type": "number"
+          },
+          "north": {
+            "format": "double",
+            "type": "number"
+          },
+          "south": {
+            "format": "double",
+            "type": "number"
+          },
+          "west": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "east",
+          "north",
+          "south",
+          "west"
+        ],
+        "type": "object"
+      },
+      "MapPlaceDto": {
+        "properties": {
+          "city": {
+            "description": "A town or city, as photos name it",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "country": {
+            "description": "With city: its country",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "landmarkId": {
+            "description": "An attraction or park, by its id in the landmark list",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "namedPlaceId": {
+            "description": "One of the caller's own named places",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "state": {
+            "description": "With city: its state or province",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MapPlaceLandmarkDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Photos and videos there",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "coverAssetId": {
+            "description": "One of them, the best for a cover",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "icon": {
+            "$ref": "#/components/schemas/LandmarkIconDto",
+            "description": "Present when the landmark has its own brand icon, served by GET /search/landmarks/{id}/icon; without it, show the icon for its kind"
+          },
+          "id": {
+            "description": "Landmark ID (its Wikidata ID, for example Q243)",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind of place, for example theme_park, museum or national_park",
+            "type": "string"
+          },
+          "name": {
+            "description": "Landmark name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetCount",
+          "coverAssetId",
+          "id",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MapPlacePersonDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Photos and videos of them there",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Person ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When the person last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetCount",
+          "id",
+          "name",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MapPlaceResponseDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Photos and videos there",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bounds": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MapPlaceBoundsDto"
+              }
+            ],
+            "description": "The area the photos cover; west is greater than east when it crosses 180°",
+            "nullable": true
+          },
+          "coverAssetId": {
+            "description": "One of them, the best for a cover",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "firstTakenAt": {
+            "description": "Local time of the first, encoded as UTC",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "highest": {
+            "description": "Highest altitude recorded there, in metres",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "landmarks": {
+            "description": "Attractions and parks the same photos are at",
+            "items": {
+              "$ref": "#/components/schemas/MapPlaceLandmarkDto"
+            },
+            "type": "array"
+          },
+          "lastTakenAt": {
+            "description": "Local time of the last, encoded as UTC",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "lowest": {
+            "description": "Lowest altitude recorded there, in metres",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "name": {
+            "description": "What the place is called",
+            "type": "string"
+          },
+          "people": {
+            "description": "Named people who were there, most often first; empty for an API key without person.read",
+            "items": {
+              "$ref": "#/components/schemas/MapPlacePersonDto"
+            },
+            "type": "array"
+          },
+          "stops": {
+            "description": "Businesses and sights a photo location scan named; empty without one, or for an API key without asset.read",
+            "items": {
+              "$ref": "#/components/schemas/MapPlaceStopDto"
+            },
+            "type": "array"
+          },
+          "towns": {
+            "description": "Towns inside it; empty for a town",
+            "items": {
+              "$ref": "#/components/schemas/MapPlaceTownDto"
+            },
+            "type": "array"
+          },
+          "visits": {
+            "description": "Days there with at most two days between, newest first. Photos with a wrong date are left out",
+            "items": {
+              "$ref": "#/components/schemas/MapPlaceVisitDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "assetCount",
+          "bounds",
+          "coverAssetId",
+          "firstTakenAt",
+          "highest",
+          "landmarks",
+          "lastTakenAt",
+          "lowest",
+          "name",
+          "people",
+          "stops",
+          "towns",
+          "visits"
+        ],
+        "type": "object"
+      },
+      "MapPlaceStopDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Photos and videos there",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "coverAssetId": {
+            "description": "One of them, the best for a cover",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/MapPlaceStopRelation"
+          }
+        },
+        "required": [
+          "assetCount",
+          "coverAssetId",
+          "name",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "MapPlaceStopRelation": {
+        "enum": [
+          "at",
+          "near"
+        ],
+        "type": "string"
+      },
+      "MapPlaceTownDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Photos and videos there",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "city": {
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "coverAssetId": {
+            "description": "One of them, the best for a cover",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetCount",
+          "city",
+          "country",
+          "coverAssetId",
+          "state"
+        ],
+        "type": "object"
+      },
+      "MapPlaceVisitDto": {
+        "properties": {
+          "assetCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "assetIds": {
+            "description": "The first few, in order",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "endDate": {
+            "description": "Last local day, 'yyyy-MM-dd'",
+            "type": "string"
+          },
+          "startDate": {
+            "description": "First local day, 'yyyy-MM-dd'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetCount",
+          "assetIds",
+          "endDate",
+          "startDate"
         ],
         "type": "object"
       },
@@ -151353,6 +152606,120 @@
           "archived",
           "partner",
           "unlocated"
+        ],
+        "type": "object"
+      },
+      "MapThenAndNowDto": {
+        "properties": {
+          "city": {
+            "description": "A town or city, as photos name it",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "country": {
+            "description": "With city: its country",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "landmarkId": {
+            "description": "An attraction or park, by its id in the landmark list",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "namedPlaceId": {
+            "description": "One of the caller's own named places",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "state": {
+            "description": "With city: its state or province",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "take": {
+            "default": 10,
+            "description": "At most this many",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "MapThenAndNowPhotoDto": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "localDateTime": {
+            "description": "Local time, encoded as UTC",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "localDateTime"
+        ],
+        "type": "object"
+      },
+      "MapThenAndNowResponseDto": {
+        "properties": {
+          "city": {
+            "description": "City name",
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "distance": {
+            "description": "Metres between them",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "now": {
+            "$ref": "#/components/schemas/MapThenAndNowPhotoDto",
+            "description": "The newer photo"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          },
+          "then": {
+            "$ref": "#/components/schemas/MapThenAndNowPhotoDto",
+            "description": "The older photo"
+          },
+          "years": {
+            "description": "Calendar years between them",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "distance",
+          "now",
+          "state",
+          "then",
+          "years"
         ],
         "type": "object"
       },
@@ -156724,6 +158091,76 @@
         },
         "required": [
           "total"
+        ],
+        "type": "object"
+      },
+      "MemoryStopResponseDto": {
+        "properties": {
+          "assetIds": {
+            "description": "The memory's items there, in the order they were taken",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "city": {
+            "description": "City name",
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "endAt": {
+            "description": "Local time of the last item there, encoded as UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The photo or video that shows the stop, the best of the memory's there",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Latitude of the items' centre",
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Longitude of the items' centre",
+            "format": "double",
+            "type": "number"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "startAt": {
+            "description": "Local time of the first item there, encoded as UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetIds",
+          "city",
+          "country",
+          "endAt",
+          "id",
+          "latitude",
+          "longitude",
+          "startAt",
+          "state"
         ],
         "type": "object"
       },
@@ -163656,63 +165093,6 @@
         },
         "type": "object"
       },
-      "PetChangeResponseDto": {
-        "properties": {
-          "createdAt": {
-            "description": "When the pets were merged or deleted",
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "description": "Change ID",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          },
-          "pets": {
-            "description": "Pets that went away and come back with an undo",
-            "items": {
-              "properties": {
-                "id": {
-                  "description": "Pet ID",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-                  "type": "string"
-                },
-                "isHidden": {
-                  "description": "Is hidden",
-                  "type": "boolean"
-                },
-                "name": {
-                  "description": "Pet name",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "isHidden"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "targetId": {
-            "description": "Pet the others were merged into; null when a pet was deleted",
-            "format": "uuid",
-            "nullable": true,
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "createdAt",
-          "id",
-          "pets",
-          "targetId"
-        ],
-        "type": "object"
-      },
       "PetCreateDto": {
         "properties": {
           "birthDate": {
@@ -164164,12 +165544,6 @@
           "isHidden": {
             "description": "Is hidden",
             "type": "boolean"
-          },
-          "lastSeenAt": {
-            "description": "When the newest of those photos was taken; only in the list of pets",
-            "format": "date-time",
-            "nullable": true,
-            "type": "string"
           },
           "name": {
             "description": "Pet name",

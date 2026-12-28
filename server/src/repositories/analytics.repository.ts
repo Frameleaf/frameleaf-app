@@ -927,7 +927,7 @@ export class AnalyticsRepository {
             union all
             (select 'south', items.latitude::float, ${place} from items where ${located} order by items.latitude asc limit 1)
             union all
-            (select 'highest', items.altitude::float, ${place} from items where items.altitude is not null
+            (select 'highest', items.altitude::float, ${place} from items where ${located} and items.altitude is not null
               order by items.altitude desc limit 1)`),
         ]);
         const extreme = (kind: string) => extremes.find((row) => row.kind === kind);

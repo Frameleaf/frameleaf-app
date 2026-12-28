@@ -27,6 +27,7 @@ import {
   MemoryShowLessDto,
   MemoryShowLessResponseDto,
   MemoryStatisticsResponseDto,
+  MemoryStopResponseDto,
   MemoryUpdateDto,
 } from 'src/dtos/memory.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
@@ -232,6 +233,18 @@ export class MemoryController {
     @Body() body: MemoryExportCreateDto,
   ): Promise<MemoryExportResponseDto> {
     return this.memoryService.createExport(auth, params.id, body);
+  }
+
+  @Get(':id/stops')
+  @Authenticated({ permission: Permission.MemoryRead })
+  @Endpoint({
+    summary: 'Retrieve the stops of a memory',
+    description:
+      "Retrieve the places a trip or another memory went through, in order, each with its position and a photo. They are made from the memory's own items; items without a location are left out.",
+    history: new HistoryBuilder().added('v3.5.0'),
+  })
+  getMemoryStops(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<MemoryStopResponseDto[]> {
+    return this.memoryService.getStops(auth, id);
   }
 
   @Get(':id')
