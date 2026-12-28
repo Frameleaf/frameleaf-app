@@ -310,7 +310,7 @@ describe(PasskeyService.name, () => {
       );
     });
 
-    it('counts a local passkey sign-in from the last 10 minutes, and never a password one', async () => {
+    it('counts a local passkey or OIDC sign-in from the last 10 minutes, and never a password one', async () => {
       const signedIn = (methods: string[]) => ({
         ...auth,
         session: {
@@ -321,9 +321,11 @@ describe(PasskeyService.name, () => {
       await expect(
         sut.getRegistrationOptions(signedIn(['pwd', 'totp']), {}, headers(), details),
       ).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(sut.getRegistrationOptions(signedIn(['passkey']), {}, headers(), details)).resolves.toMatchObject({
-        passkeysAvailable: true,
-      });
+      for (const method of ['passkey', 'oidc']) {
+        await expect(sut.getRegistrationOptions(signedIn([method]), {}, headers(), details)).resolves.toMatchObject({
+          passkeysAvailable: true,
+        });
+      }
     });
 
     it('is refused with an API key', async () => {

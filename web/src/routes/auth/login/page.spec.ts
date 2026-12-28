@@ -24,11 +24,13 @@ import {
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { oauth } from '$lib/utils';
+import { revokeSessionView } from '$lib/utils/session-privacy';
 import { deferredPromise } from '@test-data/deferred';
 import en from '../../../../../i18n/en.json';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$lib/utils/session-privacy', () => ({ revokeSessionView: vi.fn() }));
 // The rest of the SDK stays real: the date helper's account lookup loads modules that name it (FL-1805).
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<typeof import('@frameleaf/sdk')>()),
@@ -324,6 +326,36 @@ describe('OAuth callback refusals (FL-80)', () => {
     vi.mocked(oauth.authorize).mockResolvedValue(true);
     await fireEvent.click(await screen.findByRole('button', { name: 'Continue with provider' }));
     expect(oauth.authorize).toHaveBeenCalledOnce();
+  });
+
+  it('still asks for a new sign-in, and keeps the way back, after a signed-in person cancels at the provider', async () => {
+    setOAuthContinue('/admin');
+    vi.mocked(oauth.isCallback).mockReturnValue(true);
+    vi.mocked(isHttpError).mockReturnValue(true);
+    vi.mocked(oauth.login).mockRejectedValue({ status: 400, data: { message: refusal } });
+    vi.mocked(oauth.authorize).mockResolvedValue(true);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(Page, { data: { ...data(true), signedInUserId: 'admin-1' } } as never);
+    expect(await screen.findByRole('alert')).toHaveTextContent(refusal);
+    expect(String(getOAuthContinue('/photos'))).toBe(new URL('/admin', location.origin).href);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Continue with provider' }));
+    expect(oauth.authorize).toHaveBeenCalledWith(expect.anything(), expect.any(Function), true);
+  });
+
+  it('starts clean when signing in again came back as another person', async () => {
+    setOAuthContinue('/admin');
+    vi.mocked(oauth.isCallback).mockReturnValue(true);
+    vi.mocked(oauth.login).mockResolvedValue({ ...forced, userId: 'admin-1', shouldChangePassword: false } as never);
+
+    const { unmount } = render(Page, { data: { ...data(true), signedInUserId: 'admin-1' } } as never);
+    await waitFor(() => expect(goto).toHaveBeenCalledOnce());
+    expect(revokeSessionView).not.toHaveBeenCalled();
+    unmount();
+
+    render(Page, { data: { ...data(true), signedInUserId: 'someone-else' } } as never);
+    await waitFor(() => expect(revokeSessionView).toHaveBeenCalledWith(new URL('/admin', location.origin).href));
+    expect(goto).toHaveBeenCalledOnce();
   });
 
   it('never continues to another site after a callback, whatever was stored', async () => {

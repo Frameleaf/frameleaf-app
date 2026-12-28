@@ -426,9 +426,9 @@ describe('AuthService unified sign-in rule', () => {
       });
     });
 
-    it('lets an account with no password set up two-step within 10 minutes of any sign-in', async () => {
+    it('lets an account with no password set up two-step within 10 minutes of its provider sign-in', async () => {
       mocks.user.getForChangePassword.mockResolvedValue({ id: user.id, password: '' });
-      const oauth = { source: 'local' as const, methods: [], level: 'basic' as const, legacy: false };
+      const oauth = { source: 'local' as const, methods: ['oidc'], level: 'basic' as const, legacy: false };
       await expect(sut.setupTwoFactor(sessionAuth({ ...oauth, authTime: new Date() }), {})).resolves.toMatchObject({
         secret: expect.any(String),
       });
@@ -437,7 +437,56 @@ describe('AuthService unified sign-in rule', () => {
       ).toMatchObject({ code: 'confirmation_required' });
     });
 
-    it('never lets an unlinked Frameleaf sign-in use the no-password fallback', async () => {
+    describe('an administrator with no password, signed in with the server’s own OIDC provider', () => {
+      const signInWithProvider = async (idClaims: Record<string, unknown>, account = user) => {
+        config({ oauth: { enabled: true } });
+        mocks.user.getForChangePassword.mockResolvedValue({ id: account.id, password: '' });
+        mocks.user.getByOAuthId.mockResolvedValue(account);
+        mocks.oauth.getProfileAndOAuthSid.mockResolvedValue({
+          profile: { sub: account.oauthId, email: account.email, email_verified: true },
+          idClaims,
+        } as never);
+        await sut.callback({ url: 'http://photos.test/auth/login?code=1', state: 's', codeVerifier: 'v' }, {}, capable);
+        const [session, , record] = mocks.session.create.mock.lastCall!;
+        expect(session.userId).toBe(account.id);
+        return sessionAuth(record as never);
+      };
+      const secondsAgo = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
+
+      it('confirms with a fresh sign-in at the provider, with nothing typed', async () => {
+        const auth = await signInWithProvider({ auth_time: secondsAgo(5) });
+        await expect(sut.requireConfirmedRecently(auth, undefined, capable)).resolves.toBeUndefined();
+      });
+
+      it.each([
+        ['an old provider sign-in, however new the session', { auth_time: secondsAgo(660) }],
+        ['a silent single sign-on with no auth_time', {}],
+        ['an auth_time that is not a number', { auth_time: String(secondsAgo(5)) }],
+      ])('refuses %s', async (_name, idClaims) => {
+        const auth = await signInWithProvider(idClaims);
+        expect(await refusal(sut.requireConfirmedRecently(auth, undefined, capable))).toMatchObject({
+          code: 'confirmation_required',
+        });
+      });
+
+      it('never confirms another person’s session', async () => {
+        const mine = await signInWithProvider({ auth_time: secondsAgo(660) });
+        await signInWithProvider({ auth_time: secondsAgo(5) }, UserFactory.create({ oauthId: 'someone-else' }));
+        expect(await refusal(sut.requireConfirmedRecently(mine, undefined, capable))).toMatchObject({
+          code: 'confirmation_required',
+        });
+      });
+    });
+
+    it('never counts a password sign-in as recent by itself', async () => {
+      expect(
+        await refusal(
+          sut.requireConfirmedRecently(sessionAuth({ ...password, authTime: new Date() }), undefined, capable),
+        ),
+      ).toMatchObject({ code: 'confirmation_required' });
+    });
+
+    it('never counts an unlinked Frameleaf sign-in for an account with no password', async () => {
       mocks.user.getForChangePassword.mockResolvedValue({ id: user.id, password: '' });
       mocks.frameleafAccount.getSession.mockResolvedValue(undefined);
       const unlinked = { source: 'frameleaf' as const, methods: [], level: 'basic' as const, legacy: false };

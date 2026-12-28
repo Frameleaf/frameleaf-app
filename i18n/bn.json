@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "বাড়িতে",
   "frameleaf_computers_where_server": "বিল্ট-ইন",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {#টি বাকি} other {#টি বাকি}}",
+  "frameleaf_confirm_you_body": "এর জন্য গত ১০ মিনিটের মধ্যে সাইন ইন করা থাকতে হবে। আপনার প্রদানকারীর মাধ্যমে সাইন ইন করুন, তারপর এখানে ফিরে এসে আবার শুরু করুন।",
+  "frameleaf_confirm_you_title": "চালিয়ে যেতে আবার সাইন ইন করুন",
   "frameleaf_connect_all_read": "আমার পুরো লাইব্রেরি দেখুন",
   "frameleaf_connect_callback_help": "অ্যাপে দেখানো সঠিক রিটার্ন ঠিকানাটি কপি করুন। HTTPS ব্যবহার করুন, অথবা এই কম্পিউটারের কোনো অ্যাপের জন্য লুপব্যাক ঠিকানা ব্যবহার করুন।",
   "frameleaf_connect_client_ready": "এই অ্যাপ আইডিটি অ্যাপে কপি করুন। এটি কোনো পাসওয়ার্ড নয়।",

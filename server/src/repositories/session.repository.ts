@@ -9,6 +9,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { SessionSignInTable } from 'src/schema/tables/session-sign-in.table.js';
 import { SessionTable } from 'src/schema/tables/session.table.js';
+import { OIDC_METHOD } from 'src/utils/confirmed-recently.js';
 import { asUuid } from 'src/utils/database.js';
 
 const SIGN_IN_COLUMNS = ['methods', 'level', 'authTime', 'source', 'legacy'] as const;
@@ -57,14 +58,17 @@ export class SessionRepository {
       .execute();
   }
 
-  /** Elevates a session's sign-in record to verified after second-factor confirmation. */
+  /**
+   * Elevates a session's sign-in record to verified after second-factor confirmation. An OIDC sign-in keeps the
+   * provider's time: a code typed here does not make a silent single sign-on a recent one.
+   */
   async raiseSignIn(sessionId: string, method: 'totp' | 'recovery_code') {
     await this.db
       .updateTable('session_sign_in')
       .set({
         methods: sql`array_append(array_remove("methods", ${method}), ${method}::character varying)`,
         level: 'verified',
-        authTime: sql`now()`,
+        authTime: sql`CASE WHEN ${OIDC_METHOD} = ANY("methods") THEN "authTime" ELSE now() END`,
       })
       .where('sessionId', '=', sessionId)
       .execute();

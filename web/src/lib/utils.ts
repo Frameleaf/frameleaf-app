@@ -385,16 +385,21 @@ export const oauth = {
   isCallback: (loc: Location): boolean => loc.search.includes('code=') || loc.search.includes('error='),
   isAutoLaunchDisabled: (loc: Location): boolean => OAUTH_DISABLE_FLAGS.some((flag) => loc.search.includes(flag)),
   isAutoLaunchEnabled: (loc: Location): boolean => loc.search.includes('autoLaunch=1'),
-  authorize: async (loc: Location, isCurrent?: () => boolean): Promise<boolean> => {
+  /** `reauthenticate` asks the provider for a new sign-in now, not the one it already has. */
+  authorize: async (
+    loc: Pick<Location, 'href'>,
+    isCurrent?: () => boolean,
+    reauthenticate?: boolean,
+  ): Promise<boolean> => {
     const translate = get(t);
     try {
       const redirectUri = loc.href.split('?', 1)[0];
-      const { url } = await startOAuth({ oAuthConfigDto: { redirectUri } });
+      const { url } = await startOAuth({ oAuthConfigDto: { redirectUri, reauthenticate } });
       if (isCurrent && !isCurrent()) {
         return false;
       }
       // FL-80: persist sign-in preferences in case the OAuth callback returns in a different tab.
-      recordOAuthRequest(url);
+      recordOAuthRequest(url, undefined, reauthenticate);
       location.assign(url);
       return true;
     } catch (error) {
