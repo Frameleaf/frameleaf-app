@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
-export const HDR_RENDITION_RENDERER_VERSION = 'frameleaf-hdr-rendition/5';
+// Raised when photos given up by the last renderer can now be made: catching up then tries them once more.
+export const HDR_RENDITION_RENDERER_VERSION = 'frameleaf-hdr-rendition/6';
 
 export const imageRenditionIdentity = (input: {
   sourceChecksum: Buffer;

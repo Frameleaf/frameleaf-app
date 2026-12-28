@@ -687,7 +687,9 @@ napi_value decodeApple(napi_env env, Input& input, heif_context* ctx, heif_image
     for (int c = 0; c < 4; ++c) {
       const float value = float(baseLinear[sourceOffset + c] * (c == 3 ? 1 : gain));
       if (!std::isfinite(value)) throw std::runtime_error("INVALID_LINEAR_PIXELS");
-      target[offset + c] = value;
+      // The primary's gamut can reach just outside BT.2020 (Display P3 red is about -0.0012 in blue), and
+      // every encoder refuses a negative pixel: clip to the gamut this image is reported in.
+      target[offset + c] = c == 3 ? value : std::max(value, 0.0f);
     }
     if (paired) std::memcpy(static_cast<uint8_t*>(sdrOutput) + offset, baseline.data() + sourceOffset, 4);
   }
