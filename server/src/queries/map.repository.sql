@@ -1060,59 +1060,41 @@ with
         )
       ) v
   ),
-  wide as materialized (
+  candidate as materialized (
     select
       l.id,
-      l.latitude,
-      l.longitude,
-      l."radiusM",
-      cos(radians(l.latitude)) as narrow,
-      (
-        select
-          array_agg(
-            (
-              select
-                string_agg(
-                  format(
-                    '(%s,%s)',
-                    (corner ->> 0)::float8 * cos(radians(l.latitude)),
-                    corner ->> 1
-                  ),
-                  ','
-                )
-              from
-                jsonb_array_elements(
-                  translate(landmark_area.area::text, '()', '[]')::jsonb
-                ) corner
-            )::polygon
-          )
-        from
-          landmark_area
-        where
-          landmark_area."landmarkId" = l.id
-      ) as rings
+      l.rank
     from
       landmark l
     where
-      l.id in (
+      l.id not in (
+        select
+          "landmarkId"
+        from
+          visited
+      )
+      and l.id in (
+        select
+          near.id
+        from
+          cell
+          inner join landmark near on earth_box (
+            ll_to_earth_public (cell.latitude, cell.longitude),
+            76000 + 1000
+          ) @> ll_to_earth_public (near.latitude, near.longitude)
+        union
         select
           wide.id
         from
           landmark wide
         where
-          wide."radiusM" > $18
-          and wide.id not in (
-            select
-              "landmarkId"
-            from
-              visited
-          )
+          wide."radiusM" > 1000
           and exists (
             select
             from
               cell
             where
-              abs(cell.latitude - wide.latitude) * 111319.9 <= (wide."radiusM" + $19)
+              abs(cell.latitude - wide.latitude) * 111319.9 <= wide."radiusM" + 76000
               and (
                 2 * 6378168 * asin(
                   least(
@@ -1128,151 +1110,195 @@ with
                     )
                   )
                 )
-              ) <= (wide."radiusM" + $20)
+              ) <= wide."radiusM" + 76000
           )
       )
-  ),
-  chosen as materialized (
-    select
-      l.*
-    from
-      landmark l
-    where
-      l.id in (
-        select
-          near.id
-        from
-          cell
-          inner join landmark near on earth_box (
-            ll_to_earth_public (cell.latitude, cell.longitude),
-            $21
-          ) @> ll_to_earth_public (near.latitude, near.longitude)
-        union
-        select
-          wide.id
-        from
-          wide
-        where
-          exists (
-            select
-            from
-              cell
-            where
-              abs(cell.latitude - wide.latitude) * 111319.9 <= (wide."radiusM" + $22)
-              and (
-                case
-                  when "wide"."rings" is null
-                  or (
-                    2 * 6378168 * asin(
-                      least(
-                        1,
-                        sqrt(
-                          power(
-                            sin(
-                              radians("cell"."latitude" - "wide"."latitude") / 2
-                            ),
-                            2
-                          ) + cos(radians("wide"."latitude")) * cos(radians("cell"."latitude")) * power(
-                            sin(
-                              radians("cell"."longitude" - "wide"."longitude") / 2
-                            ),
-                            2
-                          )
-                        )
-                      )
-                    )
-                  ) > "wide"."radiusM" + 300000 then greatest(
-                    0,
-                    (
-                      2 * 6378168 * asin(
-                        least(
-                          1,
-                          sqrt(
-                            power(
-                              sin(
-                                radians("cell"."latitude" - "wide"."latitude") / 2
-                              ),
-                              2
-                            ) + cos(radians("wide"."latitude")) * cos(radians("cell"."latitude")) * power(
-                              sin(
-                                radians("cell"."longitude" - "wide"."longitude") / 2
-                              ),
-                              2
-                            )
-                          )
-                        )
-                      )
-                    ) - "wide"."radiusM"
-                  )
-                  else (
-                    select
-                      min(
-                        ring <-> point(
-                          (
-                            "cell"."longitude" + 360 * round(("wide"."longitude" - "cell"."longitude") / 360)
-                          ) * "wide"."narrow",
-                          "cell"."latitude"
-                        )
-                      )
-                    from
-                      unnest("wide"."rings") ring
-                  ) * 111319.9
-                end
-              ) <= $23
-          )
-      )
-      and l.id not in (
-        select
-          "landmarkId"
-        from
-          visited
-      )
-    order by
-      l.rank desc,
-      l.id
-    limit
-      $24
   ),
   shaped as materialized (
+    -- best known first and one at a time, so outlines are drawn and measured only until enough are near
     select
-      l.id,
-      l.latitude,
-      l.longitude,
-      l."radiusM",
-      cos(radians(l.latitude)) as narrow,
-      (
-        select
-          array_agg(
-            (
-              select
-                string_agg(
-                  format(
-                    '(%s,%s)',
-                    (corner ->> 0)::float8 * cos(radians(l.latitude)),
-                    corner ->> 1
-                  ),
-                  ','
-                )
-              from
-                jsonb_array_elements(
-                  translate(landmark_area.area::text, '()', '[]')::jsonb
-                ) corner
-            )::polygon
-          )
-        from
-          landmark_area
-        where
-          landmark_area."landmarkId" = l.id
-      ) as rings
+      shaped.*
     from
-      landmark l
-    where
-      l.id in (
+      (
         select
           id
         from
-          chosen
+          candidate
+        order by
+          rank desc,
+          id
+        offset
+          0
+      ) best
+      cross join lateral (
+        select
+          l.id,
+          l.latitude,
+          l.longitude,
+          l."radiusM",
+          cos(radians(l.latitude)) as narrow,
+          (
+            select
+              array_agg(
+                (
+                  select
+                    string_agg(
+                      format(
+                        '(%s,%s)',
+                        (corner ->> 0)::float8 * cos(radians(l.latitude)),
+                        corner ->> 1
+                      ),
+                      ','
+                    )
+                  from
+                    jsonb_array_elements(
+                      translate(landmark_area.area::text, '()', '[]')::jsonb
+                    ) corner
+                )::polygon
+              )
+            from
+              landmark_area
+            where
+              landmark_area."landmarkId" = l.id
+          ) as rings
+        from
+          landmark l
+        where
+          l.id = best.id
+        offset
+          0
+      ) shaped
+    where
+      exists (
+        select
+        from
+          cell
+          inner join spot on spot."cellLat" = cell."cellLat"
+          and spot."cellLon" = cell."cellLon"
+        where
+          (
+            case
+              when "shaped"."rings" is null
+              or (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(
+                          radians("cell"."latitude" - "shaped"."latitude") / 2
+                        ),
+                        2
+                      ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                        sin(
+                          radians("cell"."longitude" - "shaped"."longitude") / 2
+                        ),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) > "shaped"."radiusM" + 300000 then greatest(
+                0,
+                (
+                  2 * 6378168 * asin(
+                    least(
+                      1,
+                      sqrt(
+                        power(
+                          sin(
+                            radians("cell"."latitude" - "shaped"."latitude") / 2
+                          ),
+                          2
+                        ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                          sin(
+                            radians("cell"."longitude" - "shaped"."longitude") / 2
+                          ),
+                          2
+                        )
+                      )
+                    )
+                  )
+                ) - "shaped"."radiusM"
+              )
+              else (
+                select
+                  min(
+                    ring <-> point(
+                      (
+                        "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                      ) * "shaped"."narrow",
+                      "cell"."latitude"
+                    )
+                  )
+                from
+                  unnest("shaped"."rings") ring
+              ) * 111319.9
+            end
+          ) <= 76000
+          and (
+            case
+              when "shaped"."rings" is null
+              or (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(
+                          radians("spot"."latitude" - "shaped"."latitude") / 2
+                        ),
+                        2
+                      ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                        sin(
+                          radians("spot"."longitude" - "shaped"."longitude") / 2
+                        ),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) > "shaped"."radiusM" + 300000 then greatest(
+                0,
+                (
+                  2 * 6378168 * asin(
+                    least(
+                      1,
+                      sqrt(
+                        power(
+                          sin(
+                            radians("spot"."latitude" - "shaped"."latitude") / 2
+                          ),
+                          2
+                        ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                          sin(
+                            radians("spot"."longitude" - "shaped"."longitude") / 2
+                          ),
+                          2
+                        )
+                      )
+                    )
+                  )
+                ) - "shaped"."radiusM"
+              )
+              else (
+                select
+                  min(
+                    ring <-> point(
+                      (
+                        "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                      ) * "shaped"."narrow",
+                      "spot"."latitude"
+                    )
+                  )
+                from
+                  unnest("shaped"."rings") ring
+              ) * 111319.9
+            end
+          ) <= 60000
       )
+    limit
+      $18
   ),
   near_cell as materialized (
     select
@@ -1426,18 +1452,19 @@ with
       shaped.id
   )
 select
-  chosen.id,
-  chosen.name,
-  chosen.kind,
-  chosen.latitude,
-  chosen.longitude,
+  l.id,
+  l.name,
+  l.kind,
+  l.latitude,
+  l.longitude,
   nearest.distance
 from
-  chosen
-  left join nearest on nearest.id = chosen.id
+  shaped
+  inner join landmark l on l.id = shaped.id
+  left join nearest on nearest.id = shaped.id
 order by
-  chosen.rank desc,
-  chosen.id
+  l.rank desc,
+  l.id
 
 -- MapRepository.getPlaceHighlights
 with
@@ -2166,7 +2193,7 @@ with
       older
       inner join newer using ("row", "column")
     where
-      newer.year - older.year >= 10
+      newer."localDateTime" >= older."localDateTime" + make_interval(years => 10)
     order by
       older.id,
       newer.id,

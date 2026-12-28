@@ -12,6 +12,7 @@ import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { MapService } from 'src/services/map.service.js';
 import { MemoryService } from 'src/services/memory.service.js';
+import { captureDetails } from 'src/utils/capture-details.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -135,6 +136,40 @@ describe('Places page (FL-2488)', () => {
 
     const [marker] = await sut.getMapMarkers(auth, {});
     expect(marker).toMatchObject({ altitude: 1045, imageDirection: 90 });
+  });
+
+  it('stores what the camera recorded when the scan reads a file already uploaded', async () => {
+    const { ctx, user } = await setup();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const details = captureDetails({
+      GPSAltitude: 1483.9,
+      GPSAltitudeRef: 0,
+      GPSImgDirection: 206,
+      GPSSpeed: 5,
+      ShutterCount: 1200,
+      FocalLengthIn35mmFormat: 28,
+      ExposureCompensation: 1,
+      ExposureProgram: 'Program AE',
+      MeteringMode: 'Spot',
+      Flash: 'Fired',
+      WhiteBalance: 'Auto',
+      SceneCaptureType: 'Night',
+      FocusDistance: 3,
+      LensMake: 'Maker',
+      LensSerialNumber: '1',
+      SerialNumber: '2',
+      Software: '3',
+      Title: 'Title',
+      Artist: 'Artist',
+      Copyright: 'Copyright',
+    });
+    const assets = ctx.get(AssetRepository);
+    await assets.upsertExif({ exif: { assetId: asset.id, fileSizeInByte: 1 }, lockedPropertiesBehavior: 'override' });
+    await assets.upsertExif({ exif: { assetId: asset.id, ...details }, lockedPropertiesBehavior: 'skip' });
+
+    const stored = await db.selectFrom('asset_exif').selectAll().where('assetId', '=', asset.id).executeTakeFirst();
+    expect(Object.values(details)).not.toContain(null);
+    expect(stored).toMatchObject(details);
   });
 
   describe('highlights', () => {

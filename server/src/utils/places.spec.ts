@@ -60,6 +60,23 @@ describe('places', () => {
     expect(stops.map((stop) => stop.map(({ id }) => id))).toEqual([['1', '3'], ['2', '4'], ['5']]);
   });
 
+  it('groups a trip of 20,000 photos in one pass', () => {
+    const photos = Array.from({ length: 20_000 }, (_, index) => ({
+      id: String(index),
+      localDateTime: new Date(index * 1000),
+      latitude: 51,
+      longitude: -114,
+      city: index % 2 ? 'Banff' : 'Canmore',
+      state: null,
+      country: 'Canada',
+      score: null,
+    }));
+    const started = performance.now();
+    expect(groupTripStops(photos)).toHaveLength(20_000);
+    // took 6 s when each change of place looked through the rest of the trip
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it('splits photos without a place name by distance', () => {
     const at = (id: string, minute: number, latitude: number, longitude: number) => ({
       id,

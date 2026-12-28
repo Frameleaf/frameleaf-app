@@ -200,6 +200,23 @@ export const executeUpsertExif = async (
                 fps: ref('fps'),
                 tags: ref('tags'),
                 mediaKinds: eb.ref('excluded.mediaKinds'),
+                // an upload writes this row before the scan reads the file, so the scan always lands here
+                altitude: eb.ref('excluded.altitude'),
+                shutterCount: eb.ref('excluded.shutterCount'),
+                focalLengthIn35mm: eb.ref('excluded.focalLengthIn35mm'),
+                exposureCompensation: eb.ref('excluded.exposureCompensation'),
+                exposureProgram: eb.ref('excluded.exposureProgram'),
+                meteringMode: eb.ref('excluded.meteringMode'),
+                flash: eb.ref('excluded.flash'),
+                whiteBalance: eb.ref('excluded.whiteBalance'),
+                sceneCaptureType: eb.ref('excluded.sceneCaptureType'),
+                focusDistance: eb.ref('excluded.focusDistance'),
+                lensMake: eb.ref('excluded.lensMake'),
+                lensSerialNumber: eb.ref('excluded.lensSerialNumber'),
+                serialNumber: eb.ref('excluded.serialNumber'),
+                software: eb.ref('excluded.software'),
+                imageDirection: eb.ref('excluded.imageDirection'),
+                gpsSpeed: eb.ref('excluded.gpsSpeed'),
                 lockedProperties:
                   lockedPropertiesBehavior === 'append'
                     ? distinctLocked(eb, exif.lockedProperties ?? null)
