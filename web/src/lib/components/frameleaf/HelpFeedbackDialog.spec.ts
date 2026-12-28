@@ -33,12 +33,13 @@ describe('HelpFeedbackDialog (S-3)', () => {
       ['Feature requests', 'https://frameleaf.app/help/community/c/ideas-feedback'],
       ['Source code', 'https://github.com/Frameleaf/frameleaf-app'],
     ]);
-    // FL-190: the upstream attribution is on the About screen only; this dialog names neither the
-    // upstream project nor its sites, and its Discord is Frameleaf's own.
-    expect(screen.queryByText('Official Immich Resources')).not.toBeInTheDocument();
+    // FL-190, FL-2471: only the license credit in Acknowledgements names the upstream project; the
+    // help rows never link to its sites, and the Discord is Frameleaf's own.
     expect(screen.queryByRole('heading', { name: /Built on/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Immich/)).not.toBeInTheDocument();
-    for (const link of screen.getAllByRole('link')) {
+    const acknowledgements = screen.getByTestId('acknowledgements');
+    const outside = (element: HTMLElement) => !acknowledgements.contains(element);
+    expect(screen.getAllByText(/Immich/).filter((element) => outside(element))).toEqual([]);
+    for (const link of screen.getAllByRole('link').filter((element) => outside(element))) {
       expect(link.getAttribute('href') ?? '').not.toMatch(/immich\.app|github\.com\/immich-app|discord\.immich/);
     }
     expect(screen.getByText('Third-party notices')).toBeInTheDocument();
