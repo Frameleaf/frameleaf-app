@@ -2599,7 +2599,7 @@
   "frameleaf_ack_fonts_note": "Chargées depuis Google Fonts lorsqu’un titre les utilise ; non incluses dans Frameleaf.",
   "frameleaf_ack_group_fonts": "Polices pour les titres Studio",
   "frameleaf_ack_group_library_models": "Modèles d’apprentissage automatique de la photothèque",
-  "frameleaf_ack_group_photo_library": "Bibliothèque de photos",
+  "frameleaf_ack_group_photo_library": "Photothèque",
   "frameleaf_ack_group_studio_assets": "Ressources et outils Studio",
   "frameleaf_ack_group_studio_editor": "Éditeur vidéo Studio",
   "frameleaf_ack_group_studio_models": "Modèles, voix et environnements d’exécution Studio",

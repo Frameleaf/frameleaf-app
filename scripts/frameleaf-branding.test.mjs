@@ -15,7 +15,7 @@ import {
 
 /**
  * FL-190: no user-visible surface names Immich, shows its logo or sends people to its sites, apps
- * or packages, except the attribution on the About screen, the README licence notice and the
+ * or packages, except the attribution in Acknowledgements, the README licence notice and the
  * compatibility identifiers listed in the scanner.
  */
 test("no user-visible surface names Immich outside the allowlist", () => {

@@ -780,8 +780,6 @@ test("installation files and instructions come from Frameleaf releases, not upst
     "docker/frameleaf-delivery.test.mjs",
     "docs/docs/administration/backup-and-restore.md",
     "server/src/main.ts",
-    // The About dialog links the upstream licence as part of the "Built on Immich" attribution.
-    "web/src/lib/components/frameleaf/AboutDialog.svelte",
   ]);
   for (const needle of [
     ["github.com", "immich-app", "immich", "releases"].join("/"),

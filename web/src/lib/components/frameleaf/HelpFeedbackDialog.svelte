@@ -9,8 +9,7 @@
    * requests is Community › Ideas, then the source. An address this installation is configured with
    * (`FRAMELEAF_DOCS_URL`, `FRAMELEAF_SUPPORT_URL`, `FRAMELEAF_BUG_FEATURE_URL`, `FRAMELEAF_SOURCE_URL`,
    * validated https by the server, FL-135) replaces its row's default; nothing falls back to another
-   * project's sites. FL-190: the upstream attribution lives on the About screen only, so this dialog
-   * names neither the upstream project nor its sites.
+   * project's sites. FL-190, FL-2471: the upstream project is named only in the Acknowledgements list.
    */
   import AcknowledgementsList from '$lib/components/frameleaf/AcknowledgementsList.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';

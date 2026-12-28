@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * FL-190 (owner decision 2026-09-26): other than the attribution on the About screen, no user-visible
+ * FL-190 (owner decision 2026-09-26): other than the attribution in Acknowledgements, no user-visible
  * surface names Immich, shows its logo or original interface, or sends people to its sites, apps or
  * packages. FL-333 additionally permits exact one-way offline source-import wording below.
  * Frozen import fixture data and license files remain provenance, not product surfaces.

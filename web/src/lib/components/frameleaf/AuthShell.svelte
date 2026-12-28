@@ -93,7 +93,7 @@
     </div>
 
     {#if footer}
-      <!-- FL-190: no upstream attribution here; it lives on the About screen only. -->
+      <!-- FL-190: no upstream attribution here; it lives in Acknowledgements only. -->
       <footer class="auth-foot">{@render footer()}</footer>
     {/if}
   </div>
