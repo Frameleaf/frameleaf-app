@@ -370,6 +370,8 @@ describe('QuickEditor in Frameleaf 2.0', () => {
   }, 10_000);
 
   it('says a failed preview is the one before, not an approximation', async () => {
+    // the stage draws a picture once it has a size
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
     await open(LookView.Advanced);
     await fireEvent.click(button('frameleaf_edit2_tone_curve'));
     await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_develop_curve_soft' }));
@@ -380,6 +382,7 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     await slide('exposure', '1');
     expect(await screen.findByText('frameleaf_editor_preview_error', {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.queryByText('frameleaf_editor_preview_approximate')).not.toBeInTheDocument();
+    box.mockRestore();
   });
 });
 
