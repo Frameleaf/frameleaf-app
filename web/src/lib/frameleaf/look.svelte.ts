@@ -33,9 +33,16 @@ const readCopy = (): LookChoice => {
 export class LookStore {
   #copy = $state<LookChoice>(readCopy());
   #unsaved = $state<LookUpdate>({});
+  #saving: Promise<void> = Promise.resolve();
+  #asked: string | null = null;
 
   constructor() {
-    eventManager.on({ AuthLogout: () => (this.#unsaved = {}) });
+    eventManager.on({
+      AuthLogout: () => {
+        this.#unsaved = {};
+        this.#asked = null;
+      },
+    });
   }
 
   #account() {
@@ -67,6 +74,9 @@ export class LookStore {
   /** Put the look on the page and keep this browser's copy current. */
   apply(target: HTMLElement = document.documentElement) {
     const { design, view } = this.#saved();
+    if (this.#copy.design !== design || this.#copy.view !== view) {
+      this.#copy = { design, view };
+    }
     if (design === LookDesign.V2) {
       target.dataset.look = '2';
       target.dataset.view = view;
@@ -82,12 +92,21 @@ export class LookStore {
   }
 
   /** Shows at once. A save that fails says so and keeps the choice until the page is loaded again. */
-  async set(patch: LookUpdate) {
+  set(patch: LookUpdate): Promise<void> {
     this.#unsaved = { ...this.#unsaved, ...patch };
     if (!this.#account()) {
-      return;
+      return Promise.resolve();
     }
     const isCurrentSession = authManager.captureSession();
+    // One at a time, so an earlier answer can't arrive late and undo a later choice.
+    this.#saving = this.#saving.then(() => this.#save(patch, isCurrentSession));
+    return this.#saving;
+  }
+
+  async #save(patch: LookUpdate, isCurrentSession: () => boolean) {
+    if (!isCurrentSession()) {
+      return;
+    }
     try {
       const preferences = await updateMyPreferences({ userPreferencesUpdateDto: { look: patch } });
       if (!isCurrentSession()) {
@@ -105,11 +124,15 @@ export class LookStore {
     }
   }
 
-  /** `?look=v2` and `?look=classic` choose the look for this account. */
+  /** `?look=v2` and `?look=classic` choose the look for this account, once per visit to such an address. */
   openFrom(url: { searchParams: Pick<URLSearchParams, 'get'> }) {
     const asked = url.searchParams.get('look');
+    if (!this.#account() || asked === this.#asked) {
+      return;
+    }
+    this.#asked = asked;
     const design = asked === 'v2' ? LookDesign.V2 : asked === 'classic' ? LookDesign.Classic : undefined;
-    if (design && this.#account() && design !== this.#saved().design) {
+    if (design && design !== this.#saved().design) {
       void this.set({ design });
     }
   }

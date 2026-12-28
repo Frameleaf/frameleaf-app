@@ -72,6 +72,38 @@ describe('LookStore (FL-2480)', () => {
     expect(store.isV2).toBe(false);
   });
 
+  it('keeps the look when the same page signs out', () => {
+    const store = new LookStore();
+    preferences = account({ design: LookDesign.V2, view: LookView.Advanced });
+    store.apply(document.createElement('html'));
+    signedIn = false;
+    eventManager.emit('AuthLogout');
+    store.apply(document.createElement('html'));
+    expect(store.isAdvanced).toBe(true);
+    expect(localStorage.getItem(LOOK_KEY)).toBe('v2 advanced');
+  });
+
+  it('saves one choice at a time, so the latest one stays', async () => {
+    const answers: (() => void)[] = [];
+    sdkMock.updateMyPreferences.mockImplementation(
+      ({ userPreferencesUpdateDto: { look } }) =>
+        new Promise((resolve) => {
+          answers.push(() => resolve(account({ ...preferences.look, ...look })));
+        }),
+    );
+    const store = new LookStore();
+    const first = store.set({ view: LookView.Advanced });
+    const second = store.set({ view: LookView.Everyday });
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]();
+    await first;
+    expect(store.view).toBe('everyday');
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]();
+    await second;
+    expect(preferences.look?.view).toBe('everyday');
+  });
+
   it('notes each opened workspace once', async () => {
     const store = new LookStore();
     store.noteUsed(LookWorkspace.Studio);
@@ -86,5 +118,14 @@ describe('LookStore (FL-2480)', () => {
     expect(store.isV2).toBe(false);
     store.openFrom(new URL('http://localhost/photos?look=v2'));
     expect(store.isV2).toBe(true);
+  });
+
+  it('does not repeat ?look= after another choice at the same address', async () => {
+    const store = new LookStore();
+    const url = new URL('http://localhost/photos?look=v2');
+    store.openFrom(url);
+    await store.set({ design: LookDesign.Classic });
+    store.openFrom(url);
+    expect(store.isV2).toBe(false);
   });
 });
