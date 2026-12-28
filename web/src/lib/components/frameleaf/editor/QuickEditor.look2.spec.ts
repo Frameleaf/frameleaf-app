@@ -134,7 +134,7 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     });
     await waitFor(() => expect(previewAssetDevelop).toHaveBeenCalled(), { timeout: 3000 });
     const { imported } = vi.mocked(previewAssetDevelop).mock.calls.at(-1)![0].assetDevelopPreviewDto.recipe;
-    expect(imported?.curve?.find(({ x }) => x === 0.5)?.y).toBe(0.55);
+    expect(imported?.curve).toContainEqual({ x: 0.5, y: 0.55 });
     expect(imported?.hsl?.[4]).toEqual({ hue: 0, saturation: 0, luminance: -30 });
 
     await fireEvent.click(button('frameleaf_editor_save_version'));

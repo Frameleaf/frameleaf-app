@@ -1,4 +1,4 @@
-import type { AssetDevelopRecipeDto } from '@frameleaf/sdk';
+import type { AssetDevelopRecipeDto, DevelopPresetColour } from '@frameleaf/sdk';
 import { presetColour, withPresetColour } from '$lib/frameleaf/photo-tools';
 import { CURVE_X, curveLevels, sampleCurve, type CurvePoint } from '$lib/frameleaf/raw-develop';
 
@@ -7,8 +7,7 @@ import { CURVE_X, curveLevels, sampleCurve, type CurvePoint } from '$lib/framele
  * `imported.hsl`, which the server already draws and saved presets already keep, so a version made before this editor
  * had the controls opens with its curve and colors in them.
  */
-type Imported = NonNullable<AssetDevelopRecipeDto['imported']>;
-export type ColourMix = NonNullable<Imported['hsl']>[number];
+export type ColourMix = NonNullable<DevelopPresetColour['hsl']>[number];
 export type MixKey = keyof ColourMix;
 
 /** The server's eight bands, in its order (`importedColor` in `develop-recipe.ts`). */
@@ -75,15 +74,15 @@ export function changeMix(
   return next.some((mix) => MIX_KEYS.some((key) => mix[key] !== 0)) ? next : undefined;
 }
 
-export const colourOf = (recipe: { opaqueRecipe?: AssetDevelopRecipeDto }) =>
+export const colourOf = (recipe: { opaqueRecipe?: AssetDevelopRecipeDto }): DevelopPresetColour =>
   presetColour(recipe.opaqueRecipe?.imported);
 
 /** The draft patch that sets the curve and colors, keeping whatever else came with an imported edit. */
 export function withColour(
   opaqueRecipe: AssetDevelopRecipeDto | undefined,
-  colour: Pick<Imported, 'curve' | 'hsl'>,
+  colour: DevelopPresetColour,
 ): { opaqueRecipe: AssetDevelopRecipeDto | undefined } {
-  const { imported, ...rest } = opaqueRecipe ?? {};
+  const { imported, ...rest }: Partial<AssetDevelopRecipeDto> = opaqueRecipe ?? {};
   const next = withPresetColour(imported, colour);
   return { opaqueRecipe: { ...rest, ...(next && { imported: next }) } as AssetDevelopRecipeDto };
 }

@@ -13,7 +13,10 @@
     luminance: 'frameleaf_edit2_luminance',
   } as const;
   let band = $state(0);
-  const changed = (index: number) => MIX_KEYS.some((key) => !!hsl?.[index]?.[key]);
+  const changed = (index: number) => {
+    const { hue, saturation, luminance } = hsl?.[index] ?? {};
+    return !!(hue || saturation || luminance);
+  };
 </script>
 
 <div class="fl2-mixer" role="radiogroup" use:rovingFocus aria-label={$t('frameleaf_edit2_mixer_channel')}>
