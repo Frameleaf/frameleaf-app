@@ -27,9 +27,15 @@
   import { mdiAlertCircleOutline, mdiClockOutline, mdiRefresh } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
-  type Props = { assetId: string; data: VideoUnderstandingResponseDto; canEdit: boolean };
+  type Props = {
+    assetId: string;
+    data: VideoUnderstandingResponseDto;
+    canEdit: boolean;
+    /** 2.0 has one People and Pets section, so it asks for the people and for the rest apart. */
+    part?: 'people' | 'rest';
+  };
 
-  let { assetId, data, canEdit }: Props = $props();
+  let { assetId, data, canEdit, part }: Props = $props();
 
   const shown = $derived(shownState(data));
   const reading = $derived(shown === VideoUnderstandingState.Reading);
@@ -67,7 +73,49 @@
   const timesAt = (count: number) => $t('frameleaf_video_appears_times_at', { values: { count } });
 </script>
 
-{#if shown === VideoUnderstandingState.Waiting || shown === VideoUnderstandingState.Failed}
+{#snippet peopleInVideo()}
+  {#if data.people.length > 0}
+    <ul class="people">
+      {#each data.people as person (personKey(person))}
+        {@const key = personKey(person)}
+        <li class:is-selected={chosenKey === key}>
+          <div class="person-head">
+            <button
+              type="button"
+              class="pick"
+              aria-pressed={chosenKey === key}
+              title={$t('frameleaf_video_show_on_seek_bar')}
+              onclick={() => videoUnderstanding.choose(assetId, key, true)}
+            >
+              <VideoPersonFace {person} size={40} />
+              <span>
+                <strong>{person.name || $t('frameleaf_video_who_is_this')}</strong>
+                <small>{timesAt(person.appearances.length)}</small>
+              </span>
+            </button>
+          </div>
+          <div class="indent">
+            <TimeChips
+              times={person.appearances.map((appearance) => appearance.startMs)}
+              max={INFO_TIME_CHIPS}
+              onpick={(ms) => seek(ms, person)}
+            />
+          </div>
+          {#if !person.personId && person.clusterKey && canEdit}
+            <div class="indent"><VideoNameFace {assetId} clusterKey={person.clusterKey} /></div>
+          {/if}
+          {#if named?.key === key}
+            <p class="quiet indent" role="status">{$t('frameleaf_video_named', { values: { name: named.name } })}</p>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="quiet">{$t(reading ? 'frameleaf_video_no_people_yet' : 'frameleaf_video_no_people')}</p>
+  {/if}
+{/snippet}
+
+{#if part !== 'people' && (shown === VideoUnderstandingState.Waiting || shown === VideoUnderstandingState.Failed)}
   <section aria-label={$t('frameleaf_video_people_and_chapters')}>
     <div class="fl-info-heading-row">
       <h3 class="fl-info-heading">{$t('frameleaf_video_people_and_chapters')}</h3>
@@ -97,7 +145,7 @@
   </section>
 {/if}
 {#if isRead(data)}
-  {#if reading}
+  {#if reading && part !== 'people'}
     <section aria-label={$t('frameleaf_video_reading_this')}>
       <div class="reading" role="status">
         <span class="reading-head">
@@ -114,56 +162,24 @@
     </section>
   {/if}
 
-  <section aria-label={$t('frameleaf_video_people_in_video')}>
-    <div class="fl-info-heading-row">
-      <h3 class="fl-info-heading">
-        {$t('frameleaf_video_people_in_video')}
-        {#if data.people.length > 0}<span class="count">{data.people.length}</span>{/if}
-      </h3>
-    </div>
-    {#if data.people.length > 0}
-      <ul class="people">
-        {#each data.people as person (personKey(person))}
-          {@const key = personKey(person)}
-          <li class:is-selected={chosenKey === key}>
-            <div class="person-head">
-              <button
-                type="button"
-                class="pick"
-                aria-pressed={chosenKey === key}
-                title={$t('frameleaf_video_show_on_seek_bar')}
-                onclick={() => videoUnderstanding.choose(assetId, key, true)}
-              >
-                <VideoPersonFace {person} size={40} />
-                <span>
-                  <strong>{person.name || $t('frameleaf_video_who_is_this')}</strong>
-                  <small>{timesAt(person.appearances.length)}</small>
-                </span>
-              </button>
-            </div>
-            <div class="indent">
-              <TimeChips
-                times={person.appearances.map((appearance) => appearance.startMs)}
-                max={INFO_TIME_CHIPS}
-                onpick={(ms) => seek(ms, person)}
-              />
-            </div>
-            {#if !person.personId && person.clusterKey && canEdit}
-              <div class="indent"><VideoNameFace {assetId} clusterKey={person.clusterKey} /></div>
-            {/if}
-            {#if named?.key === key}
-              <p class="quiet indent" role="status">{$t('frameleaf_video_named', { values: { name: named.name } })}</p>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="quiet">{$t(reading ? 'frameleaf_video_no_people_yet' : 'frameleaf_video_no_people')}</p>
+  {#if part === 'people'}
+    {#if data.people.length > 0 || reading}
+      {@render peopleInVideo()}
     {/if}
-  </section>
+  {:else if !part}
+    <section aria-label={$t('frameleaf_video_people_in_video')}>
+      <div class="fl-info-heading-row">
+        <h3 class="fl-info-heading">
+          {$t('frameleaf_video_people_in_video')}
+          {#if data.people.length > 0}<span class="count">{data.people.length}</span>{/if}
+        </h3>
+      </div>
+      {@render peopleInVideo()}
+    </section>
+  {/if}
 
   <!-- A read video with no chapters has no Chapters section; reading shows that more are coming. -->
-  {#if shown === VideoUnderstandingState.Short || reading || data.chapters.length > 0}
+  {#if part !== 'people' && (shown === VideoUnderstandingState.Short || reading || data.chapters.length > 0)}
     <section aria-label={$t('frameleaf_video_chapters')} bind:this={chaptersSection}>
       <div class="fl-info-heading-row">
         <h3 class="fl-info-heading">

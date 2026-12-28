@@ -8,6 +8,7 @@
    * what the signed-in user may see.
    */
   import Thumbnail from '$lib/components/assets/thumbnail/Thumbnail.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { motionScrollBehavior } from '$lib/frameleaf/motion';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { t } from 'svelte-i18n';
@@ -20,9 +21,9 @@
 
   let { assets, currentAssetId, onSelect }: Props = $props();
 
-  // One tile for every strip in the viewer (see ViewerStackStrip).
-  const tileWidth = 76;
-  const tileHeight = 56;
+  // One tile for every strip in the viewer (see ViewerStackStrip); 2.0's are square.
+  const tileWidth = $derived(look.isV2 ? 64 : 76);
+  const tileHeight = $derived(look.isV2 ? 64 : 56);
   let strip = $state<HTMLElement>();
   let centredOn: string | undefined;
 

@@ -265,7 +265,8 @@ export function viewerMenuGroups(context: ViewerMenuContext): ViewerMenuGroup[] 
     labelKey: 'frameleaf_viewer_group_viewer',
     items: compact([
       isOwner && isImage && !isTrashed && 'tag-people',
-      hasCastDestination && !isTrashed && 'cast',
+      // A Locked item is never cast to another screen.
+      hasCastDestination && !isTrashed && !isLocked && 'cast',
       canShowFilmstrip && canNavigateCollection && 'toggle-filmstrip',
       canPlay && 'play-slideshow',
       canPlay && 'slideshow-settings',
