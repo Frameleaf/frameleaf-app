@@ -1,5 +1,6 @@
 import { Kysely, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
+import { UserMetadataKey } from 'src/enum.js';
 import { advanceJobProgress, jobSignal } from 'src/queue/context.js';
 import { landmarkInferenceEligible } from 'src/utils/database.js';
 import { equivalentDesktopModelKeys } from 'src/utils/desktop-model-equivalents.js';
@@ -9,8 +10,95 @@ import {
   selectVisualLandmarks,
 } from 'src/utils/landmark-inference.js';
 
-/** Predictions are associations only: no EXIF, sidecars, originals or network requests are involved. */
-export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<void> => {
+/** Raise when the rules that turn located photos into predictions change, so every library gets one more pass. */
+const LANDMARK_INFERENCE_RULES = 1;
+
+/**
+ * FL-2473: everything a prediction takes from photos other than its own, in one value: the located photos that
+ * may lend a place, with what the rules read from each (`smart_search_change` tells when a photo's vector was
+ * replaced under the same model). A pass over the whole library is only needed when this differs from the pass
+ * before; a photo's own changes are followed up one photo at a time, or by `pass.changedSince` below.
+ */
+/**
+ * Every owner's rules for what to hide, which decide the photos that take part at all (`hiddenByOwnerRules`).
+ * Changing one touches no photo, so nothing else would bring a photo it lets back in up again.
+ * ponytail: a tag or a person put on or taken off one unlocated photo, under an unchanged rule, is not seen; a
+ * count of the photos the rules hide, kept with the pass state, if that turns out to matter.
+ */
+const ownerRulesHash = sql<string>`(select coalesce(sum(hashtextextended(
+  row("userId", value #> '{privacy,suppression}')::text, 0)), 0)::text
+  from user_metadata where key = ${sql.lit(UserMetadataKey.Preferences)} and value #> '{privacy,suppression}' is not null)`;
+
+export const landmarkDonorSignature = async (db: Kysely<DB>): Promise<string> => {
+  const { rows } = await sql<{ donors: string; hash: string; rules: string }>`
+    select count(*)::text as donors, ${ownerRulesHash} as rules, coalesce(sum(hashtextextended(row(
+      donor.id, donor."ownerId", donor."libraryId", donor."fileCreatedAt", donor."dateAccuracy", donor.checksum,
+      donor_exif.make, donor_exif.model, donor_exif.latitude, donor_exif.longitude,
+      (select "producerModelKey" from smart_search where "assetId" = donor.id),
+      (select "updatedAt" from smart_search_change where "assetId" = donor.id),
+      array(select "landmarkId" from asset_landmark where "assetId" = donor.id and inference is null order by "landmarkId")
+    )::text, 0)), 0)::text as hash
+    from asset as donor
+    inner join asset_exif as donor_exif on donor_exif."assetId" = donor.id
+    where ${landmarkInferenceEligible('donor')}
+      and donor_exif.latitude is not null and donor_exif.longitude is not null`.execute(db);
+  return `${LANDMARK_INFERENCE_RULES}:${rows[0].donors}:${rows[0].hash}:${rows[0].rules}`;
+};
+
+/**
+ * FL-2473: where `system_metadata` keeps what the last pass over the whole library was run against, and the photo an
+ * unfinished one reached. Written here, not through `SystemMetadataKey`: a change to src/enum.ts needs the schema
+ * catalog recaptured.
+ */
+const LANDMARK_PASS_STATE = 'landmark-inference-state';
+/** `after`: the photo an unfinished pass reached ('' before the first). `since`: when the pass began. */
+export type LandmarkPassState = { signature: string; after?: string; since?: string };
+const passStateValue = ({ signature, after, since }: LandmarkPassState) =>
+  sql`jsonb_strip_nulls(jsonb_build_object('signature', ${signature}::text, 'after', ${after ?? null}::text,
+    'since', ${since ?? null}::text))`;
+
+export const landmarkPassState = async (db: Kysely<DB>): Promise<LandmarkPassState | undefined> => {
+  const { rows } = await sql<{ value: LandmarkPassState }>`
+    select value from system_metadata where key = ${LANDMARK_PASS_STATE}`.execute(db);
+  return rows[0]?.value;
+};
+
+/** A pass begins. With no state, forgets the last pass: the next one looks at every photo. */
+export const setLandmarkPassState = async (db: Kysely<DB>, state?: LandmarkPassState): Promise<void> => {
+  await (
+    state
+      ? sql`insert into system_metadata(key, value) values (${LANDMARK_PASS_STATE}, ${passStateValue(state)})
+        on conflict (key) do update set value = excluded.value`
+      : sql`delete from system_metadata where key = ${LANDMARK_PASS_STATE}`
+  ).execute(db);
+};
+
+/**
+ * A pass, known by its signature and when it began, records how far it has come or that it has finished, only
+ * while the state is still its own: one forgotten meanwhile (landmarks switched off, every landmark matched again)
+ * or replaced, also by a later pass against the same located photos, stays as it is.
+ */
+export const advanceLandmarkPass = async (
+  db: Kysely<DB>,
+  pass: { signature: string; since: string },
+  state: LandmarkPassState,
+): Promise<void> => {
+  await sql`update system_metadata set value = ${passStateValue(state)}
+    where key = ${LANDMARK_PASS_STATE} and value->>'signature' = ${pass.signature}
+      and value->>'since' = ${pass.since}`.execute(db);
+};
+
+/**
+ * Predictions are associations only: no EXIF, sidecars, originals or network requests are involved.
+ * A pass over the whole library starts behind `pass.after` and names the last photo of each page it finishes. With
+ * `pass.changedSince` it looks only at photos whose own row changed since then (out of the archive or the trash,
+ * say): those no located photo's change and no metadata read would bring back.
+ */
+export const inferLandmarks = async (
+  db: Kysely<DB>,
+  assetId?: string,
+  pass?: { after?: string; changedSince?: Date; onPage: (after: string) => Promise<void> },
+): Promise<void> => {
   // Owners who have at least one eligible geotagged photo matched to a real landmark can donate places;
   // assets of other owners only need a per-asset transaction if that owner still has stale inferred rows to clear.
   const donorOwnerRows = await db
@@ -42,7 +130,7 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
     .execute();
   const staleOwners = new Set(staleOwnerRows.map(({ ownerId }) => ownerId));
 
-  let after = '';
+  let after = pass?.after ?? '';
   for (;;) {
     jobSignal()?.throwIfAborted();
     const targets = await db
@@ -60,6 +148,9 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
       )
       .$if(!!assetId, (qb) => qb.where('asset.id', '=', assetId!))
       .$if(!!after, (qb) => qb.where('asset.id', '>', after))
+      // ponytail: no index on asset."updatedAt", so each page reads the asset table once (130 ms at 900,000
+      // photos); asset_updateId_idx with a uuidv7 lower bound if that ever shows
+      .$if(!!pass?.changedSince, (qb) => qb.where('asset.updatedAt', '>=', pass!.changedSince!))
       .orderBy('asset.id')
       .limit(100)
       .execute();
@@ -72,6 +163,7 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
     }
     if (targets.length < 100 || assetId) return;
     after = targets.at(-1)!.id;
+    await pass?.onPage(after);
   }
 };
 
@@ -203,7 +295,7 @@ const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
       if (embedding) {
         await sql`set local hnsw.ef_search = 100`.execute(tx);
         await sql`set local hnsw.iterative_scan = strict_order`.execute(tx);
-        const neighbours = await donors
+        const nearest = donors
           .innerJoin('smart_search', 'smart_search.assetId', 'donor.id')
           .where('smart_search.producerModelKey', 'in', [...equivalentDesktopModelKeys(embedding.producerModelKey!)])
           .where('donor.checksum', '!=', target.checksum)
@@ -217,9 +309,14 @@ const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
             ),
           )
           .orderBy('distance')
-          .orderBy('donor.id')
-          .limit(20)
-          .execute();
+          .orderBy('donor.id');
+        // FL-2473: only the three closest different files count. Asked for twenty, the planner compared a photo
+        // with every located photo in the library, on three processes, for owners holding a small share of them;
+        // asked for three it walks the vector index. Twenty are for when two of the three are one file.
+        let neighbours = await nearest.limit(3).execute();
+        if (new Set(neighbours.map(({ checksum }) => checksum.toString('hex'))).size < neighbours.length) {
+          neighbours = await nearest.limit(20).execute();
+        }
         const seen = new Set<string>();
         const independent = neighbours.filter(({ checksum }) => {
           const key = checksum.toString('hex');

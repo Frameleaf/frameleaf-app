@@ -233,6 +233,7 @@ describe('MetadataService', () => {
     mocks.assetJob.getLockedPropertiesForMetadataExtraction.mockResolvedValue([]);
     mocks.config.getWorker.mockReturnValue(FrameleafWorker.Microservices);
     mocks.map.setPlacesRestoring.mockResolvedValue();
+    mocks.map.setLandmarkPassState.mockResolvedValue();
     Reflect.deleteProperty(process.env, 'TZ');
   };
 
@@ -355,6 +356,158 @@ describe('MetadataService', () => {
       expect(mocks.map.inferLandmarks).not.toHaveBeenCalled();
     });
 
+    // FL-2473
+    describe('the pass over the whole library', () => {
+      const now = new Date('2026-12-28T03:00:00.000Z');
+      const last = (state?: { signature: string; after?: string; since?: string }) =>
+        mocks.map.landmarkPassState.mockResolvedValue(state);
+
+      beforeEach(() => {
+        vi.useFakeTimers({ now });
+        mocks.map.landmarkDonorSignature.mockResolvedValue('now');
+        mocks.map.inferLandmarks.mockResolvedValue();
+        mocks.map.advanceLandmarkPass.mockResolvedValue();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('looks only at photos changed since the last pass began when no located photo has changed', async () => {
+        last({ signature: 'now', since: '2026-12-27T03:00:00.000Z' });
+        await expect(sut.handleLandmarkInfer({})).resolves.toBe(JobStatus.Success);
+        // five minutes earlier, for clocks that differ and changes not yet committed when the last pass began
+        expect(mocks.map.inferLandmarks).toHaveBeenCalledWith(undefined, {
+          changedSince: new Date('2026-12-27T02:55:00.000Z'),
+          onPage: expect.any(Function),
+        });
+        expect(mocks.map.setLandmarkPassState).not.toHaveBeenCalled();
+        // as the pass the last one left, and no other
+        expect(mocks.map.advanceLandmarkPass).toHaveBeenCalledExactlyOnceWith(
+          { signature: 'now', since: '2026-12-27T03:00:00.000Z' },
+          { signature: 'now', since: now.toISOString() },
+        );
+      });
+
+      it('does not begin while every landmark is being matched again, which asks for a pass itself when it ends', async () => {
+        last({ signature: 'before' });
+        mocks.systemMetadata.get.mockImplementation((key) =>
+          Promise.resolve(
+            (key === Enums.SystemMetadataKey.ReverseGeocodingState ? { restoring: true } : null) as never,
+          ),
+        );
+        await expect(sut.handleLandmarkInfer({})).resolves.toBe(JobStatus.Skipped);
+        expect(mocks.map.inferLandmarks).not.toHaveBeenCalled();
+        expect(mocks.map.setLandmarkPassState).not.toHaveBeenCalled();
+      });
+
+      it('goes on from where a pass was stopped, and remembers how far it has come', async () => {
+        last({ signature: 'now', after: 'photo-500', since: '2026-12-26T03:00:00.000Z' });
+        mocks.map.inferLandmarks.mockImplementation(async (_id, pass) => {
+          await pass?.onPage('photo-600');
+          expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith(
+            { signature: 'now', since: '2026-12-26T03:00:00.000Z' },
+            { signature: 'now', after: 'photo-600', since: '2026-12-26T03:00:00.000Z' },
+          );
+        });
+        await expect(sut.handleLandmarkInfer({})).resolves.toBe(JobStatus.Success);
+        expect(mocks.map.inferLandmarks).toHaveBeenCalledWith(undefined, {
+          after: 'photo-500',
+          onPage: expect.any(Function),
+        });
+        // finished: the next one looks at what changed after this pass began, two days ago
+        expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith(
+          { signature: 'now', since: '2026-12-26T03:00:00.000Z' },
+          { signature: 'now', since: '2026-12-26T03:00:00.000Z' },
+        );
+      });
+
+      it.each([
+        ['a located photo changed while a pass was under way', { signature: 'before', after: 'photo-500' }],
+        ['a located photo has changed since the last pass', { signature: 'before', since: '2026-12-27T03:00:00.000Z' }],
+        ['no pass has run yet', undefined],
+      ])('starts from the first photo when %s', async (_case, state) => {
+        last(state);
+        await expect(sut.handleLandmarkInfer({})).resolves.toBe(JobStatus.Success);
+        // recorded as begun before the first photo, so a pass stopped at once is not taken for a finished one
+        expect(mocks.map.setLandmarkPassState).toHaveBeenCalledExactlyOnceWith({
+          signature: 'now',
+          after: '',
+          since: now.toISOString(),
+        });
+        expect(mocks.map.inferLandmarks).toHaveBeenCalledWith(undefined, {
+          after: '',
+          onPage: expect.any(Function),
+        });
+        expect(mocks.map.advanceLandmarkPass).toHaveBeenLastCalledWith(
+          { signature: 'now', since: now.toISOString() },
+          { signature: 'now', since: now.toISOString() },
+        );
+      });
+
+      it('leaves a stopped pass to be taken up again', async () => {
+        last({ signature: 'now', after: 'photo-500', since: '2026-12-26T03:00:00.000Z' });
+        mocks.map.inferLandmarks.mockRejectedValue(new Error('cancelled'));
+        await expect(sut.handleLandmarkInfer({})).rejects.toThrow('cancelled');
+        expect(mocks.map.advanceLandmarkPass).not.toHaveBeenCalled();
+      });
+
+      it('forgets the last pass while landmarks are off, so photos added meanwhile get their turn', async () => {
+        mocks.systemMetadata.get.mockResolvedValue({ reverseGeocoding: { enabled: false } });
+        await sut.onLandmarkMetadataExtracted({ assetId: 'photo', userId: 'owner' });
+        expect(mocks.map.setLandmarkPassState).toHaveBeenCalledWith();
+        expect(mocks.job.queue).not.toHaveBeenCalled();
+      });
+
+      it('forgets the last pass as soon as landmarks are switched off', async () => {
+        await sut.onConfigUpdate({
+          newConfig: { ...defaults, reverseGeocoding: { enabled: false } },
+          oldConfig: defaults,
+        } as never);
+        expect(mocks.map.setLandmarkPassState).toHaveBeenCalledExactlyOnceWith();
+      });
+
+      it('keeps the last pass when another setting changes', async () => {
+        await sut.onConfigUpdate({ newConfig: defaults, oldConfig: defaults } as never);
+        expect(mocks.map.setLandmarkPassState).not.toHaveBeenCalled();
+      });
+
+      it('forgets the last pass before every landmark is matched again, which removes what was inferred', async () => {
+        mocks.map.matchAllLandmarks.mockImplementation(() => {
+          expect(mocks.map.setLandmarkPassState).toHaveBeenCalledExactlyOnceWith();
+          return Promise.resolve();
+        });
+        await sut.handleLandmarkMatchAll();
+        expect(mocks.map.matchAllLandmarks).toHaveBeenCalled();
+      });
+
+      it('forgets it again once matching is over, before the next pass is asked for: one may have begun meanwhile', async () => {
+        mocks.map.matchAllLandmarks.mockResolvedValue();
+        mocks.job.queue.mockImplementation(() => {
+          expect(mocks.map.setLandmarkPassState).toHaveBeenCalledTimes(2);
+          return Promise.resolve() as never;
+        });
+        await sut.handleLandmarkMatchAll();
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LandmarkInfer });
+        expect(mocks.map.setLandmarkPassState).toHaveBeenNthCalledWith(2);
+      });
+
+      it('asks for the next pass only once matching is no longer under way, or that pass would not begin', async () => {
+        mocks.map.matchAllLandmarks.mockResolvedValue();
+        mocks.job.queue.mockImplementation(() => {
+          expect(mocks.map.setPlacesRestoring).toHaveBeenCalledWith(false);
+          return Promise.resolve() as never;
+        });
+        await sut.handleLandmarkMatchAll();
+        expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LandmarkInfer });
+      });
+
+      it('forgets it again when matching fails part of the way', async () => {
+        mocks.map.matchAllLandmarks.mockRejectedValue(new Error('database went away'));
+        await expect(sut.handleLandmarkMatchAll()).rejects.toThrow('database went away');
+        expect(mocks.map.setLandmarkPassState).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it('queues a backfill for existing photos during nightly maintenance', async () => {
       await sut.onNightlyLandmarkInference();
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.LandmarkInfer });
@@ -378,12 +531,12 @@ describe('MetadataService', () => {
       expect(metadataRepo.setMaxConcurrency).toHaveBeenCalledWith(defaults.job.metadataExtraction.concurrency);
     });
 
-    it('updates metadata concurrency when config changes', () => {
+    it('updates metadata concurrency when config changes', async () => {
       const updated = structuredClone(defaults);
       updated.job.metadataExtraction.concurrency = 10;
       const metadataRepo = mocks.metadata;
 
-      sut.onConfigUpdate({ oldConfig: defaults, newConfig: updated });
+      await sut.onConfigUpdate({ oldConfig: defaults, newConfig: updated });
 
       expect(metadataRepo.setMaxConcurrency).toHaveBeenCalledTimes(1);
       expect(metadataRepo.setMaxConcurrency).toHaveBeenCalledWith(10);

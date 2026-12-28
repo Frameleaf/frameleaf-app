@@ -17,7 +17,14 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetType, AssetVisibility, LibraryScope, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
-import { inferLandmarks } from 'src/repositories/landmark-inference.js';
+import {
+  LandmarkPassState,
+  advanceLandmarkPass,
+  inferLandmarks,
+  landmarkDonorSignature,
+  landmarkPassState,
+  setLandmarkPassState,
+} from 'src/repositories/landmark-inference.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -467,8 +474,28 @@ export class MapRepository {
   }
 
   /** Runs local landmark inference for one asset or a bounded background slice. */
-  inferLandmarks(assetId?: string): Promise<void> {
-    return inferLandmarks(this.db, assetId);
+  inferLandmarks(assetId?: string, pass?: Parameters<typeof inferLandmarks>[2]): Promise<void> {
+    return inferLandmarks(this.db, assetId, pass);
+  }
+
+  /** Changes when a located photo that may lend its place to others does: see `landmarkDonorSignature`. */
+  landmarkDonorSignature(): Promise<string> {
+    return landmarkDonorSignature(this.db);
+  }
+
+  /** What the last pass over the whole library was run against, and the photo an unfinished one reached. */
+  landmarkPassState(): Promise<LandmarkPassState | undefined> {
+    return landmarkPassState(this.db);
+  }
+
+  /** A pass begins. With no state, forgets the last pass: the next one looks at every photo. */
+  setLandmarkPassState(state?: LandmarkPassState): Promise<void> {
+    return setLandmarkPassState(this.db, state);
+  }
+
+  /** A pass records its progress or its end; does nothing if its state was forgotten or replaced meanwhile. */
+  advanceLandmarkPass(pass: { signature: string; since: string }, state: LandmarkPassState): Promise<void> {
+    return advanceLandmarkPass(this.db, pass, state);
   }
 
   /** Returns located markers inside an album respecting album, locked, and hidden-content visibility. */

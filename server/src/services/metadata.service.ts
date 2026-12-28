@@ -96,6 +96,8 @@ import { detectVideoProjection, isStitchedVideoProjection, planVideoStitch } fro
 
 /** FL-1284: videos the nightly capture-kind rescan processes per run. */
 const MEDIA_KIND_RESCAN_BATCH = 2000;
+/** FL-2473: how far before the last landmark pass began the next one looks for changed photos (clocks, open transactions). */
+const LANDMARK_PASS_OVERLAP_MS = 300_000;
 
 /** Time-zone sources inferred by exiftool-vendored rather than explicitly recorded in the file. */
 const INFERRED_ZONE_SOURCES = new Set(['GeolocationTimeZone', 'GPSLatitude/GPSLongitude', 'defaultVideosToUTC']);
@@ -261,8 +263,12 @@ export class MetadataService extends BaseService {
   }
 
   @OnEvent({ name: 'ConfigUpdate', workers: [FrameleafWorker.Microservices], server: true })
-  onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
+  async onConfigUpdate({ newConfig }: ArgOf<'ConfigUpdate'>) {
     this.metadataRepository.setMaxConcurrency(newConfig.job.metadataExtraction.concurrency);
+    if (!newConfig.reverseGeocoding.enabled) {
+      // FL-2473: nothing follows a photo up while landmarks are off, so the next pass looks at every photo
+      await this.mapRepository.setLandmarkPassState();
+    }
   }
 
   private async init() {
@@ -559,12 +565,21 @@ export class MetadataService extends BaseService {
   @OnJob({ name: JobName.LandmarkMatchAll, queue: QueueName.BackgroundTask })
   async handleLandmarkMatchAll(): Promise<JobStatus> {
     try {
-      await this.mapRepository.matchAllLandmarks();
-      await this.queueLandmarkInference();
+      // FL-2473: matching again removes what was inferred too, and may leave every located photo as it was. The
+      // pass state is forgotten before (a server stopped half way still looks at every photo afterwards) and again
+      // after, before the next pass is asked for: a pass that began meanwhile has looked at photos too early.
+      await this.mapRepository.setLandmarkPassState();
+      try {
+        await this.mapRepository.matchAllLandmarks();
+      } finally {
+        await this.mapRepository.setLandmarkPassState();
+      }
     } finally {
       // FL-402: always clear the restoring indicator even if matching fails.
       await this.mapRepository.setPlacesRestoring(false);
     }
+    // after the indicator is cleared: a pass over the whole library does not begin while it is set
+    await this.queueLandmarkInference();
     return JobStatus.Success;
   }
 
@@ -572,6 +587,9 @@ export class MetadataService extends BaseService {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {
       await this.jobRepository.queue({ name: JobName.LandmarkInfer, ...(id && { data: { id, trigger: 'metadata' } }) });
+    } else {
+      // FL-2473: nothing follows a photo up while landmarks are off, so the next pass looks at every photo
+      await this.mapRepository.setLandmarkPassState();
     }
   }
 
@@ -602,7 +620,43 @@ export class MetadataService extends BaseService {
     if (!reverseGeocoding.enabled) {
       return JobStatus.Skipped;
     }
-    await this.mapRepository.inferLandmarks(id);
+    if (id) {
+      await this.mapRepository.inferLandmarks(id);
+      return JobStatus.Success;
+    }
+    // FL-2473: the pass over the whole library is asked for at every start and every night. It took two days on
+    // 890,000 photos and always began again at the first, so it never finished and never stopped. It now looks at
+    // every photo only when a located photo has changed since the last pass, goes on from where it was stopped, and
+    // otherwise looks only at photos that changed themselves since the last pass began.
+    const places = await this.systemMetadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
+    if (places?.restoring) {
+      // every landmark is being matched again, or is about to be: what a pass finds now may be removed, and the
+      // matching asks for a pass itself when it ends
+      return JobStatus.Skipped;
+    }
+    const signature = await this.mapRepository.landmarkDonorSignature();
+    const last = await this.mapRepository.landmarkPassState();
+    const same = last?.signature === signature;
+    const began = new Date().toISOString();
+    if (same && last.after === undefined && last.since) {
+      await this.mapRepository.inferLandmarks(undefined, {
+        changedSince: new Date(new Date(last.since).getTime() - LANDMARK_PASS_OVERLAP_MS),
+        onPage: () => Promise.resolve(),
+      });
+      await this.mapRepository.advanceLandmarkPass({ signature, since: last.since }, { signature, since: began });
+      return JobStatus.Success;
+    }
+    const resumed = same && last.after !== undefined && !!last.since;
+    const pass = { signature, since: resumed ? last.since! : began };
+    const after = resumed ? last.after! : '';
+    if (!resumed) {
+      await this.mapRepository.setLandmarkPassState({ ...pass, after });
+    }
+    await this.mapRepository.inferLandmarks(undefined, {
+      after,
+      onPage: (after) => this.mapRepository.advanceLandmarkPass(pass, { ...pass, after }),
+    });
+    await this.mapRepository.advanceLandmarkPass(pass, pass);
     return JobStatus.Success;
   }
 
