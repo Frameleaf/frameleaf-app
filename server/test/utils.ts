@@ -96,6 +96,7 @@ import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkAssetRepository } from 'src/repositories/shared-link-asset.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
+import { SpeechRepository } from 'src/repositories/speech.repository.js';
 import { StackRepository } from 'src/repositories/stack.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SyncCheckpointRepository } from 'src/repositories/sync-checkpoint.repository.js';
@@ -179,6 +180,7 @@ export type ServiceOverrides = {
   mediaHealth: MediaHealthRepository;
   foundFile: FoundFileRepository;
   passkey: PasskeyRepository;
+  speech: SpeechRepository;
   oauthApp: OAuthAppRepository;
   lockedFile: LockedFileRepository;
   logger: LoggingRepository;
@@ -601,6 +603,7 @@ export const getMocks = (): ServiceMocks => {
     mediaHealth: automock(MediaHealthRepository, { args: [databaseStub], strict: false }),
     foundFile: automock(FoundFileRepository, { args: [databaseStub], strict: false }),
     passkey: automock(PasskeyRepository, { args: [databaseStub], strict: false }),
+    speech: automock(SpeechRepository, { args: [databaseStub], strict: false }),
     oauthApp: automock(OAuthAppRepository, { args: [databaseStub], strict: false }),
     lockedFile: automock(LockedFileRepository, { args: [databaseStub], strict: false }),
     machineLearning: automock(MachineLearningRepository, { args: [loggerStub], strict: false }),
@@ -691,6 +694,10 @@ const wirePropertyDependencies = (
       }
       case PasskeyRepository: {
         Object.assign(sut, { [key]: mocks.passkey });
+        break;
+      }
+      case SpeechRepository: {
+        Object.assign(sut, { [key]: mocks.speech });
         break;
       }
       case OAuthAppRepository: {

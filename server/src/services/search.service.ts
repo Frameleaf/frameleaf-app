@@ -1,11 +1,14 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { LRUMap } from 'mnemonist';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { PhoneModelStream } from 'src/repositories/machine-learning.repository.js';
 import type {
+  AssetSearchBuilderV3Options,
   AssetSearchOptions,
   AssetSearchScope,
+  EverywhereHits,
+  MatchEvidence,
   SearchFacetOptions,
   SearchFacetResult,
 } from 'src/repositories/search.repository.js';
@@ -14,6 +17,8 @@ import { PersonResponseDto, mapPerson } from 'src/dtos/person.dto.js';
 import {
   AskSearchDto,
   AskSearchResponseDto,
+  EverywhereSearchDto,
+  EverywhereSearchResponseDto,
   LargeAssetSearchDto,
   MetadataSearchDto,
   PlacesResponseDto,
@@ -28,6 +33,8 @@ import {
   SearchHistogramDto,
   SearchHistogramResponseDto,
   SearchLandmarkResponseDto,
+  SearchMatchKind,
+  SearchMatchStatus,
   SearchPeopleDto,
   SearchPlacesDto,
   SearchResponseDto,
@@ -60,6 +67,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { costReusedRead } from 'src/queue/coalesced-task.js';
+import { SpeechRepository } from 'src/repositories/speech.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { isGranted, requireElevatedPermission } from 'src/utils/access.js';
 import {
@@ -77,10 +85,24 @@ import {
   requireSuppressedOnlyAccess,
 } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
-import { isSmartSearchEnabled } from 'src/utils/misc.js';
+import { isOcrEnabled, isSmartSearchEnabled } from 'src/utils/misc.js';
 import { placeNameSpellings } from 'src/utils/place-names.js';
 import { fromChecksum } from 'src/utils/request.js';
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
+import {
+  CAMERA_NAME_COLUMNS,
+  type EverywhereCursor,
+  PLACE_NAME_COLUMNS,
+  decodeEverywhereCursor,
+  encodeEverywhereCursor,
+  everywhereIdentity,
+  matchKindBits,
+  matchedName,
+  namesMatch,
+  searchWords,
+  staleCursor,
+  textExcerpt,
+} from 'src/utils/search-everywhere.js';
 import {
   applyLockedVisibilityPolicy,
   collectFilterIds,
@@ -96,11 +118,18 @@ import {
   textSearchLine,
 } from 'src/utils/search-relevance.js';
 import { SCALE_SAMPLE, copyIdentity, isScaleCurrent, parseVector, toBytes } from 'src/utils/smart-search-copy.js';
+import { speechQuery } from 'src/utils/speech.js';
 
 type AskName = { id: string; name: string };
+type EverywhereScope = { options: AssetSearchBuilderV3Options; scope: AssetSearchScope };
+/** What one kind found, or null when it could not be searched and is left out. */
+type KindResult<T> = { status: SearchMatchStatus; found: T | null };
 const NONSENSE_REACH_MS = 5 * 60_000;
 const NONSENSE_RETRY_MS = 30_000;
 const SLOW_SEARCH_MS = 1000;
+
+/** How long the other kinds wait for the machine learning service before they answer without it. */
+const EVERYWHERE_SMART_WAIT_MS = 10_000;
 
 const startTimings = () => {
   const start = performance.now();
@@ -123,6 +152,7 @@ const PLACE_RESULTS_LIMIT = 20;
 
 @Injectable()
 export class SearchService extends BaseService {
+  @Inject(SpeechRepository) private speechRepository!: SpeechRepository;
   private readonly embeddingCache = new LRUMap<string, string>(EMBEDDING_CACHE_CAPACITY);
   private readonly nonsenseReach = new LRUMap<string, { at: number; reach: Promise<SearchReach[]> }>(
     NONSENSE_CACHE_CAPACITY,
@@ -734,6 +764,363 @@ export class SearchService extends BaseService {
         closeMatches,
       },
     );
+  }
+
+  /**
+   * FL-2483: the words in everything at once. Each kind is looked up by the code its own search uses, then
+   * `SearchRepository.searchEverywhere` joins them, so what the viewer may see is decided once, for all of them.
+   */
+  async searchEverywhere(auth: AuthDto, dto: EverywhereSearchDto): Promise<EverywhereSearchResponseDto> {
+    if (auth.sharedLink) {
+      throw new BadRequestException('Shared links cannot search everywhere');
+    }
+    const branches = [dto.filter ?? {}, ...(dto.filter?.or ?? [])];
+    const { filter, scope } = await this.resolveSearchScopeV3(auth, {
+      filter: {
+        ...(branches.every(({ visibility }) => visibility === undefined) && {
+          visibility: { in: [AssetVisibility.Timeline, AssetVisibility.Archive] },
+        }),
+        ...(branches.every(({ trashedAt }) => trashedAt === undefined) && { trashedAt: { eq: null } }),
+        ...dto.filter,
+      },
+      libraryScope: dto.libraryScope,
+    });
+    const search: EverywhereScope = {
+      options: { filter, ...getPrivacyQueryOptions(auth, dto.suppressedOnly), imageEnrichment: dto.imageEnrichment },
+      scope,
+    };
+
+    const kinds = Object.values(SearchMatchKind);
+    const identity = everywhereIdentity([
+      auth.user.id,
+      dto.query,
+      kinds.filter((kind) => dto.foundIn?.includes(kind)),
+      filter,
+      dto.imageEnrichment,
+      dto.suppressedOnly,
+      dto.language,
+    ]);
+    const cursor = dto.cursor === undefined ? undefined : decodeEverywhereCursor(dto.cursor, identity);
+
+    if (!hasSearchWords(dto.query)) {
+      return {
+        total: 0,
+        capped: false,
+        kinds: kinds.map((kind) => ({ kind, status: SearchMatchStatus.Ready, count: 0, capped: false })),
+        items: [],
+        nextCursor: null,
+      };
+    }
+
+    const timings = startTimings();
+    const { machineLearning, reverseGeocoding } = await this.getConfig({ withCache: false });
+    const terms = searchWords(dto.query);
+    const run = async <T>(kind: SearchMatchKind, look: () => Promise<KindResult<T>>): Promise<KindResult<T>> => {
+      if (cursor && (cursor.skipped & matchKindBits([kind])) !== 0) {
+        return { status: cursor.status[kind], found: null };
+      }
+      try {
+        return await look();
+      } catch (error) {
+        this.logger.warn(`Search everywhere goes on without "${kind}": ${error}`);
+        return { status: SearchMatchStatus.Unavailable, found: null };
+      }
+    };
+    const [shows, names, places, spoken, cameras] = await Promise.all([
+      run(SearchMatchKind.Shows, () => this.findShown(auth, dto, search, machineLearning, cursor)),
+      run(SearchMatchKind.Names, () => this.findNamed(auth, dto.query, terms)),
+      run(SearchMatchKind.Places, () => this.findPlaces(auth, terms, reverseGeocoding.enabled)),
+      run(SearchMatchKind.Spoken, () => this.findSpoken(auth, dto.query, search.options, cursor)),
+      run(SearchMatchKind.Camera, () => this.findCameras(terms)),
+    ]);
+    timings.mark('kinds');
+
+    const status: Record<SearchMatchKind, SearchMatchStatus> = {
+      [SearchMatchKind.Shows]: shows.status,
+      [SearchMatchKind.Names]: names.status,
+      [SearchMatchKind.Places]: places.status,
+      [SearchMatchKind.Text]: isOcrEnabled(machineLearning) ? SearchMatchStatus.Ready : SearchMatchStatus.Off,
+      [SearchMatchKind.Spoken]: spoken.status,
+      [SearchMatchKind.FileName]: SearchMatchStatus.Ready,
+      [SearchMatchKind.Description]: SearchMatchStatus.Ready,
+      [SearchMatchKind.Camera]: cameras.status,
+    };
+    const skipped = matchKindBits([
+      ...(shows.found ? [] : [SearchMatchKind.Shows]),
+      ...(names.found ? [] : [SearchMatchKind.Names]),
+      ...(places.found ? [] : [SearchMatchKind.Places]),
+      ...(spoken.found ? [] : [SearchMatchKind.Spoken]),
+      ...(cameras.found ? [] : [SearchMatchKind.Camera]),
+    ]);
+    if (cursor && cursor.skipped !== skipped) {
+      // without a kind the earlier pages had, its photos would come again among the others
+      throw staleCursor();
+    }
+
+    const hits: EverywhereHits = {
+      words: dto.query,
+      shows: shows.found?.hits ?? [],
+      closeUpTo: shows.found?.closeUpTo ?? null,
+      spoken: spoken.found?.ids ?? [],
+      personIds: names.found?.people.map(({ id }) => id) ?? [],
+      petIds: names.found?.pets.map(({ id }) => id) ?? [],
+      places: {
+        names: places.found?.names ?? [],
+        landmarkIds: places.found?.landmarks.map(({ id }) => id) ?? [],
+        userPlaceIds: places.found?.userPlaces.map(({ id }) => id) ?? [],
+      },
+      cameras: cameras.found ?? [],
+    };
+    const wanted = dto.foundIn ?? kinds;
+    const page = await this.searchRepository.searchEverywhere(search.options, scope, hits, {
+      size: dto.size,
+      kinds: matchKindBits(wanted),
+      after: cursor,
+    });
+    timings.mark('join');
+
+    const ids = page.rows.map(({ id }) => id);
+    const spokenIds = page.rows
+      .filter((row) => (row.kinds & matchKindBits([SearchMatchKind.Spoken])) !== 0)
+      .map(({ id }) => id);
+    const [assets, evidence, said] =
+      ids.length === 0
+        ? [[], new Map<string, MatchEvidence>(), new Map<string, never>()]
+        : await Promise.all([
+            this.searchRepository.getSearchAssets({ ...search.options, withExif: dto.withExif }, scope, ids),
+            this.searchRepository.getMatchEvidence(ids, auth.user.id, hits),
+            this.speechRepository.firstHits(auth, spokenIds, spoken.found?.clauses ?? []),
+          ]);
+    const mapped = await this.localizeAssetPlaces(
+      auth,
+      assets.map((asset) => mapAsset(asset, { auth })),
+    );
+    const assetById = new Map(mapped.map((asset) => [asset.id, asset]));
+    timings.mark('photos');
+    this.logTimings('Search everywhere', timings);
+
+    const nameOf = (list: AskName[] | undefined, found: string[]) =>
+      list?.filter(({ id }) => found.includes(id)).map(({ name }) => name) ?? [];
+    const placeKey = (place: Record<(typeof PLACE_NAME_COLUMNS)[number], string | null>) =>
+      JSON.stringify(PLACE_NAME_COLUMNS.map((column) => place[column]));
+    const placeLabels = new Map(places.found?.names.map((place) => [placeKey(place), place.label]));
+    const describe = (kind: SearchMatchKind, id: string, fileName: string) => {
+      const row = evidence.get(id);
+      switch (kind) {
+        case SearchMatchKind.Shows: {
+          return {};
+        }
+        case SearchMatchKind.Names: {
+          const found = [
+            ...nameOf(names.found?.people, row?.personIds ?? []),
+            ...nameOf(names.found?.pets, row?.petIds ?? []),
+          ];
+          return { text: found.join(', ') || undefined };
+        }
+        case SearchMatchKind.Places: {
+          const [userPlace] = nameOf(places.found?.userPlaces, row?.userPlaceId ? [row.userPlaceId] : []);
+          const [landmark] = nameOf(places.found?.landmarks, row?.landmarkId ? [row.landmarkId] : []);
+          return { text: userPlace ?? landmark ?? (row && placeLabels.get(placeKey(row))) };
+        }
+        case SearchMatchKind.Text: {
+          return { text: row && row.texts.length > 0 ? textExcerpt(row.texts.join(' '), terms) : undefined };
+        }
+        case SearchMatchKind.Spoken: {
+          return said.get(id) ?? {};
+        }
+        case SearchMatchKind.FileName: {
+          return { text: fileName };
+        }
+        case SearchMatchKind.Description: {
+          return { text: row?.description ? textExcerpt(row.description, terms) : undefined };
+        }
+        case SearchMatchKind.Camera: {
+          return {
+            text:
+              row &&
+              matchedName(
+                terms,
+                CAMERA_NAME_COLUMNS.map((column) => row[column]),
+              ),
+          };
+        }
+      }
+    };
+
+    const last = page.rows.at(-1);
+    const showsCapped = shows.found?.capped ?? false;
+    return {
+      total: page.total,
+      capped: showsCapped && wanted.includes(SearchMatchKind.Shows),
+      kinds: kinds.map((kind) => ({
+        kind,
+        status: status[kind],
+        count: page.counts[kind],
+        capped: kind === SearchMatchKind.Shows && showsCapped,
+      })),
+      items: page.rows.flatMap((row) => {
+        // gone or hidden since the page was read
+        const asset = assetById.get(row.id);
+        if (!asset) {
+          return [];
+        }
+        const matched = kinds.filter((kind) => (row.kinds & matchKindBits([kind])) !== 0);
+        return [
+          { asset, matches: matched.map((kind) => ({ kind, ...describe(kind, row.id, asset.originalFileName) })) },
+        ];
+      }),
+      nextCursor:
+        page.hasNextPage && last
+          ? encodeEverywhereCursor({
+              identity,
+              tier: last.tier,
+              position: last.position,
+              id: last.id,
+              status,
+              skipped,
+              closeUpTo: shows.found?.closeUpTo ?? null,
+            })
+          : null,
+    };
+  }
+
+  /** What photos show: smart search, down to where its own results end. */
+  private async findShown(
+    auth: AuthDto,
+    { query, language }: EverywhereSearchDto,
+    { options, scope }: EverywhereScope,
+    machineLearning: SystemConfig['machineLearning'],
+    cursor?: EverywhereCursor,
+  ) {
+    if (!isSmartSearchEnabled(machineLearning)) {
+      return { status: SearchMatchStatus.Off, found: null };
+    }
+    if (
+      (await this.machineLearningRepository.clipIndexStale(machineLearning.clip.modelName)) ||
+      (await this.searchRepository.countEmbeddingsUpTo(1)) === 0
+    ) {
+      return { status: SearchMatchStatus.Preparing, found: null };
+    }
+
+    const look = async () => {
+      const read = await this.machineLearningRepository.captureClipRead();
+      const dto = { query, language };
+      const embedding = await this.resolveEmbedding(auth, dto, machineLearning);
+      const { rank, unrelated } = await this.smartRank(
+        auth,
+        dto,
+        embedding,
+        scope.userIds,
+        machineLearning,
+        options.filter?.libraryScope,
+      );
+      const { hits, capped } = await this.searchRepository.searchSmartHits(options, scope, rank);
+      await read.assertCurrent();
+      return { hits, capped, close: this.closeMatches(dto, hits, unrelated) };
+    };
+    const { hits, capped, close } = await this.withinTime(look(), EVERYWHERE_SMART_WAIT_MS);
+
+    // later pages keep the first page's line, or a photo added meanwhile would move others across it
+    const firstLine = close === undefined || close === hits.length ? null : (hits[close - 1]?.searchDistance ?? -1);
+    const closeUpTo = cursor ? cursor.closeUpTo : firstLine;
+    return {
+      status: SearchMatchStatus.Ready,
+      found: {
+        capped,
+        closeUpTo,
+        hits: hits.map(({ id, searchDistance }) => ({ id, distance: searchDistance })),
+      },
+    };
+  }
+
+  /** A service that hangs must not hold up what does not need it. */
+  private async withinTime<T>(work: Promise<T>, ms: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+    });
+    try {
+      return await Promise.race([work, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** People and pets by name, as the viewer knows them: never a hidden one, nor a Locked one while locked. */
+  private async findNamed(auth: AuthDto, query: string, terms: string[]) {
+    const { people, pets } = await this.lookUpAskSearchName(auth, query, {});
+    const isNamed = ({ name }: AskName) => namesMatch(terms, name);
+    return {
+      status: this.canResolveAskSearchPeople(auth) ? SearchMatchStatus.Ready : SearchMatchStatus.Unavailable,
+      found: { people: people.filter((item) => isNamed(item)), pets: pets.filter((item) => isNamed(item)) },
+    };
+  }
+
+  private readonly placeNameReads = costReusedRead(() => this.searchRepository.getPlaceNames());
+
+  /** Cities, provinces and countries, parks and attractions, and the viewer's own places, by any name shown for them. */
+  private async findPlaces(auth: AuthDto, terms: string[], withLandmarks: boolean) {
+    const language = await this.getPlaceNameLanguage(auth);
+    const [written, landmarks, userPlaces] = await Promise.all([
+      this.placeNameReads('all'),
+      withLandmarks ? this.searchRepository.getLandmarkNames(language) : [],
+      this.mapRepository.getUserPlaces(auth.user.id),
+    ]);
+    const localized = language ? await this.getLocalizedPlaceNames(auth, written) : new Map();
+    return {
+      status: SearchMatchStatus.Ready,
+      found: {
+        names: written.flatMap((place) => {
+          const local = localized.get(place.id);
+          const names = PLACE_NAME_COLUMNS.flatMap((column) => [local?.[column], place[column]]);
+          return namesMatch(terms, ...names) ? [{ ...place, label: matchedName(terms, names) }] : [];
+        }),
+        landmarks: landmarks.flatMap(({ id, name, localName }) =>
+          namesMatch(terms, localName) || namesMatch(terms, name) ? [{ id, name: localName ?? name }] : [],
+        ),
+        userPlaces: userPlaces.filter(({ name }) => namesMatch(terms, name)),
+      },
+    };
+  }
+
+  /** Cameras, lenses and credits, with the words in any of them: "canon r5" as well as "sarah studio". */
+  private async findCameras(terms: string[]) {
+    const written = await this.searchRepository.getCameraNames(terms);
+    const found = written.filter((names) => namesMatch(terms, ...CAMERA_NAME_COLUMNS.map((column) => names[column])));
+    return { status: SearchMatchStatus.Ready, found };
+  }
+
+  /** Spoken words and saved captions. What was heard before still answers while listening is off or behind. */
+  private async findSpoken(
+    auth: AuthDto,
+    query: string,
+    options: AssetSearchBuilderV3Options,
+    cursor?: EverywhereCursor,
+  ) {
+    let clauses: string[][];
+    try {
+      clauses = speechQuery((query.match(/["“”]/g)?.length ?? 0) % 2 === 0 ? query : query.replaceAll(/["“”]/g, ' '));
+    } catch {
+      // nothing that could be said, such as an empty phrase
+      clauses = [];
+    }
+    const [ids, status] = await Promise.all([
+      clauses.length > 0 ? this.speechRepository.searchAssetIds(auth, options, clauses) : [],
+      cursor?.status[SearchMatchKind.Spoken] ?? this.getSpokenStatus(auth.user.id),
+    ]);
+    return { status, found: { ids, clauses } };
+  }
+
+  private async getSpokenStatus(ownerId: string) {
+    const settings = await this.speechRepository.settings(ownerId);
+    if (!settings?.enabled) {
+      return SearchMatchStatus.Off;
+    }
+    if (!settings.modelFingerprint) {
+      return SearchMatchStatus.Preparing;
+    }
+    const { pending } = await this.speechRepository.status(ownerId);
+    return pending > 0 ? SearchMatchStatus.Preparing : SearchMatchStatus.Ready;
   }
 
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
