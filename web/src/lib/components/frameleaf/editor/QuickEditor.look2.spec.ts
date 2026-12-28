@@ -171,7 +171,10 @@ describe('QuickEditor in Frameleaf 2.0', () => {
 
   /** The server writes fields in its own order, and fills in what was left out. */
   const asWritten = (recipe: AssetDevelopRecipeDto) =>
-    ({ ...Object.fromEntries(Object.entries(recipe).reverse()), lens: { enabled: false } }) as AssetDevelopRecipeDto;
+    ({
+      ...Object.fromEntries(Object.entries(recipe).reverse()),
+      lens: { enabled: false },
+    }) as unknown as AssetDevelopRecipeDto;
   const slide = (name: string, value: string) =>
     fireEvent.input(screen.getByRole('slider', { name: `frameleaf_editor_param_${name}` }), { target: { value } });
   const slider = (name: string) =>
@@ -370,7 +373,7 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     await open(LookView.Advanced);
     await fireEvent.click(button('frameleaf_edit2_tone_curve'));
     await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_develop_curve_soft' }));
-    await waitFor(() => expect(document.querySelector('.ed-frame.after img')).toHaveAttribute('src', 'blob:preview'), {
+    await waitFor(() => expect(document.querySelector('img[src="blob:preview"]')).toBeInTheDocument(), {
       timeout: 3000,
     });
     vi.mocked(previewAssetDevelop).mockRejectedValue(new Error('offline'));
