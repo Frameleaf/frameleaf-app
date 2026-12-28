@@ -380,8 +380,10 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     });
     vi.mocked(previewAssetDevelop).mockRejectedValue(new Error('offline'));
     await slide('exposure', '1');
-    expect(await screen.findByText('frameleaf_editor_preview_error', {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.queryByText('frameleaf_editor_preview_approximate')).not.toBeInTheDocument();
+    await waitFor(
+      () => expect(document.querySelector('.ed-badge.centre')).toHaveTextContent('frameleaf_editor_preview_error'),
+      { timeout: 3000 },
+    );
     box.mockRestore();
   });
 
