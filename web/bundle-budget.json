@@ -23,7 +23,7 @@
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 669156,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
-    "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 970193,
+    "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 989616,
     "/(user)/people/family-tree": 662434,
     "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
@@ -1091,6 +1091,17 @@
       "routes": {
         "/auth/register": 10582,
         "/auth/request-account": 10272
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 19423,
+      "date": "2026-12-28",
+      "raised": 1,
+      "reason": "FL-2480: the Frameleaf 2.0 look, its colours and the choice between looks",
+      "removed": 0,
+      "routes": {
+        "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 19423
       }
     }
   ]
