@@ -34,7 +34,7 @@
     // ponytail: the first day in the page's own order; sorted oldest first that is the oldest day.
     const day = picture ? manager.months[0]?.timelineDays[0] : undefined;
     const next = day && libraryCover(day.viewerAssets.flatMap(({ asset }) => asset ?? []));
-    if (next || !picture) {
+    if (next || !picture || count === 0) {
       cover = next ?? null;
     }
   });

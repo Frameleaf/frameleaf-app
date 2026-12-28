@@ -286,7 +286,12 @@
           {@render switchRow($t('frameleaf_library_view_favorite'), choices.favorites, (favorites) =>
             view.set({ favorites }),
           )}
-          {@render switchRow($t('frameleaf_library_view_badges'), choices.badges, (badges) => view.set({ badges }))}
+          <!-- 2.0 always shows a video's length. -->
+          {@render switchRow(
+            $t(options.look2 ? 'frameleaf_library_view_badges_only' : 'frameleaf_library_view_badges'),
+            choices.badges,
+            (badges) => view.set({ badges }),
+          )}
         {/if}
       </section>
       {#if options.libraryRoot}
