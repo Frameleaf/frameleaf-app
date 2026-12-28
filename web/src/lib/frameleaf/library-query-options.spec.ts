@@ -1,7 +1,7 @@
 import { AssetTypeEnum, AssetVisibility, ImageEnrichmentFilter } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
-import { searchQueryForTimeline, timelineQueryOptions, viewInLibraryHref } from './library-query-options';
+import { libraryCounting, searchQueryForTimeline, timelineQueryOptions, viewInLibraryHref } from './library-query-options';
 import { readLibraryView } from './library-session';
 
 const query = (filter: DiscoveryQuery['filter'], text = ''): DiscoveryQuery => ({
@@ -128,6 +128,15 @@ describe('searchQueryForTimeline (LIB-P1)', () => {
     ).toEqual({ personIds: { any: ['p2', 'p3'], all: ['p1'] } });
     // The query it was given is left as it was.
     expect(narrowed.filter).toEqual({ make: { eq: 'Canon' } });
+  });
+
+  it('counts what the page shows: the archive when it is shown, and stacks and partners as they are (FL-2484)', () => {
+    const options = { withStacked: true, withPartners: false };
+    expect(searchQueryForTimeline(query({}), options)?.filter).toEqual({
+      visibility: { in: [AssetVisibility.Timeline, AssetVisibility.Archive] },
+    });
+    expect(libraryCounting(options)).toEqual({ collapseStacks: true, withPartners: false });
+    expect(libraryCounting({ withPartners: true })).toEqual({});
   });
 
   it('refuses a page a search cannot stand for', () => {

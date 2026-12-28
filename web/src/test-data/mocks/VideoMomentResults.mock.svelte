@@ -6,3 +6,5 @@
     onFound?.(moments.found);
   });
 </script>
+
+<div data-testid="video-moments"></div>

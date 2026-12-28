@@ -25,6 +25,7 @@
   import {
     availableSearchOperators,
     fromSavedSearch,
+    isSmartBody,
     MAX_PALETTE_TEXT,
     paletteScopeOf,
     paletteSearchBody,
@@ -35,6 +36,7 @@
     type PaletteSuggestion,
   } from '$lib/frameleaf/search-palette';
   import {
+    beyondExcluded,
     buildSearch,
     foundInOf,
     isQuestion,
@@ -135,8 +137,8 @@
   let input = $state<HTMLInputElement>();
   let strip = $state<HTMLElement>();
   let text = $state('');
-  /** The row Enter opens: the first while typing, none before that until the arrows choose one. */
-  let active = $state(-1);
+  /** The row chosen with the arrows or the pointer. Until one is, Enter opens the first while typing, and none before. */
+  let active = $state<string>();
   let help = $state(false);
   /** The page's search, or what its labels were changed to while the box is open. */
   let edited = $state.raw<DiscoveryQuery>();
@@ -149,7 +151,7 @@
     assets: AssetResponseDto[];
     kinds: SearchMatchKindResultDto[];
   }>();
-  let elsewhere = $state.raw<{ total: number; capped: boolean }>();
+  let elsewhere = $state.raw<{ key: string; total: number; capped: boolean }>();
 
   const current = $derived(edited ?? query);
   /** The album, pet or shared album this page is; the results page shows its own as a label instead. */
@@ -180,7 +182,7 @@
     untrack(() => {
       searchLists.refresh();
       void savedSearchesStore.load(true);
-      active = -1;
+      active = undefined;
     });
     input?.focus();
     // Shortcut handlers elsewhere stand down while the box is open.
@@ -233,12 +235,17 @@
   // Any one place: names and dates are then left as typed, and shortcuts are still read.
   const foundInFilterOnly = ONLY_IN[0];
 
+  /** A word that cannot be left out as well: nothing is searched for until it is taken away. */
+  const refused = $derived.by(() => {
+    const now = searchWords(current);
+    return beyondExcluded(now.base, [...now.excluded, ...understand(text, catalog, words).excluded]).length > 0;
+  });
   const inLibrary = (search: DiscoveryQuery) => withoutPaletteScope(search, scope);
   const inScope = (search: DiscoveryQuery) => withPaletteScope(search, scope);
 
   /* ---- What the words find ---- */
 
-  const next = $derived(typing ? inScope(build(text)) : undefined);
+  const next = $derived(typing && !refused ? inScope(build(text)) : undefined);
   const ask = $derived(next && JSON.stringify([next, scope, includeArchived, attempt]));
   let generation = $state(0);
   $effect(() => {
@@ -261,10 +268,15 @@
             failed = false;
           }
         })
-        .catch(() => !signal.aborted && (failed = true));
+        .catch(() => {
+          if (!signal.aborted) {
+            answer = undefined;
+            failed = true;
+          }
+        });
       if (scope) {
         find(inLibrary(search), 1, signal)
-          .then((found) => !signal.aborted && (elsewhere = found))
+          .then((found) => !signal.aborted && (elsewhere = { key, ...found }))
           .catch(() => !signal.aborted && (elsewhere = undefined));
       }
     }, TYPING_PAUSE_MS);
@@ -284,9 +296,10 @@
     }
     // Everything typed was understood: a filtered library, without words to look for.
     const body = paletteSearchBody(search, includeArchived);
+    const smart = isSmartBody(body);
     const [count, assets] = await Promise.all([
-      loadPaletteCount(body, false, signal),
-      loadPaletteResults(body, false, size, signal),
+      loadPaletteCount(body, smart, signal),
+      loadPaletteResults(body, smart, size, signal),
     ]);
     return { ...count, assets, kinds: [] as SearchMatchKindResultDto[] };
   };
@@ -301,10 +314,12 @@
     clearTimeout(undoTimer);
   });
 
-  const amount = (found: { total: number; capped: boolean } | undefined) =>
+  const amount = (found: { key?: string; total: number; capped: boolean } | undefined) =>
     found &&
+    // never what earlier words found
+    (found.key === undefined || found.key === ask) &&
     $t('frameleaf_search_results_count', { values: { count: found.total, more: found.capped ? 'yes' : 'no' } });
-  const waiting = $derived(typing && !failed && answer?.key !== ask);
+  const waiting = $derived(typing && !failed && !refused && answer?.key !== ask);
   const trouble = $derived(
     showsTrouble(answer?.kinds ?? []) ?? (featureFlagsManager.value.smartSearch ? undefined : 'off'),
   );
@@ -362,7 +377,14 @@
       speech: true,
     }),
   );
-  const suggestions = $derived(typing ? suggestSearchTokens(text, catalog, 5, operators) : []);
+  // Two pets of one name ask for the same thing, so they are one row.
+  const suggestions = $derived(
+    typing
+      ? suggestSearchTokens(text, catalog, 5, operators).filter(
+          ({ personId, insert }, index, all) => personId || all.findIndex((item) => item.insert === insert) === index,
+        )
+      : [],
+  );
   // The person's own albums and pets, found by name alone, then pages and settings.
   const own = $derived(
     buildCommandIndex({
@@ -492,7 +514,7 @@
         label: scope
           ? $t('frameleaf_search2_search_in', { values: { place: scopeName ?? '', text: typed } })
           : $t('frameleaf_search2_search_all', { values: { text: typed } }),
-        note: waiting ? undefined : amount(answer),
+        note: amount(answer) || undefined,
         run: () => run(inScope(build(text))),
       },
       ...(scope
@@ -502,13 +524,13 @@
               section: 'library' as const,
               icon: mdiImageMultipleOutline,
               label: $t('frameleaf_search2_search_library'),
-              note: waiting ? undefined : amount(elsewhere),
+              note: amount(elsewhere) || undefined,
               run: () => run(inLibrary(build(text))),
             },
           ]
         : []),
-      ...suggestions.map((item, index): Row => ({
-        key: `pick-${index}-${item.detail}`,
+      ...suggestions.map((item): Row => ({
+        key: `pick-${item.kind}-${item.personId ?? item.insert}`,
         section: 'pick',
         icon: item.yourPlace ? mdiMapMarkerRadiusOutline : KIND_ICONS[item.kind],
         person: item.personId ? options.people.find(({ id }) => id === item.personId) : undefined,
@@ -518,7 +540,7 @@
             ? item.detail
             : item.count === undefined
               ? undefined
-              : amount({ total: item.count, capped: false }),
+              : amount({ total: item.count, capped: false }) || undefined,
         suggestion: item,
         run: () => choose(item),
       })),
@@ -547,9 +569,13 @@
 
   $effect(() => {
     void text;
-    active = typing ? 0 : -1;
+    active = undefined;
   });
-  const at = $derived(Math.min(active, rows.length - 1));
+  // By its key: rows come and go as answers arrive, and Enter must open the one that is highlighted.
+  const at = $derived.by(() => {
+    const chosen = rows.findIndex(({ key }) => key === active);
+    return chosen === -1 && typing ? 0 : chosen;
+  });
   const rowId = (index: number) => `${listId}-row-${index}`;
 
   const faces = $derived(
@@ -565,6 +591,11 @@
 
   /** Goes to the results; an empty search is the library itself. `keep` leaves the box as it is. */
   const run = (search: DiscoveryQuery, keep = false) => {
+    if (typing && refused) {
+      // The box says why.
+      input?.focus();
+      return;
+    }
     if (!keep) {
       text = '';
       input?.blur();
@@ -677,7 +708,7 @@
         event.preventDefault();
         if (rows.length > 0) {
           const next = at + (event.key === 'ArrowDown' ? 1 : -1);
-          active = next < 0 ? rows.length - 1 : next % rows.length;
+          active = rows.at(next < 0 ? -1 : next % rows.length)?.key;
           void tick().then(() =>
             document.querySelector(`#${CSS.escape(rowId(at))}`)?.scrollIntoView({ block: 'nearest' }),
           );
@@ -752,7 +783,7 @@
     aria-selected={index === at}
     class="fl2-row"
     class:is-active={index === at}
-    onpointermove={() => (active = index)}
+    onpointermove={() => (active = row.key)}
     onmousedown={keepFocus}
     onclick={row.run}
   >
@@ -887,6 +918,12 @@
           {$t('frameleaf_search_text_cut', { values: { count: MAX_PALETTE_TEXT } })}
         </p>
       {/if}
+      {#if refused}
+        <p class="fl2-quiet is-bad" role="alert">
+          <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden />
+          <span>{$t('frameleaf_search2_two_words_left_out')}</span>
+        </p>
+      {/if}
       {#if unsupported.length > 0}
         <p class="fl2-quiet" role="note">{$t('frameleaf_search_bridge_unsupported')}</p>
       {/if}
@@ -940,7 +977,7 @@
                       aria-label={row.label}
                       title={row.label}
                       class:is-active={index === at}
-                      onpointermove={() => (active = index)}
+                      onpointermove={() => (active = row.key)}
                       onmousedown={keepFocus}
                       onclick={row.run}
                     >
@@ -1052,7 +1089,7 @@
           {$t('frameleaf_search2_keys', { values: { all: isMacPlatform() ? '⌘⏎' : 'Ctrl ⏎' } })}
         </span>
         <span class="fl2-sr" role="status">
-          {typing && !waiting ? (failed ? $t('frameleaf_search_failed') : amount(answer)) : ''}
+          {typing && !waiting ? (failed ? $t('frameleaf_search_failed') : amount(answer) || '') : ''}
         </span>
         <button type="button" class="fl2-link" aria-expanded={help} onclick={() => (help = !help)}>
           <Icon icon={mdiHelpCircleOutline} size="16" aria-hidden />

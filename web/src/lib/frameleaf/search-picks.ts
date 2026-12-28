@@ -19,6 +19,7 @@ import {
   parseSearchInput,
   readExcludedWords,
   readPaletteState,
+  withExcludedWords,
   type PaletteCatalog,
   type PaletteMode,
 } from '$lib/frameleaf/search-palette';
@@ -151,12 +152,16 @@ export const pickTogether = (filter: SearchFilter, field: string, together: bool
   return withPicks(filter, field, { all: together ? everyone : [], any: together ? [] : everyone, none });
 };
 
-/** Adds one filter to another: people, places, tags and so on join up; anything else is replaced. */
+/**
+ * Adds one filter to another: people, places, tags and so on join up. Of anything else, such as dates, a new
+ * bound joins those it does not repeat.
+ */
 export const mergeFilters = (before: SearchFilter, after: SearchFilter): SearchFilter => {
   let next = { ...before };
   for (const [field, condition] of Object.entries(after)) {
-    if (!canPick(field, conditionOf(before, field)) || !canPick(field, condition)) {
-      next = { ...next, [field]: condition };
+    const earlier = conditionOf(before, field);
+    if (!canPick(field, earlier) || !canPick(field, condition)) {
+      next = { ...next, [field]: Array.isArray(condition) ? condition : { ...earlier, ...(condition as object) } };
       continue;
     }
     const picks = picksOf(after, field);
@@ -190,6 +195,10 @@ export const foundInOf = (query: DiscoveryQuery): DiscoveryFoundIn => {
   if (query.foundIn) {
     return query.foundIn;
   }
+  if (!searchWords(query).text) {
+    // Only filters, or nothing: whatever words are added next are looked for everywhere.
+    return 'all';
+  }
   const { mode } = readPaletteState(query);
   switch (mode) {
     case 'speech': {
@@ -214,9 +223,21 @@ export const foundInOf = (query: DiscoveryQuery): DiscoveryFoundIn => {
 /** The words of a query and the words it leaves out, whichever way they were stored. */
 export const searchWords = (query: DiscoveryQuery): { text: string; excluded: string[]; base: DiscoveryQuery } => {
   const { filter, words } = readExcludedWords(query.filter);
-  const state = readPaletteState({ ...query, filter });
-  return { text: state.input, excluded: words, base: state.base };
+  const { input, mode, base } = readPaletteState({ ...query, filter });
+  const excluded = uniqueWords(words);
+  if (mode === 'originalPath' && input.includes('/') && !query.foundIn) {
+    // An older link's full path: no file or folder name has a slash in it, so it stays a condition of its own.
+    const originalPath = { ...conditionOf(base.filter, 'originalPath'), like: input };
+    return { text: '', excluded, base: { ...base, mode: 'text', filter: { ...base.filter, originalPath } } };
+  }
+  return { text: input, excluded, base };
 };
+
+const uniqueWords = (words: readonly string[]) => [...new Map(words.map((word) => [fold(word), word])).values()];
+
+/** The words of a search it has no room to leave out: a filter holds two (`withExcludedWords`). */
+export const beyondExcluded = (base: DiscoveryQuery, excluded: readonly string[]): string[] =>
+  withExcludedWords(base.filter, uniqueWords(excluded)).left;
 
 /** The same search with other words, a filter, or another place to look. */
 export const buildSearch = (
@@ -225,7 +246,14 @@ export const buildSearch = (
   foundIn: DiscoveryFoundIn,
 ): DiscoveryQuery => {
   const mode = FALLBACK_MODES[foundIn];
-  const parsed = { text: words.text, filter: {}, excludedWords: words.excluded ?? [] };
+  const asked = uniqueWords(words.excluded ?? []);
+  // One too many is refused where it is typed; here it must not become a word to look for.
+  const refused = beyondExcluded(base, asked);
+  const parsed = {
+    text: words.text,
+    filter: {},
+    excludedWords: asked.filter((word) => !refused.includes(word)),
+  };
   // Only "All text" can be refused, and no place here is that.
   const query = compilePaletteQuery(base, parsed, mode)!;
   if (query.text) {
@@ -483,6 +511,11 @@ export const searchLabels = ($t: MessageFormatter, input: DiscoveryQuery, option
   const { text, excluded, base } = searchWords(query);
   const foundIn = foundInOf(query);
   const active = new Set(activeFilterFields(base));
+  /** Leaves this word out instead, where there is room for one more. */
+  const leavingOut = (word: string) => {
+    const next = [...excluded, word];
+    return beyondExcluded(base, next).length === 0 ? withWords('', next) : undefined;
+  };
   const withFilter = (filter: SearchFilter) => buildSearch({ ...base, filter }, { text, excluded }, foundIn);
   const withWords = (next: string, left: string[]) => buildSearch(base, { text: next, excluded: left }, foundIn);
   // Photos like another one, or one shared space.
@@ -531,7 +564,7 @@ export const searchLabels = ($t: MessageFormatter, input: DiscoveryQuery, option
       label: `“${text.replaceAll('"', '')}”`,
       exclude: false,
       remove: withWords('', excluded),
-      ...(single && { flip: withWords('', [...excluded, text.replaceAll('"', '')]) }),
+      flip: single ? leavingOut(text.replaceAll('"', '')) : undefined,
     });
   }
   for (const word of excluded) {

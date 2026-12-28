@@ -1,8 +1,7 @@
-import type { SearchHistogramBucketDto } from '@frameleaf/sdk';
+import type { SearchFacetField, SearchHistogramBucketDto } from '@frameleaf/sdk';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import {
-  ALL_FACET_FIELDS,
   emptyFilterPanelOptions,
   loadFilterPanelOptions,
   loadPaletteFacets,
@@ -75,13 +74,18 @@ class SearchLists {
 export const searchLists = new SearchLists();
 
 /** How many match a search now, for the menus above its results. The date list ignores the date picked. */
-export const loadResultFacets = async (query: DiscoveryQuery, includeArchived: boolean, signal: AbortSignal) => {
+export const loadResultFacets = async (
+  query: DiscoveryQuery,
+  includeArchived: boolean,
+  signal: AbortSignal,
+  { fields, dates }: { fields: readonly SearchFacetField[]; dates: boolean },
+) => {
   const undated = { ...query.filter };
   delete undated.localDateTime;
   delete undated.takenAt;
   const [facets, months] = await Promise.all([
-    loadPaletteFacets(paletteSearchBody(query, includeArchived), signal, 1000, ALL_FACET_FIELDS),
-    loadPaletteMonths(paletteSearchBody({ ...query, filter: undated }, includeArchived), signal),
+    fields.length > 0 ? loadPaletteFacets(paletteSearchBody(query, includeArchived), signal, 1000, fields) : {},
+    dates ? loadPaletteMonths(paletteSearchBody({ ...query, filter: undated }, includeArchived), signal) : [],
   ]);
   return { facets, months };
 };

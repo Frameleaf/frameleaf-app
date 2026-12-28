@@ -79,6 +79,8 @@
     onChange: (query: DiscoveryQuery) => void;
     onClose: () => void;
     onSave: () => void;
+    /** Which lists the open sections show, and whether one is the dates: what is worth counting. */
+    onNeed?: (fields: SearchFacetField[], dates: boolean) => void;
   };
 
   /**
@@ -98,6 +100,7 @@
     onChange,
     onClose,
     onSave,
+    onNeed,
   }: Props = $props();
 
   const query = $derived(modernEnrichment(given));
@@ -155,6 +158,7 @@
     /** What the find box looks through, besides a list's own items. */
     words?: string[];
     items?: PickItem[];
+    facet?: SearchFacetField;
     together?: boolean;
     kind?: 'flag' | 'date' | 'length' | 'rating' | 'albumCount' | 'color' | 'shape' | 'width' | 'source';
   };
@@ -162,6 +166,7 @@
     field,
     name,
     items: itemsOf(field, facet, known),
+    facet,
     together,
   });
   const flag = (field: string, name: string, ...also: string[]): Part => ({
@@ -461,6 +466,21 @@
       .filter(({ parts }) => parts.length > 0),
   );
   const isShown = (id: string) => more || !!term || !MORE.includes(id);
+  const isOpen = (id: string) => !!term || !!open[id];
+  const needed = $derived(
+    JSON.stringify(
+      sections
+        .filter(({ id }) => isShown(id) && isOpen(id))
+        .flatMap(({ parts }) => parts.map(({ facet, kind }) => facet ?? kind)),
+    ),
+  );
+  $effect(() => {
+    const parts: string[] = JSON.parse(needed);
+    onNeed?.(
+      Object.values(SearchFacetField).filter((facet) => parts.includes(facet)),
+      parts.includes('date'),
+    );
+  });
   const hiddenChosen = $derived(
     drawn.filter(({ id }) => MORE.includes(id)).reduce((sum, { chosen }) => sum + chosen.length, 0),
   );

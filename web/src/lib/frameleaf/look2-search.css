@@ -942,7 +942,7 @@
     }
   }
   .fl2-search kbd,
-  .fl2-search-drop footer > span {
+  .fl2-search-drop footer > span:not(.fl2-sr) {
     display: none;
   }
   .fl2-row,

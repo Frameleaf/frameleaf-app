@@ -101,4 +101,54 @@ describe('SearchBox (FL-2484)', () => {
     await fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Backspace' });
     expect(went()).toMatchObject({ text: '', filter: { isFavorite: { eq: true } } });
   });
+
+  it('counts photos like this one by their likeness, not the whole library (FL-2484 review)', async () => {
+    sdkMock.searchSmartStatistics.mockResolvedValue({ total: 7, capped: false } as never);
+    sdkMock.searchSmart.mockResolvedValue({ assets: { items: [] } } as never);
+    open({ ...emptyDiscoveryQuery(), mode: 'smart', queryAssetId: '00000000-0000-4000-8000-000000000001' }, true);
+    await fireEvent.input(screen.getByRole('combobox'), { target: { value: 'is:favorite' } });
+    await waitFor(() => expect(sdkMock.searchSmart).toHaveBeenCalled());
+    expect(sdkMock.searchAssets).not.toHaveBeenCalled();
+  });
+
+  it('refuses a third word to leave out, and searches for nothing until one is gone', async () => {
+    open();
+    const input = screen.getByRole('combobox');
+    await fireEvent.input(input, { target: { value: 'beach -dog -cat -boat' } });
+    expect(await screen.findByText('frameleaf_search2_two_words_left_out')).toBeInTheDocument();
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(goto).not.toHaveBeenCalled();
+    await fireEvent.input(input, { target: { value: 'beach -dog -cat' } });
+    expect(screen.queryByText('frameleaf_search2_two_words_left_out')).not.toBeInTheDocument();
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(searchWords(went()!)).toMatchObject({ text: 'beach', excluded: ['dog', 'cat'] });
+  });
+
+  it('keeps the chosen row chosen while the photos arrive', async () => {
+    let arrive!: (value: EverywhereSearchResponseDto) => void;
+    sdkMock.searchEverywhere.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    open();
+    const input = screen.getByRole('combobox');
+    await fireEvent.input(input, { target: { value: 'beach' } });
+    await waitFor(() => expect(sdkMock.searchEverywhere).toHaveBeenCalled());
+    await fireEvent.keyDown(input, { key: 'ArrowUp' });
+    const chosen = () => screen.getAllByRole('option').find((row) => row.getAttribute('aria-selected') === 'true')!;
+    const before = chosen().textContent;
+    arrive(
+      answer({ items: [{ asset: { id: 'photo', originalFileName: 'beach.jpg', type: 'IMAGE' }, matches: [] }] as never }),
+    );
+    await waitFor(() => expect(document.querySelector('.fl2-hits img')).not.toBeNull());
+    expect(chosen().textContent).toBe(before);
+  });
+
+  it('drops the count of the words before when a search fails', async () => {
+    open();
+    const input = screen.getByRole('combobox');
+    await fireEvent.input(input, { target: { value: 'beach' } });
+    await waitFor(() => expect(screen.getAllByText('frameleaf_search_results_count').length).toBeGreaterThan(0));
+    sdkMock.searchEverywhere.mockRejectedValue(new Error('down'));
+    await fireEvent.input(input, { target: { value: 'beach hut' } });
+    await screen.findByRole('alert');
+    expect(screen.queryByText('frameleaf_search_results_count')).not.toBeInTheDocument();
+  });
 });

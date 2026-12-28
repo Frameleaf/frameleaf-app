@@ -175,6 +175,8 @@
 
   /** Frameleaf 2.0's sidebar (FL-2481): its pages, sections and list lengths come from the view's own layout. */
   const shell = $derived(look.shell);
+  /** The saved search being shown is the current place then, and in 2.0 the only one. */
+  let savedSearchOpen = $state(false);
   const places = $derived(shell?.look2Places);
 
   /** Sections folded on this device (`frameleaf.rail.closedSections`, as in the prototype). */
@@ -1439,7 +1441,8 @@
     $t(destination.labelKey),
     destination.icon,
     destination.href,
-    isDestinationCurrent(new URL(page.url.href), destination),
+    isDestinationCurrent(new URL(page.url.href), destination) &&
+      !(shell && savedSearchOpen && destination.id === 'library'),
     false,
     attrs,
     '',
@@ -2101,7 +2104,7 @@
                   {@render yourAlbums(destination)}
                 {/if}
                 <!-- LibraryRail.jsx: saved searches follow the albums, at the end of Albums. -->
-                <RailSavedSearches {iconOnly} />
+                <RailSavedSearches {iconOnly} bind:current={savedSearchOpen} />
               {/if}
             {/each}
           </div>

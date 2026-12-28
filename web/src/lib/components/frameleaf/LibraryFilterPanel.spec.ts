@@ -13,6 +13,7 @@ vi.mock('$lib/components/frameleaf/FilterPanel.svelte', async () => ({
  * The library's Filter panel counts what its page shows, the timeline, whatever the preference says.
  */
 describe('LibraryFilterPanel counts', () => {
+  beforeEach(() => sdkMock.searchFacets.mockClear());
   afterEach(() => authManager.reset());
 
   it('does not label media-only facet counts as counts of mixed items', async () => {
@@ -42,5 +43,21 @@ describe('LibraryFilterPanel counts', () => {
     expect(sdkMock.searchFacets.mock.calls.at(-1)![0].searchFacetsDto.filter?.visibility).toEqual({
       eq: 'timeline',
     });
+  });
+
+  it('counts stacks and partner photos as the library page shows them (FL-2484 review)', async () => {
+    sdkMock.searchFacets.mockResolvedValue({ total: 0, facets: [] });
+    const query = emptyDiscoveryQuery();
+    render(LibraryFilterPanel, {
+      query,
+      countQuery: query,
+      counting: { collapseStacks: true, withPartners: false },
+      onChange: vi.fn(),
+      onClose: vi.fn(),
+    });
+    await waitFor(() => expect(sdkMock.searchFacets).toHaveBeenCalled(), { timeout: 2000 });
+    for (const [{ searchFacetsDto }] of sdkMock.searchFacets.mock.calls) {
+      expect(searchFacetsDto).toMatchObject({ collapseStacks: true, withPartners: false });
+    }
   });
 });

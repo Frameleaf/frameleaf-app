@@ -124,15 +124,29 @@
   let months = $state.raw<SearchHistogramBucketDto[]>([]);
   let opened = $state<Record<string, boolean>>({});
   let generation = $state(0);
-  const anyOpen = $derived(Object.values(opened).some(Boolean));
+  /** Only what the open menu lists is counted. */
+  const MENU_FACETS: Record<string, SearchFacetField> = {
+    people: SearchFacetField.People,
+    places: SearchFacetField.City,
+    media: SearchFacetField.Type,
+  };
+  const wanted = $derived(
+    Object.keys(opened)
+      .filter((id) => opened[id])
+      .join(' '),
+  );
   const includeArchived = $derived(authManager.authenticated && !!authManager.preferences.search?.includeArchived);
   $effect(() => {
     void generation;
-    if (!anyOpen) {
+    if (!wanted) {
       return;
     }
+    const ids = wanted.split(' ');
     const controller = new AbortController();
-    loadResultFacets(query, includeArchived, controller.signal)
+    loadResultFacets(query, includeArchived, controller.signal, {
+      fields: ids.flatMap((id) => MENU_FACETS[id] ?? []),
+      dates: ids.includes('date'),
+    })
       .then((result) => {
         if (!controller.signal.aborted) {
           ({ facets, months } = result);

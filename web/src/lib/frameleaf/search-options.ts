@@ -24,6 +24,7 @@ import {
 } from '@frameleaf/sdk';
 import type { DiscoverySearchDto } from '$lib/components/discovery/query';
 import { albumSelectionOptions } from '$lib/frameleaf/album-tree';
+import type { LibraryCounting } from '$lib/frameleaf/library-query-options';
 import { loadPersonCategories } from '$lib/frameleaf/person-categories.svelte';
 import { sortPets } from '$lib/frameleaf/pets';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
@@ -265,8 +266,6 @@ export const PALETTE_FACET_FIELDS: readonly SearchFacetField[] = [
   SearchFacetField.Pets,
   SearchFacetField.MediaKinds,
 ];
-/** What 2.0's All Filters counts (FL-2484): the same and where, whose, which album and which state. */
-export const ALL_FACET_FIELDS: readonly SearchFacetField[] = Object.values(SearchFacetField);
 
 /** Facet counts for a search body; `limit` is values per facet (the typeahead asks for more). */
 export const loadPaletteFacets = async (
@@ -274,9 +273,10 @@ export const loadPaletteFacets = async (
   signal?: AbortSignal,
   limit = 10,
   fields = PALETTE_FACET_FIELDS,
+  counting: LibraryCounting = {},
 ): Promise<PaletteFacets> => {
   const response = await searchFacets(
-    { searchFacetsDto: { ...paletteStatisticsBody(body), facets: [...fields], facetLimit: limit } },
+    { searchFacetsDto: { ...paletteStatisticsBody(body), ...counting, facets: [...fields], facetLimit: limit } },
     { signal },
   );
   return facetsByField(response);
@@ -319,9 +319,19 @@ export const loadPaletteYears = async (body: DiscoverySearchDto, signal?: AbortS
 };
 
 /** Photos per month, for a list of dates (FL-2484). */
-export const loadPaletteMonths = async (body: DiscoverySearchDto, signal?: AbortSignal) => {
+export const loadPaletteMonths = async (
+  body: DiscoverySearchDto,
+  signal?: AbortSignal,
+  counting: LibraryCounting = {},
+) => {
   const months = await searchHistogram(
-    { searchHistogramDto: { ...paletteStatisticsBody(body), granularity: SearchHistogramGranularity.Month } },
+    {
+      searchHistogramDto: {
+        ...paletteStatisticsBody(body),
+        ...counting,
+        granularity: SearchHistogramGranularity.Month,
+      },
+    },
     { signal },
   );
   return months.buckets;
@@ -408,11 +418,25 @@ export const loadEnrichmentCounts = async (
   body: DiscoverySearchDto,
   values: readonly ImageEnrichmentFilter[],
   signal?: AbortSignal,
+  counting: LibraryCounting = {},
 ): Promise<Partial<Record<ImageEnrichmentFilter, number>>> => {
   const { filter } = paletteStatisticsBody(body);
   const totals = await Promise.all(
     values.map((imageEnrichment) =>
-      searchAssetStatistics({ statisticsSearchDto: { ...(filter && { filter }), imageEnrichment } }, { signal })
+      (Object.keys(counting).length > 0
+        ? searchFacets(
+            {
+              searchFacetsDto: {
+                ...(filter && { filter }),
+                imageEnrichment,
+                ...counting,
+                facets: [SearchFacetField.Type],
+              },
+            },
+            { signal },
+          )
+        : searchAssetStatistics({ statisticsSearchDto: { ...(filter && { filter }), imageEnrichment } }, { signal })
+      )
         .then((result) => result.total)
         .catch((error: unknown) => {
           if (isAbort(error, signal)) {

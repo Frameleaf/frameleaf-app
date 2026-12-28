@@ -1,5 +1,6 @@
 import { SearchFacetField, type PersonResponseDto, type SearchFilter } from '@frameleaf/sdk';
 import type { MessageFormatter } from 'svelte-i18n';
+import { FILTER_ENTITY_FALLBACK_KEYS, FILTER_ENTITY_FIELDS } from '$lib/frameleaf/search-chips';
 import type { FilterPanelOptions } from '$lib/frameleaf/search-options';
 import type { PaletteFacets } from '$lib/frameleaf/search-palette';
 import { pickLabel, picksOf, type LabelOptions, type SearchWords } from '$lib/frameleaf/search-picks';
@@ -37,7 +38,11 @@ export const labelOptions = (
     namedPlaceIds: named(options.namedPlaces),
   };
   return {
-    nameFor: (field, id) => names[field]?.get(id) || undefined,
+    nameFor: (field, id) => {
+      // someone without a name, or that no list has, in the words of today's look: never an id
+      const kind = field === 'albumSubtreeIds' ? 'album' : FILTER_ENTITY_FIELDS[field];
+      return names[field]?.get(id) || (kind && $t(FILTER_ENTITY_FALLBACK_KEYS[kind]));
+    },
     locale: locale ?? undefined,
     words: searchWordsIn($t, locale),
   };

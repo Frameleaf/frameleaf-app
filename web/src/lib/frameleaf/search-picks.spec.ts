@@ -9,6 +9,7 @@ import {
 import { everywhereTerms } from '$lib/frameleaf/search-everywhere';
 import type { PaletteCatalog } from '$lib/frameleaf/search-palette';
 import {
+  beyondExcluded,
   buildSearch,
   dateName,
   foundInOf,
@@ -228,5 +229,57 @@ describe('labels', () => {
     expect(searchWords(opened(text))).toMatchObject({ text: 'beach', excluded: ['dog'] });
     expect(everywhereTerms(text)).toMatchObject({ query: 'beach', foundIn: [SearchMatchKind.Text] });
     expect(foundInOf(lookIn(text, 'all'))).toBe('all');
+  });
+});
+
+describe('what two reviews found (FL-2484)', () => {
+  const start = '2024-01-01T00:00:00.000Z';
+  const end = '2025-01-01T00:00:00.000Z';
+
+  it('keeps both ends of a date typed one after the other, and replaces the same end', () => {
+    expect(mergeFilters({ takenAt: { gte: start } }, { takenAt: { lt: end } }).takenAt).toEqual({
+      gte: start,
+      lt: end,
+    });
+    expect(mergeFilters({ takenAt: { gte: start } }, { takenAt: { gte: end } }).takenAt).toEqual({ gte: end });
+  });
+
+  it('keeps a camera that is wanted beside one that is left out', () => {
+    const [sony, canon] = ['camera:Sony', '-camera:Canon'].map((typed) => read(typed).filter);
+    const merged = mergeFilters(sony, canon);
+    const wanted = Object.values(sony)[0] as object;
+    const left = Object.values(canon)[0] as object;
+    expect(Object.values(merged)[0]).toEqual({ ...wanted, ...left });
+  });
+
+  it('looks everywhere for words added when only filters or words left out remain', () => {
+    const picked = { ...emptyDiscoveryQuery(), filter: { city: { eq: 'Banff' } } };
+    expect(foundInOf(picked)).toBe('all');
+    const without = buildSearch(emptyDiscoveryQuery(), { text: '', excluded: ['dog'] }, 'all');
+    expect(foundInOf(without)).toBe('all');
+    expect(everywhereTerms(buildSearch(picked, { text: 'lake' }, foundInOf(picked)))).not.toHaveProperty('foundIn');
+  });
+
+  it('never looks for a third word to leave out, and says there is no room', () => {
+    const query = buildSearch(emptyDiscoveryQuery(), { text: 'beach', excluded: ['dog', 'cat', 'boat'] }, 'all');
+    expect(searchWords(query)).toMatchObject({ text: 'beach', excluded: ['dog', 'cat'] });
+    expect(beyondExcluded(emptyDiscoveryQuery(), ['dog', 'cat', 'boat'])).toEqual(['boat']);
+    expect(beyondExcluded(emptyDiscoveryQuery(), ['dog', 'cat', 'Dog'])).toEqual([]);
+  });
+
+  it('leaves the same word out once', () => {
+    const query = buildSearch(emptyDiscoveryQuery(), { text: 'beach', excluded: ['dog', 'Dog'] }, 'all');
+    expect(searchWords(query).excluded).toHaveLength(1);
+  });
+
+  it('keeps an old link’s full path as a condition of its own', () => {
+    const old = { ...emptyDiscoveryQuery(), text: '/photos/2024/banff', textField: 'originalPath' as const };
+    expect(searchWords(old)).toMatchObject({
+      text: '',
+      base: { filter: { originalPath: { like: '/photos/2024/banff' } } },
+    });
+    expect(everywhereTerms(old)).toBeNull();
+    // one folder's name is still looked for among the names
+    expect(everywhereTerms({ ...old, text: 'banff' })).toMatchObject({ query: 'banff', foundIn: ['fileName'] });
   });
 });

@@ -8,6 +8,7 @@
     type AssetResponseDto,
     type MetadataSearchDto,
     type SmartSearchDto,
+    SearchMatchKind,
   } from '@frameleaf/sdk';
   import { Icon, Theme as UiTheme, themeManager } from '@frameleaf/ui';
   import { mdiContentSaveOutline, mdiImageSearchOutline, mdiMagnify } from '@mdi/js';
@@ -368,6 +369,10 @@
     currentSearchSpec && 'terms' in currentSearchSpec ? currentSearchSpec.terms.filter : undefined,
   );
 
+  /** Moments are found by what they show or what is said in them, so looking in any other one place leaves them out. */
+  const momentsWanted = $derived(
+    !everywhere || !discovery || ['all', SearchMatchKind.Shows, SearchMatchKind.Spoken].includes(foundInOf(discovery)),
+  );
   const singlePersonVideoFilter = $derived.by(() => {
     const ids = extractTargetEntityIds(terms, 'personIds');
     return ids.length === 1 ? ids[0] : null;
@@ -775,7 +780,7 @@
   );
 
   const videoMomentsPending = $derived(
-    videoMomentCount === undefined && typeof terms.query === 'string' && Boolean(terms.query.trim()),
+    momentsWanted && videoMomentCount === undefined && typeof terms.query === 'string' && Boolean(terms.query.trim()),
   );
 
   const clearAllAction = $derived({ label: $t('frameleaf_library_empty_filtered_clear'), onClick: resetToLibrary });
@@ -1201,7 +1206,7 @@
         <SearchByTextNotice />
       {/if}
 
-      {#if typeof terms.query === 'string' && terms.query.trim()}
+      {#if momentsWanted && typeof terms.query === 'string' && terms.query.trim()}
         <VideoMomentResults
           query={terms.query}
           filter={videoHitsFilter}
@@ -1210,7 +1215,7 @@
         />
       {/if}
 
-      {#if featureFlagsManager.value.videoUnderstanding && (singlePersonVideoFilter || (typeof terms.query === 'string' && terms.query.trim()))}
+      {#if momentsWanted && featureFlagsManager.value.videoUnderstanding && (singlePersonVideoFilter || (typeof terms.query === 'string' && terms.query.trim()))}
         <SearchVideoHits
           query={typeof terms.query === 'string' ? terms.query : ''}
           personId={singlePersonVideoFilter}
@@ -1390,6 +1395,7 @@
           query={discovery}
           countQuery={discovery}
           counted={!everywhere}
+          results
           section={filterSection}
           matchingLabel={look2Count
             ? $t('frameleaf_search_results_count', {
@@ -1468,7 +1474,12 @@
 
 {#if discovery}
   <div class="frameleaf search-dialogs" data-theme={activeTheme}>
-    <SearchSaveDialog bind:open={saveDialogOpen} query={discovery} defaultName={discovery.text.trim()} />
+    <SearchSaveDialog
+      bind:open={saveDialogOpen}
+      query={discovery}
+      defaultName={discovery.text.trim()}
+      results={look.isV2}
+    />
   </div>
 {/if}
 

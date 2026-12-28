@@ -59,4 +59,24 @@ describe('AllFilters (FL-2484)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'reset' }));
     expect(onChange.mock.lastCall![0].filter).toEqual({});
   });
+
+  it('says which lists are open, so only they are counted (FL-2484 review)', async () => {
+    const onNeed = vi.fn();
+    render(AllFilters, {
+      query: emptyDiscoveryQuery(),
+      options: emptyFilterPanelOptions(),
+      facets: {},
+      months: [],
+      section: 'places',
+      onChange: vi.fn(),
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+      onNeed,
+    } as never);
+    const [fields] = onNeed.mock.lastCall!;
+    expect(fields).toContain(SearchFacetField.City);
+    expect(fields).not.toContain(SearchFacetField.DescriptionStatus);
+    await find('a');
+    expect(onNeed.mock.lastCall![0]).toContain(SearchFacetField.DescriptionStatus);
+  });
 });
