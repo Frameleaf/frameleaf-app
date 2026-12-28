@@ -3,6 +3,7 @@ import {
   type ExpressionBuilder,
   type Insertable,
   type Kysely,
+  type NotNull,
   type OrderByDirection,
   type SelectQueryBuilder,
   type Updateable,
@@ -33,6 +34,7 @@ import { DB } from 'src/schema/index.js';
 import { MemoryExportTable } from 'src/schema/tables/memory-export.table.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
 import {
+  anyUuid,
   asUuid,
   getHiddenContentFilter,
   hiddenFromSession,
@@ -396,6 +398,32 @@ export class MemoryRepository implements IBulkAsset {
   @GenerateSql({ params: [DummyValue.UUID, { excludeNsfw: true }] })
   get(id: string, options: MemoryPrivacyOptions = {}) {
     return this.buildGetByIdQuery(id, options).executeTakeFirst();
+  }
+
+  /** Where each of these items was taken and how good it is, in the order they were taken. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getTripPhotos(assetIds: string[]) {
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .leftJoin('asset_best_photo_score', 'asset_best_photo_score.assetId', 'asset.id')
+      .select([
+        'asset.id',
+        'asset.localDateTime',
+        'asset_exif.latitude',
+        'asset_exif.longitude',
+        'asset_exif.city',
+        'asset_exif.state',
+        'asset_exif.country',
+        'asset_best_photo_score.score',
+      ])
+      .where('asset.id', '=', anyUuid(assetIds))
+      .where('asset_exif.latitude', 'is not', null)
+      .where('asset_exif.longitude', 'is not', null)
+      .$narrowType<{ latitude: NotNull; longitude: NotNull }>()
+      .orderBy('asset.localDateTime')
+      .orderBy('asset.id')
+      .execute();
   }
 
   async create(memory: Insertable<MemoryTable>, assetIds: Set<string>) {

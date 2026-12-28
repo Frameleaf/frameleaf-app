@@ -240,13 +240,14 @@ export class NotificationService extends BaseService {
         return [{ ...window, id, albumId: fact.albumId, since }];
       }),
     );
+    const commentRows = comments.values().toArray();
     const visible = await this.visiblePhotos(receiver, [
       ...candidates.values().toArray().flat(),
-      ...comments.values().toArray().flatMap(({ assetId }) => assetId ?? []),
+      ...commentRows.flatMap(({ assetId }) => assetId ?? []),
     ]);
     const senderIds = new Set([
       ...all.flatMap(({ senderId }) => senderId ?? []),
-      ...comments.values().toArray().flatMap(({ userId }) => userId ?? []),
+      ...commentRows.flatMap(({ userId }) => userId ?? []),
     ]);
     const senders = new Map(
       (may(Permission.UserRead) && senderIds.size > 0

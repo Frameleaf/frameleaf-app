@@ -1835,6 +1835,13 @@ export class MetadataService extends BaseService {
       }
     }
 
+    // A pin moved by hand is in the sidecar: the file's altitude and direction belong to where it was before.
+    if (sidecarTags && this.hasGeo(sidecarTags) && !this.isSamePosition(sidecarTags, mediaTags)) {
+      for (const tag of ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'] as const) {
+        delete mediaTags[tag];
+      }
+    }
+
     // Prefer probed duration for video/GIF and strip spurious durations on static images.
     if (videoResult || (!shouldProbe && !mimeTypes.isPossiblyAnimatedImage(asset.originalPath))) {
       delete mediaTags.Duration;
@@ -2368,6 +2375,11 @@ export class MetadataService extends BaseService {
     const lat = Number(tags.GPSLatitude);
     const lng = Number(tags.GPSLongitude);
     return !Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0);
+  }
+
+  /** Within about a metre: a sidecar keeps fewer decimals than the database. */
+  private isSamePosition(a: ImmichTags, b: ImmichTags) {
+    return (['GPSLatitude', 'GPSLongitude'] as const).every((tag) => Math.abs(Number(a[tag]) - Number(b[tag])) < 1e-5);
   }
 
   private getAutoStackId(tags: ImmichTags | null): string | null {

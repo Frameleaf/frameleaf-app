@@ -191,7 +191,7 @@ export type Exif = Omit<
   Selectable<AssetExifTable>,
   'updatedAt' | 'updateId' | 'lockedProperties' | 'offsetTimeOriginal' | 'offsetTime' | keyof CaptureDetails
 > &
-  Partial<Pick<Selectable<AssetExifTable>, 'title' | 'artist' | 'copyright'>>;
+  Partial<Pick<Selectable<AssetExifTable>, 'title' | 'artist' | 'copyright' | 'altitude' | 'imageDirection'>>;
 
 export type Library = {
   readOnly: boolean;
@@ -765,6 +765,8 @@ export const columns = {
     'asset_exif.livePhotoCID',
     'asset_exif.longitude',
     'asset_exif.gpsAccuracyM',
+    'asset_exif.altitude',
+    'asset_exif.imageDirection',
     'asset_exif.make',
     'asset_exif.mediaKinds',
     'asset_exif.model',
