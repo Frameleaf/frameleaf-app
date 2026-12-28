@@ -73,8 +73,10 @@ describe('LibraryViewStore (FL-1398)', () => {
     store.reset();
     expect(store.value).toEqual(DEFAULT_LIBRARY_VIEW);
     await vi.runAllTimersAsync();
-    expect(sdkMock.updateMyPreferences).toHaveBeenCalledWith({
-      userPreferencesUpdateDto: { libraryView: DEFAULT_LIBRARY_VIEW },
+    // 2.0's own switches live on this device; the account has no place for them.
+    const { starCards: _, everydayScrubber: __, ...account } = DEFAULT_LIBRARY_VIEW;
+    expect(sdkMock.updateMyPreferences).toHaveBeenCalledExactlyOnceWith({
+      userPreferencesUpdateDto: { libraryView: account },
     });
   });
 
