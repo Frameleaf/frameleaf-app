@@ -41,6 +41,8 @@ select
   "asset_exif"."city",
   "asset_exif"."state",
   "asset_exif"."country",
+  "asset_exif"."altitude",
+  "asset_exif"."imageDirection",
   "asset"."originalFileName",
   "asset"."type",
   to_char(
@@ -82,6 +84,8 @@ select
   "asset_exif"."city",
   "asset_exif"."state",
   "asset_exif"."country",
+  "asset_exif"."altitude",
+  "asset_exif"."imageDirection",
   "asset"."originalFileName",
   "asset"."type",
   to_char(
@@ -195,6 +199,2336 @@ from
       )
   ) as "cell"
   left join "asset_exif" on "asset_exif"."assetId" = "cell"."id"
+
+-- MapRepository.getLandmarkOutlines
+select
+  landmark.id,
+  landmark.name,
+  landmark.kind,
+  array_agg(
+    landmark_area.area::text
+    order by
+      landmark_area.id
+  ) as areas
+from
+  landmark_area
+  inner join landmark on landmark.id = landmark_area."landmarkId"
+where
+  (
+    box(landmark_area.area) && box(
+      point($1::float8, $2::float8),
+      point($3::float8, $4::float8)
+    )
+    or box(landmark_area.area) && box(
+      point($5::float8, $6::float8),
+      point($7::float8, $8::float8)
+    )
+  )
+  and greatest(
+    width(box(landmark_area.area)),
+    height(box(landmark_area.area))
+  ) >= $9::float8
+group by
+  landmark.id
+order by
+  landmark.rank desc,
+  landmark.id
+limit
+  $10
+
+-- MapRepository.getCloseByAttractions
+with
+  spot as materialized (
+    select
+      *,
+      round(latitude::numeric, 1) as "cellLat",
+      round(longitude::numeric, 1) as "cellLon"
+    from
+      (
+        (
+          select distinct
+            round(asset_exif.latitude::numeric, 3)::float8 as "latitude",
+            round(asset_exif.longitude::numeric, 3)::float8 as "longitude"
+          from
+            "asset"
+            inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+          where
+            "asset"."ownerId" = $1
+            and (
+              "asset"."visibility" = 'timeline'
+              and not exists (
+                select
+                  1
+                from
+                  asset_lock
+                where
+                  asset_lock."assetId" = "asset"."id"
+              )
+            )
+            and "asset"."libraryScope" in ($2, $3)
+            and "asset"."deletedAt" is null
+            and (
+              asset_exif.latitude is not null
+              and asset_exif.longitude is not null
+              and (
+                asset_exif.latitude != 0
+                or asset_exif.longitude != 0
+              )
+            )
+        )
+      ) p
+  ),
+  cell as materialized (
+    select
+      "cellLat",
+      "cellLon",
+      middle.latitude,
+      middle.longitude,
+      max(
+        (
+          2 * 6378168 * asin(
+            least(
+              1,
+              sqrt(
+                power(
+                  sin(radians(spot.latitude - middle.latitude) / 2),
+                  2
+                ) + cos(radians(middle.latitude)) * cos(radians(spot.latitude)) * power(
+                  sin(radians(spot.longitude - middle.longitude) / 2),
+                  2
+                )
+              )
+            )
+          )
+        )
+      ) as reach
+    from
+      (
+        select
+          "cellLat",
+          "cellLon",
+          avg(latitude) as latitude,
+          avg(longitude) as longitude
+        from
+          spot
+        group by
+          1,
+          2
+      ) middle
+      inner join spot using ("cellLat", "cellLon")
+    group by
+      1,
+      2,
+      3,
+      4
+  ),
+  visited as materialized (
+    select distinct
+      "landmarkId"
+    from
+      (
+        (
+          select
+            "asset_landmark"."landmarkId"
+          from
+            "asset"
+            inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+            inner join "asset_landmark" on "asset_landmark"."assetId" = "asset"."id"
+          where
+            "asset"."ownerId" = $4
+            and (
+              "asset"."visibility" = 'timeline'
+              and not exists (
+                select
+                  1
+                from
+                  asset_lock
+                where
+                  asset_lock."assetId" = "asset"."id"
+              )
+            )
+            and "asset"."libraryScope" in ($5, $6)
+            and "asset"."deletedAt" is null
+            and (
+              asset_landmark.inference is null
+              or (
+                (
+                  (
+                    "asset"."visibility" = 'timeline'
+                    and not exists (
+                      select
+                        1
+                      from
+                        asset_lock
+                      where
+                        asset_lock."assetId" = "asset"."id"
+                    )
+                  )
+                  and "asset"."libraryScope" in ($7, $8)
+                  and "asset"."type" = $9
+                  and "asset"."deletedAt" is null
+                  and not (
+                    exists (
+                      select
+                        1
+                      from
+                        user_metadata as owner_rules
+                      where
+                        owner_rules."userId" = "asset"."ownerId"
+                        and owner_rules.key = 'preferences'
+                        and (
+                          exists (
+                            select
+                              1
+                            from
+                              tag_asset
+                              inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                            where
+                              tag_asset."assetId" = "asset"."id"
+                              and tag_closure.id_ancestor in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.tagIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              asset_face
+                            where
+                              asset_face."assetId" = "asset"."id"
+                              and asset_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and asset_face."deletedAt" is null
+                              and asset_face."isVisible" is true
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              video_face
+                            where
+                              video_face."personGroupId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.personIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and video_face."assetId" = "asset"."id"
+                          )
+                          or exists (
+                            select
+                              1
+                            from
+                              pet_observation
+                              inner join pet on pet.id = pet_observation."petId"
+                            where
+                              pet_observation."assetId" = "asset"."id"
+                              and pet_observation."petId" in (
+                                select
+                                  (
+                                    jsonb_path_query(
+                                      owner_rules.value,
+                                      '$.privacy.suppression.petIds[*]'
+                                    ) #>> '{}'
+                                  )::uuid
+                              )
+                              and pet_observation.state = 'confirmed'
+                              and pet."ownerId" = "asset"."ownerId"
+                          )
+                        )
+                    )
+                    or exists (
+                      with recursive
+                        owner_rules_lineage ("assetId") as (
+                          select
+                            owner_rules_source."assetId"
+                          from
+                            studio_export_version as owner_rules_export
+                            inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                          where
+                            owner_rules_export."resultAssetId" = "asset"."id"
+                            and owner_rules_export.state = 'published'
+                            and owner_rules_source."assetId" is not null
+                          union
+                          select
+                            owner_rules_source."assetId"
+                          from
+                            owner_rules_lineage
+                            inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                            inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                          where
+                            owner_rules_export.state = 'published'
+                            and owner_rules_source."assetId" is not null
+                        )
+                      select
+                        1
+                      from
+                        owner_rules_lineage
+                        inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                      where
+                        exists (
+                          select
+                            1
+                          from
+                            user_metadata as owner_rules
+                          where
+                            owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                            and owner_rules.key = 'preferences'
+                            and (
+                              exists (
+                                select
+                                  1
+                                from
+                                  tag_asset
+                                  inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                where
+                                  tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                  and tag_closure.id_ancestor in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.tagIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  asset_face
+                                where
+                                  asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                  and asset_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and asset_face."deletedAt" is null
+                                  and asset_face."isVisible" is true
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  video_face
+                                where
+                                  video_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  pet_observation
+                                  inner join pet on pet.id = pet_observation."petId"
+                                where
+                                  pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                  and pet_observation."petId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.petIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and pet_observation.state = 'confirmed'
+                                  and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                              )
+                            )
+                        )
+                    )
+                  )
+                )
+                and exists (
+                  select
+                    1
+                  from
+                    asset_exif inferred_exif
+                  where
+                    inferred_exif."assetId" = asset.id
+                    and not coalesce(
+                      inferred_exif."lockedProperties" && array['latitude', 'longitude']::varchar[],
+                      false
+                    )
+                    and (
+                      asset_landmark.inference != 'temporal'
+                      or (
+                        inferred_exif.latitude is null
+                        and inferred_exif.longitude is null
+                      )
+                    )
+                )
+                and cardinality(asset_landmark."sourceAssetIds") = (
+                  select
+                    count(distinct donor.checksum)
+                  from
+                    asset donor
+                    join asset_exif donor_exif on donor_exif."assetId" = donor.id
+                    join asset_exif target_exif on target_exif."assetId" = asset.id
+                    join asset_landmark recorded on recorded."assetId" = donor.id
+                    and recorded."landmarkId" = asset_landmark."landmarkId"
+                    and recorded.inference is null
+                  where
+                    donor.id = any (asset_landmark."sourceAssetIds")
+                    and donor.id != asset.id
+                    and donor."ownerId" = asset."ownerId"
+                    and (
+                      (
+                        "donor"."visibility" = 'timeline'
+                        and not exists (
+                          select
+                            1
+                          from
+                            asset_lock
+                          where
+                            asset_lock."assetId" = "donor"."id"
+                        )
+                      )
+                      and "donor"."libraryScope" in ($10, $11)
+                      and "donor"."type" = $12
+                      and "donor"."deletedAt" is null
+                      and not (
+                        exists (
+                          select
+                            1
+                          from
+                            user_metadata as owner_rules
+                          where
+                            owner_rules."userId" = "donor"."ownerId"
+                            and owner_rules.key = 'preferences'
+                            and (
+                              exists (
+                                select
+                                  1
+                                from
+                                  tag_asset
+                                  inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                where
+                                  tag_asset."assetId" = "donor"."id"
+                                  and tag_closure.id_ancestor in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.tagIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  asset_face
+                                where
+                                  asset_face."assetId" = "donor"."id"
+                                  and asset_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and asset_face."deletedAt" is null
+                                  and asset_face."isVisible" is true
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  video_face
+                                where
+                                  video_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and video_face."assetId" = "donor"."id"
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  pet_observation
+                                  inner join pet on pet.id = pet_observation."petId"
+                                where
+                                  pet_observation."assetId" = "donor"."id"
+                                  and pet_observation."petId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.petIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and pet_observation.state = 'confirmed'
+                                  and pet."ownerId" = "donor"."ownerId"
+                              )
+                            )
+                        )
+                        or exists (
+                          with recursive
+                            owner_rules_lineage ("assetId") as (
+                              select
+                                owner_rules_source."assetId"
+                              from
+                                studio_export_version as owner_rules_export
+                                inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                              where
+                                owner_rules_export."resultAssetId" = "donor"."id"
+                                and owner_rules_export.state = 'published'
+                                and owner_rules_source."assetId" is not null
+                              union
+                              select
+                                owner_rules_source."assetId"
+                              from
+                                owner_rules_lineage
+                                inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                                inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                              where
+                                owner_rules_export.state = 'published'
+                                and owner_rules_source."assetId" is not null
+                            )
+                          select
+                            1
+                          from
+                            owner_rules_lineage
+                            inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                          where
+                            exists (
+                              select
+                                1
+                              from
+                                user_metadata as owner_rules
+                              where
+                                owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                                and owner_rules.key = 'preferences'
+                                and (
+                                  exists (
+                                    select
+                                      1
+                                    from
+                                      tag_asset
+                                      inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                    where
+                                      tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                      and tag_closure.id_ancestor in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.tagIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      asset_face
+                                    where
+                                      asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                      and asset_face."personGroupId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.personIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and asset_face."deletedAt" is null
+                                      and asset_face."isVisible" is true
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      video_face
+                                    where
+                                      video_face."personGroupId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.personIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      pet_observation
+                                      inner join pet on pet.id = pet_observation."petId"
+                                    where
+                                      pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                      and pet_observation."petId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.petIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and pet_observation.state = 'confirmed'
+                                      and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                                  )
+                                )
+                            )
+                        )
+                      )
+                    )
+                    and donor_exif.latitude is not null
+                    and donor_exif.longitude is not null
+                    and case
+                      when asset_landmark.inference = 'temporal' then donor."libraryId" is not distinct from asset."libraryId"
+                      and nullif(trim(target_exif.make), '') is not null
+                      and nullif(trim(target_exif.model), '') is not null
+                      and donor_exif.make = target_exif.make
+                      and donor_exif.model = target_exif.model
+                      and abs(
+                        extract(
+                          epoch
+                          from
+                            donor."fileCreatedAt" - asset."fileCreatedAt"
+                        )
+                      ) <= 300
+                      and not exists (
+                        select
+                          1
+                        from
+                          asset nearby
+                          join asset_exif nearby_exif on nearby_exif."assetId" = nearby.id
+                        where
+                          nearby."ownerId" = asset."ownerId"
+                          and nearby.id != asset.id
+                          and nearby."libraryId" is not distinct from asset."libraryId"
+                          and (
+                            (
+                              "nearby"."visibility" = 'timeline'
+                              and not exists (
+                                select
+                                  1
+                                from
+                                  asset_lock
+                                where
+                                  asset_lock."assetId" = "nearby"."id"
+                              )
+                            )
+                            and "nearby"."libraryScope" in ($13, $14)
+                            and "nearby"."type" = $15
+                            and "nearby"."deletedAt" is null
+                            and not (
+                              exists (
+                                select
+                                  1
+                                from
+                                  user_metadata as owner_rules
+                                where
+                                  owner_rules."userId" = "nearby"."ownerId"
+                                  and owner_rules.key = 'preferences'
+                                  and (
+                                    exists (
+                                      select
+                                        1
+                                      from
+                                        tag_asset
+                                        inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                      where
+                                        tag_asset."assetId" = "nearby"."id"
+                                        and tag_closure.id_ancestor in (
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.tagIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
+                                    )
+                                    or exists (
+                                      select
+                                        1
+                                      from
+                                        asset_face
+                                      where
+                                        asset_face."assetId" = "nearby"."id"
+                                        and asset_face."personGroupId" in (
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.personIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
+                                        and asset_face."deletedAt" is null
+                                        and asset_face."isVisible" is true
+                                    )
+                                    or exists (
+                                      select
+                                        1
+                                      from
+                                        video_face
+                                      where
+                                        video_face."personGroupId" in (
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.personIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
+                                        and video_face."assetId" = "nearby"."id"
+                                    )
+                                    or exists (
+                                      select
+                                        1
+                                      from
+                                        pet_observation
+                                        inner join pet on pet.id = pet_observation."petId"
+                                      where
+                                        pet_observation."assetId" = "nearby"."id"
+                                        and pet_observation."petId" in (
+                                          select
+                                            (
+                                              jsonb_path_query(
+                                                owner_rules.value,
+                                                '$.privacy.suppression.petIds[*]'
+                                              ) #>> '{}'
+                                            )::uuid
+                                        )
+                                        and pet_observation.state = 'confirmed'
+                                        and pet."ownerId" = "nearby"."ownerId"
+                                    )
+                                  )
+                              )
+                              or exists (
+                                with recursive
+                                  owner_rules_lineage ("assetId") as (
+                                    select
+                                      owner_rules_source."assetId"
+                                    from
+                                      studio_export_version as owner_rules_export
+                                      inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                                    where
+                                      owner_rules_export."resultAssetId" = "nearby"."id"
+                                      and owner_rules_export.state = 'published'
+                                      and owner_rules_source."assetId" is not null
+                                    union
+                                    select
+                                      owner_rules_source."assetId"
+                                    from
+                                      owner_rules_lineage
+                                      inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                                      inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                                    where
+                                      owner_rules_export.state = 'published'
+                                      and owner_rules_source."assetId" is not null
+                                  )
+                                select
+                                  1
+                                from
+                                  owner_rules_lineage
+                                  inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                                where
+                                  exists (
+                                    select
+                                      1
+                                    from
+                                      user_metadata as owner_rules
+                                    where
+                                      owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                                      and owner_rules.key = 'preferences'
+                                      and (
+                                        exists (
+                                          select
+                                            1
+                                          from
+                                            tag_asset
+                                            inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                          where
+                                            tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                            and tag_closure.id_ancestor in (
+                                              select
+                                                (
+                                                  jsonb_path_query(
+                                                    owner_rules.value,
+                                                    '$.privacy.suppression.tagIds[*]'
+                                                  ) #>> '{}'
+                                                )::uuid
+                                            )
+                                        )
+                                        or exists (
+                                          select
+                                            1
+                                          from
+                                            asset_face
+                                          where
+                                            asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                            and asset_face."personGroupId" in (
+                                              select
+                                                (
+                                                  jsonb_path_query(
+                                                    owner_rules.value,
+                                                    '$.privacy.suppression.personIds[*]'
+                                                  ) #>> '{}'
+                                                )::uuid
+                                            )
+                                            and asset_face."deletedAt" is null
+                                            and asset_face."isVisible" is true
+                                        )
+                                        or exists (
+                                          select
+                                            1
+                                          from
+                                            video_face
+                                          where
+                                            video_face."personGroupId" in (
+                                              select
+                                                (
+                                                  jsonb_path_query(
+                                                    owner_rules.value,
+                                                    '$.privacy.suppression.personIds[*]'
+                                                  ) #>> '{}'
+                                                )::uuid
+                                            )
+                                            and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                                        )
+                                        or exists (
+                                          select
+                                            1
+                                          from
+                                            pet_observation
+                                            inner join pet on pet.id = pet_observation."petId"
+                                          where
+                                            pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                            and pet_observation."petId" in (
+                                              select
+                                                (
+                                                  jsonb_path_query(
+                                                    owner_rules.value,
+                                                    '$.privacy.suppression.petIds[*]'
+                                                  ) #>> '{}'
+                                                )::uuid
+                                            )
+                                            and pet_observation.state = 'confirmed'
+                                            and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                                        )
+                                      )
+                                  )
+                              )
+                            )
+                          )
+                          and nearby_exif.make = target_exif.make
+                          and nearby_exif.model = target_exif.model
+                          and nearby."fileCreatedAt" between asset."fileCreatedAt" - interval '5 minutes' and asset."fileCreatedAt" + interval '5 minutes'
+                          and nearby_exif.latitude is not null
+                          and nearby_exif.longitude is not null
+                          and earth_distance (
+                            ll_to_earth_public (donor_exif.latitude, donor_exif.longitude),
+                            ll_to_earth_public (nearby_exif.latitude, nearby_exif.longitude)
+                          ) > 200
+                      )
+                      else exists (
+                        select
+                          1
+                        from
+                          smart_search donor_embedding
+                          join smart_search target_embedding on target_embedding."assetId" = asset.id
+                          and coalesce(
+                            $16::text::jsonb ->> "donor_embedding"."producerModelKey",
+                            "donor_embedding"."producerModelKey"
+                          ) = coalesce(
+                            $17::text::jsonb ->> "target_embedding"."producerModelKey",
+                            "target_embedding"."producerModelKey"
+                          )
+                        where
+                          donor_embedding."assetId" = donor.id
+                          and target_embedding."producerModelKey" is not null
+                          and (
+                            donor_embedding.embedding <=> target_embedding.embedding
+                          ) <= 0.12
+                      )
+                    end
+                )
+              )
+            )
+        )
+      ) v
+  ),
+  candidate as materialized (
+    select
+      l.id,
+      l.rank
+    from
+      landmark l
+    where
+      l.id not in (
+        select
+          "landmarkId"
+        from
+          visited
+      )
+      and l.id in (
+        select
+          near.id
+        from
+          cell
+          inner join landmark near on earth_box (
+            ll_to_earth_public (cell.latitude, cell.longitude),
+            76000 + 1000
+          ) @> ll_to_earth_public (near.latitude, near.longitude)
+        union
+        select
+          wide.id
+        from
+          landmark wide
+        where
+          wide."radiusM" > 1000
+          and exists (
+            select
+            from
+              cell
+            where
+              abs(cell.latitude - wide.latitude) * 111319.9 <= wide."radiusM" + 76000
+              and (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(radians(wide.latitude - cell.latitude) / 2),
+                        2
+                      ) + cos(radians(cell.latitude)) * cos(radians(wide.latitude)) * power(
+                        sin(radians(wide.longitude - cell.longitude) / 2),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) <= wide."radiusM" + 76000
+          )
+      )
+  ),
+  shaped as materialized (
+    -- best known first and one at a time, so outlines are drawn and measured only until enough are near
+    select
+      shaped.*
+    from
+      (
+        select
+          id
+        from
+          candidate
+        order by
+          rank desc,
+          id
+        offset
+          0
+      ) best
+      cross join lateral (
+        select
+          l.id,
+          l.latitude,
+          l.longitude,
+          l."radiusM",
+          cos(radians(l.latitude)) as narrow,
+          drawn.rings,
+          drawn.sides
+        from
+          landmark l
+          cross join lateral (
+            select
+              array_agg(ring) as rings,
+              (
+                select
+                  array_agg(lseg(corner, following))
+                from
+                  (
+                    select
+                      corner,
+                      coalesce(
+                        lead(corner) over ring_order,
+                        first_value(corner) over ring_order
+                      ) as following
+                    from
+                      (
+                        select
+                          area_id,
+                          position,
+                          point(
+                            (value ->> 0)::float8 * cos(radians(l.latitude)),
+                            (value ->> 1)::float8
+                          ) as corner
+                        from
+                          (
+                            select
+                              row_number() over () as area_id,
+                              area
+                            from
+                              landmark_area
+                            where
+                              "landmarkId" = l.id
+                          ) numbered
+                          cross join lateral jsonb_array_elements(translate(area::text, '()', '[]')::jsonb) with ordinality corners (value, position)
+                      ) placed
+                    window
+                      ring_order as (
+                        partition by
+                          area_id
+                        order by
+                          position
+                      )
+                  ) sided
+              ) as sides
+            from
+              (
+                select
+                  (
+                    select
+                      string_agg(
+                        format(
+                          '(%s,%s)',
+                          (corner ->> 0)::float8 * cos(radians(l.latitude)),
+                          corner ->> 1
+                        ),
+                        ','
+                      )
+                    from
+                      jsonb_array_elements(
+                        translate(landmark_area.area::text, '()', '[]')::jsonb
+                      ) corner
+                  )::polygon as ring
+                from
+                  landmark_area
+                where
+                  landmark_area."landmarkId" = l.id
+              ) flattened
+          ) drawn
+        where
+          l.id = best.id
+        offset
+          0
+      ) shaped
+    where
+      exists (
+        -- The cell alone settles most: only one the limit may run through has its points measured. Its "offset 0" keeps
+        -- the planner from measuring every point there is.
+        select
+        from
+          (
+            select
+              cell."cellLat",
+              cell."cellLon",
+              (
+                case
+                  when "shaped"."sides" is null then greatest(
+                    0,
+                    (
+                      2 * 6378168 * asin(
+                        least(
+                          1,
+                          sqrt(
+                            power(
+                              sin(
+                                radians("cell"."latitude" - "shaped"."latitude") / 2
+                              ),
+                              2
+                            ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                              sin(
+                                radians("cell"."longitude" - "shaped"."longitude") / 2
+                              ),
+                              2
+                            )
+                          )
+                        )
+                      )
+                    ) - "shaped"."radiusM"
+                  )
+                  when exists (
+                    select
+                    from
+                      unnest("shaped"."rings") ring
+                    where
+                      ring @> point(
+                        (
+                          "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                        ) * "shaped"."narrow",
+                        "cell"."latitude"
+                      )
+                  ) then 0
+                  else (
+                    select
+                      min(
+                        (
+                          2 * 6378168 * asin(
+                            least(
+                              1,
+                              sqrt(
+                                power(sin(radians(near[1] - "cell"."latitude") / 2), 2) + cos(radians("cell"."latitude")) * cos(radians(near[1])) * power(
+                                  sin(
+                                    radians(near[0] / "shaped"."narrow" - "cell"."longitude") / 2
+                                  ),
+                                  2
+                                )
+                              )
+                            )
+                          )
+                        )
+                      )
+                    from
+                      (
+                        select
+                          point(
+                            (
+                              "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                            ) * "shaped"."narrow",
+                            "cell"."latitude"
+                          ) ## side as near
+                        from
+                          unnest("shaped"."sides") side
+                        offset
+                          0
+                      ) nearest_points
+                  )
+                end
+              ) as distance,
+              (cell.reach + 60000 * 0.01 + 10) as spread
+            from
+              cell
+            where
+              (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(
+                          radians("cell"."latitude" - "shaped"."latitude") / 2
+                        ),
+                        2
+                      ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                        sin(
+                          radians("cell"."longitude" - "shaped"."longitude") / 2
+                        ),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) <= shaped."radiusM" + 76000
+            offset
+              0
+          ) cell
+        where
+          distance + spread <= 60000
+          or (
+            distance - spread <= 60000
+            and exists (
+              select
+              from
+                spot
+              where
+                spot."cellLat" = cell."cellLat"
+                and spot."cellLon" = cell."cellLon"
+                and (
+                  case
+                    when "shaped"."sides" is null then greatest(
+                      0,
+                      (
+                        2 * 6378168 * asin(
+                          least(
+                            1,
+                            sqrt(
+                              power(
+                                sin(
+                                  radians("spot"."latitude" - "shaped"."latitude") / 2
+                                ),
+                                2
+                              ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                                sin(
+                                  radians("spot"."longitude" - "shaped"."longitude") / 2
+                                ),
+                                2
+                              )
+                            )
+                          )
+                        )
+                      ) - "shaped"."radiusM"
+                    )
+                    when exists (
+                      select
+                      from
+                        unnest("shaped"."rings") ring
+                      where
+                        ring @> point(
+                          (
+                            "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                          ) * "shaped"."narrow",
+                          "spot"."latitude"
+                        )
+                    ) then 0
+                    else (
+                      select
+                        min(
+                          (
+                            2 * 6378168 * asin(
+                              least(
+                                1,
+                                sqrt(
+                                  power(sin(radians(near[1] - "spot"."latitude") / 2), 2) + cos(radians("spot"."latitude")) * cos(radians(near[1])) * power(
+                                    sin(
+                                      radians(near[0] / "shaped"."narrow" - "spot"."longitude") / 2
+                                    ),
+                                    2
+                                  )
+                                )
+                              )
+                            )
+                          )
+                        )
+                      from
+                        (
+                          select
+                            point(
+                              (
+                                "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                              ) * "shaped"."narrow",
+                              "spot"."latitude"
+                            ) ## side as near
+                          from
+                            unnest("shaped"."sides") side
+                          offset
+                            0
+                        ) nearest_points
+                    )
+                  end
+                ) <= 60000
+              offset
+                0
+            )
+          )
+      )
+    limit
+      $18
+  ),
+  around as materialized (
+    -- an outline lies within its circle, so the circle leaves out most cells before the outline is measured
+    select
+      *
+    from
+      (
+        select
+          shaped.id,
+          cell.*,
+          (
+            2 * 6378168 * asin(
+              least(
+                1,
+                sqrt(
+                  power(
+                    sin(
+                      radians("cell"."latitude" - "shaped"."latitude") / 2
+                    ),
+                    2
+                  ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                    sin(
+                      radians("cell"."longitude" - "shaped"."longitude") / 2
+                    ),
+                    2
+                  )
+                )
+              )
+            )
+          ) as centre,
+          shaped."radiusM",
+          min(
+            (
+              2 * 6378168 * asin(
+                least(
+                  1,
+                  sqrt(
+                    power(
+                      sin(
+                        radians("cell"."latitude" - "shaped"."latitude") / 2
+                      ),
+                      2
+                    ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                      sin(
+                        radians("cell"."longitude" - "shaped"."longitude") / 2
+                      ),
+                      2
+                    )
+                  )
+                )
+              )
+            ) + cell.reach
+          ) over (
+            partition by
+              shaped.id
+          ) as closest
+        from
+          shaped
+          cross join cell
+      ) c
+    where
+      centre - reach - "radiusM" * 1.01 <= closest + "radiusM" * 1.01
+  ),
+  away as materialized (
+    select
+      cell.id,
+      cell."cellLat",
+      cell."cellLon",
+      cell.reach,
+      (
+        case
+          when "shaped"."sides" is null then greatest(
+            0,
+            (
+              2 * 6378168 * asin(
+                least(
+                  1,
+                  sqrt(
+                    power(
+                      sin(
+                        radians("cell"."latitude" - "shaped"."latitude") / 2
+                      ),
+                      2
+                    ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                      sin(
+                        radians("cell"."longitude" - "shaped"."longitude") / 2
+                      ),
+                      2
+                    )
+                  )
+                )
+              )
+            ) - "shaped"."radiusM"
+          )
+          when exists (
+            select
+            from
+              unnest("shaped"."rings") ring
+            where
+              ring @> point(
+                (
+                  "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                ) * "shaped"."narrow",
+                "cell"."latitude"
+              )
+          ) then 0
+          else (
+            select
+              min(
+                (
+                  2 * 6378168 * asin(
+                    least(
+                      1,
+                      sqrt(
+                        power(sin(radians(near[1] - "cell"."latitude") / 2), 2) + cos(radians("cell"."latitude")) * cos(radians(near[1])) * power(
+                          sin(
+                            radians(near[0] / "shaped"."narrow" - "cell"."longitude") / 2
+                          ),
+                          2
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            from
+              (
+                select
+                  point(
+                    (
+                      "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                    ) * "shaped"."narrow",
+                    "cell"."latitude"
+                  ) ## side as near
+                from
+                  unnest("shaped"."sides") side
+                offset
+                  0
+              ) nearest_points
+          )
+        end
+      ) as distance
+    from
+      around cell
+      inner join shaped on shaped.id = cell.id
+  ),
+  near_cell as materialized (
+    -- every cell that can hold the nearest point: its least distance is within the smallest greatest one
+    select
+      *
+    from
+      (
+        select
+          *,
+          min(distance + (cell.reach + distance * 0.01 + 10)) over (
+            partition by
+              id
+          ) as most
+        from
+          away cell
+      ) cell
+    where
+      distance - (cell.reach + distance * 0.01 + 10) <= most
+  ),
+  nearest as (
+    select
+      shaped.id,
+      min(
+        (
+          case
+            when "shaped"."sides" is null then greatest(
+              0,
+              (
+                2 * 6378168 * asin(
+                  least(
+                    1,
+                    sqrt(
+                      power(
+                        sin(
+                          radians("spot"."latitude" - "shaped"."latitude") / 2
+                        ),
+                        2
+                      ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                        sin(
+                          radians("spot"."longitude" - "shaped"."longitude") / 2
+                        ),
+                        2
+                      )
+                    )
+                  )
+                )
+              ) - "shaped"."radiusM"
+            )
+            when exists (
+              select
+              from
+                unnest("shaped"."rings") ring
+              where
+                ring @> point(
+                  (
+                    "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                  ) * "shaped"."narrow",
+                  "spot"."latitude"
+                )
+            ) then 0
+            else (
+              select
+                min(
+                  (
+                    2 * 6378168 * asin(
+                      least(
+                        1,
+                        sqrt(
+                          power(sin(radians(near[1] - "spot"."latitude") / 2), 2) + cos(radians("spot"."latitude")) * cos(radians(near[1])) * power(
+                            sin(
+                              radians(near[0] / "shaped"."narrow" - "spot"."longitude") / 2
+                            ),
+                            2
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              from
+                (
+                  select
+                    point(
+                      (
+                        "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                      ) * "shaped"."narrow",
+                      "spot"."latitude"
+                    ) ## side as near
+                  from
+                    unnest("shaped"."sides") side
+                  offset
+                    0
+                ) nearest_points
+            )
+          end
+        )
+      ) as distance
+    from
+      near_cell
+      inner join shaped on shaped.id = near_cell.id
+      inner join spot on spot."cellLat" = near_cell."cellLat"
+      and spot."cellLon" = near_cell."cellLon"
+    group by
+      shaped.id
+  )
+select
+  l.id,
+  l.name,
+  l.kind,
+  l.latitude,
+  l.longitude,
+  nearest.distance
+from
+  shaped
+  inner join landmark l on l.id = shaped.id
+  left join nearest on nearest.id = shaped.id
+order by
+  l.rank desc,
+  l.id
+
+-- MapRepository.getPlaceHighlights
+with
+  photo as materialized (
+    (
+      select
+        "asset"."id",
+        "asset"."localDateTime",
+        "asset_exif"."latitude",
+        "asset_exif"."longitude",
+        "asset_exif"."altitude",
+        "asset_exif"."city",
+        "asset_exif"."state",
+        "asset_exif"."country",
+        asset."dateAccuracy" is null
+        and (
+          not (
+            "asset"."fileCreatedAt" > now() + interval '24 hours'
+            or ("asset"."localDateTime" at time zone 'UTC')::date = any ('{1970-01-01,1980-01-01,2000-01-01}'::date[])
+          )
+          or coalesce(
+            (
+              select
+                'dateTimeOriginal' = any (date_check_exif."lockedProperties")
+              from
+                asset_exif date_check_exif
+              where
+                date_check_exif."assetId" = "asset"."id"
+            ),
+            false
+          )
+        ) as "dated"
+      from
+        "asset"
+        inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+      where
+        "asset"."ownerId" = $1
+        and (
+          "asset"."visibility" = 'timeline'
+          and not exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        )
+        and "asset"."libraryScope" in ($2, $3)
+        and "asset"."deletedAt" is null
+        and (
+          asset_exif.latitude is not null
+          and asset_exif.longitude is not null
+          and (
+            asset_exif.latitude != 0
+            or asset_exif.longitude != 0
+          )
+        )
+    )
+  ),
+  origin as materialized (
+    select
+      round(latitude::numeric, 1)::float8 as latitude,
+      round(longitude::numeric, 1)::float8 as longitude
+    from
+      photo
+    group by
+      1,
+      2
+    order by
+      count(*) desc,
+      1,
+      2
+    limit
+      1
+  ),
+  usual as (
+    select
+      (
+        array_agg(
+          id
+          order by
+            id
+        )
+      ) [1] as id
+    from
+      photo,
+      origin
+    where
+      round(photo.latitude::numeric, 1)::float8 = origin.latitude
+      and round(photo.longitude::numeric, 1)::float8 = origin.longitude
+    group by
+      city,
+      state,
+      country
+    order by
+      city is null,
+      count(*) desc,
+      1
+    limit
+      1
+  ),
+  visited as materialized (
+    select distinct
+      on (city, state, country) id,
+      city,
+      state,
+      country,
+      "localDateTime",
+      latitude,
+      longitude
+    from
+      photo
+    where
+      city is not null
+      and dated
+    order by
+      city,
+      state,
+      country,
+      "localDateTime",
+      id
+  ) (
+    select
+      'origin' as kind,
+      id,
+      city,
+      state,
+      country,
+      "localDateTime",
+      origin.latitude,
+      origin.longitude,
+      null::float8 as value
+    from
+      photo,
+      origin
+    where
+      id = (
+        select
+          id
+        from
+          usual
+      )
+  )
+union all
+(
+  select
+    'highest',
+    id,
+    city,
+    state,
+    country,
+    "localDateTime",
+    latitude,
+    longitude,
+    altitude
+  from
+    photo
+  where
+    altitude is not null
+  order by
+    altitude desc,
+    id
+  limit
+    1
+)
+union all
+(
+  select
+    'farthest',
+    photo.id,
+    photo.city,
+    photo.state,
+    photo.country,
+    photo."localDateTime",
+    photo.latitude,
+    photo.longitude,
+    (
+      2 * 6378168 * asin(
+        least(
+          1,
+          sqrt(
+            power(
+              sin(radians(photo.latitude - origin.latitude) / 2),
+              2
+            ) + cos(radians(origin.latitude)) * cos(radians(photo.latitude)) * power(
+              sin(radians(photo.longitude - origin.longitude) / 2),
+              2
+            )
+          )
+        )
+      )
+    ) as value
+  from
+    photo,
+    origin
+  order by
+    value desc,
+    photo.id
+  limit
+    1
+)
+union all
+(
+  select
+    'newest',
+    id,
+    city,
+    state,
+    country,
+    "localDateTime",
+    latitude,
+    longitude,
+    null
+  from
+    visited
+  where
+    (
+      select
+        count(*)
+      from
+        visited
+    ) > 1
+  order by
+    "localDateTime" desc,
+    id
+  limit
+    1
+)
+
+-- MapRepository.getPlace
+with
+  matched as materialized (
+    (
+      select
+        "asset"."id" as "assetId",
+        "asset"."localDateTime",
+        "asset"."width",
+        "asset"."height",
+        "asset_exif"."latitude",
+        "asset_exif"."longitude",
+        "asset_exif"."altitude",
+        "asset_exif"."city",
+        "asset_exif"."state",
+        "asset_exif"."country",
+        asset."dateAccuracy" is null
+        and (
+          not (
+            "asset"."fileCreatedAt" > now() + interval '24 hours'
+            or ("asset"."localDateTime" at time zone 'UTC')::date = any ('{1970-01-01,1980-01-01,2000-01-01}'::date[])
+          )
+          or coalesce(
+            (
+              select
+                'dateTimeOriginal' = any (date_check_exif."lockedProperties")
+              from
+                asset_exif date_check_exif
+              where
+                date_check_exif."assetId" = "asset"."id"
+            ),
+            false
+          )
+        ) as "dated"
+      from
+        "asset"
+        inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+      where
+        "asset"."ownerId" = $1
+        and (
+          "asset"."visibility" = 'timeline'
+          and not exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        )
+        and "asset"."libraryScope" in ($2, $3)
+        and "asset"."deletedAt" is null
+        and (
+          asset_exif.city = $4
+          and asset_exif.country = $5
+        )
+    )
+  ),
+  met as (
+    select
+      f."assetId",
+      f."personGroupId"
+    from
+      matched
+      inner join asset_face f on f."assetId" = matched."assetId"
+    where
+      f."deletedAt" is null
+      and f."isVisible"
+      and f."personGroupId" is not null
+    union
+    select
+      v."assetId",
+      v."personGroupId"
+    from
+      matched
+      inner join video_face v on v."assetId" = matched."assetId"
+    where
+      v."personGroupId" is not null
+  )
+select
+  count(*)::int as "assetCount",
+  (
+    array_agg(
+      matched."assetId"
+      order by
+        asset_best_photo_score.score is not null desc,
+        coalesce(
+          matched.width::float / nullif(matched.height, 0),
+          1.5
+        ) >= 0.9 desc,
+        asset_best_photo_score.score desc nulls last,
+        matched."localDateTime" desc,
+        matched."assetId"
+    )
+  ) [1] as "coverAssetId",
+  to_char(
+    min("localDateTime") filter (
+      where
+        dated
+    ) at time zone 'UTC',
+    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+  ) as "firstTakenAt",
+  to_char(
+    max("localDateTime") filter (
+      where
+        dated
+    ) at time zone 'UTC',
+    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+  ) as "lastTakenAt",
+  min(altitude) filter (
+    where
+      latitude is not null
+      and longitude is not null
+  ) as lowest,
+  max(altitude) filter (
+    where
+      latitude is not null
+      and longitude is not null
+  ) as highest,
+  min(longitude) as west,
+  min(latitude) as south,
+  max(longitude) as east,
+  max(latitude) as north,
+  min(
+    longitude + case
+      when longitude < 0 then 360
+      else 0
+    end
+  ) as "westAcross",
+  max(
+    longitude + case
+      when longitude < 0 then 360
+      else 0
+    end
+  ) as "eastAcross",
+  (
+    select
+      coalesce(json_agg(item), '[]')
+    from
+      (
+        select
+          ("localDateTime" at time zone 'UTC')::date::text as day,
+          count(*)::int as count,
+          (
+            array_agg(
+              "assetId"
+              order by
+                "localDateTime",
+                "assetId"
+            )
+          ) [1:12] as "assetIds"
+        from
+          matched
+        where
+          dated
+        group by
+          1
+        order by
+          1
+      ) item
+  ) as days,
+  (
+    select
+      coalesce(json_agg(item), '[]')
+    from
+      (
+        select
+          p."personGroupId" as id,
+          p.name,
+          p."updatedAt",
+          met.count as "assetCount"
+        from
+          (
+            select
+              "personGroupId",
+              count(*)::int as count
+            from
+              met
+            group by
+              1
+          ) met
+          inner join person p on p."personGroupId" = met."personGroupId"
+          and p."ownerId" = $6::uuid
+        where
+          p.name != ''
+          and not p."isHidden"
+        order by
+          met.count desc,
+          p.name,
+          p."personGroupId"
+        limit
+          $7
+      ) item
+  ) as people,
+  '[]'::json as towns,
+  (
+    select
+      coalesce(json_agg(item), '[]')
+    from
+      (
+        select
+          landmark.id,
+          landmark.name,
+          landmark.kind,
+          count(*)::int as "assetCount",
+          (
+            array_agg(
+              matched."assetId"
+              order by
+                asset_best_photo_score.score is not null desc,
+                coalesce(
+                  matched.width::float / nullif(matched.height, 0),
+                  1.5
+                ) >= 0.9 desc,
+                asset_best_photo_score.score desc nulls last,
+                matched."localDateTime" desc,
+                matched."assetId"
+            )
+          ) [1] as "coverAssetId"
+        from
+          (
+            select
+              matched.*,
+              landmark.id as "landmarkId",
+              row_number() over (
+                partition by
+                  matched."assetId"
+                order by
+                  (landmark."radiusM" > $8),
+                  landmark.rank desc,
+                  landmark."radiusM",
+                  landmark.id
+              ) as position
+            from
+              matched
+              inner join asset_landmark at on at."assetId" = matched."assetId"
+              and at.inference is null
+              inner join landmark on landmark.id = at."landmarkId"
+          ) matched
+          inner join landmark on landmark.id = matched."landmarkId"
+          left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
+        group by
+          landmark.id
+        having
+          bool_or(matched.position = 1)
+          or landmark."radiusM" > $9
+        order by
+          4 desc,
+          landmark.id
+        limit
+          $10
+      ) item
+  ) as landmarks,
+  (
+    select
+      coalesce(json_agg(item), '[]')
+    from
+      (
+        select
+          (
+            array_agg(
+              i.insight ->> 'name'
+              order by
+                i."createdAt" desc
+            )
+          ) [1] as name,
+          min(i.insight ->> 'relation') as relation,
+          count(*)::int as "assetCount",
+          (
+            array_agg(
+              matched."assetId"
+              order by
+                asset_best_photo_score.score is not null desc,
+                coalesce(
+                  matched.width::float / nullif(matched.height, 0),
+                  1.5
+                ) >= 0.9 desc,
+                asset_best_photo_score.score desc nulls last,
+                matched."localDateTime" desc,
+                matched."assetId"
+            )
+          ) [1] as "coverAssetId"
+        from
+          matched
+          left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
+          inner join asset_location_insight i on i."assetId" = matched."assetId"
+          and not i.dismissed
+          and i.insight is not null
+          and i.latitude = matched.latitude
+          and i.longitude = matched.longitude
+        group by
+          i.insight ->> 'placeId'
+        order by
+          3 desc,
+          1
+        limit
+          $11
+      ) item
+  ) as stops
+from
+  matched
+  left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
+
+-- MapRepository.getLandmark
+select
+  "id",
+  "name",
+  "kind"
+from
+  "landmark"
+where
+  "id" = $1
+
+-- MapRepository.getThenAndNow
+with
+  photo as materialized (
+    (
+      select
+        "asset"."id",
+        "asset"."localDateTime",
+        "asset_exif"."latitude",
+        "asset_exif"."longitude",
+        extract(
+          year
+          from
+            asset."localDateTime" at time zone 'UTC'
+        )::int as "year"
+      from
+        "asset"
+        inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+      where
+        "asset"."ownerId" = $1
+        and (
+          "asset"."visibility" = 'timeline'
+          and not exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        )
+        and "asset"."libraryScope" in ($2, $3)
+        and "asset"."deletedAt" is null
+        and (
+          asset_exif.latitude is not null
+          and asset_exif.longitude is not null
+          and (
+            asset_exif.latitude != 0
+            or asset_exif.longitude != 0
+          )
+        )
+        and "asset"."type" = $4
+        and asset."dateAccuracy" is distinct from 'decade'
+        and (
+          not (
+            "asset"."fileCreatedAt" > now() + interval '24 hours'
+            or ("asset"."localDateTime" at time zone 'UTC')::date = any ('{1970-01-01,1980-01-01,2000-01-01}'::date[])
+          )
+          or coalesce(
+            (
+              select
+                'dateTimeOriginal' = any (date_check_exif."lockedProperties")
+              from
+                asset_exif date_check_exif
+              where
+                date_check_exif."assetId" = "asset"."id"
+            ),
+            false
+          )
+        )
+    )
+  ),
+  placed as materialized (
+    select
+      photo.*,
+      "row",
+      floor(longitude / wide)::int - east as "column"
+    from
+      photo
+      cross join lateral (
+        values
+          (floor(latitude / 0.0009009009009009009)::int),
+          (floor(latitude / 0.0009009009009009009)::int - 1)
+      ) rows ("row")
+      -- degrees of longitude narrow towards the poles, so a row's columns are as wide as its narrower edge needs
+      cross join lateral (
+        select
+          0.0009009009009009009 / cos(
+            radians(
+              least(
+                89,
+                greatest(abs("row"), abs("row" + 2)) * 0.0009009009009009009
+              )
+            )
+          ) as wide
+      ) width
+      cross join (
+        values
+          (0),
+          (1)
+      ) columns (east)
+  ),
+  spot as materialized (
+    select
+      "row",
+      "column",
+      min(year) as first,
+      max(year) as last
+    from
+      placed
+    group by
+      1,
+      2
+    having
+      max(year) - min(year) >= 10
+    order by
+      max(year) - min(year) desc,
+      count(*) desc,
+      1,
+      2
+    limit
+      600
+  ),
+  daily as (
+    select distinct
+      on (
+        "row",
+        "column",
+        ("localDateTime" at time zone 'UTC')::date
+      ) placed.*,
+      spot.first,
+      spot.last
+    from
+      placed
+      inner join spot using ("row", "column")
+    order by
+      "row",
+      "column",
+      ("localDateTime" at time zone 'UTC')::date,
+      "localDateTime",
+      id
+  ),
+  older as materialized (
+    select
+      *
+    from
+      (
+        select
+          *,
+          row_number() over (
+            partition by
+              "row",
+              "column"
+            order by
+              md5(id::text)
+          ) as pick
+        from
+          daily
+        where
+          year <= last - 10
+      ) d
+    where
+      pick <= 12
+  ),
+  newer as materialized (
+    select
+      *
+    from
+      (
+        select
+          *,
+          row_number() over (
+            partition by
+              "row",
+              "column"
+            order by
+              md5(id::text)
+          ) as pick
+        from
+          daily
+        where
+          year >= first + 10
+      ) d
+    where
+      pick <= 12
+  ),
+  pair as materialized (
+    select distinct
+      on (older.id, newer.id) older."row",
+      older."column",
+      older.id as "thenId",
+      older."localDateTime" as "thenAt",
+      newer.id,
+      newer."localDateTime" as "nowAt",
+      newer.latitude,
+      newer.longitude,
+      newer.year - older.year as years,
+      (
+        2 * 6378168 * asin(
+          least(
+            1,
+            sqrt(
+              power(
+                sin(radians(newer.latitude - older.latitude) / 2),
+                2
+              ) + cos(radians(older.latitude)) * cos(radians(newer.latitude)) * power(
+                sin(radians(newer.longitude - older.longitude) / 2),
+                2
+              )
+            )
+          )
+        )
+      ) as distance
+    from
+      older
+      inner join newer using ("row", "column")
+    where
+      newer."localDateTime" >= older."localDateTime" + make_interval(years => 10)
+    order by
+      older.id,
+      newer.id,
+      older."row",
+      older."column"
+  ),
+  compared as (
+    select
+      pair.*,
+      case
+        when coalesce(
+          $5::text::jsonb ->> "old_look"."producerModelKey",
+          "old_look"."producerModelKey"
+        ) is not distinct from coalesce(
+          $6::text::jsonb ->> "new_look"."producerModelKey",
+          "new_look"."producerModelKey"
+        ) then old_look.embedding <=> new_look.embedding
+      end as looks
+    from
+      pair
+      left join smart_search old_look on old_look."assetId" = pair."thenId"
+      left join smart_search new_look on new_look."assetId" = pair.id
+    where
+      distance <= $7
+  ),
+  best as (
+    select distinct
+      on ("row", "column") *
+    from
+      compared
+    where
+      looks is null
+      or looks <= $8
+    order by
+      "row",
+      "column",
+      looks nulls last,
+      years desc,
+      "thenId",
+      id
+  )
+select
+  best."thenId",
+  best."thenAt",
+  best.id,
+  best."nowAt",
+  best.years,
+  best.distance,
+  best.latitude,
+  best.longitude,
+  asset_exif.city,
+  asset_exif.state,
+  asset_exif.country
+from
+  best
+  inner join asset_exif on asset_exif."assetId" = best.id
+order by
+  best.looks nulls last,
+  best.years desc,
+  best.id
 
 -- MapRepository.getUserPlaces
 select

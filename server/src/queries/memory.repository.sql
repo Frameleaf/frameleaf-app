@@ -4686,6 +4686,28 @@ where
     )
   )
 
+-- MemoryRepository.getTripPhotos
+select
+  "asset"."id",
+  "asset"."localDateTime",
+  "asset_exif"."latitude",
+  "asset_exif"."longitude",
+  "asset_exif"."city",
+  "asset_exif"."state",
+  "asset_exif"."country",
+  "asset_best_photo_score"."score"
+from
+  "asset"
+  inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+  left join "asset_best_photo_score" on "asset_best_photo_score"."assetId" = "asset"."id"
+where
+  "asset"."id" = any ($1::uuid[])
+  and "asset_exif"."latitude" is not null
+  and "asset_exif"."longitude" is not null
+order by
+  "asset"."localDateTime",
+  "asset"."id"
+
 -- MemoryRepository.update
 update "memory"
 set
