@@ -316,6 +316,7 @@ describe('viewerMenuGroups', () => {
       expect(idsOf(baseContext({ hasCastDestination: true }))).toContain('cast');
       // the trash's top row has no Cast either
       expect(idsOf(baseContext({ hasCastDestination: true, isTrashed: true }))).not.toContain('cast');
+      expect(idsOf(baseContext({ hasCastDestination: true, isLocked: true }))).not.toContain('cast');
     });
 
     it('hides the filmstrip and the slideshow for a single item', () => {

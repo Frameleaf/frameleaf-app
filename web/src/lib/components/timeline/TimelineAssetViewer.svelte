@@ -5,7 +5,7 @@
   import { AssetAction } from '$lib/constants';
   import { FILMSTRIP_REACH, filmstripWindow } from '$lib/frameleaf/viewer-filmstrip';
   import { positionInTimeline } from '$lib/frameleaf/viewer-position';
-  import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
+  import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -106,7 +106,7 @@
       return { assets: [] as TimelineAsset[], toLoad: [] };
     }
     const monthIndex = timelineManager.months.indexOf(activeMonth);
-    const reach = $showFilmstrip ? FILMSTRIP_REACH : 1;
+    const reach = filmstrip.shown ? FILMSTRIP_REACH : 1;
     return filmstripWindow(timelineManager.months, monthIndex, active.id, reach);
   });
 
