@@ -64,6 +64,19 @@ const LANDMARK_MATCH_UPDATE_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' |
   function: fn.asset_exif_landmark_match,
 };
 
+const COMMUNITY_MATCH_INSERT_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  name: 'asset_exif_community_match_insert',
+  scope: 'row',
+  function: fn.asset_exif_community_match,
+};
+
+/** Scoped in migration to `UPDATE OF latitude, longitude, city`. */
+const COMMUNITY_MATCH_UPDATE_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
+  name: 'asset_exif_community_match_update',
+  scope: 'row',
+  function: fn.asset_exif_community_match,
+};
+
 const PHOTO_LOCATION_INVALIDATE_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timing' | 'actions'> = {
   name: 'asset_exif_photo_location_invalidate',
   scope: 'row',
@@ -81,6 +94,8 @@ const PHOTO_LOCATION_INVALIDATE_TRIGGER: Omit<sql.TriggerFunctionOptions, 'timin
 @sql.BeforeUpdateTrigger(UPDATED_AT_TOUCH_TRIGGER)
 @sql.AfterInsertTrigger(LANDMARK_MATCH_INSERT_TRIGGER)
 @sql.AfterUpdateTrigger(LANDMARK_MATCH_UPDATE_TRIGGER)
+@sql.AfterInsertTrigger(COMMUNITY_MATCH_INSERT_TRIGGER)
+@sql.AfterUpdateTrigger(COMMUNITY_MATCH_UPDATE_TRIGGER)
 @sql.AfterUpdateTrigger(PHOTO_LOCATION_INVALIDATE_TRIGGER)
 @schema.TimelineChangeTrigger('asset_exif_timeline_change')
 export class AssetExifTable {

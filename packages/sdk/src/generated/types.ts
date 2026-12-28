@@ -425,6 +425,10 @@ import type {
   LoginPageMessageFormat,
   LogoPosition,
   LogoVariant,
+  LookDesign,
+  LookFeature,
+  LookView,
+  LookWorkspace,
   MachineLearningHardwareAcceleration,
   MailConnectionStatus,
   MailSignInProvider,
@@ -890,12 +894,20 @@ import type {
 export type ActivityResponseDto = {
   /** Asset ID (if activity is for an asset) */
   assetId: string | null;
-  /** Comment text (for comment activities) */
+  /** Comment text (for comment activities), with @{userId} mention tokens */
   comment?: string | null;
   /** Creation date */
   createdAt: string;
+  /** When the author last changed the comment. Absent when never */
+  editedAt?: string;
   /** Activity ID */
   id: string;
+  /** Comments only: who likes the comment, the first one first */
+  likes?: UserResponseDto[];
+  /** Comments only: the members named in the text */
+  mentions?: UserResponseDto[];
+  /** The top-level comment this reply answers. Absent when it is no reply */
+  parentId?: string;
   type: ReactionType;
   user: UserResponseDto;
 };
@@ -920,8 +932,10 @@ export type ActivityCreateDto = {
   albumId: string;
   /** Asset ID (if activity is for an asset) */
   assetId?: string;
-  /** Comment text (required if type is comment) */
+  /** Comment text (required if type is comment). Mention a member with @{userId}; every mention must name a current member. */
   comment?: string;
+  /** Reply to this comment. Replying to a reply joins the same thread, under its top-level comment. A reply is on the same item as the comment it answers. */
+  parentId?: string;
   type: ReactionType;
 };
 
@@ -930,6 +944,11 @@ export type ActivityStatisticsResponseDto = {
   comments: number;
   /** Number of likes */
   likes: number;
+};
+
+export type ActivityUpdateDto = {
+  /** The new text. Mention a member with @{userId}; every mention must name a current member. */
+  comment: string;
 };
 
 export type AccountRequestResponseDto = {
@@ -6028,6 +6047,7 @@ export type UserPreferencesResponseDto = {
   lockedPin?: LockedPinResponse;
   /** Whether privacy.suppression names the account's Locked people, pets and tags. False when they were blanked (a session that is not unlocked, or an administrator); such rules must never be edited and saved back (FL-67) */
   lockedRulesRevealed: boolean;
+  look?: LookResponse;
   memories: MemoriesResponse;
   notifications?: {
     devices?: ({
@@ -6203,6 +6223,52 @@ export type LibraryViewResponse = {
 export type LockedPinResponse = {
   /** How long Locked photos stay open after the PIN unlocks them, in minutes */
   relockMinutes: number;
+};
+
+export type LookResponse = {
+  design: LookDesign;
+  layouts: LookLayoutsResponse;
+  /** The workspaces this account has opened */
+  used: LookWorkspace[];
+  view: LookView;
+};
+
+/** How each view of Frameleaf 2.0 is arranged */
+export type LookLayoutsResponse = {
+  advanced: LookLayoutResponse;
+  everyday: LookLayoutResponse;
+};
+
+export type LookLayoutResponse = {
+  /** How many top-level albums the sidebar lists: 0 lists none, -1 every one */
+  albumsCount: number;
+  /** Whether the sidebar shows All Albums */
+  allAlbums: boolean;
+  lists: LookListsResponse;
+  /** How many recently opened albums the sidebar lists */
+  recentAlbumsCount: number;
+  /** The order of the sidebar sections. Names every section once */
+  sectionOrder: SidebarSection[];
+  /** How many shared spaces the sidebar lists: 0 lists none, -1 every one */
+  spacesCount: number;
+};
+
+/** The features in each place, in order. Names every feature once */
+export type LookListsResponse = {
+  /** The top bar, beside Library */
+  bar: LookFeature[];
+  /** The Explore and Tools section */
+  explore: LookFeature[];
+  /** The bottom of the sidebar, beside Settings */
+  foot: LookFeature[];
+  /** Only in search */
+  hidden: LookFeature[];
+  /** The main list, under Library */
+  main: LookFeature[];
+  /** The Shared section */
+  shared: LookFeature[];
+  /** Workspaces that join the top bar once they have been opened */
+  used: LookFeature[];
 };
 
 export type MemoriesResponse = {
@@ -6394,6 +6460,7 @@ export type UserPreferencesUpdateDto = {
   folders?: FoldersUpdate;
   libraryView?: LibraryViewUpdate;
   lockedPin?: LockedPinUpdate;
+  look?: LookUpdate;
   memories?: MemoriesUpdate;
   /** Origin-server system notification language: account locale and optional session-specific device overrides. Save devices as a whole list with expectedRevision. */
   notifications?: {
@@ -6572,6 +6639,52 @@ export type LibraryViewUpdate = {
 export type LockedPinUpdate = {
   /** How long Locked photos stay open after the PIN unlocks them: 5, 15 or 60 minutes */
   relockMinutes?: number;
+};
+
+export type LookUpdate = {
+  design?: LookDesign;
+  layouts?: LookLayoutsUpdate;
+  /** The workspaces this account has opened. They join the Everyday menu */
+  used?: LookWorkspace[];
+  view?: LookView;
+};
+
+/** How each view of Frameleaf 2.0 is arranged */
+export type LookLayoutsUpdate = {
+  advanced?: LookLayoutUpdate;
+  everyday?: LookLayoutUpdate;
+};
+
+export type LookLayoutUpdate = {
+  /** How many top-level albums the sidebar lists: 0 lists none, -1 every one */
+  albumsCount?: number;
+  /** Whether the sidebar shows All Albums */
+  allAlbums?: boolean;
+  lists?: LookListsUpdate;
+  /** How many recently opened albums it lists */
+  recentAlbumsCount?: number;
+  /** The order of the sidebar sections */
+  sectionOrder?: string[];
+  /** How many shared spaces the sidebar lists: 0 lists none, -1 every one */
+  spacesCount?: number;
+};
+
+/** The features in each place, in order. Each is kept once, unknown names are dropped, and one that is missing goes to its usual place */
+export type LookListsUpdate = {
+  /** The top bar, beside Library; five at most */
+  bar: string[];
+  /** The Explore and Tools section */
+  explore: string[];
+  /** The bottom of the sidebar, beside Settings */
+  foot: string[];
+  /** Only in search */
+  hidden: string[];
+  /** The main list, under Library */
+  main: string[];
+  /** The Shared section */
+  shared: string[];
+  /** Workspaces that join the top bar once they have been opened */
+  used: string[];
 };
 
 export type MemoriesUpdate = {
@@ -7730,6 +7843,8 @@ export type AlbumFoldersResponseDto = {
   shownPhotos: number;
   /** Videos the album shows with these choices */
   shownVideos: number;
+  /** Only after saving: what the save replaced. Send it to POST /albums/{id}/folders/undo to put it back */
+  undo?: AlbumFoldersUndoDto;
   /** The album has no choice of its own and follows its library's */
   usesLibraryChoice: boolean;
   versions: AlbumFolderVersions;
@@ -7768,6 +7883,32 @@ export type AlbumFolderItemDto = {
   /** Asset ID */
   id: string;
   isVideo: boolean;
+};
+
+export type AlbumFoldersUndoDto = {
+  /** The album's own choices as they were; null when it had none and followed its library */
+  choices: AlbumFolderChoicesDto | null;
+  /** Only after `applyToLibrary` */
+  library?: AlbumFoldersLibraryUndoDto;
+};
+
+export type AlbumFolderChoicesDto = {
+  /** Per folder name (matched without regard to case). A folder left out uses the default: RAW hidden, Video and Videos in their own section, any other with the others */
+  folders: {
+    [key: string]: AlbumFolderDisplay;
+  };
+  /** The folders whose version stands in front, first wins */
+  prefer: string[];
+  versions: AlbumFolderVersions;
+};
+
+export type AlbumFoldersLibraryUndoDto = {
+  /** The library's choices as they were; null when it had none */
+  choices: AlbumFolderChoicesDto | null;
+  /** Which folders inside an album had an album of their own, by the rules of the library */
+  subfolders: {
+    [key: string]: FolderAlbumSubfolderRule;
+  };
 };
 
 export type AlbumFoldersUpdateDto = {
@@ -7919,6 +8060,8 @@ export type ExifResponseDto = {
   city?: string | null;
   /** Recorded color space */
   colorspace?: string | null;
+  /** The community inside `city` the photo was taken in, such as Bowness in Calgary. Absent when in none */
+  community?: string;
   /** Copyright notice */
   copyright?: string | null;
   /** Country name */
@@ -12053,6 +12196,7 @@ export type SearchFilter = {
   checksum?: StringFilter;
   city?: StringFilterNullable;
   color?: ColorFilter;
+  community?: StringFilterNullable;
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
@@ -12220,6 +12364,7 @@ export type SearchFilterBranch = {
   checksum?: StringFilter;
   city?: StringFilterNullable;
   color?: ColorFilter;
+  community?: StringFilterNullable;
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
@@ -14099,6 +14244,8 @@ export type DownloadArchiveDto = {
 export type DownloadInfoDto = {
   /** Album ID to download */
   albumId?: string;
+  /** Several albums to download together. An item in more than one of them is included once */
+  albumIds?: string[];
   /** Archive size limit in bytes */
   archiveSize?: number;
   /** Asset IDs to download */
@@ -25348,6 +25495,8 @@ export type PlacesResponseDto = {
   admin1name?: string;
   /** Administrative level 2 name (county/district) */
   admin2name?: string;
+  /** The city the place is a community of. Absent when it is no community */
+  city?: string;
   /** Latitude coordinate */
   latitude: number;
   /** Longitude coordinate */
@@ -26284,7 +26433,7 @@ export type SharedLinkResponseDto = {
   expiresAt: string | null;
   /** Shared link ID */
   id: string;
-  /** Include all sub-albums and their media below the shared album or collection. Always sent */
+  /** Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Always sent */
   includeSubAlbums?: boolean;
   /** Encryption key (base64url) */
   key: string;
@@ -26298,7 +26447,7 @@ export type SharedLinkResponseDto = {
   slug: string | null;
   /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
   stats?: SharedLinkStatsResponseDto | null;
-  /** Sub-albums reachable through this link when includeSubAlbums is enabled */
+  /** Sub-albums, or albums in the shared space, reachable through this link when includeSubAlbums is enabled */
   subAlbums?: SharedLinkSubAlbumResponseDto[];
   type: SharedLinkType;
   /** FL-887: how many items have come in through the link */
@@ -26373,7 +26522,7 @@ export type SharedLinkCreateDto = {
   description?: string | null;
   /** Expiration date */
   expiresAt?: string | null;
-  /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off */
+  /** Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: off */
   includeSubAlbums?: boolean;
   /** Link password */
   password?: string | null;
@@ -26419,7 +26568,7 @@ export type SharedLinkEditDto = {
   description?: string | null;
   /** Expiration date */
   expiresAt?: string | null;
-  /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged */
+  /** Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: unchanged */
   includeSubAlbums?: boolean;
   /** Link password */
   password?: string | null;
@@ -26457,6 +26606,15 @@ export type SharedLinkUploadResponseDto = {
   type: AssetTypeEnum;
   /** The name the visitor gave; null when none was asked for or given */
   uploaderName: string | null;
+};
+
+export type SharedSpaceCreateDto = {
+  /** The albums and collections to put in it, with the sub-albums below them. Each must be yours and none of them Locked or a shared space; if one is not, nothing is made */
+  albumIds: string[];
+  /** Shared space name */
+  albumName: string;
+  /** People to invite, each as an editor or a viewer */
+  albumUsers?: AlbumUserCreateDto[];
 };
 
 export type SharedSpacePreviewResponseDto = {
@@ -26655,6 +26813,8 @@ export type SharedSpaceCommentResponseDto = {
   createdAt: string;
   /** Comment ID */
   id: string;
+  /** Who likes the comment, the first one first (PUT /activities/{id}/like) */
+  likes?: UserResponseDto[];
   /** Members named in the comment */
   mentions: UserResponseDto[];
   /** The top-level comment this reply answers; null for a top-level comment */
@@ -32222,6 +32382,8 @@ export type SearchPlacesDto = {
 };
 
 export type SearchSuggestionRequestDto = {
+  /** Filter by city (communities only) */
+  city?: string;
   /** Filter by country */
   country?: string;
   /** Include null values in suggestions */

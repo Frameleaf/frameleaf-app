@@ -17,6 +17,7 @@ import type {
   ActivityCreateDto,
   ActivityResponseDto,
   ActivityStatisticsResponseDto,
+  ActivityUpdateDto,
 } from '../types.js';
 
 /** List all activities */
@@ -77,6 +78,23 @@ export function getActivityStatistics({
   }));
 }
 
+/** Edit a comment */
+export function updateActivity({
+  id, activityUpdateDto,
+}: {
+  id: string;
+  activityUpdateDto: ActivityUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: ActivityResponseDto;
+  }>(`/activities/${encodeURIComponent(id)}`, jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: activityUpdateDto,
+  })));
+}
+
 /** Delete an activity */
 export function deleteActivity({
   id,
@@ -84,6 +102,30 @@ export function deleteActivity({
   id: string;
 }, opts?: RequestOpts) {
   return unwrap(fetchText(`/activities/${encodeURIComponent(id)}`, {
+    ...opts,
+    method: "DELETE",
+  }));
+}
+
+/** Like a comment */
+export function likeActivityComment({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/activities/${encodeURIComponent(id)}/like`, {
+    ...opts,
+    method: "PUT",
+  }));
+}
+
+/** Take back a like on a comment */
+export function unlikeActivityComment({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/activities/${encodeURIComponent(id)}/like`, {
     ...opts,
     method: "DELETE",
   }));

@@ -1667,9 +1667,41 @@ export enum DisplayHourCycle {
   H23 = "h23",
 }
 
-export enum SuppressionScope {
-  Owned = "owned",
-  Visible = "visible",
+/** The web app design: classic, or v2 for Frameleaf 2.0 */
+export enum LookDesign {
+  Classic = "classic",
+  V2 = "v2",
+}
+
+/** A page the Frameleaf 2.0 sidebar and top bar can show */
+export enum LookFeature {
+  Favorites = "favorites",
+  BestPhotos = "bestPhotos",
+  RecentlyAdded = "recentlyAdded",
+  Memories = "memories",
+  People = "people",
+  Places = "places",
+  Explore = "explore",
+  Documents = "documents",
+  Tags = "tags",
+  Folders = "folders",
+  Feed = "feed",
+  AllShared = "allShared",
+  SharedLinks = "sharedLinks",
+  Boards = "boards",
+  Studio = "studio",
+  Clients = "clients",
+  Create = "create",
+  Prints = "prints",
+  SentOut = "sentOut",
+  Tidy = "tidy",
+  LibraryCare = "libraryCare",
+  Activity = "activity",
+  Automations = "automations",
+  Support = "support",
+  Locked = "locked",
+  Archive = "archive",
+  Trash = "trash",
 }
 
 /** A section of the web sidebar */
@@ -1677,6 +1709,24 @@ export enum SidebarSection {
   Shared = "shared",
   Explore = "explore",
   Albums = "albums",
+}
+
+/** A workspace */
+export enum LookWorkspace {
+  Boards = "boards",
+  Studio = "studio",
+  Clients = "clients",
+}
+
+/** The Frameleaf 2.0 view: everyday, or advanced */
+export enum LookView {
+  Everyday = "everyday",
+  Advanced = "advanced",
+}
+
+export enum SuppressionScope {
+  Owned = "owned",
+  Visible = "visible",
 }
 
 /** Which copy sits on top of an automatic RAW + JPEG stack: jpeg (default) or raw */
@@ -1865,6 +1915,12 @@ export enum AlbumFolderDisplay {
 export enum AlbumFolderVersions {
   One = "one",
   Each = "each",
+}
+
+export enum FolderAlbumSubfolderRule {
+  Join = "join",
+  Own = "own",
+  Skip = "skip",
 }
 
 export enum LibraryItemKind {
@@ -3925,12 +3981,6 @@ export enum FolderAlbumShape {
   Level = "level",
 }
 
-export enum FolderAlbumSubfolderRule {
-  Join = "join",
-  Own = "own",
-  Skip = "skip",
-}
-
 /** Scan phase */
 export enum LibraryScanPhase {
   Crawl = "crawl",
@@ -5968,6 +6018,7 @@ export enum SearchSuggestionType {
   Country = "country",
   State = "state",
   City = "city",
+  Community = "community",
   CameraMake = "camera-make",
   CameraModel = "camera-model",
   CameraLensModel = "camera-lens-model",

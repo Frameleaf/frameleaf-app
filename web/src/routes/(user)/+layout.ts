@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authenticate } from '$lib/utils/auth';
 import {
   getAssetInfoFromParam,
@@ -13,6 +14,7 @@ import type { LayoutLoad as UserLayoutLoad } from './$types';
 export const load: UserLayoutLoad = async (event) => {
   const isShare = isSharedLinkRoute(event.route.id);
   await authenticate(event.url, { public: isShare });
+  await look.loadShell();
 
   // Public shared link pages resolve their own asset after validating the share token.
   if (isShare) {

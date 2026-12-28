@@ -20,8 +20,8 @@ export const MATCH_KIND_BIT: Record<SearchMatchKind, number> = {
 export const matchKindBits = (kinds: readonly SearchMatchKind[]) =>
   kinds.reduce((bits, kind) => bits | MATCH_KIND_BIT[kind], 0);
 
-/** The place names kept on a photo, nearest first: a place kind added here is searched and given as a reason. */
-export const PLACE_NAME_COLUMNS = ['city', 'state', 'country'] as const;
+/** The place names kept for a photo, nearest first. The community has a table of its own; the others are in `asset_exif`. */
+export const PLACE_NAME_COLUMNS = ['community', 'city', 'state', 'country'] as const;
 export type PlaceNames = Record<(typeof PLACE_NAME_COLUMNS)[number], string | null>;
 
 /** The camera and the credits kept on a photo, in the order one is given as the reason: the model says more than the make. */

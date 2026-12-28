@@ -54,7 +54,7 @@
     padding: 0.1875rem;
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control);
+    border-radius: var(--fl-shape-button, var(--fl-radius-control));
   }
   button {
     flex: 1;
@@ -70,7 +70,7 @@
     background: transparent;
     border: 0;
     /* Concentric with the track: its corner less its padding. */
-    border-radius: calc(var(--fl-radius-control) - 0.1875rem);
+    border-radius: var(--fl-shape-button, calc(var(--fl-radius-control) - 0.1875rem));
     transition:
       background var(--fl-motion-fast) var(--fl-ease),
       color var(--fl-motion-fast) var(--fl-ease);
@@ -90,7 +90,7 @@
   button[aria-pressed='true'] {
     font-weight: 600;
     color: var(--fl-text);
-    background: var(--fl-panel);
+    background: var(--fl-tab-on, var(--fl-panel));
     box-shadow: var(--fl-shadow-1);
   }
   button:disabled {

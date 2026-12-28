@@ -1728,6 +1728,9 @@ export const FRAMES_SETTINGS_KEY = 'frames-settings' as SystemMetadataKey;
 export const FRAMELEAF_HOME_ADDRESS_KEY = 'frameleaf-home-address' as SystemMetadataKey;
 
 /** Typed schema map for every persisted key in `system_metadata`. */
+/** `after` is the last photo matched against this place data, '' before the first; absent once every photo is. */
+export type CommunityState = { lastUpdate: string; after?: string };
+
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
   // Desktop assistance, onboarding & core server state
   [SystemMetadataKey.FrameleafDesktopAssistance]: DesktopAssistancePolicyRegistry;
@@ -1764,6 +1767,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     splitCandidatesDistance?: number;
   };
   [SystemMetadataKey.PlaceNamesState]: { sha256?: string };
+  [SystemMetadataKey.CommunityState]: CommunityState;
   [SystemMetadataKey.ReverseGeocodingState]: {
     lastUpdate?: string;
     lastImportFileName?: string;
@@ -1837,11 +1841,65 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
 // 9. User Preferences & `UserMetadata`
 // ============================================================================
 
+/** Which design the web app shows: `classic` is the original one, `v2` is Frameleaf 2.0. */
+export const LOOK_DESIGNS = ['classic', 'v2'] as const;
+/** The two views of Frameleaf 2.0. */
+export const LOOK_VIEWS = ['everyday', 'advanced'] as const;
+/** The workspaces that join the Everyday menu once they have been opened. */
+export const LOOK_WORKSPACES = ['boards', 'studio', 'clients'] as const;
+
+/** Every page the Frameleaf 2.0 sidebar and top bar can show. Library and Settings are always there, so they are not listed. */
+export const LOOK_FEATURES = [
+  'favorites',
+  'bestPhotos',
+  'recentlyAdded',
+  'memories',
+  'people',
+  'places',
+  'explore',
+  'documents',
+  'tags',
+  'folders',
+  'feed',
+  'allShared',
+  'sharedLinks',
+  'boards',
+  'studio',
+  'clients',
+  'create',
+  'prints',
+  'sentOut',
+  'tidy',
+  'libraryCare',
+  'activity',
+  'automations',
+  'support',
+  'locked',
+  'archive',
+  'trash',
+] as const;
+export type LookFeature = (typeof LOOK_FEATURES)[number];
+
+/** Where a feature can appear: the parts of the sidebar, the top bar, or only in search (`hidden`). */
+export const LOOK_SPOTS = ['main', 'shared', 'explore', 'foot', 'bar', 'used', 'hidden'] as const;
+export type LookSpot = (typeof LOOK_SPOTS)[number];
+
 /** Reorderable Library sidebar section identifiers. */
 export const SIDEBAR_SECTIONS = ['shared', 'explore', 'albums'] as const;
 
 /** Union of configurable Library sidebar section keys. */
 export type SidebarSection = (typeof SIDEBAR_SECTIONS)[number];
+
+/** How one Frameleaf 2.0 view is arranged. */
+export type LookLayout = {
+  lists: Record<LookSpot, LookFeature[]>;
+  sectionOrder: SidebarSection[];
+  /** 0 lists none, -1 lists every one. */
+  albumsCount: number;
+  recentAlbumsCount: number;
+  spacesCount: number;
+  allAlbums: boolean;
+};
 
 /** Named search preset stored on a user's preference document. */
 export type SavedSearch = {
@@ -2005,6 +2063,13 @@ export type UserPreferences = {
     albumsCount: number;
     spacesCount: number;
     sectionOrder: SidebarSection[];
+  };
+  look: {
+    design: (typeof LOOK_DESIGNS)[number];
+    view: (typeof LOOK_VIEWS)[number];
+    used: (typeof LOOK_WORKSPACES)[number][];
+    /** Null until the account arranges that view. */
+    layouts: Record<(typeof LOOK_VIEWS)[number], LookLayout | null>;
   };
   topNav: {
     boards: boolean;

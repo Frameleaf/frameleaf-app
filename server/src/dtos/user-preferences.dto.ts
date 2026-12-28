@@ -3,7 +3,7 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
-import { SIDEBAR_SECTIONS } from 'src/types.js';
+import { LOOK_DESIGNS, LOOK_FEATURES, LOOK_VIEWS, LOOK_WORKSPACES, SIDEBAR_SECTIONS } from 'src/types.js';
 import {
   AUTO_STACK_RAW_JPEG_PRIMARIES,
   MAX_AUTO_STACK_SUFFIXES,
@@ -11,6 +11,7 @@ import {
   normalizeAutoStackSuffixes,
 } from 'src/utils/auto-stack.js';
 import { DUPLICATE_KEEP_RULES } from 'src/utils/duplicate-keep-rules.js';
+import { lookLayoutOf } from 'src/utils/look-layout.js';
 import { NotificationLocalePreferencesSchema } from 'src/utils/notification-locale.js';
 import { OCCASION_REGION_SETTINGS } from 'src/utils/occasions.js';
 import {
@@ -58,6 +59,23 @@ const HourCycleSchema = z
   .meta({ id: 'DisplayHourCycle' });
 
 const SuppressionScopeSchema = z.enum(['owned', 'visible']).meta({ id: 'SuppressionScope' });
+
+const LookDesignSchema = z
+  .enum(LOOK_DESIGNS)
+  .describe('The web app design: classic, or v2 for Frameleaf 2.0')
+  .meta({ id: 'LookDesign' });
+
+const LookViewSchema = z
+  .enum(LOOK_VIEWS)
+  .describe('The Frameleaf 2.0 view: everyday, or advanced')
+  .meta({ id: 'LookView' });
+
+const LookWorkspaceSchema = z.enum(LOOK_WORKSPACES).describe('A workspace').meta({ id: 'LookWorkspace' });
+
+const LookFeatureSchema = z
+  .enum(LOOK_FEATURES)
+  .describe('A page the Frameleaf 2.0 sidebar and top bar can show')
+  .meta({ id: 'LookFeature' });
 
 const SidebarSectionSchema = z
   .enum(SIDEBAR_SECTIONS)
@@ -494,6 +512,64 @@ const SidebarUpdateSchema = z
   .optional()
   .meta({ id: 'SidebarUpdate' });
 
+// Plain text, not the enum: a name this server does not know (from a newer or older app) is dropped, not refused.
+const LookFeatureNamesSchema = z.array(z.string().max(40)).max(100);
+
+const LookLayoutUpdateSchema = z
+  .object({
+    lists: z
+      .object({
+        main: LookFeatureNamesSchema.describe('The main list, under Library'),
+        shared: LookFeatureNamesSchema.describe('The Shared section'),
+        explore: LookFeatureNamesSchema.describe('The Explore and Tools section'),
+        foot: LookFeatureNamesSchema.describe('The bottom of the sidebar, beside Settings'),
+        bar: LookFeatureNamesSchema.describe('The top bar, beside Library; five at most'),
+        used: LookFeatureNamesSchema.describe('Workspaces that join the top bar once they have been opened'),
+        hidden: LookFeatureNamesSchema.describe('Only in search'),
+      })
+      .optional()
+      .describe(
+        'The features in each place, in order. Each is kept once, unknown names are dropped, and one that is missing goes to its usual place',
+      )
+      .meta({ id: 'LookListsUpdate' }),
+    sectionOrder: z.array(z.string().max(40)).max(20).optional().describe('The order of the sidebar sections'),
+    albumsCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many top-level albums the sidebar lists: 0 lists none, -1 every one'),
+    recentAlbumsCount: z.int().min(0).max(10).optional().describe('How many recently opened albums it lists'),
+    spacesCount: z
+      .int()
+      .min(-1)
+      .max(1000)
+      .optional()
+      .describe('How many shared spaces the sidebar lists: 0 lists none, -1 every one'),
+    allAlbums: z.boolean().optional().describe('Whether the sidebar shows All Albums'),
+  })
+  .meta({ id: 'LookLayoutUpdate' });
+
+const LookUpdateSchema = z
+  .object({
+    design: LookDesignSchema.optional(),
+    view: LookViewSchema.optional(),
+    used: z
+      .array(LookWorkspaceSchema)
+      .max(LOOK_WORKSPACES.length)
+      .refine((used) => new Set(used).size === used.length, 'Each workspace may be named once')
+      .meta({ uniqueItems: true })
+      .optional()
+      .describe('The workspaces this account has opened. They join the Everyday menu'),
+    layouts: z
+      .object({ everyday: LookLayoutUpdateSchema.optional(), advanced: LookLayoutUpdateSchema.optional() })
+      .optional()
+      .describe('How each view of Frameleaf 2.0 is arranged')
+      .meta({ id: 'LookLayoutsUpdate' }),
+  })
+  .optional()
+  .meta({ id: 'LookUpdate' });
+
 const TopNavUpdateSchema = z
   .object({
     boards: z.boolean().optional().describe('Whether the top navigation bar shows Boards'),
@@ -588,6 +664,7 @@ const UserPreferencesUpdateSchema = z
     pets: PetsUpdateSchema,
     bestPhotos: BestPhotosUpdateSchema,
     sidebar: SidebarUpdateSchema,
+    look: LookUpdateSchema.meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
     topNav: TopNavUpdateSchema,
     lockedPin: LockedPinUpdateSchema,
     savedSearches: SavedSearchesUpdateSchema.meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
@@ -901,6 +978,40 @@ const SidebarResponseSchema = z
   })
   .meta({ id: 'SidebarResponse' });
 
+const LookLayoutResponseSchema = z
+  .object({
+    lists: z
+      .object({
+        main: z.array(LookFeatureSchema).describe('The main list, under Library'),
+        shared: z.array(LookFeatureSchema).describe('The Shared section'),
+        explore: z.array(LookFeatureSchema).describe('The Explore and Tools section'),
+        foot: z.array(LookFeatureSchema).describe('The bottom of the sidebar, beside Settings'),
+        bar: z.array(LookFeatureSchema).describe('The top bar, beside Library'),
+        used: z.array(LookFeatureSchema).describe('Workspaces that join the top bar once they have been opened'),
+        hidden: z.array(LookFeatureSchema).describe('Only in search'),
+      })
+      .describe('The features in each place, in order. Names every feature once')
+      .meta({ id: 'LookListsResponse' }),
+    sectionOrder: z.array(SidebarSectionSchema).describe('The order of the sidebar sections. Names every section once'),
+    albumsCount: z.int().describe('How many top-level albums the sidebar lists: 0 lists none, -1 every one'),
+    recentAlbumsCount: z.int().describe('How many recently opened albums the sidebar lists'),
+    spacesCount: z.int().describe('How many shared spaces the sidebar lists: 0 lists none, -1 every one'),
+    allAlbums: z.boolean().describe('Whether the sidebar shows All Albums'),
+  })
+  .meta({ id: 'LookLayoutResponse' });
+
+const LookResponseSchema = z
+  .object({
+    design: LookDesignSchema,
+    view: LookViewSchema,
+    used: z.array(LookWorkspaceSchema).describe('The workspaces this account has opened'),
+    layouts: z
+      .object({ everyday: LookLayoutResponseSchema, advanced: LookLayoutResponseSchema })
+      .describe('How each view of Frameleaf 2.0 is arranged')
+      .meta({ id: 'LookLayoutsResponse' }),
+  })
+  .meta({ id: 'LookResponse' });
+
 const TopNavResponseSchema = z
   .object({
     boards: z.boolean().describe('Whether the top navigation bar shows Boards'),
@@ -973,6 +1084,7 @@ const UserPreferencesResponseSchema = z
     pets: PetsResponseSchema.optional(),
     bestPhotos: BestPhotosResponseSchema.optional(),
     sidebar: SidebarResponseSchema.optional(),
+    look: LookResponseSchema.optional().meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
     topNav: TopNavResponseSchema.optional(),
     lockedPin: LockedPinResponseSchema.optional(),
     savedSearches: z
@@ -1103,6 +1215,10 @@ export const mapPreferences = (
       ? preferences.privacy
       : { suppression: { tagIds: [], personIds: [], petIds: [], scope: suppression.scope } },
     savedSearches: projectSavedSearches(preferences, audience),
+    look: {
+      ...preferences.look,
+      layouts: { everyday: lookLayoutOf(preferences, 'everyday'), advanced: lookLayoutOf(preferences, 'advanced') },
+    },
     revision: getPreferencesRevision(preferences),
     lockedRulesRevealed: revealLockedRules,
   };

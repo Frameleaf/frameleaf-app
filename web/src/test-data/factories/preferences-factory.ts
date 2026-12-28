@@ -2,13 +2,17 @@ import {
   AssetOrder,
   DisplayDateFormat,
   DisplayHourCycle,
+  LookDesign,
+  LookView,
   SidebarSection,
   SuppressionScope,
   type UserPreferencesResponseDto,
 } from '@frameleaf/sdk';
 import { Sync } from 'factory.ts';
+import { USUAL_LOOK_LAYOUTS } from '$lib/frameleaf/look-layout';
 
-const buildNavigationPreferences = (): Pick<UserPreferencesResponseDto, 'sidebar' | 'topNav'> => ({
+const buildNavigationPreferences = (): Pick<UserPreferencesResponseDto, 'look' | 'sidebar' | 'topNav'> => ({
+  look: { design: LookDesign.Classic, layouts: USUAL_LOOK_LAYOUTS, used: [], view: LookView.Everyday },
   sidebar: {
     allAlbums: true,
     allShared: true,

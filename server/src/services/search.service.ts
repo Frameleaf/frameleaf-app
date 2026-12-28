@@ -151,6 +151,7 @@ const NONSENSE_CACHE_CAPACITY = 1000;
 const DEFAULT_METADATA_PAGE_SIZE = 250;
 const DEFAULT_SMART_PAGE_SIZE = 100;
 const PLACE_RESULTS_LIMIT = 20;
+const COMMUNITY_RESULTS_LIMIT = 5;
 
 @Injectable()
 export class SearchService extends BaseService {
@@ -236,6 +237,7 @@ export class SearchService extends BaseService {
 
   async searchPlaces(auth: AuthDto, dto: SearchPlacesDto): Promise<PlacesResponseDto[]> {
     const englishMatches = await this.searchRepository.searchPlaces(dto.name);
+    const communities = (await this.searchRepository.searchCommunities(dto.name, COMMUNITY_RESULTS_LIMIT)) ?? [];
     const localMatches = await this.getPlaceNameLanguage(auth)
       .then((lang) =>
         lang ? this.searchRepository.searchPlacesByLocalName(lang, placeNameSpellings(dto.name, lang)) : [],
@@ -250,19 +252,35 @@ export class SearchService extends BaseService {
       }
       seenIds.add(candidate.id);
       combined.push(candidate);
-      if (combined.length >= PLACE_RESULTS_LIMIT) {
+      if (combined.length >= PLACE_RESULTS_LIMIT - communities.length) {
         break;
       }
     }
 
     const localizedById = await this.getLocalizedPlaces(auth, combined);
-    return combined.map((place) => {
+    const cities = combined.map((place) => {
       const placeNamesLocalized = localizedById.get(place.id);
       return {
         ...mapPlaces(place),
         ...(placeNamesLocalized ? { placeNamesLocalized } : {}),
       };
     });
+
+    // A community of exactly that name comes right after the towns of exactly that name, the others last.
+    const isNamed = ({ name }: { name: string }) => name.toLowerCase() === dto.name.trim().toLowerCase();
+    const found = communities.map(({ admin1Name, city, ...place }) => ({
+      ...place,
+      ...(city && { city }),
+      ...(admin1Name && { admin1name: admin1Name }),
+    }));
+    return [
+      ...cities.toSpliced(
+        cities.findLastIndex((place) => isNamed(place)) + 1,
+        0,
+        ...found.filter((place) => isNamed(place)),
+      ),
+      ...found.filter((place) => !isNamed(place)),
+    ];
   }
 
   async getExploreData(auth: AuthDto) {
@@ -1065,7 +1083,7 @@ export class SearchService extends BaseService {
 
   private readonly placeNameReads = costReusedRead(() => this.searchRepository.getPlaceNames());
 
-  /** Cities, provinces and countries, parks and attractions, and the viewer's own places, by any name shown for them. */
+  /** Communities, cities, provinces and countries, parks and attractions, and the viewer's own places, by any name shown for them. */
   private async findPlaces(auth: AuthDto, terms: string[], withLandmarks: boolean) {
     const language = await this.getPlaceNameLanguage(auth);
     const [written, landmarks, userPlaces] = await Promise.all([
@@ -1079,7 +1097,10 @@ export class SearchService extends BaseService {
       found: {
         names: written.flatMap((place) => {
           const local = localized.get(place.id);
-          const names = PLACE_NAME_COLUMNS.flatMap((column) => [local?.[column], place[column]]);
+          const names = PLACE_NAME_COLUMNS.flatMap((column) => [
+            column === 'community' ? null : local?.[column],
+            place[column],
+          ]);
           return namesMatch(terms, ...names) ? [{ ...place, label: matchedName(terms, names) }] : [];
         }),
         landmarks: landmarks.flatMap(({ id, name, localName }) =>
@@ -1148,11 +1169,18 @@ export class SearchService extends BaseService {
 
   /**
    * Explore and Places read the visited landmarks on every visit; on a 900k library one count took 30 s. A read
-   * over a second is reused for ten times as long as it took (`costReusedRead`), per owner set and privacy scope.
+   * over a second is reused for ten times as long as it took (`costReusedRead`), per owner set and privacy scope,
+   * and only while no photo changed: one just locked, hidden, trashed or deleted is never in an answer (FL-2501).
    */
   private readonly landmarkReads = costReusedRead(
-    ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) =>
-      this.searchRepository.getVisitedLandmarks(userIds, options),
+    async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.searchRepository.getVisitedLandmarks(userIds, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
   );
 
   async getVisitedLandmarks(auth: AuthDto): Promise<SearchLandmarkResponseDto[]> {
@@ -1161,7 +1189,7 @@ export class SearchService extends BaseService {
       return [];
     }
     const userIds = this.getUserIdsToSearch(auth);
-    const rows = await this.landmarkReads({ userIds, options: getHiddenContentQueryOptions(auth) });
+    const { rows } = await this.landmarkReads({ userIds, options: getHiddenContentQueryOptions(auth) });
     const icons = this.mapRepository.getLandmarkIcons();
     // Overlapping places (a resort and its park, the Eiffel Tower and Champ de Mars) share their best photo:
     // in list order, each takes its best cover that an earlier card has not already shown.
@@ -1211,6 +1239,14 @@ export class SearchService extends BaseService {
       }
       case SearchSuggestionType.CITY: {
         return this.searchRepository.getCities(userIds, { country: dto.country, state: dto.state, ...hiddenOpts });
+      }
+      case SearchSuggestionType.COMMUNITY: {
+        return this.searchRepository.getCommunities(userIds, {
+          country: dto.country,
+          state: dto.state,
+          city: dto.city,
+          ...hiddenOpts,
+        });
       }
       case SearchSuggestionType.CAMERA_MAKE: {
         return this.searchRepository.getCameraMakes(userIds, {

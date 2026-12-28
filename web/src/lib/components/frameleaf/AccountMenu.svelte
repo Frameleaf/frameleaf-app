@@ -13,17 +13,24 @@
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { openAboutDialog, openSupportDialog } from '$lib/frameleaf/system-dialogs';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-  import { getCloudMlStatus } from '@frameleaf/sdk';
+  import { dev } from '$app/env';
+  import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { getCloudMlStatus, LookDesign, LookView } from '@frameleaf/sdk';
   import { Icon, modalManager, Theme, themeManager } from '@frameleaf/ui';
   import {
     mdiAccountCheckOutline,
     mdiAccountEditOutline,
+    mdiCheck,
     mdiChevronDown,
     mdiChevronRight,
     mdiCloudOutline,
     mdiCogOutline,
+    mdiCreationOutline,
     mdiHandHeartOutline,
+    mdiHelpCircleOutline,
     mdiImageFrame,
+    mdiImageMultipleOutline,
     mdiInformationOutline,
     mdiLifebuoy,
     mdiLockOpenVariantOutline,
@@ -32,6 +39,7 @@
     mdiMoonWaningCrescent,
     mdiShieldAccountOutline,
     mdiShieldLockOutline,
+    mdiTuneVariant,
   } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
@@ -374,6 +382,40 @@
         <span class="fl-switch" aria-hidden="true"></span>
       </button>
 
+      <!-- FL-2480: offered to everyone when Frameleaf 2.0 is finished (FL-2499). Until then `?look=v2` opens it. -->
+      {#if look.isV2}
+        {#each [LookView.Everyday, LookView.Advanced] as view (view)}
+          <button
+            type="button"
+            role="menuitemradio"
+            class="fl-item"
+            aria-checked={look.view === view}
+            onclick={() => run(() => void look.set({ view }))}
+          >
+            <Icon
+              icon={view === LookView.Advanced ? mdiTuneVariant : mdiImageMultipleOutline}
+              size="1.125em"
+              aria-hidden={true}
+            />
+            <span>
+              {$t(view === LookView.Advanced ? 'frameleaf_look_advanced' : 'frameleaf_look_everyday')}
+            </span>
+            {#if look.view === view}<Icon icon={mdiCheck} size="1.125em" aria-hidden={true} />{/if}
+          </button>
+        {/each}
+      {/if}
+      {#if look.isV2 || dev}
+        <button
+          type="button"
+          role="menuitem"
+          class="fl-item"
+          onclick={() => run(() => void look.set({ design: look.isV2 ? LookDesign.Classic : LookDesign.V2 }))}
+        >
+          <Icon icon={mdiCreationOutline} size="1.125em" aria-hidden={true} />
+          <span>{$t(look.isV2 ? 'frameleaf_look_use_classic' : 'frameleaf_look_try_v2')}</span>
+        </button>
+      {/if}
+
       <!-- FL-176: the one-time "Set up your account" page can be reopened from here. As in App.jsx,
            administrators go through first-run setup instead, so they don't get it (SHELL-P5). -->
       {#if !authManager.user.isAdmin}
@@ -384,6 +426,14 @@
       {/if}
 
       <hr />
+
+      <!-- 2.0's top bar has no Help button (FL-2481). -->
+      {#if look.shell}
+        <button type="button" role="menuitem" class="fl-item" onclick={() => run(() => (helpPanel.open = true))}>
+          <Icon icon={mdiHelpCircleOutline} size="1.125em" aria-hidden={true} />
+          <span>{$t('frameleaf_help_panel_open')}</span>
+        </button>
+      {/if}
 
       <button type="button" role="menuitem" class="fl-item" onclick={() => void openSupport()}>
         <Icon icon={mdiLifebuoy} size="1.125em" aria-hidden={true} />

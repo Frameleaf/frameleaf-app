@@ -17,6 +17,8 @@ import { pruneExpiredOAuthRequests } from '$lib/frameleaf/auth-session-preferenc
  */
 export const DEVICE_PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'frameleaf-ui-theme',
+  // the look this browser last showed (look.svelte.ts)
+  'frameleaf-look',
   'frameleaf-thumbnail-size',
   'frameleaf-work-filenames',
   'frameleaf.rail.closedSections',

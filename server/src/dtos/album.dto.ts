@@ -7,6 +7,7 @@ import { HistoryBuilder } from 'src/decorators.js';
 import { AlbumTextCardResponseSchema } from 'src/dtos/album-order.dto.js';
 import { BulkIdErrorReasonSchema } from 'src/dtos/asset-ids.response.dto.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
+import { SubfolderRuleSchema } from 'src/dtos/library.dto.js';
 import { PartnerOriginSchema } from 'src/dtos/partner-origin.dto.js';
 import { SMART_ALBUM_BUILT_IN_KINDS } from 'src/dtos/system-config.dto.js';
 import { AlbumGroupResponseSchema } from 'src/dtos/user-group.dto.js';
@@ -93,7 +94,7 @@ const AddUsersSchema = z
   })
   .meta({ id: 'AddUsersDto' });
 
-const AlbumUserCreateSchema = z
+export const AlbumUserCreateSchema = z
   .object({
     userId: z.uuidv4().describe('User ID'),
     role: AlbumUserRoleSchema,
@@ -701,6 +702,28 @@ const AlbumFolderInsideSchema = z
   })
   .meta({ id: 'AlbumFolderInsideDto' });
 
+const AlbumFolderChoicesSchema = z.object(albumFolderChoiceFields).meta({ id: 'AlbumFolderChoicesDto' });
+
+const AlbumFoldersUndoSchema = z
+  .object({
+    choices: AlbumFolderChoicesSchema.nullable().describe(
+      "The album's own choices as they were; null when it had none and followed its library",
+    ),
+    library: z
+      .object({
+        choices: AlbumFolderChoicesSchema.nullable().describe(
+          "The library's choices as they were; null when it had none",
+        ),
+        subfolders: z
+          .record(FolderNameSchema, SubfolderRuleSchema)
+          .describe('Which folders inside an album had an album of their own, by the rules of the library'),
+      })
+      .meta({ id: 'AlbumFoldersLibraryUndoDto' })
+      .optional()
+      .describe('Only after `applyToLibrary`'),
+  })
+  .meta({ id: 'AlbumFoldersUndoDto' });
+
 const AlbumFoldersResponseSchema = z
   .object({
     libraryId: z.uuidv4().optional().describe("The library the album's folder is in; told only to its owner"),
@@ -728,6 +751,9 @@ const AlbumFoldersResponseSchema = z
     versionsChanged: z
       .boolean()
       .describe('The versions were worked out again just now, so a timeline read before this is out of date'),
+    undo: AlbumFoldersUndoSchema.optional()
+      .describe('Only after saving: what the save replaced. Send it to POST /albums/{id}/folders/undo to put it back')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
   })
   .meta({ id: 'AlbumFoldersResponseDto' });
 
@@ -801,6 +827,7 @@ export class AlbumStatsDto extends createZodDto(AlbumStatsSchema) {}
 export class AlbumStatsResponseDto extends createZodDto(AlbumStatsResponseSchema) {}
 export class AlbumIconCatalogueResponseDto extends createZodDto(AlbumIconCatalogueResponseSchema) {}
 export class AlbumFoldersResponseDto extends createZodDto(AlbumFoldersResponseSchema) {}
+export class AlbumFoldersUndoDto extends createZodDto(AlbumFoldersUndoSchema) {}
 export class AlbumFoldersUpdateDto extends createZodDto(AlbumFoldersUpdateSchema) {}
 export class AlbumVersionsDto extends createZodDto(AlbumVersionsQuerySchema) {}
 export class AlbumVersionsResponseDto extends createZodDto(AlbumVersionsResponseSchema) {}

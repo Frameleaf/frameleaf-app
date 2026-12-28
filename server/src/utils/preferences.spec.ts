@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { describe, expect, it } from 'vitest';
 import { UserPreferencesUpdateDto, mapPreferences } from 'src/dtos/user-preferences.dto.js';
 import { UserMetadataKey } from 'src/enum.js';
-import { UserMetadataItem } from 'src/types.js';
+import { LOOK_FEATURES, LOOK_SPOTS, LookLayout, LookSpot, UserMetadataItem } from 'src/types.js';
+import { USUAL_LOOK_LAYOUTS } from 'src/utils/look-layout.js';
 import {
   TRASH_REUPLOAD_WINDOW_MS,
   assertPreferencesRevision,
@@ -808,5 +809,137 @@ describe('top navigation visibility preferences', () => {
       clients: false,
       studio: true,
     });
+  });
+});
+
+describe('look preferences (Frameleaf 2.0)', () => {
+  it('starts in the classic design with the Everyday view and nothing opened', () => {
+    expect(mapPreferences(getPreferences([])).look).toEqual({
+      design: 'classic',
+      view: 'everyday',
+      used: [],
+      layouts: USUAL_LOOK_LAYOUTS,
+    });
+  });
+
+  it('stores only what differs from the defaults, and an update leaves the other choices alone', () => {
+    const chosen = mergePreferences(getPreferences([]), { look: { design: 'v2', used: ['studio'] } }, 'user');
+    expect(getPreferencesPartial(chosen)).toEqual({ look: { design: 'v2', used: ['studio'] } });
+
+    const advanced = mergePreferences(chosen, { look: { view: 'advanced' } }, 'user');
+    expect(advanced.look).toMatchObject({ design: 'v2', view: 'advanced', used: ['studio'] });
+  });
+
+  it('does not change which workspaces the top bar shows', () => {
+    const chosen = mergePreferences(
+      getPreferences([]),
+      { topNav: { studio: false }, look: { used: ['studio'] } },
+      'user',
+    );
+    expect(chosen.topNav.studio).toBe(false);
+  });
+
+  it('refuses an unknown design and a repeated workspace', () => {
+    expect(UserPreferencesUpdateDto.schema.safeParse({ look: { design: 'v3' } }).success).toBe(false);
+    expect(UserPreferencesUpdateDto.schema.safeParse({ look: { used: ['studio', 'studio'] } }).success).toBe(false);
+    expect(UserPreferencesUpdateDto.schema.safeParse({ look: { view: 'advanced', used: ['boards'] } }).success).toBe(
+      true,
+    );
+  });
+});
+
+describe('look layouts (Frameleaf 2.0)', () => {
+  const everyFeature = (layout: LookLayout) => LOOK_SPOTS.flatMap((spot) => layout.lists[spot]).toSorted();
+  const all = LOOK_FEATURES.toSorted();
+  const layoutsOf = (value: Record<string, unknown>) => mapPreferences(getPreferences(stored(value))).look!.layouts;
+  const listsOf = (part: Partial<Record<LookSpot, string[]>>) => ({
+    main: [],
+    shared: [],
+    explore: [],
+    foot: [],
+    bar: [],
+    used: [],
+    hidden: [],
+    ...part,
+  });
+
+  it('gives every feature one place in both views', () => {
+    expect(everyFeature(USUAL_LOOK_LAYOUTS.everyday)).toEqual(all);
+    expect(everyFeature(USUAL_LOOK_LAYOUTS.advanced)).toEqual(all);
+  });
+
+  it('keeps each feature once, drops unknown names, and sends a missing one to its usual place', () => {
+    const saved = {
+      lists: listsOf({ main: ['tags', 'tags', 'gone'], bar: ['tags'] }),
+      sectionOrder: ['explore', 'nonsense'],
+      albumsCount: 25,
+    };
+    const { everyday, advanced } = layoutsOf({ look: { layouts: { everyday: saved } } });
+    expect(everyFeature(everyday)).toEqual(all);
+    expect(everyday.lists.main[0]).toBe('tags');
+    expect(everyday.lists.bar).toEqual([]);
+    expect(everyday.sectionOrder).toEqual(['explore', 'albums', 'shared']);
+    expect(everyday).toMatchObject({ albumsCount: 25, spacesCount: 5, allAlbums: true });
+    expect(advanced).toEqual(USUAL_LOOK_LAYOUTS.advanced);
+  });
+
+  it('stops the top bar at five, and lets only workspaces wait to be used', () => {
+    const saved = {
+      lists: listsOf({ bar: ['trash', 'tags', 'tidy', 'people', 'places', 'memories'], used: ['explore', 'studio'] }),
+    };
+    const { advanced } = layoutsOf({ look: { layouts: { advanced: saved } } });
+    expect(advanced.lists.bar).toEqual(['trash', 'tags', 'tidy', 'people', 'places']);
+    expect(advanced.lists.used).toEqual(['studio']);
+    expect(advanced.lists.main).toContain('memories');
+    expect(advanced.lists.explore[0]).toBe('explore');
+    // their usual place, the top bar, is full
+    expect(advanced.lists.hidden).toEqual(['boards', 'clients']);
+  });
+
+  it('moves what the classic look hides to Search Only in both views, until a view is arranged', () => {
+    const classic = {
+      memories: { sidebarWeb: false },
+      people: { sidebarWeb: false },
+      sidebar: { trash: false, sharedSpaces: false, recentAlbums: false, allAlbums: false },
+      topNav: { studio: false },
+    };
+    const { everyday, advanced } = layoutsOf(classic);
+    for (const layout of [everyday, advanced]) {
+      expect(layout.lists.hidden).toEqual(['memories', 'studio', 'trash']);
+      expect(everyFeature(layout)).toEqual(all);
+      expect(layout).toMatchObject({ allAlbums: false, spacesCount: 0, recentAlbumsCount: 0 });
+    }
+    // Pets is still shown there, and it is the same page in 2.0.
+    expect(everyday.lists.main).toContain('people');
+
+    const usual = { ...classic, look: { layouts: { everyday: USUAL_LOOK_LAYOUTS.everyday } } };
+    expect(layoutsOf(usual).everyday).toEqual(USUAL_LOOK_LAYOUTS.everyday);
+    expect(layoutsOf(usual).advanced).toEqual(advanced);
+  });
+
+  it('counts Clients as hidden only once it has been started', () => {
+    expect(layoutsOf({}).advanced.lists.bar).toContain('clients');
+    expect(layoutsOf({ clients: { enabled: true }, topNav: { clients: false } }).advanced.lists.hidden).toEqual([
+      'clients',
+    ]);
+  });
+
+  it('saves one view tidied, leaves the other view and the classic choices alone, and keeps a count on its own', () => {
+    const before = getPreferences(stored({ sidebar: { trash: false } }));
+    const dto = UserPreferencesUpdateDto.schema.parse({
+      look: { layouts: { everyday: { lists: listsOf({ main: ['trash', 'trash', 'later'] }) } } },
+    });
+    const saved = getPreferencesPartial(mergePreferences(before, dto, 'user'));
+    expect(saved.sidebar?.trash).toBe(false);
+    expect(saved.look?.layouts?.advanced).toBeUndefined();
+    expect(everyFeature(saved.look!.layouts!.everyday as LookLayout)).toEqual(all);
+    expect(layoutsOf(saved).everyday.lists.main[0]).toBe('trash');
+
+    const counted = mergePreferences(
+      getPreferences(stored(saved)),
+      { look: { layouts: { everyday: { albumsCount: -1 } } } },
+      'user',
+    );
+    expect(mapPreferences(counted).look!.layouts.everyday).toEqual({ ...layoutsOf(saved).everyday, albumsCount: -1 });
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import tokens from '../../../../design/frameleaf/tokens.json';
 import brand from './brand-tokens.json';
+import { LOOK2_THEME_COLORS } from './theme-color';
 import {
   CONTROL_HEIGHT,
   DURATION,
@@ -38,6 +39,14 @@ const blockAfter = (sheet: string, opener: string) => {
   throw new Error(`unterminated ${opener}`);
 };
 
+const propertiesOf = (body: string) => {
+  const values = new Map<string, string>();
+  for (const [, name, value] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
+    values.set(name, value.trim());
+  }
+  return values;
+};
+
 /** Reads one rule's custom properties. `selector` must be the literal text in the sheet. */
 const declarations = (selector: string) => {
   const start = css.indexOf(`${selector} {`);
@@ -45,11 +54,7 @@ const declarations = (selector: string) => {
     throw new Error(`tokens.css is missing the rule ${selector}`);
   }
   const body = css.slice(start + selector.length + 2, css.indexOf('}', start));
-  const values = new Map<string, string>();
-  for (const [, name, value] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
-    values.set(name, value.trim());
-  }
-  return values;
+  return propertiesOf(body);
 };
 
 const themes = {
@@ -1012,4 +1017,77 @@ it('uses no --fl token that is never declared', () => {
       .map((match) => `${name}: ${match[1]}`),
   );
   expect(missing).toEqual([]);
+});
+
+/** Frameleaf 2.0 is a second set of values over the same tokens, held to the same rules. */
+describe('Frameleaf 2.0 theme contract', () => {
+  const look2 = readFileSync('src/lib/frameleaf/look2.css', 'utf8');
+  const second = {
+    dark: new Map([...themes.dark, ...propertiesOf(blockAfter(look2, "[data-look='2'].dark,"))]),
+    light: new Map([...themes.light, ...propertiesOf(blockAfter(look2, "[data-look='2']:not(.dark),"))]),
+  };
+  const color = (theme: 'dark' | 'light', name: string) => {
+    const value = second[theme].get(`--fl-${name}`);
+    expect(value, `missing --fl-${name} in the 2.0 ${theme} theme`).toMatch(/^#[0-9a-f]{6}$/);
+    return value as string;
+  };
+
+  for (const theme of ['dark', 'light'] as const) {
+    it(`keeps ${theme} text, marks and fills readable`, () => {
+      for (const surface of [...surfaces, 'overlay']) {
+        for (const foreground of [...foregrounds, 'subtle', 'accent-strong']) {
+          expect(
+            contrast(color(theme, foreground), color(theme, surface)),
+            `${foreground} on ${surface} (${theme})`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(
+          contrast(color(theme, 'border-strong'), color(theme, surface)),
+          `border-strong on ${surface} (${theme})`,
+        ).toBeGreaterThanOrEqual(brand.focus.nonTextContrast);
+      }
+      for (const [fill, onFill] of [...fillPairs, ['accent-hover', 'accent-text'], ['accent-pressed', 'accent-text']]) {
+        expect(
+          contrast(color(theme, fill), color(theme, onFill)),
+          `${onFill} on ${fill} (${theme})`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it(`keeps ${theme} text on the frosted material readable over any photo`, () => {
+      for (const behind of ['#000000', '#ffffff']) {
+        const material = composite(color(theme, 'panel'), behind, 0.72);
+        for (const foreground of ['text', 'on-material-muted', 'on-material-accent']) {
+          expect(
+            contrast(color(theme, foreground), material),
+            `${foreground} over ${behind} (${theme})`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+  }
+
+  it('changes nothing until the look is on', () => {
+    const rules = look2
+      .replaceAll(/\/\*[\S\s]*?\*\//g, '')
+      .replaceAll(/@font-face {[^}]*}/g, '')
+      .matchAll(/([^{};]+){[^{}]*}/g);
+    for (const [, selectors] of rules) {
+      for (const selector of selectors.split(',')) {
+        expect(selector.trim()).toMatch(/^\[data-look='2']/);
+      }
+    }
+  });
+
+  it('is on before the first paint, in its own canvas colour', () => {
+    const html = readFileSync('src/app.html', 'utf8');
+    expect(html).toContain("getItem('frameleaf-look')");
+    expect(html.indexOf("getItem('frameleaf-look')")).toBeLessThan(html.indexOf('%sveltekit.head%'));
+    for (const theme of ['dark', 'light'] as const) {
+      expect(LOOK2_THEME_COLORS[theme]).toBe(color(theme, 'canvas'));
+      expect(html).toMatch(
+        new RegExp(String.raw`html\[data-look='2'\]\.${theme} {\s*background-color: ${color(theme, 'canvas')};`),
+      );
+    }
+  });
 });

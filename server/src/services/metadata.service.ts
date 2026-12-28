@@ -13,6 +13,7 @@ import type { AssetRepository } from 'src/repositories/asset.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { JobOf, SystemMetadata } from 'src/types.js';
 import {
+  COMMUNITY_MATCH_SLICE,
   CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS,
   CONTENT_CREDENTIALS_BACKFILL_SLICE,
   LANDMARK_ICON_PACK,
@@ -549,6 +550,7 @@ export class MetadataService extends BaseService {
     if (!reverseGeocoding.enabled) {
       return JobStatus.Skipped;
     }
+    await this.matchCommunities();
     let after: string | undefined;
     for (;;) {
       jobSignal()?.throwIfAborted();
@@ -558,6 +560,24 @@ export class MetadataService extends BaseService {
         return JobStatus.Success;
       }
       after = last;
+      await sleep(PLACE_NAME_BACKFILL_PAUSE_MS);
+    }
+  }
+
+  /**
+   * FL-2487: finds the community of every photo taken before the current place data arrived. How far it has come is
+   * kept with that place data, so a stopped pass goes on where it was, and a finished one is not repeated.
+   */
+  private async matchCommunities(): Promise<void> {
+    for (;;) {
+      jobSignal()?.throwIfAborted();
+      const state = await this.systemMetadataRepository.get(SystemMetadataKey.CommunityState);
+      if (state?.after === undefined) {
+        return;
+      }
+      const { count, last } = await this.mapRepository.matchCommunities(state.after, COMMUNITY_MATCH_SLICE);
+      await this.mapRepository.advanceCommunityState(state, count < COMMUNITY_MATCH_SLICE ? undefined : last);
+      advanceJobProgress(count);
       await sleep(PLACE_NAME_BACKFILL_PAUSE_MS);
     }
   }

@@ -102,7 +102,7 @@ export async function resolveLocalizedPlaceNames(
   return results;
 }
 
-/** Populates `exifInfo.placeNamesLocalized` in place for located asset responses. */
+/** Populates `exifInfo.placeNamesLocalized` and `exifInfo.community` in place for located asset responses. */
 export async function applyLocalizedAssetPlaces<T extends Pick<AssetResponseDto, 'id' | 'exifInfo'>>(
   deps: Pick<
     PlaceLocalizationDeps,
@@ -128,6 +128,15 @@ export async function applyLocalizedAssetPlaces<T extends Pick<AssetResponseDto,
 
   for (const asset of located) {
     asset.exifInfo!.placeNamesLocalized = localized.get(asset.id) ?? null;
+  }
+
+  const communities = await deps.mapRepository.getAssetCommunities(located.map(({ id }) => id));
+  const communityOf = new Map(communities.map(({ assetId, name }) => [assetId, name]));
+  for (const asset of located) {
+    const community = communityOf.get(asset.id);
+    if (community) {
+      asset.exifInfo!.community = community;
+    }
   }
 
   return assets;

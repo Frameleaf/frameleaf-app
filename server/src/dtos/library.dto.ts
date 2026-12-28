@@ -40,6 +40,8 @@ const uniquePathListSchema = z
 // Folder Album & Library Configuration Schemas
 // ============================================================================
 
+export const SubfolderRuleSchema = z.enum(['join', 'own', 'skip']).meta({ id: 'FolderAlbumSubfolderRule' });
+
 const FolderAlbumOptionsSchema = z
   .object({
     shape: z
@@ -49,7 +51,7 @@ const FolderAlbumOptionsSchema = z
     level: z.int().min(1).max(3).describe('With shape level: how many folders down the albums start'),
     collectionsAbove: z.boolean().describe('With shape level above 1: the folders above the albums become collections'),
     subfolders: z
-      .record(z.string().min(1).max(255), z.enum(['join', 'own', 'skip']).meta({ id: 'FolderAlbumSubfolderRule' }))
+      .record(z.string().min(1).max(255), SubfolderRuleSchema)
       .refine((rules) => Object.keys(rules).length <= 200, 'At most 200 folder names')
       .describe(
         "Per name of a folder directly inside an album's folder, matched without regard to case: its photos join the album, get an album inside it, or none. A name left out joins (Export and Edits get an album inside)",

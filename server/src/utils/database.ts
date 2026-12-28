@@ -520,7 +520,7 @@ export function inSharedAlbum(eb: ExpressionBuilder<DB, 'asset'>, userId: string
 
 /**
  * Items in every one of `albumIds`. With `withSpaceContent`, a shared space holds what is linked into it as well as its
- * own items (FL-2279), as its members see it; a shared link reaches only the space's own items, so it never asks.
+ * own items (FL-2279), as its members see it; a search through a shared link finds only the space's own items.
  */
 export function inAlbums<O>(
   qb: SelectQueryBuilder<DB, 'asset', O>,
@@ -1015,6 +1015,24 @@ function petIdsPredicates(
   });
 }
 
+/** FL-2487: by the community's name. An item in no community matches `null` only, as one without a city does. */
+function communityPredicates(
+  eb: AssetExpressionBuilder,
+  filter: SearchFilterBranch['community'],
+): Expression<SqlBool>[] {
+  if (filter === undefined) {
+    return [];
+  }
+  const { eq, ...conditions } = filter;
+  const named = comparisonPredicates(eb, sql<string>`asset_community.name`, eq === null ? conditions : filter);
+  const community = (where: Expression<SqlBool>) =>
+    sql<SqlBool>`exists (select from asset_community where asset_community."assetId" = asset.id and ${where})`;
+  return [
+    ...(eq === null ? [eb.not(community(eb.lit(true)))] : []),
+    ...(named.length > 0 ? [community(eb.and(named))] : []),
+  ];
+}
+
 /** The photo of `asset_exif` was taken inside `user_place`. */
 export const insideUserPlace = sql<SqlBool>`(
   earth_box(ll_to_earth_public(user_place.latitude, user_place.longitude), user_place."radiusMeters")
@@ -1348,6 +1366,7 @@ function branchPredicates(
     ...existsPredicates(eb, branch.hasTags, tagAssetsOf),
     ...boolPredicates(branch.isPanorama, isPanoramaAsset),
     ...boolPredicates(branch.isScreenshot, isScreenshotAsset),
+    ...communityPredicates(eb, branch.community),
     ...comparisonPredicates(eb, 'asset_exif.city', branch.city),
     ...comparisonPredicates(eb, 'asset_exif.state', branch.state),
     ...comparisonPredicates(eb, 'asset_exif.country', branch.country),

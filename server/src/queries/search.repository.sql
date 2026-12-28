@@ -715,6 +715,30 @@ order by
 limit
   $9
 
+-- SearchRepository.searchCommunities
+select
+  "geodata_community"."name",
+  "geodata_community"."latitude",
+  "geodata_community"."longitude",
+  "geodata_community"."admin1Name",
+  "geodata_places"."name" as "city"
+from
+  "geodata_community"
+  left join "geodata_places" on "geodata_places"."id" = "geodata_community"."cityId"
+where
+  (
+    f_unaccent (geodata_community.name) %>> f_unaccent ($1)
+    or f_unaccent (geodata_community."alternateNames") %>> f_unaccent ($2)
+  )
+order by
+  least(
+    f_unaccent (geodata_community.name) <->>> f_unaccent ($3),
+    f_unaccent (geodata_community."alternateNames") <->>> f_unaccent ($4)
+  ),
+  "geodata_community"."id"
+limit
+  $5
+
 -- SearchRepository.getAssetsByCity
 with recursive
   "cte" as (
@@ -2527,6 +2551,29 @@ where
   and "deletedAt" is null
   and "city" is not null
   and "city" != $4
+
+-- SearchRepository.getCommunities
+select distinct
+  on ("asset_community"."name") "asset_community"."name"
+from
+  "asset_exif"
+  inner join "asset" on "asset"."id" = "asset_exif"."assetId"
+  inner join "asset_community" on "asset_community"."assetId" = "asset"."id"
+where
+  "ownerId" = any ($1::uuid[])
+  and (
+    "asset"."visibility" = 'timeline'
+    and not exists (
+      select
+        1
+      from
+        asset_lock
+      where
+        asset_lock."assetId" = "asset"."id"
+    )
+  )
+  and "asset"."libraryScope" in ($2, $3)
+  and "deletedAt" is null
 
 -- SearchRepository.getCameraMakes
 select distinct
@@ -8567,18 +8614,21 @@ commit
 
 -- SearchRepository.getPlaceNames
 select
-  "city",
-  "state",
-  "country",
-  min("assetId"::text) as id
+  asset_community.name as community,
+  city,
+  state,
+  country,
+  min(asset_exif."assetId"::text) as id
 from
   asset_exif
+  left join asset_community on asset_community."assetId" = asset_exif."assetId"
 where
-  coalesce("city", "state", "country") is not null
+  coalesce(asset_community.name, city, state, country) is not null
 group by
-  "city",
-  "state",
-  "country"
+  asset_community.name,
+  city,
+  state,
+  country
 
 -- SearchRepository.getLandmarkNames
 select
@@ -8912,48 +8962,55 @@ with
                 and observed.state = $41
               union all
               select
-                "assetId",
+                asset_exif."assetId",
                 4,
                 null::float8 as distance
               from
                 asset_exif
+                left join asset_community on asset_community."assetId" = asset_exif."assetId"
               where
                 (
-                  coalesce("city", ''),
-                  coalesce("state", ''),
-                  coalesce("country", '')
+                  coalesce("asset_community"."name", ''),
+                  coalesce("asset_exif"."city", ''),
+                  coalesce("asset_exif"."state", ''),
+                  coalesce("asset_exif"."country", '')
                 ) in (
                   select
                     *
                   from
-                    unnest($42::text[], $43::text[], $44::text[])
+                    unnest(
+                      $42::text[],
+                      $43::text[],
+                      $44::text[],
+                      $45::text[]
+                    )
                 )
               union all
               select
-                "assetId",
+                asset_exif."assetId",
                 128,
                 null::float8 as distance
               from
                 asset_exif
               where
                 (
-                  coalesce("model", ''),
-                  coalesce("make", ''),
-                  coalesce("lensModel", ''),
-                  coalesce("artist", ''),
-                  coalesce("copyright", ''),
-                  coalesce("title", '')
+                  coalesce("asset_exif"."model", ''),
+                  coalesce("asset_exif"."make", ''),
+                  coalesce("asset_exif"."lensModel", ''),
+                  coalesce("asset_exif"."artist", ''),
+                  coalesce("asset_exif"."copyright", ''),
+                  coalesce("asset_exif"."title", '')
                 ) in (
                   select
                     *
                   from
                     unnest(
-                      $45::text[],
                       $46::text[],
                       $47::text[],
                       $48::text[],
                       $49::text[],
-                      $50::text[]
+                      $50::text[],
+                      $51::text[]
                     )
                 )
               union all
@@ -8965,7 +9022,7 @@ with
                 asset_landmark
                 inner join asset on asset.id = asset_landmark."assetId"
               where
-                asset_landmark."landmarkId" = any ($51::text[])
+                asset_landmark."landmarkId" = any ($52::text[])
                 and (
                   asset_landmark.inference is null
                   or (
@@ -8981,8 +9038,8 @@ with
                             asset_lock."assetId" = "asset"."id"
                         )
                       )
-                      and "asset"."libraryScope" in ($52, $53)
-                      and "asset"."type" = $54
+                      and "asset"."libraryScope" in ($53, $54)
+                      and "asset"."type" = $55
                       and "asset"."deletedAt" is null
                       and not (
                         exists (
@@ -9232,8 +9289,8 @@ with
                                 asset_lock."assetId" = "donor"."id"
                             )
                           )
-                          and "donor"."libraryScope" in ($55, $56)
-                          and "donor"."type" = $57
+                          and "donor"."libraryScope" in ($56, $57)
+                          and "donor"."type" = $58
                           and "donor"."deletedAt" is null
                           and not (
                             exists (
@@ -9475,8 +9532,8 @@ with
                                       asset_lock."assetId" = "nearby"."id"
                                   )
                                 )
-                                and "nearby"."libraryScope" in ($58, $59)
-                                and "nearby"."type" = $60
+                                and "nearby"."libraryScope" in ($59, $60)
+                                and "nearby"."type" = $61
                                 and "nearby"."deletedAt" is null
                                 and not (
                                   exists (
@@ -9698,10 +9755,10 @@ with
                               smart_search donor_embedding
                               join smart_search target_embedding on target_embedding."assetId" = asset.id
                               and coalesce(
-                                $61::text::jsonb ->> "donor_embedding"."producerModelKey",
+                                $62::text::jsonb ->> "donor_embedding"."producerModelKey",
                                 "donor_embedding"."producerModelKey"
                               ) = coalesce(
-                                $62::text::jsonb ->> "target_embedding"."producerModelKey",
+                                $63::text::jsonb ->> "target_embedding"."producerModelKey",
                                 "target_embedding"."producerModelKey"
                               )
                             where
@@ -9733,18 +9790,18 @@ with
                   ) <= user_place."radiusMeters"
                 )
               where
-                user_place."ownerId" = $63::uuid
-                and user_place.id = any ($64::uuid[])
+                user_place."ownerId" = $64::uuid
+                and user_place.id = any ($65::uuid[])
             ) as every_hit
           group by
             id
         ) as "hit" on "hit"."id" = "asset"."id"
       where
-        "asset"."libraryScope" in ($65, $66)
+        "asset"."libraryScope" in ($66, $67)
         and (
-          "asset"."ownerId" = any ($67::uuid[])
+          "asset"."ownerId" = any ($68::uuid[])
           and (
-            "asset"."ownerId" = $68::uuid
+            "asset"."ownerId" = $69::uuid
             or (
               "asset"."deletedAt" is null
               and "asset"."visibility" in ('timeline', 'hidden')
@@ -9760,10 +9817,10 @@ with
             where
               asset_lock."assetId" = "asset"."id"
           )
-          or "asset"."ownerId" = $69::uuid
+          or "asset"."ownerId" = $70::uuid
         )
         and (
-          "asset"."ownerId" = $70::uuid
+          "asset"."ownerId" = $71::uuid
           or "asset"."deletedAt" is null
         )
         and not (
@@ -9784,7 +9841,7 @@ with
     select
       count(*) filter (
         where
-          kinds & $71::int <> 0
+          kinds & $72::int <> 0
       ) as total,
       count(*) filter (
         where
@@ -9832,16 +9889,16 @@ with
       distance,
       "fileCreatedAt",
       case
-        when kinds & $72::int & 1 <> 0
-        and distance <= $73::float8 then 0
-        when kinds & $74::int & 6 <> 0 then 1
-        when kinds & $75::int & 1 <> 0 then 2
+        when kinds & $73::int & 1 <> 0
+        and distance <= $74::float8 then 0
+        when kinds & $75::int & 6 <> 0 then 1
+        when kinds & $76::int & 1 <> 0 then 2
         else 3
       end as tier
     from
       matched
     where
-      kinds & $76::int <> 0
+      kinds & $77::int <> 0
   ),
   placed as (
     select
@@ -9865,13 +9922,13 @@ with
     from
       placed
     where
-      (tier, position, id) > ($77::int, $78::float8, $79::uuid)
+      (tier, position, id) > ($78::int, $79::float8, $80::uuid)
     order by
       tier,
       position,
       id
     limit
-      $80
+      $81
   )
 select
   counts.*,
@@ -10049,15 +10106,16 @@ select
           0
       ) as cut
   ) as folder,
-  "asset_exif"."city",
-  "asset_exif"."state",
-  "asset_exif"."country",
-  "asset_exif"."model",
-  "asset_exif"."make",
-  "asset_exif"."lensModel",
-  "asset_exif"."artist",
-  "asset_exif"."copyright",
-  "asset_exif"."title",
+  "asset_community"."name" as "community",
+  "asset_exif"."city" as "city",
+  "asset_exif"."state" as "state",
+  "asset_exif"."country" as "country",
+  "asset_exif"."model" as "model",
+  "asset_exif"."make" as "make",
+  "asset_exif"."lensModel" as "lensModel",
+  "asset_exif"."artist" as "artist",
+  "asset_exif"."copyright" as "copyright",
+  "asset_exif"."title" as "title",
   array(
     select distinct
       "personGroupId"::text
@@ -10894,5 +10952,6 @@ select
 from
   asset
   left join asset_exif on asset_exif."assetId" = asset.id
+  left join asset_community on asset_community."assetId" = asset.id
 where
   asset.id = any ($39::uuid[])

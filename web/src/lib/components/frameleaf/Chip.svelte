@@ -46,7 +46,7 @@
     color: var(--fl-text);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-pill);
+    border-radius: var(--fl-shape-chip, var(--fl-radius-pill));
   }
   /* Selection is an accent job; the accompanying label still states the condition. */
   .chip.selected {

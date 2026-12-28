@@ -3379,6 +3379,30 @@ function runOuterServiceSuite() {
       });
       expect(deps.job.queue).not.toHaveBeenCalled();
     }
+    it('gives back what a save replaced, and puts it back again (FL-2485)', async () => {
+      const raw = { folders: { RAW: 'section' as const }, versions: 'each' as const, prefer: [] };
+      const choices = { folders: { RAW: 'with' as const }, versions: 'one' as const, prefer: [] };
+      mocks.album.getFolderAlbumsFollowingLibrary.mockResolvedValue([]);
+      mocks.album.getFolderAlbumLink.mockResolvedValue(link({ displayChoices: null }));
+      await expect(sut.updateFolders(authStub.admin, albumId, choices)).resolves.toMatchObject({
+        undo: { choices: null },
+      });
+
+      mocks.album.getFolderAlbumLink.mockResolvedValue(link({ displayChoices: raw, libraryDisplay: null }));
+      const { undo } = await sut.updateFolders(authStub.admin, albumId, { ...choices, applyToLibrary: true });
+      expect(undo).toEqual({ choices: raw, library: { choices: null, subfolders: {} } });
+
+      const saved = link({ displayChoices: null, libraryDisplay: choices });
+      mocks.album.getFolderAlbumLink.mockResolvedValue(saved);
+      await sut.undoFolders(authStub.admin, albumId, undo!);
+      expect(mocks.album.setLibraryFolderChoices).toHaveBeenLastCalledWith(libraryId, null);
+      expect(mocks.album.setFolderAlbumChoices).toHaveBeenLastCalledWith(saved.id, raw);
+    });
+    it('lets only the library owner undo folder choices (FL-2485)', async () => {
+      mocks.album.getFolderAlbumLink.mockResolvedValue(link({ libraryOwnerId: newUuid() }));
+      await expect(sut.undoFolders(authStub.admin, albumId, { choices: null })).rejects.toThrow(ForbiddenException);
+      expect(mocks.album.setFolderAlbumChoices).not.toHaveBeenCalled();
+    });
     it('lists the folders with the photographer defaults and works the versions out', runCase_166);
     async function runCase_166() {
       const deps = mocks;

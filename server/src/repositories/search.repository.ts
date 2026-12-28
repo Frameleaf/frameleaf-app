@@ -3,6 +3,7 @@ import { Kysely, NotNull, OrderByDirection, SelectQueryBuilder, Selectable, Shal
 import { InjectKysely } from 'nestjs-kysely';
 import z from 'zod';
 import type { LibraryViewScope } from 'src/enum.js';
+import type { CommunityTables } from 'src/schema/tables/asset-community.table.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import type { SearchLine } from 'src/utils/search-relevance.js';
@@ -281,6 +282,10 @@ export interface GetCitiesOptions extends GetStatesOptions {
   state?: string;
 }
 
+export interface GetCommunitiesOptions extends GetCitiesOptions {
+  city?: string;
+}
+
 export interface GetCameraModelsOptions {
   make?: string;
   lensModel?: string;
@@ -382,6 +387,10 @@ export type MatchEvidence = PlaceNames &
   };
 
 /** How many of the nearest photos a first page of smart search ranks. */
+/** Where a place, camera or credit is kept: the community in a table of its own, the others in `asset_exif`. */
+const nameRef = (column: string) =>
+  sql.ref<string | null>(column === 'community' ? 'asset_community.name' : `asset_exif.${column}`);
+
 const SMART_SEARCH_LEAD_CANDIDATES = 300;
 
 /** The farthest candidate, when there is one more than the cap. */
@@ -966,6 +975,33 @@ export class SearchRepository {
       .execute();
   }
 
+  /** The communities of that name, each with the city it is in. */
+  @GenerateSql({ params: [DummyValue.STRING, DummyValue.NUMBER] })
+  searchCommunities(name: string, limit: number) {
+    return this.db
+      .withTables<CommunityTables>()
+      .selectFrom('geodata_community')
+      .leftJoin('geodata_places', 'geodata_places.id', 'geodata_community.cityId')
+      .select([
+        'geodata_community.name',
+        'geodata_community.latitude',
+        'geodata_community.longitude',
+        'geodata_community.admin1Name',
+        'geodata_places.name as city',
+      ])
+      .where(
+        sql<boolean>`(f_unaccent(geodata_community.name) %>> f_unaccent(${name})
+          or f_unaccent(geodata_community."alternateNames") %>> f_unaccent(${name}))`,
+      )
+      .orderBy(
+        sql`least(f_unaccent(geodata_community.name) <->>> f_unaccent(${name}),
+          f_unaccent(geodata_community."alternateNames") <->>> f_unaccent(${name}))`,
+      )
+      .orderBy('geodata_community.id')
+      .limit(limit)
+      .execute();
+  }
+
   searchPlacesByLocalName(lang: string, spellings: string[]) {
     const matches = spellings.map((spelling) => sql`f_unaccent(name_row.name) %>> f_unaccent(${spelling})`);
     const distances = spellings.map((spelling) => sql`f_unaccent(name_row.name) <->>> f_unaccent(${spelling})`);
@@ -1243,6 +1279,22 @@ export class SearchRepository {
     return rows.map((row) => row.city!);
   }
 
+  @GenerateSql({ params: [[DummyValue.UUID], {}] })
+  async getCommunities(
+    userIds: string[],
+    { country, state, city, ...options }: GetCommunitiesOptions & SearchSuggestionPrivacyOptions,
+  ): Promise<string[]> {
+    const rows = await this.suggestibleExif(userIds, options)
+      .innerJoin('asset_community', 'asset_community.assetId', 'asset.id')
+      .select('asset_community.name')
+      .distinctOn('asset_community.name')
+      .$if(Boolean(country), (qb) => qb.where('country', '=', country!))
+      .$if(Boolean(state), (qb) => qb.where('state', '=', state!))
+      .$if(Boolean(city), (qb) => qb.where('city', '=', city!))
+      .execute();
+    return rows.map(({ name }) => name);
+  }
+
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING, DummyValue.STRING] })
   async getCameraMakes(
     userIds: string[],
@@ -1441,10 +1493,10 @@ export class SearchRepository {
   @GenerateSql()
   async getPlaceNames(): Promise<(PlaceNames & { id: string })[]> {
     const { rows } = await sql<PlaceNames & { id: string }>`
-      select ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}, min("assetId"::text) as id
-      from asset_exif
-      where coalesce(${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}) is not null
-      group by ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}
+      select asset_community.name as community, city, state, country, min(asset_exif."assetId"::text) as id
+      from asset_exif left join asset_community on asset_community."assetId" = asset_exif."assetId"
+      where coalesce(asset_community.name, city, state, country) is not null
+      group by asset_community.name, city, state, country
     `.execute(this.db);
     return rows;
   }
@@ -1479,10 +1531,13 @@ export class SearchRepository {
 
   /** The photos on which these names are written together. */
   private withNames<T extends string>(kind: number, columns: readonly T[], names: Record<T, string | null>[]) {
-    const written = columns.map((column) => sql`coalesce(${sql.ref(column)}, '')`);
+    const written = columns.map((column) => sql`coalesce(${nameRef(column)}, '')`);
     const wanted = columns.map((column) => sql`${names.map((name) => name[column] ?? '')}::text[]`);
-    return sql`select "assetId", ${sql.lit(kind)}, null::float8 as distance
-      from asset_exif where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
+    const communities = columns.some((column) => column === 'community')
+      ? sql`left join asset_community on asset_community."assetId" = asset_exif."assetId"`
+      : sql``;
+    return sql`select asset_exif."assetId", ${sql.lit(kind)}, null::float8 as distance
+      from asset_exif ${communities} where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
   }
 
   /** Where each kind found the words, before any of it is checked against what the viewer may see. */
@@ -1558,7 +1613,7 @@ export class SearchRepository {
         personIds: [DummyValue.UUID],
         petIds: [DummyValue.UUID],
         places: {
-          names: [{ city: DummyValue.STRING, state: null, country: null }],
+          names: [{ community: null, city: DummyValue.STRING, state: null, country: null }],
           landmarkIds: [DummyValue.STRING],
           userPlaceIds: [DummyValue.UUID],
         },
@@ -1666,7 +1721,7 @@ export class SearchRepository {
   ) {
     const { rows } = await sql<MatchEvidence>`
       select asset.id, asset_exif.description, ${namedFolderSql(hits.mediaLocation)} as folder,
-        ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql.ref(`asset_exif.${column}`)))},
+        ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql`${nameRef(column)} as ${sql.ref(column)}`))},
         array(select distinct "personGroupId"::text from asset_face
           where asset_face."assetId" = asset.id and "personGroupId" = ${anyUuid(hits.personIds)}
             and "deletedAt" is null and "isVisible" is true) as "personIds",
@@ -1685,6 +1740,7 @@ export class SearchRepository {
           select asset_print_back."searchText" from asset_print_back where asset_print_back."frontAssetId" = asset.id
         ) as read(text) where text is not null) as texts
       from asset left join asset_exif on asset_exif."assetId" = asset.id
+        left join asset_community on asset_community."assetId" = asset.id
       where asset.id = ${anyUuid(ids)}
     `.execute(this.db);
     return new Map(rows.map((row) => [row.id, row]));
@@ -1695,18 +1751,24 @@ export class SearchRepository {
     userIds: string[],
     options: SearchSuggestionPrivacyOptions = {},
   ) {
-    return this.db
-      .selectFrom('asset_exif')
+    return this.suggestibleExif(userIds, options)
       .select(field)
       .distinctOn(field)
+      .where(field, 'is not', null)
+      .where(field, '!=', '');
+  }
+
+  /** The photos whose details may be suggested to this viewer. */
+  private suggestibleExif(userIds: string[], options: SearchSuggestionPrivacyOptions) {
+    return this.db
+      .withTables<CommunityTables>()
+      .selectFrom('asset_exif')
       .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
       .where('ownerId', '=', anyUuid(userIds))
       .where(isTimelineVisible('asset', options.revealLockedOwnerId))
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where('deletedAt', 'is', null)
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .where(field, 'is not', null)
-      .where(field, '!=', '');
+      .$call((qb) => withHiddenContentFilter(qb, options));
   }
 }
 

@@ -507,7 +507,7 @@ function runDownloadServiceSpecs() {
       const auth = { ...authStub.admin, hideNsfwAssets: true };
       mocks.user.getMetadata.mockResolvedValue([]);
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1']));
-      mocks.downloadRepository.downloadAlbumId.mockReturnValue(
+      mocks.downloadRepository.downloadAlbumIds.mockReturnValue(
         downloadStream([
           { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
           { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
@@ -516,7 +516,7 @@ function runDownloadServiceSpecs() {
 
       await expect(sut.getDownloadInfo(auth, { albumId: 'album-1' })).resolves.toEqual(downloadResponse);
 
-      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
+      expect(mocks.downloadRepository.downloadAlbumIds).toHaveBeenCalledWith(['album-1'], {
         excludeNsfw: true,
         othersRulesViewerId: auth.user.id,
         withSpaceContent: true,
@@ -527,7 +527,7 @@ function runDownloadServiceSpecs() {
       const auth = authStub.adminWithElevatedPermission;
       mocks.user.getMetadata.mockResolvedValue([]);
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1']));
-      mocks.downloadRepository.downloadAlbumId.mockReturnValue(
+      mocks.downloadRepository.downloadAlbumIds.mockReturnValue(
         downloadStream([
           { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
           { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
@@ -536,12 +536,33 @@ function runDownloadServiceSpecs() {
 
       await expect(sut.getDownloadInfo(auth, { albumId: 'album-1' })).resolves.toEqual(downloadResponse);
 
-      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
+      expect(mocks.downloadRepository.downloadAlbumIds).toHaveBeenCalledWith(['album-1'], {
         lockedOwnerId: auth.user.id,
         othersRulesViewerId: auth.user.id,
         withSpaceContent: true,
       });
     });
+    it('takes several albums in one download, each checked and named once (FL-2485)', async () => {
+      mocks.user.getMetadata.mockResolvedValue([]);
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1', 'album-2']));
+      mocks.downloadRepository.downloadAlbumIds.mockReturnValue(downloadStream([]));
+
+      await sut.getDownloadInfo(authStub.admin, { albumId: 'album-1', albumIds: ['album-2', 'album-1'] });
+
+      expect(mocks.downloadRepository.downloadAlbumIds).toHaveBeenCalledWith(
+        ['album-1', 'album-2'],
+        expect.objectContaining({ withSpaceContent: true }),
+      );
+    });
+
+    it('refuses several albums when one of them may not be downloaded (FL-2485)', async () => {
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1']));
+      await expect(sut.getDownloadInfo(authStub.admin, { albumIds: ['album-1', 'album-2'] })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mocks.downloadRepository.downloadAlbumIds).not.toHaveBeenCalled();
+    });
+
     it('should filter timeline downloads when NSFW hiding is active', async () => {
       const auth = { ...authStub.admin, hideNsfwAssets: true };
       mocks.user.getMetadata.mockResolvedValue([]);
@@ -759,7 +780,7 @@ describe('FL-826 download formats', () => {
 
     it('includes the sub-albums when downloading an album through a shared link with sub-albums enabled', async () => {
       mocks.access.album.checkSharedLinkAccess.mockResolvedValue(new Set(['album-1']));
-      mocks.downloadRepository.downloadAlbumId.mockImplementation(async function* () {});
+      mocks.downloadRepository.downloadAlbumIds.mockImplementation(async function* () {});
 
       await sut.getDownloadInfo(
         {
@@ -769,8 +790,8 @@ describe('FL-826 download formats', () => {
         { albumId: 'album-1' },
       );
 
-      expect(mocks.downloadRepository.downloadAlbumId).toHaveBeenCalledWith(
-        'album-1',
+      expect(mocks.downloadRepository.downloadAlbumIds).toHaveBeenCalledWith(
+        ['album-1'],
         expect.objectContaining({ subAlbumsOf: authStub.adminSharedLink.user.id, withSpaceContent: false }),
       );
     });
@@ -1132,7 +1153,7 @@ function buildDownloadInfoCoreCases(ctx: DownloadCtx): SpecEntry[] {
         const { service, deps } = ctx();
         deps.user.getMetadata.mockResolvedValue([]);
         deps.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-1']));
-        deps.downloadRepository.downloadAlbumId.mockReturnValue(
+        deps.downloadRepository.downloadAlbumIds.mockReturnValue(
           downloadStream([
             { id: 'asset-1', livePhotoVideoId: null, size: 100_000 },
             { id: 'asset-2', livePhotoVideoId: null, size: 5000 },
@@ -1142,7 +1163,7 @@ function buildDownloadInfoCoreCases(ctx: DownloadCtx): SpecEntry[] {
           downloadResponse,
         );
         expect(deps.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-1']));
-        expect(deps.downloadRepository.downloadAlbumId).toHaveBeenCalledWith('album-1', {
+        expect(deps.downloadRepository.downloadAlbumIds).toHaveBeenCalledWith(['album-1'], {
           othersRulesViewerId: authStub.admin.user.id,
           withSpaceContent: true,
         });

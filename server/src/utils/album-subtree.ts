@@ -26,15 +26,6 @@ const isShareablePath = (root: RawBuilder<unknown>, album: RawBuilder<unknown>, 
       )
   )`;
 
-/** The sub-albums (without `root`) that sharing `root` with its sub-albums reaches, as a subquery of ids. */
-export const shareableSubAlbumIds = (root: RawBuilder<unknown>, owner: RawBuilder<unknown>) => sql<string>`(
-  select below.id_descendant
-  from album_closure below
-  where below.id_ancestor = ${root}
-    and below.id_descendant <> ${root}
-    and ${isShareablePath(root, sql.ref('below.id_descendant'), owner)}
-)`;
-
 /**
  * `root` and, where `include` holds, the sub-albums a link of `owner` reaches below it. A subquery of ids that does not
  * depend on the item, so a query starts from the albums' items and never walks the library.
@@ -54,6 +45,28 @@ export const sharedAlbumIds = (
     and ${isShareablePath(root, sql.ref('below.id_descendant'), owner)}
 )`;
 
+/** The albums linked into the space `space` that share something, with the sub-albums each link brings, as rows of ids. */
+const albumsInSpace = (space: RawBuilder<unknown>, where: RawBuilder<boolean> = sql<boolean>`true`) => sql<string>`
+  select linked.id
+  from shared_space_album link
+  cross join lateral ${sharedAlbumIds(
+    sql.ref('link.linkedAlbumId'),
+    sql.ref('link.linkedById'),
+    sql<boolean>`link."includeSubAlbums"`,
+  )} linked
+  where link."albumId" = ${space}
+    and link."includeSubAlbums" is not null
+    and ${where}
+    and exists (
+      select 1 from album root
+      inner join album_user root_owner on root_owner."albumId" = root.id
+      where root.id = link."linkedAlbumId"
+        and root_owner."userId" = link."linkedById"
+        and root_owner.role = 'owner'
+        and root."deletedAt" is null
+        and not root."isLocked"
+    )`;
+
 /**
  * FL-2279: the albums whose items `album` holds, as a subquery of ids. For a shared space that is the space itself and
  * every album its owner linked into it since FL-2070, with the sub-albums the link brings; these are the albums the
@@ -63,24 +76,47 @@ export const sharedAlbumIds = (
 export const albumContentIds = (album: RawBuilder<unknown>) => sql<string>`(
   select ${album} as id
   union all
-  select linked.id
-  from shared_space_album link
-  cross join lateral ${sharedAlbumIds(
-    sql.ref('link.linkedAlbumId'),
-    sql.ref('link.linkedById'),
-    sql<boolean>`link."includeSubAlbums"`,
-  )} linked
-  where link."albumId" = ${album}
-    and link."includeSubAlbums" is not null
-    and exists (
-      select 1 from album root
-      inner join album_user root_owner on root_owner."albumId" = root.id
-      where root.id = link."linkedAlbumId"
-        and root_owner."userId" = link."linkedById"
-        and root_owner.role = 'owner'
-        and root."deletedAt" is null
-        and not root."isLocked"
-    )
+  ${albumsInSpace(album)}
+)`;
+
+/**
+ * FL-2485: the albums a public link of `owner` to `root` reaches, as a subquery of ids. Where `include` holds that is
+ * the sub-albums below `root` or, when `root` is a shared space, the albums `owner` put in it themselves: a link never
+ * shows the public an album somebody else keeps in the space. A Locked space passes nothing on.
+ */
+export const linkAlbumIds = (
+  root: RawBuilder<unknown>,
+  owner: RawBuilder<unknown>,
+  include: RawBuilder<boolean> = sql<boolean>`true`,
+) => sql<string>`(
+  select own.id from ${sharedAlbumIds(root, owner, include)} own
+  union all
+  ${albumsInSpace(
+    root,
+    sql<boolean>`${include} and link."linkedById" = ${owner} and exists (
+      select 1 from album space where space.id = link."albumId" and space."deletedAt" is null and not space."isLocked"
+    )`,
+  )}
+)`;
+
+/**
+ * What a visitor of a link to `linkAlbum` sees in `album`, one of the albums the link reaches: a space can hold an album
+ * without its sub-albums, and those stay out when the album is opened by itself.
+ */
+export const linkAlbumContentIds = (
+  album: RawBuilder<unknown>,
+  linkAlbum: RawBuilder<unknown>,
+  owner: RawBuilder<unknown>,
+) => sql<string>`(
+  select inside.id from ${linkAlbumIds(album, owner)} inside
+  where inside.id in ${linkAlbumIds(linkAlbum, owner)}
+)`;
+
+/** `albumContentIds` of several albums at once. */
+export const albumsContentIds = (albumIds: string[]) => sql<string>`(
+  select unnest(${albumIds}::uuid[]) as id
+  union all
+  ${albumsInSpace(sql`any(${albumIds}::uuid[])`)}
 )`;
 
 /** The surrounding query's `asset` is in one of these albums. */
@@ -88,7 +124,7 @@ export const assetInAlbums = (albumIds: RawBuilder<string>) => sql<boolean>`asse
   select album_asset."assetId" from album_asset where album_asset."albumId" in ${albumIds}
 )`;
 
-/** Whether the link of the surrounding `shared_link` row covers sub-albums. */
+/** Whether the link of the surrounding `shared_link` row covers sub-albums, or the albums in a shared space. */
 export const linkIncludesSubAlbums = () => sql<boolean>`exists (
   select 1 from shared_link_option
   where shared_link_option."sharedLinkId" = shared_link.id and shared_link_option."includeSubAlbums"

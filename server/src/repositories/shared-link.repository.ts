@@ -22,7 +22,7 @@ import { SharedLinkActivityTable } from 'src/schema/tables/shared-link-activity.
 import { SharedLinkOptionTable } from 'src/schema/tables/shared-link-option.table.js';
 import { SharedLinkUploadTable } from 'src/schema/tables/shared-link-upload.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
-import { assetInAlbums, linkIncludesSubAlbums, shareableSubAlbumIds, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { assetInAlbums, linkAlbumContentIds, linkAlbumIds, linkIncludesSubAlbums } from 'src/utils/album-subtree.js';
 import { anyUuid, asUuid, isPrintBack, withHiddenContentFilter } from 'src/utils/database.js';
 import { isNotLocked } from 'src/utils/locked.js';
 
@@ -112,7 +112,7 @@ const selectAlbumLinkAssets = (eb: ExpressionBuilder<DB, 'shared_link'>, options
     .selectFrom('asset')
     .where(
       assetInAlbums(
-        sharedAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
+        linkAlbumIds(sql.ref('shared_link.albumId'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
       ),
     )
     .where('asset.deletedAt', 'is', null)
@@ -181,7 +181,7 @@ export class SharedLinkRepository {
                   .selectAll('asset')
                   .where(
                     assetInAlbums(
-                      sharedAlbumIds(sql.ref('album.id'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
+                      linkAlbumIds(sql.ref('album.id'), sql.ref('shared_link.userId'), linkIncludesSubAlbums()),
                     ),
                   )
                   .where('asset.deletedAt', 'is', null)
@@ -349,7 +349,7 @@ export class SharedLinkRepository {
     return this.getSharedLinks(id);
   }
 
-  /** Lists sub-albums reachable from an album link when `includeSubAlbums` is enabled. */
+  /** Lists the sub-albums, or the albums in a shared space, a link reaches when `includeSubAlbums` is enabled. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
   async getSubAlbums(
     albumId: string,
@@ -359,7 +359,7 @@ export class SharedLinkRepository {
     const visibleSubAlbumAssetQuery = (eb: ExpressionBuilder<DB, 'album'>) =>
       eb
         .selectFrom('asset')
-        .where(assetInAlbums(sharedAlbumIds(sql.ref('album.id'), asUuid(ownerId))))
+        .where(assetInAlbums(linkAlbumContentIds(sql.ref('album.id'), asUuid(albumId), asUuid(ownerId))))
         .where('asset.deletedAt', 'is', null)
         .where(isNotLocked('asset'))
         .where(sql<boolean>`not ${isPrintBack('asset')}`)
@@ -391,14 +391,17 @@ export class SharedLinkRepository {
           .limit(1)
           .as('fallbackThumbnailAssetId'),
       )
-      .where('album.id', 'in', shareableSubAlbumIds(asUuid(albumId), asUuid(ownerId)))
+      .where('album.id', 'in', linkAlbumIds(asUuid(albumId), asUuid(ownerId)))
+      .where('album.id', '!=', albumId)
       .orderBy('album.sortOrder', (ob) => ob.asc().nullsLast())
       .orderBy('album.createdAt', 'desc')
       .execute();
 
+    // an album in a space sits in its owner's own tree; the visitor is told only of parents the link reaches
+    const reached = new Set(rows.map(({ id }) => id));
     return rows.map((row) => ({
       id: row.id,
-      parentId: row.parentId,
+      parentId: row.parentId && reached.has(row.parentId) ? row.parentId : albumId,
       albumName: row.albumName,
       description: row.description,
       kind: row.kind as AlbumKind,

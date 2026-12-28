@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -294,6 +294,34 @@ describe('SearchService.searchEverywhere', () => {
     const art = await search('art');
     expect(idsOf(art)).toEqual([home]);
     expect(reasons(art, home)).toEqual([{ kind: 'places', text: 'Artist cabin' }]);
+  });
+
+  it('finds photos by the community they were taken in, alone or with its city', async () => {
+    const { photo, search, unlocked, lock } = await setup();
+    const { photo: photoOfOther } = await setup();
+    const inCommunity = async (take: typeof photo, name: string, communityId: number) => {
+      const assetId = await take({}, { city: 'Calgary', state: 'Alberta', country: 'Canada' });
+      await sql`insert into asset_community ("assetId", "communityId", name)
+        values (${assetId}, ${communityId}, ${name})`.execute(db);
+      return assetId;
+    };
+    const bowness = await inCommunity(photo, 'Bowness', 1);
+    const inglewood = await inCommunity(photo, 'Inglewood', 2);
+    const secret = await inCommunity(photo, 'Bowness', 1);
+    await lock(secret);
+    await inCommunity(photoOfOther, 'Bowness', 1);
+
+    for (const words of ['bowness', 'bown', 'Bowness Calgary']) {
+      const result = await search(words);
+      expect(idsOf(result), words).toEqual([bowness]);
+      expect(counts(result), words).toEqual({ places: 1 });
+      expect(reasons(result, bowness), words).toEqual([{ kind: 'places', text: 'Bowness' }]);
+    }
+    expect(new Set(idsOf(await search('bowness', {}, unlocked)))).toEqual(new Set([bowness, secret]));
+
+    const city = await search('calgary');
+    expect(new Set(idsOf(city))).toEqual(new Set([bowness, inglewood]));
+    expect(reasons(city, bowness)).toEqual([{ kind: 'places', text: 'Calgary' }]);
   });
 
   it('pages without a repeat or a gap, also when photos arrive in between', async () => {

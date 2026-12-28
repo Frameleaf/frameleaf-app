@@ -171,6 +171,7 @@ const PlacesResponseSchema = z
     name: z.string().describe('Place name'),
     latitude: doubleNumber().describe('Latitude coordinate'),
     longitude: doubleNumber().describe('Longitude coordinate'),
+    city: z.string().optional().describe('The city the place is a community of. Absent when it is no community'),
     admin1name: z.string().optional().describe('Administrative level 1 name (state/province)'),
     admin2name: z.string().optional().describe('Administrative level 2 name (county/district)'),
     placeNamesLocalized: PlaceNamesLocalizedSchema.optional().describe(
@@ -208,6 +209,7 @@ export enum SearchSuggestionType {
   COUNTRY = 'country',
   STATE = 'state',
   CITY = 'city',
+  COMMUNITY = 'community',
   CAMERA_MAKE = 'camera-make',
   CAMERA_MODEL = 'camera-model',
   CAMERA_LENS_MODEL = 'camera-lens-model',
@@ -223,6 +225,7 @@ const SearchSuggestionRequestSchema = z
     type: SearchSuggestionTypeSchema,
     country: z.string().optional().describe('Filter by country'),
     state: z.string().optional().describe('Filter by state/province'),
+    city: z.string().optional().describe('Filter by city (communities only)'),
     make: z.string().optional().describe('Filter by camera make'),
     model: z.string().optional().describe('Filter by camera model'),
     lensModel: z.string().optional().describe('Filter by lens model'),
@@ -410,6 +413,8 @@ const searchFilterBranchShape = {
   isPanorama: BoolFilterSchema,
   // FL-349: localized screenshot filenames or camera-less PNGs.
   isScreenshot: BoolFilterSchema,
+  // FL-2487: the community inside a city; `city` beside it tells two of one name apart
+  community: StringFilterNullableSchema,
   city: StringFilterNullableSchema,
   state: StringFilterNullableSchema,
   country: StringFilterNullableSchema,

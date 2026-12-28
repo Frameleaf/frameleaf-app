@@ -1,7 +1,7 @@
-import { setOAuthContinue } from '$lib/frameleaf/auth-session-preference';
+import { recordOAuthRequest, restoreOAuthRequest, setOAuthContinue } from '$lib/frameleaf/auth-session-preference';
 import { load } from './+page';
 
-const auth = vi.hoisted(() => ({ authenticated: false }));
+const auth = vi.hoisted(() => ({ authenticated: false, user: { id: 'admin-1' } }));
 vi.mock('@frameleaf/sdk', () => ({ getPublicConfig: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/utils/i18n', () => ({ getFormatter: vi.fn().mockResolvedValue((key: string) => key) }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: auth }));
@@ -16,6 +16,7 @@ const at = (path: string) => new URL(path, location.origin).href;
 describe('the sign-in page load (FL-80)', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
     auth.authenticated = false;
   });
 
@@ -32,6 +33,18 @@ describe('the sign-in page load (FL-80)', () => {
       status: 307,
       location: at('/albums?from=share'),
     });
+  });
+
+  it('lets a signed-in person finish signing in again, once, when this browser asked for it', async () => {
+    setOAuthContinue(at('/admin'));
+    auth.authenticated = true;
+    recordOAuthRequest('https://provider.test/authorize?state=again', undefined, true);
+    recordOAuthRequest('https://provider.test/authorize?state=ordinary');
+    await expect(open('?code=abc&state=again')).resolves.toMatchObject({ signedInUserId: 'admin-1' });
+    await expect(open('?code=abc&state=ordinary')).rejects.toMatchObject({ status: 307 });
+    // the callback page takes the record before it exchanges the code
+    restoreOAuthRequest('/auth/login?code=abc&state=again');
+    await expect(open('?code=abc&state=again')).rejects.toMatchObject({ status: 307, location: at('/admin') });
   });
 
   it('hands the stored continuation to the callback page', async () => {

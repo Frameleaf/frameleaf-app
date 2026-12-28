@@ -8,6 +8,7 @@
   import { clearOAuthContinue } from '$lib/frameleaf/auth-session-preference';
   import { installFrameleafKit } from '$lib/frameleaf/kit-bridge';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { heroNavigation, installHeroIntent, sectionCrossfade } from '$lib/frameleaf/motion';
   import { installSearchShortcuts } from '$lib/frameleaf/search-shortcuts';
   import { sessionAccess, trackSessionModals } from '$lib/frameleaf/session-access.svelte';
@@ -42,11 +43,12 @@
     TooltipProvider,
     type Translations as UiTranslations,
   } from '@frameleaf/ui';
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { get } from 'svelte/store';
   import '../app.css';
   import '$lib/frameleaf/tokens.css';
+  import '$lib/frameleaf/look2.css';
   import CustomStyles from './CustomStyles.svelte';
   import ErrorLayout from './ErrorLayout.svelte';
   import NavigationLoadingBar from './NavigationLoadingBar.svelte';
@@ -96,7 +98,16 @@
     (navigation) => viewerZoomTransition(navigation) ?? heroNavigation(navigation) ?? sectionCrossfade(navigation),
   );
 
-  $effect(() => applyThemeColor(themeManager.value === Theme.Dark ? 'dark' : 'light'));
+  $effect(() => applyThemeColor(themeManager.value === Theme.Dark ? 'dark' : 'light', look.isV2));
+
+  $effect(() => look.apply());
+
+  $effect(() => {
+    if (authManager.authenticated) {
+      const { url } = page;
+      untrack(() => look.openFrom(url));
+    }
+  });
 
   $effect(() => {
     setLocale($locale);

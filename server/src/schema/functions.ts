@@ -425,6 +425,71 @@ export const asset_exif_landmark_match = plpgsqlTrigger(
     END`,
 );
 
+/**
+ * FL-2487: the community (`geodata_community.id`) around a place whose recorded city is `city`: the nearest one within
+ * 2 km. There is none when `city` is not the city found there, so a city someone typed never gets a community that
+ * contradicts it, and none when a neighbouring town is nearer than another city's community. 25 km is
+ * `reverseGeocodeMaxDistance`.
+ */
+export const community_at = registerFunction({
+  name: 'community_at',
+  arguments: ['latitude double precision', 'longitude double precision', 'city character varying'],
+  returnType: 'integer',
+  language: 'SQL',
+  behavior: 'stable',
+  parallel: 'safe',
+  body: `
+    SELECT c.id
+    FROM (
+      SELECT g.id, g."cityId", public.earth_distance(
+        public.ll_to_earth_public($1, $2), public.ll_to_earth_public(g.latitude, g.longitude)) AS distance
+      FROM public.geodata_community g
+      WHERE public.earth_box(public.ll_to_earth_public($1, $2), 2000)
+        OPERATOR(public.@>) public.ll_to_earth_public(g.latitude, g.longitude)
+      ORDER BY distance, g.id
+      LIMIT 1
+    ) c
+    CROSS JOIN LATERAL (
+      SELECT p.id, p.name, public.earth_distance(
+        public.ll_to_earth_public($1, $2), public.ll_to_earth_public(p.latitude, p.longitude)) AS distance
+      FROM public.geodata_places p
+      WHERE public.earth_box(public.ll_to_earth_public($1, $2), 25000)
+        OPERATOR(public.@>) public.ll_to_earth_public(p.latitude, p.longitude)
+      ORDER BY distance
+      LIMIT 1
+    ) town
+    WHERE c.distance <= 2000 AND town.name = $3 AND (c."cityId" = town.id OR c.distance < town.distance)
+  `,
+});
+
+/** FL-2487: keeps `asset_community` in step with an item's coordinates and city. */
+export const asset_exif_community_match = plpgsqlTrigger(
+  'asset_exif_community_match',
+  `
+    BEGIN
+      IF TG_OP = 'UPDATE' AND OLD.latitude IS NOT DISTINCT FROM NEW.latitude
+        AND OLD.longitude IS NOT DISTINCT FROM NEW.longitude AND OLD.city IS NOT DISTINCT FROM NEW.city THEN
+        RETURN NULL;
+      END IF;
+      IF TG_OP = 'INSERT' AND (NEW.latitude IS NULL OR NEW.longitude IS NULL OR NEW.city IS NULL) THEN
+        RETURN NULL;
+      END IF;
+      BEGIN
+        IF TG_OP <> 'INSERT' THEN
+          DELETE FROM public.asset_community WHERE "assetId" = NEW."assetId";
+        END IF;
+        INSERT INTO public.asset_community ("assetId", "communityId", name)
+        SELECT NEW."assetId", g.id, g.name
+        FROM public.geodata_community g
+        WHERE g.id = public.community_at(NEW.latitude, NEW.longitude, NEW.city)
+        ON CONFLICT DO NOTHING;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'asset_exif_community_match: %', SQLERRM;
+      END;
+      RETURN NULL;
+    END`,
+);
+
 /** Cycle guard for the album closure tree behind AlbumService.validateAndReparent. */
 export const album_parent_cycle_check = plpgsqlTrigger(
   'album_parent_cycle_check',

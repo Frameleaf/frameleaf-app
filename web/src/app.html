@@ -25,6 +25,21 @@
     <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon-180.png" />
 
+    <!-- FL-2480: the look this browser last showed, before first paint (look.svelte.ts). -->
+    <script>
+      (() => {
+        try {
+          const [design, view] = (localStorage.getItem('frameleaf-look') ?? '').split(' ');
+          if (design === 'v2') {
+            document.documentElement.dataset.look = '2';
+            document.documentElement.dataset.view = view === 'advanced' ? 'advanced' : 'everyday';
+          }
+        } catch {
+          // Storage blocked: the classic look.
+        }
+      })();
+    </script>
+
     <!-- FL-983: apply the system-font preference before first paint and skip preloading the bundled font. -->
     <script>
       (() => {
@@ -36,6 +51,9 @@
         }
         if (useSystemFont) {
           document.documentElement.dataset.font = 'system';
+          return;
+        }
+        if (document.documentElement.dataset.look === '2') {
           return;
         }
         const preload = document.createElement('link');
@@ -95,6 +113,11 @@
           if (!isDark) {
             document.querySelector('meta[name="theme-color"]:not([media])')?.setAttribute('content', '#f3f5f6');
           }
+          if (document.documentElement.dataset.look === '2') {
+            document
+              .querySelector('meta[name="theme-color"]:not([media])')
+              ?.setAttribute('content', isDark ? '#0b1115' : '#f5f2ec');
+          }
         } catch {
           // Keep default dark shell if early theme bootstrap fails.
         }
@@ -115,6 +138,14 @@
 
       html.light {
         background-color: #f3f5f6;
+      }
+
+      html[data-look='2'].dark {
+        background-color: #0b1115;
+      }
+
+      html[data-look='2'].light {
+        background-color: #f5f2ec;
       }
 
       html,

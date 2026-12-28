@@ -5,7 +5,7 @@ import { FeedItemKind } from 'src/dtos/feed.dto.js';
 import { AlbumKind, SharedSpaceEventType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { FeedTables } from 'src/schema/tables/asset-reaction.table.js';
-import { linkIncludesSubAlbums, sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { linkAlbumIds, linkIncludesSubAlbums } from 'src/utils/album-subtree.js';
 import { hiddenByOwnerRules, hiddenContentOrOthersRules, isPrintBack } from 'src/utils/database.js';
 import { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { isDefaultVisible } from 'src/utils/locked.js';
@@ -308,7 +308,7 @@ export class FeedRepository {
   }
 
   /**
-   * Live public links that show the item: links to it, and album links whose album (or a sub-album the link
+   * Live public links that show the item: links to it, and album links whose album (or another album the link
    * reaches) holds it. Upload-only and expired links show nothing; nor does any link a Locked or rule-hidden item.
    */
   async countSharingLinks(assetId: string): Promise<number> {
@@ -327,7 +327,7 @@ export class FeedRepository {
             where link_asset."sharedLinkId" = shared_link.id and link_asset."assetId" = asset.id)
           or (album.id is not null and exists (select 1 from album_asset in_album
             where in_album."assetId" = asset.id
-              and in_album."albumId" in ${sharedAlbumIds(sql.ref('album.id'), sql.ref('shared_link.userId'), linkIncludesSubAlbums())}))
+              and in_album."albumId" in ${linkAlbumIds(sql.ref('album.id'), sql.ref('shared_link.userId'), linkIncludesSubAlbums())}))
         )
     `.execute(this.db);
     return rows[0]?.count ?? 0;

@@ -442,6 +442,11 @@ const TOOLS: Record<string, string> = {
   pets: 'pets',
   bestPhotos: 'best',
 };
+const WORKSPACES: Record<string, Translations> = {
+  boards: 'frameleaf_pro_title',
+  studio: 'frameleaf_studio_title',
+  clients: 'frameleaf_photography',
+};
 const SIDEBAR_SECTIONS: Record<string, Translations> = { shared: 'shared', explore: 'explore', albums: 'albums' };
 const toolWords = Object.fromEntries(
   Object.entries(TOOLS).flatMap(([path, id]) => [
@@ -616,6 +621,21 @@ export const PREFERENCE_WORDS: Readonly<Record<string, Words>> = Object.freeze({
         ? value.map((section) => $t(SIDEBAR_SECTIONS[section])).join(', ')
         : undefined,
   },
+  'look.design': {
+    label: 'frameleaf_look_design',
+    values: { classic: 'frameleaf_look_classic', v2: 'frameleaf_look_v2' },
+  },
+  'look.view': {
+    label: 'frameleaf_look_view',
+    values: { everyday: 'frameleaf_look_everyday', advanced: 'frameleaf_look_advanced' },
+  },
+  'look.used': {
+    label: 'frameleaf_look_used',
+    values: ($t, value) =>
+      Array.isArray(value) && value.every((workspace) => Object.hasOwn(WORKSPACES, workspace))
+        ? value.map((workspace) => $t(WORKSPACES[workspace])).join(', ')
+        : undefined,
+  },
   'topNav.boards': { label: 'frameleaf_words_top_nav_boards' },
   'topNav.clients': { label: 'frameleaf_words_top_nav_clients' },
   'topNav.studio': { label: 'frameleaf_words_top_nav_studio' },
@@ -658,6 +678,7 @@ const PREFERENCE_PAGES: Pages = {
   clients: FEATURES,
   'memories.autoMovies': null,
   'memories.weeklyRecapPush': null,
+  'look.layouts': FEATURES,
   sidebar: FEATURES,
   topNav: FEATURES,
   'albums.defaultAssetOrder': LOOK,
