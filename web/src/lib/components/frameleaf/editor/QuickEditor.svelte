@@ -106,6 +106,7 @@
     changeDraft,
     draftBase,
     rebaseDraft,
+    replayDraft,
     createDraft,
     geometryIsDefault,
     initialRecipe,
@@ -465,7 +466,8 @@
           }
         }
       }
-      draft = rebaseDraft(draft, start, false);
+      const early = draft;
+      draft = rebaseDraft(early, start, false);
       opened = start;
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
       // the version the editor has now (App.jsx keeps one edit across the editor and Studio).
@@ -476,7 +478,8 @@
         kept?.base === plainBase ? plainBase : draftBase(asset.ownerId, start),
       );
       if (resumed.status === 'resumed') {
-        draft = { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) };
+        // what was changed while the versions loaded goes on top of the draft, one undo away
+        draft = replayDraft(early, { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) });
         // A draft left on the earlier Restore tool resumes on Enhance, where restoration now lives.
         const resumedTool = resumed.tool === 'restore' ? 'enhance' : resumed.tool;
         if (tools.some((item) => item.id === resumedTool) || resumedTool === 'versions' || resumedTool === 'masks') {
