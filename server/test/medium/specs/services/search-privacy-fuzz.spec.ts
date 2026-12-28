@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
+  EverywhereSearchDto,
   LargeAssetSearchDto,
   MetadataSearchDto,
   RandomSearchDto,
@@ -24,13 +25,17 @@ import {
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MapRepository } from 'src/repositories/map.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SearchService } from 'src/services/search.service.js';
 import { checkAccess } from 'src/utils/access.js';
@@ -50,7 +55,7 @@ import { getActiveForkKyselyDB as getKyselyDB } from 'test/utils.js';
  *   viewer cannot read (per the real access checks) is absent from every response body and every
  *   log line: results, facet labels and covers, histogram buckets;
  * - statistics, facets and histogram agree on the total, and paging with the cursor returns
- *   exactly that many distinct assets;
+ *   exactly that many distinct assets; Search Everywhere counts and pages its own the same way;
  * - anything refused is refused as a client error (validation, 400, 401, 403), never a crash.
  *
  * Replay a failure with FUZZ_SEED=<seed>.
@@ -79,11 +84,15 @@ const setup = () =>
     real: [
       AccessRepository,
       AssetRepository,
+      ConfigRepository,
       DatabaseRepository,
+      MapRepository,
       SearchRepository,
       PartnerRepository,
       PersonRepository,
+      SystemMetadataRepository,
       TagRepository,
+      UserRepository,
     ],
     mock: [LoggingRepository],
   });
@@ -352,6 +361,29 @@ describe('search privacy fuzz (FL-137 QA-101)', () => {
       expectNoEvidence(randomItems, strings, `random ${context}`);
       expect(facets.total, `facets total ${context}`).toBe(statistics.value.total);
       expect(histogram.total, `histogram total ${context}`).toBe(statistics.value.total);
+
+      // Search Everywhere (FL-2483): every item has "fz" in its file name and "City" as its place, "Make" as its camera.
+      if (actor !== 'link') {
+        const found = new Set<string>();
+        let after: string | undefined;
+        let total: number;
+        const query = gen.pick(['fz-', 'City', 'Make', 'fz City']);
+        do {
+          const everywhere = await sut.searchEverywhere(
+            auth,
+            EverywhereSearchDto.schema.parse({ query, filter, size: 3, ...(after && { cursor: after }) }),
+          );
+          expectNoEvidence(everywhere, strings, `everywhere ${query} ${context}`);
+          for (const { asset } of everywhere.items) {
+            expect(found.has(asset.id), `everywhere duplicate ${query} ${context}`).toBe(false);
+            found.add(asset.id);
+          }
+          total = everywhere.total;
+          after = everywhere.nextCursor ?? undefined;
+        } while (after);
+        expect(found.size, `everywhere count ${query} ${context}`).toBe(total);
+        expect(total, `everywhere total ${query} ${context}`).toBeLessThanOrEqual(statistics.value.total);
+      }
 
       // Page through with the cursor, size 1 to 3, and replay each cursor once.
       const size = 1 + Math.floor(random() * 3);
