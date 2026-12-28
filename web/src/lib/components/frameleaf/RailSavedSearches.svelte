@@ -31,6 +31,7 @@
    */
   let {
     iconOnly = false,
+    // eslint-disable-next-line no-useless-assignment
     current = $bindable(false),
   }: {
     iconOnly?: boolean;

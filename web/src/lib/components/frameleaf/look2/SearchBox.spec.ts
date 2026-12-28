@@ -133,12 +133,15 @@ describe('SearchBox (FL-2484)', () => {
     await waitFor(() => expect(sdkMock.searchEverywhere).toHaveBeenCalled());
     await fireEvent.keyDown(input, { key: 'ArrowUp' });
     const chosen = () => screen.getAllByRole('option').find((row) => row.getAttribute('aria-selected') === 'true')!;
-    const before = chosen().textContent;
+    const before = chosen().textContent.trim();
     arrive(
-      answer({ items: [{ asset: { id: 'photo', originalFileName: 'beach.jpg', type: 'IMAGE' }, matches: [] }] as never }),
+      answer({
+        items: [{ asset: { id: 'photo', originalFileName: 'beach.jpg', type: 'IMAGE' }, matches: [] }] as never,
+      }),
     );
     await waitFor(() => expect(document.querySelector('.fl2-hits img')).not.toBeNull());
-    expect(chosen().textContent).toBe(before);
+    // The row gains its count once the answer is in.
+    expect(chosen().textContent).toContain(before);
   });
 
   it('drops the count of the words before when a search fails', async () => {

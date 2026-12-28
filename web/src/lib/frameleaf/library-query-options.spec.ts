@@ -1,7 +1,12 @@
 import { AssetTypeEnum, AssetVisibility, ImageEnrichmentFilter } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
-import { libraryCounting, searchQueryForTimeline, timelineQueryOptions, viewInLibraryHref } from './library-query-options';
+import {
+  libraryCounting,
+  searchQueryForTimeline,
+  timelineQueryOptions,
+  viewInLibraryHref,
+} from './library-query-options';
 import { readLibraryView } from './library-session';
 
 const query = (filter: DiscoveryQuery['filter'], text = ''): DiscoveryQuery => ({

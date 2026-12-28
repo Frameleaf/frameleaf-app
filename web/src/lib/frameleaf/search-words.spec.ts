@@ -7,7 +7,13 @@ describe('labelOptions (FL-2484)', () => {
     const { nameFor } = labelOptions(
       ((key: string) => key) as never,
       'en',
-      { ...emptyFilterPanelOptions(), people: [{ id: 'p1', name: '' }, { id: 'p2', name: 'Jamie' }] } as never,
+      {
+        ...emptyFilterPanelOptions(),
+        people: [
+          { id: 'p1', name: '' },
+          { id: 'p2', name: 'Jamie' },
+        ],
+      } as never,
       {},
     );
     expect(nameFor!('personIds', 'p1')).toBe('no_name');

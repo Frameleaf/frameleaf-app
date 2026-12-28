@@ -14,13 +14,12 @@ import { mdiAccountGroupOutline, mdiCameraBurst, mdiFolderOutline, mdiHeartOutli
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
 import { careAttention } from '$lib/frameleaf/care-attention.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
 import { resetIconCatalogueCache } from '$lib/frameleaf/icon-catalogue';
-import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { look } from '$lib/frameleaf/look.svelte';
 import { RAIL_CLOSED_SECTIONS_KEY } from '$lib/frameleaf/navigation';
 import { providePhotoSelection, startPhotoDrag } from '$lib/frameleaf/photo-drag';

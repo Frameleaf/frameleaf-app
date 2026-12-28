@@ -163,7 +163,7 @@
       return;
     }
     const kept = countedKey === key ? untrack(() => facets) : {};
-    const missing = needed.filter((field) => !kept[field]);
+    const missing = needed.filter((field) => kept[field] === undefined);
     if (missing.length === 0) {
       return;
     }
@@ -171,8 +171,8 @@
     const { signal } = controller;
     const timer = setTimeout(() => {
       const [body, like] = JSON.parse(key) as [Parameters<typeof loadPaletteFacets>[0], LibraryCounting];
-      const count = (search: typeof body, fields: SearchFacetField[]) =>
-        fields.length > 0 ? loadPaletteFacets(search, signal, EVERY_VALUE, fields, like) : {};
+      const count = async (search: typeof body, fields: SearchFacetField[]) =>
+        fields.length > 0 ? await loadPaletteFacets(search, signal, EVERY_VALUE, fields, like) : {};
       Promise.all([
         count(
           body,
