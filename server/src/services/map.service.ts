@@ -11,6 +11,7 @@ import {
   MapPlaceResponseDto,
   MapThenAndNowDto,
   MapThenAndNowResponseDto,
+  MapTownResponseDto,
 } from 'src/dtos/map-place.dto.js';
 import {
   MapClusterDto,
@@ -181,6 +182,16 @@ export class MapService extends BaseService {
     };
   }
 
+  /** The towns the viewer has photos in, and the communities inside them. */
+  async getTowns(auth: AuthDto): Promise<MapTownResponseDto[]> {
+    const rows = await this.mapRepository.getTowns(auth.user.id, getHiddenContentQueryOptions(auth));
+    const localized = await this.localizeMarkerPlaces(
+      auth,
+      rows.map((row) => ({ ...row, id: row.coverAssetId })),
+    );
+    return localized.map(({ id: _, ...town }) => town);
+  }
+
   /** Everything one place's own page shows. A place without visible photos answers with none, whatever the reason. */
   async getPlace(auth: AuthDto, dto: MapPlaceDto): Promise<MapPlaceResponseDto> {
     const place = (await this.resolvePlace(auth, dto))!;
@@ -242,10 +253,10 @@ export class MapService extends BaseService {
     return reverseGeocoding.enabled;
   }
 
-  /** The place a request chose, or undefined when it chose none. A community joins here (FL-2487). */
+  /** The place a request chose, or undefined when it chose none. */
   private async resolvePlace(
     auth: AuthDto,
-    { landmarkId, namedPlaceId, city, state, country }: MapPlaceDto,
+    { landmarkId, namedPlaceId, city, state, country, community }: MapPlaceDto,
   ): Promise<{ name: string; scope: PlaceScope } | undefined> {
     if (landmarkId !== undefined) {
       const landmark = (await this.landmarksEnabled()) ? await this.mapRepository.getLandmark(landmarkId) : undefined;
@@ -263,7 +274,9 @@ export class MapService extends BaseService {
       const { name, latitude, longitude, radiusMeters } = place;
       return { name, scope: { circle: { latitude, longitude, radiusMeters } } };
     }
-    return city === undefined ? undefined : { name: city, scope: { city, state, country } };
+    return city === undefined
+      ? undefined
+      : { name: community ?? city, scope: { city, state, country, community } };
   }
 
   private async buildQueryScope(auth: AuthDto, filters: MapMarkerDto) {

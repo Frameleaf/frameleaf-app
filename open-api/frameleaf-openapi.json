@@ -45515,6 +45515,17 @@
             }
           },
           {
+            "name": "community",
+            "required": false,
+            "in": "query",
+            "description": "With city: only this community inside it, such as Bowness in Calgary",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
             "name": "country",
             "required": false,
             "in": "query",
@@ -46077,7 +46088,7 @@
     },
     "/map/place": {
       "get": {
-        "description": "Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.",
+        "description": "Retrieve what one attraction, town, community or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.",
         "operationId": "getMapPlace",
         "parameters": [
           {
@@ -46085,6 +46096,17 @@
             "required": false,
             "in": "query",
             "description": "A town or city, as photos name it",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "community",
+            "required": false,
+            "in": "query",
+            "description": "With city: only this community inside it, such as Bowness in Calgary",
             "schema": {
               "minLength": 1,
               "maxLength": 200,
@@ -46356,6 +46378,17 @@
             }
           },
           {
+            "name": "community",
+            "required": false,
+            "in": "query",
+            "description": "With city: only this community inside it, such as Bowness in Calgary",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
             "name": "country",
             "required": false,
             "in": "query",
@@ -46439,6 +46472,50 @@
           }
         ],
         "summary": "Retrieve photos of the same spot years apart",
+        "tags": [
+          "Map"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "map.read"
+      }
+    },
+    "/map/towns": {
+      "get": {
+        "description": "Retrieve every town the caller has photos in, and every community inside one, with how many photos and videos, a cover and when the last was taken. Most photographed first.",
+        "operationId": "getMapTowns",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MapTownResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve towns and communities",
         "tags": [
           "Map"
         ],
@@ -151404,6 +151481,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "community": {
+            "description": "With city: only this community inside it, such as Bowness in Calgary",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "country": {
             "description": "With city: its country",
             "maxLength": 200,
@@ -152224,6 +152307,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "community": {
+            "description": "With city: only this community inside it, such as Bowness in Calgary",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "country": {
             "description": "With city: its country",
             "maxLength": 200,
@@ -152617,6 +152706,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "community": {
+            "description": "With city: only this community inside it, such as Bowness in Calgary",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
           "country": {
             "description": "With city: its country",
             "maxLength": 200,
@@ -152720,6 +152815,74 @@
           "state",
           "then",
           "years"
+        ],
+        "type": "object"
+      },
+      "MapTownResponseDto": {
+        "properties": {
+          "assetCount": {
+            "description": "Photos and videos there",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "city": {
+            "type": "string"
+          },
+          "community": {
+            "description": "The community inside the city; null for the city as a whole",
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "description": "Country name",
+            "nullable": true,
+            "type": "string"
+          },
+          "coverAssetId": {
+            "description": "One of them, the best for a cover",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "lastTakenAt": {
+            "description": "Local time of the last, encoded as UTC",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Where the cover was taken",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Where the cover was taken",
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "placeNamesLocalized": {
+            "$ref": "#/components/schemas/PlaceNamesLocalizedDto",
+            "description": "City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise"
+          },
+          "state": {
+            "description": "State/Province name",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetCount",
+          "city",
+          "community",
+          "country",
+          "coverAssetId",
+          "lastTakenAt",
+          "latitude",
+          "longitude",
+          "state"
         ],
         "type": "object"
       },

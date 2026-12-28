@@ -2252,6 +2252,120 @@ from
   matched
   left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
 
+-- MapRepository.getTowns
+with
+  matched as materialized (
+    (
+      select
+        "asset"."id" as "assetId",
+        "asset"."localDateTime",
+        "asset"."width",
+        "asset"."height",
+        "asset_exif"."latitude",
+        "asset_exif"."longitude",
+        "asset_exif"."city",
+        "asset_exif"."state",
+        "asset_exif"."country",
+        asset."dateAccuracy" is null
+        and (
+          not (
+            "asset"."fileCreatedAt" > now() + interval '24 hours'
+            or ("asset"."localDateTime" at time zone 'UTC')::date = any ('{1970-01-01,1980-01-01,2000-01-01}'::date[])
+          )
+          or coalesce(
+            (
+              select
+                'dateTimeOriginal' = any (date_check_exif."lockedProperties")
+              from
+                asset_exif date_check_exif
+              where
+                date_check_exif."assetId" = "asset"."id"
+            ),
+            false
+          )
+        ) as "dated"
+      from
+        "asset"
+        inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"
+      where
+        "asset"."ownerId" = $1
+        and (
+          "asset"."visibility" = 'timeline'
+          and not exists (
+            select
+              1
+            from
+              asset_lock
+            where
+              asset_lock."assetId" = "asset"."id"
+          )
+        )
+        and "asset"."libraryScope" in ($2, $3)
+        and "asset"."deletedAt" is null
+        and "asset_exif"."city" is not null
+    )
+  ),
+  town as (
+    select
+      city,
+      state,
+      country,
+      asset_community.name as community,
+      count(*)::int as "assetCount",
+      (
+        array_agg(
+          matched."assetId"
+          order by
+            asset_best_photo_score.score is not null desc,
+            coalesce(
+              matched.width::float / nullif(matched.height, 0),
+              1.5
+            ) >= 0.9 desc,
+            asset_best_photo_score.score desc nulls last,
+            matched."localDateTime" desc,
+            matched."assetId"
+        )
+      ) [1] as "coverAssetId",
+      max("localDateTime") filter (
+        where
+          dated
+      ) as last
+    from
+      matched
+      left join asset_community on asset_community."assetId" = matched."assetId"
+      left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
+    group by
+      grouping sets (
+        (city, state, country),
+        (city, state, country, asset_community.name)
+      )
+    having
+      grouping(asset_community.name) = 1
+      or asset_community.name is not null
+  )
+select
+  town.city,
+  town.state,
+  town.country,
+  town.community,
+  town."assetCount",
+  town."coverAssetId",
+  asset_exif.latitude,
+  asset_exif.longitude,
+  to_char(
+    town.last at time zone 'UTC',
+    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+  ) as "lastTakenAt"
+from
+  town
+  inner join asset_exif on asset_exif."assetId" = town."coverAssetId"
+order by
+  town."assetCount" desc,
+  town.city,
+  town.state,
+  town.country,
+  town.community nulls first
+
 -- MapRepository.getLandmark
 select
   "id",

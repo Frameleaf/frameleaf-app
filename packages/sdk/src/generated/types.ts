@@ -17395,6 +17395,28 @@ export type MapThenAndNowPhotoDto = {
   localDateTime: string;
 };
 
+export type MapTownResponseDto = {
+  /** Photos and videos there */
+  assetCount: number;
+  city: string;
+  /** The community inside the city; null for the city as a whole */
+  community: string | null;
+  /** Country name */
+  country: string | null;
+  /** One of them, the best for a cover */
+  coverAssetId: string;
+  /** Local time of the last, encoded as UTC */
+  lastTakenAt: string | null;
+  /** Where the cover was taken */
+  latitude: number | null;
+  /** Where the cover was taken */
+  longitude: number | null;
+  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
+  placeNamesLocalized?: PlaceNamesLocalizedDto;
+  /** State/Province name */
+  state: string | null;
+};
+
 export type MediaConnectionListDto = {
   connections: MediaConnectionResponseDto[];
 };
@@ -32278,6 +32300,8 @@ export type MachineLearningHardwareQueryDto = {
 export type MapAttractionsDto = {
   /** A town or city, as photos name it */
   city?: string;
+  /** With city: only this community inside it, such as Bowness in Calgary */
+  community?: string;
   /** With city: its country */
   country?: string;
   /** An attraction or park, by its id in the landmark list */
@@ -32369,6 +32393,8 @@ export type MapOutlinesDto = {
 export type MapPlaceDto = {
   /** A town or city, as photos name it */
   city?: string;
+  /** With city: only this community inside it, such as Bowness in Calgary */
+  community?: string;
   /** With city: its country */
   country?: string;
   /** An attraction or park, by its id in the landmark list */
@@ -32389,6 +32415,8 @@ export type MapReverseGeocodeDto = {
 export type MapThenAndNowDto = {
   /** A town or city, as photos name it */
   city?: string;
+  /** With city: only this community inside it, such as Bowness in Calgary */
+  community?: string;
   /** With city: its country */
   country?: string;
   /** An attraction or park, by its id in the landmark list */

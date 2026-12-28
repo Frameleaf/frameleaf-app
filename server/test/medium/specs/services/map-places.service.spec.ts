@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetLockReason, AssetType, AssetVisibility, MemoryType, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -744,6 +744,47 @@ describe('Places page (FL-2488)', () => {
         expect(revealed.assetCount).toBe(2);
         expect(revealed.visits[0].assetIds).toContain(locked);
       }
+    });
+  });
+
+  describe('towns and communities', () => {
+    const inCommunity = (assetId: string, name: string, communityId = 1) =>
+      sql`insert into asset_community ("assetId", "communityId", name) values (${assetId}, ${communityId}, ${name})
+        on conflict ("assetId") do update set name = excluded.name`.execute(db);
+
+    it('lists each town whole and each community inside it, and opens a community as a place', async () => {
+      const { sut, auth, photo } = await setup();
+      const bowness = await photo({ at: home, on: '2021-06-01' });
+      await inCommunity(bowness, 'Bowness');
+      const elsewhere = await photo({ at: home, on: '2019-06-01' });
+      const banffPhoto = await photo({ at: banff, on: '2018-06-01', city: 'Banff' });
+      const sameName = await photo({ at: banff, on: '2017-06-01', city: 'Banff' });
+      await inCommunity(sameName, 'Bowness', 2);
+      await photo({ at: far, city: null });
+
+      const towns = await sut.getTowns(auth);
+      expect(towns.map(({ city, community, assetCount }) => [city, community, assetCount])).toEqual([
+        ['Banff', null, 2],
+        ['Calgary', null, 2],
+        ['Banff', 'Bowness', 1],
+        ['Calgary', 'Bowness', 1],
+      ]);
+      expect(towns[1]).toMatchObject({ country: 'Canada', latitude: home[0], lastTakenAt: '2021-06-01T12:00:00.000Z' });
+      expect([bowness, elsewhere]).toContain(towns[1].coverAssetId);
+      expect([banffPhoto, sameName]).toContain(towns[0].coverAssetId);
+
+      const place = await sut.getPlace(auth, { city: 'Calgary', country: 'Canada', community: 'Bowness' });
+      expect(place).toMatchObject({ name: 'Bowness', assetCount: 1, coverAssetId: bowness });
+    });
+
+    it('counts and shows nothing hidden', async () => {
+      const { sut, unlocked, hiddenPhotos } = await setup();
+      const { auth, locked, ofPerson } = await hiddenPhotos({ at: banff, city: 'Banff' });
+      await inCommunity(locked, 'Middle Springs');
+      await inCommunity(ofPerson, 'Middle Springs');
+      expect(await sut.getTowns(auth)).toEqual([]);
+      expect(await sut.getPlace(auth, { city: 'Banff', community: 'Middle Springs' })).toMatchObject({ assetCount: 0 });
+      expect((await sut.getTowns(unlocked)).map(({ assetCount }) => assetCount)).toEqual([2, 2]);
     });
   });
 

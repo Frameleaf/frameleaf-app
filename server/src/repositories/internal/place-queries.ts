@@ -19,11 +19,11 @@ import { distanceMeters } from 'src/utils/named-place.js';
  * the map count: the viewer's own timeline, without what their session hides.
  */
 
-/** What a place's photos are chosen by. A community joins here, as `{ community }` over `asset_community`. */
+/** What a place's photos are chosen by. With `community`, only those taken in that community of the city. */
 export type PlaceScope =
   | { landmarkId: string }
   | { circle: { latitude: number; longitude: number; radiusMeters: number } }
-  | { city: string; state?: string; country?: string };
+  | { city: string; state?: string; country?: string; community?: string };
 
 export type PlaceNames = { city: string | null; state: string | null; country: string | null };
 type Point = { latitude: number; longitude: number };
@@ -76,10 +76,15 @@ const inScope = (scope: PlaceScope): RawBuilder<SqlBool> => {
       and earth_box(${centre}, ${radiusMeters}::float8) @> ${photo}
       and earth_distance(${centre}, ${photo}) <= ${radiusMeters}::float8)`;
   }
-  const { city, state, country } = scope;
+  const { city, state, country, community } = scope;
   return sql<SqlBool>`(asset_exif.city = ${city}
     ${state === undefined ? sql`` : sql`and asset_exif.state = ${state}`}
-    ${country === undefined ? sql`` : sql`and asset_exif.country = ${country}`})`;
+    ${country === undefined ? sql`` : sql`and asset_exif.country = ${country}`}
+    ${
+      community === undefined
+        ? sql``
+        : sql`and asset.id in (select asset_community."assetId" from asset_community where asset_community.name = ${community})`
+    })`;
 };
 
 const placeAssets = (db: Kysely<DB>, ownerId: string, options: HiddenContentQueryOptions, scope?: PlaceScope) =>
@@ -514,6 +519,58 @@ export const getPlace = async (
         east: eastAcross > 180 ? eastAcross - 360 : eastAcross,
       }
     : place;
+};
+
+export type TownRow = PlaceNames & {
+  city: string;
+  /** The community inside the city; null for the city as a whole. */
+  community: string | null;
+  assetCount: number;
+  coverAssetId: string;
+  latitude: number | null;
+  longitude: number | null;
+  lastTakenAt: string | null;
+};
+
+/** Every town the viewer has photos in, and every community inside one, most photographed first. */
+export const getTowns = async (
+  db: Kysely<DB>,
+  ownerId: string,
+  options: HiddenContentQueryOptions,
+): Promise<TownRow[]> => {
+  const photos = placeAssets(db, ownerId, options)
+    .where('asset_exif.city', 'is not', null)
+    .select([
+      'asset.id as assetId',
+      'asset.localDateTime',
+      'asset.width',
+      'asset.height',
+      'asset_exif.latitude',
+      'asset_exif.longitude',
+      'asset_exif.city',
+      'asset_exif.state',
+      'asset_exif.country',
+    ])
+    .select(sql<boolean>`asset."dateAccuracy" is null and ${hasGoodDate('asset')}`.as('dated'));
+  const { rows } = await sql<TownRow>`
+    with matched as materialized (${photos}),
+    town as (
+      select city, state, country, asset_community.name as community, count(*)::int as "assetCount",
+        (array_agg(matched."assetId" order by ${bestLandmarkCover}))[1] as "coverAssetId",
+        max("localDateTime") filter (where dated) as last
+      from matched
+      left join asset_community on asset_community."assetId" = matched."assetId"
+      left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"
+      group by grouping sets ((city, state, country), (city, state, country, asset_community.name))
+      having grouping(asset_community.name) = 1 or asset_community.name is not null
+    )
+    select town.city, town.state, town.country, town.community, town."assetCount", town."coverAssetId",
+      asset_exif.latitude, asset_exif.longitude,
+      to_char(town.last at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "lastTakenAt"
+    from town inner join asset_exif on asset_exif."assetId" = town."coverAssetId"
+    order by town."assetCount" desc, town.city, town.state, town.country, town.community nulls first
+  `.execute(db);
+  return rows;
 };
 
 export const getLandmark = (db: Kysely<DB>, id: string) =>
