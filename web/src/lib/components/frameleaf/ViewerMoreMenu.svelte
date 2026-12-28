@@ -158,8 +158,8 @@
     );
 
   const isLocked = $derived(asset.visibility === AssetVisibility.Locked);
-  const contextAlbumEditable = $derived(!!album && (isOwner || canEditAlbum(album)));
-  const contextAlbumCover = $derived(!!album && canEditAlbum(album));
+  // The server takes a photo out of an album, or makes it the cover, only for the album's owner and editors.
+  const contextAlbumEditable = $derived(!!album && canEditAlbum(album));
 
   /**
    * The albums that hold this item and whose cover the user may set, for the album chooser. They are
@@ -170,7 +170,7 @@
   $effect(() => {
     const id = asset.id;
     coverAlbums = [];
-    if (!userId || sharedLink || !isImageAsset(asset) || isLocked || asset.isTrashed || contextAlbumCover) {
+    if (!userId || sharedLink || !isImageAsset(asset) || isLocked || asset.isTrashed || contextAlbumEditable) {
       return;
     }
     let cancelled = false;
@@ -214,7 +214,7 @@
     isStackPrimary: !!stack && stack.primaryAssetId === asset.id,
     hasAlbumContext: !!album,
     canEditAlbum: contextAlbumEditable,
-    canSetAlbumCover: contextAlbumCover,
+    canSetAlbumCover: contextAlbumEditable,
     albumCoverChoices: coverAlbums.length,
     peopleChoices: taggedPeople.length,
     hasOriginalPath: !!folderOf(asset.originalPath),

@@ -8614,18 +8614,21 @@ commit
 
 -- SearchRepository.getPlaceNames
 select
-  "city",
-  "state",
-  "country",
-  min("assetId"::text) as id
+  asset_community.name as community,
+  city,
+  state,
+  country,
+  min(asset_exif."assetId"::text) as id
 from
   asset_exif
+  left join asset_community on asset_community."assetId" = asset_exif."assetId"
 where
-  coalesce("city", "state", "country") is not null
+  coalesce(asset_community.name, city, state, country) is not null
 group by
-  "city",
-  "state",
-  "country"
+  asset_community.name,
+  city,
+  state,
+  country
 
 -- SearchRepository.getLandmarkNames
 select
@@ -8742,14 +8745,196 @@ with
                 )
               union all
               select
+                asset.id,
+                32,
+                null::float8 as distance
+              from
+                asset
+              where
+                f_unaccent (
+                  regexp_replace(
+                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                    '[^/]*$',
+                    ''
+                  )
+                ) ilike (
+                  '%' || regexp_replace(f_unaccent ($9), $10, $11, 'g') || '%'
+                )
+                and f_unaccent (
+                  (
+                    select
+                      left(
+                        named,
+                        length(named) - length(split_part(named, '/', -1))
+                      )
+                    from
+                      (
+                        select
+                          coalesce(
+                            case
+                              when asset."libraryId" is not null then substr(
+                                coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                (
+                                  select
+                                    max(length(rtrim(root, '/'))) + 1
+                                  from
+                                    library,
+                                    unnest(library."importPaths") as root
+                                  where
+                                    library.id = asset."libraryId"
+                                    and starts_with(
+                                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                      rtrim(root, '/') || '/'
+                                    )
+                                )
+                              )
+                            end,
+                            case
+                              when split_part(
+                                case
+                                  when starts_with(
+                                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                    $12::text || '/'
+                                  ) then substr(
+                                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                    length($13::text) + 1
+                                  )
+                                  else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                end,
+                                '/',
+                                2
+                              ) = $14 then regexp_replace(
+                                substr(
+                                  case
+                                    when starts_with(
+                                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                      $15::text || '/'
+                                    ) then substr(
+                                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                      length($16::text) + 1
+                                    )
+                                    else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                  end,
+                                  length(
+                                    split_part(
+                                      case
+                                        when starts_with(
+                                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                          $17::text || '/'
+                                        ) then substr(
+                                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                          length($18::text) + 1
+                                        )
+                                        else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                      end,
+                                      '/',
+                                      2
+                                    )
+                                  ) + length(
+                                    split_part(
+                                      case
+                                        when starts_with(
+                                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                          $19::text || '/'
+                                        ) then substr(
+                                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                          length($20::text) + 1
+                                        )
+                                        else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                      end,
+                                      '/',
+                                      3
+                                    )
+                                  ) + 3
+                                ),
+                                '^/[0-9a-f]{2}/[0-9a-f]{2}/',
+                                '/'
+                              )
+                              when split_part(
+                                case
+                                  when starts_with(
+                                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                    $21::text || '/'
+                                  ) then substr(
+                                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                    length($22::text) + 1
+                                  )
+                                  else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                end,
+                                '/',
+                                2
+                              ) = any ($23::text[]) then substr(
+                                case
+                                  when starts_with(
+                                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                    $24::text || '/'
+                                  ) then substr(
+                                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                    length($25::text) + 1
+                                  )
+                                  else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                end,
+                                length(
+                                  split_part(
+                                    case
+                                      when starts_with(
+                                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                        $26::text || '/'
+                                      ) then substr(
+                                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                        length($27::text) + 1
+                                      )
+                                      else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                    end,
+                                    '/',
+                                    2
+                                  )
+                                ) + length(
+                                  split_part(
+                                    case
+                                      when starts_with(
+                                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                        $28::text || '/'
+                                      ) then substr(
+                                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                        length($29::text) + 1
+                                      )
+                                      else coalesce("asset"."libraryPath", "asset"."originalPath")
+                                    end,
+                                    '/',
+                                    3
+                                  )
+                                ) + 3
+                              )
+                              else case
+                                when starts_with(
+                                  coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                  $30::text || '/'
+                                ) then substr(
+                                  coalesce("asset"."libraryPath", "asset"."originalPath"),
+                                  length($31::text) + 1
+                                )
+                                else coalesce("asset"."libraryPath", "asset"."originalPath")
+                              end
+                            end
+                          ) as named
+                        offset
+                          0
+                      ) as cut
+                  )
+                ) ilike (
+                  '%' || regexp_replace(f_unaccent ($32), $33, $34, 'g') || '%'
+                )
+              union all
+              select
                 id,
                 1,
                 distance
               from
-                unnest($9::uuid[], $10::float8[]) as shown (id, distance)
+                unnest($35::uuid[], $36::float8[]) as shown (id, distance)
               union all
               select
-                unnest($11::uuid[]),
+                unnest($37::uuid[]),
                 16,
                 null::float8 as distance
               union all
@@ -8760,7 +8945,7 @@ with
               from
                 asset_face
               where
-                "personGroupId" = any ($12::uuid[])
+                "personGroupId" = any ($38::uuid[])
                 and "deletedAt" is null
                 and "isVisible" is true
               union all
@@ -8772,53 +8957,60 @@ with
                 pet_observation observed
                 inner join pet on pet.id = observed."petId"
               where
-                pet.id = any ($13::uuid[])
-                and pet."ownerId" = $14::uuid
-                and observed.state = $15
+                pet.id = any ($39::uuid[])
+                and pet."ownerId" = $40::uuid
+                and observed.state = $41
               union all
               select
-                "assetId",
+                asset_exif."assetId",
                 4,
                 null::float8 as distance
               from
                 asset_exif
+                left join asset_community on asset_community."assetId" = asset_exif."assetId"
               where
                 (
-                  coalesce("city", ''),
-                  coalesce("state", ''),
-                  coalesce("country", '')
+                  coalesce("asset_community"."name", ''),
+                  coalesce("asset_exif"."city", ''),
+                  coalesce("asset_exif"."state", ''),
+                  coalesce("asset_exif"."country", '')
                 ) in (
                   select
                     *
                   from
-                    unnest($16::text[], $17::text[], $18::text[])
+                    unnest(
+                      $42::text[],
+                      $43::text[],
+                      $44::text[],
+                      $45::text[]
+                    )
                 )
               union all
               select
-                "assetId",
+                asset_exif."assetId",
                 128,
                 null::float8 as distance
               from
                 asset_exif
               where
                 (
-                  coalesce("model", ''),
-                  coalesce("make", ''),
-                  coalesce("lensModel", ''),
-                  coalesce("artist", ''),
-                  coalesce("copyright", ''),
-                  coalesce("title", '')
+                  coalesce("asset_exif"."model", ''),
+                  coalesce("asset_exif"."make", ''),
+                  coalesce("asset_exif"."lensModel", ''),
+                  coalesce("asset_exif"."artist", ''),
+                  coalesce("asset_exif"."copyright", ''),
+                  coalesce("asset_exif"."title", '')
                 ) in (
                   select
                     *
                   from
                     unnest(
-                      $19::text[],
-                      $20::text[],
-                      $21::text[],
-                      $22::text[],
-                      $23::text[],
-                      $24::text[]
+                      $46::text[],
+                      $47::text[],
+                      $48::text[],
+                      $49::text[],
+                      $50::text[],
+                      $51::text[]
                     )
                 )
               union all
@@ -8830,7 +9022,7 @@ with
                 asset_landmark
                 inner join asset on asset.id = asset_landmark."assetId"
               where
-                asset_landmark."landmarkId" = any ($25::text[])
+                asset_landmark."landmarkId" = any ($52::text[])
                 and (
                   asset_landmark.inference is null
                   or (
@@ -8846,8 +9038,8 @@ with
                             asset_lock."assetId" = "asset"."id"
                         )
                       )
-                      and "asset"."libraryScope" in ($26, $27)
-                      and "asset"."type" = $28
+                      and "asset"."libraryScope" in ($53, $54)
+                      and "asset"."type" = $55
                       and "asset"."deletedAt" is null
                       and not (
                         exists (
@@ -9097,8 +9289,8 @@ with
                                 asset_lock."assetId" = "donor"."id"
                             )
                           )
-                          and "donor"."libraryScope" in ($29, $30)
-                          and "donor"."type" = $31
+                          and "donor"."libraryScope" in ($56, $57)
+                          and "donor"."type" = $58
                           and "donor"."deletedAt" is null
                           and not (
                             exists (
@@ -9340,8 +9532,8 @@ with
                                       asset_lock."assetId" = "nearby"."id"
                                   )
                                 )
-                                and "nearby"."libraryScope" in ($32, $33)
-                                and "nearby"."type" = $34
+                                and "nearby"."libraryScope" in ($59, $60)
+                                and "nearby"."type" = $61
                                 and "nearby"."deletedAt" is null
                                 and not (
                                   exists (
@@ -9563,10 +9755,10 @@ with
                               smart_search donor_embedding
                               join smart_search target_embedding on target_embedding."assetId" = asset.id
                               and coalesce(
-                                $35::text::jsonb ->> "donor_embedding"."producerModelKey",
+                                $62::text::jsonb ->> "donor_embedding"."producerModelKey",
                                 "donor_embedding"."producerModelKey"
                               ) = coalesce(
-                                $36::text::jsonb ->> "target_embedding"."producerModelKey",
+                                $63::text::jsonb ->> "target_embedding"."producerModelKey",
                                 "target_embedding"."producerModelKey"
                               )
                             where
@@ -9598,18 +9790,18 @@ with
                   ) <= user_place."radiusMeters"
                 )
               where
-                user_place."ownerId" = $37::uuid
-                and user_place.id = any ($38::uuid[])
+                user_place."ownerId" = $64::uuid
+                and user_place.id = any ($65::uuid[])
             ) as every_hit
           group by
             id
         ) as "hit" on "hit"."id" = "asset"."id"
       where
-        "asset"."libraryScope" in ($39, $40)
+        "asset"."libraryScope" in ($66, $67)
         and (
-          "asset"."ownerId" = any ($41::uuid[])
+          "asset"."ownerId" = any ($68::uuid[])
           and (
-            "asset"."ownerId" = $42::uuid
+            "asset"."ownerId" = $69::uuid
             or (
               "asset"."deletedAt" is null
               and "asset"."visibility" in ('timeline', 'hidden')
@@ -9625,10 +9817,10 @@ with
             where
               asset_lock."assetId" = "asset"."id"
           )
-          or "asset"."ownerId" = $43::uuid
+          or "asset"."ownerId" = $70::uuid
         )
         and (
-          "asset"."ownerId" = $44::uuid
+          "asset"."ownerId" = $71::uuid
           or "asset"."deletedAt" is null
         )
         and not (
@@ -9649,7 +9841,7 @@ with
     select
       count(*) filter (
         where
-          kinds & $45::int <> 0
+          kinds & $72::int <> 0
       ) as total,
       count(*) filter (
         where
@@ -9693,16 +9885,16 @@ with
       distance,
       "fileCreatedAt",
       case
-        when kinds & $46::int & 1 <> 0
-        and distance <= $47::float8 then 0
-        when kinds & $48::int & 6 <> 0 then 1
-        when kinds & $49::int & 1 <> 0 then 2
+        when kinds & $73::int & 1 <> 0
+        and distance <= $74::float8 then 0
+        when kinds & $75::int & 6 <> 0 then 1
+        when kinds & $76::int & 1 <> 0 then 2
         else 3
       end as tier
     from
       matched
     where
-      kinds & $50::int <> 0
+      kinds & $77::int <> 0
   ),
   placed as (
     select
@@ -9726,13 +9918,13 @@ with
     from
       placed
     where
-      (tier, position, id) > ($51::int, $52::float8, $53::uuid)
+      (tier, position, id) > ($78::int, $79::float8, $80::uuid)
     order by
       tier,
       position,
       id
     limit
-      $54
+      $81
   )
 select
   counts.*,
@@ -9749,15 +9941,181 @@ order by
 select
   asset.id,
   asset_exif.description,
-  "asset_exif"."city",
-  "asset_exif"."state",
-  "asset_exif"."country",
-  "asset_exif"."model",
-  "asset_exif"."make",
-  "asset_exif"."lensModel",
-  "asset_exif"."artist",
-  "asset_exif"."copyright",
-  "asset_exif"."title",
+  case
+    when not f_unaccent ("asset"."originalFileName") ilike (
+      '%' || regexp_replace(f_unaccent ($1), $2, $3, 'g') || '%'
+    ) then (
+      select
+        left(
+          named,
+          length(named) - length(split_part(named, '/', -1))
+        )
+      from
+        (
+          select
+            coalesce(
+              case
+                when asset."libraryId" is not null then substr(
+                  coalesce("asset"."libraryPath", "asset"."originalPath"),
+                  (
+                    select
+                      max(length(rtrim(root, '/'))) + 1
+                    from
+                      library,
+                      unnest(library."importPaths") as root
+                    where
+                      library.id = asset."libraryId"
+                      and starts_with(
+                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                        rtrim(root, '/') || '/'
+                      )
+                  )
+                )
+              end,
+              case
+                when split_part(
+                  case
+                    when starts_with(
+                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                      $4::text || '/'
+                    ) then substr(
+                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                      length($5::text) + 1
+                    )
+                    else coalesce("asset"."libraryPath", "asset"."originalPath")
+                  end,
+                  '/',
+                  2
+                ) = $6 then regexp_replace(
+                  substr(
+                    case
+                      when starts_with(
+                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                        $7::text || '/'
+                      ) then substr(
+                        coalesce("asset"."libraryPath", "asset"."originalPath"),
+                        length($8::text) + 1
+                      )
+                      else coalesce("asset"."libraryPath", "asset"."originalPath")
+                    end,
+                    length(
+                      split_part(
+                        case
+                          when starts_with(
+                            coalesce("asset"."libraryPath", "asset"."originalPath"),
+                            $9::text || '/'
+                          ) then substr(
+                            coalesce("asset"."libraryPath", "asset"."originalPath"),
+                            length($10::text) + 1
+                          )
+                          else coalesce("asset"."libraryPath", "asset"."originalPath")
+                        end,
+                        '/',
+                        2
+                      )
+                    ) + length(
+                      split_part(
+                        case
+                          when starts_with(
+                            coalesce("asset"."libraryPath", "asset"."originalPath"),
+                            $11::text || '/'
+                          ) then substr(
+                            coalesce("asset"."libraryPath", "asset"."originalPath"),
+                            length($12::text) + 1
+                          )
+                          else coalesce("asset"."libraryPath", "asset"."originalPath")
+                        end,
+                        '/',
+                        3
+                      )
+                    ) + 3
+                  ),
+                  '^/[0-9a-f]{2}/[0-9a-f]{2}/',
+                  '/'
+                )
+                when split_part(
+                  case
+                    when starts_with(
+                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                      $13::text || '/'
+                    ) then substr(
+                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                      length($14::text) + 1
+                    )
+                    else coalesce("asset"."libraryPath", "asset"."originalPath")
+                  end,
+                  '/',
+                  2
+                ) = any ($15::text[]) then substr(
+                  case
+                    when starts_with(
+                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                      $16::text || '/'
+                    ) then substr(
+                      coalesce("asset"."libraryPath", "asset"."originalPath"),
+                      length($17::text) + 1
+                    )
+                    else coalesce("asset"."libraryPath", "asset"."originalPath")
+                  end,
+                  length(
+                    split_part(
+                      case
+                        when starts_with(
+                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                          $18::text || '/'
+                        ) then substr(
+                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                          length($19::text) + 1
+                        )
+                        else coalesce("asset"."libraryPath", "asset"."originalPath")
+                      end,
+                      '/',
+                      2
+                    )
+                  ) + length(
+                    split_part(
+                      case
+                        when starts_with(
+                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                          $20::text || '/'
+                        ) then substr(
+                          coalesce("asset"."libraryPath", "asset"."originalPath"),
+                          length($21::text) + 1
+                        )
+                        else coalesce("asset"."libraryPath", "asset"."originalPath")
+                      end,
+                      '/',
+                      3
+                    )
+                  ) + 3
+                )
+                else case
+                  when starts_with(
+                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                    $22::text || '/'
+                  ) then substr(
+                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                    length($23::text) + 1
+                  )
+                  else coalesce("asset"."libraryPath", "asset"."originalPath")
+                end
+              end
+            ) as named
+          offset
+            0
+        ) as cut
+    )
+  end as folder,
+  "asset_community"."name" as "community",
+  "asset_exif"."city" as "city",
+  "asset_exif"."state" as "state",
+  "asset_exif"."country" as "country",
+  "asset_exif"."model" as "model",
+  "asset_exif"."make" as "make",
+  "asset_exif"."lensModel" as "lensModel",
+  "asset_exif"."artist" as "artist",
+  "asset_exif"."copyright" as "copyright",
+  "asset_exif"."title" as "title",
   array(
     select distinct
       "personGroupId"::text
@@ -9765,7 +10123,7 @@ select
       asset_face
     where
       asset_face."assetId" = asset.id
-      and "personGroupId" = any ($1::uuid[])
+      and "personGroupId" = any ($24::uuid[])
       and "deletedAt" is null
       and "isVisible" is true
   ) as "personIds",
@@ -9776,8 +10134,8 @@ select
       pet_observation
     where
       pet_observation."assetId" = asset.id
-      and "petId" = any ($2::uuid[])
-      and state = $3
+      and "petId" = any ($25::uuid[])
+      and state = $26
   ) as "petIds",
   (
     select
@@ -9787,7 +10145,7 @@ select
       inner join landmark on landmark.id = asset_landmark."landmarkId"
     where
       asset_landmark."assetId" = asset.id
-      and "landmarkId" = any ($4::text[])
+      and "landmarkId" = any ($27::text[])
       and (
         asset_landmark.inference is null
         or (
@@ -9803,8 +10161,8 @@ select
                   asset_lock."assetId" = "asset"."id"
               )
             )
-            and "asset"."libraryScope" in ($5, $6)
-            and "asset"."type" = $7
+            and "asset"."libraryScope" in ($28, $29)
+            and "asset"."type" = $30
             and "asset"."deletedAt" is null
             and not (
               exists (
@@ -10054,8 +10412,8 @@ select
                       asset_lock."assetId" = "donor"."id"
                   )
                 )
-                and "donor"."libraryScope" in ($8, $9)
-                and "donor"."type" = $10
+                and "donor"."libraryScope" in ($31, $32)
+                and "donor"."type" = $33
                 and "donor"."deletedAt" is null
                 and not (
                   exists (
@@ -10297,8 +10655,8 @@ select
                             asset_lock."assetId" = "nearby"."id"
                         )
                       )
-                      and "nearby"."libraryScope" in ($11, $12)
-                      and "nearby"."type" = $13
+                      and "nearby"."libraryScope" in ($34, $35)
+                      and "nearby"."type" = $36
                       and "nearby"."deletedAt" is null
                       and not (
                         exists (
@@ -10520,10 +10878,10 @@ select
                     smart_search donor_embedding
                     join smart_search target_embedding on target_embedding."assetId" = asset.id
                     and coalesce(
-                      $14::text::jsonb ->> "donor_embedding"."producerModelKey",
+                      $37::text::jsonb ->> "donor_embedding"."producerModelKey",
                       "donor_embedding"."producerModelKey"
                     ) = coalesce(
-                      $15::text::jsonb ->> "target_embedding"."producerModelKey",
+                      $38::text::jsonb ->> "target_embedding"."producerModelKey",
                       "target_embedding"."producerModelKey"
                     )
                   where
@@ -10538,7 +10896,7 @@ select
         )
       )
     order by
-      (landmark."radiusM" > $16),
+      (landmark."radiusM" > $39),
       landmark.rank desc,
       landmark."radiusM",
       landmark.id
@@ -10551,8 +10909,8 @@ select
     from
       user_place
     where
-      user_place."ownerId" = $17::uuid
-      and user_place.id = any ($18::uuid[])
+      user_place."ownerId" = $40::uuid
+      and user_place.id = any ($41::uuid[])
       and (
         earth_box (
           ll_to_earth_public (user_place.latitude, user_place.longitude),
@@ -10594,5 +10952,6 @@ select
 from
   asset
   left join asset_exif on asset_exif."assetId" = asset.id
+  left join asset_community on asset_community."assetId" = asset.id
 where
-  asset.id = any ($19::uuid[])
+  asset.id = any ($42::uuid[])
