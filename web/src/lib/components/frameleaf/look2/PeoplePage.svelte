@@ -722,7 +722,6 @@
   />
 {/snippet}
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="fl2-pp-split" onclickcapture={twice}>
   <section class="fl2-people" class:is-advanced={!everyday} class:is-selecting={list.selecting} aria-label={title}>
     <header class="fl2-pp-head">

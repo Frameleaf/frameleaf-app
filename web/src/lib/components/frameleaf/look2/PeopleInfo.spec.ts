@@ -34,12 +34,12 @@ it('keeps the newest answer and the newest edit when an older answer arrives lat
   await waitFor(() => expect(hero.props?.person.name).toBe('Second'));
 
   first.resolve(answer('First'));
-  await new Promise((resolve) => setTimeout(resolve));
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(hero.props?.person.name).toBe('Second');
 
   await view.rerender({ row: personRow({ ...ada, updatedAt: '2026-01-03T00:00:00Z' }) });
   hero.props!.onPersonChange(answer('Edited'));
   third.resolve(answer('Third'));
-  await new Promise((resolve) => setTimeout(resolve));
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(hero.props?.person.name).toBe('Edited');
 });

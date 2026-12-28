@@ -67,7 +67,7 @@ it('says whether a pet was deleted, and keeps both of two pets made at once', as
   second.resolve({ id: 'two' } as PetResponseDto);
   first.resolve({ id: 'one' } as PetResponseDto);
   await Promise.all(made);
-  expect(store.pets.map(({ id }) => id).toSorted()).toEqual(['one', 'two']);
+  expect(new Set(store.pets.map(({ id }) => id))).toEqual(new Set(['one', 'two']));
 
   sdkMock.getAllPets.mockResolvedValue([]);
   sdkMock.getPetCandidates.mockResolvedValue({ candidates: [] } as never);

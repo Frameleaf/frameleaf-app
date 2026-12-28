@@ -31,7 +31,15 @@ vi.mock('$lib/components/frameleaf/wildlife/WildlifeChips.svelte', () => ({ defa
 const nothing = createRawSnippet(() => ({ render: () => '<span></span>' }));
 const nobody = createRawSnippet(() => ({ render: () => '<p>nobody found</p>' }));
 const person = (id: string, change: object = {}) =>
-  peopleListItemFactory.build({ id, name: id, isHidden: false, isFavorite: false, categoryIds: [], ...change });
+  peopleListItemFactory.build({
+    id,
+    name: id,
+    assetCount: 9,
+    isHidden: false,
+    isFavorite: false,
+    categoryIds: [],
+    ...change,
+  });
 const rex = {
   id: 'r',
   name: 'Rex',
@@ -191,7 +199,7 @@ describe('People and Pets in Frameleaf 2.0', () => {
     expect(page.loadNextPage).toHaveBeenCalled();
     page.people = [person('Ada'), person('Zoe')];
     page.hasNextPage = false;
-    await waitFor(() => expect([...page.checkedIds].toSorted()).toEqual(['Ada', 'Zoe', 'pet:r']));
+    await waitFor(() => expect(new Set(page.checkedIds)).toEqual(new Set(['Ada', 'Zoe', 'pet:r'])));
   });
 
   it('selects every unnamed person it counted, whatever category was open', async () => {

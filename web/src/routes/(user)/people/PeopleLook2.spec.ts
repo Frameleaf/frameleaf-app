@@ -72,6 +72,6 @@ it('hides exactly the people the merge dialog showed', async () => {
   dialog.props!.onHide();
   await waitFor(() => expect(sdkMock.updatePeople).toHaveBeenCalledOnce());
   expect(
-    sdkMock.updatePeople.mock.calls[0][0].peopleUpdateDto.people.map(({ id }: { id: string }) => id).toSorted(),
-  ).toEqual(['ada', 'bo']);
+    new Set(sdkMock.updatePeople.mock.calls[0][0].peopleUpdateDto.people.map(({ id }: { id: string }) => id)),
+  ).toEqual(new Set(['ada', 'bo']));
 }, 15_000);
