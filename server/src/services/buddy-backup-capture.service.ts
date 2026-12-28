@@ -65,6 +65,7 @@ import {
 import { TERMINAL_MEDIA_OPERATION_STATUSES } from 'src/utils/media-operation.js';
 import { getEditedMasterLineagePath } from 'src/utils/media-policy.js';
 import { type BackupPersonProfiles, withoutBackupProfile } from 'src/utils/person-profile-backup.js';
+import { RECLAIMABLE_TABLES } from 'src/utils/table-space.js';
 
 const LOCKED_MAGIC_BYTES = Buffer.from(LOCKED_MAGIC, 'ascii');
 
@@ -540,6 +541,11 @@ export class BuddyBackupCaptureService {
           .transaction()
           .setIsolationLevel('repeatable read')
           .execute(async (trx) => {
+            // FL-2475: the overnight rebuild of a mostly empty table would look empty to this view if it finished
+            // between here and the dump. Holding the tables first makes that rebuild give up instead.
+            await sql`LOCK TABLE ${sql.join(RECLAIMABLE_TABLES.map((table) => sql.table(table)))} IN ACCESS SHARE MODE`.execute(
+              trx,
+            );
             const { rows } = await sql<{ snapshot: string }>`SELECT pg_export_snapshot() AS snapshot`.execute(trx);
             const snapshot = rows[0].snapshot;
             pinRequest.resolve(snapshot);

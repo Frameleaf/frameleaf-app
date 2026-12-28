@@ -6,6 +6,7 @@ import {
   UPGRADE_FINGERPRINT_KEY,
   type UpgradeFingerprintState,
 } from 'src/utils/library-fingerprint.js';
+import { RECLAIM_LIMITS } from 'src/utils/table-space.js';
 import { type ServiceMocks, newTestService } from 'test/utils.js';
 // DatabaseService unit suite
 describe('DatabaseService', runDatabaseServiceSpecs);
@@ -182,6 +183,153 @@ function runDatabaseServiceSpecs() {
       ]);
       await expect(service.onBootstrap()).rejects.toThrow('Installed pgvector');
       expect(deps.database.runMigrations).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('FL-2475 unused table space', () => {
+    const GB = 1024 ** 3;
+    const space = (table: string, diskBytes: number, liveBytes: number | null, invalidIndex = false) => ({
+      table,
+      diskBytes,
+      liveBytes,
+      invalidIndex,
+    });
+    const idle = { active: 0, waiting: 0, paused: 0, completed: 0, failed: 0, delayed: 0 };
+    const ready = { version: 190_000, slots: 5, visible: true, snapshots: 0 };
+    /** No waiting for a moment without other sessions' views: one look decides. */
+    const impatient = { ...RECLAIM_LIMITS, snapshotWaitMs: 0 };
+    const release = vi.fn(() => Promise.resolve());
+    const rebuilt = () => deps.database.repack.mock.calls.map(([table]) => table);
+    /** What the database says each table takes, before and after its estimate is refreshed. */
+    const tables = (...spaces: ReturnType<typeof space>[]) =>
+      deps.database.getTableSpace.mockImplementation((names) =>
+        Promise.resolve(spaces.filter(({ table }) => names.includes(table))),
+      );
+    beforeEach(() => {
+      release.mockClear();
+      deps.database.getRepackState.mockResolvedValue(ready);
+      deps.database.holdLock.mockResolvedValue({ backendPid: 1, verify: () => Promise.resolve(true), release });
+      deps.database.analyze.mockResolvedValue();
+      deps.database.repack.mockResolvedValue();
+      deps.job.getJobCounts.mockResolvedValue(idle);
+    });
+
+    it('rebuilds a table that is large and mostly empty, one at a time, and lets backups start again', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB), space('job_attempt', 5 * GB, 0.11 * GB));
+      await expect(service.reclaimTableSpace()).resolves.toEqual(['job_attempt', 'job']);
+      expect(rebuilt()).toEqual(['job_attempt', 'job']);
+      expect(deps.database.holdLock).toHaveBeenCalledWith(DatabaseLock.BackupDatabase);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('rebuilds the smallest table first, by what each takes on disk', async () => {
+      tables(space('system_metadata', 20 * GB, 4 * 1024 ** 2), space('job_attempt', 2 * GB, 0.11 * GB));
+      await expect(service.reclaimTableSpace()).resolves.toEqual(['job_attempt', 'system_metadata']);
+    });
+
+    it('leaves a small table alone without reading anything else, however empty it is', async () => {
+      tables(space('job', 0.9 * GB, 1024), space('system_metadata', 4 * 1024 ** 2, 0));
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.analyze).not.toHaveBeenCalled();
+      expect(deps.database.holdLock).not.toHaveBeenCalled();
+      expect(deps.database.getRepackState).not.toHaveBeenCalled();
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('leaves a large table that is full of rows alone', async () => {
+      tables(space('job', 23 * GB, 3 * GB));
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a table alone when its rows cannot be estimated', async () => {
+      tables(space('job', 23 * GB, null));
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('decides on the estimate taken after the table is analyzed, not the stale one', async () => {
+      deps.database.getTableSpace
+        .mockResolvedValueOnce([space('job', 23 * GB, 20 * GB)])
+        .mockResolvedValue([space('job', 23 * GB, 0.27 * GB)]);
+      await expect(service.reclaimTableSpace()).resolves.toEqual(['job']);
+    });
+
+    it('waits for another night while one of the server database backups is running', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.database.holdLock.mockResolvedValue(null);
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.analyze).not.toHaveBeenCalled();
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('waits for another night while any other session holds a view of the database', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB), space('job_attempt', 5 * GB, 0.11 * GB));
+      deps.database.getRepackState.mockResolvedValue({ ...ready, snapshots: 1 });
+      await expect(service.reclaimTableSpace(impatient)).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('rebuilds at the first moment no other session holds a view of the database', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.database.getRepackState.mockResolvedValueOnce({ ...ready, snapshots: 3 }).mockResolvedValue(ready);
+      await expect(service.reclaimTableSpace()).resolves.toEqual(['job']);
+    });
+
+    it('does nothing as a database role that cannot see what other sessions are doing', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.database.getRepackState.mockResolvedValue({ ...ready, visible: false });
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('does nothing on a server older than PostgreSQL 19', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.database.getRepackState.mockResolvedValue({ ...ready, version: 180_004, slots: 0 });
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the server allows no rebuild slots', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.database.getRepackState.mockResolvedValue({ ...ready, slots: 0 });
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('does nothing while an import is busy', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.job.getJobCounts.mockResolvedValue({ ...idle, waiting: 5000 });
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.holdLock).not.toHaveBeenCalled();
+      expect(deps.database.analyze).not.toHaveBeenCalled();
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('skips a table with an invalid index, which the rebuild refuses', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB, true));
+      await expect(service.reclaimTableSpace()).resolves.toEqual([]);
+      expect(deps.database.repack).not.toHaveBeenCalled();
+    });
+
+    it('carries on with the next table when one rebuild fails, and the night goes on', async () => {
+      tables(space('system_metadata', 2 * GB, 4 * 1024 ** 2), space('job', 23 * GB, 0.27 * GB));
+      deps.database.repack.mockRejectedValueOnce(new Error('canceling statement due to lock timeout'));
+      await expect(service.onNightlyDatabaseCleanup()).resolves.toBeUndefined();
+      expect(rebuilt()).toEqual(['system_metadata', 'job']);
+      expect(deps.logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('system_metadata table to the disk; it is as it was'),
+      );
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a table as rebuilt when only the statistics afterwards fail', async () => {
+      tables(space('job', 23 * GB, 0.27 * GB));
+      deps.database.analyze.mockResolvedValueOnce().mockRejectedValueOnce(new Error('lock timeout'));
+      await expect(service.reclaimTableSpace()).resolves.toEqual(['job']);
+      expect(deps.logger.warn).toHaveBeenCalledWith(expect.stringContaining('job table was rebuilt'));
     });
   });
 }

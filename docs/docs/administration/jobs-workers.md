@@ -83,6 +83,7 @@ Recurring maintenance tasks run on an overnight schedule (midnight by default), 
 
 - **Start time:** Daily schedule anchor (`00:00` by default).
 - **Database cleanup tasks:** Purges expired records and stale state.
+  - **Unused database space:** Deleted records leave empty space inside the database files that PostgreSQL reuses but does not give back. When the background work history (`job`, `job_attempt`) or the `system_metadata` table is over 1 GB on disk and more than ten times the size of the rows in it, the cleanup rebuilds that table in place with PostgreSQL 19's `REPACK (CONCURRENTLY)`, so the space returns to the disk. The server stays in use meanwhile. A rebuild needs free disk space for a copy of the rows that remain. It waits for another night while an import is busy, and while a database backup or another long-running read is connected: Frameleaf's own backups and a rebuild never run at the same time, and any other `pg_dump` that is already connected holds the rebuild off. If you run your own `pg_dump` on a schedule, keep it away from the overnight start time. With an external PostgreSQL server, the database role must be a superuser or a member of `pg_read_all_stats`; otherwise nothing is rebuilt. A rebuild that fails leaves the table as it was; the reason is in the server log.
 - **Generate missing thumbnails:** Queues assets lacking generated previews or thumbnails.
 - **Cluster new faces:** Runs facial clustering across newly detected face embeddings.
 - **Generate memories:** Builds retrospective memory collections.

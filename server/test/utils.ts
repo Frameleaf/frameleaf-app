@@ -411,6 +411,7 @@ const createDatabaseRepositoryMock = (
   });
 
   dbMock.withLock.mockImplementation((_type, fn) => fn());
+  dbMock.withSharedLock.mockImplementation((_type, fn) => fn());
   dbMock.isSchemaReady.mockResolvedValue(true);
   dbMock.withAssetMetadataLock.mockImplementation((_assetId, fn) => fn(undefined as never));
   dbMock.withAssetMetadataLocks.mockImplementation((_assetIds, fn) => fn(undefined as never));
