@@ -4,7 +4,7 @@ import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { albumFactory } from '@test-data/factories/album-factory';
-import { userFactory } from '@test-data/factories/user-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import ShareAlbumsDialog from './ShareAlbumsDialog.svelte';
 
 vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { user: { id: 'me' }, params: {} } }));
@@ -12,7 +12,7 @@ vi.mock('$lib/managers/auth-manager.svelte', () => ({ authManager: { user: { id:
 describe('ShareAlbumsDialog (FL-2485)', () => {
   const lake = albumFactory.build({ id: 'lake', albumName: 'Lake' });
   const snow = albumFactory.build({ id: 'snow', albumName: 'Snow' });
-  const jamie = userFactory.build({ id: 'jamie', name: 'Jamie' });
+  const jamie = userAdminFactory.build({ id: 'jamie', name: 'Jamie' });
 
   beforeEach(() => {
     vi.clearAllMocks();

@@ -67,7 +67,7 @@ describe('the Albums page in Frameleaf 2.0 (FL-2485)', () => {
   it('shows collections as covers with their albums, then yours, then shared', async () => {
     await show();
     const collections = screen.getByRole('region', { name: 'Collections' });
-    expect(within(collections).getByRole('link', { name: 'Open “Lake”' })).toHaveAttribute('href', '/albums/lake');
+    expect(within(collections).getByRole('link', { name: 'Open Lake' })).toHaveAttribute('href', '/albums/lake');
     expect(screen.getByRole('region', { name: 'Your Albums' })).toHaveTextContent('Snow');
     expect(screen.getByRole('region', { name: 'Shared' })).toHaveTextContent('Jamies photos');
   });

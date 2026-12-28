@@ -33,14 +33,12 @@
     find: (id: string) => AlbumResponseDto | undefined;
     href: (album: AlbumResponseDto) => string;
     levelHref: (id: string | null) => string;
-    search: string;
     selecting: boolean;
     selected: Set<string>;
     selectable: (album: AlbumResponseDto) => boolean;
     toggle: (album: AlbumResponseDto, range?: boolean) => void;
     allSelected: boolean;
     toggleAll: () => void;
-    stopSelecting: () => void;
     /** Opens the menu for every chosen album; false when the menu asked for is one album's own. */
     openBulkMenu: (id: string, at: { x: number; y: number }) => boolean;
     canDrag: (album: AlbumResponseDto) => boolean;

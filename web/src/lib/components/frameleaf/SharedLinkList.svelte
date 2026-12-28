@@ -90,6 +90,7 @@
           albumId?: string;
           assetIds?: string[];
           name: string;
+          isSpace?: boolean;
           previewAssetIds?: string[];
           count?: number;
         };
