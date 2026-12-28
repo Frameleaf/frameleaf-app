@@ -418,6 +418,12 @@
   );
   /** Everyday's Select: each press on a photo picks it, until Done. */
   let picking = $state(false);
+  $effect(() => {
+    // Its Done button is Everyday's, so the switch to Advanced ends it; what was picked stays selected.
+    if (!everyday) {
+      picking = false;
+    }
+  });
   const stopPicking = () => {
     picking = false;
     session.clearSelection();
@@ -794,6 +800,7 @@
           return;
         }
         localStorage.setItem(ADVANCED_OPENED_KEY, 'true');
+        session.patchView({ view: 'grid' });
         session.setLayout('work');
       } catch {
         // Storage blocked: it opens as the classic look does.
@@ -2249,7 +2256,7 @@
   data-view-fit={view.crop ? undefined : 'whole'}
   data-look2={look2 ? (everyday ? 'everyday' : 'advanced') : undefined}
   data-page-level={pageLevel ? '' : undefined}
-  data-star-cards={look2 && gridLayout === 'work' && view.starCards ? '' : undefined}
+  data-star-cards={look2 && gridLayout === 'work' && view.starCards && !comfortable ? '' : undefined}
   bind:this={root}
 >
   {@render shell?.()}

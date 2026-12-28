@@ -28,14 +28,18 @@
 
   let { title, count, manager, root, named, picture }: Props = $props();
 
-  /** Kept while the day it came from is scrolled away and let go of. */
   let cover = $state.raw<LibraryCover | null>(null);
+  let coverMonth: string | undefined;
   $effect(() => {
     // ponytail: the first day in the page's own order; sorted oldest first that is the oldest day.
-    const day = picture ? manager.months[0]?.timelineDays[0] : undefined;
+    const month = picture ? manager.months[0] : undefined;
+    const day = month?.timelineDays[0];
     const next = day && libraryCover(day.viewerAssets.flatMap(({ asset }) => asset ?? []));
-    if (next || !picture || count === 0) {
+    // Kept only while its own month is scrolled away and let go of. A month that is there without a photo for
+    // it, or gone, means the photo was locked, hidden or deleted, so it goes from here too.
+    if (next || !month || month.isLoaded || month.viewId !== coverMonth) {
       cover = next ?? null;
+      coverMonth = month?.viewId;
     }
   });
 

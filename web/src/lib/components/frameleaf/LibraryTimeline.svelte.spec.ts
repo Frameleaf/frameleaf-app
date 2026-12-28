@@ -768,7 +768,10 @@ describe('dates that cannot be right (FL-1410)', () => {
 describe('LibraryTimeline Comfortable rows', () => {
   it('lets the pointer through every day but its own photos, since the days overlap (FL-2482)', async () => {
     vi.resetAllMocks();
-    const march = inMonth('2024-03', 3);
+    const march = inMonth('2024-03', 4).map((asset, index) => {
+      const at = fromISODateTimeUTCToObject(`2024-03-${index < 2 ? 11 : 10}T12:00:00.000Z`);
+      return { ...asset, fileCreatedAt: at, localDateTime: at };
+    });
     sdkMock.getTimeBuckets.mockResolvedValue([{ timeBucket: '2024-03-01', count: march.length }]);
     sdkMock.getTimeBucket.mockResolvedValue(toResponseDto(...march));
     const manager = new TimelineManager();
@@ -783,6 +786,9 @@ describe('LibraryTimeline Comfortable rows', () => {
       comfortable: true,
       showDayHeaders: false,
     });
-    await waitFor(() => expect(container.querySelector('.fl-day')).toHaveClass('is-grouped'));
+    // `is-grouped` takes the pointer from the day and `.fl-day-cell` gives it back to each photo.
+    await waitFor(() => expect(container.querySelectorAll(':scope .fl-day.is-grouped .fl-day-cell')).toHaveLength(4));
+    expect(container.querySelectorAll(':scope .fl-day')).toHaveLength(2);
+    expect(container.querySelectorAll(':scope .fl-day:not(.is-grouped)')).toHaveLength(0);
   });
 });

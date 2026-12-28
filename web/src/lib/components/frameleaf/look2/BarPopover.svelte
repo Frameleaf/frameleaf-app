@@ -31,8 +31,13 @@
     const from = button.getBoundingClientRect();
     const left = Math.min(Math.max(MARGIN, from.right - panel.offsetWidth), innerWidth - panel.offsetWidth - MARGIN);
     panel.style.left = `${Math.max(MARGIN, left)}px`;
-    panel.style.top = `${Math.round(from.bottom + 6)}px`;
-    panel.style.maxHeight = `${Math.max(200, Math.round(innerHeight - from.bottom - 6 - MARGIN * 2))}px`;
+    const below = innerHeight - from.bottom - 6 - MARGIN * 2;
+    const above = from.top - 6 - MARGIN * 2;
+    // Under the button, unless that leaves too little to use and there is more room over it.
+    const over = below < 200 && above > below;
+    panel.style.top = over ? 'auto' : `${Math.round(from.bottom + 6)}px`;
+    panel.style.bottom = over ? `${Math.round(innerHeight - from.top + 6)}px` : 'auto';
+    panel.style.maxHeight = `${Math.round(over ? above : below)}px`;
   };
 
   $effect(() => {

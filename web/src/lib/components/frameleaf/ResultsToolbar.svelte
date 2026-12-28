@@ -656,7 +656,13 @@
         </label>
       {/if}
       {#if everyday && onSlideshow}
-        <button type="button" class="fl2-tool fl2-slideshow fl-control" disabled={count === 0} onclick={onSlideshow}>
+        <button
+          type="button"
+          class="fl2-tool fl2-slideshow fl-control"
+          aria-label={$t('slideshow')}
+          disabled={count === 0}
+          onclick={onSlideshow}
+        >
           <Icon icon={mdiPlayOutline} size="18" aria-hidden />
           <span class="fl2-tool-label">{$t('slideshow')}</span>
         </button>
@@ -667,6 +673,7 @@
           class="fl2-tool fl-control"
           class:is-on={look2.selecting}
           aria-pressed={look2.selecting}
+          aria-label={$t(look2.selecting ? 'done' : 'select')}
           onclick={() => look2?.onSelectingChange?.(!look2.selecting)}
         >
           <Icon icon={mdiCheck} size="18" aria-hidden />
