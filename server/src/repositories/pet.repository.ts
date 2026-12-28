@@ -20,6 +20,8 @@ import {
   type PetChangeStep,
   type PetChangeUndo,
   getPetChanges,
+  petAnswerTime,
+  petChangeTime,
   pruneExpiredPetChanges,
   recordPetChange,
   storeObservation,
@@ -372,7 +374,7 @@ export class PetRepository {
         moved: [],
         dropped: observations.map((observation) => storeObservation(observation)),
         promoted: [],
-        at: new Date().toISOString(),
+        at: (await petChangeTime(tx, ownerId, observations)).toISOString(),
       };
       if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId: null, steps: [step] }))) {
         return 'conflict';
@@ -474,7 +476,7 @@ export class PetRepository {
       .where('asset.id', '=', observation.assetId);
     return this.db
       .insertInto('pet_observation')
-      .values({ ...observation, sourceChecksum, staleAt: null })
+      .values({ ...observation, sourceChecksum, staleAt: null, updatedAt: petAnswerTime(observation.petId) })
       .onConflict((oc) =>
         oc.columns(['petId', 'assetId']).doUpdateSet((eb) => ({
           state: observation.state,
@@ -487,7 +489,8 @@ export class PetRepository {
           imageHeight: observation.imageHeight ?? null,
           sourceChecksum: eb.ref('excluded.sourceChecksum'),
           staleAt: null,
-          updatedAt: new Date(),
+          // Later than the answer it replaces, also one that a merge moved here a moment ago.
+          updatedAt: sql<Date>`greatest(excluded."updatedAt", pet_observation."updatedAt" + interval '1 millisecond')`,
         })),
       )
       .returningAll()
@@ -637,7 +640,7 @@ export class PetRepository {
         .forUpdate()
         .execute();
 
-      const now = new Date();
+      const now = await petChangeTime(tx, ownerId, observations);
       let answers = observations.filter(({ petId }) => petId === targetId);
       const plans = sourceIds.map((sourceId) => {
         const own = observations.filter(({ petId }) => petId === sourceId);

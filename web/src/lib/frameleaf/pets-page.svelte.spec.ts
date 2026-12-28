@@ -29,9 +29,10 @@ it('offers Undo for a merge or a delete whose lists cannot be read again', async
   expect(store.pets).toEqual([bo]);
   await vi.waitFor(() => expect(handleError).toHaveBeenCalledWith(expect.any(Error), 'errors.something_went_wrong'));
 
-  await store.remove(bo);
+  await expect(store.remove(bo)).resolves.toBe(true);
   expect(toastUndo).toHaveBeenCalledTimes(2);
   expect(store.pets).toEqual([]);
+  await vi.waitFor(() => expect(handleError).toHaveBeenCalledTimes(2));
   await vi.mocked(toastUndo).mock.calls[1][1]();
   expect(handleError).toHaveBeenCalledTimes(3);
   expect(vi.mocked(handleError).mock.calls.every(([, message]) => message === 'errors.something_went_wrong')).toBe(
@@ -52,5 +53,26 @@ it('keeps the newest list when an older answer arrives late', async () => {
   slow.resolve([]);
   await first;
   expect(store.pets).toEqual([{ id: 'new' }]);
+  stop();
+});
+
+it('says whether a pet was deleted, and keeps both of two pets made at once', async () => {
+  let store!: PetsPage;
+  const stop = $effect.root(() => {
+    store = new PetsPage([]);
+  });
+  const [first, second] = [deferredPromise<PetResponseDto>(), deferredPromise<PetResponseDto>()];
+  sdkMock.createPet.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const made = [store.create({} as never), store.create({} as never)];
+  second.resolve({ id: 'two' } as PetResponseDto);
+  first.resolve({ id: 'one' } as PetResponseDto);
+  await Promise.all(made);
+  expect(store.pets.map(({ id }) => id).toSorted()).toEqual(['one', 'two']);
+
+  sdkMock.getAllPets.mockResolvedValue([]);
+  sdkMock.getPetCandidates.mockResolvedValue({ candidates: [] } as never);
+  sdkMock.deletePet.mockRejectedValueOnce(new Error('offline'));
+  await expect(store.remove(store.pets[0])).resolves.toBe(false);
+  await expect(store.remove(store.pets[0])).resolves.toBe(true);
   stop();
 });

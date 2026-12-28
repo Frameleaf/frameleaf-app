@@ -323,6 +323,53 @@ describe(PetRepository.name, () => {
       expect(await answers(sut, user.id, source.id)).toEqual([`${asset.id}:${Confirmed}`]);
     });
 
+    it.each([
+      ['stands still', 0],
+      ['goes backwards', -60_000],
+    ])('keeps changes and answers in order when the clock %s', async (_, step) => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset: again } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: anew } = await ctx.newAsset({ ownerId: user.id });
+      const source = await sut.create({ ownerId: user.id, name: 'Source' });
+      const target = await sut.create({ ownerId: user.id, name: 'Target' });
+      const region = { boundingBoxX1: 1, boundingBoxY1: 1, boundingBoxX2: 9, boundingBoxY2: 9 };
+      const drawn = { ...region, imageWidth: 10, imageHeight: 10 };
+      const later = { ...drawn, boundingBoxX1: 5 };
+      const clock = (ms: number) => vi.setSystemTime(Date.now() + ms);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        // ahead of the database, whose own clock stamps nothing here
+        clock(3_600_000);
+        await sut.upsertObservation({ petId: source.id, assetId: again.id, state: Confirmed, ...drawn });
+        const moved = await sut.upsertObservation({ petId: source.id, assetId: anew.id, state: Confirmed, ...drawn });
+        clock(step);
+        // ids that sort the wrong way round, whichever breaks a tie
+        const [merge, removal] = [randomUUID(), randomUUID()].toSorted();
+        await sut.mergeInto(user.id, { sourceIds: [source.id], targetId: target.id, changeId: merge });
+        clock(step);
+        await sut.upsertObservation({ petId: target.id, assetId: again.id, state: Confirmed, ...later });
+        await sut.deleteObservation(user.id, moved.id);
+        await sut.upsertObservation({ petId: target.id, assetId: anew.id, state: Confirmed, ...later });
+        clock(step);
+        await sut.delete(user.id, target.id, removal);
+
+        expect((await sut.getChanges(user.id)).map(({ id }) => id)).toEqual([removal]);
+        await expect(sut.undoChange(user.id, removal)).resolves.toMatchObject({ status: 'undone' });
+        await expect(sut.undoChange(user.id, merge)).resolves.toMatchObject({ status: 'undone' });
+      } finally {
+        vi.useRealTimers();
+      }
+      for (const [petId, box] of [
+        [target.id, later],
+        [source.id, drawn],
+      ] as const) {
+        const left = await sut.getObservations(user.id, petId);
+        expect(left).toHaveLength(2);
+        expect(left).toEqual([expect.objectContaining(box), expect.objectContaining(box)]);
+      }
+    });
+
     it('answers like a missing change for a suppressed pet, undoable or not', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();

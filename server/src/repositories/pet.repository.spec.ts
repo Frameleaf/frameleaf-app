@@ -23,13 +23,14 @@ describe('pet merge current durable decisions', () => {
       expected: 'discard',
     },
   ])('uses the $label under transaction locks', async ({ target, sourceState, expected }) => {
+    const updatedAt = new Date('2026-12-28T10:00:00.000Z');
     const { db, queries } = scriptedKysely(({ sql }) => {
       if (sql.includes('from "pet"')) return { rows: [{ id: 'source' }, { id: 'target' }] };
       if (sql.includes('from "pet_observation"'))
         return {
           rows: [
-            { id: 'fresh-source', petId: 'source', assetId: 'asset', state: sourceState },
-            ...(target ? [{ id: 'fresh-target', petId: 'target', assetId: 'asset', state: target }] : []),
+            { id: 'fresh-source', petId: 'source', assetId: 'asset', state: sourceState, updatedAt },
+            ...(target ? [{ id: 'fresh-target', petId: 'target', assetId: 'asset', state: target, updatedAt }] : []),
           ],
         };
       if (sql.startsWith('INSERT INTO system_metadata')) return { numAffectedRows: 1n };
