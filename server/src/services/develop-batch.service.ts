@@ -121,7 +121,7 @@ export class DevelopBatchService {
       ...page,
       items: page.items.map((item) => {
         const albumName = names.get(item.id);
-        return albumName ? { ...item, albumName } : item;
+        return albumName === undefined ? item : { ...item, albumName };
       }),
     };
   }
@@ -169,7 +169,7 @@ export class DevelopBatchService {
           },
     );
     const albumName = (await this.albumNames(auth, [id])).get(id);
-    return { ...batch, ...(albumName && { albumName }), items };
+    return { ...batch, ...(albumName !== undefined && { albumName }), items };
   }
   private async getItem(auth: AuthDto, id: string, itemId: string) {
     const batch = await this.repository.get(auth.user.id, id, itemId);

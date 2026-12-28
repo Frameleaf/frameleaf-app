@@ -187,6 +187,22 @@ describe(CloudBackupMaintenance.name, () => {
       expect(index.markManifests).toHaveBeenCalledWith('ref', [], 'degraded');
     });
 
+    it('still counts what is left only in a pack an earlier check found damaged (FL-2491)', async () => {
+      const [key] = await backups(0);
+      const [pack] = await repository.store.list('p/');
+      const body = Buffer.from(await repository.store.get(pack.key));
+      body[0] ^= 1;
+      await repository.store.delete(pack.key);
+      await repository.store.put(pack.key, body);
+      await repository.recordDamagedPacks([pack.key]);
+      index.markManifests.mockResolvedValue(1);
+
+      const full = await sut.verify(bucket, repository, emptyVerifyResult('full', new Date()));
+      expect(full).toMatchObject({ missing: 0, bad: [], degradedManifests: 1 });
+      expect(full.mismatched).toBeGreaterThan(0);
+      expect(index.markManifests).toHaveBeenCalledWith('ref', [snapshotObjectKey(VAULT, key)], 'degraded');
+    });
+
     it('names a missing piece and marks the kept backups degraded', async () => {
       const keys = await backups(0);
       const [pack] = await repository.store.list('p/');

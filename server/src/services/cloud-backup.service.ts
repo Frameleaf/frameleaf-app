@@ -306,6 +306,16 @@ import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { isFileRootReachable } from 'src/utils/storage-reach.js';
 
+/**
+ * FL-2491: one key for each thing a restore brings back, and for whom, so that only the same restore working later takes
+ * the notice of its failure away. All are as long, so none is the beginning of another.
+ */
+const restoreNoticeKey = ({ snapshot }: MediaOperation) => {
+  const { owner, scope, assetIds, albumId, paths, folder } = snapshot as CloudBackupRestoreSnapshot;
+  const what = [owner?.ownerId ?? null, scope, assetIds?.toSorted(), albumId, paths?.toSorted(), folder];
+  return `cloud-backup:restore:${createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 32)}`;
+};
+
 const KIND = MediaOperationKind.CloudBackup;
 /** FL-406: the notice template of each failed maintenance task, by its English name. */
 const FAILED_TASK_TEMPLATE = {
@@ -3267,7 +3277,8 @@ export class CloudBackupService {
         title: `${what} failed`,
         description: message,
         systemTemplate: { version: 1, key: FAILED_TASK_TEMPLATE[what], args: { error: message } },
-        dedupeKey: `cloud-backup:${operation.kind === RESTORE_KIND ? 'restore' : taskOf(operation)}-failed`,
+        dedupeKey:
+          operation.kind === RESTORE_KIND ? restoreNoticeKey(operation) : `cloud-backup:${taskOf(operation)}-failed`,
         dedupeDays: 1,
         // named so a device can open it; a verification, clean-up or restore is started again from settings
         job: { id: operation.id, type: 'cloud-backup-run', actions: [] },
@@ -3845,7 +3856,7 @@ export class CloudBackupService {
       }
       await this.recordRestore(operation, snapshot, done, 'completed');
       await this.completeTask(operation, claimToken);
-      this.settleNotices('cloud-backup:restore');
+      this.settleNotices(restoreNoticeKey(operation));
       this.logger.log(
         `Cloud backup restore ${operation.id} (${snapshot.scope}) finished: ${done.files} files, ${done.skipped} already in place, ${done.replaced} moved aside`,
       );

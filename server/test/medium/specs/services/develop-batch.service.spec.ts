@@ -1546,4 +1546,31 @@ it('names the smallest album that holds every photo sent out, and nothing for a 
 
   const key = factory.auth({ user, apiKey: { permissions: [Permission.AssetEditGet] } });
   for (const item of (await sut.list(key)).items) expect(item).not.toHaveProperty('albumName');
+
+  // an album can have an empty name
+  await db.updateTable('album').set({ albumName: '' }).where('albumName', '=', 'Wedding').execute();
+  expect((await sut.get(auth, wedding.id)).albumName).toBe('');
+  expect((await sut.list(auth)).items.find(({ id }) => id === wedding.id)).toHaveProperty('albumName', '');
+});
+
+it('counts each photo that came back once, and none that failed (FL-2491)', async () => {
+  const { ctx, sut } = setup(),
+    { user } = await ctx.newUser(),
+    auth = factory.auth({ user });
+  const assets: Awaited<ReturnType<typeof photo>>[] = [];
+  for (const name of ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']) assets.push(await photo(ctx, user.id, name));
+  const batch = await sut.create(auth, { assetIds: assets.map(({ id }) => id), includeSidecars: false });
+  const itemOf = (index: number) => batch.items.find(({ assetId }) => assetId === assets[index].id)!.id;
+  const back = (index: number, status: string) => ({
+    itemId: itemOf(index),
+    checksum: randomUUID(),
+    confirmationId: randomUUID(),
+    locked: false,
+    status,
+  });
+  await db
+    .insertInto('develop_batch_return')
+    .values([back(0, 'completed'), back(0, 'completed'), back(1, 'conflict'), back(2, 'failed'), back(2, 'cancelled')])
+    .execute();
+  expect((await sut.list(auth)).items[0]).toMatchObject({ itemCount: 4, returnedCount: 2, status: 'open' });
 });

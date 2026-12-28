@@ -448,7 +448,30 @@ function suiteBlock_1() {
       expect(mocks.job.resume.mock.calls).toEqual([[QueueName.SmartSearch], ['spokenWords']]);
     });
 
-    it('resumes a held queue under the quiet hours lock, before the hold is released (FL-711)', async () => {
+    it('takes up a resume that broke off half way, and starts nothing that only waits for the night (FL-2491)', async () => {
+      const state = { run: null, nights: [], quiet: { holding: [QueueName.SmartSearch, QueueName.Ocr] } };
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(key === SystemMetadataKey.OvernightSequence ? (state as never) : null),
+      );
+      const paused = new Set<string>([QueueName.SmartSearch]);
+      mocks.job.getPausedQueues.mockImplementation(() => Promise.resolve(new Set(paused)));
+      mocks.job.resume.mockImplementation((name) => Promise.resolve(void paused.delete(name)));
+      mocks.job.setQueueSchedule.mockRejectedValueOnce(new Error('connection lost'));
+      await expect(sut.updateAll(false)).rejects.toThrow('connection lost');
+
+      await sut.updateAll(false);
+      expect(mocks.job.setQueueSchedule.mock.calls).toEqual([
+        [QueueName.SmartSearch, null],
+        [QueueName.SmartSearch, null],
+      ]);
+      expect(mocks.job.resume.mock.calls).toEqual([[QueueName.SmartSearch]]);
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.OvernightSequence, {
+        ...state,
+        quiet: { holding: [QueueName.Ocr] },
+      });
+    });
+
+    it('resumes a held queue under the quiet hours lock, after its hold is released (FL-711)', async () => {
       mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
       mocks.systemMetadata.get.mockResolvedValue({
         run: null,
@@ -484,9 +507,9 @@ function suiteBlock_1() {
 
       expect(calls).toEqual([
         `lock:${DatabaseLock.OvernightSequenceRun}`,
-        'resume:true',
         'open:true',
         'release:true',
+        'resume:true',
         'unlock',
       ]);
     });

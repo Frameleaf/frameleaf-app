@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
-import type { Insertable, Kysely, Updateable } from 'kysely';
+import type { ExpressionBuilder, Insertable, Kysely, Updateable } from 'kysely';
 import { columns } from 'src/database.js';
 import { Chunked, DummyValue, GenerateSql } from 'src/decorators.js';
 import { NotificationSearchDto } from 'src/dtos/notification.dto.js';
@@ -146,14 +146,19 @@ export class NotificationRepository {
 
   /**
    * FL-2491: takes the notices away whose dedupe key starts with one of `prefixes`: what they were about works again.
-   * They let go of their key, so the next failure is told, however soon it comes.
+   * They let go of their key, dismissed ones too, so the next failure is told, however soon it comes. Returns only
+   * those that were still shown.
    */
-  settle(prefixes: string[]) {
+  async settle(prefixes: string[]) {
+    const settled = (eb: ExpressionBuilder<DB, 'notification'>) =>
+      eb.or(prefixes.map((prefix) => sql<boolean>`starts_with(${dedupeKeyExpr()}, ${prefix})`));
+    const data = sql`"data" - 'dedupeKey'`;
+    await this.db.updateTable('notification').set({ data }).where('deletedAt', 'is not', null).where(settled).execute();
     return this.db
       .updateTable('notification')
-      .set({ deletedAt: DateTime.now().toJSDate(), data: sql`"data" - 'dedupeKey'` })
+      .set({ deletedAt: DateTime.now().toJSDate(), data })
       .where('deletedAt', 'is', null)
-      .where((eb) => eb.or(prefixes.map((prefix) => sql<boolean>`starts_with(${dedupeKeyExpr()}, ${prefix})`)))
+      .where(settled)
       .returning([...columns.notification, 'userId'])
       .execute();
   }
@@ -174,17 +179,19 @@ export class NotificationRepository {
       .execute();
   }
 
-  /** FL-2491: the comments mentions and replies are about, as they read now. A deleted account's are left out. */
+  /** FL-2491: the comments mentions and replies are about, as they read now. A deleted account's, and those on a photo in the trash, are left out. */
   getComments(ids: string[]) {
     return this.db
       .selectFrom('activity')
       .leftJoin('user as author', (join) =>
         join.onRef('author.id', '=', 'activity.userId').on('author.deletedAt', 'is', null),
       )
+      .leftJoin('asset', (join) => join.onRef('asset.id', '=', 'activity.assetId').on('asset.deletedAt', 'is', null))
       .select(['activity.id', 'activity.albumId', 'activity.assetId', 'activity.userId', 'activity.comment'])
       .where('activity.id', '=', anyUuid(ids))
       .where('activity.comment', 'is not', null)
       .where((eb) => eb.or([eb('author.id', 'is not', null), eb('activity.remoteAuthorId', 'is not', null)]))
+      .where((eb) => eb.or([eb('activity.assetId', 'is', null), eb('asset.id', 'is not', null)]))
       .execute();
   }
 
