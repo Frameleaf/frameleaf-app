@@ -846,6 +846,7 @@ describe('Frameleaf Activity page', () => {
     const spies = [
       vi.spyOn(authManager, 'authenticated', 'get').mockReturnValue(true),
       vi.spyOn(authManager, 'user', 'get').mockReturnValue({ id: 'admin', isAdmin: true } as never),
+      vi.spyOn(authManager, 'preferences', 'get').mockReturnValue({} as never),
     ];
     return () => {
       for (const spy of spies) {
