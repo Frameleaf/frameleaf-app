@@ -336,6 +336,28 @@ describe('Places page (FL-2488)', () => {
     expect(park.distance).toBeLessThan(120);
   });
 
+  it('finds the nearest photo in the square whose middle is farthest', async () => {
+    const { sut, auth, photo } = await setup();
+    await landmark('Q1', [10, 10]);
+    for (const at of [
+      [10.09, 10],
+      [9.91, 10],
+      [10, 10.09],
+      [10.065, 10.065],
+      // one square: its nearest photo is 6.4 km away, its middle 13.7 km
+      [10, 9.942],
+      [10, 9.852],
+      [10.001, 9.852],
+      [9.999, 9.852],
+    ] as [number, number][]) {
+      await photo({ at });
+    }
+    const [found] = await sut.getAttractions(auth, { take: 1 });
+    // to the edge of its circle of 1 km
+    expect(found.distance).toBeGreaterThan(5200);
+    expect(found.distance).toBeLessThan(5500);
+  });
+
   it('is not inside an attraction on the other side of the world', async () => {
     const { sut, auth, photo } = await setup();
     await landmark('Q1', [0, 179.7], { size: 0.4, radiusM: 30_000 });

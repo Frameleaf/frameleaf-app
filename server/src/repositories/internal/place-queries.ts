@@ -218,17 +218,25 @@ export const getCloseByAttractions = async (
               and ${metersBetween(sql`cell.latitude`, sql`cell.longitude`, sql`wide.latitude`, sql`wide.longitude`)} <= wide."radiusM" + ${cellReach}))`
       : sql`(f_unaccent(l.name) ilike f_unaccent(${pattern}) or exists (
           select from jsonb_each_text(l.names) other where f_unaccent(other.value) ilike f_unaccent(${pattern})))`;
+  // How far a cell's points can be from the cell on an outline's flat map, which stretches the longitudes nearer a pole
+  // than its centre; the last hundredth and ten metres are slack.
+  const spread = sql`(cell.reach * greatest(1, shaped.narrow / cos(radians(least(89.9, abs(cell.latitude))))) * 1.01 + 10)`;
   const near =
     pattern === undefined
       ? sql`exists (
           select from cell inner join spot on spot."cellLat" = cell."cellLat" and spot."cellLon" = cell."cellLon"
-          where ${metersToEdge('shaped', 'cell')} <= ${cellReach} and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)})`
+          where ${metersToEdge('shaped', 'cell')} - ${spread} <= ${sql.lit(CLOSE_BY_METERS)} and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)})`
       : sql`true`;
   const { rows } = await sql<AttractionRow>`
     with spot as materialized (
       select *, round(latitude::numeric, 1) as "cellLat", round(longitude::numeric, 1) as "cellLon" from (${points}) p
     ), cell as materialized (
-      select "cellLat", "cellLon", avg(latitude) as latitude, avg(longitude) as longitude from spot group by 1, 2
+      select "cellLat", "cellLon", middle.latitude, middle.longitude,
+        max(${metersBetween(sql`middle.latitude`, sql`middle.longitude`, sql`spot.latitude`, sql`spot.longitude`)}) as reach
+      from (
+        select "cellLat", "cellLon", avg(latitude) as latitude, avg(longitude) as longitude from spot group by 1, 2
+      ) middle inner join spot using ("cellLat", "cellLon")
+      group by 1, 2, 3, 4
     ), visited as materialized (
       select distinct "landmarkId" from (${visited}) v
     ), candidate as materialized (
@@ -240,10 +248,14 @@ export const getCloseByAttractions = async (
       where ${near}
       limit ${take}
     ),
+    away as materialized (
+      select shaped.id, cell."cellLat", cell."cellLon", ${metersToEdge('shaped', 'cell')} as distance, ${spread} as spread
+      from shaped cross join cell
+    ),
     near_cell as materialized (
-      select shaped.id, c."cellLat", c."cellLon" from shaped cross join lateral (
-        select "cellLat", "cellLon" from cell order by ${metersToEdge('shaped', 'cell')} limit 4
-      ) c
+      -- every cell that can hold the nearest point: its least distance is within the smallest greatest one
+      select * from (select *, min(distance + spread) over (partition by id) as most from away) a
+      where distance - spread <= most
     ), nearest as (
       select shaped.id, min(${metersToEdge('shaped', 'spot')}) as distance
       from near_cell inner join shaped on shaped.id = near_cell.id

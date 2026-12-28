@@ -273,13 +273,45 @@ with
     select
       "cellLat",
       "cellLon",
-      avg(latitude) as latitude,
-      avg(longitude) as longitude
+      middle.latitude,
+      middle.longitude,
+      max(
+        (
+          2 * 6378168 * asin(
+            least(
+              1,
+              sqrt(
+                power(
+                  sin(radians(spot.latitude - middle.latitude) / 2),
+                  2
+                ) + cos(radians(middle.latitude)) * cos(radians(spot.latitude)) * power(
+                  sin(radians(spot.longitude - middle.longitude) / 2),
+                  2
+                )
+              )
+            )
+          )
+        )
+      ) as reach
     from
-      spot
+      (
+        select
+          "cellLat",
+          "cellLon",
+          avg(latitude) as latitude,
+          avg(longitude) as longitude
+        from
+          spot
+        group by
+          1,
+          2
+      ) middle
+      inner join spot using ("cellLat", "cellLon")
     group by
       1,
-      2
+      2,
+      3,
+      4
   ),
   visited as materialized (
     select distinct
@@ -1235,7 +1267,12 @@ with
                   unnest("shaped"."rings") ring
               ) * 111319.9
             end
-          ) <= 76000
+          ) - (
+            cell.reach * greatest(
+              1,
+              shaped.narrow / cos(radians(least(89.9, abs(cell.latitude))))
+            ) * 1.01 + 10
+          ) <= 60000
           and (
             case
               when "shaped"."rings" is null
@@ -1300,83 +1337,98 @@ with
     limit
       $18
   ),
-  near_cell as materialized (
+  away as materialized (
     select
       shaped.id,
-      c."cellLat",
-      c."cellLon"
-    from
-      shaped
-      cross join lateral (
-        select
-          "cellLat",
-          "cellLon"
-        from
-          cell
-        order by
-          (
-            case
-              when "shaped"."rings" is null
-              or (
-                2 * 6378168 * asin(
-                  least(
-                    1,
-                    sqrt(
-                      power(
-                        sin(
-                          radians("cell"."latitude" - "shaped"."latitude") / 2
-                        ),
-                        2
-                      ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
-                        sin(
-                          radians("cell"."longitude" - "shaped"."longitude") / 2
-                        ),
-                        2
-                      )
+      cell."cellLat",
+      cell."cellLon",
+      (
+        case
+          when "shaped"."rings" is null
+          or (
+            2 * 6378168 * asin(
+              least(
+                1,
+                sqrt(
+                  power(
+                    sin(
+                      radians("cell"."latitude" - "shaped"."latitude") / 2
+                    ),
+                    2
+                  ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                    sin(
+                      radians("cell"."longitude" - "shaped"."longitude") / 2
+                    ),
+                    2
+                  )
+                )
+              )
+            )
+          ) > "shaped"."radiusM" + 300000 then greatest(
+            0,
+            (
+              2 * 6378168 * asin(
+                least(
+                  1,
+                  sqrt(
+                    power(
+                      sin(
+                        radians("cell"."latitude" - "shaped"."latitude") / 2
+                      ),
+                      2
+                    ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                      sin(
+                        radians("cell"."longitude" - "shaped"."longitude") / 2
+                      ),
+                      2
                     )
                   )
                 )
-              ) > "shaped"."radiusM" + 300000 then greatest(
-                0,
-                (
-                  2 * 6378168 * asin(
-                    least(
-                      1,
-                      sqrt(
-                        power(
-                          sin(
-                            radians("cell"."latitude" - "shaped"."latitude") / 2
-                          ),
-                          2
-                        ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
-                          sin(
-                            radians("cell"."longitude" - "shaped"."longitude") / 2
-                          ),
-                          2
-                        )
-                      )
-                    )
-                  )
-                ) - "shaped"."radiusM"
               )
-              else (
-                select
-                  min(
-                    ring <-> point(
-                      (
-                        "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
-                      ) * "shaped"."narrow",
-                      "cell"."latitude"
-                    )
-                  )
-                from
-                  unnest("shaped"."rings") ring
-              ) * 111319.9
-            end
+            ) - "shaped"."radiusM"
           )
-        limit
-          4
-      ) c
+          else (
+            select
+              min(
+                ring <-> point(
+                  (
+                    "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                  ) * "shaped"."narrow",
+                  "cell"."latitude"
+                )
+              )
+            from
+              unnest("shaped"."rings") ring
+          ) * 111319.9
+        end
+      ) as distance,
+      (
+        cell.reach * greatest(
+          1,
+          shaped.narrow / cos(radians(least(89.9, abs(cell.latitude))))
+        ) * 1.01 + 10
+      ) as spread
+    from
+      shaped
+      cross join cell
+  ),
+  near_cell as materialized (
+    -- every cell that can hold the nearest point: its least distance is within the smallest greatest one
+    select
+      *
+    from
+      (
+        select
+          *,
+          min(distance + spread) over (
+            partition by
+              id
+          ) as most
+        from
+          away
+      ) a
+    where
+      distance - spread <= most
   ),
   nearest as (
     select

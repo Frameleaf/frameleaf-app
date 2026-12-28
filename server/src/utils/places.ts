@@ -105,13 +105,12 @@ export type TripPhoto = {
   score: number | null;
 };
 
-const placeOf = ({ city, state, country }: TripPhoto) => [city, state, country].filter(Boolean).join('|');
+/** The place a photo is named after, empty without any name. */
+const placeOf = ({ city, state, country }: TripPhoto) =>
+  city || state || country ? JSON.stringify([city || null, state || null, country || null]) : '';
 
 /** Photos without a place name, as with reverse geocoding off, are at one stop while each is this near the last. */
 const UNNAMED_STOP_METERS = 25_000;
-
-const isSameStop = (one: TripPhoto, other: TripPhoto) =>
-  placeOf(one) === placeOf(other) && (placeOf(one) !== '' || distanceMeters(one, other) <= UNNAMED_STOP_METERS);
 
 /**
  * A trip's photos, in order, as the places it went through; one it came back to is there twice. Photos of the same
@@ -120,22 +119,44 @@ const isSameStop = (one: TripPhoto, other: TripPhoto) =>
 export const groupTripStops = <T extends TripPhoto>(photos: T[]): T[][] => {
   const stops: T[][] = [];
   const time = (photo: T) => new Date(photo.localDateTime).getTime();
+  /** Adds a photo without a place name to the stop the trip is at when that is near enough. */
+  const stays = (photo: T) => {
+    const here = stops.at(-1);
+    const last = here?.at(-1);
+    if (!here || !last || placeOf(last) !== '' || distanceMeters(photo, last) > UNNAMED_STOP_METERS) {
+      return false;
+    }
+    here.push(photo);
+    return true;
+  };
   for (let from = 0, to = 0; from < photos.length; from = to) {
     while (to < photos.length && time(photos[to]) === time(photos[from])) {
       to++;
     }
-    let left = photos.slice(from, to);
-    while (left.length > 0) {
-      const here = stops.at(-1);
-      const last = here?.at(-1);
-      const stay = last ? left.filter((photo) => isSameStop(photo, last)) : [];
-      if (here && stay.length > 0) {
-        here.push(...stay);
-        const stayed = new Set(stay);
-        left = left.filter((photo) => !stayed.has(photo));
-      } else {
-        stops.push([left[0]]);
-        left = left.slice(1);
+    const places = Map.groupBy(photos.slice(from, to), placeOf);
+    const here = stops.at(-1);
+    const current = here && placeOf(here[0]);
+    const staying = current === undefined ? undefined : places.get(current);
+    if (here && current && staying) {
+      for (const photo of staying) {
+        here.push(photo);
+      }
+      places.delete(current);
+    } else if (staying) {
+      places.set(
+        '',
+        staying.filter((photo) => !stays(photo)),
+      );
+    }
+    for (const [place, group] of places) {
+      if (place) {
+        stops.push(group);
+        continue;
+      }
+      for (const photo of group) {
+        if (!stays(photo)) {
+          stops.push([photo]);
+        }
       }
     }
   }

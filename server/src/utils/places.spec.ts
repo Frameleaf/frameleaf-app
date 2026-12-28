@@ -1,4 +1,4 @@
-import { groupTripStops, groupVisits, isHomeName, simplifyRing } from 'src/utils/places.js';
+import { type TripPhoto, groupTripStops, groupVisits, isHomeName, simplifyRing } from 'src/utils/places.js';
 
 describe('places', () => {
   it.each(['Home', ' home ', 'HOME', 'Zuhause', 'дом', 'EV', '自宅'])('takes %s for home', (name) => {
@@ -77,18 +77,61 @@ describe('places', () => {
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
-  it('splits photos without a place name by distance', () => {
-    const at = (id: string, minute: number, latitude: number, longitude: number) => ({
+  it('groups 20,000 photos of one moment in one pass, whatever their names', () => {
+    const localDateTime = new Date(0);
+    const photos = Array.from({ length: 20_000 }, (_, index) => ({
+      id: String(index),
+      localDateTime,
+      latitude: 51,
+      longitude: -114,
+      city: `Town ${index}`,
+      state: null,
+      country: 'Canada',
+      score: null,
+    }));
+    const started = performance.now();
+    expect(groupTripStops(photos)).toHaveLength(20_000);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  describe('names and distance', () => {
+    const at = (id: string, minute: number, place: Partial<TripPhoto>) => ({
       id,
       localDateTime: new Date(Date.UTC(2020, 0, 1, 0, minute)),
-      latitude,
-      longitude,
+      latitude: 51,
+      longitude: -114,
       city: null,
       state: null,
       country: null,
       score: null,
+      ...place,
     });
-    const stops = groupTripStops([at('1', 0, 51, -114), at('2', 1, 51.1, -114), at('3', 2, -33.9, 151.2)]);
-    expect(stops.map((stop) => stop.map(({ id }) => id))).toEqual([['1', '2'], ['3']]);
+    const ids = (photos: TripPhoto[]) => groupTripStops(photos).map((stop) => stop.map(({ id }) => id));
+
+    it('splits photos without a place name by distance', () => {
+      const sydney = { latitude: -33.9, longitude: 151.2 };
+      expect(ids([at('1', 0, {}), at('2', 1, { latitude: 51.1 }), at('3', 2, sydney)])).toEqual([['1', '2'], ['3']]);
+    });
+
+    it('measures from the photo before, also within one moment', () => {
+      // 22 km apart, one after the other
+      const photos = [at('1', 0, {}), at('2', 1, { latitude: 51.2 }), at('3', 1, { latitude: 51.4 })];
+      expect(ids(photos)).toEqual([['1', '2', '3']]);
+      expect(ids([photos[0], photos[2], photos[1]])).toEqual([['1', '2', '3']]);
+      // 22 km either side of the last photo, so 44 km from each other
+      expect(ids([photos[0], photos[1], at('4', 1, { latitude: 50.8 })])).toEqual([['1', '2'], ['4']]);
+    });
+
+    it('keeps the photos of one moment near the current stop in it', () => {
+      const far = { latitude: 40 };
+      expect(ids([at('1', 0, {}), at('2', 1, far), at('3', 1, {}), at('4', 2, far)])).toEqual([
+        ['1', '3'],
+        ['2', '4'],
+      ]);
+    });
+
+    it('tells a city from a state of the same name', () => {
+      expect(ids([at('1', 0, { city: 'Victoria' }), at('2', 1, { state: 'Victoria' })])).toEqual([['1'], ['2']]);
+    });
   });
 });
