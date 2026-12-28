@@ -12,6 +12,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { BaseService } from 'src/services/base.service.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -121,7 +122,8 @@ describe(PetRepository.name, () => {
         assets.push((await ctx.newAsset({ ownerId: user.id })).asset.id);
       }
       const [first, second, third] = assets;
-      const target = await sut.create({ ownerId: user.id, name: 'Bella' });
+      // A cover the owner picked, from a photo without an answer about this pet: it stays.
+      const target = await sut.create({ ownerId: user.id, name: 'Bella', featuredAssetId: third });
       const one = await sut.create({
         ownerId: user.id,
         name: 'Bela',
@@ -145,6 +147,7 @@ describe(PetRepository.name, () => {
 
       await expect(sut.undoChange(user.id, changeId)).resolves.toMatchObject({ status: 'undone' });
       expect(await Promise.all([target, one, two].map(({ id }) => answers(sut, user.id, id)))).toEqual(before);
+      expect(await sut.getById(user.id, target.id)).toMatchObject({ name: 'Bella', featuredAssetId: third });
       expect(await sut.getById(user.id, one.id)).toMatchObject({
         name: 'Bela',
         birthDate: one.birthDate,
@@ -323,15 +326,106 @@ describe(PetRepository.name, () => {
     it('answers like a missing change for a suppressed pet, undoable or not', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();
+      const without = (petId: string) => ({ hiddenContent: { ...emptyHiddenContentFilter(user.id), petIds: [petId] } });
       const source = await sut.create({ ownerId: user.id, name: 'Source' });
       const target = await sut.create({ ownerId: user.id, name: 'Target' });
       const [merge, removal] = [randomUUID(), randomUUID()];
       await sut.mergeInto(user.id, { sourceIds: [source.id], targetId: target.id, changeId: merge });
-      await expect(sut.undoChange(user.id, merge, [source.id])).resolves.toEqual({ status: 'missing' });
+      await expect(sut.undoChange(user.id, merge, without(source.id))).resolves.toEqual({ status: 'missing' });
       await tick();
       await sut.delete(user.id, target.id, removal);
-      await expect(sut.undoChange(user.id, merge, [source.id])).resolves.toEqual({ status: 'missing' });
+      await expect(sut.undoChange(user.id, merge, without(source.id))).resolves.toEqual({ status: 'missing' });
       await expect(sut.undoChange(user.id, merge)).resolves.toEqual({ status: 'blocked' });
+    });
+
+    it('does not name a later change to a suppressed pet as the one to undo first', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const [source, target, secret] = await Promise.all(
+        ['Source', 'Target', 'Secret'].map((name) => sut.create({ ownerId: user.id, name })),
+      );
+      const locked = { hiddenContent: { ...emptyHiddenContentFilter(user.id), petIds: [secret.id] } };
+      const merge = randomUUID();
+      await sut.mergeInto(user.id, { sourceIds: [source.id], targetId: target.id, changeId: merge });
+      expect(await sut.getChanges(user.id, locked)).toHaveLength(1);
+      await tick();
+      await sut.mergeInto(user.id, { sourceIds: [target.id], targetId: secret.id });
+
+      expect(await sut.getChanges(user.id, locked)).toEqual([]);
+      await expect(sut.undoChange(user.id, merge, locked)).resolves.toEqual({ status: 'missing' });
+      await expect(sut.undoChange(user.id, merge)).resolves.toEqual({ status: 'blocked' });
+    });
+
+    it('leaves out a pet whose every confirmed photo is hidden, as the list of pets does', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset: hidden } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: shown } = await ctx.newAsset({ ownerId: user.id });
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Hidden' });
+      await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [hidden.id] });
+      const locked = { hiddenContent: { ...emptyHiddenContentFilter(user.id), tagIds: [tag.id] } };
+      const [secret, seen, target, last] = await Promise.all(
+        ['Secret', 'Seen', 'Target', 'Last'].map((name) => sut.create({ ownerId: user.id, name })),
+      );
+      for (const [petId, assetId] of [
+        [secret.id, hidden.id],
+        [seen.id, hidden.id],
+        [seen.id, shown.id],
+      ]) {
+        await sut.upsertObservation({ petId, assetId, state: Confirmed });
+      }
+      const listed = async () => (await sut.getAll(user.id, { withHidden: true, ...locked })).map(({ id }) => id);
+      expect((await listed()).toSorted()).toEqual([seen.id, target.id, last.id].toSorted());
+
+      const [first, second] = [randomUUID(), randomUUID()];
+      await sut.delete(user.id, secret.id, first);
+      await tick();
+      await sut.delete(user.id, seen.id, second);
+      expect((await sut.getChanges(user.id, locked)).map(({ id }) => id)).toEqual([second]);
+      expect(await sut.getChanges(user.id)).toHaveLength(2);
+      await expect(sut.undoChange(user.id, first, locked)).resolves.toEqual({ status: 'missing' });
+      await expect(sut.undoChange(user.id, second, locked)).resolves.toMatchObject({ status: 'undone' });
+      await expect(sut.undoChange(user.id, first)).resolves.toMatchObject({ status: 'undone' });
+
+      // the surviving pet is judged by the photos it has now
+      await tick();
+      await sut.mergeInto(user.id, { sourceIds: [target.id], targetId: secret.id });
+      expect(await listed()).not.toContain(secret.id);
+      expect(await sut.getChanges(user.id, locked)).toEqual([]);
+      expect(await sut.getChanges(user.id)).toHaveLength(1);
+    });
+
+    it('takes a cover from the merge off the surviving pet when its photo goes back', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset: moved } = await ctx.newAsset({ ownerId: user.id });
+      const { asset: own } = await ctx.newAsset({ ownerId: user.id });
+      const [one, two, alone, target] = await Promise.all(
+        ['One', 'Two', 'Alone', 'Target'].map((name) => sut.create({ ownerId: user.id, name })),
+      );
+      await sut.upsertObservation({ petId: one.id, assetId: moved.id, state: Confirmed });
+      await sut.upsertObservation({ petId: target.id, assetId: own.id, state: Confirmed });
+      const changeId = randomUUID();
+      await sut.mergeInto(user.id, { sourceIds: [one.id], targetId: target.id, changeId });
+      await sut.update(user.id, target.id, { featuredAssetId: moved.id });
+      await sut.undoChange(user.id, changeId);
+      expect(await sut.getById(user.id, target.id)).toMatchObject({ featuredAssetId: own.id });
+
+      // answered again since the merge, the photo is still the surviving pet's, and so is its cover
+      const again = randomUUID();
+      await sut.mergeInto(user.id, { sourceIds: [one.id], targetId: two.id, changeId: again });
+      await tick();
+      await sut.upsertObservation({ petId: two.id, assetId: moved.id, state: Confirmed });
+      await sut.update(user.id, two.id, { featuredAssetId: moved.id });
+      await sut.undoChange(user.id, again);
+      expect(await sut.getById(user.id, two.id)).toMatchObject({ featuredAssetId: moved.id });
+
+      // without another photo it has none
+      const last = randomUUID();
+      await sut.mergeInto(user.id, { sourceIds: [one.id], targetId: alone.id, changeId: last });
+      await sut.update(user.id, alone.id, { featuredAssetId: moved.id });
+      await sut.undoChange(user.id, last);
+      expect(await sut.getById(user.id, alone.id)).toMatchObject({ featuredAssetId: null });
     });
 
     it('merges all or nothing, and never keeps two changes under one id', async () => {

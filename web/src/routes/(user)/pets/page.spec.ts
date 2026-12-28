@@ -74,7 +74,7 @@ it('offers Undo after deleting a pet', async () => {
   const pet = { id: 'pet', name: 'Rex' } as PetResponseDto;
   const idle = { candidates: [], recognitionAvailable: true, recognition: { run: null } } as unknown as Candidates;
   sdkMock.getPetCandidates.mockResolvedValue(idle);
-  sdkMock.getAllPets.mockResolvedValue([pet]);
+  sdkMock.getAllPets.mockResolvedValueOnce([]).mockResolvedValue([pet]);
   const { queryByTestId } = render(PetsPage, {
     data: { pets: [pet], candidates: idle, meta: { title: 'Pets' } } as unknown as PageData,
   });

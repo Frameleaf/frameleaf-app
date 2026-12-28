@@ -2,9 +2,10 @@ import { type Kysely, type Transaction, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import type { Pet, PetObservation } from 'src/repositories/pet.repository.js';
 import type { DB } from 'src/schema/index.js';
+import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { PetObservationState } from 'src/enum.js';
-import { fillPetCovers } from 'src/utils/cover-references.js';
-import { anyUuid, isNotLockedAsset } from 'src/utils/database.js';
+import { fillPetCovers, getBestPhotoScoreTable, petFeaturedReplacement } from 'src/utils/cover-references.js';
+import { anyUuid, getHiddenContentFilter, hiddenContentAssetIdExists, isNotLockedAsset } from 'src/utils/database.js';
 import { asDateString } from 'src/utils/date.js';
 
 /**
@@ -35,6 +36,8 @@ export type PetChange = {
   id: string;
   /** The pet the others were merged into; null when the pet was deleted. */
   targetId: string | null;
+  /** The surviving pet's cover before the merge. */
+  targetCover?: string | null;
   at: string;
   steps: PetChangeStep[];
 };
@@ -45,7 +48,7 @@ export type PetChangeUndo = { status: 'missing' } | { status: 'blocked' } | { st
 
 const ownerPrefix = (ownerId: string) => `${PREFIX}${ownerId}:`;
 const expired = () => new Date(Date.now() - KEPT_FOR_MS).toISOString();
-export const petIdsOf = ({ targetId, steps }: PetChange) => [
+const petIdsOf = ({ targetId, steps }: PetChange) => [
   ...(targetId ? [targetId] : []),
   ...steps.map(({ pet }) => pet.id),
 ];
@@ -90,22 +93,79 @@ export const recordPetChange = async (
   return Number(numAffectedRows ?? 0) > 0;
 };
 
-/** This owner's changes that can be undone now, newest first: one a later change to the same pet covers waits for it. */
-export const getPetChanges = async (db: Kysely<DB>, ownerId: string): Promise<PetChange[]> => {
+const readPetChanges = async (db: Kysely<DB>, ownerId: string): Promise<PetChange[]> => {
   const { rows } = await sql<{ value: PetChange }>`SELECT value FROM system_metadata
     WHERE starts_with(key, ${ownerPrefix(ownerId)}) AND value ->> 'at' >= ${expired()}
     ORDER BY value ->> 'at' DESC, key`.execute(db);
+  return rows.map(({ value }) => value);
+};
+
+/**
+ * Whether a session that is not unlocked may hear of a change: not when it names a pet `PetRepository.getAll`
+ * leaves out for it, one the owner suppressed or one whose every confirmed photo is hidden. A pet that is gone
+ * is judged by the photos kept with it.
+ */
+const isTellable = async (
+  db: Kysely<DB>,
+  changes: PetChange[],
+  options: HiddenContentQueryOptions,
+): Promise<(change: PetChange) => boolean> => {
+  const filter = getHiddenContentFilter(options);
+  if (!filter || changes.length === 0) {
+    return () => true;
+  }
+  const hidden = new Set(filter.petIds);
+  const targetIds = changes.flatMap(({ targetId }) => targetId ?? []);
+  const living = await db
+    .selectFrom('pet_observation')
+    .select('petId')
+    .where('petId', '=', anyUuid(targetIds))
+    .where('state', '=', PetObservationState.Confirmed)
+    .groupBy('petId')
+    .having(sql<boolean>`bool_and(${hiddenContentAssetIdExists(sql.ref('pet_observation.assetId'), filter)})`)
+    .execute();
+  for (const { petId } of living) {
+    hidden.add(petId);
+  }
+  const steps = changes.flatMap((change) => change.steps);
+  const confirmed = steps.map(({ pet, moved, dropped }) => ({
+    petId: pet.id,
+    assetIds: [...moved, ...dropped]
+      .filter(({ state }) => state === PetObservationState.Confirmed)
+      .map(({ assetId }) => assetId),
+  }));
+  const photos = await db
+    .selectFrom('asset')
+    .select('asset.id')
+    .select(hiddenContentAssetIdExists(sql.ref('asset.id'), filter).as('isHidden'))
+    .where('asset.id', '=', anyUuid([...new Set(confirmed.flatMap(({ assetIds }) => assetIds))]))
+    .execute();
+  const hiddenPhotos = new Map(photos.map(({ id, isHidden }) => [id, isHidden]));
+  for (const { petId, assetIds } of confirmed) {
+    const known = assetIds.filter((id) => hiddenPhotos.has(id));
+    if (known.length > 0 && known.every((id) => hiddenPhotos.get(id))) {
+      hidden.add(petId);
+    }
+  }
+  return (change) => petIdsOf(change).every((id) => !hidden.has(id));
+};
+
+/** This owner's changes that can be undone now, newest first: one a later change to the same pet covers waits for it. */
+export const getPetChanges = async (
+  db: Kysely<DB>,
+  ownerId: string,
+  options: HiddenContentQueryOptions = {},
+): Promise<PetChange[]> => {
   const later = new Set<string>();
-  return rows
-    .map(({ value }) => value)
-    .filter((change) => {
-      const ids = petIdsOf(change);
-      const free = ids.every((id) => !later.has(id));
-      for (const id of ids) {
-        later.add(id);
-      }
-      return free;
-    });
+  const free = (await readPetChanges(db, ownerId)).filter((change) => {
+    const ids = petIdsOf(change);
+    const isFree = ids.every((id) => !later.has(id));
+    for (const id of ids) {
+      later.add(id);
+    }
+    return isFree;
+  });
+  return free.filter(await isTellable(db, free, options));
 };
 
 /** Puts rows back with the time of the answer itself, so an older change still recognises them; sync gets a new `updateId`. */
@@ -212,12 +272,46 @@ const readPetChange = async (tx: Transaction<DB>, key: string, lock: boolean) =>
   return rows[0]?.value;
 };
 
-/** `suppressedPetIds`: a change with one of these answers like one that does not exist, whatever its state. */
+/**
+ * The surviving pet took a cover from a photo the undo gave back: another photo of it, or none, takes its place.
+ * A cover from before the merge stays, also when the owner picked a photo without an answer.
+ */
+const releaseReturnedCover = async (tx: Transaction<DB>, ownerId: string, change: PetChange) => {
+  if (!change.targetId) {
+    return;
+  }
+  const returned = change.steps.flatMap(({ moved, promoted }) => [...moved, ...promoted].map(({ assetId }) => assetId));
+  const scores = await getBestPhotoScoreTable(tx);
+  await tx
+    .updateTable('pet')
+    .set((eb) => ({ featuredAssetId: petFeaturedReplacement(eb, scores), updatedAt: new Date() }))
+    .where('pet.id', '=', change.targetId)
+    .where('pet.ownerId', '=', ownerId)
+    .where('pet.featuredAssetId', '=', anyUuid(returned.filter((assetId) => assetId !== change.targetCover)))
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('pet_observation')
+            .select('pet_observation.id')
+            .whereRef('pet_observation.petId', '=', 'pet.id')
+            .whereRef('pet_observation.assetId', '=', 'pet.featuredAssetId')
+            .where('pet_observation.state', '=', PetObservationState.Confirmed),
+        ),
+      ),
+    )
+    .execute();
+};
+
+/**
+ * `options`: in a session that is not unlocked, a change that names a pet it does not see answers like one that
+ * does not exist, and so does one that waits for such a change.
+ */
 export const undoPetChange = async (
   tx: Transaction<DB>,
   ownerId: string,
   id: string,
-  suppressedPetIds: string[] = [],
+  options: HiddenContentQueryOptions = {},
 ): Promise<PetChangeUndo> => {
   const key = ownerPrefix(ownerId) + id;
   // The surviving pet before the record, as a merge and a delete take them: none of the three can then
@@ -233,11 +327,21 @@ export const undoPetChange = async (
         .executeTakeFirst()
     : undefined;
   const change = await readPetChange(tx, key, true);
-  if (!change || petIdsOf(change).some((petId) => suppressedPetIds.includes(petId))) {
+  if (!change) {
     return { status: 'missing' };
   }
-  const undoable = await getPetChanges(tx, ownerId);
-  if ((change.targetId && !target) || undoable.every((item) => item.id !== id)) {
+  const changes = await readPetChanges(tx, ownerId);
+  const petIds = new Set(petIdsOf(change));
+  const later = changes
+    .slice(
+      0,
+      changes.findIndex((item) => item.id === id),
+    )
+    .filter((item) => petIdsOf(item).some((petId) => petIds.has(petId)));
+  if (![change, ...later].every(await isTellable(tx, [change, ...later], options))) {
+    return { status: 'missing' };
+  }
+  if ((change.targetId && !target) || later.length > 0) {
     return { status: 'blocked' };
   }
   const assetIds = new Set<string>();
@@ -246,6 +350,7 @@ export const undoPetChange = async (
       assetIds.add(assetId);
     }
   }
+  await releaseReturnedCover(tx, ownerId, change);
   if (assetIds.size > 0) {
     await fillPetCovers(tx, [...assetIds]);
   }

@@ -34,7 +34,7 @@ import {
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { type ArgOf, EventRepository } from 'src/repositories/event.repository.js';
-import { type PetChangeResult, petIdsOf } from 'src/repositories/internal/pet-changes.js';
+import type { PetChangeResult } from 'src/repositories/internal/pet-changes.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
@@ -257,15 +257,13 @@ export class PetService {
 
   /** FL-2486: the merges and deletes of the last 30 days that can be undone now, newest first. */
   async getChanges(auth: AuthDto): Promise<PetChangeResponseDto[]> {
-    const changes = await this.petRepository.getChanges(auth.user.id);
-    return changes
-      .filter((change) => petIdsOf(change).every((id) => !isSuppressedWhileLocked(auth, 'pet', id)))
-      .map((change) => mapPetChange(change));
+    const changes = await this.petRepository.getChanges(auth.user.id, getHiddenContentQueryOptions(auth));
+    return changes.map((change) => mapPetChange(change));
   }
 
   async undoChange(auth: AuthDto, id: string): Promise<void> {
-    // As `findOrFail`: a change to a suppressed pet answers like one that does not exist.
-    const result = await this.petRepository.undoChange(auth.user.id, id, auth.hiddenContent?.petIds);
+    // As `findOrFail`: a change to a pet this session does not see answers like one that does not exist.
+    const result = await this.petRepository.undoChange(auth.user.id, id, getHiddenContentQueryOptions(auth));
     if (result.status === 'missing') {
       throw new NotFoundException('Change not found');
     }
