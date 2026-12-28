@@ -247,10 +247,15 @@ export const getCloseByAttractions = async (
   const near =
     pattern === undefined
       ? sql`exists (
-          select from cell inner join spot on spot."cellLat" = cell."cellLat" and spot."cellLon" = cell."cellLon"
-          where case when ${metersToCentre('shaped', 'cell')} > shaped."radiusM" + ${cellReach} then false
-            else ${cellToEdge} - ${spread(sql.lit(CLOSE_BY_METERS))} <= ${sql.lit(CLOSE_BY_METERS)} end
-            and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)})`
+          -- The cell alone settles most: only one the limit may run through has its points measured. Its "offset 0" keeps
+          -- the planner from measuring every point there is.
+          select from (
+            select cell."cellLat", cell."cellLon", ${cellToEdge} as distance, ${spread(sql.lit(CLOSE_BY_METERS))} as spread
+            from cell where ${metersToCentre('shaped', 'cell')} <= shaped."radiusM" + ${cellReach} offset 0
+          ) cell
+          where distance + spread <= ${sql.lit(CLOSE_BY_METERS)} or (distance - spread <= ${sql.lit(CLOSE_BY_METERS)} and exists (
+            select from spot where spot."cellLat" = cell."cellLat" and spot."cellLon" = cell."cellLon"
+              and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)} offset 0)))`
       : sql`true`;
   const { rows } = await sql<AttractionRow>`
     with spot as materialized (
