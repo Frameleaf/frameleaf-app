@@ -862,6 +862,19 @@ it('does not back off while an unfinished scan is waiting on nextAttemptAt, and 
     await vi.advanceTimersByTimeAsync(0);
     expect(repository.claim).toHaveBeenCalledTimes(5);
 
+    // A wake arriving while hasUnfinished() is in flight must not be overwritten by idle backoff.
+    const pendingUnfinished = Promise.withResolvers<boolean>();
+    repository.hasUnfinished.mockImplementationOnce(() => pendingUnfinished.promise);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(repository.claim).toHaveBeenCalledTimes(6);
+    service.onPhotoLocationsWake();
+    pendingUnfinished.resolve(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Next 15 s tick must run without skipping because the wake arrived during hasUnfinished().
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(repository.claim).toHaveBeenCalledTimes(7);
+
     await service.onShutdown();
   } finally {
     vi.useRealTimers();

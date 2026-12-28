@@ -59,15 +59,13 @@ export async function pruneQueueHistoryPage(
             where state in ('completed','failed','cancelled','blocked') and "latestPending" is null
               and "finishedAt" is not null
               and "finishedAt" < now() - interval '1 hour'
-              and (state = 'completed' or "finishedAt" < now() - interval '30 days')
             order by job."finishedAt" desc, id desc limit 1`.execute(tx)
         ).rows[0];
     // LIMIT must precede dependency/evidence checks. Otherwise an ineligible parent prefix
     // can force every coordinator sweep to rescan the entire retained history.
-    // Keep this predicate strictly index-only on `job_retention` (`"finishedAt", id`) so PostgreSQL
-    // never falls back to a table/bitmap scan to check `state`; `through` already skips the whole pass
-    // when no completed (> 1 hour) or other ended (> 30 days) row is due, and `due: candidates.length > 0`
-    // ensures pages of < 30-day failed rows advance to completed rows (> 1 hour) behind them.
+    // Both `through` and `candidates` stay strictly index-only on `job_retention` (`"finishedAt", id`),
+    // so neither query ever walks retained failure history outside the bounded page limit, while skipping
+    // the entire pass on idle servers when no ended job is older than the 1-hour retention threshold.
     const candidates = through
       ? (
           await sql<{ id: string; finishedAt: string }>`select id, "finishedAt"::text

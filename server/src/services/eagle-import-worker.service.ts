@@ -186,17 +186,20 @@ export class EagleImportWorkerService {
       const startGeneration = this.wakeGeneration;
       const row = await this.repository.claim(this.workerId, EAGLE_IMPORT_LEASE_MS);
       if (!row) {
+        // Keep the 5 s cadence while any Eagle import is running/stopping (so an expired lease from another
+        // worker is recovered promptly) and recheck `wakeGeneration` after the query resolves.
+        const hasUnfinished = (await this.repository.hasUnfinished?.()) ?? false;
         if (this.wakeGeneration !== startGeneration) {
           this.idleStep = 0;
           this.skipsRemaining = 0;
           continue;
         }
-        if (claimedAny) {
+        if (claimedAny || hasUnfinished) {
           this.idleStep = 0;
           this.skipsRemaining = 0;
         } else {
           this.idleStep = Math.min(this.idleStep + 1, 4);
-          // Back off from 5 s up to 60 s (12 * 5 s) while no Eagle imports are queued.
+          // Back off from 5 s up to 60 s (12 * 5 s) only when no Eagle import is active or stopping.
           // New/restarted imports wake this worker immediately via `EagleImportWake`.
           this.skipsRemaining = Math.min(2 ** this.idleStep, 12) - 1;
         }

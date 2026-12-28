@@ -709,4 +709,31 @@ describe('coordinator capacity admission', () => {
     expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(5);
     expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps 30-second recovery on schedule across skipped dispatch scans and does not back off immediately after an empty NOTIFY wake', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue([]);
+    fixture.store.recoverExpired.mockResolvedValue(0);
+
+    await coordinate(coordinatorData);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(1);
+
+    // A best-effort NOTIFY arrives at 29 s before the producer transaction commits (empty at 29 s).
+    await vi.advanceTimersByTimeAsync(29_000);
+    fixture.wake!();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // At 30 s (the next 5 s scan): recovery MUST run right on its 30 s schedule AND the periodic scan MUST NOT be skipped.
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValueOnce(['deep']);
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'post-commit', queue: 'deep', deadlineMs: 60_000 }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(2);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({
+      type: 'execute',
+      claim: { id: 'post-commit', queue: 'deep', deadlineMs: 60_000 },
+    });
+  });
 });

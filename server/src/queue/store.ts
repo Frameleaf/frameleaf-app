@@ -1156,10 +1156,13 @@ export class SqlQueueStore {
     let recovered = 0;
     for (const claim of rows) {
       try {
-        await this.fail(claim, 'Worker lease expired after confirmed executor stop', undefined, {
-          expiredRecovery: true,
-        });
-        recovered++;
+        if (
+          await this.fail(claim, 'Worker lease expired after confirmed executor stop', undefined, {
+            expiredRecovery: true,
+          })
+        ) {
+          recovered++;
+        }
       } catch (error) {
         failure ??= error;
       }

@@ -387,9 +387,10 @@ export class PhotoLocationsService {
     const startGeneration = this.wakeGeneration;
     const scan = await this.repository.claim();
     if (!scan?.leaseToken) {
-      // Do not back off while an unfinished scan is waiting on its nextAttemptAt (typically 15 s ahead) or
-      // if a wake arrived while claim() was running, so running scans keep their normal 30 s step cadence.
-      if (this.wakeGeneration !== startGeneration || (await this.repository.hasUnfinished?.())) {
+      // Await `hasUnfinished()` before checking `wakeGeneration` so a wake arriving while the query is in
+      // flight is never overwritten by idle backoff, and running/waiting scans keep their 30 s step cadence.
+      const hasUnfinished = (await this.repository.hasUnfinished?.()) ?? false;
+      if (hasUnfinished || this.wakeGeneration !== startGeneration) {
         this.idleStep = 0;
         this.skipsRemaining = 0;
         return;

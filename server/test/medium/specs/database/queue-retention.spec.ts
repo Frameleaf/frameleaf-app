@@ -66,7 +66,7 @@ describe('bounded PostgreSQL queue history', () => {
     ).toEqual([{ name: 'failed-recent' }, { name: 'fresh' }]);
   });
 
-  it('walks past retained failed history to prune due completed jobs and reads zero pages once idle', async () => {
+  it('walks past retained failed history to prune due completed jobs and skips pages when all rows are under one hour old', async () => {
     // 300 failed jobs under 30 days old precede 5 completed jobs over 1 hour old in finishedAt order.
     await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
       select gen_random_uuid(), ${queue}, 'failed-kept', '{}', 'failed', true, 1,
@@ -81,7 +81,13 @@ describe('bounded PostgreSQL queue history', () => {
     expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: true, due: true });
     // Page 2 walks past the remaining 50 failed jobs and prunes all 5 due completed jobs.
     expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 5, fullPage: false, due: true });
-    // Once only < 30-day failed jobs remain, `through` finds no due work and skips scanning pages entirely.
+
+    // When only jobs under 1 hour old remain, `through` skips candidate scanning immediately.
+    await sql`delete from job where queue = ${queue}`.execute(db);
+    await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+      values (gen_random_uuid(), ${queue}, 'fresh', '{}', 'completed', true, 1, now() - interval '5 minutes')`.execute(
+      db,
+    );
     expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: false, due: false });
   });
 

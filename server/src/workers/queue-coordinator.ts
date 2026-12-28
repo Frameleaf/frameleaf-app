@@ -97,6 +97,7 @@ export async function coordinate({
   // Any notification, settled job, or capacity change wakes immediately and resets the backoff.
   let idleScanStep = 0;
   let scansBeforeTick = 0;
+  let wokenByNotify = false;
   const progress = new Map<string, number>();
 
   parentPort!.on('message', (message: QueueWorkerMessage) => {
@@ -265,6 +266,8 @@ export async function coordinate({
   const tick = coalescedTask(async () => {
     const reconcile = reconciliationDue;
     reconciliationDue = false;
+    const fromNotify = wokenByNotify;
+    wokenByNotify = false;
     let claimed = 0;
     try {
       if (!ready) {
@@ -368,11 +371,20 @@ export async function coordinate({
         }
         // After an empty full reconciliation, verify no delayed/unfinished jobs remain before backing off the scan,
         // because delayed jobs become claimable by time alone without a new NOTIFY.
+        // Also never advance backoff directly from a best-effort NOTIFY wake, because a separate-connection NOTIFY
+        // can arrive before a caller's transaction commits; keep the next 5 s periodic scan to preserve discovery latency.
         let queueIdle = !reconcile && !hadUnfinished;
-        if (reconcile && !stopping && notifications.isSubscribed?.() && holdsFailures === 0) {
+        if (
+          reconcile &&
+          !stopping &&
+          !fromNotify &&
+          !wokenByNotify &&
+          notifications.isSubscribed?.() &&
+          holdsFailures === 0
+        ) {
           queueIdle = (await store.queuesWithUnfinishedWork(queues, false)).length === 0;
         }
-        if (notifications.isSubscribed?.() && queueIdle && holdsFailures === 0) {
+        if (notifications.isSubscribed?.() && queueIdle && holdsFailures === 0 && !fromNotify && !wokenByNotify) {
           idleScanStep = Math.min(idleScanStep + 1, 3);
           scansBeforeTick = Math.min(2 ** idleScanStep, MAX_IDLE_SCAN_MULTIPLIER) - 1;
         } else {
@@ -390,6 +402,7 @@ export async function coordinate({
   });
   // LISTEN owns its own dedicated one-connection pg pool; socket drops immediately clear `isSubscribed()`.
   const notifications = queueNotifications(connection, () => {
+    wokenByNotify = true;
     idleScanStep = 0;
     scansBeforeTick = 0;
     void tick();
@@ -397,6 +410,8 @@ export async function coordinate({
   notifications.connect();
   const scan = setInterval(() => {
     notifications.connect();
+    // Run due recovery checks independently of skipped idle dispatch scans so recovery stays on its 30 s cadence.
+    if (ready) sweep();
     if (notifications.isSubscribed?.() && scansBeforeTick > 0) {
       scansBeforeTick--;
       return;
