@@ -108,7 +108,8 @@ export const cityRows = (places: readonly PlacesResponseDto[]) => {
     }
     const localized = place.placeNamesLocalized;
     const name = localized?.city || place.name;
-    const where = [localized?.state || place.admin1name, localized?.country].filter(Boolean).join(', ') || undefined;
+    const where =
+      [place.city, localized?.state || place.admin1name, localized?.country].filter(Boolean).join(', ') || undefined;
     const id = `city:${name}|${where ?? ''}`;
     if (!rows.has(id)) {
       rows.set(id, {

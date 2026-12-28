@@ -399,6 +399,10 @@ const SharedSpaceCommentResponseSchema = z
       .int()
       .min(0)
       .describe('How many replies this comment has that the caller can see; always 0 for a reply'),
+    likes: z
+      .array(UserResponseSchema)
+      .optional()
+      .describe('Who likes the comment, the first one first (PUT /activities/{id}/like)'),
   })
   .meta({ id: 'SharedSpaceCommentResponseDto' });
 

@@ -10,6 +10,12 @@ Frameleaf resolves GPS coordinates to human-readable place names entirely on you
 
 Whenever metadata extraction processes a photo or video containing latitude and longitude coordinates, Frameleaf resolves and stores its City, State/region, and Country locally.
 
+### Communities inside a city
+
+Where GeoNames knows the communities of a city, such as Bowness and Inglewood in Calgary, Frameleaf also stores the nearest one within 2 km. The community is kept beside the city and never replaces it. In Australia, a suburb is the city of its photos, so those photos have no separate community.
+
+Photos you already have get theirs in the background after an upgrade. A photo whose city you typed yourself has a community only when that city is the one Frameleaf would have found there.
+
 ## Manual place-name overrides
 
 From the viewer's info panel, an asset's owner can choose **Edit location** to enter a custom City, State or region, and Country alongside its coordinates. Manually entered place names are preserved across future metadata re-extractions; clearing a text field erases that override.

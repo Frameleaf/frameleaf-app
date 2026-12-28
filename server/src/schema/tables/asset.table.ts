@@ -147,6 +147,13 @@ const FILENAME_TRIGRAM_INDEX: sql.IndexOptions = {
   expression: 'f_unaccent("originalFileName") gin_trgm_ops',
 };
 
+/** Finds part of a folder's name (FL-2483). A query uses it only with this very expression. */
+const FOLDER_TRIGRAM_INDEX: sql.IndexOptions = {
+  name: 'idx_asset_folder_trigram',
+  using: 'gin',
+  expression: `f_unaccent(regexp_replace(COALESCE("libraryPath", "originalPath"), '[^/]*$', '')) gin_trgm_ops`,
+};
+
 const TIMELINE_ACTIVE_INDEX: sql.IndexOptions = {
   name: 'asset_id_timeline_notDeleted_idx',
   columns: ['id'],
@@ -220,6 +227,7 @@ const PHYSICAL_ORIGINAL_FILE_INDEX: sql.IndexOptions = {
 @sql.Index(ORIGINAL_PATH_LIBRARY_INDEX)
 @sql.Index(ID_STACK_INDEX)
 @sql.Index(FILENAME_TRIGRAM_INDEX)
+@sql.Index(FOLDER_TRIGRAM_INDEX)
 @sql.Index(TIMELINE_ACTIVE_INDEX)
 @sql.Index(NSFW_PARTIAL_INDEX)
 @sql.Index(OWNER_DELETED_AT_INDEX)

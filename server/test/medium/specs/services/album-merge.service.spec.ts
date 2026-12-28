@@ -451,8 +451,21 @@ describe(AlbumMergeService.name, () => {
       const albumComment = await activity(loser.album.id, null, 'on the album', false);
       await activity(winner.album.id, shared, null, true);
       const duplicateLike = await activity(loser.album.id, shared, null, true);
+      await ctx.database
+        .insertInto('shared_space_comment_thread')
+        .values({ activityId: albumComment.id, parentActivityId: comment.id, albumId: loser.album.id })
+        .execute();
 
       await sut.merge(auth, winner.album.id, { otherId: loser.album.id });
+
+      // FL-2487: a reply stays a reply once the album it was written in is gone
+      await expect(
+        ctx.database
+          .selectFrom('shared_space_comment_thread')
+          .select(['activityId', 'albumId'])
+          .where('parentActivityId', '=', comment.id)
+          .execute(),
+      ).resolves.toEqual([{ activityId: albumComment.id, albumId: winner.album.id }]);
 
       const moved = await ctx.database
         .selectFrom('activity')

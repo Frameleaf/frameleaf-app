@@ -13,6 +13,7 @@ import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
+import { MapRepository } from 'src/repositories/map.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
@@ -65,6 +66,7 @@ export async function run(database: Kysely<DB>, options: Mode) {
       ConfigRepository,
       DatabaseRepository,
       PersonRepository,
+      MapRepository,
       SearchRepository,
       SystemMetadataRepository,
     ],

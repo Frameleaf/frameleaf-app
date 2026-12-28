@@ -6017,6 +6017,7 @@ export enum SearchSuggestionType {
   Country = "country",
   State = "state",
   City = "city",
+  Community = "community",
   CameraMake = "camera-make",
   CameraModel = "camera-model",
   CameraLensModel = "camera-lens-model",
