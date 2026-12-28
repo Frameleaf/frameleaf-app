@@ -354,6 +354,16 @@ describe('landmarks inferred from local photos (FL-358)', () => {
     expect(completed).toBe(1);
   });
 
+  it('keeps what the last pass was run against and how far it came, until told to forget (FL-2473)', async () => {
+    await expect(sut.landmarkPassState()).resolves.toBeUndefined();
+    await sut.setLandmarkPassState({ signature: '1:2:3', after: 'photo' });
+    await expect(sut.landmarkPassState()).resolves.toEqual({ signature: '1:2:3', after: 'photo' });
+    await sut.setLandmarkPassState({ signature: '1:2:3' });
+    await expect(sut.landmarkPassState()).resolves.toEqual({ signature: '1:2:3' });
+    await sut.setLandmarkPassState();
+    await expect(sut.landmarkPassState()).resolves.toBeUndefined();
+  });
+
   it('gives the located photos one fingerprint, which changes when one of them does and only then (FL-2473)', async () => {
     const donor = await makeAsset({ located: true });
     const first = await sut.landmarkDonorSignature();

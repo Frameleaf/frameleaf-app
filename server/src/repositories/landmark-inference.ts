@@ -33,6 +33,31 @@ export const landmarkDonorSignature = async (db: Kysely<DB>): Promise<string> =>
 };
 
 /**
+ * FL-2473: where `system_metadata` keeps what the last pass over the whole library was run against, and the photo an
+ * unfinished one reached. Written here, not through `SystemMetadataKey`: a change to src/enum.ts needs the schema
+ * catalog recaptured.
+ */
+const LANDMARK_PASS_STATE = 'landmark-inference-state';
+export type LandmarkPassState = { signature: string; after?: string };
+
+export const landmarkPassState = async (db: Kysely<DB>): Promise<LandmarkPassState | undefined> => {
+  const { rows } = await sql<{ value: LandmarkPassState }>`
+    select value from system_metadata where key = ${LANDMARK_PASS_STATE}`.execute(db);
+  return rows[0]?.value;
+};
+
+/** With no state, forgets the last pass: the next one looks at every photo. */
+export const setLandmarkPassState = async (db: Kysely<DB>, state?: LandmarkPassState): Promise<void> => {
+  await (
+    state
+      ? sql`insert into system_metadata(key, value) values (${LANDMARK_PASS_STATE},
+        jsonb_strip_nulls(jsonb_build_object('signature', ${state.signature}::text, 'after', ${state.after ?? null}::text)))
+        on conflict (key) do update set value = excluded.value`
+      : sql`delete from system_metadata where key = ${LANDMARK_PASS_STATE}`
+  ).execute(db);
+};
+
+/**
  * Predictions are associations only: no EXIF, sidecars, originals or network requests are involved.
  * A pass over the whole library starts behind `pass.after` and names the last photo of each page it finishes.
  */

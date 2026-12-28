@@ -822,8 +822,6 @@ export enum SystemMetadataKey {
   /** Records completion timestamps for nightly people-care maintenance. */
   PeopleCareState = 'people-care-state',
   MemoriesState = 'memories-state',
-  /** What the last landmark inference pass was run against, and the photo an unfinished one reached. */
-  LandmarkInferenceState = 'landmark-inference-state',
 
   // Server onboarding, maintenance & desktop coordination
   AdminOnboarding = 'admin-onboarding',
