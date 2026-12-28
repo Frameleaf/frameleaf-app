@@ -568,6 +568,17 @@ describe('AnalyticsRepository.getInsights (FL-79)', () => {
       },
       { city: 'Sydney', country: 'Australia', latitude: -33.87, longitude: 151.21 },
     );
+    // FL-2488: its location was removed, so its altitude does not count either
+    await newItem(
+      ctx,
+      user.id,
+      {
+        originalFileName: 'removed.jpg',
+        localDateTime: new Date('2025-01-10T15:01:00Z'),
+        fileCreatedAt: new Date('2025-01-10T04:01:00Z'),
+      },
+      { altitude: 8000 },
+    );
     const { tag } = await ctx.newTag({ userId: user.id, value: 'Hiking' });
     await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [banff.id] });
 
