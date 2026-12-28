@@ -12,7 +12,7 @@ import {
   isMostlyLockedAlbum,
   isOwnedByAlbumOwner,
 } from 'src/utils/album-cover.js';
-import { sharedAlbumIds } from 'src/utils/album-subtree.js';
+import { linkAlbumContentIds } from 'src/utils/album-subtree.js';
 import { anyUuid, asUuid, hiddenAssetIdExists, isPrintBack, nsfwAssetIdExists } from 'src/utils/database.js';
 import { type HiddenContentQueryOptions, everyOwnersRules } from 'src/utils/hidden-content.js';
 import { isLockedAssetId, isUnlockedAsset } from 'src/utils/locked-state.js';
@@ -180,12 +180,16 @@ export const albumCoverReplacement = (eb: ExpressionBuilder<DB, 'album'>, scores
 export type SharedViewerCoverScope =
   | { viewerUserId: string }
   | { viewerUserRef: Expression<unknown> }
-  | { sharedLinkOwnerId: string; includeSubAlbums: boolean };
+  | { sharedLinkOwnerId: string; includeSubAlbums: boolean; linkAlbumId?: string };
 
 /** The scope of a request: a link's own reach for its visitor (whose `auth.user` is the link's owner), else the user. */
 export const sharedViewerCoverScope = ({ sharedLink, user }: AuthDto): SharedViewerCoverScope =>
   sharedLink
-    ? { sharedLinkOwnerId: sharedLink.userId, includeSubAlbums: !!sharedLink.includeSubAlbums }
+    ? {
+        sharedLinkOwnerId: sharedLink.userId,
+        includeSubAlbums: !!sharedLink.includeSubAlbums,
+        ...(sharedLink.includeSubAlbums && sharedLink.albumId && { linkAlbumId: sharedLink.albumId }),
+      }
     : { viewerUserId: user.id };
 
 /**
@@ -197,7 +201,11 @@ const isInSharedViewerAlbumScope = (scope: SharedViewerCoverScope) => {
     if (!scope.includeSubAlbums) {
       return sql<boolean>`album_asset."albumId" = album.id`;
     }
-    return sql<boolean>`album_asset."albumId" in ${sharedAlbumIds(sql.ref('album.id'), asUuid(scope.sharedLinkOwnerId))}`;
+    return sql<boolean>`album_asset."albumId" in ${linkAlbumContentIds(
+      sql.ref('album.id'),
+      scope.linkAlbumId ? asUuid(scope.linkAlbumId) : sql.ref('album.id'),
+      asUuid(scope.sharedLinkOwnerId),
+    )}`;
   }
   const viewer = 'viewerUserRef' in scope ? scope.viewerUserRef : asUuid(scope.viewerUserId);
   return sql<boolean>`(

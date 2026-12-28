@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { HistoryBuilder } from 'src/decorators.js';
 import { DownloadFormatSchema } from 'src/enum.js';
 
 // ============================================================================
@@ -30,6 +31,13 @@ const DownloadInfoSchema = z
   .object({
     assetIds: z.array(z.uuidv4()).optional().describe('Asset IDs to download'),
     albumId: z.uuidv4().optional().describe('Album ID to download'),
+    albumIds: z
+      .array(z.uuidv4())
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe('Several albums to download together. An item in more than one of them is included once')
+      .meta(new HistoryBuilder().added('v3').getExtensions()),
     userId: z.uuidv4().optional().describe('User ID to download assets from'),
     archiveSize: z.int().min(1).optional().describe('Archive size limit in bytes'),
     format: DownloadFormatSchema.optional().describe(
