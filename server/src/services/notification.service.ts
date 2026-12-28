@@ -204,7 +204,7 @@ export class NotificationService extends BaseService {
     const facts = new Map(
       notifications.slice(0, DETAILED_NOTIFICATIONS).map((item) => [item.id, notificationFacts(item)]),
     );
-    const all = [...facts.values()];
+    const all = facts.values().toArray();
     const albumIds = new Set(all.flatMap(({ albumId }) => albumId ?? []));
     if (all.every((fact) => !fact.albumId && !fact.senderId)) {
       return notifications;
@@ -241,12 +241,12 @@ export class NotificationService extends BaseService {
       }),
     );
     const visible = await this.visiblePhotos(receiver, [
-      ...[...candidates.values()].flat(),
-      ...[...comments.values()].flatMap(({ assetId }) => assetId ?? []),
+      ...candidates.values().toArray().flat(),
+      ...comments.values().toArray().flatMap(({ assetId }) => assetId ?? []),
     ]);
     const senderIds = new Set([
       ...all.flatMap(({ senderId }) => senderId ?? []),
-      ...[...comments.values()].flatMap(({ userId }) => userId ?? []),
+      ...comments.values().toArray().flatMap(({ userId }) => userId ?? []),
     ]);
     const senders = new Map(
       (may(Permission.UserRead) && senderIds.size > 0
