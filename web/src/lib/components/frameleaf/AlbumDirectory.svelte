@@ -920,7 +920,7 @@
   /** What "Select all" takes: the albums on screen, never those in a folded section or past "Show more". */
   const visibleSelectable = $derived(
     shownGroups
-      .filter(({ id }) => group === 'none' || !isCollapsed(foldKey(id)))
+      .filter(({ id }) => (group === 'none' && !id.startsWith('collection:')) || !isCollapsed(foldKey(id)))
       .flatMap((entry) => withOpenRows(shownOf(entry)))
       .filter((album) => selectable(album)),
   );
