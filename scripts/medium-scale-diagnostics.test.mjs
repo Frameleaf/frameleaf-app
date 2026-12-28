@@ -279,7 +279,7 @@ test("medium reporter is opt-in for scale only and retains the console reporter"
     "utf8",
   )
     .replace(/^import .*;\n/gm, "")
-    .replace(/const serverRoot = .*;/, "const serverRoot = '/server';")
+    .replace(/const SERVER_ROOT = .*;/, "const SERVER_ROOT = '/server';")
     .replace("export default defineConfig(", "result = defineConfig(");
   const config = (env) => {
     const context = {
