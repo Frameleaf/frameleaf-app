@@ -170,7 +170,9 @@
     return { ids: target?.assetIds ?? [], count: target?.assetIds?.length ?? 0 };
   });
   const previewIds = $derived(shared.ids);
-  const itemCount = $derived(shared.count);
+  /** What the albums its maker put in a shared space hold. ponytail: an item in two of them counts twice. */
+  let spaceItems = $state(0);
+  const itemCount = $derived(shared.count + (!link && includeSubAlbums ? spaceItems : 0));
   const name = $derived(target?.name ?? (link?.album ? link.album.albumName : ''));
   const ids = $props.id();
 
@@ -323,20 +325,19 @@
   const loadDescendantCount = async () => {
     const request = ++descendantRequest;
     descendantCount = 0;
+    spaceItems = 0;
     const id = link?.album?.id ?? target?.albumId;
     if (type !== SharedLinkType.Album || !id) {
       return;
     }
     try {
       // A space's link shows the albums its maker put there, and only when they ask for it (FL-2485).
-      const count = isSpace
-        ? look.isV2
-          ? (await getSharedSpaceAlbums({ id })).albums.filter(({ linkedBy }) => linkedBy?.id === authManager.user.id)
-              .length
-          : 0
-        : (await getAlbumDescendantCount({ id }))?.count;
+      const own = isSpace && look.isV2 ? (await getSharedSpaceAlbums({ id })).albums : [];
+      const linked = own.filter(({ linkedBy }) => linkedBy?.id === authManager.user.id);
+      const count = isSpace ? linked.length : (await getAlbumDescendantCount({ id }))?.count;
       if (request === descendantRequest) {
         descendantCount = count ?? 0;
+        spaceItems = linked.reduce((sum, { assetCount }) => sum + assetCount, 0);
       }
     } catch {
       if (request === descendantRequest) {
