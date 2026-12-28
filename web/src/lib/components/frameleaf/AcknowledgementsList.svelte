@@ -112,7 +112,11 @@
               · {$t(shippedLabels[component.shipped])}
             </span>
           </div>
-          {#if component.notice}
+          {#if component.id === 'immich'}
+            <p class="ack-notice">
+              {$t('frameleaf_ack_includes_code', { values: { name: component.name, licence: component.licence } })}
+            </p>
+          {:else if component.notice}
             <p class="ack-notice">{component.notice}</p>
           {/if}
           {#if component.voices?.length}

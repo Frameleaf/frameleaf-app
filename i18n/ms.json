@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Aset dan alatan Studio",
   "frameleaf_ack_group_studio_editor": "Penyunting video Studio",
   "frameleaf_ack_group_studio_models": "Model, suara dan masa jalan Studio",
+  "frameleaf_ack_includes_code": "Frameleaf mengandungi kod daripada {name}, yang digunakan dan diedarkan di bawah lesen {licence}.",
   "frameleaf_ack_licence_text": "Teks lesen ({file})",
   "frameleaf_ack_shipped_administrator": "dipasang oleh pentadbir anda",
   "frameleaf_ack_shipped_bundled": "disertakan dalam Frameleaf",

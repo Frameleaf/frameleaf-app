@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio-tillgångar och verktyg",
   "frameleaf_ack_group_studio_editor": "Studios videoredigerare",
   "frameleaf_ack_group_studio_models": "Studio-modeller, röster och körmiljöer",
+  "frameleaf_ack_includes_code": "Frameleaf innehåller kod från {name}, som används och distribueras under {licence}-licensen.",
   "frameleaf_ack_licence_text": "Licenstext ({file})",
   "frameleaf_ack_shipped_administrator": "installerad av din administratör",
   "frameleaf_ack_shipped_bundled": "ingår i Frameleaf",

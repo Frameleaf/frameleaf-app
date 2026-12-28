@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio varlıkları ve araçları",
   "frameleaf_ack_group_studio_editor": "Studio video düzenleyici",
   "frameleaf_ack_group_studio_models": "Studio modelleri, sesleri ve çalışma zamanları",
+  "frameleaf_ack_includes_code": "Frameleaf, {licence} lisansı kapsamında kullanılan ve dağıtılan {name} kodunu içerir.",
   "frameleaf_ack_licence_text": "Lisans metni ({file})",
   "frameleaf_ack_shipped_administrator": "yöneticiniz tarafından yüklendi",
   "frameleaf_ack_shipped_bundled": "Frameleaf içinde yer alır",

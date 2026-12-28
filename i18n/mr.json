@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio मालमत्ता आणि साधने",
   "frameleaf_ack_group_studio_editor": "Studio व्हिडिओ संपादक",
   "frameleaf_ack_group_studio_models": "Studio मॉडेल्स, व्हॉइसेस आणि रनटाइम्स",
+  "frameleaf_ack_includes_code": "Frameleaf मध्ये {name} चा कोड समाविष्ट आहे, जो {licence} परवान्याअंतर्गत वापरला आणि वितरित केला जातो.",
   "frameleaf_ack_licence_text": "परवाना मजकूर ({file})",
   "frameleaf_ack_shipped_administrator": "तुमच्या प्रशासकाद्वारे स्थापित",
   "frameleaf_ack_shipped_bundled": "Frameleaf मध्ये समाविष्ट",

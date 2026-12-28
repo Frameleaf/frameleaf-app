@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Tài nguyên và công cụ Studio",
   "frameleaf_ack_group_studio_editor": "Trình chỉnh sửa video Studio",
   "frameleaf_ack_group_studio_models": "Mô hình, giọng đọc và môi trường chạy Studio",
+  "frameleaf_ack_includes_code": "Frameleaf có mã nguồn từ {name}, được sử dụng và phân phối theo giấy phép {licence}.",
   "frameleaf_ack_licence_text": "Nội dung giấy phép ({file})",
   "frameleaf_ack_shipped_administrator": "do quản trị viên của bạn cài đặt",
   "frameleaf_ack_shipped_bundled": "đi kèm trong Frameleaf",

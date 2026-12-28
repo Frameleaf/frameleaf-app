@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio অ্যাসেট ও টুলসমূহ",
   "frameleaf_ack_group_studio_editor": "Studio ভিডিও এডিটর",
   "frameleaf_ack_group_studio_models": "Studio মডেল, ভয়েস ও রানটাইম",
+  "frameleaf_ack_includes_code": "Frameleaf-এ {name}-এর কোড রয়েছে, যা {licence} লাইসেন্সের অধীনে ব্যবহার ও বিতরণ করা হয়।",
   "frameleaf_ack_licence_text": "লাইসেন্সের পাঠ্য ({file})",
   "frameleaf_ack_shipped_administrator": "আপনার প্রশাসক কর্তৃক ইনস্টলকৃত",
   "frameleaf_ack_shipped_bundled": "Frameleaf-এ অন্তর্ভুক্ত",

@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio 素材與工具",
   "frameleaf_ack_group_studio_editor": "Studio 影片編輯器",
   "frameleaf_ack_group_studio_models": "Studio 模型、語音與執行環境",
+  "frameleaf_ack_includes_code": "Frameleaf 包含來自 {name} 的程式碼，依 {licence} 授權條款使用與散布。",
   "frameleaf_ack_licence_text": "授權條款（{file}）",
   "frameleaf_ack_shipped_administrator": "由管理員安裝",
   "frameleaf_ack_shipped_bundled": "已內建於 Frameleaf",

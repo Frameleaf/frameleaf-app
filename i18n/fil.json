@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Mga asset at tool sa Studio",
   "frameleaf_ack_group_studio_editor": "Video editor ng Studio",
   "frameleaf_ack_group_studio_models": "Mga modelo, boses, at runtime ng Studio",
+  "frameleaf_ack_includes_code": "May kasamang code mula sa {name} ang Frameleaf, na ginagamit at ipinamamahagi sa ilalim ng lisensyang {licence}.",
   "frameleaf_ack_licence_text": "Teksto ng lisensya ({file})",
   "frameleaf_ack_shipped_administrator": "na-install ng administrator mo",
   "frameleaf_ack_shipped_bundled": "kasama sa Frameleaf",

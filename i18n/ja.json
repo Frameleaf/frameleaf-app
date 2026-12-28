@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio アセットおよびツール",
   "frameleaf_ack_group_studio_editor": "Studio ビデオエディター",
   "frameleaf_ack_group_studio_models": "Studio モデル、音声、ランタイム",
+  "frameleaf_ack_includes_code": "Frameleaf には {name} のコードが含まれており、{licence} ライセンスの下で使用および配布されています。",
   "frameleaf_ack_licence_text": "ライセンス本文（{file}）",
   "frameleaf_ack_shipped_administrator": "管理者によってインストール済み",
   "frameleaf_ack_shipped_bundled": "Frameleaf に同梱",

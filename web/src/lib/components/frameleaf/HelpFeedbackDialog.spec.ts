@@ -112,6 +112,9 @@ describe('HelpFeedbackDialog (S-3)', () => {
       'href',
       'https://github.com/immich-app/immich',
     );
+    expect(
+      within(list).getByText('Frameleaf includes code from Immich, used and distributed under the AGPL-3.0 licence.'),
+    ).toBeInTheDocument();
     for (const name of [
       /InsightFace face detection/,
       /Parakeet TDT/,

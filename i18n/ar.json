@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "أصول Studio وأدواته",
   "frameleaf_ack_group_studio_editor": "محرر فيديو Studio",
   "frameleaf_ack_group_studio_models": "نماذج Studio وأصواته وبيئات تشغيله",
+  "frameleaf_ack_includes_code": "يتضمّن Frameleaf شيفرة برمجية من {name}، تُستخدم وتُوزَّع بموجب ترخيص {licence}.",
   "frameleaf_ack_licence_text": "نص الترخيص ({file})",
   "frameleaf_ack_shipped_administrator": "مثبّت بواسطة المسؤول",
   "frameleaf_ack_shipped_bundled": "مضمّن في Frameleaf",

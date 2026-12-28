@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "دارایی‌ها و ابزارهای استودیو",
   "frameleaf_ack_group_studio_editor": "ویرایشگر ویدیوی استودیو",
   "frameleaf_ack_group_studio_models": "مدل‌ها، صداها و زمان‌های اجرای استودیو",
+  "frameleaf_ack_includes_code": "Frameleaf شامل کدی از {name} است که تحت مجوز {licence} استفاده و توزیع می‌شود.",
   "frameleaf_ack_licence_text": "متن مجوز ({file})",
   "frameleaf_ack_shipped_administrator": "نصب‌شده توسط مدیر سیستم شما",
   "frameleaf_ack_shipped_bundled": "گنجانده‌شده در Frameleaf",

@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio एसेट और टूल",
   "frameleaf_ack_group_studio_editor": "Studio वीडियो संपादक",
   "frameleaf_ack_group_studio_models": "Studio मॉडल, आवाज़ें और रनटाइम",
+  "frameleaf_ack_includes_code": "Frameleaf में {name} का कोड शामिल है, जिसका उपयोग और वितरण {licence} लाइसेंस के तहत किया जाता है।",
   "frameleaf_ack_licence_text": "लाइसेंस पाठ ({file})",
   "frameleaf_ack_shipped_administrator": "आपके व्यवस्थापक द्वारा इंस्टॉल किया गया",
   "frameleaf_ack_shipped_bundled": "Frameleaf में शामिल",

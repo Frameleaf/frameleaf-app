@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Vipengee na zana za Studio",
   "frameleaf_ack_group_studio_editor": "Kihariri cha video cha Studio",
   "frameleaf_ack_group_studio_models": "Miundo, sauti na mazingira ya uendeshaji ya Studio",
+  "frameleaf_ack_includes_code": "Frameleaf inajumuisha msimbo kutoka {name}, unaotumiwa na kusambazwa chini ya leseni ya {licence}.",
   "frameleaf_ack_licence_text": "Maandishi ya leseni ({file})",
   "frameleaf_ack_shipped_administrator": "imesakinishwa na msimamizi wako",
   "frameleaf_ack_shipped_bundled": "imejumuishwa katika Frameleaf",

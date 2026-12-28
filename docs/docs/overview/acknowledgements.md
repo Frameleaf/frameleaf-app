@@ -361,6 +361,7 @@ arbitrarily-targeted use).
 
 ## Licence texts
 
+- [`licenses/texts/agpl-3.0.txt`](https://github.com/Frameleaf/frameleaf-app/blob/main/licenses/texts/agpl-3.0.txt)
 - [`licenses/texts/apache-2.0.txt`](https://github.com/Frameleaf/frameleaf-app/blob/main/licenses/texts/apache-2.0.txt)
 - [`licenses/texts/apple-amlr.txt`](https://github.com/Frameleaf/frameleaf-app/blob/main/licenses/texts/apple-amlr.txt)
 - [`licenses/texts/cc-by-4.0.txt`](https://github.com/Frameleaf/frameleaf-app/blob/main/licenses/texts/cc-by-4.0.txt)

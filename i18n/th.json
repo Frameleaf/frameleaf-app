@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "แอสเซตและเครื่องมือของ Studio",
   "frameleaf_ack_group_studio_editor": "โปรแกรมตัดต่อวิดีโอ Studio",
   "frameleaf_ack_group_studio_models": "โมเดล เสียง และรันไทม์ของ Studio",
+  "frameleaf_ack_includes_code": "Frameleaf มีโค้ดจาก {name} ซึ่งใช้และเผยแพร่ภายใต้สัญญาอนุญาต {licence}",
   "frameleaf_ack_licence_text": "ข้อความใบอนุญาต ({file})",
   "frameleaf_ack_shipped_administrator": "ติดตั้งโดยผู้ดูแลระบบของคุณ",
   "frameleaf_ack_shipped_bundled": "รวมอยู่ใน Frameleaf",

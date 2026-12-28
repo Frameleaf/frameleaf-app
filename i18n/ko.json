@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio 에셋 및 도구",
   "frameleaf_ack_group_studio_editor": "Studio 동영상 편집기",
   "frameleaf_ack_group_studio_models": "Studio 모델, 음성 및 런타임",
+  "frameleaf_ack_includes_code": "Frameleaf에는 {name}의 코드가 포함되어 있으며, {licence} 라이선스에 따라 사용 및 배포됩니다.",
   "frameleaf_ack_licence_text": "라이선스 전문({file})",
   "frameleaf_ack_shipped_administrator": "관리자가 설치함",
   "frameleaf_ack_shipped_bundled": "Frameleaf에 포함됨",

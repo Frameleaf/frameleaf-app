@@ -2603,6 +2603,7 @@
   "frameleaf_ack_group_studio_assets": "Studio అసెట్‌లు మరియు సాధనాలు",
   "frameleaf_ack_group_studio_editor": "Studio వీడియో ఎడిటర్",
   "frameleaf_ack_group_studio_models": "Studio మోడల్‌లు, వాయిస్‌లు మరియు రన్‌టైమ్‌లు",
+  "frameleaf_ack_includes_code": "Frameleafలో {name} కోడ్ ఉంది, ఇది {licence} లైసెన్స్ కింద ఉపయోగించబడుతుంది మరియు పంపిణీ చేయబడుతుంది.",
   "frameleaf_ack_licence_text": "లైసెన్స్ వచనం ({file})",
   "frameleaf_ack_shipped_administrator": "మీ నిర్వాహకుడి ద్వారా ఇన్‌స్టాల్ చేయబడింది",
   "frameleaf_ack_shipped_bundled": "Frameleaf‌లో చేర్చబడింది",
