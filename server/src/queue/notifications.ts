@@ -29,7 +29,9 @@ const isPgPool = (target: unknown): target is PgPoolLike =>
   typeof target === 'object' && target !== null && typeof (target as PgPoolLike).connect === 'function';
 
 const isLegacyListenClient = (target: unknown): target is LegacyListenClient =>
-  typeof target === 'object' && target !== null && typeof (target as LegacyListenClient).listen === 'function';
+  (typeof target === 'object' || typeof target === 'function') &&
+  target !== null &&
+  typeof (target as LegacyListenClient).listen === 'function';
 
 /**
  * One dedicated PostgreSQL LISTEN session backed by `pg` so socket `error` and `end` events immediately clear

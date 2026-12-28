@@ -466,7 +466,7 @@ describe('bounded PostgreSQL queue history', () => {
           );
           expect(await pruneQueueHistory(observed)).toBe(0);
           expect(await pruneQueueHistory(observed)).toBe(0);
-          const firstPage = queries.find(({ sql }) => sql.includes('select id, "finishedAt"::text,'))!;
+          const firstPage = queries.find(({ sql }) => sql.includes('select id, "finishedAt"::text'))!;
           expect(await explain(firstPage)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
           const locks = queries.filter(
             ({ sql }) => sql.includes('select id from job') && sql.includes('for update skip locked'),
@@ -474,7 +474,7 @@ describe('bounded PostgreSQL queue history', () => {
           expect(locks).toHaveLength(2);
           for (const lock of locks) expect(await explain(lock)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
         });
-        const pages = queries.filter(({ sql }) => sql.includes('select id, "finishedAt"::text,'));
+        const pages = queries.filter(({ sql }) => sql.includes('select id, "finishedAt"::text'));
         expect(pages).toHaveLength(2);
         for (const page of pages) expect(await explain(page)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
         // The prior eligibility-first selector must exceed the same physical-work budget.

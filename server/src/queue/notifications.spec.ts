@@ -111,16 +111,17 @@ describe('pgChannelNotifications', () => {
     await handle.close();
   });
 
-  it('keeps isSubscribed conservatively false for legacy postgres.js clients while still delivering wakes', async () => {
+  it('keeps isSubscribed conservatively false for legacy postgres.js function clients while still delivering wakes', async () => {
     let onMessage: (() => void) | undefined;
-    const legacyClient = {
+    // postgres.js returns a callable tagged-template function with `.listen` and `.end` attached.
+    const legacyClient = Object.assign(() => Promise.resolve([]), {
       listen: vi.fn((_channel: string, cb: () => void, onConnected: () => void) => {
         onMessage = cb;
         onConnected();
         return Promise.resolve();
       }),
       end: vi.fn().mockResolvedValue(undefined),
-    };
+    });
     const wake = vi.fn();
     const handle = queueNotifications(legacyClient, wake);
     handle.connect();
