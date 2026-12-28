@@ -39,7 +39,8 @@ describe('HelpFeedbackDialog (S-3)', () => {
     const acknowledgements = screen.getByTestId('acknowledgements');
     const outside = (element: HTMLElement) => !acknowledgements.contains(element);
     expect(screen.getAllByText(/Immich/).filter((element) => outside(element))).toEqual([]);
-    for (const link of screen.getAllByRole('link').filter((element) => outside(element))) {
+    const links = screen.getAllByRole('link').filter((element) => outside(element));
+    for (const link of links) {
       expect(link.getAttribute('href') ?? '').not.toMatch(/immich\.app|github\.com\/immich-app|discord\.immich/);
     }
     expect(screen.getByText('Third-party notices')).toBeInTheDocument();
