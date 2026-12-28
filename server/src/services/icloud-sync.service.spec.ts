@@ -2296,6 +2296,99 @@ describe(ICloudSyncService.name, () => {
       }
     });
 
+    describe('settling relations and details once the downloads are done (FL-2472)', () => {
+      const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      /** A reconcile that settles one photo in 100 ms, and has `photos` of them to settle. */
+      const onePhotoACall = (photos: number) => {
+        let left = photos;
+        return async () => {
+          await after(100);
+          return left-- <= 0;
+        };
+      };
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        // nothing to download
+        repository.claim.mockReset();
+        repository.claim.mockResolvedValue(undefined);
+      });
+      afterEach(() => vi.useRealTimers());
+
+      it('settles relations for a record interval a step, and not one photo behind a check of every album', async () => {
+        albums.reconcile.mockImplementation(async () => {
+          await after(2000);
+          return true;
+        });
+        relations.reconcile.mockImplementation(onePhotoACall(300));
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(relations.reconcile.mock.calls.length).toBeGreaterThan(300);
+        // 30 s of settling: the albums matched at the start, and are looked at once more before the run ends
+        expect(albums.reconcile).toHaveBeenCalledTimes(2);
+        // the run keeps its place, so each look for the next photo starts behind the last one settled
+        const places = new Set(relations.reconcile.mock.calls.map((call) => call[2]));
+        expect([...places]).toEqual([expect.any(Object)]);
+        expect(operations.complete).toHaveBeenCalled();
+      });
+
+      it('settles details the same way, without looking through every relation again at each step', async () => {
+        relations.reconcile.mockImplementation(async () => {
+          await after(2000);
+          return true;
+        });
+        const settle = onePhotoACall(300);
+        let looksWhenSettled: number | undefined;
+        metadata.reconcile.mockImplementation(async () => {
+          const settled = await settle();
+          if (settled) looksWhenSettled ??= relations.reconcile.mock.calls.length;
+          return settled;
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.runAllTimersAsync();
+        await done;
+
+        expect(metadata.reconcile.mock.calls.length).toBeGreaterThan(300);
+        const places = new Set(metadata.reconcile.mock.calls.map((call) => call[2]));
+        expect([...places]).toEqual([expect.any(Object)]);
+        // the relations matched in 2 s, which holds for the 30 s the details took...
+        expect(looksWhenSettled).toBe(1);
+        // ...and the run still ends only on a look made after the last photo settled
+        expect(relations.reconcile).toHaveBeenCalledTimes(2);
+        expect(operations.complete).toHaveBeenCalled();
+      });
+
+      it('settles one photo a step while a download runs, so the next download is not kept waiting', async () => {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        repository.claim.mockResolvedValueOnce(resource);
+        staging.download.mockImplementation(async () => {
+          await held;
+          return '/private/complete';
+        });
+        let more = true;
+        relations.reconcile.mockImplementation(async () => {
+          await after(100);
+          return !more;
+        });
+
+        const done = sut.run(operation(), 'token');
+        await vi.advanceTimersByTimeAsync(ICLOUD_RECORD_INTERVAL_MS * 8);
+        // a step every interval or two, one photo each
+        expect(relations.reconcile.mock.calls.length).toBeGreaterThanOrEqual(3);
+        expect(relations.reconcile.mock.calls.length).toBeLessThanOrEqual(10);
+
+        more = false;
+        release();
+        await vi.runAllTimersAsync();
+        await done;
+        expect(operations.complete).toHaveBeenCalled();
+      });
+    });
+
     it('lists again when a sign-in during the run cleared the listing (FL-1724)', async () => {
       // listed when the step starts, then a sign-in (or a settings change) clears the checkpoint mid-run
       let reads = 0;

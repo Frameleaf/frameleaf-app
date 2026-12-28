@@ -14,11 +14,12 @@ export class ICloudMetadataService {
     private readonly jobRepository: JobRepository,
   ) {}
 
-  async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
+  /** `cursor` is a sync run's place among the photos: see the repository's `reconcile` (FL-2472). */
+  async reconcile(connectionId: string, ownerId: string, cursor?: { after?: string }): Promise<boolean> {
     const locked: string[] = [];
     const relocated: string[] = [];
     try {
-      return await this.repository.reconcile(connectionId, ownerId, undefined, locked, relocated);
+      return await this.repository.reconcile(connectionId, ownerId, undefined, locked, relocated, cursor);
     } finally {
       try {
         await this.afterLocked(locked, ownerId);

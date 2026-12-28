@@ -101,12 +101,15 @@ export class ICloudMetadataRepository {
     @InjectKysely()
     private readonly db: Kysely<DB>,
   ) {}
-  private candidate(db: Kysely<DB>, connectionId: string, ownerId: string, assetId?: string) {
+  private candidate(db: Kysely<DB>, connectionId: string, ownerId: string, assetId?: string, after?: string) {
     // The photo is computed per item, so `a.id` alone reads every item of the account, once per photo processed. It is
     // always one of these two columns, and both are indexed.
     const byAsset = assetId
       ? sql`AND a.id=${assetId}::uuid AND (r."assetId"=${assetId}::uuid OR r.source#>>'{_sync,successor,assetId}'=${assetId}::uuid::text)`
-      : sql``;
+      : // FL-2472: with neither, every settled photo's signature is worked out on the way to the first that is not
+        after
+        ? sql`AND r."assetId">${after}::uuid`
+        : sql``;
     return sql<Candidate>`SELECT DISTINCT ON (r."assetId") r.id,a.id AS "assetId",r."assetId" AS "mappedAssetId",version.signature,baseline.previous
       FROM public.icloud_resource r JOIN asset a ON a.id=${iCloudTargetAssetId('r')}
       JOIN asset_job_status jobs ON jobs."assetId"=a.id AND jobs."metadataExtractedAt" IS NOT NULL
@@ -131,6 +134,9 @@ export class ICloudMetadataRepository {
   /**
    * One destination asset per transaction; at most 100 source descriptors are inspected. The ids of
    * any assets it locks (FL-34) are added to `locked`, for the caller's follow-up once it commits.
+   * A caller settling many passes the same `cursor` each time (FL-2472): the photo settled is noted in it and the
+   * next call looks behind that one, answering false without the look that says whether more is left. All is
+   * settled only when a look from the first photo finds nothing.
    */
   async reconcile(
     connectionId: string,
@@ -138,9 +144,11 @@ export class ICloudMetadataRepository {
     assetId?: string,
     locked: string[] = [],
     relocated: string[] = [],
+    cursor?: { after?: string },
   ): Promise<boolean> {
     const committedLocks: string[] = [];
     const committedRelocations: string[] = [];
+    let settled = '';
     const complete = await this.db.transaction().execute(async (db) => {
       // Owner FKs are acquired before asset rows, matching owner deletion's lock order.
       const owner = await db.selectFrom('user').select('id').where('id', '=', ownerId).forKeyShare().executeTakeFirst();
@@ -154,10 +162,16 @@ export class ICloudMetadataRepository {
       if (connection.rows.length === 0) {
         return true;
       }
-      let candidate = await this.candidate(db, connectionId, ownerId, assetId);
+      let candidate = await this.candidate(db, connectionId, ownerId, assetId, cursor?.after);
+      if (!candidate && cursor?.after) {
+        // none behind the last one: a photo before it may have changed since the run passed it
+        cursor.after = undefined;
+        candidate = await this.candidate(db, connectionId, ownerId, assetId);
+      }
       if (!candidate) {
         return true;
       }
+      const found = candidate.mappedAssetId;
       await sql`SELECT pg_advisory_xact_lock(-1,hashtext(${candidate.assetId})::int)`.execute(db);
       candidate = await this.candidate(db, connectionId, ownerId, candidate.assetId);
       // the wait may have been long, and disconnecting does not wait for this job
@@ -165,6 +179,11 @@ export class ICloudMetadataRepository {
         await sql`SELECT 1 FROM public.icloud_connection WHERE id=${connectionId}::uuid AND state='connected'`.execute(
           db,
         );
+      if (!candidate && cursor && connected.rows.length > 0) {
+        // settled by the photo's own job while this waited for its lock: the ones behind it still wait
+        settled = found;
+        return false;
+      }
       if (!candidate || connected.rows.length === 0) {
         return true;
       }
@@ -357,8 +376,15 @@ export class ICloudMetadataRepository {
       await sql`UPDATE public.icloud_resource SET source=jsonb_set(source,'{_sync}',coalesce(source->'_sync','{}') || jsonb_build_object('metadata',${state}::jsonb)) WHERE id=${candidate.id}::uuid AND "ownerId"=${ownerId}::uuid`.execute(
         db,
       );
-      return !(await this.candidate(db, connectionId, ownerId, assetId));
+      if (!cursor) {
+        return !(await this.candidate(db, connectionId, ownerId, assetId));
+      }
+      settled = found;
+      return false;
     });
+    if (cursor && settled) {
+      cursor.after = settled;
+    }
     locked.push(...committedLocks);
     relocated.push(...committedRelocations);
     return complete;

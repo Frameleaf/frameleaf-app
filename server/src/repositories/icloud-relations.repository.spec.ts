@@ -826,3 +826,85 @@ describe('iCloud Live Photo lock records', () => {
     }
   });
 });
+
+describe('iCloud relations settle on from the last photo (FL-2472)', () => {
+  const fixture = (assetIds: string[]) => {
+    const settled = new Set<string>();
+    const origins = assetIds.map((assetId) => ({
+      id: `${assetId}-resource`,
+      sourceAssetId: `${assetId}-item`,
+      assetId,
+      signature: 'current',
+      source: {},
+    }));
+    const named = (query: { parameters: readonly unknown[] }) =>
+      origins.find(({ assetId }) => query.parameters.includes(assetId));
+    const { db, queries } = scriptedKysely((query) => {
+      if (query.sql.startsWith('SELECT DISTINCT ON')) {
+        const after = query.sql.includes('o."assetId">') ? named(query)?.assetId : undefined;
+        const next = origins.find(({ assetId }) => !settled.has(assetId) && (!after || assetId > after));
+        return { rows: next ? [next] : [] };
+      }
+      if (query.sql.startsWith('SELECT DISTINCT upper'))
+        return { rows: [{ item: named(query)!.sourceAssetId.toUpperCase() }] };
+      if (query.sql.includes('SELECT r.id,r."sourceAssetId"'))
+        return {
+          rows: [{ ...named(query)!, libraryKey: 'private', role: 'original', status: 'finalized', sha256: null }],
+        };
+      if (query.sql.includes('SELECT id FROM public.icloud_connection')) return { rows: [{ id: 'connection' }] };
+      if (query.sql.includes('FROM asset\n'))
+        return {
+          rows: origins.map(({ assetId }) => ({
+            id: assetId,
+            ownerId: 'owner',
+            type: AssetType.Image,
+            stackId: null,
+            livePhotoVideoId: null,
+            visibility: AssetVisibility.Timeline,
+          })),
+        };
+      if (query.sql.startsWith('UPDATE public.icloud_resource SET source=')) settled.add(named(query)!.assetId);
+      return { rows: [] };
+    });
+    const looks = () =>
+      queries.filter((query) => query.sql.startsWith('SELECT DISTINCT ON')).map((query) => named(query)?.assetId);
+    return { db, queries, looks, sut: new ICloudRelationsRepository(db) };
+  };
+
+  it('looks for the next photo after the one it last settled, and not from the first again', async () => {
+    const f = fixture(['a', 'b']);
+    const cursor: { after?: string } = {};
+    try {
+      await expect(f.sut.reconcile('connection', 'owner', cursor)).resolves.toBe(false);
+      expect(cursor.after).toBe('a');
+      // found, then read again under the lock: no third look past every settled photo to say whether more is left
+      expect(f.looks()).toEqual([undefined, undefined]);
+
+      f.queries.length = 0;
+      await expect(f.sut.reconcile('connection', 'owner', cursor)).resolves.toBe(false);
+      expect(cursor.after).toBe('b');
+      expect(f.looks()).toEqual(['a', 'a']);
+    } finally {
+      await f.db.destroy();
+    }
+  });
+
+  it('says all is settled only after a look from the first photo finds nothing', async () => {
+    const f = fixture(['a', 'b']);
+    const cursor: { after?: string } = { after: 'b' };
+    try {
+      // "a" changed after the run passed it
+      await expect(f.sut.reconcile('connection', 'owner', cursor)).resolves.toBe(false);
+      expect(cursor.after).toBe('a');
+      await expect(f.sut.reconcile('connection', 'owner', cursor)).resolves.toBe(false);
+      expect(cursor.after).toBe('b');
+
+      f.queries.length = 0;
+      await expect(f.sut.reconcile('connection', 'owner', cursor)).resolves.toBe(true);
+      expect(cursor.after).toBeUndefined();
+      expect(f.looks()).toEqual(['b', undefined]);
+    } finally {
+      await f.db.destroy();
+    }
+  });
+});

@@ -22,6 +22,13 @@ describe('iCloud relations service lifetime and dispatch', () => {
     return { sut, repository, events, cron, logger };
   };
 
+  it("hands a sync run's place to the repository, which looks for the next photo behind it (FL-2472)", async () => {
+    const f = fixture();
+    const cursor = { after: 'last' };
+    await expect(f.sut.reconcile('connection', 'owner', cursor)).resolves.toBe(true);
+    expect(f.repository.reconcile).toHaveBeenCalledExactlyOnceWith('connection', 'owner', cursor);
+  });
+
   it('does not register a cron job when shutdown begins during bootstrap dispatch', async () => {
     const f = fixture();
     const pending = Promise.withResolvers<number>();
@@ -73,7 +80,7 @@ describe('iCloud relations service lifetime and dispatch', () => {
     );
     expect(result).toBe(JobStatus.Success);
     expect(f.repository.resolveLocalTarget).toHaveBeenCalledOnce();
-    expect(f.repository.reconcile).toHaveBeenCalledWith('accepted', 'owner');
+    expect(f.repository.reconcile).toHaveBeenCalledWith('accepted', 'owner', undefined);
   });
 
   it('bounds an accepted owner-effect drain without consulting the payload target', async () => {
@@ -99,7 +106,7 @@ describe('iCloud relations service lifetime and dispatch', () => {
     await expect(f.sut.reconcile('connection', 'owner')).resolves.toBe(true);
     expect(f.events.emit).toHaveBeenCalledWith('AssetHide', { assetId: 'asset', userId: 'owner' });
     expect(f.repository.dispatchEvent).toHaveBeenCalledTimes(3);
-    expect(f.repository.reconcile).toHaveBeenCalledWith('connection', 'owner');
+    expect(f.repository.reconcile).toHaveBeenCalledWith('connection', 'owner', undefined);
   });
 
   it('propagates a failed event send before performing new relationship writes', async () => {

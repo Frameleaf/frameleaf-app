@@ -183,6 +183,13 @@ type TransferPool = {
   reconciledAt: number;
   /** When the albums were last found to match iCloud, and how long that took: a large library's are not reread at every step. */
   albumsMatched?: { at: number; took: number };
+  /** The same for the relations between photos (FL-2472). */
+  relationsMatched?: { at: number; took: number };
+  /** The photo whose relations, and whose details, the run settled last: the next is looked for behind it (FL-2472). */
+  relationsCursor?: { after?: string };
+  detailsCursor?: { after?: string };
+  /** The step before found nothing left to do on an answer kept from an earlier step: this one looks at everything. */
+  lookAfresh?: boolean;
   /** When the run last recorded progress; a step's wait ends at the next record, not a fresh interval later. */
   recordedAt: number;
   /** What the run is doing now and since when: fixed words only, for the stall line. */
@@ -1531,9 +1538,21 @@ export class ICloudSyncService {
     }
     pool.reconciledAt = Date.now();
     at(pool, 'reconciling albums, edits and details');
-    const albumsComplete = inventoryComplete && (await this.reconcileAlbums(connection, pool));
-    const relationsComplete = albumsComplete && (await this.relations.reconcile(id, connection.ownerId));
-    const metadataComplete = relationsComplete && (await this.metadata.reconcile(id, connection.ownerId));
+    const afresh = pool.lookAfresh === true;
+    pool.lookAfresh = false;
+    const albumsComplete =
+      inventoryComplete &&
+      (await this.matched(pool, 'albumsMatched', afresh, () => this.albums.reconcile(id, connection.ownerId)));
+    const relationsComplete =
+      albumsComplete &&
+      (await this.matched(pool, 'relationsMatched', afresh, () =>
+        this.photoByPhoto(pool, () => this.relations.reconcile(id, connection.ownerId, (pool.relationsCursor ??= {}))),
+      ));
+    const metadataComplete =
+      !!relationsComplete &&
+      (await this.photoByPhoto(pool, () =>
+        this.metadata.reconcile(id, connection.ownerId, (pool.detailsCursor ??= {})),
+      ));
     if (metadataComplete && connection.config.importPeopleNames === true && !pool.peopleSeeded) {
       pool.peopleSeeded = true;
       await this.seedPeopleNamesForConnection(connection);
@@ -1549,24 +1568,50 @@ export class ICloudSyncService {
     ) {
       return 'more';
     }
+    if (albumsComplete === 'kept' || relationsComplete === 'kept') {
+      // a run never ends on an old answer
+      pool.lookAfresh = true;
+      return 'more';
+    }
     return (await this.repository.hasPending(id)) ? 'idle' : 'done';
   }
 
   /**
-   * Checking every album of a large library takes seconds, even with nothing to change. While photos download, albums
-   * that matched are checked again only after twenty times as long as that check took (a minute at most), so a new
-   * photo can reach its album that much later. With no download running they are always checked: a run never ends
-   * on an old answer.
+   * Looking through every album of a large library, or every relation, takes seconds even with nothing to change. One
+   * that found everything matching is kept for twenty times as long as it took (a minute at most) while the run has
+   * other work, so a new photo can reach its album or its pair that much later. `afresh` looks whatever was kept.
    */
-  private async reconcileAlbums(connection: ICloudConnection, pool: TransferPool): Promise<boolean> {
-    const matched = pool.albumsMatched;
-    if (pool.running.size > 0 && matched && Date.now() - matched.at < Math.min(matched.took * 20, 60_000)) {
-      return true;
+  private async matched(
+    pool: TransferPool,
+    key: 'albumsMatched' | 'relationsMatched',
+    afresh: boolean,
+    look: () => Promise<boolean>,
+  ): Promise<boolean | 'kept'> {
+    const last = pool[key];
+    if (!afresh && last && Date.now() - last.at < Math.min(last.took * 20, 60_000)) {
+      return 'kept';
     }
     const started = Date.now();
-    const complete = await this.albums.reconcile(connection.id, connection.ownerId);
-    pool.albumsMatched = complete ? { at: Date.now(), took: Date.now() - started } : undefined;
+    const complete = await look();
+    pool[key] = complete ? { at: Date.now(), took: Date.now() - started } : undefined;
     return complete;
+  }
+
+  /**
+   * Relations and details settle one photo a call. FL-2472: a step made one call, behind a look at every album, and
+   * 350,000 photos would have taken weeks. A step now goes on for a record interval, the longest a cancel or a
+   * pause may go unnoticed; while a download runs it still makes one call, as the step also starts the next download.
+   */
+  private async photoByPhoto(pool: TransferPool, one: () => Promise<boolean>): Promise<boolean> {
+    const until = Date.now() + ICLOUD_RECORD_INTERVAL_MS;
+    for (;;) {
+      if (await one()) {
+        return true;
+      }
+      if (pool.running.size > 0 || Date.now() >= until) {
+        return false;
+      }
+    }
   }
 
   /**

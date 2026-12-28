@@ -79,11 +79,12 @@ export class ICloudRelationsService {
     return jobFailed(MORE_LEFT);
   }
 
-  async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
+  /** `cursor` is a sync run's place among the photos: see the repository's `reconcile` (FL-2472). */
+  async reconcile(connectionId: string, ownerId: string, cursor?: { after?: string }): Promise<boolean> {
     if (!(await this.flush(connectionId, ownerId))) {
       return false;
     }
-    const complete = await this.repository.reconcile(connectionId, ownerId);
+    const complete = await this.repository.reconcile(connectionId, ownerId, cursor);
     const burstsComplete =
       complete && typeof this.repository.reconcileBursts === 'function'
         ? await this.repository.reconcileBursts(connectionId, ownerId)

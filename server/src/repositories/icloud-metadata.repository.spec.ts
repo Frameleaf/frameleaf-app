@@ -195,3 +195,88 @@ describe('iCloud smart album kinds (FL-1289)', () => {
     await expect(run(null, [{ isFavorite: true }])).resolves.toEqual([]);
   });
 });
+
+describe('iCloud details settle on from the last photo (FL-2472)', () => {
+  const fixture = (ids: string[], settledElsewhere: string[] = []) => {
+    const settled = new Set<string>();
+    const named = (query: { parameters: readonly unknown[] }) =>
+      ids.find((id) => query.parameters.includes(id) || query.parameters.includes(`${id}-resource`));
+    const row = (id: string) => ({ id: `${id}-resource`, assetId: id, mappedAssetId: id, signature: 'new' });
+    const { db, queries } = scriptedKysely((query) => {
+      if (query.sql.includes('from "user"')) return { rows: [{ id: 'owner' }] };
+      if (query.sql.includes('FROM public.icloud_connection')) return { rows: [{ id: 'connection' }] };
+      if (query.sql.startsWith('SELECT DISTINCT ON')) {
+        const id = named(query);
+        if (query.sql.includes('AND a.id=')) {
+          // read again once its lock is held: the photo's own job may have settled it meanwhile
+          if (id && settledElsewhere.includes(id)) settled.add(id);
+          return { rows: id && !settled.has(id) ? [row(id)] : [] };
+        }
+        const after = query.sql.includes('r."assetId">') ? id : undefined;
+        const next = ids.find((candidate) => !settled.has(candidate) && (!after || candidate > after));
+        return { rows: next ? [row(next)] : [] };
+      }
+      if (query.sql.startsWith('SELECT a."isFavorite"'))
+        return {
+          rows: [
+            {
+              isFavorite: false,
+              visibility: AssetVisibility.Timeline,
+              fileCreatedAt: new Date(0),
+              timeZone: null,
+              lockedProperties: [],
+            },
+          ],
+        };
+      if (query.sql.startsWith('SELECT source FROM')) return { rows: [{ source: {} }] };
+      if (query.sql.startsWith('UPDATE public.icloud_resource SET source=')) settled.add(named(query)!);
+      return { rows: [] };
+    });
+    // the looks through the whole account, and where each started
+    const looks = () =>
+      queries
+        .filter((query) => query.sql.startsWith('SELECT DISTINCT ON') && !query.sql.includes('AND a.id='))
+        .map((query) => (query.sql.includes('r."assetId">') ? named(query) : undefined));
+    return { db, queries, looks, sut: new ICloudMetadataRepository(db) };
+  };
+
+  it('looks for the next photo after the one it last settled, and from the first only to say all is settled', async () => {
+    const f = fixture(['a', 'b']);
+    const cursor: { after?: string } = {};
+    const settle = () => f.sut.reconcile('connection', 'owner', undefined, [], [], cursor);
+    try {
+      await expect(settle()).resolves.toBe(false);
+      expect(cursor.after).toBe('a');
+      // no second look past every settled photo to say whether more is left
+      expect(f.looks()).toEqual([undefined]);
+
+      f.queries.length = 0;
+      await expect(settle()).resolves.toBe(false);
+      expect(cursor.after).toBe('b');
+      expect(f.looks()).toEqual(['a']);
+
+      f.queries.length = 0;
+      await expect(settle()).resolves.toBe(true);
+      expect(cursor.after).toBeUndefined();
+      expect(f.looks()).toEqual(['b', undefined]);
+    } finally {
+      await f.db.destroy();
+    }
+  });
+
+  it("goes on to the next photo when the one it found was settled by that photo's own job meanwhile", async () => {
+    const f = fixture(['a', 'b'], ['a']);
+    const cursor: { after?: string } = {};
+    const settle = () => f.sut.reconcile('connection', 'owner', undefined, [], [], cursor);
+    try {
+      // not "all settled": that ended the batch, and the run, with "b" still waiting
+      await expect(settle()).resolves.toBe(false);
+      expect(cursor.after).toBe('a');
+      await expect(settle()).resolves.toBe(false);
+      expect(cursor.after).toBe('b');
+      await expect(settle()).resolves.toBe(true);
+    } finally {
+      await f.db.destroy();
+    }
+  });
+});

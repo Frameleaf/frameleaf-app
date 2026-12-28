@@ -158,7 +158,13 @@ export class ICloudRelationsRepository {
     if (rows.length !== 1) throw new Error('edit_relations_claim_lost');
     return rows[0];
   }
-  private pending(db: Kysely<DB>, connectionId: string, ownerId: string) {
+  /**
+   * The first photo, in id order, whose relations are not the ones last settled. FL-2472: a look with no `after`
+   * works out every settled photo's signature on its way there (half a second at 12,000 settled photos), so a run
+   * names the photo it settled last and the look starts behind it.
+   */
+  private pending(db: Kysely<DB>, connectionId: string, ownerId: string, after?: string) {
+    const behind = after ? sql`AND o."assetId">${after}::uuid` : sql``;
     return sql<Origin>`SELECT DISTINCT ON (o."assetId") o.id,o."assetId",o."sourceAssetId",o.source,version.signature
       FROM public.icloud_resource o JOIN asset a ON a.id=o."assetId"
       CROSS JOIN LATERAL (SELECT md5(coalesce(string_agg(r.id::text || ':' || r.fingerprint || ':' || coalesce(r."assetId"::text,'') || ':' || r.status || ':' || coalesce(authority.generation::text,'') || ':' || coalesce(authority."currentVersionId"::text,''),',' ORDER BY r.id),'empty')) AS signature
@@ -170,7 +176,7 @@ export class ICloudRelationsRepository {
       WHERE o."auditRequestId" IS NULL AND o."connectionId"=${connectionId}::uuid AND o."ownerId"=${ownerId}::uuid AND o.role='original'
         AND coalesce((o.source->>'current')::boolean,true) AND o.status IN ('committed','finalized','reused')
         AND a."ownerId"=${ownerId}::uuid AND a."deletedAt" IS NULL
-        AND o.source#>>'{_sync,relations,signature}' IS DISTINCT FROM version.signature
+        AND o.source#>>'{_sync,relations,signature}' IS DISTINCT FROM version.signature ${behind}
       ORDER BY o."assetId",o.id LIMIT 1`
       .execute(db)
       .then(({ rows }) => rows[0]);
@@ -262,9 +268,20 @@ export class ICloudRelationsRepository {
     if (rows.length > 100) throw new Error('resource_shared_family_too_large');
     return rows.map((r) => r.item);
   }
-  async reconcile(connectionId: string, ownerId: string): Promise<boolean> {
+  /**
+   * Settles one photo; true once none is left. A caller settling many passes the same `cursor` each time (FL-2472):
+   * the photo settled is noted in it and the next call looks behind that one, answering false without the look that
+   * says whether more is left. All is settled only when a look from the first photo finds nothing.
+   */
+  async reconcile(connectionId: string, ownerId: string, cursor?: { after?: string }): Promise<boolean> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const hint = await this.pending(this.db, connectionId, ownerId);
+      let hint = await this.pending(this.db, connectionId, ownerId, cursor?.after);
+      if (!hint && cursor?.after) {
+        // none behind the last one: a photo before it may have changed since the run passed it
+        cursor.after = undefined;
+        hint = await this.pending(this.db, connectionId, ownerId);
+      }
+      const after = cursor?.after;
       if (!hint) {
         const connection =
           await sql`SELECT id FROM public.icloud_connection WHERE id=${connectionId}::uuid AND "ownerId"=${ownerId}::uuid AND state='connected'`.execute(
@@ -283,8 +300,9 @@ export class ICloudRelationsRepository {
           );
         if (connection.rows.length === 0) throw new Error('icloud_connection_not_found');
         await this.lockEvents(db, connectionId);
-        const origin = await this.pending(db, connectionId, ownerId);
-        if (!origin) return true;
+        const origin = await this.pending(db, connectionId, ownerId, after);
+        // none behind the cursor says nothing about the photos before it: look again
+        if (!origin) return after ? undefined : true;
         if (origin.id !== hint.id || origin.assetId !== hint.assetId) return;
         const currentItems = await this.familyItems(db, connectionId, ownerId, origin.assetId);
         if (JSON.stringify(currentItems) !== JSON.stringify(prefix)) return;
@@ -417,8 +435,9 @@ export class ICloudRelationsRepository {
             db,
           );
         }
-        return !(await this.pending(db, connectionId, ownerId));
+        return cursor ? false : !(await this.pending(db, connectionId, ownerId));
       });
+      if (result === false && cursor) cursor.after = hint.assetId;
       if (result !== undefined) return result;
     }
     return false;
