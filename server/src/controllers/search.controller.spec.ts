@@ -57,6 +57,24 @@ describe('SearchController', () => {
     });
   });
 
+  describe('POST /search/everywhere', () => {
+    it('is signed in only, trims the words and asks for 100 by default', async () => {
+      const response = await harness.client().post('/search/everywhere').send({ query: ' beach ' });
+      expect(response.status).toBe(200);
+      expect(harness.authenticate()).toHaveBeenCalled();
+      expect(harness.searchService.searchEverywhere).toHaveBeenCalledWith(undefined, { query: 'beach', size: 100 });
+    });
+
+    it.each([
+      { query: '  ' },
+      { query: 'beach', size: 501 },
+      { query: 'beach', foundIn: [] },
+      { query: 'beach', foundIn: ['anywhere'] },
+    ])('refuses %j', async (payload) => {
+      expect((await harness.client().post('/search/everywhere').send(payload)).status).toBe(400);
+    });
+  });
+
   describe('POST /search/metadata', () => {
     it.each([
       {

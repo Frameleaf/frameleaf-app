@@ -15,6 +15,7 @@ import {
   SearchFacetField,
   SearchFilter,
   SearchHistogramGranularity,
+  SearchMatchKind,
   SearchOrder,
 } from 'src/dtos/search.dto.js';
 import {
@@ -47,7 +48,10 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { type ClipEmbedding, clipEmbeddingForStorage } from 'src/utils/clip-embedding.js';
 import {
   anyUuid,
+  containsText,
+  hasReadText,
   hiddenContentOrOthersRules,
+  insideUserPlace,
   searchAssetBuilder,
   searchAssetBuilderLegacy,
   searchMetadataV3Examples,
@@ -62,6 +66,15 @@ import {
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
+import {
+  CAMERA_NAME_COLUMNS,
+  type CameraNames,
+  type EverywherePosition,
+  MATCH_KIND_BIT,
+  PLACE_NAME_COLUMNS,
+  type PlaceNames,
+  matchKindBits,
+} from 'src/utils/search-everywhere.js';
 import { type SmartSearchScale, measureScale, parseVector } from 'src/utils/smart-search-copy.js';
 import { WILDLIFE_KEY, type WildlifeRecord } from 'src/utils/wildlife.js';
 
@@ -333,6 +346,36 @@ const smartRankExample: SmartRankOptions = {
   query: DummyValue.STRING,
   line: { unrelated: 1, atLeast: 0.95, bestUnder: 0.96 },
 };
+
+/** What each kind found for a search everywhere, looked up before the photos are. */
+export type EverywhereHits = {
+  words: string;
+  shows: { id: string; distance: number }[];
+  /** How far the close matches for what a photo shows reach; null when they are all as good. */
+  closeUpTo: number | null;
+  spoken: string[];
+  personIds: string[];
+  petIds: string[];
+  places: { names: PlaceNames[]; landmarkIds: string[]; userPlaceIds: string[] };
+  cameras: CameraNames[];
+};
+type EverywhereRow = EverywherePosition & { kinds: number };
+export type EverywherePage = {
+  total: number;
+  counts: Record<SearchMatchKind, number>;
+  rows: EverywhereRow[];
+  hasNextPage: boolean;
+};
+export type MatchEvidence = PlaceNames &
+  CameraNames & {
+    id: string;
+    description: string | null;
+    personIds: string[];
+    petIds: string[];
+    landmarkId: string | null;
+    userPlaceId: string | null;
+    texts: string[];
+  };
 
 /** How many of the nearest photos a first page of smart search ranks. */
 const SMART_SEARCH_LEAD_CANDIDATES = 300;
@@ -1354,6 +1397,288 @@ export class SearchRepository {
       ])
       .executeTakeFirstOrThrow();
     return { total: Number(total), capped: Number(total) === SMART_SEARCH_COUNT_CAP && more };
+  }
+
+  // --------------------------------------------------------------------------
+  // Search Everywhere: every kind at once
+  // --------------------------------------------------------------------------
+
+  /**
+   * What smart search finds for these words, best first, among the candidates paging can reach (as
+   * `countSmartMatches` counts them).
+   */
+  @GenerateSql({ params: [{}, v3ScopeExample, smartRankExample] })
+  searchSmartHits(options: AssetSearchBuilderV3Options, scope: AssetSearchScope, rank: SmartRankOptions) {
+    return this.db.transaction().execute(async (trx) => {
+      await configureHnswSession(trx);
+      const matched = searchAssetBuilder(trx, options, scope) as unknown as MatchedAssetsQuery;
+      const rows = await this.smartMatches(trx, matched.select('asset.id'), rank, SMART_SEARCH_COUNT_CAP + 1)
+        .select([
+          sql<string>`ranked.id`.as('id'),
+          sql<number>`ranked."visualDistance"`.as('visualDistance'),
+          sql<number>`ranked."searchDistance"`.as('searchDistance'),
+          sql<boolean>`ranked.id is not distinct from ${beyondCap}`.as('beyond'),
+        ])
+        .orderBy(sql.ref('ranked.searchDistance'))
+        .orderBy(sql.ref('ranked.id'))
+        .execute();
+      const hits = rows
+        .filter(({ beyond }) => !beyond)
+        .map(({ id, visualDistance, searchDistance }) => ({
+          id,
+          visualDistance: Number(visualDistance),
+          searchDistance: Number(searchDistance),
+        }));
+      return { hits, capped: hits.length === SMART_SEARCH_COUNT_CAP && hits.length < rows.length };
+    });
+  }
+
+  /** Every place written on a photo, with one photo at each. Only for matching names: it is not scoped to a viewer. */
+  @GenerateSql()
+  async getPlaceNames(): Promise<(PlaceNames & { id: string })[]> {
+    const { rows } = await sql<PlaceNames & { id: string }>`
+      select ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}, min("assetId"::text) as id
+      from asset_exif
+      where coalesce(${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}) is not null
+      group by ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The landmarks that photos were matched to. Only for matching names, as `getPlaceNames`. */
+  @GenerateSql({ params: ['de'] })
+  getLandmarkNames(language: string | undefined) {
+    return this.db
+      .selectFrom('landmark')
+      .select(['landmark.id', 'landmark.name', sql<string | null>`landmark.names->>${language ?? ''}`.as('localName')])
+      .where((eb) =>
+        eb.exists(eb.selectFrom('asset_landmark').whereRef('asset_landmark.landmarkId', '=', 'landmark.id')),
+      )
+      .execute();
+  }
+
+  /** The cameras, lenses and credits written on photos that have all these words. Only for matching names, as `getPlaceNames`. */
+  @GenerateSql({ params: [[DummyValue.STRING]] })
+  async getCameraNames(words: string[]): Promise<CameraNames[]> {
+    const names = sql.join(CAMERA_NAME_COLUMNS.map((column) => sql.ref(column)));
+    // Grouped first: a library has few cameras, and comparing words costs more than reading a photo's camera.
+    const { rows } = await sql<CameraNames>`
+      with named as materialized (select ${names} from asset_exif group by ${names})
+      select * from named
+      where ${sql.join(
+        words.map((word) => containsText(sql`concat_ws(' ', ${names})`, word)),
+        sql` and `,
+      )}
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The photos on which these names are written together. */
+  private withNames<T extends string>(kind: number, columns: readonly T[], names: Record<T, string | null>[]) {
+    const written = columns.map((column) => sql`coalesce(${sql.ref(column)}, '')`);
+    const wanted = columns.map((column) => sql`${names.map((name) => name[column] ?? '')}::text[]`);
+    return sql`select "assetId", ${sql.lit(kind)}, null::float8 as distance
+      from asset_exif where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
+  }
+
+  /** Where each kind found the words, before any of it is checked against what the viewer may see. */
+  private everywhereHits(hits: EverywhereHits, viewerId: string) {
+    const bit = (kind: SearchMatchKind) => sql.lit(MATCH_KIND_BIT[kind]);
+    const plain = sql`null::float8 as distance`;
+    const { shows, places } = hits;
+    const parts = [
+      sql`select asset.id, ${bit(SearchMatchKind.FileName)} as kind, ${plain}
+        from asset where ${containsText(sql.ref('asset.originalFileName'), hits.words)}`,
+      sql`select "assetId", ${bit(SearchMatchKind.Text)}, ${plain}
+        from ocr_search where ${hasReadText(sql.ref('ocr_search.text'), hits.words)}`,
+      sql`select "frontAssetId", ${bit(SearchMatchKind.Text)}, ${plain}
+        from asset_print_back where ${hasReadText(sql.ref('asset_print_back.searchText'), hits.words)}`,
+      sql`select "assetId", ${bit(SearchMatchKind.Description)}, ${plain}
+        from asset_exif where ${containsText(sql.ref('asset_exif.description'), hits.words)}`,
+    ];
+    if (shows.length > 0) {
+      parts.push(sql`select id, ${bit(SearchMatchKind.Shows)}, distance
+        from unnest(${shows.map(({ id }) => id)}::uuid[], ${shows.map(({ distance }) => distance)}::float8[])
+          as shown(id, distance)`);
+    }
+    if (hits.spoken.length > 0) {
+      parts.push(sql`select unnest(${hits.spoken}::uuid[]), ${bit(SearchMatchKind.Spoken)}, ${plain}`);
+    }
+    if (hits.personIds.length > 0) {
+      parts.push(sql`select "assetId", ${bit(SearchMatchKind.Names)}, ${plain}
+        from asset_face where "personGroupId" = ${anyUuid(hits.personIds)} and "deletedAt" is null and "isVisible" is true`);
+    }
+    if (hits.petIds.length > 0) {
+      parts.push(sql`select observed."assetId", ${bit(SearchMatchKind.Names)}, ${plain}
+        from pet_observation observed inner join pet on pet.id = observed."petId"
+        where pet.id = ${anyUuid(hits.petIds)} and pet."ownerId" = ${viewerId}::uuid
+          and observed.state = ${PetObservationState.Confirmed}`);
+    }
+    if (places.names.length > 0) {
+      parts.push(this.withNames(MATCH_KIND_BIT[SearchMatchKind.Places], PLACE_NAME_COLUMNS, places.names));
+    }
+    if (hits.cameras.length > 0) {
+      parts.push(this.withNames(MATCH_KIND_BIT[SearchMatchKind.Camera], CAMERA_NAME_COLUMNS, hits.cameras));
+    }
+    if (places.landmarkIds.length > 0) {
+      parts.push(sql`select asset_landmark."assetId", ${bit(SearchMatchKind.Places)}, ${plain}
+        from asset_landmark inner join asset on asset.id = asset_landmark."assetId"
+        where asset_landmark."landmarkId" = any(${places.landmarkIds}::text[]) and ${validLandmarkMatch()}`);
+    }
+    if (places.userPlaceIds.length > 0) {
+      parts.push(sql`select asset_exif."assetId", ${bit(SearchMatchKind.Places)}, ${plain}
+        from user_place inner join asset_exif on ${insideUserPlace}
+        where user_place."ownerId" = ${viewerId}::uuid and user_place.id = ${anyUuid(places.userPlaceIds)}`);
+    }
+    return sql.join(parts, sql` union all `);
+  }
+
+  /**
+   * One page of everything the words were found in, each photo once, with how many each kind found. Whatever a
+   * kind found is checked again here: only what the filter and the viewer's own rules allow is listed or counted.
+   * Close matches for what a photo shows come first, then names and places, then looser ones, then the rest.
+   */
+  @GenerateSql({
+    params: [
+      {},
+      v3ScopeExample,
+      {
+        words: DummyValue.STRING,
+        shows: [{ id: DummyValue.UUID, distance: 0.5 }],
+        closeUpTo: 0.5,
+        spoken: [DummyValue.UUID],
+        personIds: [DummyValue.UUID],
+        petIds: [DummyValue.UUID],
+        places: {
+          names: [{ city: DummyValue.STRING, state: null, country: null }],
+          landmarkIds: [DummyValue.STRING],
+          userPlaceIds: [DummyValue.UUID],
+        },
+        cameras: [
+          { model: DummyValue.STRING, make: null, lensModel: null, artist: null, copyright: null, title: null },
+        ],
+      },
+      { size: 100, kinds: 255, after: { tier: 1, position: -1, id: DummyValue.UUID } },
+    ],
+  })
+  async searchEverywhere(
+    options: AssetSearchBuilderV3Options,
+    scope: AssetSearchScope,
+    hits: EverywhereHits,
+    { size, kinds, after }: { size: number; kinds: number; after?: EverywherePosition },
+  ): Promise<EverywherePage> {
+    const matched = (searchAssetBuilder(this.db, options, scope) as unknown as MatchedAssetsQuery)
+      .innerJoin(
+        sql<{ id: string; kinds: number; distance: number | null }>`(
+          select id, bit_or(kind) as kinds, min(distance) as distance
+          from (${this.everywhereHits(hits, scope.lockedOwnerId)}) as every_hit group by id
+        )`.as('hit'),
+        (join) => join.onRef('hit.id', '=', 'asset.id'),
+      )
+      .select(['asset.id', 'asset.fileCreatedAt', 'hit.kinds', 'hit.distance']);
+    const shows = sql.lit(MATCH_KIND_BIT[SearchMatchKind.Shows]);
+    const named = sql.lit(matchKindBits([SearchMatchKind.Names, SearchMatchKind.Places]));
+    const count = (kind: SearchMatchKind) =>
+      sql`count(*) filter (where kinds & ${sql.lit(MATCH_KIND_BIT[kind])} <> 0) as ${sql.ref(kind)}`;
+
+    const { rows } = await sql<
+      Record<SearchMatchKind | 'total', string> &
+        (EverywhereRow | { id: null; kinds: null; tier: null; position: null })
+    >`
+      with matched as materialized (${matched}),
+      counts as (
+        select count(*) filter (where kinds & ${kinds}::int <> 0) as total,
+          ${sql.join(Object.values(SearchMatchKind).map((kind) => count(kind)))}
+        from matched
+      ),
+      tiered as (
+        select id, kinds, distance, "fileCreatedAt", case
+          when kinds & ${kinds}::int & ${shows} <> 0 and ${hits.closeUpTo === null ? sql`true` : sql`distance <= ${hits.closeUpTo}::float8`} then 0
+          when kinds & ${kinds}::int & ${named} <> 0 then 1
+          when kinds & ${kinds}::int & ${shows} <> 0 then 2
+          else 3 end as tier
+        from matched where kinds & ${kinds}::int <> 0
+      ),
+      placed as (
+        select id, kinds, tier,
+          case when tier in (0, 2) then distance else -extract(epoch from "fileCreatedAt")::float8 end as position
+        from tiered
+      ),
+      page as (
+        select * from placed
+        ${after ? sql`where (tier, position, id) > (${after.tier}::int, ${after.position}::float8, ${after.id}::uuid)` : sql``}
+        order by tier, position, id limit ${size + 1}
+      )
+      select counts.*, page.* from counts left join page on true order by page.tier, page.position, page.id
+    `.execute(this.db);
+
+    const found = rows.flatMap(({ id, kinds, tier, position }) =>
+      id === null ? [] : [{ id, kinds, tier, position: Number(position) }],
+    );
+    const { total } = rows[0];
+    return {
+      total: Number(total),
+      counts: Object.fromEntries(Object.values(SearchMatchKind).map((kind) => [kind, Number(rows[0][kind])])) as Record<
+        SearchMatchKind,
+        number
+      >,
+      rows: found.slice(0, size),
+      hasNextPage: found.length > size,
+    };
+  }
+
+  /** These photos as a search returns them, those the viewer may still see. */
+  getSearchAssets(options: AssetSearchBuilderV3Options, scope: AssetSearchScope, ids: string[]) {
+    return searchAssetBuilder(this.db, options, scope)
+      .select(columns.searchAsset)
+      .select(isLocked('asset').as('isLocked'))
+      .where('asset.id', '=', anyUuid(ids))
+      .execute();
+  }
+
+  /** What the words were found in, for the photos of one page: only ids `searchEverywhere` returned. */
+  @GenerateSql({
+    params: [
+      [DummyValue.UUID],
+      DummyValue.UUID,
+      {
+        personIds: [DummyValue.UUID],
+        petIds: [DummyValue.UUID],
+        places: { landmarkIds: [DummyValue.STRING], userPlaceIds: [DummyValue.UUID] },
+      },
+    ],
+  })
+  async getMatchEvidence(
+    ids: string[],
+    viewerId: string,
+    hits: Pick<EverywhereHits, 'personIds' | 'petIds'> & {
+      places: Pick<EverywhereHits['places'], 'landmarkIds' | 'userPlaceIds'>;
+    },
+  ) {
+    const { rows } = await sql<MatchEvidence>`
+      select asset.id, asset_exif.description,
+        ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql.ref(`asset_exif.${column}`)))},
+        array(select distinct "personGroupId"::text from asset_face
+          where asset_face."assetId" = asset.id and "personGroupId" = ${anyUuid(hits.personIds)}
+            and "deletedAt" is null and "isVisible" is true) as "personIds",
+        array(select distinct "petId"::text from pet_observation
+          where pet_observation."assetId" = asset.id and "petId" = ${anyUuid(hits.petIds)}
+            and state = ${PetObservationState.Confirmed}) as "petIds",
+        (select "landmarkId" from asset_landmark inner join landmark on landmark.id = asset_landmark."landmarkId"
+          where asset_landmark."assetId" = asset.id and "landmarkId" = any(${hits.places.landmarkIds}::text[])
+            and ${validLandmarkMatch()} order by ${mostSpecificLandmark} limit 1) as "landmarkId",
+        (select user_place.id from user_place
+          where user_place."ownerId" = ${viewerId}::uuid and user_place.id = ${anyUuid(hits.places.userPlaceIds)}
+            and ${insideUserPlace} order by user_place."radiusMeters", user_place.id limit 1) as "userPlaceId",
+        array(select text from (
+          select ocr_search.text from ocr_search where ocr_search."assetId" = asset.id
+          union all
+          select asset_print_back."searchText" from asset_print_back where asset_print_back."frontAssetId" = asset.id
+        ) as read(text) where text is not null) as texts
+      from asset left join asset_exif on asset_exif."assetId" = asset.id
+      where asset.id = ${anyUuid(ids)}
+    `.execute(this.db);
+    return new Map(rows.map((row) => [row.id, row]));
   }
 
   private getExifField(

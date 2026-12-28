@@ -664,6 +664,120 @@ export const SearchResponseSchema = z
   })
   .meta({ id: 'SearchResponseDto' });
 
+/** Maximum scope count returned by smart search statistics before reporting `capped: true`. */
+export const SMART_SEARCH_COUNT_CAP = 1000;
+
+/** Where the words of a search can be found, for POST /search/everywhere. */
+export enum SearchMatchKind {
+  Shows = 'shows',
+  Names = 'names',
+  Places = 'places',
+  Text = 'text',
+  Spoken = 'spoken',
+  FileName = 'fileName',
+  Description = 'description',
+  Camera = 'camera',
+}
+
+const SearchMatchKindSchema = z
+  .enum(SearchMatchKind)
+  .describe(
+    'Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits',
+  )
+  .meta({ id: 'SearchMatchKind' });
+
+export enum SearchMatchStatus {
+  Ready = 'ready',
+  Preparing = 'preparing',
+  Off = 'off',
+  Unavailable = 'unavailable',
+}
+
+const SearchMatchStatusSchema = z
+  .enum(SearchMatchStatus)
+  .describe(
+    '`ready`: searched. `preparing`: still being prepared, so results may be missing. `off`: turned off, so only what was read before is searched, if anything. `unavailable`: could not be searched just now',
+  )
+  .meta({ id: 'SearchMatchStatus' });
+
+const EverywhereSearchSchema = z
+  .object({
+    query: z.string().trim().min(1).max(500).describe('The words to look for'),
+    foundIn: z
+      .array(SearchMatchKindSchema)
+      .min(1)
+      .optional()
+      .describe('Return only photos found in one of these. Counts are still given for every kind'),
+    filter: SearchFilterSchema.optional().describe(
+      'Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out',
+    ),
+    libraryScope: LibraryViewScopeSchema.optional(),
+    imageEnrichment: ImageEnrichmentFilterSchema.optional(),
+    suppressedOnly: z.boolean().optional().describe('Return only suppressed content. Requires an elevated session.'),
+    language: z.string().optional().describe('Search language code'),
+    withExif: z.boolean().optional().describe('Include EXIF data in response'),
+    size: z.int().min(1).max(500).default(100).describe('Number of results to return'),
+    cursor: z
+      .string()
+      .min(1)
+      .max(2048)
+      .optional()
+      .describe(
+        '`nextCursor` of the page before, with the same request. When the search changed, or a kind the first page searched no longer answers, the response is 409 with code search_cursor_stale: start again without it',
+      ),
+  })
+  .meta({ id: 'EverywhereSearchDto' });
+
+const SearchMatchSchema = z
+  .object({
+    kind: SearchMatchKindSchema,
+    text: z
+      .string()
+      .optional()
+      .describe(
+        'What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows',
+      ),
+    startMs: z.int().min(0).optional().describe('Spoken words: when they start in the video'),
+    endMs: z.int().min(0).optional().describe('Spoken words: when they end in the video'),
+  })
+  .meta({ id: 'SearchMatchDto' });
+
+const EverywhereSearchResponseSchema = z
+  .object({
+    total: z.int().min(0).describe('Photos and videos found, each counted once, in `foundIn` when it is given'),
+    capped: z.boolean().describe('There may be more than `total`: show it as "or more"'),
+    kinds: z
+      .array(
+        z
+          .object({
+            kind: SearchMatchKindSchema,
+            status: SearchMatchStatusSchema,
+            count: z.int().min(0).describe('Photos and videos found this way, whatever `foundIn` says'),
+            capped: z
+              .boolean()
+              .describe(
+                `What photos show is counted up to ${SMART_SEARCH_COUNT_CAP}: there are more, so show "or more"`,
+              ),
+          })
+          .meta({ id: 'SearchMatchKindResultDto' }),
+      )
+      .describe('Every kind, once'),
+    items: z
+      .array(
+        z
+          .object({
+            asset: AssetResponseSchema,
+            matches: z.array(SearchMatchSchema).describe('Every kind this one was found in, with what was found'),
+          })
+          .meta({ id: 'EverywhereSearchItemDto' }),
+      )
+      .describe(
+        'Close matches for what a photo shows first, then names and places, then looser matches, then the rest, newest first',
+      ),
+    nextCursor: z.string().nullable().describe('Cursor for the next page of results'),
+  })
+  .meta({ id: 'EverywhereSearchResponseDto' });
+
 const SearchStatisticsResponseSchema = z
   .object({
     total: z.int().describe('Total number of matching assets'),
@@ -691,8 +805,6 @@ export const SearchFacetFieldSchema = z.enum(SearchFacetField).meta({ id: 'Searc
 
 export const SEARCH_FACET_DEFAULT_LIMIT = 10;
 export const SEARCH_FACET_MAX_LIMIT = 100;
-/** Maximum scope count returned by smart search statistics before reporting `capped: true`. */
-export const SMART_SEARCH_COUNT_CAP = 1000;
 
 const facetRequestShape = {
   facets: z
@@ -911,6 +1023,8 @@ export class LargeAssetSearchDto extends createZodDto(LargeAssetSearchSchema) {}
 export class MetadataSearchDto extends createZodDto(MetadataSearchSchema) {}
 export class StatisticsSearchDto extends createZodDto(StatisticsSearchSchema) {}
 export class SmartSearchDto extends createZodDto(SmartSearchSchema) {}
+export class EverywhereSearchDto extends createZodDto(EverywhereSearchSchema) {}
+export class EverywhereSearchResponseDto extends createZodDto(EverywhereSearchResponseSchema) {}
 export class SearchPlacesDto extends createZodDto(SearchPlacesSchema) {}
 export class SearchPeopleDto extends createZodDto(SearchPeopleSchema) {}
 export class PlacesResponseDto extends createZodDto(PlacesResponseSchema) {}

@@ -7,7 +7,7 @@ import { AssetType } from 'src/enum.js';
  * photos look, and a question that was understood completely is an exact search.
  */
 
-const fold = (value: string) =>
+export const foldText = (value: string) =>
   value
     .normalize('NFD')
     .replaceAll(/\p{Diacritic}/gu, '')
@@ -15,7 +15,7 @@ const fold = (value: string) =>
 
 /** A word as it is compared: folded, without the punctuation around it or a possessive. */
 const wordKey = (word: string) =>
-  fold(word)
+  foldText(word)
     .replaceAll('’', "'")
     .replaceAll(/^[^\p{L}\p{N}★]+|[^\p{L}\p{N}★+]+$/gu, '')
     .replace(/'s$/, '');

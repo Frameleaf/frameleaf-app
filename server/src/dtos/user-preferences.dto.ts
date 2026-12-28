@@ -3,7 +3,7 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetOrderSchema, DownloadFormatSchema, UserAvatarColorSchema } from 'src/enum.js';
-import { SIDEBAR_SECTIONS } from 'src/types.js';
+import { LOOK_DESIGNS, LOOK_VIEWS, LOOK_WORKSPACES, SIDEBAR_SECTIONS } from 'src/types.js';
 import {
   AUTO_STACK_RAW_JPEG_PRIMARIES,
   MAX_AUTO_STACK_SUFFIXES,
@@ -58,6 +58,18 @@ const HourCycleSchema = z
   .meta({ id: 'DisplayHourCycle' });
 
 const SuppressionScopeSchema = z.enum(['owned', 'visible']).meta({ id: 'SuppressionScope' });
+
+const LookDesignSchema = z
+  .enum(LOOK_DESIGNS)
+  .describe('The web app design: classic, or v2 for Frameleaf 2.0')
+  .meta({ id: 'LookDesign' });
+
+const LookViewSchema = z
+  .enum(LOOK_VIEWS)
+  .describe('The Frameleaf 2.0 view: everyday, or advanced')
+  .meta({ id: 'LookView' });
+
+const LookWorkspaceSchema = z.enum(LOOK_WORKSPACES).describe('A workspace').meta({ id: 'LookWorkspace' });
 
 const SidebarSectionSchema = z
   .enum(SIDEBAR_SECTIONS)
@@ -494,6 +506,21 @@ const SidebarUpdateSchema = z
   .optional()
   .meta({ id: 'SidebarUpdate' });
 
+const LookUpdateSchema = z
+  .object({
+    design: LookDesignSchema.optional(),
+    view: LookViewSchema.optional(),
+    used: z
+      .array(LookWorkspaceSchema)
+      .max(LOOK_WORKSPACES.length)
+      .refine((used) => new Set(used).size === used.length, 'Each workspace may be named once')
+      .meta({ uniqueItems: true })
+      .optional()
+      .describe('The workspaces this account has opened. They join the Everyday menu'),
+  })
+  .optional()
+  .meta({ id: 'LookUpdate' });
+
 const TopNavUpdateSchema = z
   .object({
     boards: z.boolean().optional().describe('Whether the top navigation bar shows Boards'),
@@ -588,6 +615,7 @@ const UserPreferencesUpdateSchema = z
     pets: PetsUpdateSchema,
     bestPhotos: BestPhotosUpdateSchema,
     sidebar: SidebarUpdateSchema,
+    look: LookUpdateSchema.meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
     topNav: TopNavUpdateSchema,
     lockedPin: LockedPinUpdateSchema,
     savedSearches: SavedSearchesUpdateSchema.meta(new HistoryBuilder().added('v3.2.0').getExtensions()),
@@ -901,6 +929,14 @@ const SidebarResponseSchema = z
   })
   .meta({ id: 'SidebarResponse' });
 
+const LookResponseSchema = z
+  .object({
+    design: LookDesignSchema,
+    view: LookViewSchema,
+    used: z.array(LookWorkspaceSchema).describe('The workspaces this account has opened'),
+  })
+  .meta({ id: 'LookResponse' });
+
 const TopNavResponseSchema = z
   .object({
     boards: z.boolean().describe('Whether the top navigation bar shows Boards'),
@@ -973,6 +1009,7 @@ const UserPreferencesResponseSchema = z
     pets: PetsResponseSchema.optional(),
     bestPhotos: BestPhotosResponseSchema.optional(),
     sidebar: SidebarResponseSchema.optional(),
+    look: LookResponseSchema.optional().meta(new HistoryBuilder().added('v3.5.0').getExtensions()),
     topNav: TopNavResponseSchema.optional(),
     lockedPin: LockedPinResponseSchema.optional(),
     savedSearches: z

@@ -425,6 +425,9 @@ import type {
   LoginPageMessageFormat,
   LogoPosition,
   LogoVariant,
+  LookDesign,
+  LookView,
+  LookWorkspace,
   MachineLearningHardwareAcceleration,
   MailConnectionStatus,
   MailSignInProvider,
@@ -433,8 +436,6 @@ import type {
   MailTransportType,
   MaintenanceAction,
   ManualJobName,
-  MapMeasuredFrom,
-  MapPlaceStopRelation,
   MaxPageSize,
   MediaAuthenticationMethod,
   MediaConnectionStatus,
@@ -665,6 +666,8 @@ import type {
   SearchAskMode,
   SearchFacetField,
   SearchHistogramGranularity,
+  SearchMatchKind,
+  SearchMatchStatus,
   SearchOrderField,
   SearchSuggestionType,
   Selection,
@@ -6028,6 +6031,7 @@ export type UserPreferencesResponseDto = {
   lockedPin?: LockedPinResponse;
   /** Whether privacy.suppression names the account's Locked people, pets and tags. False when they were blanked (a session that is not unlocked, or an administrator); such rules must never be edited and saved back (FL-67) */
   lockedRulesRevealed: boolean;
+  look?: LookResponse;
   memories: MemoriesResponse;
   notifications?: {
     devices?: ({
@@ -6203,6 +6207,13 @@ export type LibraryViewResponse = {
 export type LockedPinResponse = {
   /** How long Locked photos stay open after the PIN unlocks them, in minutes */
   relockMinutes: number;
+};
+
+export type LookResponse = {
+  design: LookDesign;
+  /** The workspaces this account has opened */
+  used: LookWorkspace[];
+  view: LookView;
 };
 
 export type MemoriesResponse = {
@@ -6394,6 +6405,7 @@ export type UserPreferencesUpdateDto = {
   folders?: FoldersUpdate;
   libraryView?: LibraryViewUpdate;
   lockedPin?: LockedPinUpdate;
+  look?: LookUpdate;
   memories?: MemoriesUpdate;
   /** Origin-server system notification language: account locale and optional session-specific device overrides. Save devices as a whole list with expectedRevision. */
   notifications?: {
@@ -6572,6 +6584,13 @@ export type LibraryViewUpdate = {
 export type LockedPinUpdate = {
   /** How long Locked photos stay open after the PIN unlocks them: 5, 15 or 60 minutes */
   relockMinutes?: number;
+};
+
+export type LookUpdate = {
+  design?: LookDesign;
+  /** The workspaces this account has opened. They join the Everyday menu */
+  used?: LookWorkspace[];
+  view?: LookView;
 };
 
 export type MemoriesUpdate = {
@@ -7911,8 +7930,6 @@ export type AssetContentCredentialsSummaryDto = {
 
 /** EXIF response */
 export type ExifResponseDto = {
-  /** Metres above sea level, below when negative. Absent when the file does not say */
-  altitude?: number | null;
   /** Artist credit */
   artist?: string | null;
   /** Bits per sample */
@@ -7947,8 +7964,6 @@ export type ExifResponseDto = {
   fps?: number | null;
   /** Reported horizontal GPS accuracy in metres */
   gpsAccuracyM?: number | null;
-  /** Which way the camera faced, in degrees clockwise from north. Absent when the file does not say */
-  imageDirection?: number | null;
   /** Whether the stored rating is rejected */
   isRejected?: boolean | null;
   /** ISO sensitivity */
@@ -8268,8 +8283,6 @@ export type AlbumLostDatesResponseDto = {
 };
 
 export type MapMarkerResponseDto = {
-  /** Metres above sea level, below when negative */
-  altitude?: number | null;
   /** City name */
   city: string | null;
   /** Country name */
@@ -8278,8 +8291,6 @@ export type MapMarkerResponseDto = {
   fileCreatedAt?: string;
   /** Asset ID */
   id: string;
-  /** Which way the camera faced, in degrees clockwise from north */
-  imageDirection?: number | null;
   /** Latitude */
   lat: number;
   /** Capture date and time in the local time zone where it was taken, encoded as UTC */
@@ -16953,21 +16964,6 @@ export type LivePhotoRelinkResultDto = {
   videoId: string;
 };
 
-export type MapAttractionResponseDto = {
-  /** Metres from the caller's nearest photo to its nearest edge; null when they have no located photo */
-  distance: number | null;
-  /** Present when the landmark has its own brand icon, served by GET /search/landmarks/{id}/icon; without it, show the icon for its kind */
-  icon?: LandmarkIconDto;
-  /** Landmark ID (its Wikidata ID, for example Q243) */
-  id: string;
-  /** Kind of place, for example theme_park, museum or national_park */
-  kind: string;
-  latitude: number;
-  longitude: number;
-  /** Landmark name */
-  name: string;
-};
-
 export type MapClusterListResponseDto = {
   /** The area those items cover; null when there are none */
   bounds: MapBoundsDto | null;
@@ -17017,192 +17013,6 @@ export type MapClusterResponseDto = {
   west: number;
 };
 
-export type MapHighlightsResponseDto = {
-  /** The photo farthest away; null when all are within 20 km */
-  farthest: MapFarthestDto | null;
-  /** The highest photo; null when none records an altitude */
-  highest: MapHighestDto | null;
-  /** Where `farthest` is measured from; null without located photos */
-  measuredFrom: MapMeasuredFromDto | null;
-  /** The first photo in the town visited for the first time most recently; null with fewer than two towns */
-  newest: MapHighlightDto | null;
-};
-
-export type MapFarthestDto = {
-  /** The photo or video */
-  assetId: string;
-  /** City name */
-  city: string | null;
-  /** Country name */
-  country: string | null;
-  /** Metres from `measuredFrom` */
-  distance: number;
-  latitude: number;
-  /** Capture date and time in the local time zone where it was taken, encoded as UTC */
-  localDateTime: string;
-  longitude: number;
-  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
-  placeNamesLocalized?: PlaceNamesLocalizedDto;
-  /** State/Province name */
-  state: string | null;
-};
-
-export type MapHighestDto = {
-  /** Metres above sea level */
-  altitude: number;
-  /** The photo or video */
-  assetId: string;
-  /** City name */
-  city: string | null;
-  /** Country name */
-  country: string | null;
-  latitude: number;
-  /** Capture date and time in the local time zone where it was taken, encoded as UTC */
-  localDateTime: string;
-  longitude: number;
-  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
-  placeNamesLocalized?: PlaceNamesLocalizedDto;
-  /** State/Province name */
-  state: string | null;
-};
-
-export type MapMeasuredFromDto = {
-  /** The place named Home, or, without one, the area with the most photos */
-  kind: MapMeasuredFrom;
-  latitude: number;
-  longitude: number;
-  /** What that place is called; null when the area has no town */
-  name: string | null;
-};
-
-export type MapHighlightDto = {
-  /** The photo or video */
-  assetId: string;
-  /** City name */
-  city: string | null;
-  /** Country name */
-  country: string | null;
-  latitude: number;
-  /** Capture date and time in the local time zone where it was taken, encoded as UTC */
-  localDateTime: string;
-  longitude: number;
-  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
-  placeNamesLocalized?: PlaceNamesLocalizedDto;
-  /** State/Province name */
-  state: string | null;
-};
-
-export type MapOutlineListResponseDto = {
-  /** The credit that must be shown with the outlines */
-  attribution: string;
-  outlines: MapOutlineResponseDto[];
-};
-
-export type MapOutlineResponseDto = {
-  /** Its outer boundaries: closed rings of [longitude, latitude] pairs */
-  areas: number[][][];
-  /** Landmark ID (its Wikidata ID, for example Q243) */
-  id: string;
-  /** Kind of place, for example theme_park, museum or national_park */
-  kind: string;
-  /** Landmark name */
-  name: string;
-};
-
-export type MapPlaceResponseDto = {
-  /** Photos and videos there */
-  assetCount: number;
-  /** The area the photos cover */
-  bounds: MapPlaceBoundsDto | null;
-  /** One of them, the best for a cover */
-  coverAssetId: string | null;
-  /** Local time of the first, encoded as UTC */
-  firstTakenAt: string | null;
-  /** Highest altitude recorded there, in metres */
-  highest: number | null;
-  /** Attractions and parks the same photos are at */
-  landmarks: MapPlaceLandmarkDto[];
-  /** Local time of the last, encoded as UTC */
-  lastTakenAt: string | null;
-  /** Lowest altitude recorded there, in metres */
-  lowest: number | null;
-  /** What the place is called */
-  name: string;
-  /** Named people who were there, most often first */
-  people: MapPlacePersonDto[];
-  /** Businesses and sights a photo location scan named; empty without one */
-  stops: MapPlaceStopDto[];
-  /** Towns inside it; empty for a town */
-  towns: MapPlaceTownDto[];
-  /** Days there with at most two days between, newest first. Photos with a wrong date are left out */
-  visits: MapPlaceVisitDto[];
-};
-
-export type MapPlaceBoundsDto = {
-  east: number;
-  north: number;
-  south: number;
-  west: number;
-};
-
-export type MapPlaceLandmarkDto = {
-  /** Photos and videos there */
-  assetCount: number;
-  /** One of them, the best for a cover */
-  coverAssetId: string;
-  /** Present when the landmark has its own brand icon, served by GET /search/landmarks/{id}/icon; without it, show the icon for its kind */
-  icon?: LandmarkIconDto;
-  /** Landmark ID (its Wikidata ID, for example Q243) */
-  id: string;
-  /** Kind of place, for example theme_park, museum or national_park */
-  kind: string;
-  /** Landmark name */
-  name: string;
-};
-
-export type MapPlacePersonDto = {
-  /** Photos and videos of them there */
-  assetCount: number;
-  /** Person ID */
-  id: string;
-  name: string;
-  /** When the person last changed */
-  updatedAt: string;
-};
-
-export type MapPlaceStopDto = {
-  /** Photos and videos there */
-  assetCount: number;
-  /** One of them, the best for a cover */
-  coverAssetId: string;
-  name: string;
-  relation: MapPlaceStopRelation;
-};
-
-export type MapPlaceTownDto = {
-  /** Photos and videos there */
-  assetCount: number;
-  city: string;
-  /** Country name */
-  country: string | null;
-  /** One of them, the best for a cover */
-  coverAssetId: string;
-  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
-  placeNamesLocalized?: PlaceNamesLocalizedDto;
-  /** State/Province name */
-  state: string | null;
-};
-
-export type MapPlaceVisitDto = {
-  assetCount: number;
-  /** The first few, in order */
-  assetIds: string[];
-  /** Last local day, 'yyyy-MM-dd' */
-  endDate: string;
-  /** First local day, 'yyyy-MM-dd' */
-  startDate: string;
-};
-
 export type MapReverseGeocodeResponseDto = {
   /** City name */
   city: string | null;
@@ -17219,31 +17029,6 @@ export type MapStatisticsResponseDto = {
   partner: number;
   /** The viewer's own timeline items without a location */
   unlocated: number;
-};
-
-export type MapThenAndNowResponseDto = {
-  /** City name */
-  city: string | null;
-  /** Country name */
-  country: string | null;
-  /** Metres between them */
-  distance: number;
-  /** The newer photo */
-  now: MapThenAndNowPhotoDto;
-  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
-  placeNamesLocalized?: PlaceNamesLocalizedDto;
-  /** State/Province name */
-  state: string | null;
-  /** The older photo */
-  then: MapThenAndNowPhotoDto;
-  /** Calendar years between them */
-  years: number;
-};
-
-export type MapThenAndNowPhotoDto = {
-  assetId: string;
-  /** Local time, encoded as UTC */
-  localDateTime: string;
 };
 
 export type MediaConnectionListDto = {
@@ -18596,29 +18381,6 @@ export type MemoryHighlightOptionsDto = {
   lengthSeconds?: number;
   /** Output resolution, 2160p by default */
   resolution?: StudioExportResolution;
-};
-
-export type MemoryStopResponseDto = {
-  /** The memory's items there, in the order they were taken */
-  assetIds: string[];
-  /** City name */
-  city: string | null;
-  /** Country name */
-  country: string | null;
-  /** Local time of the last item there, encoded as UTC */
-  endAt: string;
-  /** The photo or video that shows the stop, the best of the memory's there */
-  id: string;
-  /** Latitude of the items' centre */
-  latitude: number;
-  /** Longitude of the items' centre */
-  longitude: number;
-  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
-  placeNamesLocalized?: PlaceNamesLocalizedDto;
-  /** Local time of the first item there, encoded as UTC */
-  startAt: string;
-  /** State/Province name */
-  state: string | null;
 };
 
 export type MlDestinationCreateDto = {
@@ -25242,6 +25004,65 @@ export type SearchCityCountResponseDto = {
   city: string;
   /** Number of timeline photos and videos in this city */
   count: number;
+};
+
+export type EverywhereSearchDto = {
+  /** `nextCursor` of the page before, with the same request. When the search changed, or a kind the first page searched no longer answers, the response is 409 with code search_cursor_stale: start again without it */
+  cursor?: string;
+  /** Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out */
+  filter?: SearchFilter;
+  /** Return only photos found in one of these. Counts are still given for every kind */
+  foundIn?: SearchMatchKind[];
+  imageEnrichment?: ImageEnrichmentFilter;
+  /** Search language code */
+  language?: string;
+  libraryScope?: LibraryViewScope;
+  /** The words to look for */
+  query: string;
+  /** Number of results to return */
+  size?: number;
+  /** Return only suppressed content. Requires an elevated session. */
+  suppressedOnly?: boolean;
+  /** Include EXIF data in response */
+  withExif?: boolean;
+};
+
+export type EverywhereSearchResponseDto = {
+  /** There may be more than `total`: show it as "or more" */
+  capped: boolean;
+  /** Close matches for what a photo shows first, then names and places, then looser matches, then the rest, newest first */
+  items: EverywhereSearchItemDto[];
+  /** Every kind, once */
+  kinds: SearchMatchKindResultDto[];
+  /** Cursor for the next page of results */
+  nextCursor: string | null;
+  /** Photos and videos found, each counted once, in `foundIn` when it is given */
+  total: number;
+};
+
+export type EverywhereSearchItemDto = {
+  asset: AssetResponseDto;
+  /** Every kind this one was found in, with what was found */
+  matches: SearchMatchDto[];
+};
+
+export type SearchMatchDto = {
+  /** Spoken words: when they end in the video */
+  endMs?: number;
+  kind: SearchMatchKind;
+  /** Spoken words: when they start in the video */
+  startMs?: number;
+  /** What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows */
+  text?: string;
+};
+
+export type SearchMatchKindResultDto = {
+  /** What photos show is counted up to 1000: there are more, so show "or more" */
+  capped: boolean;
+  /** Photos and videos found this way, whatever `foundIn` says */
+  count: number;
+  kind: SearchMatchKind;
+  status: SearchMatchStatus;
 };
 
 export type SearchExploreResponseDto = {
@@ -32052,23 +31873,6 @@ export type MachineLearningHardwareQueryDto = {
   destinationId?: string;
 };
 
-export type MapAttractionsDto = {
-  /** A town or city, as photos name it */
-  city?: string;
-  /** With city: its country */
-  country?: string;
-  /** An attraction or park, by its id in the landmark list */
-  landmarkId?: string;
-  /** Find attractions anywhere by this part of their name, in any language */
-  name?: string;
-  /** One of the caller's own named places */
-  namedPlaceId?: string;
-  /** With city: its state or province */
-  state?: string;
-  /** At most this many, the best known first */
-  take?: number;
-};
-
 export type MapClusterDto = {
   /** East edge of the area (longitude) */
   east?: number;
@@ -32130,52 +31934,11 @@ export type MapMarkerListDto = {
   withSharedAlbums?: boolean;
 };
 
-export type MapOutlinesDto = {
-  /** East edge of the area (longitude) */
-  east: number;
-  /** North edge of the area (latitude) */
-  north: number;
-  /** South edge of the area (latitude) */
-  south: number;
-  /** West edge of the area (longitude); past the east edge when it crosses 180° */
-  west: number;
-  /** The map zoom level, which sets how much detail comes back */
-  zoom: number;
-};
-
-export type MapPlaceDto = {
-  /** A town or city, as photos name it */
-  city?: string;
-  /** With city: its country */
-  country?: string;
-  /** An attraction or park, by its id in the landmark list */
-  landmarkId?: string;
-  /** One of the caller's own named places */
-  namedPlaceId?: string;
-  /** With city: its state or province */
-  state?: string;
-};
-
 export type MapReverseGeocodeDto = {
   /** Latitude (-90 to 90) */
   lat: number;
   /** Longitude (-180 to 180) */
   lon: number;
-};
-
-export type MapThenAndNowDto = {
-  /** A town or city, as photos name it */
-  city?: string;
-  /** With city: its country */
-  country?: string;
-  /** An attraction or park, by its id in the landmark list */
-  landmarkId?: string;
-  /** One of the caller's own named places */
-  namedPlaceId?: string;
-  /** With city: its state or province */
-  state?: string;
-  /** At most this many */
-  take?: number;
 };
 
 export type MediaHealthListQueryDto = {

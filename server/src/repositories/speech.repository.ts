@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { Kysely, Selectable, sql } from 'kysely';
+import { Kysely, RawBuilder, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -46,6 +46,12 @@ const occurrenceCursorSchema = z
     endMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   })
   .refine((value) => value.endMs >= value.startMs);
+type SpeechOccurrence = { words: SpeechWord[]; position: number; length: number; start_ms: number; end_ms: number };
+export type SpeechOccurrenceHit = { startMs: number; endMs: number; text: string };
+const occurrenceHit = (row: SpeechOccurrence): SpeechOccurrenceHit => {
+  const context = row.words.slice(Math.max(0, row.position - 7), row.position + row.length + 5);
+  return { startMs: row.start_ms, endMs: row.end_ms, text: speechExcerpt(context) };
+};
 const inSpeechScope = sql<boolean>`(speech_settings.scope='library' or exists (
   select 1 from album_asset aa join album_user au on au."albumId"=aa."albumId"
   where aa."assetId"=asset.id and au."userId"=asset."ownerId" and au.role='owner' and au."albumId"=any(speech_settings."albumIds")
@@ -196,6 +202,83 @@ export class SpeechRepository {
           .onRef('media_creator.ownerId', '=', 'asset.ownerId'),
       )
       .where(sql<boolean>`coalesce(speech_transcript."operationId", caption.id) is not null`);
+  }
+
+  /** The searchable videos in which every clause is said. */
+  private saying(
+    auth: AuthDto,
+    options: Pick<SpeechSearchDto, 'filter' | 'imageEnrichment'>,
+    clauses: string[][],
+    db = this.db,
+  ) {
+    let matched = this.searchable(auth.user.id, options, db, auth);
+    if (clauses.length > 0) {
+      // from the word index, so the captions of every other video are not looked up
+      const first = speechTsQuery(clauses[0]);
+      matched = matched.where(
+        sql<boolean>`asset.id in (
+          select w."assetId" from speech_window w where w.vector @@ ${first}::tsquery
+          union all select s."assetId" from caption_window w join asset_source s on s.id=w."sourceId" where w.vector @@ ${first}::tsquery)`,
+      );
+    }
+    for (const clause of clauses) {
+      const query = speechTsQuery(clause);
+      matched = matched.where(
+        sql<boolean>`case when speech_transcript."operationId" is not null
+          then exists(select 1 from speech_window w where w."operationId"=speech_transcript."operationId" and w.vector @@ ${query}::tsquery)
+          else exists(select 1 from caption_window w where w."sourceId"=caption.id and w.vector @@ ${query}::tsquery) end`,
+      );
+    }
+    return matched;
+  }
+
+  /**
+   * Every bounded vector is a candidate. Deduplicate overlapping window occurrences in PostgreSQL, in the order
+   * they are said, so late/repeated matches remain reachable without a corpus cap.
+   */
+  private occurrences(clauses: string[][], fromCaptions: boolean, transcriptId: RawBuilder<unknown>) {
+    return sql`select distinct on (start_ms,end_ms) w.words, p.position, cardinality(c.tokens) length,
+      start_ms, end_ms from ${sql.table(fromCaptions ? 'caption_window' : 'speech_window')} w
+      cross join (values ${sql.join(clauses.map((c) => sql`(${c}::text[])`))}) c(tokens)
+      cross join lateral generate_series(1,cardinality(w.tokens)-cardinality(c.tokens)+1) p(position)
+      cross join lateral (select (w.words->(p.position-1)->>'startMs')::double precision start_ms,
+        (w.words->(p.position+cardinality(c.tokens)-2)->>'endMs')::double precision end_ms) times
+      where ${fromCaptions ? sql`w."sourceId"` : sql`w."operationId"`}=${transcriptId}
+        and w.vector @@ ${clauses.map((clause) => speechTsQuery(clause)).join(' | ')}::tsquery
+        and w.tokens[p.position:p.position+cardinality(c.tokens)-1]=c.tokens
+      order by start_ms,end_ms,w.sequence`;
+  }
+
+  /** The ids of every video the words are said in. */
+  async searchAssetIds(
+    auth: AuthDto,
+    options: Pick<SpeechSearchDto, 'filter' | 'imageEnrichment'>,
+    clauses: string[][],
+  ): Promise<string[]> {
+    const rows = await this.saying(auth, options, clauses).select('asset.id').execute();
+    return rows.map(({ id }) => id);
+  }
+
+  /** The first time the words are said in each of these videos, as `search` would find it. */
+  async firstHits(auth: AuthDto, assetIds: string[], clauses: string[][]) {
+    if (assetIds.length === 0 || clauses.length === 0) {
+      return new Map<string, SpeechOccurrenceHit>();
+    }
+    const first = (fromCaptions: boolean) =>
+      sql`select said."assetId", hit.* from said cross join lateral (
+        select * from (${this.occurrences(clauses, fromCaptions, sql`said."transcriptId"`)}) every_hit
+        order by start_ms, end_ms limit 1) hit
+        where said."fromCaptions" = ${fromCaptions}`;
+    const said = this.saying(auth, {}, clauses)
+      .where('asset.id', '=', anyUuid(assetIds))
+      .select([
+        'asset.id as assetId',
+        sql<string>`coalesce(speech_transcript."operationId", caption.id)`.as('transcriptId'),
+        sql<boolean>`speech_transcript."operationId" is null`.as('fromCaptions'),
+      ]);
+    const { rows } = await sql<SpeechOccurrence & { assetId: string }>`
+      with said as materialized (${said}) ${first(false)} union all ${first(true)}`.execute(this.db);
+    return new Map(rows.map((row) => [row.assetId, occurrenceHit(row)]));
   }
 
   private async cancel(db: Kysely<DB>, ownerId: string) {
@@ -651,17 +734,9 @@ export class SpeechRepository {
             throw new BadRequestException('Invalid occurrence cursor');
           hitAfter = parsed.data;
         }
-        let matched = this.searchable(auth.user.id, dto, tx, auth).$if(!!dto.assetId, (qb) =>
+        const matched = this.saying(auth, dto, clauses, tx).$if(!!dto.assetId, (qb) =>
           qb.where('asset.id', '=', dto.assetId!),
         );
-        for (const clause of clauses) {
-          const query = speechTsQuery(clause);
-          matched = matched.where(
-            sql<boolean>`case when speech_transcript."operationId" is not null
-              then exists(select 1 from speech_window w where w."operationId"=speech_transcript."operationId" and w.vector @@ ${query}::tsquery)
-              else exists(select 1 from caption_window w where w."sourceId"=caption.id and w.vector @@ ${query}::tsquery) end`,
-          );
-        }
         const count = await matched.select(sql<number>`count(*)::integer`.as('total')).executeTakeFirstOrThrow();
         const assets = await matched
           .select(columns.searchAsset)
@@ -686,34 +761,13 @@ export class SpeechRepository {
         const page = assets.slice(0, dto.size),
           items = [];
         for (const asset of page) {
-          // Every bounded vector is a candidate. Deduplicate overlapping window occurrences in PostgreSQL,
-          // then keyset-page timestamps, so late/repeated matches remain reachable without a corpus cap.
-          const matches = sql`select distinct on (start_ms,end_ms) w.words, p.position, cardinality(c.tokens) length,
-          start_ms, end_ms from ${sql.table(asset.fromCaptions ? 'caption_window' : 'speech_window')} w
-          cross join (values ${sql.join(clauses.map((c) => sql`(${c}::text[])`))}) c(tokens)
-          cross join lateral generate_series(1,cardinality(w.tokens)-cardinality(c.tokens)+1) p(position)
-          cross join lateral (select (w.words->(p.position-1)->>'startMs')::double precision start_ms,
-            (w.words->(p.position+cardinality(c.tokens)-2)->>'endMs')::double precision end_ms) times
-          where ${asset.fromCaptions ? sql`w."sourceId"` : sql`w."operationId"`}=${asset.transcriptId}::uuid
-            and w.vector @@ ${clauses.map((clause) => speechTsQuery(clause)).join(' | ')}::tsquery
-            and w.tokens[p.position:p.position+cardinality(c.tokens)-1]=c.tokens
-          order by start_ms,end_ms,w.sequence`;
-          const occurrencePage = await sql<{
-            words: SpeechWord[];
-            position: number;
-            length: number;
-            start_ms: number;
-            end_ms: number;
-            total: number;
-          }>`
+          const matches = this.occurrences(clauses, asset.fromCaptions, sql`${asset.transcriptId}::uuid`);
+          const occurrencePage = await sql<SpeechOccurrence & { total: number }>`
           with matches as (${matches}), counted as (select *,count(*) over()::integer total from matches)
           select * from counted ${hitAfter ? sql`where (start_ms,end_ms)>(${hitAfter.startMs},${hitAfter.endMs})` : sql``}
           order by start_ms,end_ms limit 21`.execute(tx);
           const rows = occurrencePage.rows.slice(0, 20);
-          const hits = rows.map((row) => {
-            const context = row.words.slice(Math.max(0, row.position - 7), row.position + row.length + 5);
-            return { startMs: row.start_ms, endMs: row.end_ms, text: speechExcerpt(context) };
-          });
+          const hits = rows.map((row) => occurrenceHit(row));
           const last = hits.at(-1);
           items.push({
             asset: mapAsset(asset, { auth }),
