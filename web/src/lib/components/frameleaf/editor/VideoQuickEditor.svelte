@@ -153,12 +153,15 @@
     asset,
     onClose,
     onReopen,
+    strip,
   }: {
     asset: AssetResponseDto;
     /** `refreshAsset` is true when a saved version changed what the viewer should show. */
     onClose: (refreshAsset?: boolean) => void;
     /** Opens the editor on this item again, for Undo after Cancel or Escape. */
     onReopen?: (assetId: string) => void;
+    /** The items around this one, under the transport (Advanced in 2.0). */
+    strip?: Snippet;
   } = $props();
   const privateStateGeneration = getPrivateBrowserStateGeneration();
 
@@ -1569,6 +1572,7 @@
         </div>
       </div>
     {/if}
+    {@render strip?.()}
   </div>
 
   <div class="ed-side">

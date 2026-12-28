@@ -94,13 +94,17 @@
     developFileUrl,
     followDevelop,
     requestDevelopPreview,
+    saveDevelopVersion,
     type PreviewResult,
   } from '$lib/frameleaf/develop-api';
   import { look } from '$lib/frameleaf/look.svelte';
+  import type { SyncGroupId } from '$lib/frameleaf/editor-sync';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import { perspectiveTransform } from '$lib/frameleaf/perspective';
   import {
     anyRevisionBusy,
     changeDraft,
+    draftBase,
     rebaseDraft,
     createDraft,
     geometryIsDefault,
@@ -110,7 +114,6 @@
     openingRecipe,
     pickSettings,
     RECIPE_VERSION,
-    recipeFingerprint,
     redoDraft,
     resetGeometry,
     sameRecipe,
@@ -140,6 +143,8 @@
   } from '$lib/frameleaf/redact';
   import { nativePublicationState } from '$lib/frameleaf/native-editor-state';
   import { isVideoAsset } from '$lib/frameleaf/viewer-media';
+  import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+  import { formatCount } from '$lib/frameleaf/number-format';
   import { Route } from '$lib/route';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -213,6 +218,8 @@
     onClose,
     onRendered,
     onReopen,
+    photos = [],
+    onOpen,
   }: {
     asset: AssetResponseDto;
     /** `refreshAsset` is true when a saved version changed what the viewer should show. */
@@ -223,6 +230,10 @@
      * edits are only announced.
      */
     onReopen?: (assetId: string) => void;
+    /** The person's own items around this one, for the strip in Advanced (2.0). */
+    photos?: TimelineAsset[];
+    /** Goes to another of `photos` with the editor open. `changed` is true when a version saved here is on show now. */
+    onOpen?: (assetId: string, changed: boolean) => void;
   } = $props();
 
   const isVideo = isVideoAsset(asset);
@@ -427,7 +438,6 @@
     const opening = openingRecipe(from, hdrSource);
     return { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
   };
-  const draftBase = (edit: EditorRecipe) => continuityBase({ ownerId: asset.ownerId, edit: recipeFingerprint(edit) });
 
   onMount(async () => {
     if (isVideo) {
@@ -443,13 +453,13 @@
       sourceRevisionId = loaded.currentRevisionId ?? undefined;
       let start = startingRecipe(loaded);
       const kept = readEditorContinuity(asset.id);
-      if (kept?.sourceRevisionId && kept.base !== draftBase(start)) {
+      if (kept?.sourceRevisionId && kept.base !== draftBase(asset.ownerId, start)) {
         // The draft goes on from a version this editor saved, which is not the one on show yet.
         const made = loaded.revisions.find(({ id }) => id === kept.sourceRevisionId);
         const newest = Math.max(...loaded.revisions.map(({ revision }) => revision));
         if (made && made.status !== AssetDevelopRevisionStatus.Rendered && made.revision === newest) {
           const from = startingRecipe({ currentRevisionId: made.id, revisions: [made] });
-          if (kept.base === draftBase(from)) {
+          if (kept.base === draftBase(asset.ownerId, from)) {
             start = from;
             sourceRevisionId = made.id;
             ownRevisionIds.add(made.id);
@@ -464,7 +474,7 @@
       const plainBase = continuityBase({ ownerId: asset.ownerId, edit: start });
       const resumed = resumeEditorContinuity<EditorDraft>(
         asset.id,
-        kept?.base === plainBase ? plainBase : draftBase(start),
+        kept?.base === plainBase ? plainBase : draftBase(asset.ownerId, start),
       );
       if (resumed.status === 'resumed') {
         draft = { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) };
@@ -784,6 +794,45 @@
       ? generate.shownEdit.revision
       : null,
   );
+  /* Zoom (Advanced in 2.0) ------------------------------------------------- */
+  const ZOOMS = [1, 1.5, 2, 4];
+  let zoom = $state(1);
+  let pan = $state({ x: 0, y: 0 });
+  const zoomable = $derived(look.isAdvanced && !cropping && tool !== 'generate');
+  const near = $derived(zoomable ? zoom : 1);
+  $effect(() => {
+    // back to the middle at another size, and when a tool shows the whole photo
+    void near;
+    pan = { x: 0, y: 0 };
+  });
+  const beginPan = (event: PointerEvent) => {
+    if (near === 1 || !frame || event.button || (event.target as Element).closest('button, [role="slider"]')) {
+      return;
+    }
+    const from = { x: event.clientX - pan.x, y: event.clientY - pan.y };
+    const limit = { x: frame.fw / 2, y: frame.fh / 2 };
+    const held = (value: number, most: number) => Math.max(-most, Math.min(most, value));
+    const move = (e: PointerEvent) => {
+      if (e.pointerId === event.pointerId) {
+        pan = { x: held(e.clientX - from.x, limit.x), y: held(e.clientY - from.y, limit.y) };
+      }
+    };
+    const end = (e: PointerEvent) => {
+      if (e.pointerId === event.pointerId) {
+        for (const [name, listener] of [
+          ['pointermove', move],
+          ['pointerup', end],
+          ['pointercancel', end],
+        ] as const) {
+          removeEventListener(name, listener);
+        }
+      }
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+  };
+
   const frame = $derived.by(() => {
     if (!stage.w || !stage.h) {
       return null;
@@ -792,10 +841,16 @@
     const ow = rotated ? source.h : source.w;
     const oh = rotated ? source.w : source.h;
     const view = cropping || showingOriginal ? FULL_RECT : rect;
-    const scale = Math.min(stage.w / (ow * view.w), stage.h / (oh * view.h));
+    const scale = Math.min(stage.w / (ow * view.w), stage.h / (oh * view.h)) * near;
     const fw = ow * scale;
     const fh = oh * scale;
-    return { fw, fh, rotated, dx: (view.x + view.w / 2 - 0.5) * fw, dy: (view.y + view.h / 2 - 0.5) * fh };
+    return {
+      fw,
+      fh,
+      rotated,
+      dx: (view.x + view.w / 2 - 0.5) * fw - pan.x,
+      dy: (view.y + view.h / 2 - 0.5) * fh - pan.y,
+    };
   });
 
   const frameStyle = (kind: 'before' | 'after') => {
@@ -917,6 +972,7 @@
     change({ masks: recipe.masks.map((mask) => (mask.id === next.id ? next : mask)) });
   const currentSettings = $derived(presetSettingsFrom(pickSettings(recipe)));
 
+  let moreMenu = $state<EditorMenu>();
   let versionCompare = $state<RestorationCompareRequest | null>(null);
   // Another tool, or a finished Generate result, takes the stage back.
   $effect(() => {
@@ -991,7 +1047,7 @@
     assetId: asset.id,
     kind: 'photo' as const,
     draft: $state.snapshot(draft),
-    base: draftBase(opened),
+    base: draftBase(asset.ownerId, opened),
     ...(sourceRevisionId && { sourceRevisionId }),
     tool,
     playhead: { num: 0, den: 1 },
@@ -1061,37 +1117,8 @@
   let studioAfter = $state<string | null>(null);
   /** The recipe the save on its way holds. */
   let savingRecipe: EditorRecipe | undefined;
-  const postVersion = async (savedRecipe: EditorRecipe) => {
-    // The editor sends its complete lossless snapshot. Replacement makes deliberate mask
-    // removal and Original reset explicit; the named source is independently owner-checked.
-    const request = {
-      id: asset.id,
-      assetDevelopSaveDto: {
-        recipe: toServerRecipe(savedRecipe),
-        render: true,
-        replaceRecipe: true,
-        ...(sourceRevisionId && { sourceRevisionId }),
-        ...(baseCurrentRevisionId !== undefined && { expectedCurrentRevisionId: baseCurrentRevisionId }),
-      },
-    };
-    try {
-      return { revision: await saveAssetDevelop(request), saveOnly: false };
-    } catch (error) {
-      if (
-        !isHttpError(error) ||
-        error.status !== 400 ||
-        (error.data as { code?: unknown } | undefined)?.code !== 'develop_renderer_unsupported'
-      ) {
-        throw error;
-      }
-      // Only this pre-write server refusal permits retry. All other failures remain failures.
-      const revision = await saveAssetDevelop({
-        ...request,
-        assetDevelopSaveDto: { ...request.assetDevelopSaveDto, render: false },
-      });
-      return { revision, saveOnly: true };
-    }
-  };
+  const postVersion = (savedRecipe: EditorRecipe) =>
+    saveDevelopVersion(asset.id, savedRecipe, sourceRevisionId, baseCurrentRevisionId);
   const isVersionConflict = (error: unknown) =>
     isHttpError(error) &&
     error.status === 409 &&
@@ -1378,6 +1405,71 @@
     };
   };
 
+  /* The strip and Sync (Advanced in 2.0) ------------------------------------ */
+  let picked = $state<string[]>([]);
+  let syncOpen = $state(false);
+  let synced = $state(0);
+  const stripShown = $derived(look.isAdvanced && !!look2 && !!onOpen && photos.length > 1);
+  const openPhoto = (id: string) => {
+    // unsaved edits stay with this photo (the draft record), and a version still being made is waited for
+    keepFollowing();
+    onOpen?.(id, saveChangedCurrent);
+  };
+  /** Left and Right go through the strip, unless the control in focus uses them itself. */
+  const stepPhoto = (event: KeyboardEvent) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const target = event.target as Element;
+    if (
+      !by ||
+      !stripShown ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      target.closest(
+        'input, select, textarea, [role="slider"], [role="tab"], [role="radiogroup"], [role="menu"], [role="group"], .ed-frame, .ed-crop',
+      )
+    ) {
+      return false;
+    }
+    event.preventDefault();
+    const next = photos[photos.findIndex(({ id }) => id === asset.id) + by];
+    if (next) {
+      openPhoto(next.id);
+    }
+    return true;
+  };
+  const sync = async (groups: SyncGroupId[]) => {
+    const ids = picked;
+    const translate = $t;
+    picked = [];
+    // loaded with the strip
+    const { syncEdits, undoSync } = look2!;
+    const { changed, skipped, failed } = await syncEdits(ids, $state.snapshot(recipe) as EditorRecipe, groups);
+    synced++;
+    const left = [
+      skipped > 0 && translate('frameleaf_edit2_sync_skipped', { values: { count: skipped } }),
+      failed > 0 && translate('frameleaf_develop_sync_failed'),
+    ].filter(Boolean);
+    if (changed.length === 0) {
+      toastManager.warning(left.join(' '));
+      return;
+    }
+    toastUndo(
+      [translate('frameleaf_develop_sync_done', { values: { count: changed.length } }), ...left].join(' '),
+      async () => {
+        const undone = await undoSync(changed);
+        synced++;
+        if (undone > 0) {
+          toastManager.primary(translate('frameleaf_edit2_sync_undone', { values: { count: undone } }));
+        }
+        if (undone < changed.length) {
+          toastManager.danger(translate('frameleaf_editor_revert_error'));
+        }
+      },
+    );
+  };
+
   /* Keyboard -------------------------------------------------------------- */
   const onKeyDown = (event: KeyboardEvent) => {
     if (nativeOpen) {
@@ -1406,6 +1498,9 @@
     }
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;
+    if (stepPhoto(event)) {
+      return;
+    }
     if (key === 'z' && mod && event.shiftKey) {
       event.preventDefault();
       step(redoDraft);
@@ -1632,6 +1727,19 @@
     }
   };
 </script>
+
+{#snippet strip()}
+  {#if look2}
+    <look2.EditorStrip
+      {photos}
+      current={asset.id}
+      bind:picked
+      {synced}
+      onOpen={openPhoto}
+      onSync={isVideo || nativeOpen ? undefined : () => (syncOpen = true)}
+    />
+  {/if}
+{/snippet}
 
 {#snippet presetsPanel()}
   <div class="ed-panel-body">
@@ -2015,9 +2123,16 @@
 >
   {#if isVideo}
     <!-- Editor.jsx is one editor for photos and clips; the clip half lives in VideoQuickEditor (VE-1 … VE-12). -->
-    <VideoQuickEditor bind:this={videoQuickEditor} {asset} {onClose} {onReopen} />
+    <VideoQuickEditor bind:this={videoQuickEditor} {asset} {onClose} {onReopen} strip={stripShown ? strip : undefined} />
   {:else if nativeOpen}
-    <NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} />
+    {#if stripShown}
+      <div class="fl2-raw">
+        <div><NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} /></div>
+        {@render strip()}
+      </div>
+    {:else}
+      <NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} />
+    {/if}
   {:else}
     <div class={['ed-shell', everyday && 'is-everyday', leftColumn && 'has-left']}>
       <!--
@@ -2124,6 +2239,21 @@
               </button>
             {/if}
           </div>
+          {#if look.isAdvanced}
+            <select
+              class="fl2-zoom ed-desk"
+              aria-label={$t('frameleaf_raw_zoom')}
+              disabled={!zoomable}
+              value={near}
+              onchange={(event) => (zoom = Number(event.currentTarget.value))}
+            >
+              {#each ZOOMS as value (value)}
+                <option {value}>
+                  {value === 1 ? $t('frameleaf_raw_zoom_fit') : formatCount(value, $locale, { style: 'percent' })}
+                </option>
+              {/each}
+            </select>
+          {/if}
         </div>
         <div class="ed-top-end">
           {#if busyRevision}
@@ -2194,7 +2324,12 @@
             </span>
           {/if}
           {#if moreItems.length > 0}
-            <EditorMenu label={$t('frameleaf_editor_more_actions')} icon={mdiDotsVertical} items={moreItems} />
+            <EditorMenu
+              bind:this={moreMenu}
+              label={$t('frameleaf_editor_more_actions')}
+              icon={mdiDotsVertical}
+              items={moreItems}
+            />
           {/if}
           {#if inlineActions}
             <!-- Editor.jsx:2147-2149: Open in Studio; with unsaved edits it asks what Studio opens on. -->
@@ -2244,9 +2379,23 @@
       {/if}
 
       <div class="ed-stage-wrap">
+        <!-- svelte-ignore a11y_no_static_element_interactions: the drag moves a zoomed photo and the right-click opens More, which has its own button -->
         <div
-          class={['ed-stage', cropping && 'cropping', dragging && 'dragging', showingOriginal && 'comparing']}
+          class={[
+            'ed-stage',
+            cropping && 'cropping',
+            dragging && 'dragging',
+            showingOriginal && 'comparing',
+            near > 1 && 'near',
+          ]}
           aria-label={$t('frameleaf_editor_preview')}
+          onpointerdown={beginPan}
+          oncontextmenu={(event) => {
+            if (look.isV2) {
+              event.preventDefault();
+              void moreMenu?.openAt(event.clientX, event.clientY);
+            }
+          }}
         >
           <div class="ed-canvas" bind:this={canvasEl}>
             {#if restoring && restorationCompare}
@@ -2386,6 +2535,9 @@
             >
           {/if}
         </div>
+        {#if stripShown}
+          {@render strip()}
+        {/if}
       </div>
 
       <div class="ed-side">
@@ -2626,5 +2778,13 @@
   -->
   {#if !isVideo}
     <div class="ed-live" role="status" aria-live="polite">{announce}</div>
+  {/if}
+  {#if syncOpen && look2}
+    <look2.SyncEditsDialog
+      name={asset.originalFileName}
+      count={picked.length}
+      onSync={(groups) => void sync(groups)}
+      onClosed={() => (syncOpen = false)}
+    />
   {/if}
 </div>
