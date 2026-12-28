@@ -137,17 +137,21 @@ export class DownloadService extends BaseService {
         : this.downloadRepository.downloadAssetIds(dto.assetIds);
     }
 
-    if (dto.albumId) {
-      await this.requireAccess({ auth, permission: Permission.AlbumDownload, ids: [dto.albumId] });
+    const albumIds = [...new Set([...(dto.albumId ? [dto.albumId] : []), ...(dto.albumIds ?? [])])];
+    if (albumIds.length > 0) {
+      await this.requireAccess({ auth, permission: Permission.AlbumDownload, ids: albumIds });
       const albumScope = {
         ...nsfwFilter,
         ...getLockedVisibilityOptions(auth),
         ...getOthersRulesQueryOptions(auth),
-        ...(auth.sharedLink?.includeSubAlbums && { subAlbumsOf: auth.user.id }),
-        // FL-2279: a member downloads the albums linked into a shared space too; a shared link only the space's own items
+        ...(auth.sharedLink?.includeSubAlbums && {
+          subAlbumsOf: auth.user.id,
+          linkAlbumId: auth.sharedLink.albumId ?? undefined,
+        }),
+        // FL-2279: a member downloads the albums linked into a shared space too; a shared link what it was made to show
         withSpaceContent: !auth.sharedLink,
       };
-      return this.downloadRepository.downloadAlbumId(dto.albumId, albumScope);
+      return this.downloadRepository.downloadAlbumIds(albumIds, albumScope);
     }
 
     if (dto.userId) {
@@ -158,7 +162,7 @@ export class DownloadService extends BaseService {
         : this.downloadRepository.downloadUserId(dto.userId);
     }
 
-    throw new BadRequestException('assetIds, albumId, or userId is required');
+    throw new BadRequestException('assetIds, albumId, albumIds, or userId is required');
   }
 
   private async buildArchive(auth: AuthDto, request: DownloadArchiveDto): Promise<ReadStreamResponse> {

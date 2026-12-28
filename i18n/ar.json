@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "في المنزل",
   "frameleaf_computers_where_server": "مدمج",
   "frameleaf_computers_work_left": "{name}: {count, plural, zero {المتبقي #} one {المتبقي #} two {المتبقي #} few {المتبقي #} many {المتبقي #} other {المتبقي #}}",
+  "frameleaf_confirm_you_body": "يتطلب هذا تسجيل دخول خلال آخر 10 دقائق. سجّل الدخول عبر مزوّد الخدمة لديك، ثم عُد إلى هنا وابدأ من جديد.",
+  "frameleaf_confirm_you_title": "سجّل الدخول مجددًا للمتابعة",
   "frameleaf_connect_all_read": "عرض مكتبتي بالكامل",
   "frameleaf_connect_callback_help": "انسخ عنوان الرجوع الدقيق الذي يعرضه التطبيق. استخدم HTTPS، أو عنوان الاسترجاع (loopback) لتطبيق على هذا الكمبيوتر.",
   "frameleaf_connect_client_ready": "انسخ معرّف التطبيق هذا إلى التطبيق. إنه ليس كلمة مرور.",

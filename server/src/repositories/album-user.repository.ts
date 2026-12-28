@@ -3,8 +3,8 @@ import { type Insertable, type Kysely, type Selectable, type Updateable, sql } f
 import { InjectKysely } from 'nestjs-kysely';
 import type { AlbumGroupResponseDto } from 'src/dtos/user-group.dto.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
-import { AlbumKind, AlbumUserRole, SharedSpaceEventType } from 'src/enum.js';
-import { lockAlbumHierarchy } from 'src/repositories/album.repository.js';
+import { AlbumKind, AlbumUserRole, AssetOrder, SharedSpaceEventType } from 'src/enum.js';
+import { AlbumRepository, lockAlbumHierarchy } from 'src/repositories/album.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumUserTable } from 'src/schema/tables/album-user.table.js';
 import { SharedSpaceChangeTable } from 'src/schema/tables/shared-space-change.table.js';
@@ -504,6 +504,70 @@ export class AlbumUserRepository {
         })
         .execute();
       return reconcileSubAlbumAccess(tx, linkedAlbumId);
+    });
+  }
+
+  /**
+   * FL-2485: a space with these albums (and their sub-albums) in it and its invitations, in one transaction. Ownership
+   * and Locked are checked again under the hierarchy lock, so an album that changed hands meanwhile makes nothing.
+   */
+  async createSpaceWithAlbums(space: {
+    name: string;
+    ownerId: string;
+    order: AssetOrder;
+    albums: { id: string; albumName: string }[];
+    invites: { userId: string; role: AlbumUserRole }[];
+  }) {
+    const { ownerId, albums } = space;
+    return this.db.transaction().execute(async (tx) => {
+      await lockAlbumHierarchy(tx);
+      const shareable = await tx
+        .selectFrom('album')
+        .innerJoin('album_user', 'album_user.albumId', 'album.id')
+        .select('album.id')
+        .where(
+          'album.id',
+          'in',
+          albums.map(({ id }) => id),
+        )
+        .where('album.deletedAt', 'is', null)
+        .where('album.isLocked', '=', false)
+        .where('album_user.userId', '=', ownerId)
+        .where('album_user.role', '=', AlbumUserRole.Owner)
+        .execute();
+      if (shareable.length !== albums.length) {
+        throw new BadRequestException('One of these albums can no longer be shared');
+      }
+
+      const created = await new AlbumRepository(tx).create(
+        { albumName: space.name, kind: AlbumKind.Space, order: space.order },
+        [],
+        [{ userId: ownerId, role: AlbumUserRole.Owner }],
+        ownerId,
+      );
+      const { id: albumId } = created;
+      await tx
+        .insertInto('shared_space_album')
+        .values(albums.map(({ id }) => ({ albumId, linkedAlbumId: id, linkedById: ownerId, includeSubAlbums: true })))
+        .execute();
+      await tx
+        .insertInto('shared_space_event')
+        .values(
+          albums.map(({ albumName }) => ({
+            albumId,
+            actorId: ownerId,
+            type: SharedSpaceEventType.AlbumLinked,
+            subject: albumName,
+          })),
+        )
+        .execute();
+      if (space.invites.length > 0) {
+        await tx
+          .insertInto('shared_space_invite')
+          .values(space.invites.map((invite) => ({ ...invite, albumId, invitedById: ownerId })))
+          .execute();
+      }
+      return created;
     });
   }
 

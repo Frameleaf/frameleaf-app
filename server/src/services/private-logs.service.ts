@@ -28,7 +28,7 @@ export class PrivateLogsService {
       (via === 'relay' || via === 'wan') &&
       !(await sessionIsConfirmedRecently(auth.session, (id) => this.accounts.getSession(id)))
     ) {
-      // confirmed recently: a Frameleaf sign-in or a local passkey from the last 10 minutes
+      // confirmed recently: a Frameleaf or OIDC sign-in, or a local passkey, from the last 10 minutes
       throw new ForbiddenException('Sign in again to read server logs remotely');
     }
   }

@@ -32,6 +32,7 @@
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { oauth } from '$lib/utils';
+  import { revokeSessionView } from '$lib/utils/session-privacy';
   import { appPath } from '$lib/utils/base-path';
   import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
   import {
@@ -290,6 +291,11 @@
         if (!mounted) {
           return;
         }
+        if (data.signedInUserId && data.signedInUserId !== user.userId) {
+          // the provider signed in another person: nothing of the last one may stay on screen
+          revokeSessionView(String(resolveContinueUrl()));
+          return;
+        }
         if (!user.isOnboarded) {
           await navigateToOnboarding();
           return;
@@ -300,7 +306,10 @@
           return;
         }
         console.error('Error [login-form] [oauth.callback]', error);
-        clearOAuthContinue();
+        // someone who only had to sign in again is still signed in: a reload takes them back where they were
+        if (!data.signedInUserId) {
+          clearOAuthContinue();
+        }
         providerError = getServerErrorMessage(error) || $t('errors.unable_to_complete_oauth_login');
         isCheckingOAuth = false;
       }
@@ -413,7 +422,7 @@
       return;
     }
 
-    const authorized = await oauth.authorize(location, isActive);
+    const authorized = await oauth.authorize(location, isActive, !!data.signedInUserId);
     if (!mounted) {
       return;
     }

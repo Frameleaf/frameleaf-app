@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "A casa",
   "frameleaf_computers_where_server": "Integrato",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# rimasto} other {# rimasti}}",
+  "frameleaf_confirm_you_body": "Serve un accesso effettuato negli ultimi 10 minuti. Accedi con il tuo provider, poi torna qui e ricomincia.",
+  "frameleaf_confirm_you_title": "Accedi di nuovo per continuare",
   "frameleaf_connect_all_read": "Vedere tutta la mia libreria",
   "frameleaf_connect_callback_help": "Copia l’indirizzo di ritorno esatto mostrato dall’app. Usa HTTPS o un indirizzo di loopback per un’app su questo computer.",
   "frameleaf_connect_client_ready": "Copia questo ID nell’app. Non è una password.",

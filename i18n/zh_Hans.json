@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "本地",
   "frameleaf_computers_where_server": "内置",
   "frameleaf_computers_work_left": "{name}：{count, plural, one {剩余#项} other {剩余#项}}",
+  "frameleaf_confirm_you_body": "此操作需要最近 10 分钟内的登录。请通过你的登录提供商登录，然后回到这里重新开始。",
+  "frameleaf_confirm_you_title": "请重新登录以继续",
   "frameleaf_connect_all_read": "查看我的整个图库",
   "frameleaf_connect_callback_help": "复制应用显示的确切回调地址。请使用HTTPS地址，或针对本机应用使用回环地址。",
   "frameleaf_connect_client_ready": "将此应用ID复制到该应用中。它不是密码。",

@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "在家中",
   "frameleaf_computers_where_server": "內建",
   "frameleaf_computers_work_left": "{name}：{count, plural, one {剩餘 # 個} other {剩餘 # 個}}",
+  "frameleaf_confirm_you_body": "此操作需要最近 10 分鐘內的登入。請透過你的登入提供者登入，然後回到這裡重新開始。",
+  "frameleaf_confirm_you_title": "請重新登入以繼續",
   "frameleaf_connect_all_read": "查看我的完整媒體庫",
   "frameleaf_connect_callback_help": "請複製應用程式顯示的完整重新導向網址。請使用 HTTPS，或針對此電腦上的應用程式使用本機回環位址。",
   "frameleaf_connect_client_ready": "請將此應用程式 ID 複製到應用程式中。這不是密碼。",

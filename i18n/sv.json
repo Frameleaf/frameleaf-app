@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "Hemma",
   "frameleaf_computers_where_server": "Inbyggd",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# kvar} other {# kvar}}",
+  "frameleaf_confirm_you_body": "Det här kräver en inloggning från de senaste 10 minuterna. Logga in hos din leverantör, kom sedan tillbaka hit och börja om.",
+  "frameleaf_confirm_you_title": "Logga in igen för att fortsätta",
   "frameleaf_connect_all_read": "Se hela mitt bibliotek",
   "frameleaf_connect_callback_help": "Kopiera den exakta returadressen som appen visar. Använd HTTPS eller en loopback-adress för en app på den här datorn.",
   "frameleaf_connect_client_ready": "Kopiera detta app-ID till appen. Det är inget lösenord.",

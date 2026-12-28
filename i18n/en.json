@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "At home",
   "frameleaf_computers_where_server": "Built in",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# left} other {# left}}",
+  "frameleaf_confirm_you_body": "This needs a sign-in from the last 10 minutes. Sign in with your provider, then come back here and start this again.",
+  "frameleaf_confirm_you_title": "Sign in again to continue",
   "frameleaf_connect_all_read": "See my whole library",
   "frameleaf_connect_callback_help": "Copy the exact return address shown by the app. Use HTTPS, or a loopback address for an app on this computer.",
   "frameleaf_connect_client_ready": "Copy this app ID into the app. It is not a password.",
