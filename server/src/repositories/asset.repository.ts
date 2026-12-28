@@ -2283,14 +2283,16 @@ export class AssetRepository {
     }
   }
 
-  private async currentSnapshot() {
+  /** What the database has committed now, for `timelineUnchangedSince`. Take it before the read it is kept with. */
+  async currentSnapshot() {
     const takenAt = Date.now();
     const { rows } = await sql<{ snapshot: string }>`select pg_current_snapshot()::text as snapshot`.execute(this.db);
     const snapshot = rows[0]?.snapshot;
     return snapshot ? { snapshot, takenAt } : undefined;
   }
 
-  private async timelineUnchangedSince(known?: { snapshot: string; takenAt: number }) {
+  /** The present snapshot when no photo, lock, face, pet, tag or album changed since `known`; otherwise nothing. */
+  async timelineUnchangedSince(known?: { snapshot: string; takenAt: number }) {
     if (!known || Date.now() - known.takenAt > TIMELINE_SNAPSHOT_TRUST_MS) {
       return;
     }

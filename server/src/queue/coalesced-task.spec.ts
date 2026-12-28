@@ -104,6 +104,34 @@ describe('cost-reused reads', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('gives a result that no longer holds to nobody, and those waiting share one new read', async () => {
+    let clock = 0;
+    let state = 'before';
+    const releases: (() => void)[] = [];
+    const load = vi.fn(async () => {
+      const value = state;
+      await new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
+      clock += 5000;
+      return value;
+    });
+    const read = costReusedRead(load, { now: () => clock, current: (value) => Promise.resolve(value === state) });
+
+    const first = read({});
+    state = 'after'; // changed while the slow read runs
+    const waiting = [read({}), read({})];
+    releases[0]();
+    await expect(first).resolves.toBe('before'); // asked before the change
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]();
+    await expect(Promise.all(waiting)).resolves.toEqual(['after', 'after']);
+    expect(load).toHaveBeenCalledTimes(2);
+
+    await expect(read({})).resolves.toBe('after'); // still holds, so reused
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('never reuses a cheap read, so a change made just before shows at once', async () => {
     let clock = 0;
     const load = vi.fn(() => {
