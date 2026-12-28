@@ -211,8 +211,11 @@ export function changeDraft(draft: EditorDraft, patch: Partial<EditorRecipe>): E
  * flight were made against the defaults; they are replayed on top of the loaded recipe (one undo
  * step back to it) rather than silently discarded.
  */
-export function rebaseDraft(draft: EditorDraft, loaded: unknown, fromWire = true): EditorDraft {
-  const base = createDraft(loaded, fromWire);
+export const rebaseDraft = (draft: EditorDraft, loaded: unknown, fromWire = true): EditorDraft =>
+  replayDraft(draft, createDraft(loaded, fromWire));
+
+/** Replays what was changed on the defaults on top of `base`, which keeps its own history. */
+export function replayDraft(draft: EditorDraft, base: EditorDraft): EditorDraft {
   if (draft.undo.length === 0 && draft.redo.length === 0) {
     return base;
   }
