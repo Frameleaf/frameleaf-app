@@ -111,7 +111,9 @@ const AttractionSchema = z
     longitude: double(),
     distance: count()
       .nullable()
-      .describe("Metres from the caller's nearest photo to its nearest edge; null when they have no located photo"),
+      .describe(
+        "Metres from the caller's nearest photo to its nearest edge, accurate to about 100 m; null when they have no located photo",
+      ),
   })
   .meta({ id: 'MapAttractionResponseDto' });
 

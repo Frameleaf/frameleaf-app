@@ -16975,7 +16975,7 @@ export type LivePhotoRelinkResultDto = {
 };
 
 export type MapAttractionResponseDto = {
-  /** Metres from the caller's nearest photo to its nearest edge; null when they have no located photo */
+  /** Metres from the caller's nearest photo to its nearest edge, accurate to about 100 m; null when they have no located photo */
   distance: number | null;
   /** Present when the landmark has its own brand icon, served by GET /search/landmarks/{id}/icon; without it, show the icon for its kind */
   icon?: LandmarkIconDto;

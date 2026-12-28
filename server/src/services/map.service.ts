@@ -141,7 +141,8 @@ export class MapService extends BaseService {
     return rows.map(({ distance, ...row }) => ({
       ...row,
       icon: icons.get(row.id),
-      distance: distance === null ? null : Math.round(distance),
+      // measured from points rounded to about 100 m
+      distance: distance === null ? null : Math.round(distance / 100) * 100,
     }));
   }
 

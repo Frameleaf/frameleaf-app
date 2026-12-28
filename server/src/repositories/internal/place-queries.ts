@@ -496,6 +496,8 @@ export const getThenAndNow = async (
     .select(['asset.id', 'asset.localDateTime', 'asset_exif.latitude', 'asset_exif.longitude'])
     .select(sql<number>`extract(year from asset."localDateTime" at time zone 'UTC')::int`.as('year'));
   const years = sql.lit(THEN_AND_NOW_YEARS);
+  // ponytail: columns do not join across 180 degrees, and are too narrow within about 110 km of a pole, so a pair
+  // there can be missed. Wrap the columns, and give the polar rows one column, if that ever matters.
   const step = sql.lit(SPOT_STEP);
   const day = sql`("localDateTime" at time zone 'UTC')::date`;
   const { rows } = await sql<ThenAndNowRow & Point>`

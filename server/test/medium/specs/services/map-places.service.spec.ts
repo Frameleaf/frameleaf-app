@@ -332,30 +332,45 @@ describe('Places page (FL-2488)', () => {
     await photo({ at: [10.02, 0] });
     await photo({ at: [10, 0.501] });
     const [park] = await sut.getAttractions(auth, { take: 1 });
-    expect(park.distance).toBeGreaterThan(100);
-    expect(park.distance).toBeLessThan(120);
+    expect(park.distance).toBe(100); // 110 m
   });
 
-  it('finds the nearest photo in the square whose middle is farthest', async () => {
+  it.each<{ distance: number; photos: [number, number][] }>([
+    {
+      // the last four share a square: its nearest photo is 6.3 km away, its middle 13.7 km
+      distance: 5300,
+      photos: [
+        [1.09, 1],
+        [0.91, 1],
+        [1, 1.09],
+        [1.065, 1.065],
+        [1, 0.943],
+        [1, 0.852],
+        [1.001, 0.852],
+        [0.999, 0.852],
+      ],
+    },
+    {
+      // the first four share a square
+      distance: 4700,
+      photos: [
+        [1.051, 1],
+        [1.149, 0.99],
+        [1.149, 1],
+        [1.149, 1.01],
+        [1, 0.9],
+        [1, 1.1],
+        [0.9, 1],
+        [0.949, 0.949],
+      ],
+    },
+  ])('finds the nearest photo in the square whose middle is farthest: $distance m', async ({ distance, photos }) => {
     const { sut, auth, photo } = await setup();
-    await landmark('Q1', [10, 10]);
-    for (const at of [
-      [10.09, 10],
-      [9.91, 10],
-      [10, 10.09],
-      [10.065, 10.065],
-      // one square: its nearest photo is 6.4 km away, its middle 13.7 km
-      [10, 9.942],
-      [10, 9.852],
-      [10.001, 9.852],
-      [9.999, 9.852],
-    ] as [number, number][]) {
+    await landmark('Q1', [1, 1]); // a circle of 1 km
+    for (const at of photos) {
       await photo({ at });
     }
-    const [found] = await sut.getAttractions(auth, { take: 1 });
-    // to the edge of its circle of 1 km
-    expect(found.distance).toBeGreaterThan(5200);
-    expect(found.distance).toBeLessThan(5500);
+    expect(await sut.getAttractions(auth, { take: 1 })).toMatchObject([{ id: 'Q1', distance }]);
   });
 
   it('is not inside an attraction on the other side of the world', async () => {
