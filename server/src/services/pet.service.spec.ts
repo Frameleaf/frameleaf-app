@@ -841,18 +841,18 @@ describe(PetService.name, () => {
           createdAt: '2026-12-28T10:00:00.000Z',
         },
       ]);
-      expect(petRepository.getChanges).toHaveBeenCalledWith(ownerId);
+      expect(petRepository.getChanges).toHaveBeenCalledWith(ownerId, {});
     });
 
     it('answers a change to a pet suppressed while the session is locked like a missing one', async () => {
-      (petRepository.getChanges as AnyMock).mockResolvedValue([change]);
-
-      await expect(sut.getChanges(lockedAuth())).resolves.toEqual([]);
+      const auth = lockedAuth();
+      const options = { hiddenContent: auth.hiddenContent };
+      // the repository leaves out what this session does not see, and an undo asks it with the same rules
+      await sut.getChanges(auth);
+      expect(petRepository.getChanges).toHaveBeenCalledWith(ownerId, options);
       (petRepository.undoChange as AnyMock).mockResolvedValue({ status: 'missing' });
-      await expect(sut.undoChange(lockedAuth(), changeId)).rejects.toBeInstanceOf(NotFoundException);
-      // the repository decides, from the record it would restore
-      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId, [petId]);
-      await expect(sut.getChanges(unlockedAuth())).resolves.toHaveLength(1);
+      await expect(sut.undoChange(auth, changeId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId, options);
     });
 
     it('undoes a change of the caller and announces the photos', async () => {
@@ -860,7 +860,7 @@ describe(PetService.name, () => {
 
       await sut.undoChange(authStub.user1, changeId);
 
-      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId, undefined);
+      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId, {});
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetsChanged', { assetIds: [assetId] });
     });
 

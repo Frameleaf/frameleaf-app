@@ -92,11 +92,34 @@ export class PetsPage {
     this.dialogOpen = true;
   }
 
+  // Only the answer to the last question counts: a slow one from before an Undo must not come back over it.
+  #petsAsked = 0;
+  #candidatesAsked = 0;
+
   refreshPets = async () => {
-    this.pets = await getAllPets({ withHidden: true });
+    const asked = ++this.#petsAsked;
+    const pets = await getAllPets({ withHidden: true });
+    if (asked === this.#petsAsked) {
+      this.pets = pets;
+    }
   };
 
-  refreshCandidates = async () => this.#show(await getPetCandidates({}));
+  refreshCandidates = async () => {
+    const asked = ++this.#candidatesAsked;
+    const candidates = await getPetCandidates({});
+    if (asked === this.#candidatesAsked) {
+      this.#show(candidates);
+    }
+  };
+
+  /** After a change that is already made: a failed read says so, and never that the change failed. */
+  async #refreshAfterChange() {
+    try {
+      await Promise.all([this.refreshPets(), this.refreshCandidates()]);
+    } catch (error) {
+      handleError(error, get(t)('errors.something_went_wrong'));
+    }
+  }
 
   #show(response: PetCandidateListResponseDto) {
     this.candidates = response.candidates;
@@ -210,11 +233,12 @@ export class PetsPage {
       const translate = get(t);
       try {
         await undoPetChange({ id: changeId });
-        await Promise.all([this.refreshPets(), this.refreshCandidates()]);
-        toastManager.primary(translate('frameleaf_pets_undone'));
       } catch (error) {
         handleError(error, translate('frameleaf_pets_error_update'));
+        return;
       }
+      toastManager.primary(translate('frameleaf_pets_undone'));
+      await this.#refreshAfterChange();
     });
   }
 
@@ -232,14 +256,15 @@ export class PetsPage {
     const changeId = newRequestId();
     try {
       await deletePet({ id: pet.id, changeId });
-      this.pets = this.pets.filter((entry) => entry.id !== pet.id);
-      // Deleting an identity takes its proposals with it on the server, so the queue is
-      // reloaded rather than filtered client side.
-      await this.refreshCandidates();
-      this.#sayRemoved(translate('frameleaf_pets_deleted'), changeId);
     } catch (error) {
       handleError(error, translate('frameleaf_pets_error_delete'));
+      return;
     }
+    this.pets = this.pets.filter((entry) => entry.id !== pet.id);
+    this.#sayRemoved(translate('frameleaf_pets_deleted'), changeId);
+    // Deleting an identity takes its proposals with it on the server, so the queue is
+    // reloaded rather than filtered client side.
+    await this.#refreshAfterChange();
   };
 
   /**
@@ -251,18 +276,20 @@ export class PetsPage {
     const changeId = newRequestId();
     try {
       await mergePets({ id: target.id, petMergeDto: { ids: [source.id], changeId } });
-      await Promise.all([this.refreshPets(), this.refreshCandidates()]);
-      this.#sayRemoved(
-        translate('frameleaf_people_merged_status', {
-          values: { from: this.nameOf(source), into: this.nameOf(target) },
-        }),
-        changeId,
-      );
-      return true;
     } catch (error) {
       handleError(error, translate('frameleaf_pets_error_merge'));
       return false;
     }
+    this.pets = this.pets.filter((entry) => entry.id !== source.id);
+    this.#sayRemoved(
+      translate('frameleaf_people_merged_status', {
+        values: { from: this.nameOf(source), into: this.nameOf(target) },
+      }),
+      changeId,
+    );
+    // The dialog closes on the merge itself, not on the lists read again.
+    void this.#refreshAfterChange();
+    return true;
   };
 
   /**

@@ -383,12 +383,12 @@ export class PetRepository {
   }
 
   /** The merges and deletes of the last 30 days this owner can undo now, newest first. */
-  getChanges(ownerId: string): Promise<PetChange[]> {
-    return getPetChanges(this.db, ownerId);
+  getChanges(ownerId: string, options: HiddenContentQueryOptions = {}): Promise<PetChange[]> {
+    return getPetChanges(this.db, ownerId, options);
   }
 
-  undoChange(ownerId: string, changeId: string, suppressedPetIds: string[] = []): Promise<PetChangeUndo> {
-    return this.db.transaction().execute((tx) => undoPetChange(tx, ownerId, changeId, suppressedPetIds));
+  undoChange(ownerId: string, changeId: string, options: HiddenContentQueryOptions = {}): Promise<PetChangeUndo> {
+    return this.db.transaction().execute((tx) => undoPetChange(tx, ownerId, changeId, options));
   }
 
   pruneChanges(): Promise<void> {
@@ -662,7 +662,9 @@ export class PetRepository {
         ];
         return { plan, step };
       });
-      if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId, steps: plans.map(({ step }) => step) }))) {
+      const targetCover = owned.find(({ id }) => id === targetId)!.featuredAssetId;
+      const steps = plans.map(({ step }) => step);
+      if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId, targetCover, steps }))) {
         return 'conflict';
       }
 
