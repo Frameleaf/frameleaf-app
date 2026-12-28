@@ -48,7 +48,7 @@ const messages: Record<MediaProblem, string> = {
   outdated:
     'Your Library needs an update for this. Saving images, links and screenshots still works.',
   https:
-    'Site access can only be shared with a Library opened over HTTPS. Sign in using its https:// address.',
+    'Site access can only be shared with a Library opened over HTTPS. At home, choose “Use the secure address” in Settings; otherwise sign in with its https:// address.',
 };
 export class LibraryFailure extends Error {
   constructor(

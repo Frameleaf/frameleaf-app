@@ -1,6 +1,7 @@
 import type { CaptureCommitDto } from '@frameleaf/sdk';
 import { normalizeServerAddress, type ServerBinding } from './api';
 import { MAX_CAPTURE_BYTES } from './acquisition';
+import { homeServerOf } from './secure-address';
 import { sanitizeSourceUrl } from './source-url';
 
 export const CLAIM_MS = 60_000;
@@ -180,6 +181,37 @@ export function bindingCopy(value: ServerBinding): ServerBinding {
     origin: value.origin,
     credentialId: value.credentialId,
   };
+}
+/**
+ * FL-2476: a home server has a plain address and a secure one, and you may sign in at either (the
+ * secure one can stop answering). What was waiting for this server and account at the other goes to
+ * this one. Only the address changes; items for any other server or account are left alone.
+ */
+export async function followHomeServer(binding: ServerBinding): Promise<void> {
+  const home = homeServerOf(binding.origin);
+  if (!home) return;
+  await transaction(['tasks', 'media'], 'readwrite', async (tx) => {
+    for (const name of ['tasks', 'media']) {
+      const store = tx.objectStore(name);
+      const items = (await request(store.getAll())) as {
+        binding?: ServerBinding;
+      }[];
+      for (const item of items)
+        if (
+          item.binding &&
+          item.binding.serverId === binding.serverId &&
+          item.binding.userId === binding.userId &&
+          item.binding.origin !== binding.origin &&
+          homeServerOf(item.binding.origin) === home
+        )
+          await request(
+            store.put({
+              ...item,
+              binding: { ...item.binding, origin: binding.origin },
+            }),
+          );
+    }
+  });
 }
 function cleanUrl(raw: string): string {
   if (typeof raw !== 'string' || raw.length > 8192) throw invalid();

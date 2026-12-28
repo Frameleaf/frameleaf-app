@@ -53,6 +53,8 @@ export type ExtensionRequest =
   | { type: 'sign-in-state' | 'dismiss-notice' }
   // FL-655: sign out of this browser only, leaving the access listed in Frameleaf
   | { type: 'disconnect'; localOnly: true }
+  /** FL-2476: move the current connection from its plain home address to its secure one. */
+  | { type: 'use-secure-address'; address: string }
   /** The "Ask before downloading" setting. */
   | { type: 'ask-first'; on: boolean };
 export interface QueueItem {

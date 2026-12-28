@@ -7,6 +7,7 @@
   import Account from "./Account.svelte";
   import Icon from "./Icon.svelte";
   import LocalSwitch from "./LocalSwitch.svelte";
+  import SecureAddress from "./SecureAddress.svelte";
   import { sendRequest } from "./platform";
   import { hostOf } from "./sign-in-words";
   import { shortcutWords } from "./shortcuts";
@@ -105,6 +106,7 @@
       >
     </div>
   </div>
+  <SecureAddress origin={connection.binding.origin} disabled={working} />
   <div class="setting">
     <span class="label">Account</span>
     <Account name={connection.binding.userName} detail={server} />
