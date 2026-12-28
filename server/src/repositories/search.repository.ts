@@ -67,6 +67,8 @@ import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
 import {
+  CAMERA_NAME_COLUMNS,
+  type CameraNames,
   type EverywherePosition,
   MATCH_KIND_BIT,
   PLACE_NAME_COLUMNS,
@@ -355,6 +357,7 @@ export type EverywhereHits = {
   personIds: string[];
   petIds: string[];
   places: { names: PlaceNames[]; landmarkIds: string[]; userPlaceIds: string[] };
+  cameras: CameraNames[];
 };
 type EverywhereRow = EverywherePosition & { kinds: number };
 export type EverywherePage = {
@@ -363,14 +366,16 @@ export type EverywherePage = {
   rows: EverywhereRow[];
   hasNextPage: boolean;
 };
-export type MatchEvidence = PlaceNames & {
-  id: string;
-  personIds: string[];
-  petIds: string[];
-  landmarkId: string | null;
-  userPlaceId: string | null;
-  texts: string[];
-};
+export type MatchEvidence = PlaceNames &
+  CameraNames & {
+    id: string;
+    description: string | null;
+    personIds: string[];
+    petIds: string[];
+    landmarkId: string | null;
+    userPlaceId: string | null;
+    texts: string[];
+  };
 
 /** How many of the nearest photos a first page of smart search ranks. */
 const SMART_SEARCH_LEAD_CANDIDATES = 300;
@@ -1452,6 +1457,30 @@ export class SearchRepository {
       .execute();
   }
 
+  /** The cameras, lenses and credits written on photos that have all these words. Only for matching names, as `getPlaceNames`. */
+  @GenerateSql({ params: [[DummyValue.STRING]] })
+  async getCameraNames(words: string[]): Promise<CameraNames[]> {
+    const names = sql.join(CAMERA_NAME_COLUMNS.map((column) => sql.ref(column)));
+    // Grouped first: a library has few cameras, and comparing words costs more than reading a photo's camera.
+    const { rows } = await sql<CameraNames>`
+      with named as materialized (select ${names} from asset_exif group by ${names})
+      select * from named
+      where ${sql.join(
+        words.map((word) => containsText(sql`concat_ws(' ', ${names})`, word)),
+        sql` and `,
+      )}
+    `.execute(this.db);
+    return rows;
+  }
+
+  /** The photos on which these names are written together. */
+  private withNames<T extends string>(kind: number, columns: readonly T[], names: Record<T, string | null>[]) {
+    const written = columns.map((column) => sql`coalesce(${sql.ref(column)}, '')`);
+    const wanted = columns.map((column) => sql`${names.map((name) => name[column] ?? '')}::text[]`);
+    return sql`select "assetId", ${sql.lit(kind)}, null::float8 as distance
+      from asset_exif where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
+  }
+
   /** Where each kind found the words, before any of it is checked against what the viewer may see. */
   private everywhereHits(hits: EverywhereHits, viewerId: string) {
     const bit = (kind: SearchMatchKind) => sql.lit(MATCH_KIND_BIT[kind]);
@@ -1464,6 +1493,8 @@ export class SearchRepository {
         from ocr_search where ${hasReadText(sql.ref('ocr_search.text'), hits.words)}`,
       sql`select "frontAssetId", ${bit(SearchMatchKind.Text)}, ${plain}
         from asset_print_back where ${hasReadText(sql.ref('asset_print_back.searchText'), hits.words)}`,
+      sql`select "assetId", ${bit(SearchMatchKind.Description)}, ${plain}
+        from asset_exif where ${containsText(sql.ref('asset_exif.description'), hits.words)}`,
     ];
     if (shows.length > 0) {
       parts.push(sql`select id, ${bit(SearchMatchKind.Shows)}, distance
@@ -1484,10 +1515,10 @@ export class SearchRepository {
           and observed.state = ${PetObservationState.Confirmed}`);
     }
     if (places.names.length > 0) {
-      const written = PLACE_NAME_COLUMNS.map((column) => sql`coalesce(${sql.ref(column)}, '')`);
-      const wanted = PLACE_NAME_COLUMNS.map((column) => sql`${places.names.map((name) => name[column] ?? '')}::text[]`);
-      parts.push(sql`select "assetId", ${bit(SearchMatchKind.Places)}, ${plain}
-        from asset_exif where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`);
+      parts.push(this.withNames(MATCH_KIND_BIT[SearchMatchKind.Places], PLACE_NAME_COLUMNS, places.names));
+    }
+    if (hits.cameras.length > 0) {
+      parts.push(this.withNames(MATCH_KIND_BIT[SearchMatchKind.Camera], CAMERA_NAME_COLUMNS, hits.cameras));
     }
     if (places.landmarkIds.length > 0) {
       parts.push(sql`select asset_landmark."assetId", ${bit(SearchMatchKind.Places)}, ${plain}
@@ -1523,8 +1554,11 @@ export class SearchRepository {
           landmarkIds: [DummyValue.STRING],
           userPlaceIds: [DummyValue.UUID],
         },
+        cameras: [
+          { model: DummyValue.STRING, make: null, lensModel: null, artist: null, copyright: null, title: null },
+        ],
       },
-      { size: 100, kinds: 63, after: { tier: 1, position: -1, id: DummyValue.UUID } },
+      { size: 100, kinds: 255, after: { tier: 1, position: -1, id: DummyValue.UUID } },
     ],
   })
   async searchEverywhere(
@@ -1622,7 +1656,8 @@ export class SearchRepository {
     },
   ) {
     const { rows } = await sql<MatchEvidence>`
-      select asset.id, ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(`asset_exif.${column}`)))},
+      select asset.id, asset_exif.description,
+        ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql.ref(`asset_exif.${column}`)))},
         array(select distinct "personGroupId"::text from asset_face
           where asset_face."assetId" = asset.id and "personGroupId" = ${anyUuid(hits.personIds)}
             and "deletedAt" is null and "isVisible" is true) as "personIds",

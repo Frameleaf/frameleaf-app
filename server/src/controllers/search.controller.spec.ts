@@ -69,7 +69,7 @@ describe('SearchController', () => {
       { query: '  ' },
       { query: 'beach', size: 501 },
       { query: 'beach', foundIn: [] },
-      { query: 'beach', foundIn: ['camera'] },
+      { query: 'beach', foundIn: ['anywhere'] },
     ])('refuses %j', async (payload) => {
       expect((await harness.client().post('/search/everywhere').send(payload)).status).toBe(400);
     });

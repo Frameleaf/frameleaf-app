@@ -90,6 +90,7 @@ import { placeNameSpellings } from 'src/utils/place-names.js';
 import { fromChecksum } from 'src/utils/request.js';
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
 import {
+  CAMERA_NAME_COLUMNS,
   type EverywhereCursor,
   PLACE_NAME_COLUMNS,
   decodeEverywhereCursor,
@@ -825,11 +826,12 @@ export class SearchService extends BaseService {
         return { status: SearchMatchStatus.Unavailable, found: null };
       }
     };
-    const [shows, names, places, spoken] = await Promise.all([
+    const [shows, names, places, spoken, cameras] = await Promise.all([
       run(SearchMatchKind.Shows, () => this.findShown(auth, dto, search, machineLearning, cursor)),
       run(SearchMatchKind.Names, () => this.findNamed(auth, dto.query, terms)),
       run(SearchMatchKind.Places, () => this.findPlaces(auth, terms, reverseGeocoding.enabled)),
       run(SearchMatchKind.Spoken, () => this.findSpoken(auth, dto.query, search.options, cursor)),
+      run(SearchMatchKind.Camera, () => this.findCameras(terms)),
     ]);
     timings.mark('kinds');
 
@@ -840,12 +842,15 @@ export class SearchService extends BaseService {
       [SearchMatchKind.Text]: isOcrEnabled(machineLearning) ? SearchMatchStatus.Ready : SearchMatchStatus.Off,
       [SearchMatchKind.Spoken]: spoken.status,
       [SearchMatchKind.FileName]: SearchMatchStatus.Ready,
+      [SearchMatchKind.Description]: SearchMatchStatus.Ready,
+      [SearchMatchKind.Camera]: cameras.status,
     };
     const skipped = matchKindBits([
       ...(shows.found ? [] : [SearchMatchKind.Shows]),
       ...(names.found ? [] : [SearchMatchKind.Names]),
       ...(places.found ? [] : [SearchMatchKind.Places]),
       ...(spoken.found ? [] : [SearchMatchKind.Spoken]),
+      ...(cameras.found ? [] : [SearchMatchKind.Camera]),
     ]);
     if (cursor && cursor.skipped !== skipped) {
       // without a kind the earlier pages had, its photos would come again among the others
@@ -864,6 +869,7 @@ export class SearchService extends BaseService {
         landmarkIds: places.found?.landmarks.map(({ id }) => id) ?? [],
         userPlaceIds: places.found?.userPlaces.map(({ id }) => id) ?? [],
       },
+      cameras: cameras.found ?? [],
     };
     const wanted = dto.foundIn ?? kinds;
     const page = await this.searchRepository.searchEverywhere(search.options, scope, hits, {
@@ -924,6 +930,19 @@ export class SearchService extends BaseService {
         }
         case SearchMatchKind.FileName: {
           return { text: fileName };
+        }
+        case SearchMatchKind.Description: {
+          return { text: row?.description ? textExcerpt(row.description, terms) : undefined };
+        }
+        case SearchMatchKind.Camera: {
+          return {
+            text:
+              row &&
+              matchedName(
+                terms,
+                CAMERA_NAME_COLUMNS.map((column) => row[column]),
+              ),
+          };
         }
       }
     };
@@ -1062,6 +1081,13 @@ export class SearchService extends BaseService {
         userPlaces: userPlaces.filter(({ name }) => namesMatch(terms, name)),
       },
     };
+  }
+
+  /** Cameras, lenses and credits, with the words in any of them: "canon r5" as well as "sarah studio". */
+  private async findCameras(terms: string[]) {
+    const written = await this.searchRepository.getCameraNames(terms);
+    const found = written.filter((names) => namesMatch(terms, ...CAMERA_NAME_COLUMNS.map((column) => names[column])));
+    return { status: SearchMatchStatus.Ready, found };
   }
 
   /** Spoken words and saved captions. What was heard before still answers while listening is off or behind. */

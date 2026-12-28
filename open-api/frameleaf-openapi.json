@@ -68398,7 +68398,7 @@
     },
     "/search/everywhere": {
       "post": {
-        "description": "Look for words in what photos show, the names of people and pets, places, text in photos, spoken words and file names at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.",
+        "description": "Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.",
         "operationId": "searchEverywhere",
         "parameters": [],
         "requestBody": {
@@ -196131,7 +196131,7 @@
             "type": "integer"
           },
           "text": {
-            "description": "What was found: the names, the place, the words read or spoken, or the file name. Absent for what a photo shows",
+            "description": "What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows",
             "type": "string"
           }
         },
@@ -196141,14 +196141,16 @@
         "type": "object"
       },
       "SearchMatchKind": {
-        "description": "Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words or file names",
+        "description": "Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits",
         "enum": [
           "shows",
           "names",
           "places",
           "text",
           "spoken",
-          "fileName"
+          "fileName",
+          "description",
+          "camera"
         ],
         "type": "string"
       },

@@ -362,12 +362,12 @@ describe('search privacy fuzz (FL-137 QA-101)', () => {
       expect(facets.total, `facets total ${context}`).toBe(statistics.value.total);
       expect(histogram.total, `histogram total ${context}`).toBe(statistics.value.total);
 
-      // Search Everywhere (FL-2483): every item has "fz" in its file name and "City" as its place.
+      // Search Everywhere (FL-2483): every item has "fz" in its file name and "City" as its place, "Make" as its camera.
       if (actor !== 'link') {
         const found = new Set<string>();
         let after: string | undefined;
         let total: number;
-        const query = gen.pick(['fz-', 'City', 'fz City']);
+        const query = gen.pick(['fz-', 'City', 'Make', 'fz City']);
         do {
           const everywhere = await sut.searchEverywhere(
             auth,

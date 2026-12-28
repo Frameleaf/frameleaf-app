@@ -148,6 +148,8 @@ describe('SearchService.searchEverywhere', () => {
     const named = await photo();
     const text = await photo();
     const video = await photo({ type: AssetType.Video });
+    const described = await photo({}, { description: 'Grandpa and the boats in the harbour, 1974' });
+    const credited = await photo({}, { make: 'Canon', model: 'Canon EOS R5', artist: 'Harbour Studio' });
     await photo({ originalFileName: 'other.jpg' }, { city: 'Calgary' });
     await show(shown);
     await personIn('Harbour Lee', [named]);
@@ -156,13 +158,22 @@ describe('SearchService.searchEverywhere', () => {
 
     const result = await search('harbour');
 
-    expect(result.total).toBe(5);
+    expect(result.total).toBe(7);
     expect(result.capped).toBe(false);
-    expect(new Set(idsOf(result))).toEqual(new Set([both, shown, named, text, video]));
-    expect(idsOf(result)).toHaveLength(5);
+    expect(new Set(idsOf(result))).toEqual(new Set([both, shown, named, text, video, described, credited]));
+    expect(idsOf(result)).toHaveLength(7);
     expect(idsOf(result)[0]).toBe(shown);
     expect(new Set(idsOf(result).slice(1, 3))).toEqual(new Set([both, named]));
-    expect(counts(result)).toEqual({ shows: 1, names: 1, places: 1, text: 1, spoken: 1, fileName: 1 });
+    expect(counts(result)).toEqual({
+      shows: 1,
+      names: 1,
+      places: 1,
+      text: 1,
+      spoken: 1,
+      fileName: 1,
+      description: 1,
+      camera: 1,
+    });
     expect(result.kinds.every(({ status }) => status === SearchMatchStatus.Ready)).toBe(true);
     expect(reasons(result, both)).toEqual([
       { kind: 'places', text: 'Harbour Grace' },
@@ -176,6 +187,24 @@ describe('SearchService.searchEverywhere', () => {
     expect(reasons(result, video)).toEqual([
       { kind: 'spoken', text: 'see you at the harbour tonight', startMs: 4000, endMs: 4900 },
     ]);
+    expect(reasons(result, described)).toEqual([{ kind: 'description', text: '…the boats in the harbour, 1974' }]);
+    expect(reasons(result, credited)).toEqual([{ kind: 'camera', text: 'Harbour Studio' }]);
+  });
+
+  it('finds cameras, lenses and credits by the words in any of them, and never by part of a word', async () => {
+    const { photo, search } = await setup();
+    const id = await photo(
+      {},
+      { make: 'Canon', model: 'EOS R5', lensModel: 'RF24-70mm F2.8 L', copyright: 'Zoë Hart' },
+    );
+    await photo({}, { make: 'Apple', model: 'iPhone 15' });
+    const reasonFor = async (query: string) => reasons(await search(query), id);
+
+    expect(await reasonFor('canon r5')).toEqual([{ kind: 'camera', text: 'EOS R5' }]);
+    expect(await reasonFor('rf24')).toEqual([{ kind: 'camera', text: 'RF24-70mm F2.8 L' }]);
+    expect(await reasonFor('zoe')).toEqual([{ kind: 'camera', text: 'Zoë Hart' }]);
+    expect((await search('canon iphone')).total).toBe(0);
+    expect((await search('anon')).total).toBe(0);
   });
 
   it('narrows to the kinds asked for and still counts the others', async () => {
@@ -304,9 +333,12 @@ describe('SearchService.searchEverywhere', () => {
   });
 
   describe('what a viewer may see', () => {
-    /** One photo found in every way but speech. */
+    /** One photo found in every way but speech and names. */
     const everyWay = async (test: Awaited<ReturnType<typeof setup>>, dto: Parameters<typeof test.photo>[0] = {}) => {
-      const id = await test.photo({ originalFileName: 'willow.jpg', ...dto }, { city: 'Willow Creek' });
+      const id = await test.photo(
+        { originalFileName: 'willow.jpg', ...dto },
+        { city: 'Willow Creek', description: 'under the willow', artist: 'Willow Studio' },
+      );
       await test.show(id);
       await test.read(id, 'willow street');
       return id;
@@ -345,7 +377,7 @@ describe('SearchService.searchEverywhere', () => {
       });
       const result = await mine.search('willow');
       expect(idsOf(result)).toEqual([id]);
-      expect(counts(result)).toEqual({ shows: 1, places: 1, text: 1, fileName: 1 });
+      expect(counts(result)).toEqual({ shows: 1, places: 1, text: 1, fileName: 1, description: 1, camera: 1 });
     });
 
     it('searches a shared album for its member, and never the Locked photos in it', async () => {
@@ -364,7 +396,7 @@ describe('SearchService.searchEverywhere', () => {
         const result = await member.search('willow', { filter }, auth);
         expect(idsOf(result)).toEqual([open]);
         expect(result.total).toBe(1);
-        expect(counts(result)).toEqual({ shows: 1, places: 1, text: 1, fileName: 1 });
+        expect(counts(result)).toEqual({ shows: 1, places: 1, text: 1, fileName: 1, description: 1, camera: 1 });
       }
       // outside the album it is still not the member's photo
       expect(await member.search('willow')).toMatchObject(nothing);
@@ -382,7 +414,15 @@ describe('SearchService.searchEverywhere', () => {
 
       const unlocked = await test.search('willow', {}, test.unlocked);
       expect(idsOf(unlocked)).toEqual([id]);
-      expect(counts(unlocked)).toEqual({ shows: 1, names: 1, places: 1, text: 1, fileName: 1 });
+      expect(counts(unlocked)).toEqual({
+        shows: 1,
+        names: 1,
+        places: 1,
+        text: 1,
+        fileName: 1,
+        description: 1,
+        camera: 1,
+      });
       await expect(test.search('willow', { filter: { visibility: { eq: AssetVisibility.Locked } } })).rejects.toThrow();
     });
 
@@ -420,7 +460,7 @@ describe('SearchService.searchEverywhere', () => {
 
       const result = await test.search('willow', {}, auth);
       expect(new Set(idsOf(result))).toEqual(new Set([shown, archived]));
-      expect(counts(result)).toEqual({ shows: 2, places: 2, text: 2, fileName: 2 });
+      expect(counts(result)).toEqual({ shows: 2, places: 2, text: 2, fileName: 2, description: 2, camera: 2 });
 
       const trash = await test.search('willow', { filter: { trashedAt: { ne: null } } });
       expect(idsOf(trash)).toEqual([trashed]);

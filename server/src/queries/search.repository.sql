@@ -8596,6 +8596,45 @@ where
       "asset_landmark"."landmarkId" = "landmark"."id"
   )
 
+-- SearchRepository.getCameraNames
+with
+  named as materialized (
+    select
+      "model",
+      "make",
+      "lensModel",
+      "artist",
+      "copyright",
+      "title"
+    from
+      asset_exif
+    group by
+      "model",
+      "make",
+      "lensModel",
+      "artist",
+      "copyright",
+      "title"
+  )
+select
+  *
+from
+  named
+where
+  f_unaccent (
+    concat_ws(
+      ' ',
+      "model",
+      "make",
+      "lensModel",
+      "artist",
+      "copyright",
+      "title"
+    )
+  ) ilike (
+    '%' || regexp_replace(f_unaccent ($1), $2, $3, 'g') || '%'
+  )
+
 -- SearchRepository.searchEverywhere
 with
   matched as materialized (
@@ -8645,14 +8684,25 @@ with
                 f_unaccent ("asset_print_back"."searchText") %>> f_unaccent ($5)
               union all
               select
+                "assetId",
+                64,
+                null::float8 as distance
+              from
+                asset_exif
+              where
+                f_unaccent ("asset_exif"."description") ilike (
+                  '%' || regexp_replace(f_unaccent ($6), $7, $8, 'g') || '%'
+                )
+              union all
+              select
                 id,
                 1,
                 distance
               from
-                unnest($6::uuid[], $7::float8[]) as shown (id, distance)
+                unnest($9::uuid[], $10::float8[]) as shown (id, distance)
               union all
               select
-                unnest($8::uuid[]),
+                unnest($11::uuid[]),
                 16,
                 null::float8 as distance
               union all
@@ -8663,7 +8713,7 @@ with
               from
                 asset_face
               where
-                "personGroupId" = any ($9::uuid[])
+                "personGroupId" = any ($12::uuid[])
                 and "deletedAt" is null
                 and "isVisible" is true
               union all
@@ -8675,9 +8725,9 @@ with
                 pet_observation observed
                 inner join pet on pet.id = observed."petId"
               where
-                pet.id = any ($10::uuid[])
-                and pet."ownerId" = $11::uuid
-                and observed.state = $12
+                pet.id = any ($13::uuid[])
+                and pet."ownerId" = $14::uuid
+                and observed.state = $15
               union all
               select
                 "assetId",
@@ -8694,7 +8744,35 @@ with
                   select
                     *
                   from
-                    unnest($13::text[], $14::text[], $15::text[])
+                    unnest($16::text[], $17::text[], $18::text[])
+                )
+              union all
+              select
+                "assetId",
+                128,
+                null::float8 as distance
+              from
+                asset_exif
+              where
+                (
+                  coalesce("model", ''),
+                  coalesce("make", ''),
+                  coalesce("lensModel", ''),
+                  coalesce("artist", ''),
+                  coalesce("copyright", ''),
+                  coalesce("title", '')
+                ) in (
+                  select
+                    *
+                  from
+                    unnest(
+                      $19::text[],
+                      $20::text[],
+                      $21::text[],
+                      $22::text[],
+                      $23::text[],
+                      $24::text[]
+                    )
                 )
               union all
               select
@@ -8705,7 +8783,7 @@ with
                 asset_landmark
                 inner join asset on asset.id = asset_landmark."assetId"
               where
-                asset_landmark."landmarkId" = any ($16::text[])
+                asset_landmark."landmarkId" = any ($25::text[])
                 and (
                   asset_landmark.inference is null
                   or (
@@ -8721,8 +8799,8 @@ with
                             asset_lock."assetId" = "asset"."id"
                         )
                       )
-                      and "asset"."libraryScope" in ($17, $18)
-                      and "asset"."type" = $19
+                      and "asset"."libraryScope" in ($26, $27)
+                      and "asset"."type" = $28
                       and "asset"."deletedAt" is null
                       and not (
                         exists (
@@ -8972,8 +9050,8 @@ with
                                 asset_lock."assetId" = "donor"."id"
                             )
                           )
-                          and "donor"."libraryScope" in ($20, $21)
-                          and "donor"."type" = $22
+                          and "donor"."libraryScope" in ($29, $30)
+                          and "donor"."type" = $31
                           and "donor"."deletedAt" is null
                           and not (
                             exists (
@@ -9215,8 +9293,8 @@ with
                                       asset_lock."assetId" = "nearby"."id"
                                   )
                                 )
-                                and "nearby"."libraryScope" in ($23, $24)
-                                and "nearby"."type" = $25
+                                and "nearby"."libraryScope" in ($32, $33)
+                                and "nearby"."type" = $34
                                 and "nearby"."deletedAt" is null
                                 and not (
                                   exists (
@@ -9438,10 +9516,10 @@ with
                               smart_search donor_embedding
                               join smart_search target_embedding on target_embedding."assetId" = asset.id
                               and coalesce(
-                                $26::text::jsonb ->> "donor_embedding"."producerModelKey",
+                                $35::text::jsonb ->> "donor_embedding"."producerModelKey",
                                 "donor_embedding"."producerModelKey"
                               ) = coalesce(
-                                $27::text::jsonb ->> "target_embedding"."producerModelKey",
+                                $36::text::jsonb ->> "target_embedding"."producerModelKey",
                                 "target_embedding"."producerModelKey"
                               )
                             where
@@ -9473,18 +9551,18 @@ with
                   ) <= user_place."radiusMeters"
                 )
               where
-                user_place."ownerId" = $28::uuid
-                and user_place.id = any ($29::uuid[])
+                user_place."ownerId" = $37::uuid
+                and user_place.id = any ($38::uuid[])
             ) as every_hit
           group by
             id
         ) as "hit" on "hit"."id" = "asset"."id"
       where
-        "asset"."libraryScope" in ($30, $31)
+        "asset"."libraryScope" in ($39, $40)
         and (
-          "asset"."ownerId" = any ($32::uuid[])
+          "asset"."ownerId" = any ($41::uuid[])
           and (
-            "asset"."ownerId" = $33::uuid
+            "asset"."ownerId" = $42::uuid
             or (
               "asset"."deletedAt" is null
               and "asset"."visibility" in ('timeline', 'hidden')
@@ -9500,10 +9578,10 @@ with
             where
               asset_lock."assetId" = "asset"."id"
           )
-          or "asset"."ownerId" = $34::uuid
+          or "asset"."ownerId" = $43::uuid
         )
         and (
-          "asset"."ownerId" = $35::uuid
+          "asset"."ownerId" = $44::uuid
           or "asset"."deletedAt" is null
         )
         and not (
@@ -9524,7 +9602,7 @@ with
     select
       count(*) filter (
         where
-          kinds & $36::int <> 0
+          kinds & $45::int <> 0
       ) as total,
       count(*) filter (
         where
@@ -9549,7 +9627,15 @@ with
       count(*) filter (
         where
           kinds & 32 <> 0
-      ) as "fileName"
+      ) as "fileName",
+      count(*) filter (
+        where
+          kinds & 64 <> 0
+      ) as "description",
+      count(*) filter (
+        where
+          kinds & 128 <> 0
+      ) as "camera"
     from
       matched
   ),
@@ -9560,16 +9646,16 @@ with
       distance,
       "fileCreatedAt",
       case
-        when kinds & $37::int & 1 <> 0
-        and distance <= $38::float8 then 0
-        when kinds & $39::int & 6 <> 0 then 1
-        when kinds & $40::int & 1 <> 0 then 2
+        when kinds & $46::int & 1 <> 0
+        and distance <= $47::float8 then 0
+        when kinds & $48::int & 6 <> 0 then 1
+        when kinds & $49::int & 1 <> 0 then 2
         else 3
       end as tier
     from
       matched
     where
-      kinds & $41::int <> 0
+      kinds & $50::int <> 0
   ),
   placed as (
     select
@@ -9593,13 +9679,13 @@ with
     from
       placed
     where
-      (tier, position, id) > ($42::int, $43::float8, $44::uuid)
+      (tier, position, id) > ($51::int, $52::float8, $53::uuid)
     order by
       tier,
       position,
       id
     limit
-      $45
+      $54
   )
 select
   counts.*,
@@ -9615,9 +9701,16 @@ order by
 -- SearchRepository.getMatchEvidence
 select
   asset.id,
+  asset_exif.description,
   "asset_exif"."city",
   "asset_exif"."state",
   "asset_exif"."country",
+  "asset_exif"."model",
+  "asset_exif"."make",
+  "asset_exif"."lensModel",
+  "asset_exif"."artist",
+  "asset_exif"."copyright",
+  "asset_exif"."title",
   array(
     select distinct
       "personGroupId"::text

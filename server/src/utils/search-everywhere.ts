@@ -12,6 +12,8 @@ export const MATCH_KIND_BIT: Record<SearchMatchKind, number> = {
   [SearchMatchKind.Text]: 8,
   [SearchMatchKind.Spoken]: 16,
   [SearchMatchKind.FileName]: 32,
+  [SearchMatchKind.Description]: 64,
+  [SearchMatchKind.Camera]: 128,
 };
 
 export const matchKindBits = (kinds: readonly SearchMatchKind[]) =>
@@ -20,6 +22,10 @@ export const matchKindBits = (kinds: readonly SearchMatchKind[]) =>
 /** The place names kept on a photo, nearest first: a place kind added here is searched and given as a reason. */
 export const PLACE_NAME_COLUMNS = ['city', 'state', 'country'] as const;
 export type PlaceNames = Record<(typeof PLACE_NAME_COLUMNS)[number], string | null>;
+
+/** The camera and the credits kept on a photo, in the order one is given as the reason: the model says more than the make. */
+export const CAMERA_NAME_COLUMNS = ['model', 'make', 'lensModel', 'artist', 'copyright', 'title'] as const;
+export type CameraNames = Record<(typeof CAMERA_NAME_COLUMNS)[number], string | null>;
 
 // Written without spaces between words, so a word can start anywhere.
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;

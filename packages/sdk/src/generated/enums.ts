@@ -5913,7 +5913,7 @@ export enum SearchAskMode {
   Metadata = "metadata",
 }
 
-/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words or file names */
+/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits */
 export enum SearchMatchKind {
   Shows = "shows",
   Names = "names",
@@ -5921,6 +5921,8 @@ export enum SearchMatchKind {
   Text = "text",
   Spoken = "spoken",
   FileName = "fileName",
+  Description = "description",
+  Camera = "camera",
 }
 
 /** `ready`: searched. `preparing`: still being prepared, so results may be missing. `off`: turned off, so only what was read before is searched, if anything. `unavailable`: could not be searched just now */

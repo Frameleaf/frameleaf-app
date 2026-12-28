@@ -1848,7 +1848,7 @@ function suiteBlock_1() {
   describe('searchEverywhere', () => {
     const page = (ids: string[], extra = {}) => ({
       total: ids.length,
-      counts: { shows: ids.length, names: 0, places: 0, text: 0, spoken: 0, fileName: 0 },
+      counts: { shows: ids.length, names: 0, places: 0, text: 0, spoken: 0, fileName: 0, description: 0, camera: 0 },
       rows: ids.map((id, index) => ({ id, kinds: 1, tier: 0, position: index })),
       hasNextPage: false,
       ...extra,
@@ -1867,6 +1867,7 @@ function suiteBlock_1() {
       mocks.search.searchSmartHits.mockResolvedValue({ hits: [], capped: false });
       mocks.search.getPlaceNames.mockResolvedValue([]);
       mocks.search.getLandmarkNames.mockResolvedValue([]);
+      mocks.search.getCameraNames.mockResolvedValue([]);
       mocks.search.searchPetsByName.mockResolvedValue([]);
       mocks.search.searchEverywhere.mockResolvedValue(page([]));
       mocks.search.getSearchAssets.mockResolvedValue([]);
@@ -1902,10 +1903,11 @@ function suiteBlock_1() {
       expect(status(await answer)).toMatchObject({ shows: 'unavailable', names: 'ready', fileName: 'ready' });
     });
 
-    it('goes on without spoken words, names or places that fail, and says so', async () => {
+    it('goes on without spoken words, names, places or cameras that fail, and says so', async () => {
       mocks.speech.searchAssetIds.mockRejectedValue(new Error('broken'));
       mocks.person.getByName.mockRejectedValue(new Error('broken'));
       mocks.search.getPlaceNames.mockRejectedValue(new Error('broken'));
+      mocks.search.getCameraNames.mockRejectedValue(new Error('broken'));
       const result = await sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 10 });
       expect(status(result)).toEqual({
         shows: 'ready',
@@ -1914,6 +1916,8 @@ function suiteBlock_1() {
         text: 'ready',
         spoken: 'unavailable',
         fileName: 'ready',
+        description: 'ready',
+        camera: 'unavailable',
       });
     });
 

@@ -25033,7 +25033,7 @@ export type SearchMatchDto = {
   kind: SearchMatchKind;
   /** Spoken words: when they start in the video */
   startMs?: number;
-  /** What was found: the names, the place, the words read or spoken, or the file name. Absent for what a photo shows */
+  /** What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows */
   text?: string;
 };
 
