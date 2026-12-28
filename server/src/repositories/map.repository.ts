@@ -10,6 +10,8 @@ import readLine from 'node:readline';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, gunzipSync } from 'node:zlib';
+import type { CommunityTables } from 'src/schema/tables/asset-community.table.js';
+import type { CommunityState } from 'src/types.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { LANDMARK_MAX_RADIUS_M, citiesFile, reverseGeocodeMaxDistance } from 'src/constants.js';
@@ -37,6 +39,7 @@ import {
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
+import { GeodataCommunityTable } from 'src/schema/tables/geodata-community.table.js';
 import { GeodataPlaceNameTable } from 'src/schema/tables/geodata-place-name.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { LandmarkAreaTable, LandmarkTable } from 'src/schema/tables/landmark.table.js';
@@ -98,7 +101,7 @@ export interface ReverseGeocodeResult {
   city: string | null;
 }
 
-interface MapSchema extends DB {
+interface MapSchema extends DB, CommunityTables {
   geodata_places_tmp: GeodataPlacesTable;
   naturalearth_countries_tmp: NaturalEarthCountriesTable;
 }
@@ -247,6 +250,7 @@ export class MapRepository {
 
     const geocodingState = await this.metadataRepository.get(SystemMetadataKey.ReverseGeocodingState);
     if (geocodingState?.lastUpdate === geodataDate) {
+      await this.importCommunities(geodataDate);
       const existingLandmark = await this.db.selectFrom('landmark').select('id').limit(1).executeTakeFirst();
       if (existingLandmark) {
         return false;
@@ -258,6 +262,7 @@ export class MapRepository {
 
     await this.setPlacesRestoring(true);
     await Promise.all([this.importGeodata(), this.importNaturalEarthCountries(), this.importLandmarks()]);
+    await this.importCommunities(geodataDate);
 
     await this.metadataRepository.set(SystemMetadataKey.ReverseGeocodingState, {
       lastUpdate: geodataDate,
@@ -388,6 +393,62 @@ export class MapRepository {
     `.execute(this.db);
 
     return { count: rows.length, last: rows.at(-1)!.assetId };
+  }
+
+  /**
+   * FL-2487: matches one page of located photos against the communities, for the photos taken before this place data
+   * arrived; triggers keep every later change. The page is locked while it is matched, so a location someone changes
+   * meanwhile is matched by its own trigger afterwards. Only rows that differ are written.
+   */
+  async matchCommunities(after: string, limit: number): Promise<{ count: number; changed: number; last?: string }> {
+    const { rows } = await sql<{ count: number; changed: number; last: string | null }>`
+      with page as materialized (
+        select "assetId", latitude, longitude, city from asset_exif
+        where "assetId" > ${after || ZERO_UUID}::uuid
+          and latitude is not null and longitude is not null and city is not null
+        order by "assetId"
+        limit ${limit}
+        for share
+      ), found as materialized (
+        select "assetId", community_at(latitude, longitude, city) as id from page
+      ), matched as materialized (
+        select found."assetId", g.id, g.name from found left join geodata_community g on g.id = found.id
+      ), removed as (
+        delete from asset_community a using matched m where a."assetId" = m."assetId" and m.id is null returning 1
+      ), written as (
+        insert into asset_community ("assetId", "communityId", name)
+        select "assetId", id, name from matched where id is not null
+        on conflict ("assetId") do update set "communityId" = excluded."communityId", name = excluded.name
+          where (asset_community."communityId", asset_community.name)
+            is distinct from (excluded."communityId", excluded.name)
+        returning 1
+      )
+      select (select count(*)::int from page) as count,
+        ((select count(*) from removed) + (select count(*) from written))::int as changed,
+        (select "assetId" from page order by "assetId" desc limit 1) as last
+    `.execute(this.db);
+    const [{ count, changed, last }] = rows;
+    return { count, changed, last: last ?? undefined };
+  }
+
+  /** Records how far the matching has come, or that it is done, unless other place data has arrived meanwhile. */
+  async advanceCommunityState(from: CommunityState, after: string | undefined): Promise<void> {
+    await sql`
+      update system_metadata
+      set value = jsonb_strip_nulls(jsonb_build_object('lastUpdate', ${from.lastUpdate}::text, 'after', ${after ?? null}::text))
+      where key = ${SystemMetadataKey.CommunityState}
+        and value->>'lastUpdate' = ${from.lastUpdate} and value->>'after' = ${from.after ?? null}
+    `.execute(this.db);
+  }
+
+  /** The community each of these photos was taken in, for those that were taken in one. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  getAssetCommunities(assetIds: string[]) {
+    return this.db
+      .selectFrom('asset_community')
+      .select(['assetId', 'name'])
+      .where('assetId', '=', sql<string>`any(${assetIds}::uuid[])`)
+      .execute();
   }
 
   /** Reads GeoNames link rows alongside English city and admin1 names for the given asset ids. */
@@ -1195,6 +1256,66 @@ export class MapRepository {
     this.logger.log(
       `Successfully imported ${importedCount} geodata records in ${seconds.toFixed(2)}s (${rate} records/second)`,
     );
+  }
+
+  /**
+   * FL-2487: takes the communities inside cities from the same list the cities come from, once per release of it and
+   * after the cities, each with the city a photo at its centre gets. They never enter `geodata_places`, so no photo's
+   * city can change. In Australia the list's communities already are the cities.
+   */
+  private async importCommunities(geodataDate: string): Promise<void> {
+    const state = await this.metadataRepository.get(SystemMetadataKey.CommunityState);
+    if (state?.lastUpdate === geodataDate) {
+      return;
+    }
+
+    const { geodata } = this.configRepository.getEnv().resourcePaths;
+    if (!existsSync(geodata.cities500) || !existsSync(geodata.admin1)) {
+      this.logger.warn(`Photos get no communities: ${geodata.cities500} was not found`);
+      return;
+    }
+
+    const startedAt = performance.now();
+    const admin1 = await this.loadAdmin(geodata.admin1);
+    const communities: Insertable<GeodataCommunityTable>[] = [];
+    const input = createReadStream(geodata.cities500, { highWaterMark: 64 * 1024 });
+    for await (const line of readLine.createInterface({ input, crlfDelay: Infinity })) {
+      const fields = line.split('\t');
+      const countryCode = fields[8];
+      if (fields[7] === 'PPLX' && countryCode !== 'AU') {
+        communities.push({
+          id: Number.parseInt(fields[0]),
+          name: fields[1],
+          alternateNames: fields[3] || null,
+          latitude: Number(fields[4]),
+          longitude: Number(fields[5]),
+          countryCode,
+          admin1Name: admin1.get(`${countryCode}.${fields[10]}`) ?? null,
+        });
+      }
+    }
+
+    await this.db.transaction().execute(async (tx) => {
+      await tx.deleteFrom('geodata_community').execute();
+      for (let offset = 0; offset < communities.length; offset += GEODATA_BATCH_SIZE) {
+        await tx
+          .insertInto('geodata_community')
+          .values(communities.slice(offset, offset + GEODATA_BATCH_SIZE))
+          .execute();
+      }
+      await sql`
+        update geodata_community c set "cityId" = (
+          select p.id from geodata_places p
+          where earth_box(ll_to_earth_public(c.latitude, c.longitude), ${reverseGeocodeMaxDistance})
+            @> ll_to_earth_public(p.latitude, p.longitude)
+          order by earth_distance(ll_to_earth_public(c.latitude, c.longitude), ll_to_earth_public(p.latitude, p.longitude))
+          limit 1
+        )
+      `.execute(tx);
+    });
+    await this.metadataRepository.set(SystemMetadataKey.CommunityState, { lastUpdate: geodataDate, after: '' });
+    const seconds = ((performance.now() - startedAt) / 1000).toFixed(2);
+    this.logger.log(`Imported ${communities.length} communities in ${seconds}s`);
   }
 
   private async loadAdmin(filePath: string): Promise<Map<string, string>> {

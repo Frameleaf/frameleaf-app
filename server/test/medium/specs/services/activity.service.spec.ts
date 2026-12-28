@@ -1,6 +1,6 @@
 import { Kysely } from 'kysely';
 import { ReactionType } from 'src/dtos/activity.dto.js';
-import { AssetLockReason } from 'src/enum.js';
+import { AlbumUserRole, AssetLockReason } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { ActivityRepository } from 'src/repositories/activity.repository.js';
 import { AlbumUserRepository } from 'src/repositories/album-user.repository.js';
@@ -192,6 +192,8 @@ describe(ActivityService.name, () => {
           createdAt: expect.any(Date),
           type: ReactionType.COMMENT,
           comment: 'This is my first comment',
+          mentions: [],
+          likes: [],
           user: expect.objectContaining({ id: owner.id }),
         },
       });
@@ -392,6 +394,120 @@ describe(ActivityService.name, () => {
         .execute();
 
       await expect(sut.getAll(ownerAuth, { albumId: album.id })).resolves.toEqual([]);
+    });
+  });
+
+  describe('comments as in a shared space (FL-2487)', () => {
+    const type = ReactionType.COMMENT as const;
+    const members = async () => {
+      const { sut, ctx } = createHarness();
+      const shared = await ctx.newSharedAlbum({ role: AlbumUserRole.Viewer });
+      const { user: stranger } = await ctx.newUser();
+      const emitted = (event: string) =>
+        ctx
+          .getMock(EventRepository)
+          .emit.mock.calls.filter(([name]) => name === event)
+          .map(([, payload]) => payload);
+      return {
+        sut,
+        ctx,
+        emitted,
+        ...shared,
+        stranger,
+        owner: factory.auth({ user: shared.owner }),
+        member: factory.auth({ user: shared.sharedWith }),
+        outsider: factory.auth({ user: stranger }),
+        albumId: shared.album.id,
+      };
+    };
+
+    it('keeps replies one level deep, on the same item, and tells the author of the comment', async () => {
+      const { sut, albumId, asset, owner, member, emitted } = await members();
+      const { value: root } = await sut.create(owner, { albumId, assetId: asset.id, type, comment: 'First' });
+      const { value: reply } = await sut.create(member, { albumId, type, comment: 'Yes', parentId: root.id });
+      const { value: nested } = await sut.create(owner, { albumId, type, comment: 'Good', parentId: reply.id });
+
+      expect(reply).toMatchObject({ parentId: root.id, assetId: asset.id });
+      expect(nested.parentId).toBe(root.id);
+      expect(emitted('SharedSpaceReply')).toEqual([
+        expect.objectContaining({ userId: owner.user.id, activityId: reply.id, parentActivityId: root.id }),
+      ]);
+      await expect(
+        sut.create(member, { albumId, assetId: newUuid(), type, comment: 'x', parentId: root.id }),
+      ).rejects.toThrow('A reply is on the same item as the comment it answers');
+
+      await sut.delete(owner, root.id);
+      await expect(sut.getAll(owner, { albumId })).resolves.toEqual([]);
+    });
+
+    it('answers only a comment of this album that the person can see', async () => {
+      const { sut, ctx, albumId, asset, owner, member } = await members();
+      const { album: other } = await ctx.newAlbum({ ownerId: owner.user.id });
+      const { value: elsewhere } = await sut.create(owner, { albumId: other.id, type, comment: 'Elsewhere' });
+      const { value: onPhoto } = await sut.create(owner, { albumId, assetId: asset.id, type, comment: 'Secret' });
+      const { value: like } = await sut.create(owner, { albumId, type: ReactionType.LIKE });
+      await lockAsset(ctx, asset.id);
+
+      for (const { id } of [elsewhere, onPhoto, like]) {
+        await expect(sut.create(member, { albumId, type, comment: 'x', parentId: id })).rejects.toThrow(
+          'Comment not found',
+        );
+        await expect(sut.like(member, id)).rejects.toThrow('Comment not found');
+      }
+    });
+
+    it('names members only, tells each once, and never the author', async () => {
+      const { sut, albumId, owner, member, stranger, emitted } = await members();
+      const { value } = await sut.create(owner, {
+        albumId,
+        type,
+        comment: `@{${member.user.id}} and @{${owner.user.id}}`,
+      });
+      expect(value.mentions?.map(({ id }) => id).toSorted()).toEqual([member.user.id, owner.user.id].toSorted());
+      const told = [expect.objectContaining({ activityId: value.id, userIds: [member.user.id] })];
+      expect(emitted('SharedSpaceMention')).toEqual(told);
+
+      await sut.update(owner, value.id, { comment: `Hello @{${member.user.id}}` });
+      expect(emitted('SharedSpaceMention')).toEqual(told);
+
+      const comment = `@{${stranger.id}}`;
+      await expect(sut.create(owner, { albumId, type, comment })).rejects.toThrow('must name a current member');
+      await expect(sut.update(owner, value.id, { comment })).rejects.toThrow('must name a current member');
+    });
+
+    it('lets only the author edit, while a member, and says when', async () => {
+      const { sut, ctx, albumId, owner, member } = await members();
+      const { value } = await sut.create(member, { albumId, type, comment: 'Helo' });
+      expect(value.editedAt).toBeUndefined();
+
+      await expect(sut.update(owner, value.id, { comment: 'x' })).rejects.toThrow('no activity.update access');
+      await expect(sut.update(member, value.id, { comment: 'Helo' })).resolves.not.toHaveProperty('editedAt');
+      await expect(sut.update(member, value.id, { comment: 'Hello' })).resolves.toMatchObject({
+        comment: 'Hello',
+        editedAt: expect.any(Date),
+      });
+      await expect(sut.getAll(owner, { albumId })).resolves.toMatchObject([
+        { comment: 'Hello', editedAt: expect.any(Date) },
+      ]);
+
+      await ctx.database.deleteFrom('album_user').where('userId', '=', member.user.id).execute();
+      await expect(sut.update(member, value.id, { comment: 'Gone' })).rejects.toThrow('Comment not found');
+    });
+
+    it('likes a comment once per member, apart from the album’s own likes', async () => {
+      const { sut, albumId, owner, member, outsider } = await members();
+      const { value } = await sut.create(owner, { albumId, type, comment: 'Nice' });
+      await sut.like(member, value.id);
+      await sut.like(member, value.id);
+      await expect(sut.like(outsider, value.id)).rejects.toThrow('Comment not found');
+
+      const likes = async () => (await sut.getAll(owner, { albumId }))[0].likes?.map(({ id }) => id);
+      await expect(likes()).resolves.toEqual([member.user.id]);
+      await expect(sut.getStatistics(owner, { albumId })).resolves.toEqual({ comments: 1, likes: 0 });
+      await sut.unlike(owner, value.id);
+      await expect(likes()).resolves.toEqual([member.user.id]);
+      await sut.unlike(member, value.id);
+      await expect(likes()).resolves.toEqual([]);
     });
   });
 });

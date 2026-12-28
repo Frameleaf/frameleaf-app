@@ -2,6 +2,7 @@
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import AssetReactionsBar from '$lib/components/frameleaf/AssetReactionsBar.svelte';
+  import { splitMentions } from '$lib/frameleaf/shared-space';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -97,6 +98,14 @@
   });
   /** Who liked it is worth opening when there are several, or when the owner may remove a like. */
   const canOpenLikers = $derived(likers.length > 1 || (likers.length === 1 && isAlbumOwner));
+
+  /** A comment as it reads: its mentions are kept as ids, and shown as the names they stand for. */
+  const textOf = (entry: ActivityResponseDto) =>
+    splitMentions(entry.comment ?? '', entry.mentions ?? [])
+      .map((part) =>
+        part.kind === 'text' ? part.text : `@${part.user?.name ?? $t('frameleaf_spaces_comments_unknown_member')}`,
+      )
+      .join('');
 
   const relative = $derived(new Intl.RelativeTimeFormat($locale, { numeric: 'auto' }));
   const UNITS: Intl.RelativeTimeFormatUnit[] = ['year', 'month', 'day', 'hour', 'minute'];
@@ -273,7 +282,7 @@
               </button>
             {/if}
           </div>
-          <p>{entry.comment}</p>
+          <p>{textOf(entry)}</p>
           {#if onOpenAsset && entry.assetId}
             {@const assetId = entry.assetId}
             <button

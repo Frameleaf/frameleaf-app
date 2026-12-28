@@ -29,6 +29,7 @@ import {
   SharedSpaceCommentSearchDto,
   SharedSpaceCommentUpdateDto,
   SharedSpaceCommentsResponseDto,
+  SharedSpaceCreateDto,
   SharedSpaceEventResponseDto,
   SharedSpaceMemberResponseDto,
   SharedSpaceMembersResponseDto,
@@ -89,6 +90,7 @@ import {
   replyRecipient,
   requireCommentDeleteRights,
   requireCommentEditRights,
+  requireInvitableRole,
   requireLinkableAlbum,
   requireMentionableMembers,
   requireReplyOnSameItem,
@@ -496,6 +498,52 @@ export class SharedSpaceService extends BaseService {
   /* ------------------------------------------------------------------ */
   /* The space page's panels (FL-55)                                     */
   /* ------------------------------------------------------------------ */
+
+  /**
+   * FL-2485: share several albums as one: a new space with them in it, and its invitations. All or nothing, so a
+   * refusal half way leaves no space behind. The caller must own every album and none may be Locked; Locked items inside
+   * are left out of every space and link by the reads themselves.
+   */
+  async create(auth: AuthDto, dto: SharedSpaceCreateDto): Promise<AlbumResponseDto> {
+    if (auth.oauthApp) {
+      throw new ForbiddenException('Connected apps can’t share, nest or make shared spaces');
+    }
+    const albumIds = [...new Set(dto.albumIds)];
+    await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: albumIds });
+    const albums: { id: string; albumName: string }[] = [];
+    for (const albumId of albumIds) {
+      const album = await this.albumRepository.getById(albumId, { withAssets: false }, auth.user.id);
+      if (!album) {
+        throw new NotFoundException('Album not found');
+      }
+      requireLinkableAlbum(album, auth.user.id);
+      albums.push(album);
+    }
+
+    const invited = new Map(
+      (dto.albumUsers ?? []).filter(({ userId }) => userId !== auth.user.id).map(({ userId, role }) => [userId, role]),
+    );
+    for (const [userId, role] of invited) {
+      requireInvitableRole(role);
+      if (!(await this.userRepository.get(userId, {}))) {
+        throw new BadRequestException('Invalid user');
+      }
+    }
+
+    const { albums: preferences } = getPreferences(await this.userRepository.getMetadata(auth.user.id));
+    const space = await this.albumUserRepository.createSpaceWithAlbums({
+      name: dto.albumName,
+      ownerId: auth.user.id,
+      order: preferences.defaultAssetOrder,
+      albums,
+      invites: [...invited].map(([userId, role]) => ({ userId, role })),
+    });
+
+    for (const userId of invited.keys()) {
+      await this.eventRepository.emit('AlbumInvite', { id: space.id, userId, senderName: auth.user.name });
+    }
+    return mapAlbum(space);
+  }
 
   /** The albums in this space. */
   async getLinkedAlbums(auth: AuthDto, id: string): Promise<SharedSpaceAlbumsResponseDto> {
@@ -1298,18 +1346,27 @@ export class SharedSpaceService extends BaseService {
       ...spaceViewerOptions(auth),
     });
     const ids = rows.map(({ id }) => id);
-    const [mentions, parents] = await Promise.all([
+    const [mentions, parents, likes] = await Promise.all([
       this.mentionsByActivity(ids),
       this.albumUserRepository.getCommentParents(ids),
+      this.likesByActivity(ids),
     ]);
     const threads = threadComments(ids, parents);
     const users = this.userMemo();
 
     const comments: SharedSpaceCommentResponseDto[] = [];
     for (const row of rows) {
-      comments.push(
-        await this.mapComment(space, auth, row, mentions.get(row.id) ?? [], users, threads.get(row.id) ?? TOP_LEVEL),
-      );
+      comments.push({
+        ...(await this.mapComment(
+          space,
+          auth,
+          row,
+          mentions.get(row.id) ?? [],
+          users,
+          threads.get(row.id) ?? TOP_LEVEL,
+        )),
+        likes: likes.get(row.id) ?? [],
+      });
     }
     return { comments };
   }
@@ -1430,7 +1487,10 @@ export class SharedSpaceService extends BaseService {
     requireMentionableMembers(space, mentioned);
 
     const previous = (await this.albumUserRepository.getMentions([commentId])).map(({ userId }) => userId);
-    const updated = await this.activityRepository.update(commentId, { comment: dto.comment });
+    const updated = await this.activityRepository.update(commentId, {
+      comment: dto.comment,
+      ...(dto.comment !== existing.comment && { editedAt: new Date() }),
+    });
     await this.albumUserRepository.deleteMentions(commentId);
     await this.albumUserRepository.createMentions(commentId, mentioned);
     await this.notifyMentioned(auth, id, updated.assetId, commentId, mentioned, previous);
@@ -1442,10 +1502,11 @@ export class SharedSpaceService extends BaseService {
       this.albumUserRepository.getCommentReplies([commentId]),
     ]);
 
-    return this.mapComment(space, auth, updated, mentioned, this.userMemo(), {
+    const comment = await this.mapComment(space, auth, updated, mentioned, this.userMemo(), {
       parentId: parent?.parentActivityId ?? null,
       replyCount: parent ? 0 : replies.length,
     });
+    return { ...comment, likes: (await this.likesByActivity([commentId])).get(commentId) ?? [] };
   }
 
   /**
@@ -1595,6 +1656,14 @@ export class SharedSpaceService extends BaseService {
       userIds,
       senderName: auth.user.name,
     });
+  }
+
+  private async likesByActivity(activityIds: string[]): Promise<Map<string, UserResponseDto[]>> {
+    const byActivity = new Map<string, UserResponseDto[]>();
+    for (const { activityId, ...user } of (await this.activityRepository.getCommentLikes(activityIds)) ?? []) {
+      byActivity.set(activityId, [...(byActivity.get(activityId) ?? []), mapMember(user)]);
+    }
+    return byActivity;
   }
 
   private async mentionsByActivity(activityIds: string[]): Promise<Map<string, string[]>> {

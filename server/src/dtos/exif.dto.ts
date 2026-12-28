@@ -78,6 +78,10 @@ export const ExifResponseSchema = z
       .optional()
       .describe('Which way the camera faced, in degrees clockwise from north. Absent when the file does not say'),
     city: nullishStringField('City name'),
+    community: z
+      .string()
+      .optional()
+      .describe('The community inside `city` the photo was taken in, such as Bowness in Calgary. Absent when in none'),
     state: nullishStringField('State/province name'),
     country: nullishStringField('Country name'),
     placeNamesLocalized: localizedPlaceNamesField,

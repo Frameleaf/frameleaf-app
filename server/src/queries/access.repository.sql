@@ -76,14 +76,103 @@ from
   inner join "album" on "album"."deletedAt" is null
   and "album"."id" in (
     select
-      "shared_link"."albumId" as id
+      own.id
+    from
+      (
+        select
+          "shared_link"."albumId" as id
+        union all
+        select
+          below.id_descendant
+        from
+          album_closure below
+        where
+          exists (
+            select
+              1
+            from
+              shared_link_option
+            where
+              shared_link_option."sharedLinkId" = shared_link.id
+              and shared_link_option."includeSubAlbums"
+          )
+          and below.id_ancestor = "shared_link"."albumId"
+          and below.id_descendant <> "shared_link"."albumId"
+          and not exists (
+            select
+              1
+            from
+              album_closure from_root
+              inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+              inner join album step on step.id = from_root.id_descendant
+            where
+              from_root.id_ancestor = "shared_link"."albumId"
+              and from_root.id_descendant <> "shared_link"."albumId"
+              and to_album.id_descendant = "below"."id_descendant"
+              and (
+                step."deletedAt" is not null
+                or step."isLocked"
+                or not exists (
+                  select
+                    1
+                  from
+                    album_user step_owner
+                  where
+                    step_owner."albumId" = step.id
+                    and step_owner.role = 'owner'
+                    and step_owner."userId" = "shared_link"."userId"
+                )
+              )
+          )
+      ) own
     union all
     select
-      below.id_descendant
+      linked.id
     from
-      album_closure below
+      shared_space_album link
+      cross join lateral (
+        select
+          "link"."linkedAlbumId" as id
+        union all
+        select
+          below.id_descendant
+        from
+          album_closure below
+        where
+          link."includeSubAlbums"
+          and below.id_ancestor = "link"."linkedAlbumId"
+          and below.id_descendant <> "link"."linkedAlbumId"
+          and not exists (
+            select
+              1
+            from
+              album_closure from_root
+              inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+              inner join album step on step.id = from_root.id_descendant
+            where
+              from_root.id_ancestor = "link"."linkedAlbumId"
+              and from_root.id_descendant <> "link"."linkedAlbumId"
+              and to_album.id_descendant = "below"."id_descendant"
+              and (
+                step."deletedAt" is not null
+                or step."isLocked"
+                or not exists (
+                  select
+                    1
+                  from
+                    album_user step_owner
+                  where
+                    step_owner."albumId" = step.id
+                    and step_owner.role = 'owner'
+                    and step_owner."userId" = "link"."linkedById"
+                )
+              )
+          )
+      ) linked
     where
-      exists (
+      link."albumId" = "shared_link"."albumId"
+      and link."includeSubAlbums" is not null
+      and exists (
         select
           1
         from
@@ -92,33 +181,29 @@ from
           shared_link_option."sharedLinkId" = shared_link.id
           and shared_link_option."includeSubAlbums"
       )
-      and below.id_ancestor = "shared_link"."albumId"
-      and below.id_descendant <> "shared_link"."albumId"
-      and not exists (
+      and link."linkedById" = "shared_link"."userId"
+      and exists (
         select
           1
         from
-          album_closure from_root
-          inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
-          inner join album step on step.id = from_root.id_descendant
+          album space
         where
-          from_root.id_ancestor = "shared_link"."albumId"
-          and from_root.id_descendant <> "shared_link"."albumId"
-          and to_album.id_descendant = "below"."id_descendant"
-          and (
-            step."deletedAt" is not null
-            or step."isLocked"
-            or not exists (
-              select
-                1
-              from
-                album_user step_owner
-              where
-                step_owner."albumId" = step.id
-                and step_owner.role = 'owner'
-                and step_owner."userId" = "shared_link"."userId"
-            )
-          )
+          space.id = link."albumId"
+          and space."deletedAt" is null
+          and not space."isLocked"
+      )
+      and exists (
+        select
+          1
+        from
+          album root
+          inner join album_user root_owner on root_owner."albumId" = root.id
+        where
+          root.id = link."linkedAlbumId"
+          and root_owner."userId" = link."linkedById"
+          and root_owner.role = 'owner'
+          and root."deletedAt" is null
+          and not root."isLocked"
       )
   )
 where
@@ -674,14 +759,103 @@ from
   )
   left join lateral (
     select
-      "album"."id" as id
+      own.id
+    from
+      (
+        select
+          "album"."id" as id
+        union all
+        select
+          below.id_descendant
+        from
+          album_closure below
+        where
+          exists (
+            select
+              1
+            from
+              shared_link_option
+            where
+              shared_link_option."sharedLinkId" = shared_link.id
+              and shared_link_option."includeSubAlbums"
+          )
+          and below.id_ancestor = "album"."id"
+          and below.id_descendant <> "album"."id"
+          and not exists (
+            select
+              1
+            from
+              album_closure from_root
+              inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+              inner join album step on step.id = from_root.id_descendant
+            where
+              from_root.id_ancestor = "album"."id"
+              and from_root.id_descendant <> "album"."id"
+              and to_album.id_descendant = "below"."id_descendant"
+              and (
+                step."deletedAt" is not null
+                or step."isLocked"
+                or not exists (
+                  select
+                    1
+                  from
+                    album_user step_owner
+                  where
+                    step_owner."albumId" = step.id
+                    and step_owner.role = 'owner'
+                    and step_owner."userId" = "shared_link"."userId"
+                )
+              )
+          )
+      ) own
     union all
     select
-      below.id_descendant
+      linked.id
     from
-      album_closure below
+      shared_space_album link
+      cross join lateral (
+        select
+          "link"."linkedAlbumId" as id
+        union all
+        select
+          below.id_descendant
+        from
+          album_closure below
+        where
+          link."includeSubAlbums"
+          and below.id_ancestor = "link"."linkedAlbumId"
+          and below.id_descendant <> "link"."linkedAlbumId"
+          and not exists (
+            select
+              1
+            from
+              album_closure from_root
+              inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
+              inner join album step on step.id = from_root.id_descendant
+            where
+              from_root.id_ancestor = "link"."linkedAlbumId"
+              and from_root.id_descendant <> "link"."linkedAlbumId"
+              and to_album.id_descendant = "below"."id_descendant"
+              and (
+                step."deletedAt" is not null
+                or step."isLocked"
+                or not exists (
+                  select
+                    1
+                  from
+                    album_user step_owner
+                  where
+                    step_owner."albumId" = step.id
+                    and step_owner.role = 'owner'
+                    and step_owner."userId" = "link"."linkedById"
+                )
+              )
+          )
+      ) linked
     where
-      exists (
+      link."albumId" = "album"."id"
+      and link."includeSubAlbums" is not null
+      and exists (
         select
           1
         from
@@ -690,33 +864,29 @@ from
           shared_link_option."sharedLinkId" = shared_link.id
           and shared_link_option."includeSubAlbums"
       )
-      and below.id_ancestor = "album"."id"
-      and below.id_descendant <> "album"."id"
-      and not exists (
+      and link."linkedById" = "shared_link"."userId"
+      and exists (
         select
           1
         from
-          album_closure from_root
-          inner join album_closure to_album on to_album.id_ancestor = from_root.id_descendant
-          inner join album step on step.id = from_root.id_descendant
+          album space
         where
-          from_root.id_ancestor = "album"."id"
-          and from_root.id_descendant <> "album"."id"
-          and to_album.id_descendant = "below"."id_descendant"
-          and (
-            step."deletedAt" is not null
-            or step."isLocked"
-            or not exists (
-              select
-                1
-              from
-                album_user step_owner
-              where
-                step_owner."albumId" = step.id
-                and step_owner.role = 'owner'
-                and step_owner."userId" = "shared_link"."userId"
-            )
-          )
+          space.id = link."albumId"
+          and space."deletedAt" is null
+          and not space."isLocked"
+      )
+      and exists (
+        select
+          1
+        from
+          album root
+          inner join album_user root_owner on root_owner."albumId" = root.id
+        where
+          root.id = link."linkedAlbumId"
+          and root_owner."userId" = link."linkedById"
+          and root_owner.role = 'owner'
+          and root."deletedAt" is null
+          and not root."isLocked"
       )
   ) as "link_album" on true
   left join "album_asset" on "album_asset"."albumId" = "link_album"."id"

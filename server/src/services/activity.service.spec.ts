@@ -42,7 +42,6 @@ function runActivityServiceSpecs() {
         await sut.delete(auth, activity.id);
 
         expect(mocks.albumUser.deleteCommentWithReplies).toHaveBeenCalledWith(activity.id);
-        expect(mocks.activity.delete).not.toHaveBeenCalled();
       });
 
       it('refuses somebody who has left the space, even for their own old comment', async () => {
@@ -56,7 +55,7 @@ function runActivityServiceSpecs() {
 
         await expect(sut.delete(auth, activity.id)).rejects.toBeInstanceOf(ForbiddenException);
         expect(mocks.albumUser.deleteCommentWithReplies).not.toHaveBeenCalled();
-        expect(mocks.activity.delete).not.toHaveBeenCalled();
+        expect(mocks.albumUser.deleteCommentWithReplies).not.toHaveBeenCalled();
       });
     });
   }
@@ -385,7 +384,7 @@ function buildActivityDeleteCases(ctx: ActivityCtx): SpecEntry[] {
       async () => {
         const { service, deps } = ctx();
         await expect(service.delete(AuthFactory.create(), newUuid())).rejects.toBeInstanceOf(BadRequestException);
-        expect(deps.activity.delete).not.toHaveBeenCalled();
+        expect(deps.albumUser.deleteCommentWithReplies).not.toHaveBeenCalled();
       },
     ],
     ...owners.map(({ role, grant }): SpecEntry => [
@@ -395,9 +394,9 @@ function buildActivityDeleteCases(ctx: ActivityCtx): SpecEntry[] {
         const record = ActivityFactory.create();
         grant(deps, record.id);
         deps.activity.getById.mockResolvedValue(getForActivity(record));
-        deps.activity.delete.mockResolvedValue();
+        deps.albumUser.deleteCommentWithReplies.mockResolvedValue([record.id]);
         await service.delete(AuthFactory.create(), record.id);
-        expect(deps.activity.delete).toHaveBeenCalledWith(record.id);
+        expect(deps.albumUser.deleteCommentWithReplies).toHaveBeenCalledWith(record.id);
       },
     ]),
   ];

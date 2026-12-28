@@ -6,6 +6,7 @@ import {
   AddUsersDto,
   AlbumDescendantCountResponseDto,
   AlbumFoldersResponseDto,
+  AlbumFoldersUndoDto,
   AlbumFoldersUpdateDto,
   AlbumHierarchyResponseDto,
   AlbumIconCatalogueResponseDto,
@@ -285,6 +286,23 @@ export class AlbumController {
     @Body() payload: AlbumFoldersUpdateDto,
   ): Promise<AlbumFoldersResponseDto> {
     return this.albumService.updateFolders(auth, params.id, payload);
+  }
+
+  @Post(':id/folders/undo')
+  @Authenticated({ permission: Permission.AlbumUpdate })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Undo how folders show in an album',
+    description:
+      "Put back what saving the choices replaced, as the `undo` of that save: the album's own choices or having none, and the library's where they were changed too. The library's owner only.",
+    history: new HistoryBuilder().added('v3'),
+  })
+  undoAlbumFolders(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: AlbumFoldersUndoDto,
+  ): Promise<AlbumFoldersResponseDto> {
+    return this.albumService.undoFolders(auth, id, dto);
   }
 
   @Get(':id/versions')

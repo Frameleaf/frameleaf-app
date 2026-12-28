@@ -38,6 +38,7 @@ const JobName = Enums.JobName;
 const JobStatus = Enums.JobStatus;
 const LibraryScope = Enums.LibraryScope;
 const SourceType = Enums.SourceType;
+const SystemMetadataKey = Enums.SystemMetadataKey;
 const StorageFolder = Enums.StorageFolder;
 const UserMetadataKey = Enums.UserMetadataKey;
 const AssetFactory = Assets;
@@ -323,6 +324,42 @@ describe('MetadataService', () => {
       await settled();
 
       expect(mocks.map.installLandmarkIcons).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('handlePlaceNameBackfill', () => {
+    beforeEach(() => mocks.map.linkAssetGeonames.mockResolvedValue({ count: 0 }));
+
+    it('goes on finding communities where the last pass stopped, and says when it is done', async () => {
+      const state = { lastUpdate: '2026-01-01', after: 'photo-1' };
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(key === SystemMetadataKey.CommunityState ? (state as never) : null),
+      );
+      mocks.map.advanceCommunityState.mockImplementation((_, after) => {
+        state.after = after as string;
+        return Promise.resolve();
+      });
+      mocks.map.matchCommunities
+        .mockResolvedValueOnce({ count: 500, changed: 3, last: 'photo-2' })
+        .mockResolvedValueOnce({ count: 4, changed: 0, last: 'photo-3' });
+
+      await expect(sut.handlePlaceNameBackfill()).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.map.matchCommunities.mock.calls).toEqual([
+        ['photo-1', 500],
+        ['photo-2', 500],
+      ]);
+      expect(state.after).toBeUndefined();
+    });
+
+    it('looks at no photo while the place data is the same', async () => {
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(key === SystemMetadataKey.CommunityState ? ({ lastUpdate: '2026-01-01' } as never) : null),
+      );
+
+      await expect(sut.handlePlaceNameBackfill()).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.map.matchCommunities).not.toHaveBeenCalled();
     });
   });
 

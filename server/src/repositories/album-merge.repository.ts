@@ -173,6 +173,12 @@ export class AlbumMergeRepository {
         jsonb_build_object('activityId', moved.id)
       FROM moved CROSS JOIN base
     `.execute(this.db);
+    // FL-2487: a reply's thread row names its album too, and would go with the merged one
+    await sql`
+      UPDATE shared_space_comment_thread t SET "albumId" = a."albumId"
+      FROM activity a
+      WHERE a.id = t."activityId" AND t."albumId" = ${loserId}::uuid AND a."albumId" = ${winnerId}::uuid
+    `.execute(this.db);
   }
 
   async getICloudAlbums(loserId: string): Promise<{ connectionId: string; libraryKey: string; sourceId: string }[]> {
@@ -482,6 +488,11 @@ export class AlbumMergeRepository {
       const { numAffectedRows } = await sql`
         UPDATE activity SET "albumId" = ${originalAlbumId}::uuid
         WHERE id = ${activityId}::uuid AND "albumId" = ${change.albumId}::uuid
+      `.execute(this.db);
+      await sql`
+        UPDATE shared_space_comment_thread t SET "albumId" = a."albumId"
+        FROM activity a
+        WHERE a.id = t."activityId" AND a.id = ${activityId}::uuid AND t."albumId" IS DISTINCT FROM a."albumId"
       `.execute(this.db);
       reversed += Number(numAffectedRows ?? 0);
     }

@@ -3,6 +3,7 @@ import { Kysely, NotNull, OrderByDirection, SelectQueryBuilder, Selectable, Shal
 import { InjectKysely } from 'nestjs-kysely';
 import z from 'zod';
 import type { LibraryViewScope } from 'src/enum.js';
+import type { CommunityTables } from 'src/schema/tables/asset-community.table.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import type { SearchLine } from 'src/utils/search-relevance.js';
@@ -278,6 +279,10 @@ export interface GetStatesOptions {
 
 export interface GetCitiesOptions extends GetStatesOptions {
   state?: string;
+}
+
+export interface GetCommunitiesOptions extends GetCitiesOptions {
+  city?: string;
 }
 
 export interface GetCameraModelsOptions {
@@ -962,6 +967,33 @@ export class SearchRepository {
       .execute();
   }
 
+  /** The communities of that name, each with the city it is in. */
+  @GenerateSql({ params: [DummyValue.STRING, DummyValue.NUMBER] })
+  searchCommunities(name: string, limit: number) {
+    return this.db
+      .withTables<CommunityTables>()
+      .selectFrom('geodata_community')
+      .leftJoin('geodata_places', 'geodata_places.id', 'geodata_community.cityId')
+      .select([
+        'geodata_community.name',
+        'geodata_community.latitude',
+        'geodata_community.longitude',
+        'geodata_community.admin1Name',
+        'geodata_places.name as city',
+      ])
+      .where(
+        sql<boolean>`(f_unaccent(geodata_community.name) %>> f_unaccent(${name})
+          or f_unaccent(geodata_community."alternateNames") %>> f_unaccent(${name}))`,
+      )
+      .orderBy(
+        sql`least(f_unaccent(geodata_community.name) <->>> f_unaccent(${name}),
+          f_unaccent(geodata_community."alternateNames") <->>> f_unaccent(${name}))`,
+      )
+      .orderBy('geodata_community.id')
+      .limit(limit)
+      .execute();
+  }
+
   searchPlacesByLocalName(lang: string, spellings: string[]) {
     const matches = spellings.map((spelling) => sql`f_unaccent(name_row.name) %>> f_unaccent(${spelling})`);
     const distances = spellings.map((spelling) => sql`f_unaccent(name_row.name) <->>> f_unaccent(${spelling})`);
@@ -1237,6 +1269,22 @@ export class SearchRepository {
       .$if(Boolean(state), (qb) => qb.where('state', '=', state!))
       .execute();
     return rows.map((row) => row.city!);
+  }
+
+  @GenerateSql({ params: [[DummyValue.UUID], {}] })
+  async getCommunities(
+    userIds: string[],
+    { country, state, city, ...options }: GetCommunitiesOptions & SearchSuggestionPrivacyOptions,
+  ): Promise<string[]> {
+    const rows = await this.suggestibleExif(userIds, options)
+      .innerJoin('asset_community', 'asset_community.assetId', 'asset.id')
+      .select('asset_community.name')
+      .distinctOn('asset_community.name')
+      .$if(Boolean(country), (qb) => qb.where('country', '=', country!))
+      .$if(Boolean(state), (qb) => qb.where('state', '=', state!))
+      .$if(Boolean(city), (qb) => qb.where('city', '=', city!))
+      .execute();
+    return rows.map(({ name }) => name);
   }
 
   @GenerateSql({ params: [[DummyValue.UUID], DummyValue.STRING, DummyValue.STRING] })
@@ -1686,18 +1734,24 @@ export class SearchRepository {
     userIds: string[],
     options: SearchSuggestionPrivacyOptions = {},
   ) {
-    return this.db
-      .selectFrom('asset_exif')
+    return this.suggestibleExif(userIds, options)
       .select(field)
       .distinctOn(field)
+      .where(field, 'is not', null)
+      .where(field, '!=', '');
+  }
+
+  /** The photos whose details may be suggested to this viewer. */
+  private suggestibleExif(userIds: string[], options: SearchSuggestionPrivacyOptions) {
+    return this.db
+      .withTables<CommunityTables>()
+      .selectFrom('asset_exif')
       .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
       .where('ownerId', '=', anyUuid(userIds))
       .where(isTimelineVisible('asset', options.revealLockedOwnerId))
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where('deletedAt', 'is', null)
-      .$call((qb) => withHiddenContentFilter(qb, options))
-      .where(field, 'is not', null)
-      .where(field, '!=', '');
+      .$call((qb) => withHiddenContentFilter(qb, options));
   }
 }
 

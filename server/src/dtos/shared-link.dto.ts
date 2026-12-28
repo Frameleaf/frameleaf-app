@@ -82,7 +82,7 @@ const SharedLinkCreateSchema = z
       .boolean()
       .optional()
       .describe(
-        'Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off',
+        'Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: off',
       )
       .meta(v3History()),
     uploadOnly: z
@@ -143,7 +143,7 @@ const SharedLinkEditSchema = z
       .boolean()
       .optional()
       .describe(
-        'Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged',
+        'Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: unchanged',
       )
       .meta(v3History()),
     uploadOnly: z
@@ -271,12 +271,16 @@ const SharedLinkResponseSchema = z
     includeSubAlbums: z
       .boolean()
       .optional()
-      .describe('Include all sub-albums and their media below the shared album or collection. Always sent')
+      .describe(
+        'Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Always sent',
+      )
       .meta(v3History()),
     subAlbums: z
       .array(SharedLinkSubAlbumResponseSchema)
       .optional()
-      .describe('Sub-albums reachable through this link when includeSubAlbums is enabled')
+      .describe(
+        'Sub-albums, or albums in the shared space, reachable through this link when includeSubAlbums is enabled',
+      )
       .meta(v3History()),
     uploadOnly: z
       .boolean()
