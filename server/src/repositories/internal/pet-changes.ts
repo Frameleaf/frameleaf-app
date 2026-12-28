@@ -79,6 +79,32 @@ export const sweepOrphanedPetChanges = async (db: Kysely<DB>): Promise<number> =
   return Number(numAffectedRows ?? 0);
 };
 
+/**
+ * When a change happens: later than the owner's newest one and than every answer it touches, also within one
+ * millisecond or after the clock was set back, as `at` orders the changes and tells a later answer from a moved one.
+ * Read it with the pets locked, so nothing about them can still come in between.
+ */
+export const petChangeTime = async (
+  tx: Transaction<DB>,
+  ownerId: string,
+  answers: Array<{ updatedAt: Date }>,
+): Promise<Date> => {
+  const { rows } = await sql<{ at: string | null }>`SELECT max(value ->> 'at') AS at FROM system_metadata
+    WHERE starts_with(key, ${ownerPrefix(ownerId)})`.execute(tx);
+  let newest = rows[0]?.at ? Date.parse(rows[0].at) : 0;
+  for (const { updatedAt } of answers) {
+    newest = Math.max(newest, updatedAt.getTime());
+  }
+  return new Date(Math.max(Date.now(), newest + 1));
+};
+
+/** When a new answer about a pet is given: never the very time of a merge into it, whose answers count as unchanged. */
+export const petAnswerTime = (petId: string) => sql<Date>`greatest(
+  ${new Date()}::timestamptz,
+  (SELECT max((value ->> 'at')::timestamptz) + interval '1 millisecond' FROM system_metadata
+    WHERE starts_with(key, ${PREFIX}) AND value ->> 'targetId' = ${petId}::text)
+)`;
+
 /** Keeps a change. False, with nothing written, when this owner already has one with that id. */
 export const recordPetChange = async (
   tx: Transaction<DB>,

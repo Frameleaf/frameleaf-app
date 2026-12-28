@@ -176,7 +176,8 @@ export class PetsPage {
   create = async (petCreateDto: PetCreateDto) => {
     const translate = get(t);
     try {
-      this.pets = [...this.pets, await createPet({ petCreateDto })];
+      const created = await createPet({ petCreateDto });
+      this.pets = [...this.pets, created];
       toastManager.primary(translate('frameleaf_pets_created'));
       return true;
     } catch (error) {
@@ -242,6 +243,7 @@ export class PetsPage {
     });
   }
 
+  /** Whether the pet was deleted: not when that was cancelled or failed. */
   remove = async (pet: PetResponseDto) => {
     const translate = get(t);
     const confirmed = await confirmFrameleaf({
@@ -251,20 +253,21 @@ export class PetsPage {
       danger: true,
     });
     if (!confirmed) {
-      return;
+      return false;
     }
     const changeId = newRequestId();
     try {
       await deletePet({ id: pet.id, changeId });
     } catch (error) {
       handleError(error, translate('frameleaf_pets_error_delete'));
-      return;
+      return false;
     }
     this.pets = this.pets.filter((entry) => entry.id !== pet.id);
     this.#sayRemoved(translate('frameleaf_pets_deleted'), changeId);
     // Deleting an identity takes its proposals with it on the server, so the queue is
     // reloaded rather than filtered client side.
-    await this.#refreshAfterChange();
+    void this.#refreshAfterChange();
+    return true;
   };
 
   /**
