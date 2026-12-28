@@ -9,11 +9,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { notificationManager } from '$lib/stores/notification-manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
-  import {
-    getHouseholdShares,
-    type HouseholdInboundShareDto,
-    type NotificationDto,
-  } from '@frameleaf/sdk';
+  import { getHouseholdShares, type HouseholdInboundShareDto, type NotificationDto } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiBellOutline, mdiClose } from '@mdi/js';
   import { untrack } from 'svelte';
