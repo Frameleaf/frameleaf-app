@@ -16418,7 +16418,7 @@ export type JobCreateDto = {
 };
 
 export type RunningJobsResponseDto = {
-  /** Every job queue that can be paused is; administrators only */
+  /** Every job queue that can be paused is, and finding spoken words where somebody uses it; administrators only */
   allPaused?: boolean;
   /** Whether the viewer may see and pause the server job queues */
   canManageQueues: boolean;
@@ -24871,6 +24871,11 @@ export type QueueResponseDto = {
   isPaused: boolean;
   name: QueueName;
   statistics: QueueStatisticsDto;
+};
+
+export type QueueUpdateAllDto = {
+  /** Whether to pause all background work, or resume it */
+  isPaused: boolean;
 };
 
 export type QueueOverviewResponseDto = {

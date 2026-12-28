@@ -67157,6 +67157,54 @@
         ],
         "x-frameleaf-permission": "queue.read",
         "x-frameleaf-state": "Alpha"
+      },
+      "put": {
+        "description": "Pauses every queue that can be paused and finding spoken words, or resumes everything that is paused. What is running finishes first.",
+        "operationId": "updateQueues",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueUpdateAllDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pause or resume all background work",
+        "tags": [
+          "Queues"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "queue.update",
+        "x-frameleaf-state": "Alpha"
       }
     },
     "/queues/overview": {
@@ -160765,7 +160813,6 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               "type": "string"
             },
-            "maxItems": 1000,
             "minItems": 1,
             "type": "array"
           }
@@ -191357,6 +191404,18 @@
         ],
         "type": "object"
       },
+      "QueueUpdateAllDto": {
+        "properties": {
+          "isPaused": {
+            "description": "Whether to pause all background work, or resume it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isPaused"
+        ],
+        "type": "object"
+      },
       "QueueUpdateDto": {
         "properties": {
           "isPaused": {
@@ -195907,7 +195966,7 @@
       "RunningJobsResponseDto": {
         "properties": {
           "allPaused": {
-            "description": "Every job queue that can be paused is; administrators only",
+            "description": "Every job queue that can be paused is, and finding spoken words where somebody uses it; administrators only",
             "type": "boolean"
           },
           "canManageQueues": {

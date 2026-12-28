@@ -493,6 +493,7 @@ describe('cross-process wake and snapshot invalidation', () => {
       wake: vi.fn().mockResolvedValue(undefined),
     };
     const operations = {
+      canSkipIdlePoll: vi.fn().mockResolvedValue(false),
       claimNext: vi.fn().mockResolvedValue(undefined),
       invalidateIdleCache: vi.fn(),
     };
