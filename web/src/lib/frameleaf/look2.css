@@ -233,6 +233,12 @@
   );
   --fl-topbar-height-phone: var(--fl-topbar-height);
 }
+/* Too narrow for one row and wider than a phone, the bar has two (TopBar.svelte's grid). */
+@media (min-width: 701px) and (max-width: 767.98px) {
+  [data-look='2'] {
+    --fl-topbar-height-phone: calc(var(--fl-topbar-height) + 2.5rem);
+  }
+}
 /* "Use system font" still wins. */
 [data-look='2']:not([data-font='system']),
 [data-look='2']:not([data-font='system']) .fl-media-viewer,

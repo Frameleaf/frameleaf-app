@@ -87,6 +87,10 @@ export type CellGrid = {
 
 /** The caption row under a Work tile: 6px margin and one 12px line at 1.4 line height, rounded. */
 export const WORK_CAPTION_HEIGHT = 24;
+/** The same row on a 2.0 Star Card, which holds the stars too (FL-2482). */
+export const STAR_CARD_HEIGHT = 34;
+/** Between photos in 2.0, in every layout. */
+export const LOOK2_GAP = 2;
 
 /**
  * The List view's row (template asset-tile.css `.asset-tile[data-layout="list"]`): a 96px 3:2
