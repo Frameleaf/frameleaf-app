@@ -21,7 +21,11 @@ import { recordLedgerAdded } from 'src/repositories/asset-ledger.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DerivativePrivacyRepository, LockedSourceRow } from 'src/repositories/derivative-privacy.repository.js';
 import { currentAuth } from 'src/repositories/icloud-audit.repository.js';
-import { MediaOperation, MediaOperationCreate } from 'src/repositories/media-operation.repository.js';
+import {
+  MEDIA_OPERATION_CHANNEL,
+  MediaOperation,
+  MediaOperationCreate,
+} from 'src/repositories/media-operation.repository.js';
 import { PhysicalFileRepository, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { holdSourceAdmission } from 'src/repositories/studio-source-admission.js';
 import { DB } from 'src/schema/index.js';
@@ -348,6 +352,7 @@ export class StudioExportRepository {
       }
       await holdSourceAdmission(tx, operation.snapshot);
       const created = await tx.insertInto('media_operation').values(operation).returningAll().executeTakeFirstOrThrow();
+      await sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(tx);
       const row = await tx
         .insertInto('studio_export_version')
         .values({ ...version, renderOperationId: created.id })
@@ -640,6 +645,7 @@ export class StudioExportRepository {
         .values(publish(version))
         .returningAll()
         .executeTakeFirstOrThrow();
+      await sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(tx);
       const staged = await tx
         .updateTable('studio_export_version')
         .set({

@@ -66,6 +66,31 @@ describe('bounded PostgreSQL queue history', () => {
     ).toEqual([{ name: 'failed-recent' }, { name: 'fresh' }]);
   });
 
+  it('walks past retained failed history to prune due completed jobs and skips pages when all rows are under one hour old', async () => {
+    // 300 failed jobs under 30 days old precede 5 completed jobs over 1 hour old in finishedAt order.
+    await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+      select gen_random_uuid(), ${queue}, 'failed-kept', '{}', 'failed', true, 1,
+        now() - interval '10 days' + (n * interval '1 second')
+      from generate_series(1, ${QUEUE_PRUNE_BATCH + 50}) n`.execute(db);
+    await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+      select gen_random_uuid(), ${queue}, 'completed-due', '{}', 'completed', true, 1,
+        now() - interval '2 hours' + (n * interval '1 second')
+      from generate_series(1, 5) n`.execute(db);
+
+    // Page 1 holds retained < 30-day failed jobs and stays due so the coordinator continues in the same sweep.
+    expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: true, due: true });
+    // Page 2 walks past the remaining 50 failed jobs and prunes all 5 due completed jobs.
+    expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 5, fullPage: false, due: true });
+
+    // When only jobs under 1 hour old remain, `through` skips candidate scanning immediately.
+    await sql`delete from job where queue = ${queue}`.execute(db);
+    await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+      values (gen_random_uuid(), ${queue}, 'fresh', '{}', 'completed', true, 1, now() - interval '5 minutes')`.execute(
+      db,
+    );
+    expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: false, due: false });
+  });
+
   describe('an open run (FL-1826)', () => {
     /** One task of a photo; `age`: how long ago it ended (null: it has not). */
     const task = (runId: string, photo: string, name: string, state: string, age: string | null) =>
@@ -450,7 +475,7 @@ describe('bounded PostgreSQL queue history', () => {
           );
           expect(await pruneQueueHistory(observed)).toBe(0);
           expect(await pruneQueueHistory(observed)).toBe(0);
-          const firstPage = queries.find(({ sql }) => sql.includes('select id, "finishedAt"::text,'))!;
+          const firstPage = queries.find(({ sql }) => sql.includes('select id, "finishedAt"::text'))!;
           expect(await explain(firstPage)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
           const locks = queries.filter(
             ({ sql }) => sql.includes('select id from job') && sql.includes('for update skip locked'),
@@ -458,7 +483,7 @@ describe('bounded PostgreSQL queue history', () => {
           expect(locks).toHaveLength(2);
           for (const lock of locks) expect(await explain(lock)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
         });
-        const pages = queries.filter(({ sql }) => sql.includes('select id, "finishedAt"::text,'));
+        const pages = queries.filter(({ sql }) => sql.includes('select id, "finishedAt"::text'));
         expect(pages).toHaveLength(2);
         for (const page of pages) expect(await explain(page)).toBeLessThanOrEqual(QUEUE_PRUNE_BATCH);
         // The prior eligibility-first selector must exceed the same physical-work budget.

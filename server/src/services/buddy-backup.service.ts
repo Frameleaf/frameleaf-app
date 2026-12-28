@@ -675,6 +675,9 @@ export class BuddyBackupService {
         if (admin) await this.start(admin.id, true);
       }
     }
+    if (await this.operations.canSkipIdlePoll?.([MediaOperationKind.BuddyBackup])) {
+      return;
+    }
     const restore = await this.operations.getActiveOfKind(MediaOperationKind.BuddyRestore);
     if (restore) return;
     const claim = await this.operations.claimNext({

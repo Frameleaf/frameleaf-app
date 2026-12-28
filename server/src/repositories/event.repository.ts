@@ -194,6 +194,11 @@ type EventMap = {
   LockedKeyChanged: [{ userId: string }];
   LegacyClaimReleased: [{ claimId: string; ownerId: string; contactId: string }];
   WorkflowRunRequested: [{ workflowId: string }];
+  ModelDownloadKeyChanged: [];
+  SpeechIndexWake: [];
+  LibrarySetupWake: [];
+  EagleImportWake: [];
+  PhotoLocationsWake: [];
 };
 
 export type EmitEvent = keyof EventMap;

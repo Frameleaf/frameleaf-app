@@ -718,6 +718,9 @@ export class SqlQueueStore {
       // Ephemeral lease renewals recover automatically on restart; skip WAL fsync stall per heartbeat.
       await sql`set local synchronous_commit = off`.execute(tx);
       await sql`update job_worker set "heartbeatAt" = now() where id = ${workerId}::uuid`.execute(tx);
+      if (claims.length === 0) {
+        return;
+      }
       // A publication fence must not delay other leases; retry its locked claim on the next heartbeat.
       await sql`with renewable as materialized (
         select j.id from job j
@@ -1144,17 +1147,22 @@ export class SqlQueueStore {
     return rows;
   }
 
-  async recoverExpired() {
+  async recoverExpired(): Promise<number> {
     const { rows } = await sql<QueueClaim>`select id, queue, token from job
       where state = 'active' and ("leaseExpiresAt" < now() or ${workerStopped})
       order by "leaseExpiresAt" limit ${QUEUE_BATCH}`.execute(this.db);
     // Each row on its own: the oldest expiry comes first every sweep, so one that cannot settle must not stop the rest.
     let failure: unknown;
+    let recovered = 0;
     for (const claim of rows) {
       try {
-        await this.fail(claim, 'Worker lease expired after confirmed executor stop', undefined, {
-          expiredRecovery: true,
-        });
+        if (
+          await this.fail(claim, 'Worker lease expired after confirmed executor stop', undefined, {
+            expiredRecovery: true,
+          })
+        ) {
+          recovered++;
+        }
       } catch (error) {
         failure ??= error;
       }
@@ -1164,6 +1172,7 @@ export class SqlQueueStore {
       this.db,
     );
     if (failure) throw failure;
+    return recovered;
   }
 
   private async settleDependencies(tx: Executor, parentIds: string[]) {

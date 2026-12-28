@@ -57,14 +57,19 @@ export async function pruneQueueHistoryPage(
             throughId: string;
           }>`select id as "throughId", "finishedAt"::text as "throughAt" from job
             where state in ('completed','failed','cancelled','blocked') and "latestPending" is null
-              and "finishedAt" is not null order by job."finishedAt" desc,id desc limit 1`.execute(tx)
+              and "finishedAt" is not null
+              and "finishedAt" < now() - interval '1 hour'
+            order by job."finishedAt" desc, id desc limit 1`.execute(tx)
         ).rows[0];
     // LIMIT must precede dependency/evidence checks. Otherwise an ineligible parent prefix
     // can force every coordinator sweep to rescan the entire retained history.
+    // Both `through` and `candidates` stay strictly index-only on `job_retention` (`"finishedAt", id`),
+    // so neither query ever walks retained failure history outside the bounded page limit, while skipping
+    // the entire pass on idle servers when no ended job is older than the 1-hour retention threshold.
     const candidates = through
       ? (
-          await sql<{ id: string; finishedAt: string; due: boolean }>`select id, "finishedAt"::text,
-        "finishedAt" < now() - interval '1 hour' due from job
+          await sql<{ id: string; finishedAt: string }>`select id, "finishedAt"::text
+      from job
       where state in ('completed','failed','cancelled','blocked') and "latestPending" is null
         and "finishedAt" is not null
         and ("finishedAt",id) <= (${through.throughAt}::timestamptz,${through.throughId}::uuid)
@@ -73,42 +78,52 @@ export async function pruneQueueHistoryPage(
         ).rows
       : [];
     const last = candidates.at(-1);
+    const advanceCursor = !!(last && candidates.length === QUEUE_PRUNE_BATCH);
     // Freeze the pass end so new completions cannot prevent revisiting blocked parents.
     // Cursor and deletion commit together; interruption cannot skip a partially checked page.
-    await sql`insert into system_metadata(key,value) values (${RETENTION_CURSOR},
-      ${
-        last && candidates.length === QUEUE_PRUNE_BATCH
-          ? sql`jsonb_build_object('finishedAt',${last.finishedAt}::timestamptz,'id',${last.id}::uuid,
-        'throughAt',${through!.throughAt}::timestamptz,'throughId',${through!.throughId}::uuid)`
-          : sql`'{}'::jsonb`
-      })
-      on conflict(key) do update set value=excluded.value`.execute(tx);
-    // Lock only the selected page. LIMIT with SKIP LOCKED alone scans past every locked row.
-    const { rows: locked } = await sql<{ id: string }>`select id from job
-      where id=any(${candidates.map(({ id }) => id)}::uuid[]) for update skip locked`.execute(tx);
-    const { rows } = await sql<{ id: string }>`select j.id from job j
-      where j.id = any(${locked.map(({ id }) => id)}::uuid[])
-        and j.state in ('completed','failed','cancelled','blocked') and j."latestPending" is null
-        and j."finishedAt" < now() - case when j.state = 'completed' then interval '1 hour' else interval '30 days' end
-        and not exists(select 1 from job child where child."parentId" = j.id)
-        -- FL-1265: a run's jobs are its counts until it finishes and writes its summary
-        -- a parked stage can reopen a finished run, which recounts it from its jobs
-        and not exists(select 1 from job_run r where r.id = j."runId"
-          and (r."finishedAt" is null or r.selection->'holds' @? '$.* ? (@ == "parked")'))
-        and not exists(select 1 from job_attempt a where a."jobId" = j.id
-          and (a.outcome is distinct from 'completed' or a."finishedAt" is null)
-          and not exists(select 1 from system_metadata m
-            where m.key='frameleaf-attempt-evidence:' || a.token::text
-              and m.value->>'jobId'=j.id::text and m.value ? 'stoppedAt')
-          and not exists(select 1 from system_metadata m
-            where m.key='frameleaf-worker-stopped:' || a."workerId"::text
-              and m.value->>'workerId'=a."workerId"::text and m.value ? 'stoppedAt'))
-      order by j."finishedAt", j.id`.execute(tx);
-    const pruned = rows.length;
-    if (pruned > 0) {
-      const ids = rows.map(({ id }) => id);
-      await dropAttemptEvidence(tx, ids);
-      await sql`delete from job where id = any(${ids}::uuid[])`.execute(tx);
+    // Skip writing an empty cursor when no cursor was in progress, avoiding WAL writes on idle sweeps.
+    if (advanceCursor || continuing) {
+      await sql`insert into system_metadata(key,value) values (${RETENTION_CURSOR},
+        ${
+          advanceCursor
+            ? sql`jsonb_build_object('finishedAt',${last.finishedAt}::timestamptz,'id',${last.id}::uuid,
+          'throughAt',${through!.throughAt}::timestamptz,'throughId',${through!.throughId}::uuid)`
+            : sql`'{}'::jsonb`
+        })
+        on conflict(key) do update set value=excluded.value`.execute(tx);
+    }
+    let pruned = 0;
+    if (candidates.length > 0) {
+      // Lock only the selected page. LIMIT with SKIP LOCKED alone scans past every locked row.
+      const { rows: locked } = await sql<{ id: string }>`select id from job
+        where id=any(${candidates.map(({ id }) => id)}::uuid[]) for update skip locked`.execute(tx);
+      const { rows } =
+        locked.length > 0
+          ? await sql<{ id: string }>`select j.id from job j
+              where j.id = any(${locked.map(({ id }) => id)}::uuid[])
+                and j.state in ('completed','failed','cancelled','blocked') and j."latestPending" is null
+                and j."finishedAt" < now() - case when j.state = 'completed' then interval '1 hour' else interval '30 days' end
+                and not exists(select 1 from job child where child."parentId" = j.id)
+                -- FL-1265: a run's jobs are its counts until it finishes and writes its summary
+                -- a parked stage can reopen a finished run, which recounts it from its jobs
+                and not exists(select 1 from job_run r where r.id = j."runId"
+                  and (r."finishedAt" is null or r.selection->'holds' @? '$.* ? (@ == "parked")'))
+                and not exists(select 1 from job_attempt a where a."jobId" = j.id
+                  and (a.outcome is distinct from 'completed' or a."finishedAt" is null)
+                  and not exists(select 1 from system_metadata m
+                    where m.key='frameleaf-attempt-evidence:' || a.token::text
+                      and m.value->>'jobId'=j.id::text and m.value ? 'stoppedAt')
+                  and not exists(select 1 from system_metadata m
+                    where m.key='frameleaf-worker-stopped:' || a."workerId"::text
+                      and m.value->>'workerId'=a."workerId"::text and m.value ? 'stoppedAt'))
+              order by j."finishedAt", j.id`.execute(tx)
+          : { rows: [] };
+      pruned = rows.length;
+      if (pruned > 0) {
+        const ids = rows.map(({ id }) => id);
+        await dropAttemptEvidence(tx, ids);
+        await sql`delete from job where id = any(${ids}::uuid[])`.execute(tx);
+      }
     }
     if (housekeeping) {
       await sql`delete from job_worker where id in (
@@ -119,7 +134,7 @@ export async function pruneQueueHistoryPage(
       )`.execute(tx);
       await pruneWorkerStopEvidence(tx);
     }
-    return { pruned, fullPage: candidates.length === QUEUE_PRUNE_BATCH, due: !!last?.due };
+    return { pruned, fullPage: candidates.length === QUEUE_PRUNE_BATCH, due: candidates.length > 0 };
   });
 }
 
@@ -198,7 +213,9 @@ async function foldPage(tx: Kysely<any>): Promise<{ folded: number; more: boolea
       ${cursor?.runId ? sql`and r.id >= ${cursor.runId}::uuid` : sql``}
     order by r.id limit 1`.execute(tx);
   if (!chosen) {
-    await save(null);
+    if (cursor?.runId || cursor?.root) {
+      await save(null);
+    }
     return { folded: 0, more: false };
   }
   await sql`set local lock_timeout = '200ms'`.execute(tx);

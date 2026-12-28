@@ -7,7 +7,7 @@ const OPERATION_ID = '00000000-0000-4000-8000-0000000000c1';
 describe('recoverExpiredClaims (FL-1080)', () => {
   it('sends a completed Create job whose lease lapsed back to collect its results, never to failed', async () => {
     const { db, queries } = scriptedKysely(({ sql }) =>
-      sql.startsWith('update') && sql.includes("? 'create'")
+      sql.startsWith('select "id" from "media_operation"') || (sql.startsWith('update') && sql.includes("? 'create'"))
         ? { rows: [{ id: OPERATION_ID, ownerId: 'owner-1' }] }
         : { rows: [] },
     );

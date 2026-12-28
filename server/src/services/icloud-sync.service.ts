@@ -409,6 +409,7 @@ export class ICloudSyncService {
   private tickHandle?: ReturnType<typeof setInterval>;
   private readonly lanes = new Set<Promise<void>>();
   private stopping = false;
+  private lastHousekeepingAt = 0;
   private readonly workerId = `icloud-${randomUUID()}`;
 
   constructor(
@@ -1029,7 +1030,11 @@ export class ICloudSyncService {
    * operation sweep returns them to the queue, or gives them their automatic retry, for every kind.
    */
   async drain(): Promise<void> {
-    await this.audits.housekeeping();
+    const now = Date.now();
+    if (this.lastHousekeepingAt === 0 || now - this.lastHousekeepingAt >= 60_000) {
+      this.lastHousekeepingAt = now;
+      await this.audits.housekeeping();
+    }
     while (!this.stopping) {
       const claim = await this.operations.claimNext({
         kinds: [MediaOperationKind.ICloudSync],

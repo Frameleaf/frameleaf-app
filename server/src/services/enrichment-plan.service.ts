@@ -498,6 +498,9 @@ export class EnrichmentPlanService {
 
   /** Work through queued plans until none is left or we are stopping. Lapsed claims are the sweep's. */
   async drain(): Promise<void> {
+    if (await this.operations.canSkipIdlePoll?.([MediaOperationKind.EnrichmentPlan])) {
+      return;
+    }
     while (!this.stopping && !(await this.queuePaused())) {
       const claim = await this.operations.claimNext({
         kinds: [MediaOperationKind.EnrichmentPlan],

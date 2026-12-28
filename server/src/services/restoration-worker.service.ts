@@ -279,6 +279,9 @@ export class RestorationWorkerService {
   }
 
   private async takeNext(): Promise<boolean> {
+    if (await this.operationRepository.canSkipIdlePoll?.(RESTORATION_OPERATION_KINDS)) {
+      return false;
+    }
     const holdBack = await this.destinationsWaitingForLibraryAnalysis();
     if (this.stopping) return false;
     const claim = await this.operationRepository.claimNext({

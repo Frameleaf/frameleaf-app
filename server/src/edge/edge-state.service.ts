@@ -144,8 +144,10 @@ const PROPAGATION_WAIT_MS = 30 * 1000;
 /** An unverified WAN candidate is probed again after an hour; a verified one twice a day. */
 const WAN_RETRY_MS = 60 * 60 * 1000;
 const WAN_RECHECK_MS = 12 * 60 * 60 * 1000;
-/** Without a change, the state is written again this often, so the API sees the edge worker is alive. */
+/** Without a change, serving state is written again every 20 s to preserve headroom during 30 s ACME renewals. */
 const STATE_REFRESH_MS = 20 * 1000;
+/** When remote access and local HTTPS are off (no certificate renewal runs), refresh unchanged idle state every 40 s. */
+const IDLE_STATE_REFRESH_MS = 40 * 1000;
 /** The notice administrators get when a certificate cannot be issued or renewed. */
 const CERTIFICATE_NOTICE_KEY = 'frameleaf-remote:certificate';
 /** The notice administrators get when the relay tunnel is down for 15 minutes (FL-166). */
@@ -530,6 +532,7 @@ export class EdgeStateService {
         localHttps: this.localHttpsOff(localEnrollment),
       },
       now,
+      IDLE_STATE_REFRESH_MS,
     );
   }
 
@@ -1842,10 +1845,10 @@ export class EdgeStateService {
   /** The interfaces the default routes use (Linux `/proc/net/route` and `ipv6_route`). Specs replace it. */
   defaultInterfaces = defaultRouteInterfaces;
 
-  /** Write the state when it changed, or at least every 20 seconds, so the API sees the edge worker is alive. */
-  private async writeState(state: Omit<FrameleafRemoteAccess, 'updatedAt'>, now: number) {
+  /** Write the state when it changed, or at least every `refreshMs` (20 s serving, 40 s idle), so the API sees the edge worker is alive. */
+  private async writeState(state: Omit<FrameleafRemoteAccess, 'updatedAt'>, now: number, refreshMs = STATE_REFRESH_MS) {
     const unchanged = this.lastWritten && isEqual(this.lastWritten.state, state);
-    if (this.stopped || (unchanged && now - this.lastWritten!.at < STATE_REFRESH_MS)) {
+    if (this.stopped || (unchanged && now - this.lastWritten!.at < refreshMs)) {
       return;
     }
     await this.systemMetadataRepository.set(SystemMetadataKey.FrameleafRemoteAccess, {

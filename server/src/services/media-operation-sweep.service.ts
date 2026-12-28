@@ -1,8 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { performance } from 'node:perf_hooks';
 import { OnEvent } from 'src/decorators.js';
 import { FrameleafWorker } from 'src/enum.js';
-import { createQueueClient } from 'src/queue/connection.js';
+import { type ChannelNotificationHandle, pgChannelNotifications } from 'src/queue/notifications.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -16,40 +15,6 @@ import { MEDIA_OPERATION_LEASE_EXPIRED } from 'src/utils/media-operation.js';
 
 /** How often lapsed claims are recovered. */
 export const MEDIA_OPERATION_SWEEP_MS = 30_000;
-
-type OperationListener = {
-  connect: () => void;
-  close: () => Promise<void>;
-};
-
-const createOperationListener = (client: ReturnType<typeof createQueueClient>, wake: () => void): OperationListener => {
-  let subscribed = false;
-  let pending = false;
-  let closed = false;
-  let nextConnect = 0;
-  return {
-    connect() {
-      if (closed || subscribed || pending || performance.now() < nextConnect) return;
-      pending = true;
-      nextConnect = performance.now() + MEDIA_OPERATION_SWEEP_MS;
-      void client
-        .listen(MEDIA_OPERATION_CHANNEL, wake, wake)
-        .then(() => {
-          subscribed = true;
-        })
-        .catch(() => {
-          // Idle backoff still re-checks queued operations even while LISTEN is unavailable.
-        })
-        .finally(() => {
-          pending = false;
-        });
-    },
-    async close() {
-      closed = true;
-      await client.end({ timeout: 1 }).catch(() => {});
-    },
-  };
-};
 
 /**
  * The one recovery pass for media operations (FL-104).
@@ -69,7 +34,7 @@ const createOperationListener = (client: ReturnType<typeof createQueueClient>, w
 export class MediaOperationSweepService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<MediaOperationRecovery | undefined>;
-  private listener?: OperationListener;
+  private listener?: ChannelNotificationHandle;
 
   private edits: EditOperationTracker;
 
@@ -97,8 +62,19 @@ export class MediaOperationSweepService {
     if (!this.listener && this.configRepository) {
       const { database } = this.configRepository.getEnv();
       if (database?.config) {
-        const client = createQueueClient(database.config, 1);
-        this.listener = createOperationListener(client, () => this.operations.invalidateIdleCache?.());
+        this.listener = pgChannelNotifications(
+          database.config,
+          MEDIA_OPERATION_CHANNEL,
+          () => {
+            this.operations.invalidateIdleCache?.();
+          },
+          {
+            retryMs: MEDIA_OPERATION_SWEEP_MS,
+            onSubscribed: (subscribed) => {
+              this.operations.setListenerSubscribed?.(subscribed);
+            },
+          },
+        );
         this.listener.connect();
       }
     }

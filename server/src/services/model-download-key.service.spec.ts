@@ -211,4 +211,19 @@ describe(ModelDownloadKeyService.name, () => {
     sut.onShutdown();
     expect(mocks.machineLearning.setModelDownloadKey).toHaveBeenCalledWith(KEY);
   });
+
+  it('broadcasts ModelDownloadKeyChanged on save and remove and reloads immediately when notified', async () => {
+    sut.check = vi.fn().mockResolvedValue('accepted');
+    await sut.save({ key: KEY });
+    expect(mocks.websocket.serverSend).toHaveBeenCalledWith('ModelDownloadKeyChanged');
+
+    mocks.websocket.serverSend.mockClear();
+    await sut.remove();
+    expect(mocks.websocket.serverSend).toHaveBeenCalledWith('ModelDownloadKeyChanged');
+
+    // Another process receiving ModelDownloadKeyChanged immediately clears its cached key without waiting 60 s.
+    mocks.machineLearning.setModelDownloadKey.mockClear();
+    await sut.onModelDownloadKeyChanged();
+    expect(mocks.machineLearning.setModelDownloadKey).toHaveBeenCalledWith(null);
+  });
 });

@@ -395,6 +395,9 @@ export class CloudMlJobService {
   private active?: Promise<void>;
   private cleaning?: Promise<void>;
   private stopping = false;
+  private idleCleanupStep = 0;
+  private cleanupSkipsRemaining = 0;
+  private cleanupSawWork = false;
   /** Aborted at shutdown: stops every transfer in flight, whose lease hands the job on. */
   private shutdown = new AbortController();
   private readonly workerId = `cloud-ml-job-${randomUUID()}`;
@@ -476,8 +479,27 @@ export class CloudMlJobService {
     if (this.cleaning || this.stopping) {
       return;
     }
+    if (this.cleanupSkipsRemaining > 0) {
+      this.cleanupSkipsRemaining--;
+      return;
+    }
+    this.cleanupSawWork = false;
     this.cleaning = this.cleanup()
-      .catch((error) => this.logger.warn(`Frameleaf Cloud job cleanup failed: ${errorMessage(error)}`))
+      .then(() => {
+        if (this.cleanupSawWork) {
+          this.idleCleanupStep = 0;
+          this.cleanupSkipsRemaining = 0;
+        } else {
+          this.idleCleanupStep = Math.min(this.idleCleanupStep + 1, 5);
+          // Back off from 15 s up to 5 min (20 * 15 s) while no Cloud ML cleanup work exists.
+          this.cleanupSkipsRemaining = Math.min(2 ** this.idleCleanupStep, 20) - 1;
+        }
+      })
+      .catch((error) => {
+        this.idleCleanupStep = 0;
+        this.cleanupSkipsRemaining = 0;
+        this.logger.warn(`Frameleaf Cloud job cleanup failed: ${errorMessage(error)}`);
+      })
       .finally(() => {
         this.cleaning = undefined;
       });
@@ -506,6 +528,8 @@ export class CloudMlJobService {
       if (!claim) {
         return;
       }
+      this.idleCleanupStep = 0;
+      this.cleanupSkipsRemaining = 0;
       await this.step(claim.operation, claim.claimToken, new Date());
     }
   }
@@ -2386,6 +2410,9 @@ export class CloudMlJobService {
       const records = [...confirmed, ...kept, ...(add ? [add] : [])];
       // An unfinished job owns its files even if writing its estimate link failed after creation.
       const jobs = await this.mediaOperationRepository.listUnfinishedCloudMlJobSnapshots();
+      if (store.records.length > 0 || jobs.length > 0) {
+        this.cleanupSawWork = true;
+      }
       const jobWorkDirs = jobs.flatMap((snapshot) => {
         const workDir = (snapshot as { workDir?: unknown } | null)?.workDir;
         return typeof workDir === 'string' ? [workDir] : [];
@@ -4392,6 +4419,7 @@ export class CloudMlJobService {
     if (unwatched.length === 0) {
       return;
     }
+    this.cleanupSawWork = true;
     const resolution = await resolveCloudGateway(this.gatewayDeps());
     if (resolution.state !== CloudConnectionState.Ready) {
       return;
@@ -4461,6 +4489,9 @@ export class CloudMlJobService {
       limit: 20,
       since: new Date(now.getTime() - 7 * DAY_MS),
     });
+    if (operations.length > 0) {
+      this.cleanupSawWork = true;
+    }
     for (const operation of operations) {
       const result = parseCloudMlJobResult(operation.result);
       try {
@@ -4537,6 +4568,7 @@ export class CloudMlJobService {
     if (operations.length === 0) {
       return;
     }
+    this.cleanupSawWork = true;
     const resolution = await resolveCloudGateway(this.gatewayDeps());
     if (resolution.state !== CloudConnectionState.Ready) {
       return;
@@ -4597,6 +4629,7 @@ export class CloudMlJobService {
     if (pending.length === 0) {
       return;
     }
+    this.cleanupSawWork = true;
     const resolution = await resolveCloudGateway(this.gatewayDeps());
     if (resolution.state !== CloudConnectionState.Ready) {
       return;

@@ -7,10 +7,19 @@ import { MachineLearningRepository } from 'src/repositories/machine-learning.rep
 import { privateLogStore } from 'src/utils/private-log-runtime.js';
 import { privateLogLevels } from 'src/utils/private-log-store.js';
 
+const BASE_POLL_MS = 5000;
+/**
+ * Cap idle backoff at 15 s (down from 12 polls/min to 4 polls/min) so a burst into the ML worker's
+ * bounded 5,000-row memory/SQLite spool is drained well before unread rows can be evicted.
+ */
+const MAX_IDLE_POLL_MS = 15_000;
+
 @Injectable()
 export class PrivateMlLogsService {
   private timer?: NodeJS.Timeout;
   private busy = false;
+  private stopped = false;
+  private pollDelayMs = BASE_POLL_MS;
   private since = '';
   private store?: PrivateLogStore;
   private initialized?: Promise<void>;
@@ -23,15 +32,27 @@ export class PrivateMlLogsService {
 
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   start() {
+    this.stopped = false;
+    this.pollDelayMs = BASE_POLL_MS;
     const env = this.config.getEnv();
     this.store = privateLogStore(env.logRetentionDays, env.storage.mediaLocation);
     this.initialized = this.restoreCursor(this.store).catch(() => {});
-    this.timer = setInterval(() => void this.poll(), 5000).unref();
+    this.scheduleNext();
   }
 
   @OnEvent({ name: 'AppShutdown', workers: [FrameleafWorker.Microservices] })
   stop() {
-    clearInterval(this.timer);
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  private scheduleNext() {
+    if (this.stopped) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      void this.poll().finally(() => this.scheduleNext());
+    }, this.pollDelayMs).unref();
   }
 
   private async restoreCursor(store: PrivateLogStore) {
@@ -52,7 +73,10 @@ export class PrivateMlLogsService {
     try {
       await this.initialized;
       const body = await this.ml.readBundledWorkerLogs(this.since);
-      if (!body) return;
+      if (!body) {
+        this.pollDelayMs = Math.min(MAX_IDLE_POLL_MS, this.pollDelayMs * 2);
+        return;
+      }
       const fresh = new Map<string, PrivateLogInput>();
       for (const line of body.split('\n').slice(0, 5000)) {
         if (!line) continue;
@@ -79,12 +103,18 @@ export class PrivateMlLogsService {
           // An invalid line does not discard the rest of the worker's log batch.
         }
       }
-      await this.store?.append('machine-learning', fresh.values().toArray());
-      for (const [id, { at }] of fresh) this.seen.set(id, at!);
+      if (fresh.size > 0) {
+        await this.store?.append('machine-learning', fresh.values().toArray());
+        for (const [id, { at }] of fresh) this.seen.set(id, at!);
+        this.pollDelayMs = BASE_POLL_MS;
+      } else {
+        this.pollDelayMs = Math.min(MAX_IDLE_POLL_MS, this.pollDelayMs * 2);
+      }
       this.since = new Date(Date.now() - 60_000).toISOString();
       for (const [id, at] of this.seen) if (at < this.since) this.seen.delete(id);
       while (this.seen.size > 25_000) this.seen.delete(this.seen.keys().next().value!);
     } catch {
+      this.pollDelayMs = Math.min(MAX_IDLE_POLL_MS, this.pollDelayMs * 2);
       // An unavailable local ML worker must not make the job worker unhealthy.
     } finally {
       this.busy = false;

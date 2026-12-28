@@ -159,6 +159,17 @@ export class EagleImportRepository {
       .executeTakeFirst();
   }
 
+  /** Whether any Eagle import is still running or stopping (even while leased by another worker). */
+  async hasUnfinished(): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('eagle_import')
+      .select('id')
+      .where('status', 'in', ['running', 'stopping'])
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+
   /** Keeps the lease and answers the import's status, or undefined when another worker has it now. */
   async renew(id: string, workerId: string, leaseMs: number) {
     const row = await this.db

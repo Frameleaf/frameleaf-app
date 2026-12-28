@@ -127,6 +127,7 @@ export class LibraryScanService {
   private tickHandle?: ReturnType<typeof setInterval>;
   private active?: Promise<void>;
   private stopping = false;
+  private lastSettledAt = 0;
   private readonly workerId = `library-scan-${randomUUID()}`;
 
   constructor(
@@ -358,7 +359,11 @@ export class LibraryScanService {
       return;
     }
     try {
-      await this.jobRepository.settleTerminalLibrarySources();
+      const now = Date.now();
+      if (this.lastSettledAt === 0 || now - this.lastSettledAt >= 60_000) {
+        this.lastSettledAt = now;
+        await this.jobRepository.settleTerminalLibrarySources();
+      }
       if (await this.operations.hasClaimable([KIND])) {
         await this.wake();
       }

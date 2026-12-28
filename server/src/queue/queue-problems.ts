@@ -186,6 +186,9 @@ export async function recordQueueBatches(db: Kysely<any>) {
       coalesce((select jsonb_object_agg(l.name,
         coalesce(((select value from prev)->'done'->>l.name)::bigint, 0) + coalesce(f.n, 0))
         from live l left join finished f on f.queue = l.name), '{}'::jsonb))
+    where exists (select 1 from live)
+      or exists (select 1 from finished)
+      or coalesce((select value->'done' from prev), '{}'::jsonb) <> '{}'::jsonb
     on conflict (key) do update set value = excluded.value`.execute(db);
 }
 

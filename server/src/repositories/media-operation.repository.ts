@@ -239,6 +239,7 @@ export type CloudMlJobSpendRow = {
 export const MEDIA_OPERATION_CHANNEL = 'frameleaf_media_operation';
 const MEDIA_OPERATION_IDLE_BASE_MS = 1000;
 const MEDIA_OPERATION_IDLE_MAX_MS = 2000;
+const MEDIA_OPERATION_IDLE_LISTEN_MAX_MS = 30_000;
 const MEDIA_OPERATION_NOTIFY_DEBOUNCE_MS = 100;
 
 type IdleSnapshot = {
@@ -258,6 +259,7 @@ type IdleSnapshot = {
 export class MediaOperationRepository {
   private listeners = new Set<(changes: MediaOperationChange[]) => void>();
   private idleCoalescingEnabled = false;
+  private listenerSubscribed = false;
   private notifyEnabled = false;
   private idleSnapshot?: IdleSnapshot;
   private idleSnapshotPending?: { generation: number; promise: Promise<IdleSnapshot> };
@@ -278,7 +280,15 @@ export class MediaOperationRepository {
 
   disableIdleCoalescing(): void {
     this.idleCoalescingEnabled = false;
+    this.listenerSubscribed = false;
     this.invalidateIdleCache();
+  }
+
+  setListenerSubscribed(subscribed: boolean): void {
+    this.listenerSubscribed = subscribed;
+    if (!subscribed) {
+      this.invalidateIdleCache();
+    }
   }
 
   enableChangeNotifications(): void {
@@ -394,10 +404,11 @@ export class MediaOperationRepository {
         }
       }
     }
-    this.consecutiveIdleSnapshots = readyKinds.size === 0 ? Math.min(this.consecutiveIdleSnapshots + 1, 4) : 0;
+    this.consecutiveIdleSnapshots = readyKinds.size === 0 ? Math.min(this.consecutiveIdleSnapshots + 1, 6) : 0;
+    const maxIdleMs = this.listenerSubscribed ? MEDIA_OPERATION_IDLE_LISTEN_MAX_MS : MEDIA_OPERATION_IDLE_MAX_MS;
     const ttlMs =
       readyKinds.size === 0
-        ? Math.min(MEDIA_OPERATION_IDLE_MAX_MS, MEDIA_OPERATION_IDLE_BASE_MS * 2 ** (this.consecutiveIdleSnapshots - 1))
+        ? Math.min(maxIdleMs, MEDIA_OPERATION_IDLE_BASE_MS * 2 ** (this.consecutiveIdleSnapshots - 1))
         : MEDIA_OPERATION_IDLE_BASE_MS;
     const expiresAt = Math.min(now + ttlMs, earliestRetryMs);
     const snapshot: IdleSnapshot = { readyKinds, expiresAt };
@@ -864,8 +875,20 @@ export class MediaOperationRepository {
       .limit(1)
       .executeTakeFirst()) as unknown as MediaOperation | undefined;
   }
+  /** Fast idle check using the coalesced snapshot so workers can skip pre-claim DB queries when idle. */
+  async canSkipIdlePoll(kinds: readonly MediaOperationKind[]): Promise<boolean> {
+    if (!this.idleCoalescingEnabled || queueExecution.getStore() || kinds.includes(MediaOperationKind.QuickEdit)) {
+      return false;
+    }
+    const snapshot = await this.getIdleSnapshot(Date.now());
+    return kinds.every((kind) => !snapshot.readyKinds.has(kind));
+  }
   /** Whether any job of these kinds is waiting for a worker right now (FL-78 scan wake-up). */
   async hasClaimable(kinds: readonly MediaOperationKind[]): Promise<boolean> {
+    if (this.idleCoalescingEnabled && !queueExecution.getStore() && !kinds.includes(MediaOperationKind.QuickEdit)) {
+      const snapshot = await this.getIdleSnapshot(Date.now());
+      return kinds.some((kind) => snapshot.readyKinds.has(kind));
+    }
     const row = await this.db
       .selectFrom('media_operation')
       .select('id')
@@ -2566,6 +2589,18 @@ export class MediaOperationRepository {
    * Cancellation and a requested pause take precedence over retry.
    */
   async recoverExpiredClaims(options: { errorCode: string; error: string }): Promise<MediaOperationRecovery> {
+    // Fast indexed read-only probe so idle 30 s sweeps skip all five write transactions when no claims lapsed.
+    const expired = await this.db
+      .selectFrom('media_operation')
+      .select('id')
+      .where('status', 'in', [...CLAIMED_MEDIA_OPERATION_STATUSES])
+      .where('claimExpiresAt', 'is not', null)
+      .where('claimExpiresAt', '<', sql<Date>`now()`)
+      .limit(1)
+      .executeTakeFirst();
+    if (!expired) {
+      return { requeued: 0, retried: 0, failed: 0, abandonedCancels: 0, paused: 0 };
+    }
     // A job whose owner asked to pause stays paused when its worker disappears (FL-104): the pause
     // is what the owner wanted, and resuming it later picks up from its checkpoints like a requeue.
     // Unlike `settlePause`, the attempt is not given back: the worker vanished, which is what
@@ -2736,6 +2771,27 @@ export class MediaOperationRepository {
     limit: number;
     staleMs: number;
   }): Promise<Pick<MediaOperation, 'id' | 'ownerId' | 'snapshot'>[]> {
+    // Fast read-only probe so idle 30 s sweeps open zero write transactions when no job-queue edits await dispatch.
+    const candidate = await this.db
+      .selectFrom('media_operation')
+      .select('id')
+      .where('status', '=', MediaOperationStatus.Queued)
+      .where('cancelRequestedAt', 'is', null)
+      .where(sql<boolean>`"snapshot"->>'executor' = ${JOB_QUEUE_EXECUTOR}`)
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb('claimedBy', 'is', null),
+            eb.or([eb('retryAt', 'is', null), eb('retryAt', '<=', sql<Date>`now()`)]),
+          ]),
+          eb.and([eb('claimedBy', '=', JOB_QUEUE_CLAIMANT), eb('updatedAt', '<', nowPlus(-options.staleMs))]),
+        ]),
+      )
+      .limit(1)
+      .executeTakeFirst();
+    if (!candidate) {
+      return [];
+    }
     const rows = await this.write((db) =>
       db
         .updateTable('media_operation')

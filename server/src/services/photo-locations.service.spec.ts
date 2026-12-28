@@ -54,6 +54,7 @@ function setup(row = scan()) {
   const repository = {
     latest: vi.fn().mockResolvedValue(row),
     claim: vi.fn().mockResolvedValue(row),
+    hasUnfinished: vi.fn().mockResolvedValue(false),
     active: vi.fn().mockResolvedValue(true),
     cleanupActive: vi.fn().mockResolvedValue(true),
     patch: vi.fn().mockResolvedValue(undefined),
@@ -829,5 +830,53 @@ it('sweeps private input orphaned by an owner deletion without touching unrelate
     expect(await readFile(unrelated, 'utf8')).toBe('keep');
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('does not back off while an unfinished scan is waiting on nextAttemptAt, and wakes immediately on PhotoLocationsWake', async () => {
+  vi.useFakeTimers();
+  try {
+    const { service, repository } = setup();
+    repository.claim.mockResolvedValue(undefined);
+    repository.hasUnfinished.mockResolvedValue(true);
+
+    service.onBootstrap();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(repository.claim).toHaveBeenCalledTimes(1);
+
+    // An unfinished scan is waiting on its 15 s nextAttemptAt, so the 15 s tick must NOT back off.
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(repository.claim).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(repository.claim).toHaveBeenCalledTimes(3);
+
+    // Once no unfinished scan exists, polling backs off from 15 s to 30 s.
+    repository.hasUnfinished.mockResolvedValue(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(repository.claim).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(repository.claim).toHaveBeenCalledTimes(4);
+
+    // A cross-process wake interrupts the backoff immediately.
+    service.onPhotoLocationsWake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(repository.claim).toHaveBeenCalledTimes(5);
+
+    // A wake arriving while hasUnfinished() is in flight must not be overwritten by idle backoff.
+    const pendingUnfinished = Promise.withResolvers<boolean>();
+    repository.hasUnfinished.mockImplementationOnce(() => pendingUnfinished.promise);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(repository.claim).toHaveBeenCalledTimes(6);
+    service.onPhotoLocationsWake();
+    pendingUnfinished.resolve(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Next 15 s tick must run without skipping because the wake arrived during hasUnfinished().
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(repository.claim).toHaveBeenCalledTimes(7);
+
+    await service.onShutdown();
+  } finally {
+    vi.useRealTimers();
   }
 });

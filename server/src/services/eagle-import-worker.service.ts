@@ -104,6 +104,9 @@ export class EagleImportWorkerService {
   private active?: Promise<void>;
   private running?: AbortController;
   private stopping = false;
+  private idleStep = 0;
+  private skipsRemaining = 0;
+  private wakeGeneration = 0;
   private readonly workerId = `eagle-${randomUUID()}`;
   /** Stands in for a session on the worker's auth; nothing on these paths reads it back. */
   private readonly sessionId = randomUUID();
@@ -129,7 +132,15 @@ export class EagleImportWorkerService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
     this.stopping = false;
-    this.tickHandle ??= setInterval(() => this.tick(), EAGLE_IMPORT_TICK_MS);
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
+    this.tickHandle ??= setInterval(() => {
+      if (this.skipsRemaining > 0) {
+        this.skipsRemaining--;
+        return;
+      }
+      this.tick();
+    }, EAGLE_IMPORT_TICK_MS);
     this.tick();
   }
 
@@ -145,24 +156,56 @@ export class EagleImportWorkerService {
     await this.active;
   }
 
+  @OnEvent({ name: 'EagleImportWake', workers: [FrameleafWorker.Microservices], server: true })
+  onEagleImportWake() {
+    this.wakeGeneration++;
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
+    this.tick();
+  }
+
   /** Never overlaps itself: a tick that finds work in hand does nothing. */
   tick() {
     if (this.active || this.stopping) {
       return;
     }
+    this.skipsRemaining = 0;
     this.active = this.drain()
-      .catch((error) => this.logger.warn(`Eagle import worker failed: ${String(error)}`))
+      .catch((error) => {
+        this.idleStep = 0;
+        this.logger.warn(`Eagle import worker failed: ${String(error)}`);
+      })
       .finally(() => {
         this.active = undefined;
       });
   }
 
   async drain(): Promise<void> {
+    let claimedAny = false;
     while (!this.stopping) {
+      const startGeneration = this.wakeGeneration;
       const row = await this.repository.claim(this.workerId, EAGLE_IMPORT_LEASE_MS);
       if (!row) {
+        // Keep the 5 s cadence while any Eagle import is running/stopping (so an expired lease from another
+        // worker is recovered promptly) and recheck `wakeGeneration` after the query resolves.
+        const hasUnfinished = (await this.repository.hasUnfinished?.()) ?? false;
+        if (this.wakeGeneration !== startGeneration) {
+          this.idleStep = 0;
+          this.skipsRemaining = 0;
+          continue;
+        }
+        if (claimedAny || hasUnfinished) {
+          this.idleStep = 0;
+          this.skipsRemaining = 0;
+        } else {
+          this.idleStep = Math.min(this.idleStep + 1, 4);
+          // Back off from 5 s up to 60 s (12 * 5 s) only when no Eagle import is active or stopping.
+          // New/restarted imports wake this worker immediately via `EagleImportWake`.
+          this.skipsRemaining = Math.min(2 ** this.idleStep, 12) - 1;
+        }
         return;
       }
+      claimedAny = true;
       await this.run(row);
     }
   }

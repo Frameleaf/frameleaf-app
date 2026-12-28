@@ -110,6 +110,14 @@ export class PhotoLocationsRepository {
     return rows[0];
   }
 
+  /** Whether any active, waiting, or cleanup-pending location scan exists (even if its nextAttemptAt is in the future). */
+  async hasUnfinished(): Promise<boolean> {
+    const { rows } = await sql<{ id: string }>`SELECT id FROM photo_location_scan
+      WHERE status = ANY(${[...LOCATION_ACTIVE_STATUSES]}::text[]) OR state @> '{"cleanupPending":true}'
+      LIMIT 1`.execute(this.db);
+    return rows.length > 0;
+  }
+
   async renew(id: string, token: string) {
     const result = await this.db
       .updateTable('photo_location_scan')

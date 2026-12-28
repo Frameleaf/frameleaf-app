@@ -15,7 +15,7 @@ import {
 } from 'src/utils/model-download-key.js';
 
 /** How often each server process reads the saved key again, so a change reaches every worker soon. */
-const RELOAD_MS = 10_000;
+const RELOAD_MS = 60_000;
 
 /**
  * Settings → Computers → Advanced → Connections → Faster model downloads (FL-1825). Keeps the optional
@@ -28,11 +28,14 @@ export class ModelDownloadKeyService extends BaseService {
   /** Bumped by Save and Remove, so a background read that started earlier never undoes them. */
   private generation = 0;
   private reloading = false;
+  private reloadPending = false;
+  private stopped = false;
   /** Replaced in tests; the one outbound call this feature makes. */
   check: (key: string) => Promise<ModelDownloadKeyCheck> = (key) => checkModelDownloadKey(key);
 
   @OnEvent({ name: 'AppBootstrap' })
   async onBootstrap() {
+    this.stopped = false;
     await this.reload();
     this.timer = setInterval(() => void this.reload(), RELOAD_MS);
     this.timer.unref();
@@ -40,6 +43,8 @@ export class ModelDownloadKeyService extends BaseService {
 
   @OnEvent({ name: 'AppShutdown' })
   onShutdown() {
+    this.stopped = true;
+    this.reloadPending = false;
     if (this.timer) {
       clearInterval(this.timer);
     }
@@ -67,6 +72,7 @@ export class ModelDownloadKeyService extends BaseService {
     await this.systemMetadataRepository.set(SystemMetadataKey.ModelDownloadKey, next);
     this.generation++;
     this.machineLearningRepository.setModelDownloadKey(key);
+    this.websocketRepository.serverSend('ModelDownloadKeyChanged');
     this.logger.log('A Hugging Face key for model downloads was saved');
     return toDto(next);
   }
@@ -75,6 +81,12 @@ export class ModelDownloadKeyService extends BaseService {
     await this.systemMetadataRepository.delete(SystemMetadataKey.ModelDownloadKey);
     this.generation++;
     this.machineLearningRepository.setModelDownloadKey(null);
+    this.websocketRepository.serverSend('ModelDownloadKeyChanged');
+  }
+
+  @OnEvent({ name: 'ModelDownloadKeyChanged', server: true })
+  async onModelDownloadKeyChanged(): Promise<void> {
+    await this.reload(true);
   }
 
   /**
@@ -83,16 +95,27 @@ export class ModelDownloadKeyService extends BaseService {
    * and a key last checked an hour or more ago is checked again, so a revoked key stops being used
    * without anyone opening Settings.
    */
-  private async reload() {
+  private async reload(force = false) {
     // One read at a time per process: a slow Hugging Face check never overlaps the next tick's read.
     if (this.reloading) {
+      if (force) {
+        this.reloadPending = true;
+      }
       return;
     }
     this.reloading = true;
     try {
       const generation = this.generation;
       const before = await this.stored();
-      await this.refresh();
+      if (!before) {
+        if (generation === this.generation) {
+          this.machineLearningRepository.setModelDownloadKey(null);
+        }
+        return;
+      }
+      if (Date.now() - Date.parse(before.checkedAt) >= MODEL_DOWNLOAD_KEY_RECHECK_MS) {
+        await this.refresh();
+      }
       const hash = await this.keyedHash();
       // The key is decided from the record as it is now, after any check: a Save, Remove or "refused"
       // written here or in another server process while this read ran wins, and nothing is applied when
@@ -108,6 +131,10 @@ export class ModelDownloadKeyService extends BaseService {
       this.logger.warn(`Could not read the model download key: ${error}`);
     } finally {
       this.reloading = false;
+      if (this.reloadPending && !this.stopped) {
+        this.reloadPending = false;
+        void this.reload();
+      }
     }
   }
 

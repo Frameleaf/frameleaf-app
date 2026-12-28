@@ -10,6 +10,7 @@ import { coordinate } from 'src/workers/queue-coordinator.js';
 const fixture = vi.hoisted(() => ({
   port: undefined as (EventEmitter & { postMessage: (message: QueueDispatch) => void }) | undefined,
   wake: undefined as (() => void) | undefined,
+  subscribed: false,
   store: {
     initialize: vi.fn(),
     heartbeat: vi.fn(),
@@ -51,7 +52,11 @@ vi.mock('src/queue/run-summary.js', () => ({
 vi.mock('src/queue/notifications.js', () => ({
   queueNotifications: (_client: unknown, wake: () => void) => {
     fixture.wake = wake;
-    return { connect: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
+    return {
+      isSubscribed: () => fixture.subscribed,
+      connect: vi.fn(),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
   },
 }));
 
@@ -67,6 +72,7 @@ const visits = () => fixture.store.claim.mock.calls.map(([queue]) => queue as st
 describe('coordinator capacity admission', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    fixture.subscribed = false;
     fixture.store.deadlines.mockResolvedValue([]);
     fixture.store.claim.mockResolvedValue([]);
     fixture.store.queuesWithUnfinishedWork.mockResolvedValue(coordinatorData.queues);
@@ -625,5 +631,109 @@ describe('coordinator capacity admission', () => {
     fixture.store.queuesWithFrontWork.mockResolvedValue([QueueName.ImageDescription]);
     fixture.port!.emit('message', { type: 'settled', id: QueueName.FaceDetection });
     await vi.waitFor(() => expect(fixture.store.claim).toHaveBeenCalledWith(QueueName.ImageDescription, 'worker', 1));
+  });
+
+  it('skips deadlines and front-work probes and backs off idle scans when LISTEN is active', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue([]);
+    await coordinate(coordinatorData);
+    // Idle startup has no active jobs, so deadlines is never queried.
+    expect(fixture.store.deadlines).not.toHaveBeenCalled();
+
+    fixture.store.queuesWithUnfinishedWork.mockClear();
+    fixture.store.queuesWithFrontWork.mockClear();
+    fixture.store.claim.mockClear();
+
+    // First idle tick backs off to 2 * scan (10 s); at 5 s no tick runs.
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.scan);
+    expect(fixture.store.queuesWithUnfinishedWork).not.toHaveBeenCalled();
+
+    // At 10 s the tick runs once, sees zero unfinished queues, and skips queuesWithFrontWork.
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.scan);
+    expect(fixture.store.queuesWithUnfinishedWork).toHaveBeenCalledOnce();
+    expect(fixture.store.queuesWithFrontWork).not.toHaveBeenCalled();
+    expect(fixture.store.deadlines).not.toHaveBeenCalled();
+
+    // A LISTEN wake bypasses the idle backoff immediately and dispatches work.
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValueOnce(['deep']);
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'woken', queue: 'deep', deadlineMs: 60_000 }]);
+    fixture.wake!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({
+      type: 'execute',
+      claim: { id: 'woken', queue: 'deep', deadlineMs: 60_000 },
+    });
+  });
+
+  it('does not back off after an empty full reconciliation while delayed unfinished work remains', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    // Delayed job exists in 'deep' (unfinished, not yet claimable on startup reconcile).
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue(['deep']);
+    fixture.store.claim.mockResolvedValue([]);
+    await coordinate(coordinatorData);
+    fixture.store.claim.mockClear();
+
+    // Job becomes claimable at 5 s (the first scan interval): coordinator must dispatch at 5 s, not 10 s.
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'delayed-1', queue: 'deep', deadlineMs: 60_000 }]);
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.scan);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({
+      type: 'execute',
+      claim: { id: 'delayed-1', queue: 'deep', deadlineMs: 60_000 },
+    });
+  });
+
+  it('keeps expired-claim recovery on the 30-second cadence while housekeeping backs off to 120 seconds when idle', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue([]);
+    fixture.store.recoverExpired.mockResolvedValue(0);
+
+    await coordinate(coordinatorData);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(1);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(1);
+
+    // Advance 30 s: recovery must run again on its normal 30 s cadence even with local active.size === 0,
+    // while heavier housekeeping remains backed off until 120 s.
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.sweep);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(2);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(1);
+
+    // Advance another 90 s (120 s total since startup): recovery runs at 60 s, 90 s, 120 s and housekeeping runs at 120 s.
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(5);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps 30-second recovery on schedule across skipped dispatch scans and does not back off immediately after an empty NOTIFY wake', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue([]);
+    fixture.store.recoverExpired.mockResolvedValue(0);
+
+    await coordinate(coordinatorData);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(1);
+
+    // A best-effort NOTIFY arrives at 29 s before the producer transaction commits (empty at 29 s).
+    await vi.advanceTimersByTimeAsync(29_000);
+    fixture.wake!();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // At 30 s (the next 5 s scan): recovery MUST run right on its 30 s schedule AND the periodic scan MUST NOT be skipped.
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValueOnce(['deep']);
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'post-commit', queue: 'deep', deadlineMs: 60_000 }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(2);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({
+      type: 'execute',
+      claim: { id: 'post-commit', queue: 'deep', deadlineMs: 60_000 },
+    });
   });
 });
