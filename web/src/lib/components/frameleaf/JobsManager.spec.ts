@@ -271,7 +271,6 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
 
   it('pauses everything after its review, leaving out what the server never pauses', async () => {
     queues.list = [queue(QueueName.ThumbnailGeneration, { active: 2 }), queue(QueueName.BackgroundTask, { active: 1 })];
-    vi.mocked(updateQueue).mockResolvedValue(queue(QueueName.ThumbnailGeneration, {}, true));
     render(JobsManager);
 
     await fireEvent.click(screen.getByRole('button', { name: 'Pause everything' }));
@@ -279,11 +278,8 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     expect(within(review).getByText('1 item')).toBeInTheDocument();
     await fireEvent.click(within(review).getByRole('button', { name: 'Pause everything' }));
 
-    await waitFor(() => expect(updateQueue).toHaveBeenCalledTimes(1));
-    expect(updateQueue).toHaveBeenCalledWith({
-      name: QueueName.ThumbnailGeneration,
-      queueUpdateDto: { isPaused: true },
-    });
+    await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: true } }));
+    expect(updateQueue).not.toHaveBeenCalled();
   });
 
   it('pauses a queue after its review', async () => {
