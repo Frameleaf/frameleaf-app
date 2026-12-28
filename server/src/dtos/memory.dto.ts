@@ -4,6 +4,7 @@ import { Memory, MemoryExport } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import { PlaceNamesLocalizedSchema } from 'src/dtos/exif.dto.js';
 import { LandmarkSummarySchema } from 'src/dtos/landmark.dto.js';
 import { StudioExportResolutionSchema } from 'src/dtos/studio-export.dto.js';
 import {
@@ -426,6 +427,23 @@ export const MemoryExportResponseSchema = z
   })
   .meta({ id: 'MemoryExportResponseDto' });
 
+const MemoryStopResponseSchema = z
+  .object({
+    id: z.uuidv4().describe("The photo or video that shows the stop, the best of the memory's there"),
+    latitude: z.number().meta({ format: 'double' }).describe("Latitude of the items' centre"),
+    longitude: z.number().meta({ format: 'double' }).describe("Longitude of the items' centre"),
+    city: z.string().nullable().describe('City name'),
+    state: z.string().nullable().describe('State/Province name'),
+    country: z.string().nullable().describe('Country name'),
+    placeNamesLocalized: PlaceNamesLocalizedSchema.optional().describe(
+      'City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise',
+    ),
+    startAt: z.string().meta({ format: 'date-time' }).describe('Local time of the first item there, encoded as UTC'),
+    endAt: z.string().meta({ format: 'date-time' }).describe('Local time of the last item there, encoded as UTC'),
+    assetIds: z.array(z.uuidv4()).describe("The memory's items there, in the order they were taken"),
+  })
+  .meta({ id: 'MemoryStopResponseDto' });
+
 // ============================================================================
 // DTO Classes
 // ============================================================================
@@ -435,6 +453,7 @@ export class MemoryUpdateDto extends createZodDto(MemoryUpdateSchema) {}
 export class MemoryCreateDto extends createZodDto(MemoryCreateSchema) {}
 export class MemoryStatisticsResponseDto extends createZodDto(MemoryStatisticsResponseSchema) {}
 export class MemoryResponseDto extends createZodDto(MemoryResponseSchema) {}
+export class MemoryStopResponseDto extends createZodDto(MemoryStopResponseSchema) {}
 export class MemoryOccasionsStatusDto extends createZodDto(MemoryOccasionsStatusSchema) {}
 export class MemoryShowLessDto extends createZodDto(MemoryShowLessSchema) {}
 export class MemoryShowLessResponseDto extends createZodDto(MemoryShowLessResponseSchema) {}

@@ -18,6 +18,15 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetType, AssetVisibility, LibraryScope, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import {
+  type PlaceScope,
+  getCloseByAttractions,
+  getLandmark,
+  getLandmarkOutlines,
+  getPlace,
+  getPlaceHighlights,
+  getThenAndNow,
+} from 'src/repositories/internal/place-queries.js';
+import {
   LandmarkPassState,
   advanceLandmarkPass,
   inferLandmarks,
@@ -718,6 +727,48 @@ export class MapRepository {
     return { country, state: null, city: null };
   }
 
+  // -------------------------------------------------------------------------
+  // Places page (FL-2488)
+  // -------------------------------------------------------------------------
+
+  @GenerateSql({ params: [{ west: 170, south: -10, east: -170, north: 10 }, 0.1] })
+  getLandmarkOutlines(area: MapArea, minDegrees: number) {
+    return getLandmarkOutlines(this.db, area, minDegrees);
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, {}, { take: 10 }] })
+  getCloseByAttractions(
+    ownerId: string,
+    options: HiddenContentQueryOptions,
+    search: Parameters<typeof getCloseByAttractions>[3],
+  ) {
+    return getCloseByAttractions(this.db, ownerId, options, search);
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, {}] })
+  getPlaceHighlights(
+    ownerId: string,
+    options: HiddenContentQueryOptions,
+    home?: { latitude: number; longitude: number },
+  ) {
+    return getPlaceHighlights(this.db, ownerId, options, home);
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, {}, { city: DummyValue.STRING, country: DummyValue.STRING }] })
+  getPlace(ownerId: string, options: HiddenContentQueryOptions, scope: PlaceScope) {
+    return getPlace(this.db, ownerId, options, scope);
+  }
+
+  @GenerateSql({ params: ['Q1'] })
+  getLandmark(id: string) {
+    return getLandmark(this.db, id);
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, {}, undefined, 10] })
+  getThenAndNow(ownerId: string, options: HiddenContentQueryOptions, scope: PlaceScope | undefined, take: number) {
+    return getThenAndNow(this.db, ownerId, options, scope, take);
+  }
+
   /** Lists an account's named places sorted case-insensitively by name. */
   @GenerateSql({ params: [DummyValue.UUID] })
   getUserPlaces(ownerId: string) {
@@ -920,6 +971,8 @@ export class MapRepository {
         'asset_exif.city',
         'asset_exif.state',
         'asset_exif.country',
+        'asset_exif.altitude',
+        'asset_exif.imageDirection',
         'asset.originalFileName',
         'asset.type',
         formatUtcIso('asset.fileCreatedAt').as('fileCreatedAt'),

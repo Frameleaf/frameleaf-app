@@ -69,6 +69,14 @@ export const ExifResponseSchema = z
       .nullable()
       .optional()
       .describe('Reported horizontal GPS accuracy in metres'),
+    altitude: doubleField()
+      .nullable()
+      .optional()
+      .describe('Metres above sea level, below when negative. Absent when the file does not say'),
+    imageDirection: doubleField()
+      .nullable()
+      .optional()
+      .describe('Which way the camera faced, in degrees clockwise from north. Absent when the file does not say'),
     city: nullishStringField('City name'),
     state: nullishStringField('State/province name'),
     country: nullishStringField('Country name'),
@@ -126,6 +134,8 @@ export function mapExif(entity: MaybeDehydrated<Exif>): ExifResponseDto {
     latitude: entity.latitude,
     longitude: entity.longitude,
     gpsAccuracyM: entity.gpsAccuracyM ?? undefined,
+    altitude: entity.altitude ?? undefined,
+    imageDirection: entity.imageDirection ?? undefined,
     city: entity.city,
     state: entity.state,
     country: entity.country,

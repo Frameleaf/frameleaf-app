@@ -1,0 +1,421 @@
+import { Kysely } from 'kysely';
+import { AssetLockReason, AssetType, AssetVisibility, MemoryType } from 'src/enum.js';
+import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MapRepository } from 'src/repositories/map.repository.js';
+import { MemoryRepository } from 'src/repositories/memory.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
+import { DB } from 'src/schema/index.js';
+import { MapService } from 'src/services/map.service.js';
+import { MemoryService } from 'src/services/memory.service.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
+import { getActiveForkKyselyDB as getKyselyDB } from 'test/utils.js';
+
+/** FL-2488: what the Places page shows, and that nothing hidden from the session shapes any of it. */
+
+let db: Kysely<DB>;
+
+const real = [
+  AccessRepository,
+  AssetRepository,
+  ConfigRepository,
+  MapRepository,
+  MemoryRepository,
+  PersonRepository,
+  SystemMetadataRepository,
+  UserRepository,
+];
+
+const setup = async () => {
+  const map = newMediumService(MapService, { database: db, real, mock: [LoggingRepository] });
+  const memory = newMediumService(MemoryService, { database: db, real, mock: [LoggingRepository] });
+  const { ctx } = map;
+  const { user } = await ctx.newUser();
+  const auth = factory.auth({ user, session: { hasElevatedPermission: false } });
+  const unlocked = factory.auth({ user, session: { hasElevatedPermission: true } });
+
+  type Photo = {
+    at: [latitude: number, longitude: number];
+    on?: string;
+    city?: string | null;
+    altitude?: number;
+    type?: AssetType;
+    visibility?: AssetVisibility;
+    deletedAt?: Date;
+    ownerId?: string;
+    looks?: number;
+  };
+  const photo = async ({ at, on = '2020-06-01', city = 'Calgary', altitude, looks, ...asset }: Photo) => {
+    const date = new Date(on.length === 10 ? `${on}T12:00:00.000Z` : on);
+    const created = await ctx.newAsset({ ownerId: user.id, fileCreatedAt: date, localDateTime: date, ...asset });
+    const { id } = created.asset;
+    await ctx.newExif({
+      assetId: id!,
+      latitude: at[0],
+      longitude: at[1],
+      altitude: altitude ?? null,
+      imageDirection: 90,
+      city,
+      state: null,
+      country: 'Canada',
+    });
+    if (looks !== undefined) {
+      const embedding = JSON.stringify([Math.cos(looks), Math.sin(looks), ...Array.from({ length: 766 }, () => 0)]);
+      await db.insertInto('smart_search').values({ assetId: id!, embedding }).execute();
+    }
+    return id!;
+  };
+  /** One of each kind of item an ordinary session must never see. */
+  const hiddenPhotos = async (extra: Photo) => {
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Secret' });
+    const ofPerson = await photo(extra);
+    await ctx.newAssetFace({ assetId: ofPerson, personGroupId: person.personGroupId });
+    const { user: other } = await ctx.newUser();
+    return {
+      locked: await photo({ ...extra, visibility: AssetVisibility.Locked }),
+      ofPerson,
+      trashed: await photo({ ...extra, deletedAt: new Date() }),
+      archived: await photo({ ...extra, visibility: AssetVisibility.Archive }),
+      others: await photo({ ...extra, ownerId: other.id }),
+      /** the ordinary session, with the person marked Locked */
+      auth: {
+        ...auth,
+        hiddenContent: { ...emptyHiddenContentFilter(user.id), personIds: [person.personGroupId] },
+      },
+    };
+  };
+  return { sut: map.sut, memories: memory.sut, ctx, user, auth, unlocked, photo, hiddenPhotos };
+};
+
+const landmark = async (
+  id: string,
+  [latitude, longitude]: [number, number],
+  { rank = 10, size, names = {} }: { rank?: number; size?: number; names?: Record<string, string> } = {},
+) => {
+  await db
+    .insertInto('landmark')
+    .values({ id, name: `Place ${id}`, names, kind: 'park', latitude, longitude, radiusM: 1000, rank })
+    .execute();
+  if (size) {
+    const [w, s, e, n] = [longitude - size, latitude - size, longitude + size, latitude + size];
+    await db
+      .insertInto('landmark_area')
+      .values({ landmarkId: id, area: `((${w},${s}),(${e},${s}),(${e},${n}),(${w},${n}))` })
+      .execute();
+  }
+};
+
+const home: [number, number] = [51.05, -114.07];
+const banff: [number, number] = [51.18, -115.57];
+const far: [number, number] = [-33.86, 151.21];
+
+describe('Places page (FL-2488)', () => {
+  beforeEach(async () => {
+    db = await getKyselyDB();
+  });
+
+  afterEach(async () => {
+    await db.destroy();
+  });
+
+  it('gives markers the altitude and the way the camera faced', async () => {
+    const { sut, auth, photo } = await setup();
+    await photo({ at: home, altitude: 1045 });
+
+    const [marker] = await sut.getMapMarkers(auth, {});
+    expect(marker).toMatchObject({ altitude: 1045, imageDirection: 90 });
+  });
+
+  describe('highlights', () => {
+    it('measures from the area with the most photos, and says so', async () => {
+      const { sut, auth, photo } = await setup();
+      await photo({ at: home, on: '2019-01-01' });
+      await photo({ at: home, on: '2019-01-02', altitude: 1100 });
+      const newest = await photo({ at: banff, on: '2021-01-01', city: 'Banff', altitude: 2300 });
+      const farthest = await photo({ at: far, on: '2018-01-01', city: 'Sydney', altitude: 5 });
+
+      const result = await sut.getHighlights(auth);
+      expect(result).toMatchObject({
+        measuredFrom: { kind: 'most-photos', name: 'Calgary' },
+        highest: { assetId: newest, altitude: 2300 },
+        farthest: { assetId: farthest, city: 'Sydney' },
+        newest: { assetId: newest, city: 'Banff' },
+      });
+      expect(result.farthest!.distance).toBeGreaterThan(13_000_000);
+    });
+
+    it('measures from the place named Home, and leaves out a farthest photo that is near', async () => {
+      const { sut, ctx, auth, user, photo } = await setup();
+      await ctx
+        .get(MapRepository)
+        .createUserPlace({ ownerId: user.id, name: 'home', latitude: far[0], longitude: far[1], radiusMeters: 100 });
+      const kept = await photo({ at: home });
+      await photo({ at: home });
+      await photo({ at: far, city: 'Sydney' });
+
+      const result = await sut.getHighlights(auth);
+      expect(result.measuredFrom).toEqual({ kind: 'home', name: 'home', latitude: far[0], longitude: far[1] });
+      expect(result.farthest!.city).toBe('Calgary');
+
+      await db.updateTable('asset').set({ deletedAt: new Date() }).where('id', '!=', kept).execute();
+      await db.updateTable('user_place').set({ latitude: home[0], longitude: home[1] }).execute();
+      expect((await sut.getHighlights(auth)).farthest).toBeNull();
+    });
+
+    it('is not shaped by hidden photos, and follows the unlocked session', async () => {
+      const { sut, unlocked, photo, hiddenPhotos } = await setup();
+      const only = await photo({ at: home, on: '2019-01-01', altitude: 1000 });
+      const { auth, locked } = await hiddenPhotos({ at: far, on: '2022-01-01', city: 'Sydney', altitude: 9000 });
+
+      expect(await sut.getHighlights(auth)).toMatchObject({
+        measuredFrom: { kind: 'most-photos', name: 'Calgary' },
+        highest: { assetId: only, altitude: 1000 },
+        farthest: null,
+        newest: null,
+      });
+
+      await db.deleteFrom('asset_face').execute();
+      await db.updateTable('asset').set({ deletedAt: new Date() }).where('id', 'not in', [only, locked]).execute();
+      expect(await sut.getHighlights(unlocked)).toMatchObject({ highest: { assetId: locked } });
+    });
+
+    it('answers an empty library', async () => {
+      const { sut, auth } = await setup();
+      expect(await sut.getHighlights(auth)).toEqual({
+        measuredFrom: null,
+        highest: null,
+        farthest: null,
+        newest: null,
+      });
+    });
+  });
+
+  describe('outlines', () => {
+    it('returns what is in view and large enough to see, across 180 degrees too', async () => {
+      const { sut } = await setup();
+      await landmark('Q1', [0, 10], { size: 1 });
+      await landmark('Q2', [0, 179.5], { size: 0.4 });
+      await landmark('Q3', [0, 40], { size: 1 });
+      await landmark('Q4', [0, 10], { size: 0.0001 });
+      const ids = async (west: number, east: number, zoom: number) =>
+        (await sut.getOutlines({ west, east, south: -5, north: 5, zoom })).outlines.map(({ id }) => id);
+
+      expect(await ids(5, 15, 6)).toEqual(['Q1']);
+      expect(await ids(5, 15, 18)).toEqual(expect.arrayContaining(['Q1', 'Q4']));
+      expect(await ids(170, -170, 6)).toEqual(['Q2']);
+
+      const { attribution, outlines } = await sut.getOutlines({ west: 5, east: 15, south: -5, north: 5, zoom: 6 });
+      expect(attribution).toBe('Outlines © OpenStreetMap contributors');
+      expect(outlines[0].areas[0]).toHaveLength(5);
+      expect(outlines[0].areas[0][0]).toEqual(outlines[0].areas[0].at(-1));
+    });
+  });
+
+  describe('attractions', () => {
+    it('lists the best known without photos, with the distance, and finds others by name', async () => {
+      const { sut, auth, photo } = await setup();
+      await landmark('Q1', [51.05, -114.07], { rank: 99 });
+      await landmark('Q2', [51.05, -114.27], { rank: 5 });
+      await landmark('Q3', [51.05, -114.37], { rank: 50, size: 0.05 });
+      await landmark('Q4', far, { rank: 500, names: { fr: 'Opéra' } });
+      await photo({ at: home });
+
+      const near = await sut.getAttractions(auth, { take: 6 });
+      expect(near.map(({ id }) => id)).toEqual(['Q3', 'Q2']);
+      expect(near[0].distance).toBeGreaterThan(17_000);
+      expect(near[0].distance).toBeLessThan(18_000);
+      expect(near[1].distance).toBeGreaterThan(12_500);
+      expect(near[1].distance).toBeLessThan(13_500);
+
+      const named = await sut.getAttractions(auth, { name: 'opera', take: 6 });
+      expect(named.map(({ id }) => id)).toEqual(['Q4']);
+      expect(named[0].distance).toBeGreaterThan(13_000_000);
+      expect(await sut.getAttractions(auth, { name: 'place q1', take: 6 })).toEqual([]);
+      expect(await sut.getAttractions(auth, { name: '%', take: 6 })).toEqual([]);
+    });
+
+    it('treats an attraction with only hidden photos as one without, and measures from none of them', async () => {
+      const { sut, unlocked, photo, hiddenPhotos } = await setup();
+      await landmark('Q1', banff, { rank: 99 });
+      const { auth, ofPerson } = await hiddenPhotos({ at: banff });
+      expect(await sut.getAttractions(auth, { take: 6 })).toEqual([]);
+      expect(await sut.getAttractions(auth, { name: 'q1', take: 6 })).toMatchObject([{ id: 'Q1', distance: null }]);
+
+      await photo({ at: [51.18, -115.3] });
+      const [found] = await sut.getAttractions(auth, { take: 6 });
+      expect(found.id).toBe('Q1');
+      expect(found.distance).toBeGreaterThan(17_000);
+
+      await db.deleteFrom('asset').where('id', '=', ofPerson).execute();
+      expect(await sut.getAttractions(unlocked, { take: 6 })).toEqual([]);
+    });
+  });
+
+  describe('one place', () => {
+    it('answers alike for a landmark, a town and a named place', async () => {
+      const { sut, ctx, auth, user, photo } = await setup();
+      await landmark('Q1', banff, { rank: 99 });
+      const first = await photo({ at: banff, on: '2019-05-01', city: 'Banff', altitude: 1400 });
+      const second = await photo({ at: banff, on: '2019-05-03', city: 'Banff', altitude: 2300 });
+      const third = await photo({ at: banff, on: '2021-05-03', city: 'Banff' });
+      await photo({ at: home });
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Ana' });
+      const { person: unnamed } = await ctx.newPerson({ ownerId: user.id, name: '' });
+      const { person: hidden } = await ctx.newPerson({ ownerId: user.id, name: 'Hidden', isHidden: true });
+      for (const { personGroupId } of [person, person, unnamed, hidden]) {
+        await ctx.newAssetFace({ assetId: first, personGroupId });
+      }
+      const named = await ctx.get(MapRepository).createUserPlace({
+        ownerId: user.id,
+        name: 'Cabin',
+        latitude: banff[0],
+        longitude: banff[1],
+        radiusMeters: 100,
+      });
+      await db
+        .insertInto('asset_location_insight')
+        .values([
+          {
+            assetId: first,
+            latitude: banff[0],
+            longitude: banff[1],
+            insight: { placeId: 'x', name: 'Fairmont', relation: 'at' } as never,
+          },
+          {
+            assetId: second,
+            latitude: 1,
+            longitude: 1,
+            insight: { placeId: 'y', name: 'Moved since', relation: 'at' } as never,
+          },
+        ])
+        .execute();
+
+      const expected = {
+        assetCount: 3,
+        firstTakenAt: '2019-05-01T12:00:00.000Z',
+        lastTakenAt: '2021-05-03T12:00:00.000Z',
+        lowest: 1400,
+        highest: 2300,
+        visits: [
+          { startDate: '2021-05-03', endDate: '2021-05-03', assetCount: 1, assetIds: [third] },
+          { startDate: '2019-05-01', endDate: '2019-05-03', assetCount: 2, assetIds: [first, second] },
+        ],
+        people: [{ id: person.personGroupId, name: 'Ana', assetCount: 1 }],
+        stops: [{ name: 'Fairmont', relation: 'at', assetCount: 1, coverAssetId: first }],
+      };
+      const towns = [{ city: 'Banff', assetCount: 3 }];
+      const landmarks = [{ id: 'Q1', assetCount: 3 }];
+      const byLandmark = await sut.getPlace(auth, { landmarkId: 'Q1' });
+      expect(byLandmark).toMatchObject({ ...expected, name: 'Place Q1', towns, landmarks: [] });
+      const byName = await sut.getPlace(auth, { namedPlaceId: named.id });
+      expect(byName).toMatchObject({ ...expected, name: 'Cabin', towns, landmarks });
+      const byTown = await sut.getPlace(auth, { city: 'Banff', country: 'Canada' });
+      expect(byTown).toMatchObject({ ...expected, name: 'Banff', towns: [], landmarks });
+      expect(await sut.getPlace(auth, { city: 'Banff', country: 'Scotland' })).toMatchObject({ assetCount: 0 });
+
+      const stranger = factory.auth({ user: (await ctx.newUser()).user });
+      await expect(sut.getPlace(stranger, { namedPlaceId: named.id })).rejects.toThrow('Place not found');
+      await expect(sut.getPlace(auth, { landmarkId: 'Q404' })).rejects.toThrow('Place not found');
+    });
+
+    it('counts and shows nothing hidden', async () => {
+      const { sut, unlocked, hiddenPhotos } = await setup();
+      await landmark('Q1', banff);
+      const { auth, locked } = await hiddenPhotos({ at: banff, city: 'Banff', altitude: 2000 });
+      for (const place of [{ city: 'Banff' }, { landmarkId: 'Q1' }]) {
+        expect(await sut.getPlace(auth, place)).toMatchObject({
+          assetCount: 0,
+          coverAssetId: null,
+          firstTakenAt: null,
+          lowest: null,
+          highest: null,
+          bounds: null,
+          visits: [],
+          people: [],
+          towns: [],
+          landmarks: [],
+          stops: [],
+        });
+        // unlocked: the Locked photo and the one of the person marked Locked
+        const revealed = await sut.getPlace(unlocked, place);
+        expect(revealed.assetCount).toBe(2);
+        expect(revealed.visits[0].assetIds).toContain(locked);
+      }
+    });
+  });
+
+  describe('then and now', () => {
+    it('pairs photos of one spot ten years apart, the most alike', async () => {
+      const { sut, auth, photo } = await setup();
+      const then = await photo({ at: home, on: '2008-07-01', looks: 0 });
+      await photo({ at: home, on: '2009-07-01', looks: 1.4 });
+      const now = await photo({ at: home, on: '2021-07-01', looks: 0.1 });
+      await photo({ at: home, on: '2022-07-01', looks: 3 });
+      await photo({ at: home, on: '2023-07-01', looks: 0, type: AssetType.Video });
+      // near in time, or far apart
+      await photo({ at: banff, on: '2015-01-01', city: 'Banff' });
+      await photo({ at: banff, on: '2021-01-01', city: 'Banff' });
+
+      const pairs = await sut.getThenAndNow(auth, { take: 10 });
+      expect(pairs).toHaveLength(1);
+      expect(pairs[0]).toMatchObject({
+        then: { assetId: then, localDateTime: '2008-07-01T12:00:00.000Z' },
+        now: { assetId: now, localDateTime: '2021-07-01T12:00:00.000Z' },
+        years: 13,
+        distance: 0,
+        city: 'Calgary',
+      });
+      expect(await sut.getThenAndNow(auth, { city: 'Banff', take: 10 })).toEqual([]);
+      expect(await sut.getThenAndNow(auth, { city: 'Calgary', take: 10 })).toHaveLength(1);
+    });
+
+    it('never uses a hidden photo', async () => {
+      const { sut, unlocked, photo, hiddenPhotos } = await setup();
+      await photo({ at: home, on: '2008-07-01' });
+      const { auth, locked, ofPerson } = await hiddenPhotos({ at: home, on: '2021-07-01' });
+      expect(await sut.getThenAndNow(auth, { take: 10 })).toEqual([]);
+
+      await db.deleteFrom('asset').where('id', '=', ofPerson).execute();
+      expect(await sut.getThenAndNow(unlocked, { take: 10 })).toMatchObject([{ now: { assetId: locked } }]);
+    });
+  });
+
+  describe('stops of a trip', () => {
+    it('follows the memory, and is gone when the memory is', async () => {
+      const { memories, ctx, auth, user, photo } = await setup();
+      const ids = [
+        await photo({ at: home, on: '2020-06-01T08:00:00.000Z' }),
+        await photo({ at: banff, on: '2020-06-01T10:00:00.000Z', city: 'Banff' }),
+        await photo({ at: [51.2, -115.57], on: '2020-06-01T11:00:00.000Z', city: 'Banff' }),
+        await photo({ at: home, on: '2020-06-02T10:00:00.000Z' }),
+      ];
+      const { memory } = await ctx.newMemory({ ownerId: user.id, type: MemoryType.EventStory });
+      for (const assetId of ids) {
+        await ctx.newMemoryAsset({ memoryId: memory.id!, assetId });
+      }
+
+      const stops = await memories.getStops(auth, memory.id!);
+      expect(stops.map(({ city, assetIds }) => ({ city, assetIds }))).toEqual([
+        { city: 'Calgary', assetIds: [ids[0]] },
+        { city: 'Banff', assetIds: [ids[1], ids[2]] },
+        { city: 'Calgary', assetIds: [ids[3]] },
+      ]);
+      expect(stops[1].latitude).toBeCloseTo(51.19);
+      expect(stops[1].longitude).toBeCloseTo(-115.57);
+      expect(stops[1].startAt).toBe('2020-06-01T10:00:00.000Z');
+
+      const stranger = factory.auth({ user: (await ctx.newUser()).user });
+      await expect(memories.getStops(stranger, memory.id!)).rejects.toThrow();
+
+      await db.insertInto('asset_lock').values({ assetId: ids[1], reason: AssetLockReason.Marked }).execute();
+      const shown = await memories.getStops(auth, memory.id!).catch(() => []);
+      expect(shown.flatMap(({ assetIds }) => assetIds)).not.toContain(ids[1]);
+    });
+  });
+});
