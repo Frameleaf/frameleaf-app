@@ -43,10 +43,11 @@
   import ViewerTitle from '$lib/components/frameleaf/ViewerTitle.svelte';
   import LoadingDots from '$lib/components/LoadingDots.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
+  import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
-  import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
   import type { FullscreenControl } from '$lib/frameleaf/viewer/viewer-session.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -100,6 +101,16 @@
   }: NavBarProps = $props();
 
   const control = $derived<FullscreenControl>(fullscreenControl ?? (fullscreen ? 'exit' : 'enter'));
+
+  /** 2.0 Everyday keeps the bar short: Slideshow, Cast, Copy and Full screen are in More. A public link has no More. */
+  const compact = $derived(look.isV2 && !look.isAdvanced && !getSharedLink());
+
+  let moreMenu = $state<ButtonContextMenu>();
+  /** Opens the More menu where the photo was right-clicked; false when this viewer has no More menu. */
+  export const openMoreAt = (x: number, y: number) => {
+    moreMenu?.openAt(x, y);
+    return !!moreMenu;
+  };
 
   const { slideshowState } = slideshowStore;
   const slideshowPlaying = $derived($slideshowState === SlideshowState.PlaySlideshow);
@@ -197,6 +208,188 @@
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={paletteActions} />
 
+<!-- The tools, each once; the two looks put them in a different order. -->
+{#snippet shareTool()}
+  {#if !sharing}
+    <ActionButton action={assetActions.Share} />
+  {/if}
+{/snippet}
+
+{#snippet castTool()}
+  {#if !asset.isTrashed && asset.visibility !== AssetVisibility.Locked}
+    <ActionButton action={globalActions.Cast} />
+  {/if}
+{/snippet}
+
+{#snippet copyTool()}
+  <span class="fl-wide-only">
+    <ActionButton action={copyImageAction} />
+  </span>
+{/snippet}
+
+{#snippet sharedLinkTools()}
+  {#if activeSharedLink}
+    <ActionButton action={assetActions.SharedLinkDownload} />
+    <ActionButton action={assetActions.SendCopy} />
+  {/if}
+{/snippet}
+
+{#snippet favoriteTool()}
+  {#if !asset.isTrashed}
+    <ActionButton action={favoriteAction} />
+    {#if isEnabled(unfavoriteAction)}
+      <IconButton
+        color="secondary"
+        shape="round"
+        variant="ghost"
+        icon={unfavoriteAction.icon ?? mdiHeart}
+        aria-label={unfavoriteAction.title}
+        aria-pressed="true"
+        onclick={() => unfavoriteAction.onAction(unfavoriteAction)}
+      />
+    {/if}
+  {/if}
+{/snippet}
+
+{#snippet slideshowTool()}
+  {#if !asset.isTrashed}
+    <!-- Viewer rewrite: Slideshow beside Favourite; on a phone it stays in More (a public link has no More). -->
+    <span class:fl-roomy-only={!activeSharedLink} data-viewer-slideshow-tool>
+      <IconButton
+        color="secondary"
+        shape="round"
+        variant="ghost"
+        icon={slideshowPlaying ? mdiPause : mdiPlayCircleOutline}
+        aria-label={slideshowPlaying ? $t('frameleaf_viewer_pause_slideshow') : $t('frameleaf_viewer_play_slideshow')}
+        title={slideshowPlaying
+          ? $t('frameleaf_viewer_pause_slideshow_title')
+          : $t('frameleaf_viewer_play_slideshow_title')}
+        aria-pressed={slideshowPlaying}
+        disabled={!canPlay && !slideshowPlaying}
+        onclick={toggleSlideshow}
+      />
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet sharingTool()}
+  {#if sharing}
+    <span class="fl-sharing-tool" class:has-new={sharing.isNew} data-has-new={sharing.isNew || undefined}>
+      <IconButton
+        color="secondary"
+        shape="round"
+        variant="ghost"
+        icon={mdiAccountMultipleOutline}
+        aria-label={sharing.count > 0
+          ? $t('frameleaf_viewer_sharing_with_count', { values: { count: sharing.count } })
+          : $t('sharing')}
+        title={$t('sharing')}
+        aria-pressed={sharing.open}
+        data-viewer-sharing
+        onclick={sharing.onToggle}
+      />
+      {#if sharing.count > 0}
+        <span class="fl-sharing-badge" aria-hidden="true" data-testid="viewer-sharing-badge">{sharing.count}</span>
+      {/if}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet infoTool()}
+  {#if isEnabled(assetActions.Info)}
+    <IconButton
+      color="secondary"
+      shape="round"
+      variant="ghost"
+      icon={mdiInformationOutline}
+      aria-label={$t('frameleaf_viewer_information_heading')}
+      title={$t('frameleaf_viewer_information')}
+      aria-pressed={assetViewerManager.isShowDetailPanel}
+      data-viewer-info
+      onclick={() => assetActions.Info.onAction(assetActions.Info)}
+    />
+  {/if}
+{/snippet}
+
+{#snippet fullscreenTool()}
+  {#if onToggleFullscreen}
+    <!-- Desktop and iPad; a phone has it in More (a public link, with no More, keeps it here). -->
+    <span class:fl-roomy-only={!activeSharedLink}>
+      <IconButton
+        color="secondary"
+        shape="round"
+        variant="ghost"
+        icon={FULLSCREEN_ICON[control]}
+        aria-label={$t(FULLSCREEN_LABEL[control])}
+        title={$t(FULLSCREEN_LABEL[control])}
+        data-viewer-fullscreen
+        onclick={onToggleFullscreen}
+      />
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet filmstripTool()}
+  {#if activeSharedLink && canShowFilmstrip && canNavigateCollection}
+    <!-- A public link has no More menu, so its filmstrip switch is here. -->
+    <IconButton
+      color="secondary"
+      shape="round"
+      variant="ghost"
+      icon={mdiFilmstrip}
+      aria-label={filmstrip.shown ? $t('frameleaf_viewer_hide_filmstrip') : $t('frameleaf_viewer_show_filmstrip')}
+      title={filmstrip.shown
+        ? $t('frameleaf_viewer_hide_filmstrip_title')
+        : $t('frameleaf_viewer_show_filmstrip_title')}
+      aria-pressed={filmstrip.shown}
+      onclick={() => filmstrip.toggle()}
+    />
+  {/if}
+{/snippet}
+
+{#snippet createTool()}
+  {#if canCreateDerivative}
+    <CreateViewerMenu {asset} />
+  {/if}
+{/snippet}
+
+{#snippet deleteTool()}
+  {#if ownsAsset}
+    <DeleteAction {asset} {onAction} {preAction} {onUndoDelete} />
+  {/if}
+{/snippet}
+
+{#snippet moreTool()}
+  {#if !activeSharedLink}
+    <ButtonContextMenu
+      bind:this={moreMenu}
+      direction="left"
+      align="bottom-right"
+      offset={{ x: 0, y: 8 }}
+      color="secondary"
+      title={$t('frameleaf_viewer_more_actions')}
+      icon={mdiDotsHorizontal}
+      data-viewer-more
+      menuMaxHeightInset={150}
+      menuBottomInset={menuInset}
+    >
+      <ViewerMoreMenu
+        {asset}
+        {album}
+        {stack}
+        {preAction}
+        {onAction}
+        {canNavigateCollection}
+        {canShowFilmstrip}
+        {onToggleFullscreen}
+        {fullscreen}
+        fullscreenControl={control}
+        allTools={compact}
+      />
+    </ButtonContextMenu>
+  {/if}
+{/snippet}
+
 <div class="fl-viewer-header">
   <div class="fl-viewer-toolbar-probe" aria-hidden="true" bind:this={toolbarProbeEl}></div>
   <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -256,153 +449,44 @@
           {/snippet}
         </Tooltip>
       {/if}
-      {#if !sharing}
-        <ActionButton action={assetActions.Share} />
-      {/if}
-      {#if !asset.isTrashed}
-        <ActionButton action={globalActions.Cast} />
-      {/if}
-      <span class="fl-wide-only">
-        <ActionButton action={copyImageAction} />
-      </span>
-      {#if activeSharedLink}
-        <ActionButton action={assetActions.SharedLinkDownload} />
-        <ActionButton action={assetActions.SendCopy} />
-      {/if}
-      {#if !asset.isTrashed}
-        <ActionButton action={favoriteAction} />
-        {#if isEnabled(unfavoriteAction)}
-          <IconButton
-            color="secondary"
-            shape="round"
-            variant="ghost"
-            icon={unfavoriteAction.icon ?? mdiHeart}
-            aria-label={unfavoriteAction.title}
-            aria-pressed="true"
-            onclick={() => unfavoriteAction.onAction(unfavoriteAction)}
-          />
-        {/if}
-        <!-- Viewer rewrite: Slideshow beside Favourite; on a phone it stays in More (a public link has no More). -->
-        <span class:fl-roomy-only={!activeSharedLink} data-viewer-slideshow-tool>
-          <IconButton
-            color="secondary"
-            shape="round"
-            variant="ghost"
-            icon={slideshowPlaying ? mdiPause : mdiPlayCircleOutline}
-            aria-label={slideshowPlaying
-              ? $t('frameleaf_viewer_pause_slideshow')
-              : $t('frameleaf_viewer_play_slideshow')}
-            title={slideshowPlaying
-              ? $t('frameleaf_viewer_pause_slideshow_title')
-              : $t('frameleaf_viewer_play_slideshow_title')}
-            aria-pressed={slideshowPlaying}
-            disabled={!canPlay && !slideshowPlaying}
-            onclick={toggleSlideshow}
-          />
-        </span>
-      {/if}
-      {#if sharing}
-        <span class="fl-sharing-tool" class:has-new={sharing.isNew} data-has-new={sharing.isNew || undefined}>
-          <IconButton
-            color="secondary"
-            shape="round"
-            variant="ghost"
-            icon={mdiAccountMultipleOutline}
-            aria-label={sharing.count > 0
-              ? $t('frameleaf_viewer_sharing_with_count', { values: { count: sharing.count } })
-              : $t('sharing')}
-            title={$t('sharing')}
-            aria-pressed={sharing.open}
-            data-viewer-sharing
-            onclick={sharing.onToggle}
-          />
-          {#if sharing.count > 0}
-            <span class="fl-sharing-badge" aria-hidden="true" data-testid="viewer-sharing-badge">{sharing.count}</span>
-          {/if}
-        </span>
-      {/if}
-      {#if isEnabled(assetActions.Info)}
-        <IconButton
-          color="secondary"
-          shape="round"
-          variant="ghost"
-          icon={mdiInformationOutline}
-          aria-label={$t('frameleaf_viewer_information_heading')}
-          title={$t('frameleaf_viewer_information')}
-          aria-pressed={assetViewerManager.isShowDetailPanel}
-          data-viewer-info
-          onclick={() => assetActions.Info.onAction(assetActions.Info)}
-        />
-      {/if}
-      {#if onToggleFullscreen}
-        <!-- Desktop and iPad; a phone has it in More (a public link, with no More, keeps it here). -->
-        <span class:fl-roomy-only={!activeSharedLink}>
-          <IconButton
-            color="secondary"
-            shape="round"
-            variant="ghost"
-            icon={FULLSCREEN_ICON[control]}
-            aria-label={$t(FULLSCREEN_LABEL[control])}
-            title={$t(FULLSCREEN_LABEL[control])}
-            data-viewer-fullscreen
-            onclick={onToggleFullscreen}
-          />
-        </span>
-      {/if}
-      {#if activeSharedLink && canShowFilmstrip && canNavigateCollection}
-        <!-- A public link has no More menu, so its filmstrip switch is here. -->
-        <IconButton
-          color="secondary"
-          shape="round"
-          variant="ghost"
-          icon={mdiFilmstrip}
-          aria-label={$showFilmstrip ? $t('frameleaf_viewer_hide_filmstrip') : $t('frameleaf_viewer_show_filmstrip')}
-          title={$showFilmstrip
-            ? $t('frameleaf_viewer_hide_filmstrip_title')
-            : $t('frameleaf_viewer_show_filmstrip_title')}
-          aria-pressed={$showFilmstrip}
-          onclick={() => showFilmstrip.update((value) => !value)}
-        />
-      {/if}
-
       {#if ownsAsset && !asset.isTrashed}
         <RatingAction {asset} {onAction} keysOnly />
       {/if}
 
-      {#if canCreateDerivative}
-        <CreateViewerMenu {asset} />
-      {/if}
-      <ActionButton action={editAction} />
-
-      {#if ownsAsset}
-        <DeleteAction {asset} {onAction} {preAction} {onUndoDelete} />
-      {/if}
-
-      {#if !activeSharedLink}
-        <ButtonContextMenu
-          direction="left"
-          align="bottom-right"
-          offset={{ x: 0, y: 8 }}
-          color="secondary"
-          title={$t('frameleaf_viewer_more_actions')}
-          icon={mdiDotsHorizontal}
-          data-viewer-more
-          menuMaxHeightInset={150}
-          menuBottomInset={menuInset}
-        >
-          <ViewerMoreMenu
-            {asset}
-            {album}
-            {stack}
-            {preAction}
-            {onAction}
-            {canNavigateCollection}
-            {canShowFilmstrip}
-            {onToggleFullscreen}
-            {fullscreen}
-            fullscreenControl={control}
-          />
-        </ButtonContextMenu>
+      {#if look.isV2}
+        {#if !compact}
+          {@render slideshowTool()}
+          {@render castTool()}
+          {@render copyTool()}
+          {@render fullscreenTool()}
+          {@render filmstripTool()}
+          <span class="fl2-tool-gap"></span>
+        {/if}
+        {@render sharedLinkTools()}
+        {@render favoriteTool()}
+        {@render shareTool()}
+        {@render sharingTool()}
+        <ActionButton action={editAction} />
+        {@render createTool()}
+        {@render deleteTool()}
+        {#if !compact}<span class="fl2-tool-gap"></span>{/if}
+        {@render infoTool()}
+        {@render moreTool()}
+      {:else}
+        {@render shareTool()}
+        {@render castTool()}
+        {@render copyTool()}
+        {@render sharedLinkTools()}
+        {@render favoriteTool()}
+        {@render slideshowTool()}
+        {@render sharingTool()}
+        {@render infoTool()}
+        {@render fullscreenTool()}
+        {@render filmstripTool()}
+        {@render createTool()}
+        <ActionButton action={editAction} />
+        {@render deleteTool()}
+        {@render moreTool()}
       {/if}
     </div>
   </div>

@@ -139,35 +139,46 @@ export const captureDateTime = (asset: AssetResponseDto): DateTime | null => {
   return value?.isValid ? value : null;
 };
 
-/**
- * The viewer's title (FL-1392, UI review 2026-11-10 B3; prototype `heading` in `MediaViewer.jsx`):
- * when and where ("Sun, Aug 16, 2026 · Banff, Alberta"), not the camera's file name. A photo with no
- * place is titled with its date alone; one with neither is titled with its file name. `time` leads
- * the line under the title. Both follow the person's date and time format (FL-783).
- */
-export const viewerWhenWhere = (
+/** When and where, in the parts a title is made of. Both follow the person's date and time format (FL-783). */
+export const viewerTitleParts = (
   asset: AssetResponseDto,
   dateLocale: string | undefined = get(locale),
   /** FL-1019: the place this person named: it comes before the town, which then stands alone. */
   namedPlace?: string | null,
-): { title: string; time: string } => {
+): { date: string; time: string; places: string[] } => {
   const captured = captureDateTime(asset);
   // FL-936: a date known only to a year or a decade is titled with that, and has no time
   const approximate = formatApproximateDate(asset.localDateTime, asset.dateAccuracy, dateLocale, {
     heading: true,
     detail: asset.dateDetail,
   });
-  const date =
-    approximate ??
-    (captured
-      ? formatLuxon(captured, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, dateLocale)
-      : '');
   const names = placeNames(asset.exifInfo);
-  const place = [names.city, namedPlace ? null : names.state].filter(Boolean).join(', ');
   return {
-    title: [date, namedPlace, place].filter(Boolean).join(' · ') || asset.originalFileName,
+    date:
+      approximate ??
+      (captured
+        ? formatLuxon(captured, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }, dateLocale)
+        : ''),
     time: captured && !approximate ? formatLuxon(captured, { hour: 'numeric', minute: '2-digit' }, dateLocale) : '',
+    places: [namedPlace, [names.city, namedPlace ? null : names.state].filter(Boolean).join(', ')].filter(
+      (place): place is string => !!place,
+    ),
   };
+};
+
+/**
+ * The viewer's title (FL-1392, UI review 2026-11-10 B3; prototype `heading` in `MediaViewer.jsx`):
+ * when and where ("Sun, Aug 16, 2026 · Banff, Alberta"), not the camera's file name. A photo with no
+ * place is titled with its date alone; one with neither is titled with its file name. `time` leads
+ * the line under the title.
+ */
+export const viewerWhenWhere = (
+  asset: AssetResponseDto,
+  dateLocale: string | undefined = get(locale),
+  namedPlace?: string | null,
+): { title: string; time: string } => {
+  const { date, time, places } = viewerTitleParts(asset, dateLocale, namedPlace);
+  return { title: [date, ...places].filter(Boolean).join(' · ') || asset.originalFileName, time };
 };
 
 /** The folder an offline original was last seen in, for the relink action. */

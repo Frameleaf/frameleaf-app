@@ -2,6 +2,8 @@
 
 Frameleaf's web application includes experimental support for the Google Cast protocol, letting you send photos and videos directly to compatible screens such as Chromecast devices and Nest Hubs. If you use the mobile apps instead, Google Cast is already integrated into Frameleaf for Android, while the iPhone and iPad app streams to Apple TV via AirPlay.
 
+Photos and videos in [Locked](./locked.md) are never offered for casting.
+
 ## Turning on Google Cast in the web app
 
 Web casting is off by default because the browser must fetch Google's Cast SDK scripts from Google's servers when the page initializes. Keeping the feature opt-in prevents third-party script requests unless you actively choose to use it.

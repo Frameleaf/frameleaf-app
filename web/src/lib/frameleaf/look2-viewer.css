@@ -1,0 +1,228 @@
+/*
+ * Frameleaf 2.0's photo and video viewer and its Info panel (FL-2490), over the classic components' own styles.
+ * Loaded with look2-shell.ts, so the classic look never downloads it. The photo fits between the bars, and Info sits
+ * beside it, never over it; hiding the controls gives the photo the whole window.
+ */
+:root[data-look='2'] #frameleaf-asset-viewer {
+  --fl2-viewer-top: calc(max(var(--fl-space-2), env(safe-area-inset-top, 0px)) + 60px);
+  --fl2-viewer-side: 0px;
+  --fl-viewer-info-width: 344px;
+
+  .fl-viewer-header {
+    min-height: var(--fl2-viewer-top);
+
+    &::before {
+      content: none;
+    }
+  }
+  .fl-viewer-toolbar::before {
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .fl-viewer-title {
+    strong {
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+    > span,
+    small {
+      font-size: var(--fl-font-small);
+    }
+  }
+  .fl-viewer-header .fl-viewer-actions button {
+    min-width: 42px;
+    height: 42px;
+    border-radius: var(--fl-radius-pill);
+
+    &[aria-pressed='true'] {
+      background: color-mix(in srgb, var(--fl-viewer-text) 10%, transparent);
+    }
+    > svg + span {
+      display: none;
+    }
+  }
+  .fl2-tool-gap {
+    width: var(--fl-space-3h);
+  }
+
+  /* The photo's own box. Everything placed on the photo is placed inside it. */
+  .fl-viewer-canvas {
+    margin-block: var(--fl2-viewer-top) var(--fl-viewer-toolbar-offset);
+    margin-inline-end: var(--fl2-viewer-side);
+    padding: 0;
+  }
+  &:has(.fl-viewer-strips) .fl-viewer-canvas {
+    margin-bottom: calc(var(--fl-viewer-toolbar-offset) + var(--fl-viewer-strips-area-height, 0px));
+  }
+  /* A zoomed photo stays in its box; a swipe needs the neighbour, which waits outside it. */
+  .fl-viewer-canvas:not(:has(.fl-viewer-peek)) {
+    overflow: clip;
+  }
+  .fl-viewer-canvas .fl-live-badge-slot {
+    top: var(--fl-space-3h);
+  }
+  .fl-viewer-canvas .fl-viewer-float {
+    bottom: 0;
+  }
+  .fl-viewer-canvas > :has(> [data-testid='viewer-offline-banner']) {
+    top: 0;
+  }
+
+  .fl-viewer-arrow {
+    width: 48px;
+    height: 48px;
+    border: 0;
+    border-radius: 50%;
+  }
+
+  .fl-viewer-strips {
+    inset-inline-end: var(--fl2-viewer-side);
+  }
+  .fl-viewer-strip::before {
+    content: none;
+  }
+  .fl-strip {
+    padding: var(--fl-space-2) var(--fl-space-4);
+  }
+  .fl-strip-tile {
+    border-radius: 10px;
+
+    &.current {
+      box-shadow: inset 0 0 0 2px #fff; /* fl-tokens-allow: the viewer is dark in every theme */
+    }
+  }
+
+  .fl-zoom-pill {
+    inset-inline-end: calc(var(--fl2-viewer-side) + max(var(--fl-space-4), env(safe-area-inset-right)));
+  }
+
+  .fl-viewer-info-head {
+    padding: var(--fl-space-3) var(--fl-space-3) 0 var(--fl-space-6);
+    border-bottom: 0;
+
+    h2 {
+      font-size: 19px;
+    }
+  }
+}
+
+:root[data-look='2'] #frameleaf-asset-viewer.chrome-hidden {
+  --fl-viewer-strips-area-height: 0px !important;
+
+  .fl-viewer-canvas.fl-viewer-canvas {
+    margin-block: 0;
+  }
+  .fl-viewer-canvas .fl-live-badge-slot {
+    top: calc(env(safe-area-inset-top, 0px) + var(--fl-space-3h));
+  }
+}
+
+@media (min-width: 761px) {
+  :root[data-look='2'] #frameleaf-asset-viewer.info-open {
+    --fl2-viewer-side: calc(
+      var(--fl-viewer-info-width) + var(--fl-space-3) + max(var(--fl-space-4), env(safe-area-inset-right))
+    );
+  }
+  :root[data-look='2'] #frameleaf-asset-viewer .fl-viewer-info {
+    top: var(--fl2-viewer-top);
+    bottom: var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-radius-dialog);
+    background: var(--fl-viewer-panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 700px) {
+  :root[data-look='2'] #frameleaf-asset-viewer {
+    .fl-viewer-toolbar::before {
+      background: var(--fl-viewer-canvas);
+    }
+    .fl2-tool-gap {
+      display: none;
+    }
+  }
+}
+
+/* ---- Info, in the viewer and beside the grid in Work ---- */
+:root[data-look='2'] .fl-info {
+  .fl-info-heading {
+    color: var(--fl-viewer-text);
+    font-size: var(--fl-font-callout);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  > section > h2,
+  .fl-fold > section > h3:not(.fl-info-heading) {
+    margin: 0;
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+  .fl-info-map {
+    height: 168px;
+    margin-top: var(--fl-space-2);
+    border-radius: 16px;
+  }
+  .fl-fold > summary {
+    font-size: var(--fl-font-callout);
+  }
+  .fl-fold > button {
+    margin-inline-start: calc(-1 * var(--fl-space-3));
+    color: var(--fl-viewer-text);
+    font-size: var(--fl-font-small);
+  }
+  [data-testid='frameleaf-info-description'] textarea {
+    padding: var(--fl-space-2h) var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-radius);
+    background: color-mix(in srgb, var(--fl-viewer-raised) 60%, transparent);
+
+    &:focus {
+      box-shadow: inset 0 0 0 2px var(--fl-viewer-focus);
+    }
+  }
+  /* The Add button is a quiet one, like Clear and Reject. */
+  .menu-root > .fl-control {
+    border-color: transparent;
+    background: transparent;
+  }
+  .fl-stars-clear[aria-pressed='true'] {
+    background: var(--fl-viewer-raised);
+    color: var(--fl-viewer-text);
+  }
+}
+
+/* The viewer is dark in every theme; the same panel in Work follows the page. */
+:root[data-look='2'] .fl2-work-info {
+  --fl-viewer-text: var(--fl-text);
+  --fl-viewer-muted: var(--fl-muted);
+  --fl-viewer-border: var(--fl-border);
+  --fl-viewer-raised: var(--fl-raised);
+  --fl-viewer-panel: var(--fl-panel);
+  --fl-viewer-canvas: var(--fl-canvas);
+  --fl-viewer-focus: var(--fl-accent);
+
+  .fl-info {
+    padding-inline: 0;
+
+    p {
+      margin-block: 0;
+    }
+  }
+  .part h3 {
+    font-size: var(--fl-font-callout);
+    font-weight: 550;
+  }
+}
+
+:root[data-look='2'][data-view='everyday'] #frameleaf-asset-viewer .fl-viewer-title strong {
+  font-size: 19px;
+}
+@media (max-width: 700px) {
+  :root[data-look='2'][data-view='everyday'] #frameleaf-asset-viewer .fl-viewer-title strong {
+    font-size: 17px;
+  }
+}
