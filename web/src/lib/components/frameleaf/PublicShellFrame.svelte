@@ -2,6 +2,7 @@
   import { withBase } from '$lib/utils/base-path';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { serverLogo, serverLogoName } from '$lib/frameleaf/server-logo';
   import '$lib/frameleaf/tokens.css';
   import { Theme as AppTheme, themeManager } from '@frameleaf/ui';
@@ -29,6 +30,8 @@
   let { header, belowHeader, hero = false, footer = true, children }: Props = $props();
 
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
+  /** The 2.0 logo carries no name of its own, so the link says it. A server's own logo stays. */
+  const look2 = $derived(!!look.shell && !serverLogo());
   /** FL-1886: visitors see the server's own logo too. */
   const brand = $derived({
     custom: serverLogo(),
@@ -38,10 +41,20 @@
 
 <div class="frameleaf public-viewer" data-theme={appTheme}>
   <header class="pv-header">
-    <a class="pv-brand" href={withBase('/')} data-sveltekit-preload-data="hover">
+    <a
+      class="pv-brand"
+      href={withBase('/')}
+      aria-label={look2 ? $t('frameleaf_brand_name') : undefined}
+      data-sveltekit-preload-data="hover"
+    >
       <!-- SHARING-P6: on phones the mark alone, as in the app's top bar, so the actions fit beside it. -->
-      <span class="pv-brand-full"><Brand {...brand} /></span>
-      <span class="pv-brand-mark"><Logo variant="symbol" size="tiny" clearSpace {...brand} /></span>
+      {#if look2 && look.shell}
+        <span class="pv-brand-full"><look.shell.Look2Logo /></span>
+        <span class="pv-brand-mark"><look.shell.Look2Logo symbolOnly /></span>
+      {:else}
+        <span class="pv-brand-full"><Brand {...brand} /></span>
+        <span class="pv-brand-mark"><Logo variant="symbol" size="tiny" clearSpace {...brand} /></span>
+      {/if}
     </a>
     {@render header?.()}
   </header>

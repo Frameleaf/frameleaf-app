@@ -130,10 +130,21 @@ export const addSourceOptions = <T extends Pick<AlbumResponseDto, 'id' | 'kind'>
  */
 export const SPACE_PANELS = ['timeline', 'albums', 'people', 'places', 'activity', 'members'] as const;
 
-export type SpacePanel = (typeof SPACE_PANELS)[number];
+/** Frameleaf 2.0 gives what people say and what happened a page each. */
+export const LOOK2_SPACE_PANELS = [
+  'timeline',
+  'albums',
+  'people',
+  'places',
+  'comments',
+  'activity',
+  'members',
+] as const;
+
+export type SpacePanel = (typeof LOOK2_SPACE_PANELS)[number];
 
 export const isSpacePanel = (value: string | null | undefined): value is SpacePanel =>
-  !!value && (SPACE_PANELS as readonly string[]).includes(value);
+  !!value && (LOOK2_SPACE_PANELS as readonly string[]).includes(value);
 
 /** The albums below this one, at any depth, that go with it: a Locked album stays private with everything in it. */
 export const albumIdsInside = (
