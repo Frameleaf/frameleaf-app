@@ -409,12 +409,16 @@ export type PlaceRow = {
   stops: { name: string; relation: 'at' | 'near'; assetCount: number; coverAssetId: string }[];
 };
 
+/** What the caller may also read; without it, that list stays empty. */
+export type PlaceParts = { people?: boolean; businesses?: boolean };
+
 /** Everything a place's own page shows, from one read of its photos. */
 export const getPlace = async (
   db: Kysely<DB>,
   ownerId: string,
   options: HiddenContentQueryOptions,
   scope: PlaceScope,
+  { people = true, businesses = true }: PlaceParts = {},
 ): Promise<PlaceRow> => {
   const photos = placeAssets(db, ownerId, options, scope)
     .select([
@@ -432,6 +436,7 @@ export const getPlace = async (
     .select(sql<boolean>`asset."dateAccuracy" is null and ${hasGoodDate('asset')}`.as('dated'));
   const cover = sql`(array_agg(matched."assetId" order by ${bestLandmarkCover}))[1]`;
   const scored = sql`matched left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"`;
+  const none = sql`'[]'::json`;
   const list = (query: RawBuilder<unknown>) => sql`(select coalesce(json_agg(item), '[]') from (${query}) item)`;
   const { rows } = await sql<PlaceRow & { westAcross: number | null; eastAcross: number | null }>`
     with matched as materialized (${photos}),
@@ -454,15 +459,19 @@ export const getPlace = async (
         select ("localDateTime" at time zone 'UTC')::date::text as day, count(*)::int as count,
           (array_agg("assetId" order by "localDateTime", "assetId"))[1:${sql.lit(VISIT_PREVIEWS)}] as "assetIds"
         from matched where dated group by 1 order by 1`)} as days,
-      ${list(sql`
+      ${
+        people
+          ? list(sql`
         select p."personGroupId" as id, p.name, p."updatedAt", met.count as "assetCount"
         from (select "personGroupId", count(*)::int as count from met group by 1) met
         inner join person p on p."personGroupId" = met."personGroupId" and p."ownerId" = ${ownerId}::uuid
         where p.name != '' and not p."isHidden"
-        order by met.count desc, p.name, p."personGroupId" limit ${PLACE_LIST_LIMIT}`)} as people,
+        order by met.count desc, p.name, p."personGroupId" limit ${PLACE_LIST_LIMIT}`)
+          : none
+      } as people,
       ${
         'city' in scope
-          ? sql`'[]'::json`
+          ? none
           : list(sql`
         select city, state, country, count(*)::int as "assetCount", ${cover} as "coverAssetId"
         from ${scored} where city is not null
@@ -483,13 +492,17 @@ export const getPlace = async (
         group by landmark.id
         having bool_or(matched.position = 1) or landmark."radiusM" > ${LANDMARK_WIDE_RADIUS_M}
         order by 4 desc, landmark.id limit ${PLACE_LIST_LIMIT}`)} as landmarks,
-      ${list(sql`
+      ${
+        businesses
+          ? list(sql`
         select (array_agg(i.insight->>'name' order by i."createdAt" desc))[1] as name, min(i.insight->>'relation') as relation,
           count(*)::int as "assetCount", ${cover} as "coverAssetId"
         from ${scored}
         inner join asset_location_insight i on i."assetId" = matched."assetId" and not i.dismissed
           and i.insight is not null and i.latitude = matched.latitude and i.longitude = matched.longitude
-        group by i.insight->>'placeId' order by 3 desc, 1 limit ${PLACE_LIST_LIMIT}`)} as stops
+        group by i.insight->>'placeId' order by 3 desc, 1 limit ${PLACE_LIST_LIMIT}`)
+          : none
+      } as stops
     from ${scored}
   `.execute(db);
   const [{ westAcross, eastAcross, ...place }] = rows;

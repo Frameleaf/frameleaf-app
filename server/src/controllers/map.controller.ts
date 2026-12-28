@@ -104,7 +104,7 @@ export class MapController {
   @Endpoint({
     summary: 'Retrieve place highlights',
     description:
-      "Retrieve the caller's highest photo, the one farthest from home and the town they first visited most recently. Home is their place with that name, or else the area with the most photos; the answer says which.",
+      "Retrieve the caller's highest photo, the one farthest from home and the town they first visited most recently. Home is their place with that name, or else the area with the most photos; the answer says which. An API key without user.read always gets the area with the most photos.",
     history: new HistoryBuilder().added('v3.5.0'),
   })
   getMapHighlights(@Auth() auth: AuthDto): Promise<MapHighlightsResponseDto> {
@@ -116,7 +116,7 @@ export class MapController {
   @Endpoint({
     summary: 'Retrieve one place',
     description:
-      'Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes.',
+      'Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.',
     history: new HistoryBuilder().added('v3.5.0'),
   })
   getMapPlace(@Auth() auth: AuthDto, @Query() query: MapPlaceDto): Promise<MapPlaceResponseDto> {

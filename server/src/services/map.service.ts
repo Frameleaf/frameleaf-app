@@ -21,8 +21,10 @@ import {
   MapReverseGeocodeDto,
   MapStatisticsResponseDto,
 } from 'src/dtos/map.dto.js';
+import { Permission } from 'src/enum.js';
 import { MAP_SINGLES_LIMIT, type MapArea, type MapMarkerSearchOptions } from 'src/repositories/map.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { isGranted } from 'src/utils/access.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { groupVisits, isHomeName, simplifyRing } from 'src/utils/places.js';
 
@@ -148,7 +150,7 @@ export class MapService extends BaseService {
 
   /** The highest photo, the farthest from home and the newest place. */
   async getHighlights(auth: AuthDto): Promise<MapHighlightsResponseDto> {
-    const places = await this.mapRepository.getUserPlaces(auth.user.id);
+    const places = await this.getNamedPlaces(auth);
     const home = places.find(({ name }) => isHomeName(name));
     const rows = await this.mapRepository.getPlaceHighlights(auth.user.id, getHiddenContentQueryOptions(auth), home);
     const localized = await this.localizeMarkerPlaces(auth, rows);
@@ -186,6 +188,7 @@ export class MapService extends BaseService {
       auth.user.id,
       getHiddenContentQueryOptions(auth),
       place.scope,
+      { people: this.mayRead(auth, Permission.PersonRead), businesses: this.mayRead(auth, Permission.AssetRead) },
     );
     const icons = this.mapRepository.getLandmarkIcons();
     // each town in the caller's language, looked up through its cover photo
@@ -224,6 +227,16 @@ export class MapService extends BaseService {
     }));
   }
 
+  /** Whether an API key or connected app that reads the map may also read what has its own permission. */
+  private mayRead(auth: AuthDto, permission: Permission) {
+    return !auth.apiKey || isGranted({ requested: [permission], current: auth.apiKey.permissions });
+  }
+
+  /** The caller's named places; none, as if there were none, for a key that may not list them. */
+  private async getNamedPlaces(auth: AuthDto) {
+    return this.mayRead(auth, Permission.UserRead) ? this.mapRepository.getUserPlaces(auth.user.id) : [];
+  }
+
   private async landmarksEnabled() {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     return reverseGeocoding.enabled;
@@ -242,7 +255,7 @@ export class MapService extends BaseService {
       return { name: landmark.name, scope: { landmarkId } };
     }
     if (namedPlaceId !== undefined) {
-      const places = await this.mapRepository.getUserPlaces(auth.user.id);
+      const places = await this.getNamedPlaces(auth);
       const place = places.find(({ id }) => id === namedPlaceId.toLowerCase());
       if (!place) {
         throw new NotFoundException('Place not found');

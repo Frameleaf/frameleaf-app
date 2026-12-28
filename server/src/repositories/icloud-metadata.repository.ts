@@ -455,6 +455,7 @@ export class ICloudMetadataRepository {
           moved = true;
           changes.latitude = details.location?.latitude ?? null;
           changes.longitude = details.location?.longitude ?? null;
+          changes.altitude = changes.imageDirection = null;
           break;
         }
         case 'description': {

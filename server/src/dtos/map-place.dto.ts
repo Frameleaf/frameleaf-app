@@ -2,15 +2,14 @@ import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { PlaceNamesLocalizedSchema } from 'src/dtos/exif.dto.js';
 import { LandmarkSummarySchema } from 'src/dtos/landmark.dto.js';
-import { latitudeSchema, longitudeSchema } from 'src/validation.js';
 
 /** FL-2488: what the Places page shows. */
 
 const double = () => z.number().meta({ format: 'double' });
 const count = () => z.int().min(0);
 const localTime = (description: string) => z.string().meta({ format: 'date-time' }).describe(description);
-const edge = (schema: typeof latitudeSchema, description: string) =>
-  z.coerce.number().meta({ format: 'double' }).pipe(schema).describe(description);
+const edge = (limit: 90 | 180, description: string) =>
+  z.coerce.number().min(-limit).max(limit).meta({ format: 'double' }).describe(description);
 const text = () => z.string().trim().min(1).max(200);
 
 const placeNames = {
@@ -53,10 +52,10 @@ const PlaceQuerySchema = z
 
 const OutlinesQuerySchema = z
   .object({
-    west: edge(longitudeSchema, 'West edge of the area (longitude); past the east edge when it crosses 180°'),
-    south: edge(latitudeSchema, 'South edge of the area (latitude)'),
-    east: edge(longitudeSchema, 'East edge of the area (longitude)'),
-    north: edge(latitudeSchema, 'North edge of the area (latitude)'),
+    west: edge(180, 'West edge of the area (longitude); past the east edge when it crosses 180°'),
+    south: edge(90, 'South edge of the area (latitude)'),
+    east: edge(180, 'East edge of the area (longitude)'),
+    north: edge(90, 'North edge of the area (latitude)'),
     zoom: z.coerce
       .number()
       .meta({ format: 'double' })
@@ -199,7 +198,7 @@ const PlaceSchema = z
           })
           .meta({ id: 'MapPlacePersonDto' }),
       )
-      .describe('Named people who were there, most often first'),
+      .describe('Named people who were there, most often first; empty for an API key without person.read'),
     towns: z
       .array(
         z
@@ -220,7 +219,9 @@ const PlaceSchema = z
           })
           .meta({ id: 'MapPlaceStopDto' }),
       )
-      .describe('Businesses and sights a photo location scan named; empty without one'),
+      .describe(
+        'Businesses and sights a photo location scan named; empty without one, or for an API key without asset.read',
+      ),
   })
   .meta({ id: 'MapPlaceResponseDto' });
 

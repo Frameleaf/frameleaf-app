@@ -1,6 +1,6 @@
 import { Kysely } from 'kysely';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
-import { AssetLockReason, AssetType, AssetVisibility, MemoryType } from 'src/enum.js';
+import { AssetLockReason, AssetType, AssetVisibility, MemoryType, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -195,6 +195,76 @@ describe('Places page (FL-2488)', () => {
       expect(exif).toMatchObject({ latitude: null, longitude: null });
       expect(exif.altitude).toBeUndefined();
       expect(exif.imageDirection).toBeUndefined();
+    }
+  });
+
+  it.each(['moved', 'removed and set again'])(
+    'shows no altitude or direction of the file once the pin is %s, also after the file is read again',
+    async (change) => {
+      const { sut, ctx, auth, photo } = await setup();
+      const id = await photo({ at: home, altitude: 1045 });
+      const assets = ctx.get(AssetRepository);
+      if (change !== 'moved') {
+        await assets.clearLocation([id]);
+      }
+      await assets.updateAllExif([id], { latitude: banff[0], longitude: banff[1] });
+      const file = { latitude: home[0], longitude: home[1], altitude: 1045, imageDirection: 90, city: 'Banff' };
+      await assets.upsertExif({ exif: { assetId: id, ...file }, lockedPropertiesBehavior: 'skip' });
+
+      const { exifInfo } = mapAsset((await assets.getById(id, { exifInfo: true }))!, { auth });
+      expect(exifInfo).toMatchObject({ latitude: banff[0], longitude: banff[1] });
+      expect([exifInfo!.altitude, exifInfo!.imageDirection]).toEqual([undefined, undefined]);
+      const [marker] = await sut.getMapMarkers(auth, {});
+      expect(marker.id).toBe(id);
+      expect([marker.altitude ?? null, marker.imageDirection ?? null]).toEqual([null, null]);
+      expect(await sut.getPlace(auth, { city: 'Banff' })).toMatchObject({ assetCount: 1, lowest: null, highest: null });
+      expect((await sut.getHighlights(auth)).highest).toBeNull();
+
+      // the pin is the file's own again
+      await assets.unlockProperties(id, ['latitude', 'longitude']);
+      await assets.upsertExif({ exif: { assetId: id, ...file }, lockedPropertiesBehavior: 'skip' });
+      expect((await sut.getHighlights(auth)).highest).toMatchObject({ assetId: id, altitude: 1045 });
+    },
+  );
+
+  it('gives an API key only what its permissions cover', async () => {
+    const { sut, ctx, user, auth, photo } = await setup();
+    const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Ana' });
+    const id = await photo({ at: banff, city: 'Banff' });
+    await ctx.newAssetFace({ assetId: id, personGroupId: person.personGroupId });
+    await db
+      .insertInto('asset_location_insight')
+      .values({
+        assetId: id,
+        latitude: banff[0],
+        longitude: banff[1],
+        insight: { placeId: 'p1', name: 'Clinic', relation: 'at' } as never,
+      })
+      .execute();
+    const saved = await db
+      .insertInto('user_place')
+      .values({ ownerId: user.id, name: 'Home', latitude: home[0], longitude: home[1], radiusMeters: 200 })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const key = (...permissions: Permission[]) => factory.auth({ user, apiKey: { permissions } });
+
+    const mapOnly = key(Permission.MapRead);
+    expect(await sut.getPlace(mapOnly, { city: 'Banff' })).toMatchObject({ assetCount: 1, people: [], stops: [] });
+    expect((await sut.getHighlights(mapOnly)).measuredFrom).toMatchObject({ kind: 'most-photos', name: 'Banff' });
+    const choice = { namedPlaceId: saved.id };
+    await expect(sut.getPlace(mapOnly, choice)).rejects.toThrow('Place not found');
+    await expect(sut.getAttractions(mapOnly, { ...choice, take: 5 })).rejects.toThrow('Place not found');
+    await expect(sut.getThenAndNow(mapOnly, { ...choice, take: 5 })).rejects.toThrow('Place not found');
+
+    for (const allowed of [
+      auth,
+      key(Permission.MapRead, Permission.PersonRead, Permission.AssetRead, Permission.UserRead),
+    ]) {
+      const place = await sut.getPlace(allowed, { city: 'Banff' });
+      expect(place.people).toMatchObject([{ id: person.personGroupId, name: 'Ana' }]);
+      expect(place.stops).toMatchObject([{ name: 'Clinic' }]);
+      expect((await sut.getHighlights(allowed)).measuredFrom).toMatchObject({ kind: 'home', name: 'Home' });
+      expect(await sut.getPlace(allowed, choice)).toMatchObject({ name: 'Home' });
     }
   });
 
@@ -780,8 +850,7 @@ describe('Places page (FL-2488)', () => {
       await expect(memories.getStops(stranger, memory.id!)).rejects.toThrow();
 
       await db.insertInto('asset_lock').values({ assetId: ids[1], reason: AssetLockReason.Marked }).execute();
-      const shown = await memories.getStops(auth, memory.id!).catch(() => []);
-      expect(shown.flatMap(({ assetIds }) => assetIds)).not.toContain(ids[1]);
+      await expect(memories.getStops(auth, memory.id!)).rejects.toThrow('Not found or no memory.read access');
     });
   });
 });

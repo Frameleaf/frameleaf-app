@@ -20,6 +20,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetType, AssetVisibility, LibraryScope, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import {
+  type PlaceParts,
   type PlaceScope,
   getCloseByAttractions,
   getLandmark,
@@ -816,8 +817,8 @@ export class MapRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, {}, { city: DummyValue.STRING, country: DummyValue.STRING }] })
-  getPlace(ownerId: string, options: HiddenContentQueryOptions, scope: PlaceScope) {
-    return getPlace(this.db, ownerId, options, scope);
+  getPlace(ownerId: string, options: HiddenContentQueryOptions, scope: PlaceScope, parts?: PlaceParts) {
+    return getPlace(this.db, ownerId, options, scope, parts);
   }
 
   @GenerateSql({ params: ['Q1'] })
