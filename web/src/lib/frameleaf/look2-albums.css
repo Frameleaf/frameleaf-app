@@ -119,6 +119,20 @@
 .fl2-al-bar > .fl2-al-tools {
   margin-inline-start: auto;
 }
+/* Advanced has more here: the search field gives way first, then the tools take a line of their own. */
+.fl2-albums.is-advanced .fl2-al-bar {
+  flex-wrap: wrap;
+
+  > .fl2-al-tools {
+    flex: 1 1 620px;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .fl2-al-search {
+    flex: 0 1 220px;
+    min-width: 0;
+  }
+}
 .fl2-al-menu-heading {
   padding: var(--fl-space-1h) var(--fl-space-2h);
   color: var(--fl-muted);
@@ -138,6 +152,7 @@
   input {
     width: 168px;
     min-width: 0;
+    text-overflow: ellipsis;
     border: 0;
     outline: 0;
     background: none;

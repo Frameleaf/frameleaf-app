@@ -248,6 +248,15 @@
     ondragleave: () => (over = null),
     ondrop: (event: DragEvent) => drop(event, album),
   });
+  /** Anywhere on a row chooses it while choosing, or with Command, Ctrl or Shift, as on a card. */
+  const rowOf = (album: AlbumResponseDto) => ({
+    ...cardOf(album),
+    onclick: (event: MouseEvent) => {
+      if (!(event.target instanceof Element && event.target.closest('a, button, input, label'))) {
+        press(event, album);
+      }
+    },
+  });
   const pathDrop = (album: AlbumResponseDto | null) => ({
     'data-over': over === (album?.id ?? 'top') ? '' : undefined,
     ondragover: (event: DragEvent) => {
@@ -505,7 +514,7 @@
     <tbody>
       {#each rowsOf(page.shownOf(group)) as { album, depth } (album.id)}
         {@const isOpen = page.openRows.has(album.id)}
-        <tr {...cardOf(album)}>
+        <tr {...rowOf(album)}>
           <td class="fl2-al-pick">{@render check(album)}</td>
           <th scope="row">
             <div style:--depth={depth}>

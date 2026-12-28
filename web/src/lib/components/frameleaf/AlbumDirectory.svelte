@@ -1658,7 +1658,7 @@
     <!-- Loaded only in 2.0. If the file can't be had (offline, or an update replaced it), the classic page works. -->
     {#await import('$lib/components/frameleaf/look2/AlbumsPage.svelte') then { default: AlbumsPage }}
       <div class="notice-2" hidden={!!here}><FolderAlbumsNotice onChanged={refresh} /></div>
-      <div class="status" class:has-message={!!status}><Status message={status} {busy} /></div>
+      <div class="status status-2" class:has-message={!!status}><Status message={status} {busy} /></div>
       <AlbumsPage page={page2} bind:search {createItems} empty={emptyNotice} bulk={bulkBar2} />
     {:catch}
       {@render classicPage()}
@@ -1728,11 +1728,24 @@
   .albums.v2 {
     padding: 0;
   }
-  .v2 :is(.notice-2, .status) {
+  .v2 .notice-2 {
     margin-inline: var(--fl-gutter);
   }
-  .v2 .status.has-message {
-    margin-top: var(--fl-space-3);
+  /* Floats, so the hint a drag starts with does not move the page under the pointer. */
+  .status-2.has-message {
+    position: fixed;
+    bottom: calc(var(--fl-tabbar-space, 0px) + var(--fl-space-16) + var(--fl-space-6));
+    left: 50%;
+    z-index: 6;
+    max-width: calc(100vw - var(--fl-space-8));
+    margin: 0;
+    padding: var(--fl-space-2) var(--fl-space-4);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-overlay);
+    box-shadow: var(--fl-shadow-2);
+    pointer-events: none;
+    transform: translateX(-50%);
   }
   .status:not(.has-message) {
     height: 0;

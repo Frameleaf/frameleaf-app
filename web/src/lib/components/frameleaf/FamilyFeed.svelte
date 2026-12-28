@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   /**
    * Family (FL-861 server, FL-875; prototype `Household.jsx` `FamilyFeed`, copy in the prototype's
    * `notes/household/README.md`): what the people you share with added, said and reacted to, newest first
@@ -199,7 +200,7 @@
 <div class="feed-page fl2-feed">
   <header class="head">
     <div>
-      <h1>{$t('frameleaf_feed_title')}</h1>
+      <h1>{$t(look.isV2 ? 'frameleaf_look_name_feed' : 'frameleaf_feed_title')}</h1>
       <p>{$t('frameleaf_feed_subtitle')}</p>
     </div>
     {#if !loading && !loadFailed && newCount > 0 && seenAt}

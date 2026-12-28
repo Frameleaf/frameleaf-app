@@ -309,32 +309,33 @@
 
   <Status message={status} {busy} />
 
-  <footer>
-    {#if replyTarget}
-      <p class="replying">
-        {$t('frameleaf_spaces_comments_replying_to', { values: { name: replyTarget.actor?.name ?? someone() } })}
-      </p>
-    {/if}
-    <!-- Re-created when the reply target changes, so the box takes focus with the caret after any @mention. -->
-    {#key replyTarget?.id}
-      <SpaceCommentComposer
-        {members}
-        {currentUserId}
-        bind:value={draft}
-        {busy}
-        disabled={!space.isActivityEnabled}
-        placeholder={space.isActivityEnabled
-          ? replyTarget
-            ? $t('frameleaf_spaces_comments_reply_placeholder')
-            : $t('frameleaf_spaces_comments_placeholder')
-          : $t('comments_are_disabled')}
-        submitLabel={replyTarget ? $t('frameleaf_spaces_comments_reply_send') : undefined}
-        autofocus={!!replyTarget}
-        onSubmit={post}
-        onCancel={replyTarget ? cancelReply : undefined}
-      />
-    {/key}
-  </footer>
+  <!-- In 2.0 a new comment is written on the Comments page; here only a reply is. -->
+  {#if !title || replyTarget}<footer>
+      {#if replyTarget}
+        <p class="replying">
+          {$t('frameleaf_spaces_comments_replying_to', { values: { name: replyTarget.actor?.name ?? someone() } })}
+        </p>
+      {/if}
+      <!-- Re-created when the reply target changes, so the box takes focus with the caret after any @mention. -->
+      {#key replyTarget?.id}
+        <SpaceCommentComposer
+          {members}
+          {currentUserId}
+          bind:value={draft}
+          {busy}
+          disabled={!space.isActivityEnabled}
+          placeholder={space.isActivityEnabled
+            ? replyTarget
+              ? $t('frameleaf_spaces_comments_reply_placeholder')
+              : $t('frameleaf_spaces_comments_placeholder')
+            : $t('comments_are_disabled')}
+          submitLabel={replyTarget ? $t('frameleaf_spaces_comments_reply_send') : undefined}
+          autofocus={!!replyTarget}
+          onSubmit={post}
+          onCancel={replyTarget ? cancelReply : undefined}
+        />
+      {/key}
+    </footer>{/if}
 </section>
 
 <style>

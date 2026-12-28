@@ -22209,6 +22209,7 @@
     "shared_with_you_from": "来自 {name}",
     "shared_with_you_intro": "此图库中的用户与您共享的项目。这些项目仍保留在原所有者的图库中。",
     "shared_with_you_load_failed": "无法加载与您共享的内容",
+    "shared_with_you_name": "与您共享",
     "shared_with_you_title": "与您共享",
     "sharing_save_failed": "无法保存共享设置",
     "sharing_saved": "共享偏好设置已保存。",

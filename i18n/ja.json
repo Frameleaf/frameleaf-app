@@ -22209,6 +22209,7 @@
     "shared_with_you_from": "{name} から",
     "shared_with_you_intro": "このライブラリのユーザーから共有されたアイテムです。アイテムは元の所有者のライブラリに残ります。",
     "shared_with_you_load_failed": "あなたと共有されたアイテムを読み込めませんでした",
+    "shared_with_you_name": "共有されたアルバム",
     "shared_with_you_title": "共有されたアルバム",
     "sharing_save_failed": "共有設定を保存できませんでした",
     "sharing_saved": "共有設定を保存しました。",

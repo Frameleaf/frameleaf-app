@@ -22209,6 +22209,7 @@
     "shared_with_you_from": "From {name}",
     "shared_with_you_intro": "Items people in this library shared with you. They stay in their owner's library.",
     "shared_with_you_load_failed": "Could not load what was shared with you",
+    "shared_with_you_name": "Shared with You",
     "shared_with_you_title": "Shared with you",
     "sharing_save_failed": "Could not save sharing",
     "sharing_saved": "Sharing preferences saved.",

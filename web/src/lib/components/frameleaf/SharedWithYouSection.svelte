@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import AlbumTile from '$lib/components/frameleaf/AlbumTile.svelte';
@@ -148,7 +149,9 @@
 
 <section class="swy" id="shared-with-you" aria-labelledby="swy-title" bind:this={section}>
   <header>
-    <h2 id="swy-title">{$t('frameleaf_sharing.shared_with_you_title')}</h2>
+    <h2 id="swy-title">
+      {$t(look.isV2 ? 'frameleaf_sharing.shared_with_you_name' : 'frameleaf_sharing.shared_with_you_title')}
+    </h2>
     <p>{$t('frameleaf_sharing.shared_with_you_intro')}</p>
   </header>
 
