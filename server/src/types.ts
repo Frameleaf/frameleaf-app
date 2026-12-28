@@ -1728,6 +1728,9 @@ export const FRAMES_SETTINGS_KEY = 'frames-settings' as SystemMetadataKey;
 export const FRAMELEAF_HOME_ADDRESS_KEY = 'frameleaf-home-address' as SystemMetadataKey;
 
 /** Typed schema map for every persisted key in `system_metadata`. */
+/** `after` is the last photo matched against this place data, '' before the first; absent once every photo is. */
+export type CommunityState = { lastUpdate: string; after?: string };
+
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
   // Desktop assistance, onboarding & core server state
   [SystemMetadataKey.FrameleafDesktopAssistance]: DesktopAssistancePolicyRegistry;
@@ -1764,6 +1767,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     splitCandidatesDistance?: number;
   };
   [SystemMetadataKey.PlaceNamesState]: { sha256?: string };
+  [SystemMetadataKey.CommunityState]: CommunityState;
   [SystemMetadataKey.ReverseGeocodingState]: {
     lastUpdate?: string;
     lastImportFileName?: string;

@@ -104,7 +104,7 @@
         "x-frameleaf-state": "Stable"
       },
       "post": {
-        "description": "Create a like or a comment for an album, or an asset in an album.",
+        "description": "Create a like or a comment for an album, or an asset in an album. Reply to a comment with `parentId`: a reply to a reply joins the same thread under its top-level comment, and that comment’s author is notified. Mention a member with `@{userId}`: every mention must name a current member (400 otherwise), and each mentioned member other than the author is notified.",
         "operationId": "createActivity",
         "parameters": [],
         "requestBody": {
@@ -237,7 +237,7 @@
     },
     "/activities/{id}": {
       "delete": {
-        "description": "Removes a like or comment from a given album or asset in an album.",
+        "description": "Removes a like or comment from a given album or asset in an album. Removing a comment removes its replies.",
         "operationId": "deleteActivity",
         "parameters": [
           {
@@ -287,6 +287,154 @@
         ],
         "x-frameleaf-permission": "activity.delete",
         "x-frameleaf-state": "Stable"
+      },
+      "put": {
+        "description": "Change what a comment says. Only its author may, while a member of the album. Mentions are read again from the new text, and members newly mentioned are notified.",
+        "operationId": "updateActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Edit a comment",
+        "tags": [
+          "Activities"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "activity.update"
+      }
+    },
+    "/activities/{id}/like": {
+      "delete": {
+        "description": "Take back the caller’s own like on a comment.",
+        "operationId": "unlikeActivityComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Take back a like on a comment",
+        "tags": [
+          "Activities"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "activity.create"
+      },
+      "put": {
+        "description": "Like a comment in an album or a shared space the caller is a member of, while its comments and likes are on. Liking it again changes nothing.",
+        "operationId": "likeActivityComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Like a comment",
+        "tags": [
+          "Activities"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "activity.create"
       }
     },
     "/admin/account-requests": {
@@ -70286,6 +70434,15 @@
         "operationId": "getSearchSuggestions",
         "parameters": [
           {
+            "name": "city",
+            "required": false,
+            "in": "query",
+            "description": "Filter by city (communities only)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "country",
             "required": false,
             "in": "query",
@@ -94635,7 +94792,13 @@
             "type": "string"
           },
           "comment": {
-            "description": "Comment text (required if type is comment)",
+            "description": "Comment text (required if type is comment). Mention a member with @{userId}; every mention must name a current member.",
+            "type": "string"
+          },
+          "parentId": {
+            "description": "Reply to this comment. Replying to a reply joins the same thread, under its top-level comment. A reply is on the same item as the comment it answers.",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
           "type": {
@@ -94658,7 +94821,7 @@
             "type": "string"
           },
           "comment": {
-            "description": "Comment text (for comment activities)",
+            "description": "Comment text (for comment activities), with @{userId} mention tokens",
             "nullable": true,
             "type": "string"
           },
@@ -94669,8 +94832,35 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "type": "string"
           },
+          "editedAt": {
+            "description": "When the author last changed the comment. Absent when never",
+            "example": "2024-01-01T00:00:00.000Z",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "type": "string"
+          },
           "id": {
             "description": "Activity ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "likes": {
+            "description": "Comments only: who likes the comment, the first one first",
+            "items": {
+              "$ref": "#/components/schemas/UserResponseDto"
+            },
+            "type": "array"
+          },
+          "mentions": {
+            "description": "Comments only: the members named in the text",
+            "items": {
+              "$ref": "#/components/schemas/UserResponseDto"
+            },
+            "type": "array"
+          },
+          "parentId": {
+            "description": "The top-level comment this reply answers. Absent when it is no reply",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
@@ -94709,6 +94899,20 @@
         "required": [
           "comments",
           "likes"
+        ],
+        "type": "object"
+      },
+      "ActivityUpdateDto": {
+        "properties": {
+          "comment": {
+            "description": "The new text. Mention a member with @{userId}; every mention must name a current member.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment"
         ],
         "type": "object"
       },
@@ -131534,6 +131738,10 @@
             "nullable": true,
             "type": "string"
           },
+          "community": {
+            "description": "The community inside `city` the photo was taken in, such as Bowness in Calgary. Absent when in none",
+            "type": "string"
+          },
           "copyright": {
             "description": "Copyright notice",
             "nullable": true,
@@ -158120,6 +158328,8 @@
           "ClusterGroupRequest",
           "SharedSpaceMention",
           "SharedSpaceReply",
+          "AlbumMention",
+          "AlbumReply",
           "Custom"
         ],
         "type": "string"
@@ -182572,6 +182782,10 @@
             "description": "Administrative level 2 name (county/district)",
             "type": "string"
           },
+          "city": {
+            "description": "The city the place is a community of. Absent when it is no community",
+            "type": "string"
+          },
           "latitude": {
             "description": "Latitude coordinate",
             "format": "double",
@@ -194783,6 +194997,9 @@
           "color": {
             "$ref": "#/components/schemas/ColorFilter"
           },
+          "community": {
+            "$ref": "#/components/schemas/StringFilterNullable"
+          },
           "country": {
             "$ref": "#/components/schemas/StringFilterNullable"
           },
@@ -194969,6 +195186,9 @@
           },
           "color": {
             "$ref": "#/components/schemas/ColorFilter"
+          },
+          "community": {
+            "$ref": "#/components/schemas/StringFilterNullable"
           },
           "country": {
             "$ref": "#/components/schemas/StringFilterNullable"
@@ -196051,6 +196271,10 @@
       },
       "SearchSuggestionRequestDto": {
         "properties": {
+          "city": {
+            "description": "Filter by city (communities only)",
+            "type": "string"
+          },
           "country": {
             "description": "Filter by country",
             "type": "string"
@@ -196101,6 +196325,7 @@
           "country",
           "state",
           "city",
+          "community",
           "camera-make",
           "camera-model",
           "camera-lens-model"
@@ -198450,6 +198675,13 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "likes": {
+            "description": "Who likes the comment, the first one first (PUT /activities/{id}/like)",
+            "items": {
+              "$ref": "#/components/schemas/UserResponseDto"
+            },
+            "type": "array"
           },
           "mentions": {
             "description": "Members named in the comment",

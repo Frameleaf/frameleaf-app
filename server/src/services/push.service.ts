@@ -69,6 +69,7 @@ import { type HiddenContentFilter, hasHiddenContentFilter } from 'src/utils/hidd
 import { notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { parsePushPublicKey, pushKeyFingerprint, sealPushEnvelope } from 'src/utils/push-crypto.js';
+import { isSharedSpace } from 'src/utils/shared-space.js';
 import { parseWebPushAuth, parseWebPushPublicKey } from 'src/utils/web-push.js';
 /** How long a phone backup may go without a reported success before the device is woken. */
 export const PUSH_BACKUP_STALE_AFTER_MS = 48 * 60 * 60 * 1000;
@@ -586,9 +587,13 @@ export class PushService {
     await this.queue({
       type: PushEventType.SharedActivity,
       userIds,
-      title: 'Mentioned in a shared space',
+      title: isSharedSpace(album) ? 'Mentioned in a shared space' : 'Mentioned in an album',
       body: `${senderName} mentioned you in ${album.albumName}`,
-      systemTemplate: { version: 1, key: 'space-mention', args: { senderName, albumName: album.albumName } },
+      systemTemplate: {
+        version: 1,
+        key: isSharedSpace(album) ? 'space-mention' : 'album-mention',
+        args: { senderName, albumName: album.albumName },
+      },
       data: { albumId: id, activityId, action: 'mentioned', ...(assetId && { assetId }) },
       assetIds: assetId ? [assetId] : [],
     });
@@ -1125,7 +1130,9 @@ export class PushService {
 
   private async albumInfo(id: string) {
     const album = await this.albumRepository.getById(id, { withAssets: false });
-    return album ? { albumName: album.albumName, albumThumbnailAssetId: album.albumThumbnailAssetId } : null;
+    return album
+      ? { kind: album.kind, albumName: album.albumName, albumThumbnailAssetId: album.albumThumbnailAssetId }
+      : null;
   }
 
   /** The album's cover as this person sees it, for the picture of a push: never one they cannot open. */

@@ -22,6 +22,8 @@ describe('notificationKind', () => {
     [NotificationType.ItemShare, 'share'],
     [NotificationType.SharedSpaceMention, 'mention'],
     [NotificationType.SharedSpaceReply, 'reply'],
+    [NotificationType.AlbumMention, 'mention'],
+    [NotificationType.AlbumReply, 'reply'],
     [NotificationType.BackupFailed, 'backup'],
     [NotificationType.JobFailed, 'failed'],
   ])('knows %s by its type: %s', (type, kind) => {

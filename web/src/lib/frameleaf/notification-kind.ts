@@ -70,6 +70,8 @@ const BY_TYPE: Partial<Record<NotificationType, NotificationKind>> = {
   [NotificationType.ItemShare]: 'share',
   [NotificationType.SharedSpaceMention]: 'mention',
   [NotificationType.SharedSpaceReply]: 'reply',
+  [NotificationType.AlbumMention]: 'mention',
+  [NotificationType.AlbumReply]: 'reply',
 };
 
 /** The start of a notice's `dedupeKey`, most specific first. */

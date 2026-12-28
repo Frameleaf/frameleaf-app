@@ -558,8 +558,9 @@ export function searchAssetStatistics({
 
 /** Retrieve search suggestions */
 export function getSearchSuggestions({
-  country, includeNull, lensModel, make, model, state, $type,
+  city, country, includeNull, lensModel, make, model, state, $type,
 }: {
+  city?: string;
   country?: string;
   includeNull?: boolean;
   lensModel?: string;
@@ -572,6 +573,7 @@ export function getSearchSuggestions({
     status: 200;
     data: string[];
   }>(`/search/suggestions${encodeQuery({
+      city,
       country,
       includeNull,
       lensModel,

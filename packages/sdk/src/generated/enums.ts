@@ -1278,6 +1278,8 @@ export enum NotificationType {
   ClusterGroupRequest = "ClusterGroupRequest",
   SharedSpaceMention = "SharedSpaceMention",
   SharedSpaceReply = "SharedSpaceReply",
+  AlbumMention = "AlbumMention",
+  AlbumReply = "AlbumReply",
   Custom = "Custom",
 }
 
@@ -5947,6 +5949,7 @@ export enum SearchSuggestionType {
   Country = "country",
   State = "state",
   City = "city",
+  Community = "community",
   CameraMake = "camera-make",
   CameraModel = "camera-model",
   CameraLensModel = "camera-lens-model",

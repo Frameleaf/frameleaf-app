@@ -1015,6 +1015,24 @@ function petIdsPredicates(
   });
 }
 
+/** FL-2487: by the community's name. An item in no community matches `null` only, as one without a city does. */
+function communityPredicates(
+  eb: AssetExpressionBuilder,
+  filter: SearchFilterBranch['community'],
+): Expression<SqlBool>[] {
+  if (filter === undefined) {
+    return [];
+  }
+  const { eq, ...conditions } = filter;
+  const named = comparisonPredicates(eb, sql<string>`asset_community.name`, eq === null ? conditions : filter);
+  const community = (where: Expression<SqlBool>) =>
+    sql<SqlBool>`exists (select from asset_community where asset_community."assetId" = asset.id and ${where})`;
+  return [
+    ...(eq === null ? [eb.not(community(eb.lit(true)))] : []),
+    ...(named.length > 0 ? [community(eb.and(named))] : []),
+  ];
+}
+
 function namedPlaceIdsPredicates(
   eb: AssetExpressionBuilder,
   filter: IdsFilter | undefined,
@@ -1340,6 +1358,7 @@ function branchPredicates(
     ...existsPredicates(eb, branch.hasTags, tagAssetsOf),
     ...boolPredicates(branch.isPanorama, isPanoramaAsset),
     ...boolPredicates(branch.isScreenshot, isScreenshotAsset),
+    ...communityPredicates(eb, branch.community),
     ...comparisonPredicates(eb, 'asset_exif.city', branch.city),
     ...comparisonPredicates(eb, 'asset_exif.state', branch.state),
     ...comparisonPredicates(eb, 'asset_exif.country', branch.country),

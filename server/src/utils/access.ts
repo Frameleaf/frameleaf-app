@@ -272,6 +272,10 @@ const evaluateUserAccess = async (access: AccessRepository, query: UserAccessQue
       return access.activity.checkCreateAccess(userId, ids);
     }
 
+    case Permission.ActivityUpdate: {
+      return queryOwnedActivities(access, auth, ids);
+    }
+
     case Permission.ActivityDelete: {
       const ownActivities = await queryOwnedActivities(access, auth, ids);
       const albumOwned = await queryAlbumOwnerActivities(access, auth, ids.difference(ownActivities));

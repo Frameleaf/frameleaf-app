@@ -120,6 +120,7 @@ const NONSENSE_CACHE_CAPACITY = 1000;
 const DEFAULT_METADATA_PAGE_SIZE = 250;
 const DEFAULT_SMART_PAGE_SIZE = 100;
 const PLACE_RESULTS_LIMIT = 20;
+const COMMUNITY_RESULTS_LIMIT = 5;
 
 @Injectable()
 export class SearchService extends BaseService {
@@ -204,6 +205,7 @@ export class SearchService extends BaseService {
 
   async searchPlaces(auth: AuthDto, dto: SearchPlacesDto): Promise<PlacesResponseDto[]> {
     const englishMatches = await this.searchRepository.searchPlaces(dto.name);
+    const communities = (await this.searchRepository.searchCommunities(dto.name, COMMUNITY_RESULTS_LIMIT)) ?? [];
     const localMatches = await this.getPlaceNameLanguage(auth)
       .then((lang) =>
         lang ? this.searchRepository.searchPlacesByLocalName(lang, placeNameSpellings(dto.name, lang)) : [],
@@ -218,19 +220,35 @@ export class SearchService extends BaseService {
       }
       seenIds.add(candidate.id);
       combined.push(candidate);
-      if (combined.length >= PLACE_RESULTS_LIMIT) {
+      if (combined.length >= PLACE_RESULTS_LIMIT - communities.length) {
         break;
       }
     }
 
     const localizedById = await this.getLocalizedPlaces(auth, combined);
-    return combined.map((place) => {
+    const cities = combined.map((place) => {
       const placeNamesLocalized = localizedById.get(place.id);
       return {
         ...mapPlaces(place),
         ...(placeNamesLocalized ? { placeNamesLocalized } : {}),
       };
     });
+
+    // A community of exactly that name comes right after the towns of exactly that name, the others last.
+    const isNamed = ({ name }: { name: string }) => name.toLowerCase() === dto.name.trim().toLowerCase();
+    const found = communities.map(({ admin1Name, city, ...place }) => ({
+      ...place,
+      ...(city && { city }),
+      ...(admin1Name && { admin1name: admin1Name }),
+    }));
+    return [
+      ...cities.toSpliced(
+        cities.findLastIndex((place) => isNamed(place)) + 1,
+        0,
+        ...found.filter((place) => isNamed(place)),
+      ),
+      ...found.filter((place) => !isNamed(place)),
+    ];
   }
 
   async getExploreData(auth: AuthDto) {
@@ -817,6 +835,14 @@ export class SearchService extends BaseService {
       }
       case SearchSuggestionType.CITY: {
         return this.searchRepository.getCities(userIds, { country: dto.country, state: dto.state, ...hiddenOpts });
+      }
+      case SearchSuggestionType.COMMUNITY: {
+        return this.searchRepository.getCommunities(userIds, {
+          country: dto.country,
+          state: dto.state,
+          city: dto.city,
+          ...hiddenOpts,
+        });
       }
       case SearchSuggestionType.CAMERA_MAKE: {
         return this.searchRepository.getCameraMakes(userIds, {

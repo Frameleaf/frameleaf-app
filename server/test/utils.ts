@@ -429,6 +429,11 @@ const createDatabaseRepositoryMock = (
 
 const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.map.getUserPlaces.mockResolvedValue([]);
+  mocks.map.getAssetCommunities.mockResolvedValue([]);
+  mocks.activity.getCommentLikes.mockResolvedValue([]);
+  mocks.activity.getMentionedUsers.mockResolvedValue([]);
+  mocks.albumUser.getCommentParents.mockResolvedValue([]);
+  mocks.albumUser.createMentions.mockResolvedValue();
   mocks.foundFile.troubledAssetIds.mockResolvedValue(new Set());
 
   mocks.machineLearning.selectBackgroundPool.mockImplementation((selection) => Promise.resolve(selection));

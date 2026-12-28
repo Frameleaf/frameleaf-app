@@ -1,7 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { Activity } from 'src/database.js';
-import { UserResponseSchema, mapMember } from 'src/dtos/user.dto.js';
+import { UserResponseDto, UserResponseSchema, mapMember } from 'src/dtos/user.dto.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
 // ============================================================================
@@ -45,7 +45,18 @@ const hasCommentText = (comment: string | undefined): boolean => Boolean(comment
 
 const ActivityCreateSchema = ActivitySchema.extend({
   type: ReactionTypeSchema,
-  comment: z.string().optional().describe('Comment text (required if type is comment)'),
+  comment: z
+    .string()
+    .optional()
+    .describe(
+      'Comment text (required if type is comment). Mention a member with @{userId}; every mention must name a current member.',
+    ),
+  parentId: z
+    .uuidv4()
+    .optional()
+    .describe(
+      'Reply to this comment. Replying to a reply joins the same thread, under its top-level comment. A reply is on the same item as the comment it answers.',
+    ),
 })
   .refine((input) => input.type !== ReactionType.COMMENT || hasCommentText(input.comment), {
     error: 'Comment is required when type is COMMENT',
@@ -55,7 +66,22 @@ const ActivityCreateSchema = ActivitySchema.extend({
     error: 'Comment must not be provided when type is not COMMENT',
     path: ['comment'],
   })
+  .refine((input) => input.type === ReactionType.COMMENT || !input.parentId, {
+    error: 'Only a comment can be a reply',
+    path: ['parentId'],
+  })
   .describe('Activity create');
+
+const ActivityUpdateSchema = z
+  .object({
+    comment: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4000)
+      .describe('The new text. Mention a member with @{userId}; every mention must name a current member.'),
+  })
+  .meta({ id: 'ActivityUpdateDto' });
 
 // ============================================================================
 // Response Schemas
@@ -68,7 +94,11 @@ const ActivityResponseSchema = z
     user: UserResponseSchema,
     assetId: z.uuidv4().nullable().describe('Asset ID (if activity is for an asset)'),
     type: ReactionTypeSchema,
-    comment: z.string().nullish().describe('Comment text (for comment activities)'),
+    comment: z.string().nullish().describe('Comment text (for comment activities), with @{userId} mention tokens'),
+    editedAt: isoDatetimeToDate.optional().describe('When the author last changed the comment. Absent when never'),
+    parentId: z.uuidv4().optional().describe('The top-level comment this reply answers. Absent when it is no reply'),
+    mentions: z.array(UserResponseSchema).optional().describe('Comments only: the members named in the text'),
+    likes: z.array(UserResponseSchema).optional().describe('Comments only: who likes the comment, the first one first'),
   })
   .meta({ id: 'ActivityResponseDto' });
 
@@ -85,6 +115,7 @@ const ActivityStatisticsResponseSchema = z
 
 export class ActivityResponseDto extends createZodDto(ActivityResponseSchema) {}
 export class ActivityCreateDto extends createZodDto(ActivityCreateSchema) {}
+export class ActivityUpdateDto extends createZodDto(ActivityUpdateSchema) {}
 export class ActivityDto extends createZodDto(ActivitySchema) {}
 export class ActivitySearchDto extends createZodDto(ActivitySearchSchema) {}
 export class ActivityStatisticsResponseDto extends createZodDto(ActivityStatisticsResponseSchema) {}
@@ -93,11 +124,15 @@ export class ActivityStatisticsResponseDto extends createZodDto(ActivityStatisti
 // Mappers
 // ============================================================================
 
-export const mapActivity = (activity: Activity): ActivityResponseDto => ({
+export type CommentDetails = { parentId?: string; mentions: UserResponseDto[]; likes: UserResponseDto[] };
+
+export const mapActivity = (activity: Activity, details?: CommentDetails): ActivityResponseDto => ({
   id: activity.id,
   assetId: activity.assetId,
   createdAt: activity.createdAt,
   comment: activity.comment,
   type: activity.isLiked ? ReactionType.LIKE : ReactionType.COMMENT,
   user: mapMember(activity.user),
+  ...(activity.editedAt && { editedAt: activity.editedAt }),
+  ...details,
 });
