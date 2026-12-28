@@ -1141,11 +1141,18 @@ export class SearchService extends BaseService {
 
   /**
    * Explore and Places read the visited landmarks on every visit; on a 900k library one count took 30 s. A read
-   * over a second is reused for ten times as long as it took (`costReusedRead`), per owner set and privacy scope.
+   * over a second is reused for ten times as long as it took (`costReusedRead`), per owner set and privacy scope,
+   * and only while no photo changed: one just locked, hidden, trashed or deleted is never in an answer (FL-2501).
    */
   private readonly landmarkReads = costReusedRead(
-    ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) =>
-      this.searchRepository.getVisitedLandmarks(userIds, options),
+    async ({ userIds, options }: { userIds: string[]; options: ReturnType<typeof getHiddenContentQueryOptions> }) => {
+      const snapshot = await this.assetRepository.currentSnapshot().catch(() => {});
+      return { snapshot, rows: await this.searchRepository.getVisitedLandmarks(userIds, options) };
+    },
+    {
+      current: async ({ snapshot }) =>
+        !!snapshot && (await this.assetRepository.timelineUnchangedSince(snapshot)) !== undefined,
+    },
   );
 
   async getVisitedLandmarks(auth: AuthDto): Promise<SearchLandmarkResponseDto[]> {
@@ -1154,7 +1161,7 @@ export class SearchService extends BaseService {
       return [];
     }
     const userIds = this.getUserIdsToSearch(auth);
-    const rows = await this.landmarkReads({ userIds, options: getHiddenContentQueryOptions(auth) });
+    const { rows } = await this.landmarkReads({ userIds, options: getHiddenContentQueryOptions(auth) });
     const icons = this.mapRepository.getLandmarkIcons();
     // Overlapping places (a resort and its park, the Eiffel Tower and Champ de Mars) share their best photo:
     // in list order, each takes its best cover that an earlier card has not already shown.
