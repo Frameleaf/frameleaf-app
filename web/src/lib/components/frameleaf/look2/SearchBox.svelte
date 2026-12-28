@@ -302,7 +302,8 @@
   });
 
   const amount = (found: { total: number; capped: boolean } | undefined) =>
-    found && $t('frameleaf_search_results_count', { values: { count: found.total, more: found.capped ? 'yes' : 'no' } });
+    found &&
+    $t('frameleaf_search_results_count', { values: { count: found.total, more: found.capped ? 'yes' : 'no' } });
   const waiting = $derived(typing && !failed && answer?.key !== ask);
   const trouble = $derived(
     showsTrouble(answer?.kinds ?? []) ?? (featureFlagsManager.value.smartSearch ? undefined : 'off'),

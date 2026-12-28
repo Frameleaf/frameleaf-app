@@ -99,6 +99,6 @@ describe('SearchBox (FL-2484)', () => {
       true,
     );
     await fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Backspace' });
-    await waitFor(() => expect(screen.queryByText('“beach”')).not.toBeInTheDocument());
+    expect(went()).toMatchObject({ text: '', filter: { isFavorite: { eq: true } } });
   });
 });

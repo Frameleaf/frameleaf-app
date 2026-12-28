@@ -269,7 +269,11 @@
           true,
         ),
         flag('isMotion', $t('frameleaf_library_badge_live_photo'), $t('motion')),
-        { field: 'durationMs', kind: 'length', words: [$t('frameleaf_prefs_look_tile_badges_duration'), $t('duration')] },
+        {
+          field: 'durationMs',
+          kind: 'length',
+          words: [$t('frameleaf_prefs_look_tile_badges_duration'), $t('duration')],
+        },
       ],
     },
     {

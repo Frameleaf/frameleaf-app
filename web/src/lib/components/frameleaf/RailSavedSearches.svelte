@@ -7,6 +7,7 @@
     parseDiscoveryQueryText,
     type DiscoveryQuery,
   } from '$lib/components/discovery/query';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { motionSlide } from '$lib/frameleaf/motion';
   import { fromSavedSearch } from '$lib/frameleaf/search-palette';
   import '$lib/frameleaf/tokens.css';
@@ -81,7 +82,9 @@
   <div class="frameleaf-saved-searches" role="group" aria-label={$t('frameleaf_search_saved_searches')}>
     <!-- Their own label, so a saved search is not taken for an album with an odd icon. -->
     {#if !iconOnly}
-      <p class="heading fl-rail-text" aria-hidden="true">{$t('frameleaf_search_saved_searches')}</p>
+      <p class="heading fl-rail-text" aria-hidden="true">
+        {$t(look.shell ? 'frameleaf_search2_saved' : 'frameleaf_search_saved_searches')}
+      </p>
     {/if}
     {#each entries as entry (entry.name)}
       {@const current = isCurrent(entry.query)}
