@@ -416,6 +416,17 @@ describe('Places page (FL-2488)', () => {
       ],
     },
     {
+      name: 'the flat one, from the farthest of those alone',
+      ring: [
+        [-0.5, 9.99],
+        [0.5, 9.99],
+        [0.5, 10.01],
+        [-0.5, 10.01],
+      ],
+      radiusM: 60_000,
+      photos: [[13.24, 0]],
+    },
+    {
       name: 'a tall one, from beside its top',
       ring: [
         [-0.1, 50],
@@ -550,7 +561,14 @@ describe('Places page (FL-2488)', () => {
   }, 60_000);
 
   describe('one place', () => {
-    it('gives the area across 180 degrees the narrow way round, and takes an id in capitals', async () => {
+    it('leaves the altitude of a photo without coordinates out of its range', async () => {
+      const { sut, auth, photo } = await setup();
+      const id = await photo({ at: home, city: 'Banff', altitude: 3000 });
+      await db.updateTable('asset_exif').set({ latitude: null, longitude: null }).where('assetId', '=', id).execute();
+      expect(await sut.getPlace(auth, { city: 'Banff' })).toMatchObject({ assetCount: 1, lowest: null, highest: null });
+    });
+
+    it('gives the area across 180 degrees the narrow way round', async () => {
       const { sut, auth, user, photo } = await setup();
       const { id } = await db
         .insertInto('user_place')
@@ -560,10 +578,11 @@ describe('Places page (FL-2488)', () => {
       await photo({ at: [-17, 179.99] });
       await photo({ at: [-17, -179.99] });
 
-      const place = await sut.getPlace(auth, { namedPlaceId: id.toUpperCase() });
+      const place = await sut.getPlace(auth, { namedPlaceId: id });
       expect(place.assetCount).toBe(2);
       expect(place.bounds!.west).toBeCloseTo(179.99);
       expect(place.bounds!.east).toBeCloseTo(-179.99);
+      await expect(sut.getPlace(auth, { namedPlaceId: id.toUpperCase() })).resolves.toEqual(place);
     });
 
     it('answers alike for a landmark, a town and a named place', async () => {

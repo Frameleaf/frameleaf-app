@@ -17212,7 +17212,7 @@ export type MapOutlineResponseDto = {
 export type MapPlaceResponseDto = {
   /** Photos and videos there */
   assetCount: number;
-  /** The area the photos cover */
+  /** The area the photos cover; west is greater than east when it crosses 180° */
   bounds: MapPlaceBoundsDto | null;
   /** One of them, the best for a cover */
   coverAssetId: string | null;

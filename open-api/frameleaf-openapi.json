@@ -151896,7 +151896,7 @@
                 "$ref": "#/components/schemas/MapPlaceBoundsDto"
               }
             ],
-            "description": "The area the photos cover",
+            "description": "The area the photos cover; west is greater than east when it crosses 180°",
             "nullable": true
           },
           "coverAssetId": {

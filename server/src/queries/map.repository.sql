@@ -1169,32 +1169,78 @@ with
           l.longitude,
           l."radiusM",
           cos(radians(l.latitude)) as narrow,
-          (
-            select
-              array_agg(
-                (
-                  select
-                    string_agg(
-                      format(
-                        '(%s,%s)',
-                        (corner ->> 0)::float8 * cos(radians(l.latitude)),
-                        corner ->> 1
-                      ),
-                      ','
-                    )
-                  from
-                    jsonb_array_elements(
-                      translate(landmark_area.area::text, '()', '[]')::jsonb
-                    ) corner
-                )::polygon
-              )
-            from
-              landmark_area
-            where
-              landmark_area."landmarkId" = l.id
-          ) as rings
+          drawn.rings,
+          drawn.sides
         from
           landmark l
+          cross join lateral (
+            select
+              array_agg(ring) as rings,
+              (
+                select
+                  array_agg(lseg(corner, following))
+                from
+                  (
+                    select
+                      corner,
+                      coalesce(
+                        lead(corner) over ring_order,
+                        first_value(corner) over ring_order
+                      ) as following
+                    from
+                      (
+                        select
+                          area_id,
+                          position,
+                          point(
+                            (value ->> 0)::float8 * cos(radians(l.latitude)),
+                            (value ->> 1)::float8
+                          ) as corner
+                        from
+                          (
+                            select
+                              row_number() over () as area_id,
+                              area
+                            from
+                              landmark_area
+                            where
+                              "landmarkId" = l.id
+                          ) numbered
+                          cross join lateral jsonb_array_elements(translate(area::text, '()', '[]')::jsonb) with ordinality corners (value, position)
+                      ) placed
+                    window
+                      ring_order as (
+                        partition by
+                          area_id
+                        order by
+                          position
+                      )
+                  ) sided
+              ) as sides
+            from
+              (
+                select
+                  (
+                    select
+                      string_agg(
+                        format(
+                          '(%s,%s)',
+                          (corner ->> 0)::float8 * cos(radians(l.latitude)),
+                          corner ->> 1
+                        ),
+                        ','
+                      )
+                    from
+                      jsonb_array_elements(
+                        translate(landmark_area.area::text, '()', '[]')::jsonb
+                      ) corner
+                  )::polygon as ring
+                from
+                  landmark_area
+                where
+                  landmark_area."landmarkId" = l.id
+              ) flattened
+          ) drawn
         where
           l.id = best.id
         offset
@@ -1202,16 +1248,92 @@ with
       ) shaped
     where
       exists (
+        -- The cell alone settles most: only one the limit may run through has its points measured. Its "offset 0" keeps
+        -- the planner from measuring every point there is.
         select
         from
-          cell
-          inner join spot on spot."cellLat" = cell."cellLat"
-          and spot."cellLon" = cell."cellLon"
-        where
           (
-            case
-              when "shaped"."rings" is null
-              or (
+            select
+              cell."cellLat",
+              cell."cellLon",
+              (
+                case
+                  when "shaped"."sides" is null then greatest(
+                    0,
+                    (
+                      2 * 6378168 * asin(
+                        least(
+                          1,
+                          sqrt(
+                            power(
+                              sin(
+                                radians("cell"."latitude" - "shaped"."latitude") / 2
+                              ),
+                              2
+                            ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                              sin(
+                                radians("cell"."longitude" - "shaped"."longitude") / 2
+                              ),
+                              2
+                            )
+                          )
+                        )
+                      )
+                    ) - "shaped"."radiusM"
+                  )
+                  when exists (
+                    select
+                    from
+                      unnest("shaped"."rings") ring
+                    where
+                      ring @> point(
+                        (
+                          "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                        ) * "shaped"."narrow",
+                        "cell"."latitude"
+                      )
+                  ) then 0
+                  else (
+                    select
+                      min(
+                        (
+                          2 * 6378168 * asin(
+                            least(
+                              1,
+                              sqrt(
+                                power(sin(radians(near[1] - "cell"."latitude") / 2), 2) + cos(radians("cell"."latitude")) * cos(radians(near[1])) * power(
+                                  sin(
+                                    radians(near[0] / "shaped"."narrow" - "cell"."longitude") / 2
+                                  ),
+                                  2
+                                )
+                              )
+                            )
+                          )
+                        )
+                      )
+                    from
+                      (
+                        select
+                          point(
+                            (
+                              "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                            ) * "shaped"."narrow",
+                            "cell"."latitude"
+                          ) ## side as near
+                        from
+                          unnest("shaped"."sides") side
+                        offset
+                          0
+                      ) nearest_points
+                  )
+                end
+              ) as distance,
+              (cell.reach + 60000 * 0.01 + 10) as spread
+            from
+              cell
+            where
+              (
                 2 * 6378168 * asin(
                   least(
                     1,
@@ -1230,122 +1352,112 @@ with
                     )
                   )
                 )
-              ) > "shaped"."radiusM" + 300000 then greatest(
-                0,
-                (
-                  2 * 6378168 * asin(
-                    least(
-                      1,
-                      sqrt(
-                        power(
-                          sin(
-                            radians("cell"."latitude" - "shaped"."latitude") / 2
-                          ),
-                          2
-                        ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
-                          sin(
-                            radians("cell"."longitude" - "shaped"."longitude") / 2
-                          ),
-                          2
-                        )
-                      )
-                    )
-                  )
-                ) - "shaped"."radiusM"
-              )
-              else (
-                select
-                  min(
-                    ring <-> point(
+              ) <= shaped."radiusM" + 76000
+            offset
+              0
+          ) cell
+        where
+          distance + spread <= 60000
+          or (
+            distance - spread <= 60000
+            and exists (
+              select
+              from
+                spot
+              where
+                spot."cellLat" = cell."cellLat"
+                and spot."cellLon" = cell."cellLon"
+                and (
+                  case
+                    when "shaped"."sides" is null then greatest(
+                      0,
                       (
-                        "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
-                      ) * "shaped"."narrow",
-                      "cell"."latitude"
-                    )
-                  )
-                from
-                  unnest("shaped"."rings") ring
-              ) * 111319.9
-            end
-          ) - (
-            cell.reach * greatest(
-              1,
-              shaped.narrow / cos(radians(least(89.9, abs(cell.latitude))))
-            ) * 1.01 + 10
-          ) <= 60000
-          and (
-            case
-              when "shaped"."rings" is null
-              or (
-                2 * 6378168 * asin(
-                  least(
-                    1,
-                    sqrt(
-                      power(
-                        sin(
-                          radians("spot"."latitude" - "shaped"."latitude") / 2
-                        ),
-                        2
-                      ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
-                        sin(
-                          radians("spot"."longitude" - "shaped"."longitude") / 2
-                        ),
-                        2
-                      )
-                    )
-                  )
-                )
-              ) > "shaped"."radiusM" + 300000 then greatest(
-                0,
-                (
-                  2 * 6378168 * asin(
-                    least(
-                      1,
-                      sqrt(
-                        power(
-                          sin(
-                            radians("spot"."latitude" - "shaped"."latitude") / 2
-                          ),
-                          2
-                        ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
-                          sin(
-                            radians("spot"."longitude" - "shaped"."longitude") / 2
-                          ),
-                          2
+                        2 * 6378168 * asin(
+                          least(
+                            1,
+                            sqrt(
+                              power(
+                                sin(
+                                  radians("spot"."latitude" - "shaped"."latitude") / 2
+                                ),
+                                2
+                              ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
+                                sin(
+                                  radians("spot"."longitude" - "shaped"."longitude") / 2
+                                ),
+                                2
+                              )
+                            )
+                          )
                         )
-                      )
+                      ) - "shaped"."radiusM"
                     )
-                  )
-                ) - "shaped"."radiusM"
-              )
-              else (
-                select
-                  min(
-                    ring <-> point(
-                      (
-                        "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
-                      ) * "shaped"."narrow",
-                      "spot"."latitude"
+                    when exists (
+                      select
+                      from
+                        unnest("shaped"."rings") ring
+                      where
+                        ring @> point(
+                          (
+                            "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                          ) * "shaped"."narrow",
+                          "spot"."latitude"
+                        )
+                    ) then 0
+                    else (
+                      select
+                        min(
+                          (
+                            2 * 6378168 * asin(
+                              least(
+                                1,
+                                sqrt(
+                                  power(sin(radians(near[1] - "spot"."latitude") / 2), 2) + cos(radians("spot"."latitude")) * cos(radians(near[1])) * power(
+                                    sin(
+                                      radians(near[0] / "shaped"."narrow" - "spot"."longitude") / 2
+                                    ),
+                                    2
+                                  )
+                                )
+                              )
+                            )
+                          )
+                        )
+                      from
+                        (
+                          select
+                            point(
+                              (
+                                "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                              ) * "shaped"."narrow",
+                              "spot"."latitude"
+                            ) ## side as near
+                          from
+                            unnest("shaped"."sides") side
+                          offset
+                            0
+                        ) nearest_points
                     )
-                  )
-                from
-                  unnest("shaped"."rings") ring
-              ) * 111319.9
-            end
-          ) <= 60000
+                  end
+                ) <= 60000
+              offset
+                0
+            )
+          )
       )
     limit
       $18
   ),
-  away as materialized (
+  around as materialized (
+    -- an outline lies within its circle, so the circle leaves out most cells before the outline is measured
     select
-      shaped.id,
-      cell."cellLat",
-      cell."cellLon",
+      *
+    from
       (
-        case
-          when "shaped"."rings" is null
-          or (
+        select
+          shaped.id,
+          cell.*,
+          (
             2 * 6378168 * asin(
               least(
                 1,
@@ -1364,7 +1476,49 @@ with
                 )
               )
             )
-          ) > "shaped"."radiusM" + 300000 then greatest(
+          ) as centre,
+          shaped."radiusM",
+          min(
+            (
+              2 * 6378168 * asin(
+                least(
+                  1,
+                  sqrt(
+                    power(
+                      sin(
+                        radians("cell"."latitude" - "shaped"."latitude") / 2
+                      ),
+                      2
+                    ) + cos(radians("shaped"."latitude")) * cos(radians("cell"."latitude")) * power(
+                      sin(
+                        radians("cell"."longitude" - "shaped"."longitude") / 2
+                      ),
+                      2
+                    )
+                  )
+                )
+              )
+            ) + cell.reach
+          ) over (
+            partition by
+              shaped.id
+          ) as closest
+        from
+          shaped
+          cross join cell
+      ) c
+    where
+      centre - reach - "radiusM" * 1.01 <= closest + "radiusM" * 1.01
+  ),
+  away as materialized (
+    select
+      cell.id,
+      cell."cellLat",
+      cell."cellLon",
+      cell.reach,
+      (
+        case
+          when "shaped"."sides" is null then greatest(
             0,
             (
               2 * 6378168 * asin(
@@ -1387,30 +1541,57 @@ with
               )
             ) - "shaped"."radiusM"
           )
+          when exists (
+            select
+            from
+              unnest("shaped"."rings") ring
+            where
+              ring @> point(
+                (
+                  "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                ) * "shaped"."narrow",
+                "cell"."latitude"
+              )
+          ) then 0
           else (
             select
               min(
-                ring <-> point(
-                  (
-                    "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
-                  ) * "shaped"."narrow",
-                  "cell"."latitude"
+                (
+                  2 * 6378168 * asin(
+                    least(
+                      1,
+                      sqrt(
+                        power(sin(radians(near[1] - "cell"."latitude") / 2), 2) + cos(radians("cell"."latitude")) * cos(radians(near[1])) * power(
+                          sin(
+                            radians(near[0] / "shaped"."narrow" - "cell"."longitude") / 2
+                          ),
+                          2
+                        )
+                      )
+                    )
+                  )
                 )
               )
             from
-              unnest("shaped"."rings") ring
-          ) * 111319.9
+              (
+                select
+                  point(
+                    (
+                      "cell"."longitude" + 360 * round(("shaped"."longitude" - "cell"."longitude") / 360)
+                    ) * "shaped"."narrow",
+                    "cell"."latitude"
+                  ) ## side as near
+                from
+                  unnest("shaped"."sides") side
+                offset
+                  0
+              ) nearest_points
+          )
         end
-      ) as distance,
-      (
-        cell.reach * greatest(
-          1,
-          shaped.narrow / cos(radians(least(89.9, abs(cell.latitude))))
-        ) * 1.01 + 10
-      ) as spread
+      ) as distance
     from
-      shaped
-      cross join cell
+      around cell
+      inner join shaped on shaped.id = cell.id
   ),
   near_cell as materialized (
     -- every cell that can hold the nearest point: its least distance is within the smallest greatest one
@@ -1420,15 +1601,15 @@ with
       (
         select
           *,
-          min(distance + spread) over (
+          min(distance + (cell.reach + distance * 0.01 + 10)) over (
             partition by
               id
           ) as most
         from
-          away
-      ) a
+          away cell
+      ) cell
     where
-      distance - spread <= most
+      distance - (cell.reach + distance * 0.01 + 10) <= most
   ),
   nearest as (
     select
@@ -1436,27 +1617,7 @@ with
       min(
         (
           case
-            when "shaped"."rings" is null
-            or (
-              2 * 6378168 * asin(
-                least(
-                  1,
-                  sqrt(
-                    power(
-                      sin(
-                        radians("spot"."latitude" - "shaped"."latitude") / 2
-                      ),
-                      2
-                    ) + cos(radians("shaped"."latitude")) * cos(radians("spot"."latitude")) * power(
-                      sin(
-                        radians("spot"."longitude" - "shaped"."longitude") / 2
-                      ),
-                      2
-                    )
-                  )
-                )
-              )
-            ) > "shaped"."radiusM" + 300000 then greatest(
+            when "shaped"."sides" is null then greatest(
               0,
               (
                 2 * 6378168 * asin(
@@ -1479,19 +1640,52 @@ with
                 )
               ) - "shaped"."radiusM"
             )
+            when exists (
+              select
+              from
+                unnest("shaped"."rings") ring
+              where
+                ring @> point(
+                  (
+                    "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                  ) * "shaped"."narrow",
+                  "spot"."latitude"
+                )
+            ) then 0
             else (
               select
                 min(
-                  ring <-> point(
-                    (
-                      "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
-                    ) * "shaped"."narrow",
-                    "spot"."latitude"
+                  (
+                    2 * 6378168 * asin(
+                      least(
+                        1,
+                        sqrt(
+                          power(sin(radians(near[1] - "spot"."latitude") / 2), 2) + cos(radians("spot"."latitude")) * cos(radians(near[1])) * power(
+                            sin(
+                              radians(near[0] / "shaped"."narrow" - "spot"."longitude") / 2
+                            ),
+                            2
+                          )
+                        )
+                      )
+                    )
                   )
                 )
               from
-                unnest("shaped"."rings") ring
-            ) * 111319.9
+                (
+                  select
+                    point(
+                      (
+                        "spot"."longitude" + 360 * round(("shaped"."longitude" - "spot"."longitude") / 360)
+                      ) * "shaped"."narrow",
+                      "spot"."latitude"
+                    ) ## side as near
+                  from
+                    unnest("shaped"."sides") side
+                  offset
+                    0
+                ) nearest_points
+            )
           end
         )
       ) as distance
@@ -1855,12 +2049,32 @@ select
     ) at time zone 'UTC',
     'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
   ) as "lastTakenAt",
-  min(altitude) as lowest,
-  max(altitude) as highest,
+  min(altitude) filter (
+    where
+      latitude is not null
+      and longitude is not null
+  ) as lowest,
+  max(altitude) filter (
+    where
+      latitude is not null
+      and longitude is not null
+  ) as highest,
   min(longitude) as west,
   min(latitude) as south,
   max(longitude) as east,
   max(latitude) as north,
+  min(
+    longitude + case
+      when longitude < 0 then 360
+      else 0
+    end
+  ) as "westAcross",
+  max(
+    longitude + case
+      when longitude < 0 then 360
+      else 0
+    end
+  ) as "eastAcross",
   (
     select
       coalesce(json_agg(item), '[]')
