@@ -243,7 +243,9 @@ describe('sharing an album with its sub-albums (FL-2068)', () => {
       );
 
       const downloaded = [];
-      for await (const { id } of t.ctx.get(DownloadRepository).downloadAlbumId(t.trip, { subAlbumsOf: t.owner.id })) {
+      for await (const { id } of t.ctx
+        .get(DownloadRepository)
+        .downloadAlbumIds([t.trip], { subAlbumsOf: t.owner.id })) {
         downloaded.push(id);
       }
       expect(downloaded.sort()).toEqual([t.inTrip, t.inDay, t.inEvening].sort());

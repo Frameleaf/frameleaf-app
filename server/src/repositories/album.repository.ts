@@ -1754,7 +1754,7 @@ export class AlbumRepository {
       .execute();
   }
 
-  async setLibraryFolderChoices(libraryId: string, choices: AlbumFolderChoices) {
+  async setLibraryFolderChoices(libraryId: string, choices: AlbumFolderChoices | null) {
     await this.db
       .updateTable('library')
       .set({ folderAlbumDisplay: choices })

@@ -520,7 +520,7 @@ export function inSharedAlbum(eb: ExpressionBuilder<DB, 'asset'>, userId: string
 
 /**
  * Items in every one of `albumIds`. With `withSpaceContent`, a shared space holds what is linked into it as well as its
- * own items (FL-2279), as its members see it; a shared link reaches only the space's own items, so it never asks.
+ * own items (FL-2279), as its members see it; a search through a shared link finds only the space's own items.
  */
 export function inAlbums<O>(
   qb: SelectQueryBuilder<DB, 'asset', O>,

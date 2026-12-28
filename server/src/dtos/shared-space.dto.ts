@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { HistoryBuilder } from 'src/decorators.js';
+import { AlbumUserCreateSchema } from 'src/dtos/album.dto.js';
 import { captureDateSchema } from 'src/dtos/asset.dto.js';
 import { PersonResponseSchema } from 'src/dtos/person.dto.js';
 import { UserResponseSchema } from 'src/dtos/user.dto.js';
@@ -189,6 +190,20 @@ const SharedSpaceAlbumLinkSchema = z
   // apps from before FL-2070 send no body
   .prefault({})
   .meta({ id: 'SharedSpaceAlbumLinkDto' });
+
+const SharedSpaceCreateSchema = z
+  .object({
+    albumName: z.string().trim().min(1).max(120).describe('Shared space name'),
+    albumIds: z
+      .array(z.uuidv4())
+      .min(1)
+      .max(100)
+      .describe(
+        'The albums and collections to put in it, with the sub-albums below them. Each must be yours and none of them Locked or a shared space; if one is not, nothing is made',
+      ),
+    albumUsers: z.array(AlbumUserCreateSchema).optional().describe('People to invite, each as an editor or a viewer'),
+  })
+  .meta({ id: 'SharedSpaceCreateDto' });
 
 const SharedSpaceAlbumsResponseSchema = z
   .object({
@@ -635,6 +650,7 @@ export class SharedSpaceMemberResponseDto extends createZodDto(SharedSpaceMember
 export class SharedSpaceMembersResponseDto extends createZodDto(SharedSpaceMembersResponseSchema) {}
 export class SharedSpaceAlbumResponseDto extends createZodDto(SharedSpaceAlbumResponseSchema) {}
 export class SharedSpaceAlbumLinkDto extends createZodDto(SharedSpaceAlbumLinkSchema) {}
+export class SharedSpaceCreateDto extends createZodDto(SharedSpaceCreateSchema) {}
 export class SharedSpaceAlbumsResponseDto extends createZodDto(SharedSpaceAlbumsResponseSchema) {}
 export class SharedSpaceAlbumParamDto extends createZodDto(SharedSpaceAlbumParamSchema) {}
 export class SharedSpacePersonResponseDto extends createZodDto(SharedSpacePersonResponseSchema) {}

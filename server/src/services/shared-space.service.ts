@@ -29,6 +29,7 @@ import {
   SharedSpaceCommentSearchDto,
   SharedSpaceCommentUpdateDto,
   SharedSpaceCommentsResponseDto,
+  SharedSpaceCreateDto,
   SharedSpaceEventResponseDto,
   SharedSpaceMemberResponseDto,
   SharedSpaceMembersResponseDto,
@@ -89,6 +90,7 @@ import {
   replyRecipient,
   requireCommentDeleteRights,
   requireCommentEditRights,
+  requireInvitableRole,
   requireLinkableAlbum,
   requireMentionableMembers,
   requireReplyOnSameItem,
@@ -496,6 +498,52 @@ export class SharedSpaceService extends BaseService {
   /* ------------------------------------------------------------------ */
   /* The space page's panels (FL-55)                                     */
   /* ------------------------------------------------------------------ */
+
+  /**
+   * FL-2485: share several albums as one: a new space with them in it, and its invitations. All or nothing, so a
+   * refusal half way leaves no space behind. The caller must own every album and none may be Locked; Locked items inside
+   * are left out of every space and link by the reads themselves.
+   */
+  async create(auth: AuthDto, dto: SharedSpaceCreateDto): Promise<AlbumResponseDto> {
+    if (auth.oauthApp) {
+      throw new ForbiddenException('Connected apps can’t share, nest or make shared spaces');
+    }
+    const albumIds = [...new Set(dto.albumIds)];
+    await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: albumIds });
+    const albums: { id: string; albumName: string }[] = [];
+    for (const albumId of albumIds) {
+      const album = await this.albumRepository.getById(albumId, { withAssets: false }, auth.user.id);
+      if (!album) {
+        throw new NotFoundException('Album not found');
+      }
+      requireLinkableAlbum(album, auth.user.id);
+      albums.push(album);
+    }
+
+    const invited = new Map(
+      (dto.albumUsers ?? []).filter(({ userId }) => userId !== auth.user.id).map(({ userId, role }) => [userId, role]),
+    );
+    for (const [userId, role] of invited) {
+      requireInvitableRole(role);
+      if (!(await this.userRepository.get(userId, {}))) {
+        throw new BadRequestException('Invalid user');
+      }
+    }
+
+    const { albums: preferences } = getPreferences(await this.userRepository.getMetadata(auth.user.id));
+    const space = await this.albumUserRepository.createSpaceWithAlbums({
+      name: dto.albumName,
+      ownerId: auth.user.id,
+      order: preferences.defaultAssetOrder,
+      albums,
+      invites: [...invited].map(([userId, role]) => ({ userId, role })),
+    });
+
+    for (const userId of invited.keys()) {
+      await this.eventRepository.emit('AlbumInvite', { id: space.id, userId, senderName: auth.user.name });
+    }
+    return mapAlbum(space);
+  }
 
   /** The albums in this space. */
   async getLinkedAlbums(auth: AuthDto, id: string): Promise<SharedSpaceAlbumsResponseDto> {

@@ -26,6 +26,7 @@ import type {
   AlbumCleanupStatusResponseDto,
   AlbumDescendantCountResponseDto,
   AlbumFoldersResponseDto,
+  AlbumFoldersUndoDto,
   AlbumFoldersUpdateDto,
   AlbumHierarchyResponseDto,
   AlbumIconCatalogueResponseDto,
@@ -585,6 +586,23 @@ export function updateAlbumFolders({
     ...opts,
     method: "PUT",
     body: albumFoldersUpdateDto,
+  })));
+}
+
+/** Undo how folders show in an album */
+export function undoAlbumFolders({
+  id, albumFoldersUndoDto,
+}: {
+  id: string;
+  albumFoldersUndoDto: AlbumFoldersUndoDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: AlbumFoldersResponseDto;
+  }>(`/albums/${encodeURIComponent(id)}/folders/undo`, jsonRequest({
+    ...opts,
+    method: "POST",
+    body: albumFoldersUndoDto,
   })));
 }
 
