@@ -31,7 +31,7 @@ describe('AboutDialog (S-4)', () => {
     });
   });
 
-  it('shows the prototype facts, attribution and version history, and closes with Done', async () => {
+  it('shows the prototype facts and version history, and closes with Done', async () => {
     const onClose = vi.fn();
     render(AboutDialog, {
       onClose,
@@ -52,14 +52,12 @@ describe('AboutDialog (S-4)', () => {
     expect(screen.getByRole('heading', { name: 'About Frameleaf' })).toBeInTheDocument();
     expect(screen.getByText('Node.js v24.21.0')).toBeInTheDocument();
     expect(screen.getByText('libvips 8.17 · FFmpeg 7.1')).toBeInTheDocument();
-    expect(screen.getAllByText('AGPL-3.0', { selector: 'a' })).toHaveLength(2);
-    expect(screen.getByRole('link', { name: 'Immich' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'AGPL-3.0' })).toHaveAttribute(
       'href',
-      'https://github.com/immich-app/immich',
+      'https://github.com/Frameleaf/frameleaf-app/blob/main/LICENSE',
     );
     expect(screen.getByRole('heading', { name: 'Version History' })).toBeInTheDocument();
-    // The upstream grid's "Immich" version row is gone.
-    expect(screen.queryByText('Immich', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('Immich');
 
     screen.getByRole('button', { name: 'Done' }).click();
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled());

@@ -54,18 +54,6 @@ export const ANY = /immich/gi;
  */
 export const ALLOWLIST = [
   {
-    reason: "About attribution: the upstream link and its licence (web)",
-    files: /^web\/src\/lib\/components\/frameleaf\/AboutDialog\.svelte$/,
-    allow:
-      /https:\/\/github\.com\/immich-app\/immich(?:\/blob\/main\/LICENSE)?/g,
-  },
-  {
-    reason:
-      "About attribution: the one sentence that names the upstream project (translations)",
-    keys: /^frameleaf_about_attribution$/,
-    allow: /<upstream>Immich<\/upstream>/g,
-  },
-  {
     reason:
       "Acknowledgements page: generated attribution and licence notices (scripts/frameleaf-acknowledgements.mjs)",
     files: /^docs\/docs\/overview\/acknowledgements\.md$/,
