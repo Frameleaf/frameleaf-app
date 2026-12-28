@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { PetChangeResult } from 'src/repositories/internal/pet-changes.js';
 import { OnEvent } from 'src/decorators.js';
 import {
   PetAssetObservationSearchDto,
@@ -34,7 +35,6 @@ import {
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { type ArgOf, EventRepository } from 'src/repositories/event.repository.js';
-import type { PetChangeResult } from 'src/repositories/internal/pet-changes.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
