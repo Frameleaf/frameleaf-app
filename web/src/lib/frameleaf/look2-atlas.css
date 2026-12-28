@@ -177,8 +177,8 @@
     height: 100%;
     object-fit: cover;
     object-position: 50% 32%;
-    -webkit-mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 28%)); /* fl-tokens-allow: mask */
-    mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 28%)); /* fl-tokens-allow: mask */
+    -webkit-mask-image: linear-gradient(#000 35%, rgb(0 0 0 / 20%)); /* fl-tokens-allow: mask */
+    mask-image: linear-gradient(#000 35%, rgb(0 0 0 / 20%)); /* fl-tokens-allow: mask */
   }
   > :is(a, button):not(.fl2-al-more) > span:last-child {
     position: absolute;
@@ -662,6 +662,10 @@
 /* A picture of the map: nothing on it is a control. */
 .fl2-map[data-mode='still'] :is(.overlay, .settings, .empty, .maplibregl-ctrl) {
   display: none;
+}
+/* Pins and bubbles stay under the map's own buttons and cards. */
+.fl2-map .fl-map-canvas {
+  isolation: isolate;
 }
 .fl2-pl-card {
   position: absolute;
