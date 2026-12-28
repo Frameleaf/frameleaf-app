@@ -154,25 +154,28 @@ export class RunningJobService {
     const spokenWords = await this.getSpokenWords(paused, holds);
     return {
       queues: runs.filter((run): run is QueueRunDto => run !== null),
-      allPaused: !!paused && isAllWorkPaused(paused) && (!spokenWords || spokenWords.isPaused),
-      spokenWords,
+      allPaused: !!paused && isAllWorkPaused(paused) && (spokenWords === null || paused.has(SPOKEN_WORDS_WORK)),
+      ...(spokenWords && { spokenWords }),
     };
   }
 
-  /** FL-2491: finding spoken words for everybody on this server, as counts. Absent while nobody uses it. */
+  /** FL-2491: finding spoken words for everybody on this server, as counts. Null while nobody uses it, undefined when it could not be read. */
   private async getSpokenWords(
     paused: Set<string> | undefined,
     holds: Map<PausableWork, string | null>,
-  ): Promise<SpokenWordsWorkDto | undefined> {
+  ): Promise<SpokenWordsWorkDto | null | undefined> {
+    if (!paused) {
+      return;
+    }
     try {
       const counts = await this.getSpokenWordsCounts();
       if (!counts) {
-        return;
+        return null;
       }
       const held = holds.has(SPOKEN_WORDS_WORK) && !!(await this.jobRepository.getQueueSchedule(SPOKEN_WORDS_WORK));
       return {
         ...counts,
-        isPaused: paused?.has(SPOKEN_WORDS_WORK) ?? false,
+        isPaused: paused.has(SPOKEN_WORDS_WORK),
         ...(held && { heldForNight: true, resumesAt: holds.get(SPOKEN_WORDS_WORK) ?? null }),
       };
     } catch {

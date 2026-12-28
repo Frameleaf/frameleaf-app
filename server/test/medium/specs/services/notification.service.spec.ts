@@ -589,15 +589,59 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     await sut.notifyAdmins(notice('cloud-backup:failed'));
     await sut.notifyAdmins(notice('cloud-backup:drill:1'));
     await sut.notifyAdmins(notice('cloud-backup:drill-failed'));
+    const clientSend = ctx.getMock(WebsocketRepository).clientSend;
+    clientSend.mockClear();
     await sut.onAdminNoticeSettled({ dedupeKeys: ['cloud-backup:drill'] });
     expect(await titles()).toEqual(['cloud-backup:failed']);
-    expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenLastCalledWith(
-      'on_notification',
-      admin.id,
-      expect.anything(),
-    );
+    const gone = { deletedAt: expect.any(String) };
+    expect(clientSend.mock.calls.toSorted((a, b) => JSON.stringify(a[2]).localeCompare(JSON.stringify(b[2])))).toEqual([
+      ['on_notification', admin.id, expect.objectContaining({ ...gone, title: 'cloud-backup:drill-failed' })],
+      ['on_notification', admin.id, expect.objectContaining({ ...gone, title: 'cloud-backup:drill:1' })],
+    ]);
     await sut.notifyAdmins(notice('cloud-backup:drill-failed'));
     expect(await titles()).toEqual(['cloud-backup:drill-failed', 'cloud-backup:failed']);
+  });
+
+  it('tells the next failure after a dismissed one was settled, and leaves that one dismissed', async () => {
+    const { sut, ctx } = setup();
+    const { user: admin } = await ctx.newUser({ isAdmin: true });
+    const auth = AuthFactory.create({ id: admin.id, isAdmin: true });
+    const notice = {
+      type: NotificationType.BackupFailed,
+      level: NotificationLevel.Error,
+      title: 'Failed',
+      description: 'x',
+      dedupeKey: 'cloud-backup:failed',
+      dedupeDays: 1,
+    };
+    await sut.notifyAdmins(notice);
+    const [first] = await sut.search(auth, {});
+    await sut.delete(auth, first.id);
+    const clientSend = ctx.getMock(WebsocketRepository).clientSend;
+    clientSend.mockClear();
+    await sut.onAdminNoticeSettled({ dedupeKeys: ['cloud-backup:failed'] });
+    expect(clientSend).not.toHaveBeenCalled();
+    expect(await sut.search(auth, {})).toEqual([]);
+
+    await sut.notifyAdmins(notice);
+    const items = await sut.search(auth, {});
+    expect(items).toHaveLength(1);
+    expect(items[0].id).not.toBe(first.id);
+  });
+
+  it('leaves out the receiver’s own photo once it is in the trash, but not words said about the album', async () => {
+    const f = await sharedAlbum();
+    const { asset: own } = await f.ctx.newAsset({ ownerId: f.recipient.id });
+    await f.ctx.newAlbumAsset({ albumId: f.album.id, assetId: own.id });
+    const activityId = await f.mention(own.id);
+    expect(await f.only()).toMatchObject({ assetIds: [own.id], comment: 'Look at the light here' });
+    await f.ctx.softDeleteAsset(own.id);
+    const item = await f.only();
+    expect(item).not.toHaveProperty('comment');
+    expect(item).not.toHaveProperty('assetIds');
+
+    await defaultDatabase.updateTable('activity').set({ assetId: null }).where('id', '=', activityId).execute();
+    expect(await f.only()).toMatchObject({ comment: 'Look at the light here' });
   });
 
   it('hides what was said about a photo the receiver may no longer see', async () => {

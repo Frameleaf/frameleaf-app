@@ -177,6 +177,21 @@ describe(RunningJobService.name, () => {
       await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: true });
     });
 
+    it('does not take "could not be read" for "nobody uses it" or "not paused"', async () => {
+      const queues = Object.values(QueueName).filter((name) => name !== QueueName.BackgroundTask);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(queues));
+      mocks.speech.serverCounts.mockRejectedValue(new Error('timeout'));
+      const unread = await sut.getRunning(authStub.admin);
+      expect(unread.allPaused).toBe(false);
+      expect(unread).not.toHaveProperty('spokenWords');
+
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      mocks.job.getPausedQueues.mockRejectedValue(new Error('timeout'));
+      const unknown = await sut.getRunning(authStub.admin);
+      expect(unknown.allPaused).toBe(false);
+      expect(unknown).not.toHaveProperty('spokenWords');
+    });
+
     it('counts again only while a video is being listened to, and once after', async () => {
       vi.useFakeTimers();
       try {

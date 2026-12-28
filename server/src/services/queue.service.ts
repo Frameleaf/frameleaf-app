@@ -653,23 +653,23 @@ export class QueueService extends BaseService {
    */
   private async resumeAndClearQuietHold(queueName: PausableWork): Promise<void> {
     await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
-      await this.jobRepository.resume(queueName);
       await this.jobRepository.setQueueSchedule(queueName, null);
 
       const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
       const heldQueues = overnight?.quiet?.holding;
-      if (!overnight || !heldQueues?.includes(queueName)) {
-        return;
+      if (overnight && heldQueues?.includes(queueName)) {
+        const updatedQuiet = { ...overnight.quiet, holding: heldQueues.filter((item) => item !== queueName) };
+        await this.systemMetadataRepository.set(SystemMetadataKey.OvernightSequence, {
+          ...overnight,
+          quiet: updatedQuiet,
+        });
       }
 
-      const updatedQuiet = { ...overnight.quiet, holding: heldQueues.filter((item) => item !== queueName) };
-      await this.systemMetadataRepository.set(SystemMetadataKey.OvernightSequence, {
-        ...overnight,
-        quiet: updatedQuiet,
-      });
+      await this.recordPauseTimestamp(queueName, false);
+      // last: when a step before fails it is still paused, so "Resume all" (updateAll) takes it up again
+      await this.jobRepository.resume(queueName);
     });
 
-    await this.recordPauseTimestamp(queueName, false);
     if (queueName !== SPOKEN_WORDS_WORK) {
       await this.eventRepository.emit('QueueResumed', { queue: queueName });
     }

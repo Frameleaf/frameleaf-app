@@ -4437,6 +4437,28 @@ describe(CloudBackupService.name, () => {
       );
     });
 
+    it('tells a failed restore apart by whose and what it is, so another one working says nothing about it (FL-2491)', async () => {
+      operations.fail.mockResolvedValue('failed');
+      const keyOf = async (snapshot: Record<string, unknown>) => {
+        mocks.event.emit.mockClear();
+        const operation = operationOf({ kind: MediaOperationKind.CloudRestore, snapshot });
+        await sut['failTask'](operation, 'claim', new Error('no answer'), 'Restore from cloud backup');
+        const [, notice] = mocks.event.emit.mock.calls.find(([name]) => name === 'AdminNotify')!;
+        return (notice as { dedupeKey: string }).dedupeKey;
+      };
+      const own = { owner: { ownerId: owner }, scope: 'asset', assetIds: ['a', 'b'] };
+      const keys = [
+        await keyOf(own),
+        await keyOf({ ...own, owner: { ownerId: 'somebody-else' } }),
+        await keyOf({ ...own, owner: undefined }),
+        await keyOf({ ...own, assetIds: ['a'] }),
+      ];
+      expect(new Set(keys).size).toBe(4);
+      expect(new Set(keys.map((key) => key.length)).size).toBe(1);
+      // the same thing again, from a newer backup
+      expect(await keyOf({ ...own, assetIds: ['b', 'a'], manifestKey: 'newer' })).toBe(keys[0]);
+    });
+
     it('tells an owner the restore needs more free space, and does not retry it (FL-2029)', async () => {
       operations.fail.mockResolvedValue('failed');
       const operation = {
@@ -4728,7 +4750,9 @@ describe(CloudBackupService.name, () => {
       expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
         lastRestore: { operationId: 'restore-1', scope: 'files', status: 'completed', files: 1 },
       });
-      expect(mocks.event.emit).toHaveBeenCalledWith('AdminNoticeSettled', { dedupeKeys: ['cloud-backup:restore'] });
+      expect(mocks.event.emit).toHaveBeenCalledWith('AdminNoticeSettled', {
+        dedupeKeys: [expect.stringMatching(/^cloud-backup:restore:[\da-f]{32}$/)],
+      });
     });
 
     describe('by folder and version (FL-1677)', () => {
