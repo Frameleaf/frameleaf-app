@@ -10,6 +10,8 @@
   import { OpenQueryParam } from '$lib/constants';
   import { isOwner, canEdit, type AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
   import { backfillProgress } from '$lib/frameleaf/partner-sharing';
+  import { deleteAlbumsWithUndo, withoutDeleted } from '$lib/frameleaf/album-delete.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
@@ -46,7 +48,7 @@
     mdiPlus,
     mdiUpload,
   } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -63,6 +65,8 @@
    * how far the copy has come; managing partners is in Settings.
    */
   interface Props {
+    /** 2.0 has what people share with you between the spaces and the partners. */
+    sharedWithYou?: Snippet;
     spaces: AlbumResponseDto[];
     partners: PartnerResponseDto[];
     /**
@@ -81,7 +85,9 @@
     onRefresh: () => Promise<void> | void;
   }
 
-  let { spaces, partners, sharingWith = [], invitations = [], onRefresh }: Props = $props();
+  let { spaces: allSpaces, partners, sharingWith = [], invitations = [], onRefresh, sharedWithYou }: Props = $props();
+  /** Without one being deleted, which 2.0 keeps until its Undo has gone. */
+  const spaces = $derived(withoutDeleted(allSpaces));
 
   /** Partners this account shares with who do not share back: they have no copies to count. */
   const sharingOnly = $derived(sharingWith.filter(({ id }) => partners.every((partner) => partner.id !== id)));
@@ -150,6 +156,10 @@
   const confirmDelete = async () => {
     const space = deleteDialog.space;
     if (!space) {
+      return;
+    }
+    if (look.isV2) {
+      deleteAlbumsWithUndo([space], $t('frameleaf_albums_deleted', { values: { name: nameOf(space) } }));
       return;
     }
     const deleted = await handleDeleteAlbum(space, { notify: false });
@@ -229,11 +239,13 @@
   </Menu>
 {/snippet}
 
-<section class="spaces" aria-labelledby="frameleaf-spaces-heading">
+<section class="spaces fl2-shared" aria-labelledby="frameleaf-spaces-heading">
   <header class="head">
     <div class="heading">
-      <h1 id="frameleaf-spaces-heading">{$t('frameleaf_spaces_title')}</h1>
-      <p>{$t('frameleaf_spaces_intro')}</p>
+      <h1 id="frameleaf-spaces-heading">
+        {$t(look.isV2 ? 'frameleaf_look_name_all_shared' : 'frameleaf_spaces_title')}
+      </h1>
+      {#if !look.isV2}<p>{$t('frameleaf_spaces_intro')}</p>{/if}
     </div>
     <!-- With no spaces yet the empty state below carries this button, so it is not shown twice (FL-1870). -->
     {#if spaces.length > 0}
@@ -248,7 +260,13 @@
 
   <!-- The page is named for its shared spaces, so they come first under the title; partners follow
        under their own heading (FL-1870). -->
-  <section class="grid-section" aria-label={$t('frameleaf_spaces_title')}>
+  <section class="grid-section fl2-section" aria-label={$t('frameleaf_spaces_title')}>
+    {#if look.isV2}
+      <header>
+        <h2>{$t('frameleaf_albums_section_spaces')}</h2>
+        <p>{$t('frameleaf_spaces_intro')}</p>
+      </header>
+    {/if}
     {#if spaces.length > 0}
       <div class="grid">
         {#each spaces as space (space.id)}
@@ -273,6 +291,8 @@
       />
     {/if}
   </section>
+
+  {@render sharedWithYou?.()}
 
   {#if partners.length > 0 || sharingOnly.length > 0}
     <section class="partners" aria-labelledby="frameleaf-spaces-partners-heading">

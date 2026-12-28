@@ -1,9 +1,13 @@
-import { SharedLinkType } from '@frameleaf/sdk';
+import { AlbumKind, SharedLinkType, type getSharedSpaceAlbums } from '@frameleaf/sdk';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
+import { albumFactory } from '$lib/../test-data/factories/album-factory';
 import { sharedLinkFactory } from '$lib/../test-data/factories/shared-link-factory';
+import { userAdminFactory } from '$lib/../test-data/factories/user-factory';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { handleCreateSharedLink, handleUpdateSharedLink } from '$lib/services/shared-link.service';
 import en from '../../../../../i18n/en.json';
 import SharedLinkForm from './SharedLinkForm.svelte';
@@ -611,6 +615,30 @@ describe('SharedLinkForm', () => {
       expect(
         screen.queryByRole('switch', { name: new RegExp(`^${en.frameleaf_sharing.include_sub_albums}`) }),
       ).toBeNull();
+    });
+
+    it('starts a new link to a space with its albums on in 2.0, and leaves an existing link as it is (FL-2485)', async () => {
+      const v2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+      authManager.setUser(userAdminFactory.build({ id: 'me' }));
+      sdkMock.getSharedSpaceAlbums.mockResolvedValue({
+        albums: [{ linkedBy: { id: 'me' } }],
+      } as unknown as Awaited<ReturnType<typeof getSharedSpaceAlbums>>);
+      const name = new RegExp(`^${en.frameleaf_sharing.include_space_albums}`);
+      const target = { type: SharedLinkType.Album, albumId: 'space-1', name: 'Family', isSpace: true };
+      const { unmount } = render(SharedLinkForm, { props: { open: true, target } });
+      expect(await screen.findByRole('switch', { name })).toBeChecked();
+      unmount();
+
+      const link = sharedLinkFactory.build({
+        type: SharedLinkType.Album,
+        album: albumFactory.build({ id: 'space-1', kind: AlbumKind.Space }),
+        assets: [],
+        includeSubAlbums: false,
+      });
+      render(SharedLinkForm, { props: { open: true, link } });
+      expect(await screen.findByRole('switch', { name })).not.toBeChecked();
+      v2.mockRestore();
+      authManager.reset();
     });
   });
 });

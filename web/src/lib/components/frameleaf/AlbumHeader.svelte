@@ -14,6 +14,8 @@
   import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
   import AlbumMoveDialog from '$lib/components/frameleaf/AlbumMoveDialog.svelte';
   import AlbumCoverDialog from '$lib/components/frameleaf/AlbumCoverDialog.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { deleteAlbumsWithUndo } from '$lib/frameleaf/album-delete.svelte';
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
   import DatesToCheckLink from '$lib/components/frameleaf/DatesToCheckLink.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -675,6 +677,11 @@
   };
 
   const confirmDelete = async () => {
+    if (look.isV2 && !boards) {
+      deleteAlbumsWithUndo([album], $t('frameleaf_albums_deleted', { values: { name } }));
+      await goto(isSpace ? Route.sharing() : Route.albums());
+      return;
+    }
     const deleted = await handleDeleteAlbum(album);
     if (deleted) {
       await goto(Route.albums());
@@ -736,7 +743,7 @@
   {/if}
   <nav class="crumbs" aria-label={$t('frameleaf_album_breadcrumb')}>
     {#if album.kind === AlbumKind.Space}
-      <a href={Route.sharing()}>{$t('frameleaf_shared_spaces')}</a>
+      <a href={Route.sharing()}>{$t(look.isV2 ? 'frameleaf_look_name_all_shared' : 'frameleaf_shared_spaces')}</a>
     {:else if boards}
       <a href={withBase('/pro')}>{$t('frameleaf_pro_title')}</a>
     {:else}
