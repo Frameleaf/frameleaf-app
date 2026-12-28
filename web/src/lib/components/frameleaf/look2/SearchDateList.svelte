@@ -39,7 +39,7 @@
       year.months.push({ key, count });
       byYear.set(key.slice(0, 4), year);
     }
-    return [...byYear.entries()]
+    return [...byYear]
       .sort(([a], [b]) => b.localeCompare(a))
       .map(([year, item]) => ({ year, ...item, months: item.months.sort((a, b) => b.key.localeCompare(a.key)) }));
   });

@@ -666,9 +666,15 @@ describe('iCloud source metadata reconciliation (PostgreSQL)', () => {
 
     it('imports the caption, title, location, time zone, keywords and rating, and names the new place', async () => {
       const ctx = await setup({ fileCreatedAt: '2020-03-04T12:34:56.000Z', assetFields });
-      await sql`UPDATE asset_exif SET city='Calgary',description='' WHERE "assetId"=${ctx.assetId}::uuid`.execute(db);
+      await sql`UPDATE asset_exif SET city='Calgary',description='',altitude=1045,"imageDirection"=90 WHERE "assetId"=${ctx.assetId}::uuid`.execute(
+        db,
+      );
 
       expect(await service.reconcile(ctx.connectionId, ctx.ownerId)).toBe(true);
+      // they were taken with the position iCloud replaced
+      expect(
+        await first(sql`SELECT altitude,"imageDirection" FROM asset_exif WHERE "assetId"=${ctx.assetId}::uuid`),
+      ).toEqual({ altitude: null, imageDirection: null });
 
       expect(await exif(ctx.assetId)).toEqual({
         description: 'Sunset\nOver the bay',

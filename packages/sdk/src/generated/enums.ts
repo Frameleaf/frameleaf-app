@@ -4083,6 +4083,16 @@ export enum LivePhotoMatchConfidence {
   Low = "low",
 }
 
+export enum MapMeasuredFrom {
+  Home = "home",
+  MostPhotos = "most-photos",
+}
+
+export enum MapPlaceStopRelation {
+  At = "at",
+  Near = "near",
+}
+
 export enum MediaConnectionStatus {
   Connected = "connected",
   Expired = "expired",

@@ -7,6 +7,7 @@ import {
   type DiscoveryFoundIn,
   type DiscoveryQuery,
 } from '$lib/components/discovery/query';
+import { formatDate } from '$lib/frameleaf/date-format';
 import { describeFilterField, MEDIA_TYPE_LABEL_KEYS } from '$lib/frameleaf/library-filters';
 import { discoveryContextChips, withoutDiscoveryContext } from '$lib/frameleaf/search-chips';
 import { modernEnrichment } from '$lib/frameleaf/search-enrichment';
@@ -76,7 +77,7 @@ export const canPick = (field: string, condition: unknown): boolean => {
     (isList || VALUE_FIELDS.has(field)) &&
     Object.entries(condition).every(
       ([key, value]) =>
-        (isList ? GROUPS.includes(key as Group) : key in AS_GROUP) &&
+        (isList ? GROUPS.includes(key as Group) : Object.hasOwn(AS_GROUP, key)) &&
         [value].flat().every((item) => typeof item === 'string'),
     )
   );
@@ -286,10 +287,10 @@ const takeOut = (text: string, phrase: string): string | null => {
   return `${text.slice(0, start)} ${text.slice(start + match[2].length)}`;
 };
 
-const monthNames = (locale?: string) => {
-  const format = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
-  return Array.from({ length: 12 }, (_, month) => format.format(new Date(Date.UTC(2024, month, 1))));
-};
+const monthNames = (locale?: string) =>
+  Array.from({ length: 12 }, (_, month) =>
+    formatDate(Date.UTC(2024, month, 1), { month: 'long', timeZone: 'UTC' }, locale),
+  );
 
 const readDate = (
   text: string,
@@ -444,8 +445,7 @@ export const dateName = (condition: unknown, { words, locale }: Pick<LabelOption
     return null;
   }
   const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
-  const say = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options }).format(from);
+  const say = (options: Intl.DateTimeFormatOptions) => formatDate(from, { timeZone: 'UTC', ...options }, locale);
   if (months === 12 && from.getUTCMonth() === 0) {
     return say({ year: 'numeric' });
   }
@@ -458,7 +458,7 @@ export const dateName = (condition: unknown, { words, locale }: Pick<LabelOption
 
 /** One value as its label says it. */
 export const pickLabel = ($t: MessageFormatter, field: string, value: string, options: LabelOptions): string =>
-  field === 'type' && value in MEDIA_TYPE_LABEL_KEYS
+  field === 'type' && Object.hasOwn(MEDIA_TYPE_LABEL_KEYS, value)
     ? $t(MEDIA_TYPE_LABEL_KEYS[value])
     : chipValueLabel($t, field, value, options);
 

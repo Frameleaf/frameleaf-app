@@ -19,6 +19,8 @@ const buildGeoMarker = () => {
     city: geoAsset.exifInfo.city,
     state: geoAsset.exifInfo.state,
     country: geoAsset.exifInfo.country,
+    altitude: geoAsset.exifInfo.altitude ?? null,
+    imageDirection: geoAsset.exifInfo.imageDirection ?? null,
     originalFileName: geoAsset.originalFileName,
     type: geoAsset.type,
     fileCreatedAt: geoAsset.fileCreatedAt.toISOString(),

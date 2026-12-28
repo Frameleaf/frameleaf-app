@@ -56,6 +56,31 @@ describe(MapController.name, () => {
     });
   });
 
+  describe('Places page queries', () => {
+    it.each([
+      { path: 'place', query: {} },
+      { path: 'place', query: { city: 'Banff', landmarkId: 'Q1' } },
+      { path: 'place', query: { country: 'Canada' } },
+      { path: 'place', query: { namedPlaceId: 'home' } },
+      { path: 'then-and-now', query: { city: 'Banff', landmarkId: 'Q1' } },
+      { path: 'attractions', query: { city: 'Banff', name: 'tower' } },
+      { path: 'attractions', query: { take: 51 } },
+      { path: 'outlines', query: { west: 0, south: 0, east: 1, north: 1 } },
+    ])('rejects /map/$path with $query', async ({ path, query }) => {
+      const res = await client().get(`/map/${path}`).query(query);
+
+      expect(res.status).toBe(400);
+    });
+
+    it('passes one place on', async () => {
+      await client().get('/map/place').query({ city: 'Banff', country: 'Canada' });
+      expect(mapService.getPlace).toHaveBeenCalledWith(undefined, { city: 'Banff', country: 'Canada' });
+
+      await client().get('/map/attractions');
+      expect(mapService.getAttractions).toHaveBeenCalledWith(undefined, { take: 6 });
+    });
+  });
+
   describe('GET /map/markers', () => {
     it('rejects take limits exceeding 1000', async () => {
       const res = await client().get('/map/markers').query({ take: 1001 });

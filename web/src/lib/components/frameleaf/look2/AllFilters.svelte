@@ -132,7 +132,9 @@
       heading?.focus({ preventScroll: true });
     });
     if (id !== 'people') {
-      void tick().then(() => panel?.querySelector(`[data-section="${id}"]`)?.scrollIntoView({ block: 'start' }));
+      void tick().then(() =>
+        panel?.querySelector(`[data-section="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' }),
+      );
     }
   });
 
@@ -175,7 +177,9 @@
   const moveAlbums = (next: boolean) => {
     withInside = next;
     const chosen = filter.albumIds ?? filter.albumSubtreeIds;
-    const { albumIds: _, albumSubtreeIds: __, ...rest } = filter;
+    const rest = { ...filter };
+    delete rest.albumIds;
+    delete rest.albumSubtreeIds;
     onFilter(chosen ? { ...rest, [next ? 'albumSubtreeIds' : 'albumIds']: chosen } : rest);
   };
 

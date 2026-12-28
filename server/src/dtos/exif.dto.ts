@@ -69,6 +69,14 @@ export const ExifResponseSchema = z
       .nullable()
       .optional()
       .describe('Reported horizontal GPS accuracy in metres'),
+    altitude: doubleField()
+      .nullable()
+      .optional()
+      .describe('Metres above sea level, below when negative. Absent when the file does not say'),
+    imageDirection: doubleField()
+      .nullable()
+      .optional()
+      .describe('Which way the camera faced, in degrees clockwise from north. Absent when the file does not say'),
     city: nullishStringField('City name'),
     community: z
       .string()
@@ -105,6 +113,9 @@ export const ExifResponseSchema = z
 
 class ExifResponseDto extends createZodDto(ExifResponseSchema) {}
 
+export const hasGpsCoordinates = (exif?: MaybeDehydrated<Pick<Exif, 'latitude' | 'longitude'>> | null): boolean =>
+  exif?.latitude !== null && exif?.latitude !== undefined && exif?.longitude !== null && exif?.longitude !== undefined;
+
 export function mapExif(entity: MaybeDehydrated<Exif>): ExifResponseDto {
   const rawFileSize = entity.fileSizeInByte ?? null;
   const normalizedRating = entity.rating === -1 || entity.rating === 0 ? null : entity.rating;
@@ -130,6 +141,9 @@ export function mapExif(entity: MaybeDehydrated<Exif>): ExifResponseDto {
     latitude: entity.latitude,
     longitude: entity.longitude,
     gpsAccuracyM: entity.gpsAccuracyM ?? undefined,
+    // part of the location: a photo whose location was removed must not show them, also after its file is read again
+    altitude: hasGpsCoordinates(entity) ? (entity.altitude ?? undefined) : undefined,
+    imageDirection: hasGpsCoordinates(entity) ? (entity.imageDirection ?? undefined) : undefined,
     city: entity.city,
     state: entity.state,
     country: entity.country,

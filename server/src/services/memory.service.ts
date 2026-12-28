@@ -22,6 +22,7 @@ import {
   MemorySearchDto,
   MemoryShowLessDto,
   MemoryShowLessResponseDto,
+  MemoryStopResponseDto,
   MemoryUpdateDto,
   applyMemoryAssetOrder,
   isTerminalExportStatus,
@@ -95,6 +96,7 @@ import { dominantNamedPlace } from 'src/utils/named-place.js';
 import { type SystemNotificationTemplate, notificationLocaleOf } from 'src/utils/notification-locale.js';
 import { type OccasionKind, occasionOn, resolveOccasionRegion } from 'src/utils/occasions.js';
 import { groupRelationships } from 'src/utils/person-relationship.js';
+import { groupTripStops } from 'src/utils/places.js';
 import { getPreferences } from 'src/utils/preferences.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
@@ -2401,6 +2403,35 @@ export class MemoryService extends BaseService {
     }
     const curationMap = await this.memoryRepository.getCurations(auth.user.id, [id]);
     return this.mapMemory(resolved, auth, curationMap.get(id));
+  }
+
+  /** FL-2488: the places a memory went through, in order. Only the items `get` shows this session count. */
+  async getStops(auth: AuthDto, id: string): Promise<MemoryStopResponseDto[]> {
+    const { assets } = await this.get(auth, id);
+    const photos = await this.memoryRepository.getTripPhotos(assets.map((asset) => asset.id));
+    const stops = groupTripStops(photos.filter(({ latitude, longitude }) => latitude !== 0 || longitude !== 0));
+    const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    return this.localizeMarkerPlaces(
+      auth,
+      stops.map((stop) => {
+        const [cover] = stop.toSorted((a, b) => (b.score ?? 0) - (a.score ?? 0));
+        const { city, state, country } = cover;
+        // a stop either side of 180° averages on the near side of its first photo
+        const [{ longitude: first }] = stop;
+        const longitude = mean(stop.map((photo) => ((photo.longitude - first + 540) % 360) - 180)) + first;
+        return {
+          id: cover.id,
+          city,
+          state,
+          country,
+          latitude: mean(stop.map((photo) => photo.latitude)),
+          longitude: ((longitude + 540) % 360) - 180,
+          startAt: new Date(stop[0].localDateTime).toISOString(),
+          endAt: new Date(stop.at(-1)!.localDateTime).toISOString(),
+          assetIds: stop.map((photo) => photo.id),
+        };
+      }),
+    );
   }
 
   /** FL-880: whether the Mother's Day and Father's Day setting has anyone to work from. */

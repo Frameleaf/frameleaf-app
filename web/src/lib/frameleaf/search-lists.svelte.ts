@@ -76,7 +76,9 @@ export const searchLists = new SearchLists();
 
 /** How many match a search now, for the menus above its results. The date list ignores the date picked. */
 export const loadResultFacets = async (query: DiscoveryQuery, includeArchived: boolean, signal: AbortSignal) => {
-  const { localDateTime: _, takenAt: __, ...undated } = query.filter;
+  const undated = { ...query.filter };
+  delete undated.localDateTime;
+  delete undated.takenAt;
   const [facets, months] = await Promise.all([
     loadPaletteFacets(paletteSearchBody(query, includeArchived), signal, 1000, ALL_FACET_FIELDS),
     loadPaletteMonths(paletteSearchBody({ ...query, filter: undated }, includeArchived), signal),

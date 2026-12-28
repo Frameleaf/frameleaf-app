@@ -452,7 +452,7 @@
                   label: item.name,
                   remove: {
                     label: $t('frameleaf_search_delete_saved', { values: { name: item.name } }),
-                    run: () => deleteSaved(item.name, search),
+                    run: () => void deleteSaved(item.name, search),
                   },
                   run: () => run(search),
                 },
@@ -609,7 +609,7 @@
     text = '';
     onClose();
     searchStore.recentSearches = rememberRecentSearch(searchStore.recentSearches, { query: search });
-    const [path, parameters] = discoveryUrl(search).split('?');
+    const [path, parameters] = discoveryUrl(search).split('?', 2);
     handlePromiseError(goto(`${path}/photos/${asset.id}?${parameters}`));
   };
   const clear = () => {
@@ -657,42 +657,58 @@
     if (event.isComposing) {
       return;
     }
-    if (event.key === 'Escape') {
-      if (!open && !text) {
-        return;
+    switch (event.key) {
+      case 'Escape': {
+        if (!open && !text) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (text) {
+          text = '';
+        } else {
+          input?.blur();
+          onClose();
+        }
+        break;
       }
-      event.preventDefault();
-      event.stopPropagation();
-      if (text) {
-        text = '';
-      } else {
-        input?.blur();
-        onClose();
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        event.preventDefault();
+        if (rows.length > 0) {
+          const next = at + (event.key === 'ArrowDown' ? 1 : -1);
+          active = next < 0 ? rows.length - 1 : next % rows.length;
+          void tick().then(() =>
+            document.querySelector(`#${CSS.escape(rowId(at))}`)?.scrollIntoView({ block: 'nearest' }),
+          );
+        }
+        break;
       }
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (rows.length > 0) {
-        const next = at + (event.key === 'ArrowDown' ? 1 : -1);
-        active = next < 0 ? rows.length - 1 : next % rows.length;
-        void tick().then(() =>
-          document.querySelector(`#${CSS.escape(rowId(at))}`)?.scrollIntoView({ block: 'nearest' }),
-        );
+      case 'Enter': {
+        event.preventDefault();
+        if (typing && (event.metaKey || event.ctrlKey)) {
+          run(inScope(build(text)));
+        } else if (at >= 0) {
+          rows[at]?.run();
+        } else if (edited) {
+          run(edited);
+        }
+        break;
       }
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      if (typing && (event.metaKey || event.ctrlKey)) {
-        run(inScope(build(text)));
-      } else if (at >= 0) {
-        rows[at]?.run();
-      } else if (edited) {
-        run(edited);
+      case 'Tab': {
+        if (!event.shiftKey && suggestions.length > 0) {
+          event.preventDefault();
+          choose(rows[at]?.suggestion ?? suggestions[0]);
+        }
+        break;
       }
-    } else if (event.key === 'Tab' && !event.shiftKey && suggestions.length > 0) {
-      event.preventDefault();
-      choose(rows[at]?.suggestion ?? suggestions[0]);
-    } else if (event.key === 'Backspace' && !text && labels.length > 0) {
-      event.preventDefault();
-      onLabels(labels.at(-1)!.remove);
+      case 'Backspace': {
+        if (!text && labels.length > 0) {
+          event.preventDefault();
+          onLabels(labels.at(-1)!.remove);
+        }
+        break;
+      }
     }
   };
   const onInput = (event: Event & { currentTarget: HTMLInputElement }) => {
@@ -727,7 +743,7 @@
 
 {#snippet line(row: Row)}
   {@const index = rows.indexOf(row)}
-  <!-- svelte-ignore a11y_click_events_have_key_events -- the box moves through the rows and runs them -->
+  <!-- The box moves through the rows and runs them. -->
   <div
     id={rowId(index)}
     role="option"

@@ -96,7 +96,9 @@
 
   // The years and months to pick from, whatever date is picked now.
   const monthKey = $derived.by(() => {
-    const { localDateTime: _, takenAt: __, ...filter } = countQuery.filter;
+    const filter = { ...countQuery.filter };
+    delete filter.localDateTime;
+    delete filter.takenAt;
     return AllFilters ? JSON.stringify(paletteSearchBody({ ...countQuery, filter })) : '';
   });
   $effect(() => {
