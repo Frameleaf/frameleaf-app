@@ -302,7 +302,7 @@ export class AlbumController {
     @Param() { id }: UUIDParamDto,
     @Body() dto: AlbumFoldersUndoDto,
   ): Promise<AlbumFoldersResponseDto> {
-    return this.service.undoFolders(auth, id, dto);
+    return this.albumService.undoFolders(auth, id, dto);
   }
 
   @Get(':id/versions')
