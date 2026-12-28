@@ -1,4 +1,4 @@
-import { getMapOutlines, type MapOutlinesResponseDto } from '@frameleaf/sdk';
+import { getMapOutlines } from '@frameleaf/sdk';
 import { render, waitFor } from '@testing-library/svelte';
 import type { Map } from 'maplibre-gl';
 import AtlasLayers from '$lib/components/frameleaf/look2/AtlasLayers.svelte';
@@ -29,7 +29,7 @@ const fakeMap = () => {
 
 describe('AtlasLayers', () => {
   it('credits the outlines on the map, and keeps them under a trip that was drawn first', async () => {
-    let answer = (_: MapOutlinesResponseDto) => {};
+    let answer = (_: Awaited<ReturnType<typeof getMapOutlines>>) => {};
     vi.mocked(getMapOutlines).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { map, sources, order } = fakeMap();
     render(AtlasLayers, { map, visited: new Set(['Q1']), nearby: [], onNear: vi.fn() });
