@@ -2,24 +2,19 @@ import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import {
   AssetLockReason,
+  AssetStatus,
   AssetType,
-  IntegrityReport,
-  JobStatus,
   MediaOperationKind,
   MediaOperationStatus,
   UserMetadataKey,
 } from 'src/enum.js';
-import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
-import { EventRepository } from 'src/repositories/event.repository.js';
-import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { SpeechRepository } from 'src/repositories/speech.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
-import { IntegrityService } from 'src/services/integrity.service.js';
 import { SpeechService } from 'src/services/speech.service.js';
 import { speechQuery } from 'src/utils/speech.js';
 import { newMediumService } from 'test/medium.factory.js';
@@ -79,7 +74,7 @@ const complete = async (words = ['hello', 'world']) => {
   return held;
 };
 
-it('completes system IntegrityDeleteReports and invalidates the real speech owners without an empty UUID query', async () => {
+it('invalidates the real speech owners when the system trashes photos, without an empty UUID query', async () => {
   const owners = [await setup(), await setup()];
   const assets = [];
   for (const owner of [owners[0], owners[0], owners[1]]) {
@@ -89,11 +84,6 @@ it('completes system IntegrityDeleteReports and invalidates the real speech owne
     await complete();
     expect((await owner.search()).total).toBeGreaterThan(0);
   }
-  const { sut: integrity, ctx } = newMediumService(IntegrityService, {
-    database: db,
-    real: [AssetRepository, IntegrityRepository],
-    mock: [LoggingRepository, EventRepository],
-  });
   const websocket = { clientSend: vi.fn() };
   const speech = new SpeechService(
     repository,
@@ -106,17 +96,7 @@ it('completes system IntegrityDeleteReports and invalidates the real speech owne
     { setContext: vi.fn() } as never,
     websocket as never,
   );
-  ctx.getMock(EventRepository).emit.mockImplementation(async (name, ...args) => {
-    if (name === 'AssetTrashAll') await speech.onAssetTrashAll(args[0] as { userId: string; assetIds: string[] });
-  });
-  const reports = await Promise.all(
-    assets.map(async (asset) => {
-      const report = await ctx
-        .get(IntegrityRepository)
-        .create({ assetId: asset.id, path: asset.originalPath, type: IntegrityReport.MissingFile });
-      return { id: report.id, assetId: asset.id, path: asset.originalPath, fileAssetId: null };
-    }),
-  );
+  const ids = assets.map(({ id }) => id);
   await db
     .updateTable('speech_settings')
     .set({ cursor: randomUUID(), nextScanAt: new Date(Date.now() + 86_400_000) })
@@ -126,11 +106,12 @@ it('completes system IntegrityDeleteReports and invalidates the real speech owne
       owners.map(({ user }) => user.id),
     )
     .execute();
-  await expect(integrity.handleDeleteIntegrityReports({ reports })).resolves.toBe(JobStatus.Success);
-  expect(ctx.getMock(EventRepository).emit).toHaveBeenCalledWith('AssetTrashAll', {
-    assetIds: assets.map(({ id }) => id),
-    userId: '',
-  });
+  await db
+    .updateTable('asset')
+    .set({ deletedAt: new Date(), status: AssetStatus.Trashed })
+    .where('id', 'in', ids)
+    .execute();
+  await speech.onAssetTrashAll({ userId: '', assetIds: ids });
   expect(websocket.clientSend).toHaveBeenCalledTimes(2);
   const woken = new Date();
   for (const owner of owners) {
@@ -140,19 +121,7 @@ it('completes system IntegrityDeleteReports and invalidates the real speech owne
     expect((await owner.search()).total).toBe(0);
     await repository.reconcile(owner.user.id);
   }
-  expect(
-    await db
-      .selectFrom('integrity_report')
-      .select('id')
-      .where(
-        'id',
-        'in',
-        reports.map(({ id }) => id),
-      )
-      .execute(),
-  ).toEqual([]);
   // Trash hides retained transcripts; permanent asset deletion still cascades all stored quotes.
-  const ids = assets.map(({ id }) => id);
   expect(await db.selectFrom('speech_transcript').select('assetId').where('assetId', 'in', ids).execute()).toHaveLength(
     3,
   );

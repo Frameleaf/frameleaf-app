@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
+import type { ConflictException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import {
@@ -577,6 +578,8 @@ describe('files found on the drive', () => {
   });
 
   describe('Undo once the photo shares its file with another account’s photo', () => {
+    // FL-2465: it says why, and never whose photo or which one
+    const sharedRefusal = { message: 'Another photo uses the same file', code: 'original_shared' };
     const arrange = async (kind: 'back' | 'added') => {
       const context = await setup();
       const { ctx, photo, write, check, row, user } = context;
@@ -638,7 +641,8 @@ describe('files found on the drive', () => {
       const before = await state([mine, theirs.id]);
       expect(before.map(({ originalPath }) => originalPath)).toEqual([kept.path, kept.path]);
 
-      await expect(sut.undo(auth, found.id)).rejects.toThrow('changed since');
+      const refusal = await sut.undo(auth, found.id).catch((error: unknown) => error);
+      expect((refusal as ConflictException).getResponse()).toEqual(sharedRefusal);
 
       await expect(state([mine, theirs.id])).resolves.toEqual(before);
       await expect(readFile(before[0].originalPath)).resolves.toEqual(bytes);
@@ -666,7 +670,8 @@ describe('files found on the drive', () => {
         const before = await state([mine, theirs.id]);
         expect(before.map(({ originalPath }) => originalPath)).toEqual([file, file]);
 
-        await expect(sut.undo(auth, found.id)).rejects.toThrow('changed since');
+        const refusal = await sut.undo(auth, found.id).catch((error: unknown) => error);
+        expect((refusal as ConflictException).getResponse()).toEqual(sharedRefusal);
 
         await expect(state([mine, theirs.id])).resolves.toEqual(before);
         await expect(readFile(file)).resolves.toEqual(bytes);
