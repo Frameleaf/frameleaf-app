@@ -1,5 +1,5 @@
-import { AssetOrder, AssetTypeEnum, AssetVisibility } from '@frameleaf/sdk';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { AssetOrder, AssetTypeEnum, AssetVisibility, LookDesign, LookView } from '@frameleaf/sdk';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { SvelteURL } from 'svelte/reactivity';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
@@ -8,6 +8,7 @@ import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/que
 import { writeLibraryView } from '$lib/frameleaf/library-session';
 import { LibrarySessionStore, librarySession } from '$lib/frameleaf/library-session.svelte';
 import { libraryView } from '$lib/frameleaf/library-view.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 import { applyFilterQuery } from '$lib/frameleaf/search-shortcuts';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -1526,5 +1527,68 @@ describe('LibraryView', () => {
       }
       expect(librarySession.openAssetId).toBe('viewer-1');
     });
+  });
+});
+
+describe('the 2.0 Library (FL-2482)', () => {
+  const show = async (view: LookView, props = {}) => {
+    const preferences = preferencesFactory.build();
+    authManager.setUser(userAdminFactory.build({ id: 'owner' }));
+    authManager.setPreferences({ ...preferences, look: { ...preferences.look!, design: LookDesign.V2, view } });
+    await look.loadShell();
+    sdkMock.getTimeBuckets.mockResolvedValue(SOME_PHOTOS);
+    render(LibraryView, {
+      title: 'Archive',
+      options: { visibility: AssetVisibility.Archive },
+      destination: { kind: 'library' },
+      syncUrl: false,
+      infoPanel,
+      ...props,
+    });
+    await screen.findByTestId('frameleaf-results-toolbar');
+    return screen.getByTestId('frameleaf-library');
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    librarySession.setLayout('browse');
+  });
+
+  it('keeps Everyday to a title, Slideshow, Select and View, with no year bar and no layouts', async () => {
+    const library = await show(LookView.Everyday);
+    expect(library).toHaveAttribute('data-look2', 'everyday');
+    expect(library).toHaveAttribute('data-layout', 'timeline');
+    expect(screen.getByRole('heading', { level: 1, name: 'Archive' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'select' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'frameleaf_library_layout_work' })).toBeNull();
+    expect(library.querySelector('.fl-quick-chart, .fl-date-chart')).toBeNull();
+    // The layout Advanced was left in is still there to go back to.
+    expect(librarySession.layout).toBe('browse');
+  });
+
+  it('opens Advanced in Work the first time, and after that where it was left', async () => {
+    const library = await show(LookView.Advanced);
+    await waitFor(() => expect(library).toHaveAttribute('data-layout', 'work'));
+    expect(screen.getByTestId('work-panel')).toBeInTheDocument();
+    librarySession.setLayout('browse');
+    await tick();
+    cleanup();
+    expect(await show(LookView.Advanced)).toHaveAttribute('data-layout', 'browse');
+  });
+
+  it('picks photos with Select, and Done puts it away', async () => {
+    await show(LookView.Everyday);
+    await fireEvent.click(screen.getByRole('button', { name: 'select' }));
+    const done = await screen.findByRole('button', { name: 'done' });
+    await fireEvent.click(done);
+    expect(await screen.findByRole('button', { name: 'select' })).toBeInTheDocument();
+  });
+
+  it('leaves a public page exactly as it was', async () => {
+    const preferences = preferencesFactory.build();
+    authManager.setPreferences({ ...preferences, look: { ...preferences.look!, design: LookDesign.V2 } });
+    await look.loadShell();
+    await setup(true);
+    expect(screen.getByTestId('frameleaf-library')).not.toHaveAttribute('data-look2');
   });
 });

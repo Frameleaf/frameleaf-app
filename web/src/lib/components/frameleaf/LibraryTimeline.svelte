@@ -1854,7 +1854,7 @@
                   {showTimes}
                   {inPanelId}
                   showHeader={withHeaders && month.startsGroup}
-                  grouped={effectiveGrouping !== 'days' || (!!cells && !sectioned)}
+                  grouped={effectiveGrouping !== 'days' || !withHeaders}
                   headerHeight={month.groupHeaderHeight}
                   headerWidth={timelineManager.dayRows ? timelineManager.viewportWidth : undefined}
                   onOpen={handleOpen}

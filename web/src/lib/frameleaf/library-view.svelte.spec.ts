@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { DEFAULT_LIBRARY_VIEW } from '$lib/frameleaf/library-view';
 import { LibraryViewStore } from '$lib/frameleaf/library-view.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
@@ -19,7 +20,10 @@ describe('LibraryViewStore (FL-1398)', () => {
     vi.spyOn(authManager, 'setPreferences').mockImplementation(() => {});
     sdkMock.updateMyPreferences.mockResolvedValue(preferences());
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("reads the account's choices over the defaults", () => {
     expect(new LibraryViewStore().value).toEqual({ ...DEFAULT_LIBRARY_VIEW, groupBy: 'month', archived: true });
@@ -37,6 +41,23 @@ describe('LibraryViewStore (FL-1398)', () => {
       userPreferencesUpdateDto: { libraryView: { ratings: false, browseNames: true } },
     });
     expect(authManager.setPreferences).toHaveBeenCalledOnce();
+  });
+
+  it("keeps 2.0's own switches on this device and sends only the rest to the account (FL-2482)", async () => {
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    localStorage.clear();
+    const store = new LibraryViewStore();
+    // No stars or badges on photos until they are asked for.
+    expect(store.value).toMatchObject({ ratings: false, badges: false, starCards: false, archived: true });
+    store.set({ ratings: true, starCards: true, browseNames: true });
+    expect(new LibraryViewStore().value).toMatchObject({ ratings: true, starCards: true });
+    await vi.runAllTimersAsync();
+    expect(sdkMock.updateMyPreferences).toHaveBeenCalledExactlyOnceWith({
+      userPreferencesUpdateDto: { libraryView: { browseNames: true } },
+    });
+    // The classic look keeps what the account says.
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(false);
+    expect(store.value.ratings).toBe(DEFAULT_LIBRARY_VIEW.ratings);
   });
 
   it('keeps what this tab chose when the server does not store it', async () => {

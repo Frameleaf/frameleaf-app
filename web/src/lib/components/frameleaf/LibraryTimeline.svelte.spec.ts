@@ -764,3 +764,25 @@ describe('dates that cannot be right (FL-1410)', () => {
     expect(screen.queryByTestId('frameleaf-dates-notice')).toBeNull();
   });
 });
+
+describe('LibraryTimeline Comfortable rows', () => {
+  it('lets the pointer through every day but its own photos, since the days overlap (FL-2482)', async () => {
+    vi.resetAllMocks();
+    const march = inMonth('2024-03', 3);
+    sdkMock.getTimeBuckets.mockResolvedValue([{ timeBucket: '2024-03-01', count: march.length }]);
+    sdkMock.getTimeBucket.mockResolvedValue(toResponseDto(...march));
+    const manager = new TimelineManager();
+    await manager.updateViewport({ width: 1000, height: 600 });
+    const session = new LibrarySessionStore({ storage: null });
+    session.setLayout('browse');
+    session.patchView({ grouping: 'days' });
+    const { container } = render(LibraryTimeline, {
+      timelineManager: manager,
+      session,
+      tileLayout: 'browse',
+      comfortable: true,
+      showDayHeaders: false,
+    });
+    await waitFor(() => expect(container.querySelector('.fl-day')).toHaveClass('is-grouped'));
+  });
+});
