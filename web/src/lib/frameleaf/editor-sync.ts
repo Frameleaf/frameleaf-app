@@ -120,11 +120,11 @@ async function syncOne(id: string, from: EditorRecipe, groups: readonly SyncGrou
   return { id, revisionId: revision.id, previousId: base?.id, draft };
 }
 
-/** `skipped` photos were left as they were: not the person's own, closed in Locked, or nothing to change. */
+/** `failed` photos can be tried again. `skipped` photos were left as they were: not the person's own, closed in Locked, or nothing to change. */
 export async function syncEdits(ids: readonly string[], from: EditorRecipe, groups: readonly SyncGroupId[]) {
   const isCurrent = authManager.captureSession();
   const changed: Synced[] = [];
-  let failed = 0;
+  const failed: string[] = [];
   // ponytail: one after another; a few at a time if long selections turn out slow
   for (const id of ids) {
     if (!isCurrent()) {
@@ -137,11 +137,11 @@ export async function syncEdits(ids: readonly string[], from: EditorRecipe, grou
       }
     } catch (error) {
       if (!(isHttpError(error) && [400, 403, 404, 409].includes(error.status))) {
-        failed++;
+        failed.push(id);
       }
     }
   }
-  return { changed, failed, skipped: ids.length - changed.length - failed };
+  return { changed, failed, skipped: ids.length - changed.length - failed.length };
 }
 
 /** Puts back what was on show before. Nothing is deleted: the synced versions stay in each photo's list. */

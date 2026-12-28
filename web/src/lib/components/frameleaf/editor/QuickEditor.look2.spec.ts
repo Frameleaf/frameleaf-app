@@ -59,7 +59,7 @@ const revision = {
   createdAt: '2026-12-01T10:00:00.000Z',
 } as unknown as AssetDevelopRevisionResponseDto;
 
-const open = async (view: LookView, asset = photo) => {
+const open = async (view: LookView, asset = photo, props: object = {}) => {
   authManager.setUser(userAdminFactory.build());
   authManager.setPreferences({
     ...preferencesFactory.build(),
@@ -67,7 +67,7 @@ const open = async (view: LookView, asset = photo) => {
   });
   const onClose = vi.fn();
   const onReopen = vi.fn();
-  const shown = render(QuickEditor, { asset, onClose, onRendered, onReopen });
+  const shown = render(QuickEditor, { asset, onClose, onRendered, onReopen, ...props });
   unmount = shown.unmount;
   await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -406,4 +406,59 @@ it('leaves an imported curve out of the classic stage, as before', async () => {
   render(QuickEditor, { asset: photo, onClose: vi.fn() });
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(previewAssetDevelop).not.toHaveBeenCalled();
+
+  describe('with the photos around it', () => {
+    const others = [
+      { ...photo, id: 'left', originalFileName: 'LEFT.jpg' },
+      photo,
+      { ...photo, id: 'clip', originalFileName: 'CLIP.mp4', isVideo: true },
+    ].map((item) => ({ isVideo: false, ratio: 1.5, ...item }));
+    const editorOf = () => document.querySelector('.fl-editor')!;
+
+    it('goes to the next and the previous photo and leaves the edits here waiting', async () => {
+      const onOpen = vi.fn();
+      await open(LookView.Advanced, photo, { photos: others, onOpen });
+      await slide('exposure', '1');
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowRight' });
+      expect(onOpen).toHaveBeenLastCalledWith('clip', false);
+      expect(readEditorContinuity(photo.id)).not.toBeNull();
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      expect(onOpen).toHaveBeenLastCalledWith('left', false);
+      // an arrow on a slider moves the slider
+      onOpen.mockClear();
+      await fireEvent.keyDown(screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' }), {
+        key: 'ArrowRight',
+      });
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('offers photos for Sync, never clips or this one', async () => {
+      await open(LookView.Advanced, photo, { photos: others, onOpen: vi.fn() });
+      const ticks = await screen.findAllByRole('checkbox', { name: 'frameleaf_photography_select_photo' });
+      expect(ticks).toHaveLength(1);
+      await fireEvent.click(ticks[0]);
+      await fireEvent.click(button('frameleaf_develop_sync_to'));
+      expect(await screen.findByRole('checkbox', { name: 'frameleaf_edit2_sync_light' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'frameleaf_edit2_sync_crop' })).not.toBeChecked();
+    });
+
+    it('has no strip in Everyday', async () => {
+      await open(LookView.Everyday, photo, { photos: others, onOpen: vi.fn() });
+      expect(document.querySelector('.fl2-strip')).toBeNull();
+    });
+  });
+
+  it('zooms in Advanced, and opens the More menu with a right-click', async () => {
+    await open(LookView.Advanced);
+    const zoom = screen.getByRole('combobox', { name: 'frameleaf_raw_zoom' });
+    const stage = document.querySelector('.ed-stage')!;
+    expect(stage).not.toHaveClass('near');
+    await fireEvent.change(zoom, { target: { value: '2' } });
+    expect(stage).toHaveClass('near');
+    // cropping shows the whole photo
+    await fireEvent.click(screen.getAllByRole('tab').find((tab) => tab.dataset.tool === 'crop')!);
+    expect(stage).not.toHaveClass('near');
+    await fireEvent.contextMenu(stage);
+    expect(await screen.findByRole('menuitem', { name: 'frameleaf_editor_copy_settings' })).toBeInTheDocument();
+  });
 });

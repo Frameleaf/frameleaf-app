@@ -1456,9 +1456,11 @@
     const { syncEdits, undoSync } = look2!;
     const { changed, skipped, failed } = await syncEdits(ids, $state.snapshot(recipe) as EditorRecipe, groups);
     synced++;
+    // still ticked, so trying again is one press
+    picked = [...new Set([...picked, ...failed])];
     const left = [
       skipped > 0 && translate('frameleaf_edit2_sync_skipped', { values: { count: skipped } }),
-      failed > 0 && translate('frameleaf_develop_sync_failed'),
+      failed.length > 0 && translate('frameleaf_develop_sync_failed'),
     ].filter(Boolean);
     if (changed.length === 0) {
       toastManager.warning(left.join(' '));
@@ -2140,7 +2142,13 @@
 >
   {#if isVideo}
     <!-- Editor.jsx is one editor for photos and clips; the clip half lives in VideoQuickEditor (VE-1 … VE-12). -->
-    <VideoQuickEditor bind:this={videoQuickEditor} {asset} {onClose} {onReopen} strip={stripShown ? strip : undefined} />
+    <VideoQuickEditor
+      bind:this={videoQuickEditor}
+      {asset}
+      {onClose}
+      {onReopen}
+      strip={stripShown ? strip : undefined}
+    />
   {:else if nativeOpen}
     {#snippet raw()}
       <NativeRawEditor

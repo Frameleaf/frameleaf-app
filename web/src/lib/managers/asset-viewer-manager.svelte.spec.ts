@@ -68,3 +68,18 @@ it('notifies the caller only after a current asset has been published', async ()
   await manager.setAssetId(asset.id, { isCurrent: () => true, onSet });
   expect(onSet).toHaveBeenCalledOnce();
 });
+
+it('shows Info for one visit without changing what the person last chose', async () => {
+  const { userPreferencesManager } = await import('$lib/managers/user-preferences-manager.svelte');
+  userPreferencesManager.showDetailPanel = false;
+  manager.setAsset(assetFactory.build());
+  manager.showDetailPanelForNow();
+  expect(manager.isShowDetailPanel).toBe(true);
+  manager.closeDetailPanel();
+  expect(manager.isShowDetailPanel).toBe(false);
+  manager.toggleDetailPanel();
+  expect(manager.isShowDetailPanel).toBe(true);
+  manager.showAssetViewer(false);
+  expect(manager.isShowDetailPanel).toBe(false);
+  expect(userPreferencesManager.showDetailPanel).toBe(false);
+});

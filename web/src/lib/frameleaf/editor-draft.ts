@@ -25,8 +25,8 @@ import {
   type AspectId,
   type DevelopValues,
 } from '$lib/frameleaf/develop';
-import { isIdentityPerspective, type Perspective } from '$lib/frameleaf/perspective';
 import { continuityBase } from '$lib/frameleaf/editor-continuity';
+import { isIdentityPerspective, type Perspective } from '$lib/frameleaf/perspective';
 import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 import { normalizeMasks, WEB_MASK_KINDS, type EditorMask } from '$lib/frameleaf/photo-tools';
 import { normalizeRedactions, redactionsToCleanup, type EditorRedaction } from '$lib/frameleaf/redact';
