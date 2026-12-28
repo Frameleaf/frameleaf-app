@@ -1448,7 +1448,9 @@ describe(SearchService.name, () => {
           filter: {},
           facets: [SearchFacetField.Albums, SearchFacetField.AlbumSubtrees],
         });
-        return facets.map(({ counts }) => counts.map(({ label }) => label).toSorted());
+        return facets.map(({ counts }) =>
+          counts.map(({ label }) => String(label)).toSorted((a, b) => a.localeCompare(b)),
+        );
       };
 
       await expect(albums()).resolves.toEqual([['Theirs'], ['Mine', 'Theirs']]);
