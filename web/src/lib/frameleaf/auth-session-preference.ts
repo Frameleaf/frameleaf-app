@@ -102,7 +102,13 @@ export const consumeLogoutPreference = () => {
 const OAUTH_REQUEST_PREFIX = 'frameleaf.auth.oauthRequest.';
 export const OAUTH_REQUEST_TTL_MS = 15 * 60 * 1000;
 
-type OAuthRequest = { rememberMe: boolean; continueUrl: string | null; expiresAt: number };
+type OAuthRequest = {
+  rememberMe: boolean;
+  continueUrl: string | null;
+  expiresAt: number;
+  /** A signed-in person signing in again, so the login page must not send them on before it is done. */
+  reauthenticate: boolean;
+};
 
 const local = () => {
   try {
@@ -159,7 +165,7 @@ export const pruneExpiredOAuthRequests = (now = Date.now()) => {
 };
 
 /** Called with the provider's authorize address, before leaving for it. */
-export const recordOAuthRequest = (authorizeUrl: string, now = Date.now()) => {
+export const recordOAuthRequest = (authorizeUrl: string, now = Date.now(), reauthenticate = false) => {
   const state = stateOf(authorizeUrl);
   const store = local();
   if (!state || !store) {
@@ -171,10 +177,22 @@ export const recordOAuthRequest = (authorizeUrl: string, now = Date.now()) => {
       rememberMe: rememberMePreference(),
       continueUrl: read(continueKey) ?? null,
       expiresAt: now + OAUTH_REQUEST_TTL_MS,
+      reauthenticate,
     };
     store.setItem(OAUTH_REQUEST_PREFIX + state, JSON.stringify(record));
   } catch {
     // Without local storage the same-tab choices still apply.
+  }
+};
+
+/** Whether this callback answers a "sign in again" this browser started and has not finished. Leaves the record. */
+export const isReauthenticationCallback = (callbackUrl: string, now = Date.now()) => {
+  const state = stateOf(callbackUrl);
+  try {
+    const record = JSON.parse(local()?.getItem(OAUTH_REQUEST_PREFIX + state) ?? '{}') as Partial<OAuthRequest>;
+    return record.reauthenticate === true && typeof record.expiresAt === 'number' && record.expiresAt > now;
+  } catch {
+    return false;
   }
 };
 

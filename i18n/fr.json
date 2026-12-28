@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "À domicile",
   "frameleaf_computers_where_server": "Intégré",
   "frameleaf_computers_work_left": "{name} : {count, plural, one {# restant} other {# restants}}",
+  "frameleaf_confirm_you_body": "Cette action demande une connexion datant de moins de 10 minutes. Connectez-vous avec votre fournisseur, puis revenez ici et recommencez.",
+  "frameleaf_confirm_you_title": "Reconnectez-vous pour continuer",
   "frameleaf_connect_all_read": "Voir toute ma bibliothèque",
   "frameleaf_connect_callback_help": "Copiez exactement l’adresse de retour indiquée par l’application. Utilisez HTTPS ou une adresse de bouclage pour une application sur cet ordinateur.",
   "frameleaf_connect_client_ready": "Copiez cet identifiant dans l’application. Ce n’est pas un mot de passe.",

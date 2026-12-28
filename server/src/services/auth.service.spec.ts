@@ -2998,7 +2998,7 @@ function runOuterServiceSuite() {
       await sut.authorize({ redirectUri: 'http://127.0.0.1:2283/auth/login', reauthenticate: true });
 
       expect(mocks.oauth.authorize).toHaveBeenLastCalledWith(
-        expect.anything(),
+        expect.objectContaining({ prompt: 'login' }),
         'http://127.0.0.1:2283/auth/login',
         undefined,
         undefined,
@@ -3135,7 +3135,7 @@ function runOuterServiceSuite() {
           expect(mocks.session.create).toHaveBeenCalledWith(
             expect.objectContaining({ oauthSid: 'oauth-sid', oauthBearerToken: 'oauth-bearer-token' }),
             undefined,
-            expect.objectContaining({ methods: [], source: 'local' }),
+            expect.objectContaining({ methods: ['oidc'], source: 'local' }),
           );
         },
       ],
@@ -3162,7 +3162,7 @@ function runOuterServiceSuite() {
           expect(mocks.session.create).toHaveBeenCalledWith(
             expect.anything(),
             undefined,
-            expect.objectContaining({ source: 'local', methods: [], authTime }),
+            expect.objectContaining({ source: 'local', methods: ['oidc'], authTime }),
           );
         });
       }
