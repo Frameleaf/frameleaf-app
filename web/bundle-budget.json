@@ -94,7 +94,7 @@
     "/auth/allow-extension": 484862,
     "/auth/change-password": 484896,
     "/auth/choose-password": 484478,
-    "/auth/login": 511834,
+    "/auth/login": 522418,
     "/auth/logout": 481573,
     "/auth/onboarding": 554040,
     "/auth/pin-prompt": 486870,
@@ -102,7 +102,7 @@
     "/auth/request-account": 490146,
     "/frame": 489319,
     "/link": 479872,
-    "/maintenance": 503010,
+    "/maintenance": 513164,
     "/photography/gallery/[id]": 503639,
     "/photography/invoice/[token]": 480606,
     "/photography/pay/[slug]": 480308,
@@ -1136,6 +1136,39 @@
         "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 22703,
         "/(user)/suppressed/[[photos=photos]]/[[assetId=id]]": 20632,
         "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 20796
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 225494,
+      "date": "2026-12-28",
+      "raised": 12,
+      "reason": "FL-2490: the 2.0 viewer and Info",
+      "removed": 0,
+      "routes": {
+        "/(user)/archive/[[photos=photos]]/[[assetId=id]]": 18860,
+        "/(user)/best-photos/[[photos=photos]]/[[assetId=id]]": 20078,
+        "/(user)/favorites/[[photos=photos]]/[[assetId=id]]": 18890,
+        "/(user)/locked/[[photos=photos]]/[[assetId=id]]": 18904,
+        "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 18851,
+        "/(user)/photos/[[assetId=id]]": 21324,
+        "/(user)/recently-added/[[assetId=id]]": 18863,
+        "/(user)/recently-added/[[photos=photos]]/[[assetId=id]]": 18854,
+        "/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]": 20939,
+        "/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]": 20939,
+        "/(user)/suppressed/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]": 18838,
+        "/maintenance": 10154
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 10584,
+      "date": "2026-12-28",
+      "raised": 1,
+      "reason": "FL-2490: the 2.0 viewer and Info load on demand; what remains is the switch between the looks",
+      "removed": 0,
+      "routes": {
+        "/auth/login": 10584
       }
     }
   ]
