@@ -621,12 +621,21 @@ describe('SharedLinkForm', () => {
       const v2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
       authManager.setUser(userAdminFactory.build({ id: 'me' }));
       sdkMock.getSharedSpaceAlbums.mockResolvedValue({
-        albums: [{ linkedBy: { id: 'me' } }],
+        albums: [
+          { linkedBy: { id: 'me' }, assetCount: 3 },
+          { linkedBy: { id: 'me' }, assetCount: 4 },
+          { linkedBy: { id: 'someone' }, assetCount: 50 },
+        ],
       } as unknown as Awaited<ReturnType<typeof getSharedSpaceAlbums>>);
       const name = new RegExp(`^${en.frameleaf_sharing.include_space_albums}`);
-      const target = { type: SharedLinkType.Album, albumId: 'space-1', name: 'Family', isSpace: true };
+      const target = { type: SharedLinkType.Album, albumId: 'space-1', name: 'Family', count: 0, isSpace: true };
       const { unmount } = render(SharedLinkForm, { props: { open: true, target } });
-      expect(await screen.findByRole('switch', { name })).toBeChecked();
+      const albumsSwitch = await screen.findByRole('switch', { name });
+      expect(albumsSwitch).toBeChecked();
+      // It counts what the visitor will see: the space's own items and the albums this person put in it.
+      expect(await screen.findByText(/People with the link see 7 items/)).toBeInTheDocument();
+      await fireEvent.click(albumsSwitch);
+      expect(screen.getByText(/People with the link see 0 items/)).toBeInTheDocument();
       unmount();
 
       const link = sharedLinkFactory.build({

@@ -263,13 +263,7 @@
       const parent = v2 ? browse.parents.get(id) : null;
       return listed.has(id) || (!!parent && onPage(parent));
     };
-    untrack(() => {
-      for (const id of selected) {
-        if (!onPage(id)) {
-          selected.delete(id);
-        }
-      }
-    });
+    untrack(() => letGo((id) => !onPage(id)));
   });
   // While a pin is still being saved the menu already says what it will be.
   const pinned = $derived(new Set($pendingPins ?? authManager.preferences.albums.pinned));
@@ -775,14 +769,18 @@
     selecting = false;
     selected.clear();
   };
-  // An album merged or deleted (here or elsewhere) leaves the selection with the directory.
-  $effect(() => {
-    for (const id of selected) {
-      if (!byId.has(id)) {
-        selected.delete(id);
-      }
+  /** Albums that are gone leave the selection. 2.0's floating bar goes with the last of them. */
+  const letGo = (gone: (id: string) => boolean) => {
+    const ids = [...selected].filter((id) => gone(id));
+    for (const id of ids) {
+      selected.delete(id);
     }
-  });
+    if (v2 && ids.length > 0 && selected.size === 0) {
+      selecting = false;
+    }
+  };
+  // An album merged or deleted (here or elsewhere) leaves the selection with the directory.
+  $effect(() => letGo((id) => !byId.has(id)));
   const selectedAlbums = $derived(
     [...selected].map((id) => byId.get(id)).filter((album): album is AlbumResponseDto => !!album),
   );
