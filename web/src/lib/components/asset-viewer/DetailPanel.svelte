@@ -453,12 +453,13 @@
     localDraft={!everyday}
     onDescriptionReview={(review) => (descriptionReview = review)}
   >
-    {#snippet descriptionEditor(evidence)}
+    {#snippet descriptionEditor(evidence, headingAction)}
       <DetailPanelDescription
         {asset}
         isOwner={canEditDetails}
         review={descriptionReview}
         {evidence}
+        {headingAction}
         onAssetRefresh={notifyDetailsChanged}
       />
     {/snippet}
