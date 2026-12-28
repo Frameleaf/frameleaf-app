@@ -77,10 +77,10 @@ import { recordStoppedAttempt } from 'src/utils/attempt-evidence.js';
 import { AUTO_STACK_SOON_DELAY_MS } from 'src/utils/auto-stack.js';
 import { DATABASE_POOL_SIZE, DATABASE_QUEUE_FULL } from 'src/utils/execution-database.js';
 import { FIX_SEARCH_DELAY_MS } from 'src/utils/file-fix.js';
-import { PausableWork } from 'src/utils/overnight.js';
 import { forgetLockedClaim, lockedKeyLoadedSinceDeferral } from 'src/utils/locked-read.js';
 import { FrameleafStartupError, getKeyByValue } from 'src/utils/misc.js';
 import { NIGHT_DATA_KEY, nightWork, withNight } from 'src/utils/night-work.js';
+import { PausableWork } from 'src/utils/overnight.js';
 import { isServerStrain, noteServerStrain } from 'src/utils/server-strain.js';
 import { inheritWorkflowCausation } from 'src/utils/workflow-context.js';
 
