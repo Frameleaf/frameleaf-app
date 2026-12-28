@@ -742,6 +742,7 @@ function runOuterServiceSuite() {
     expect(deps.event.emit).toHaveBeenCalledWith('AlbumInvite', {
       id: created.id,
       userId: invitee.userId,
+      senderId: owner.id,
       senderName: owner.name,
     });
   }
@@ -2177,6 +2178,7 @@ function runOuterServiceSuite() {
         expect(deps.event.emit).toHaveBeenCalledWith('AlbumInvite', {
           id: target.id,
           userId: invitee.id,
+          senderId: owner.id,
           senderName: owner.name,
         });
       }
@@ -2212,6 +2214,7 @@ function runOuterServiceSuite() {
         expect(deps.event.emit).toHaveBeenCalledWith('AlbumInvite', {
           id: target.id,
           userId: newcomer.id,
+          senderId: owner.id,
           senderName: owner.name,
         });
       }
@@ -2391,6 +2394,7 @@ function runOuterServiceSuite() {
           id: target.id,
           userIds: target.albumUsers.map(({ user }) => user.id),
           recipientIds: [owner.id],
+          senderId: editor.id,
           senderName: editor.name,
         });
       }
@@ -2587,6 +2591,7 @@ function runOuterServiceSuite() {
           id: firstAlbum.id,
           userIds: firstAlbum.albumUsers.map(({ user }) => user.id),
           recipientIds: [firstOwner.id],
+          senderId: editor.id,
           senderName: editor.name,
         });
       }
@@ -2595,6 +2600,7 @@ function runOuterServiceSuite() {
           id: secondAlbum.id,
           userIds: secondAlbum.albumUsers.map(({ user }) => user.id),
           recipientIds: [secondOwner.id],
+          senderId: editor.id,
           senderName: editor.name,
         });
       }
@@ -4731,6 +4737,7 @@ function runOuterServiceSuite() {
     expect(mocks.event.emit).toHaveBeenCalledWith('AlbumInvite', {
       id: created.id,
       userId: invitee.userId,
+      senderId: owner.id,
       senderName: owner.name,
     });
   }
@@ -4903,6 +4910,7 @@ function runOuterServiceSuite() {
       expect(deps.event.emit).toHaveBeenCalledWith('AlbumInvite', {
         id: space.id,
         userId: user.id,
+        senderId: owner.id,
         senderName: owner.name,
       });
     }

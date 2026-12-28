@@ -4841,6 +4841,10 @@ export type NotificationCreateDto = {
 };
 
 export type NotificationDto = {
+  /** Up to four of the photos it is about, only ones the receiver may see now. Never Locked or hidden ones, even in an unlocked session */
+  assetIds?: string[];
+  /** The words of the mention or reply it is about, while the comment and its photo can still be seen */
+  comment?: string;
   /** Creation date */
   createdAt: string;
   /** Additional notification data */
@@ -4849,6 +4853,8 @@ export type NotificationDto = {
   };
   /** Notification description */
   description?: string;
+  /** The person it is from. Absent when nobody in particular sent it, the account is gone, or the API key may not read users */
+  from?: UserResponseDto;
   /** Notification ID */
   id: string;
   level: NotificationLevel;
@@ -13712,10 +13718,14 @@ export type DevelopBatchListResponseDto = {
 };
 
 export type DevelopBatchSummaryDto = {
+  /** The album every photo in it is in, the smallest if there are several; absent when there is none */
+  albumName?: string;
   createdAt: string;
   id: string;
   includeSidecars: boolean;
   itemCount: number;
+  /** Photos an edited file has come back for */
+  returnedCount?: number;
   status: DevelopBatchStatus;
 };
 
@@ -13725,6 +13735,8 @@ export type DevelopBatchCreateDto = {
 };
 
 export type DevelopBatchResponseDto = {
+  /** The album every photo in it is in, the smallest if there are several; absent when there is none */
+  albumName?: string;
   createdAt: string;
   id: string;
   includeSidecars: boolean;
@@ -16408,6 +16420,8 @@ export type RunningJobsResponseDto = {
   operations: MediaOperationDto[];
   /** Server job queues with work; always empty for non-administrators */
   queues: QueueRunDto[];
+  /** Finding spoken words, for everybody on this server; administrators only, absent while nobody uses it */
+  spokenWords?: SpokenWordsWorkDto;
 };
 
 export type JobRunResponseDto = {
@@ -16595,6 +16609,22 @@ export type QueueRunDto = {
   /** Status could not be read; zero counts are unknown, not idle */
   unavailable?: boolean;
   /** Jobs waiting to start, including those held by a paused queue */
+  waiting: number;
+};
+
+export type SpokenWordsWorkDto = {
+  /** Videos whose words can be searched */
+  done: number;
+  /** Videos that could not be listened to; their owners see which ones */
+  failed: number;
+  /** Waiting for the overnight window; it starts again by itself */
+  heldForNight?: boolean;
+  isPaused: boolean;
+  /** Videos finished in the last hour */
+  perHour: number;
+  /** When quiet hours let it start again */
+  resumesAt?: string | null;
+  /** Videos being listened to or waiting for it */
   waiting: number;
 };
 
@@ -18829,6 +18859,11 @@ export type NotificationUpdateAllDto = {
 
 export type NotificationDeleteAllDto = {
   /** Notification IDs to delete */
+  ids: string[];
+};
+
+export type NotificationRestoreDto = {
+  /** Notification IDs to bring back */
   ids: string[];
 };
 
@@ -27059,7 +27094,11 @@ export type SpeechStatusDto = {
   failed: number;
   generation: string | null;
   indexed: number;
+  /** An administrator paused finding spoken words on this server */
+  isPaused?: boolean;
   pending: number;
+  /** Waiting for the overnight window, which opens then */
+  resumesAt?: string;
   scope: SpeechScope;
   workerAvailable: boolean;
 };
@@ -27080,6 +27119,18 @@ export type SpeechRevisionDto = {
 
 export type SpeechCapabilitiesDto = {
   version: number;
+};
+
+export type SpeechFailedResponseDto = {
+  items: SpeechFailedItem[];
+};
+
+export type SpeechFailedItem = {
+  assetId: string;
+  failedAt: string | null;
+  fileName: string;
+  /** unavailable: no computer that can listen answered. failed: the video could not be listened to. null: it was stopped */
+  reason: SpeechIndexError | null;
 };
 
 export type SpeechSearchDto = {
@@ -27123,6 +27174,10 @@ export type SpeechHit = {
   endMs: number;
   startMs: number;
   text: string;
+};
+
+export type SpeechWorkUpdateDto = {
+  isPaused: boolean;
 };
 
 /** Stack response */

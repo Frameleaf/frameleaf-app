@@ -17,6 +17,16 @@ const UNREAD_RETENTION_DAYS = 30;
 const daysAgo = (days: number): Date => DateTime.now().minus({ days }).toJSDate();
 const dedupeKeyExpr = () => sql<string>`"data"->>'dedupeKey'`;
 
+/** Where a notification's photos come from: an album, or a person who shared them. */
+export type PhotoSource = {
+  id: string;
+  albumId?: string;
+  ownerId?: string;
+  since: Date;
+  until: Date;
+  limit: number;
+};
+
 export class NotificationRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
@@ -160,10 +170,7 @@ export class NotificationRepository {
    * FL-2491: the newest photos of an album, or shared by a person, when each notification was made. Candidates only:
    * the caller still checks which of them the receiver may see. The receiver's own photos are not news to them.
    */
-  async getPhotoCandidates(
-    userId: string,
-    sources: { id: string; albumId?: string; ownerId?: string; since: Date; until: Date; limit: number }[],
-  ): Promise<Map<string, string[]>> {
+  async getPhotoCandidates(userId: string, sources: PhotoSource[]): Promise<Map<string, string[]>> {
     if (sources.length === 0) {
       return new Map();
     }
@@ -177,7 +184,7 @@ export class NotificationRepository {
         ) p join asset a on a.id = p."assetId"
         where p."createdAt" between n.since and n.until and a."ownerId" <> ${userId}::uuid and a."deletedAt" is null
         order by p."createdAt" desc, p."assetId" limit n."limit") as "assetIds"
-      from jsonb_to_recordset(${JSON.stringify(sources)}::jsonb)
+      from jsonb_to_recordset(${JSON.stringify(sources)}::text::jsonb)
         as n(id uuid, "albumId" uuid, "ownerId" uuid, since timestamptz, until timestamptz, "limit" int)`.execute(
       this.db,
     );

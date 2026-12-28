@@ -13,6 +13,7 @@ import type {
 } from 'src/dtos/notification.dto.js';
 import type { EmailMessageKey } from 'src/emails/components/email-locale.js';
 import type { AdminNotice, ArgOf } from 'src/repositories/event.repository.js';
+import type { PhotoSource } from 'src/repositories/notification.repository.js';
 import type { EmailImageAttachment, IEmailJob, JobOf, UserMetadataItem } from 'src/types.js';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import type { NotificationText, SystemNotificationTemplate } from 'src/utils/notification-locale.js';
@@ -219,7 +220,7 @@ export class NotificationService extends BaseService {
     );
     const candidates = await this.notificationRepository.getPhotoCandidates(
       auth.user.id,
-      notifications.flatMap(({ id, type, createdAt }) => {
+      notifications.flatMap(({ id, type, createdAt }): PhotoSource[] => {
         const fact = facts.get(id);
         if (!fact || fact.activityId || (fact.albumId && !albums.has(fact.albumId))) {
           return [];
