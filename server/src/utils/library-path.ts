@@ -19,6 +19,10 @@ export const displayPath = (asset: { originalPath: string; libraryPath?: string 
 export const displayPathSql = (table = 'asset') =>
   sql<string>`coalesce(${sql.ref(`${table}.libraryPath`)}, ${sql.ref(`${table}.originalPath`)})`;
 
+/** SQL for the folder a photo shows, up to its last slash. Searched through `idx_asset_folder_trigram`: keep the two the same. */
+export const displayFolderSql = (table = 'asset') =>
+  sql<string>`regexp_replace(${displayPathSql(table)}, '[^/]*$', '')`;
+
 /**
  * The `libraryPath` an `UPDATE asset SET "originalPath" = newPath` sets in the same statement (SET reads
  * the row before the update):

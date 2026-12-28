@@ -676,13 +676,14 @@ export enum SearchMatchKind {
   Spoken = 'spoken',
   FileName = 'fileName',
   Description = 'description',
+  Folder = 'folder',
   Camera = 'camera',
 }
 
 const SearchMatchKindSchema = z
   .enum(SearchMatchKind)
   .describe(
-    'Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits',
+    'Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, folders, or the camera, lens and credits',
   )
   .meta({ id: 'SearchMatchKind' });
 
@@ -735,7 +736,7 @@ const SearchMatchSchema = z
       .string()
       .optional()
       .describe(
-        'What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows',
+        'What was found: the names, the place, the words read, spoken or written, the file name, the folder, or the camera, lens or credit. Absent for what a photo shows',
       ),
     startMs: z.int().min(0).optional().describe('Spoken words: when they start in the video'),
     endMs: z.int().min(0).optional().describe('Spoken words: when they end in the video'),

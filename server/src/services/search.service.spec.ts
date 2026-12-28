@@ -1848,7 +1848,17 @@ function suiteBlock_1() {
   describe('searchEverywhere', () => {
     const page = (ids: string[], extra = {}) => ({
       total: ids.length,
-      counts: { shows: ids.length, names: 0, places: 0, text: 0, spoken: 0, fileName: 0, description: 0, camera: 0 },
+      counts: {
+        shows: ids.length,
+        names: 0,
+        places: 0,
+        text: 0,
+        spoken: 0,
+        fileName: 0,
+        description: 0,
+        folder: 0,
+        camera: 0,
+      },
       rows: ids.map((id, index) => ({ id, kinds: 1, tier: 0, position: index })),
       hasNextPage: false,
       ...extra,
@@ -1917,6 +1927,7 @@ function suiteBlock_1() {
         spoken: 'unavailable',
         fileName: 'ready',
         description: 'ready',
+        folder: 'ready',
         camera: 'unavailable',
       });
     });

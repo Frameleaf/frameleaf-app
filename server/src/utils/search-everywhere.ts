@@ -14,6 +14,7 @@ export const MATCH_KIND_BIT: Record<SearchMatchKind, number> = {
   [SearchMatchKind.FileName]: 32,
   [SearchMatchKind.Description]: 64,
   [SearchMatchKind.Camera]: 128,
+  [SearchMatchKind.Folder]: 256,
 };
 
 export const matchKindBits = (kinds: readonly SearchMatchKind[]) =>

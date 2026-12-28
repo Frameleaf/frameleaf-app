@@ -63,6 +63,7 @@ import {
   withHiddenContentFilter,
   withSearchOrder,
 } from 'src/utils/database.js';
+import { displayFolderSql } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
@@ -370,6 +371,7 @@ export type MatchEvidence = PlaceNames &
   CameraNames & {
     id: string;
     description: string | null;
+    folder: string;
     personIds: string[];
     petIds: string[];
     landmarkId: string | null;
@@ -1495,6 +1497,8 @@ export class SearchRepository {
         from asset_print_back where ${hasReadText(sql.ref('asset_print_back.searchText'), hits.words)}`,
       sql`select "assetId", ${bit(SearchMatchKind.Description)}, ${plain}
         from asset_exif where ${containsText(sql.ref('asset_exif.description'), hits.words)}`,
+      sql`select asset.id, ${bit(SearchMatchKind.Folder)}, ${plain}
+        from asset where ${containsText(displayFolderSql(), hits.words)}`,
     ];
     if (shows.length > 0) {
       parts.push(sql`select id, ${bit(SearchMatchKind.Shows)}, distance
@@ -1558,7 +1562,7 @@ export class SearchRepository {
           { model: DummyValue.STRING, make: null, lensModel: null, artist: null, copyright: null, title: null },
         ],
       },
-      { size: 100, kinds: 255, after: { tier: 1, position: -1, id: DummyValue.UUID } },
+      { size: 100, kinds: 511, after: { tier: 1, position: -1, id: DummyValue.UUID } },
     ],
   })
   async searchEverywhere(
@@ -1656,7 +1660,7 @@ export class SearchRepository {
     },
   ) {
     const { rows } = await sql<MatchEvidence>`
-      select asset.id, asset_exif.description,
+      select asset.id, asset_exif.description, ${displayFolderSql()} as folder,
         ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql.ref(`asset_exif.${column}`)))},
         array(select distinct "personGroupId"::text from asset_face
           where asset_face."assetId" = asset.id and "personGroupId" = ${anyUuid(hits.personIds)}

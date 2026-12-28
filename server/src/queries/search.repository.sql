@@ -8695,14 +8695,31 @@ with
                 )
               union all
               select
+                asset.id,
+                256,
+                null::float8 as distance
+              from
+                asset
+              where
+                f_unaccent (
+                  regexp_replace(
+                    coalesce("asset"."libraryPath", "asset"."originalPath"),
+                    '[^/]*$',
+                    ''
+                  )
+                ) ilike (
+                  '%' || regexp_replace(f_unaccent ($9), $10, $11, 'g') || '%'
+                )
+              union all
+              select
                 id,
                 1,
                 distance
               from
-                unnest($9::uuid[], $10::float8[]) as shown (id, distance)
+                unnest($12::uuid[], $13::float8[]) as shown (id, distance)
               union all
               select
-                unnest($11::uuid[]),
+                unnest($14::uuid[]),
                 16,
                 null::float8 as distance
               union all
@@ -8713,7 +8730,7 @@ with
               from
                 asset_face
               where
-                "personGroupId" = any ($12::uuid[])
+                "personGroupId" = any ($15::uuid[])
                 and "deletedAt" is null
                 and "isVisible" is true
               union all
@@ -8725,9 +8742,9 @@ with
                 pet_observation observed
                 inner join pet on pet.id = observed."petId"
               where
-                pet.id = any ($13::uuid[])
-                and pet."ownerId" = $14::uuid
-                and observed.state = $15
+                pet.id = any ($16::uuid[])
+                and pet."ownerId" = $17::uuid
+                and observed.state = $18
               union all
               select
                 "assetId",
@@ -8744,7 +8761,7 @@ with
                   select
                     *
                   from
-                    unnest($16::text[], $17::text[], $18::text[])
+                    unnest($19::text[], $20::text[], $21::text[])
                 )
               union all
               select
@@ -8766,12 +8783,12 @@ with
                     *
                   from
                     unnest(
-                      $19::text[],
-                      $20::text[],
-                      $21::text[],
                       $22::text[],
                       $23::text[],
-                      $24::text[]
+                      $24::text[],
+                      $25::text[],
+                      $26::text[],
+                      $27::text[]
                     )
                 )
               union all
@@ -8783,7 +8800,7 @@ with
                 asset_landmark
                 inner join asset on asset.id = asset_landmark."assetId"
               where
-                asset_landmark."landmarkId" = any ($25::text[])
+                asset_landmark."landmarkId" = any ($28::text[])
                 and (
                   asset_landmark.inference is null
                   or (
@@ -8799,8 +8816,8 @@ with
                             asset_lock."assetId" = "asset"."id"
                         )
                       )
-                      and "asset"."libraryScope" in ($26, $27)
-                      and "asset"."type" = $28
+                      and "asset"."libraryScope" in ($29, $30)
+                      and "asset"."type" = $31
                       and "asset"."deletedAt" is null
                       and not (
                         exists (
@@ -9050,8 +9067,8 @@ with
                                 asset_lock."assetId" = "donor"."id"
                             )
                           )
-                          and "donor"."libraryScope" in ($29, $30)
-                          and "donor"."type" = $31
+                          and "donor"."libraryScope" in ($32, $33)
+                          and "donor"."type" = $34
                           and "donor"."deletedAt" is null
                           and not (
                             exists (
@@ -9293,8 +9310,8 @@ with
                                       asset_lock."assetId" = "nearby"."id"
                                   )
                                 )
-                                and "nearby"."libraryScope" in ($32, $33)
-                                and "nearby"."type" = $34
+                                and "nearby"."libraryScope" in ($35, $36)
+                                and "nearby"."type" = $37
                                 and "nearby"."deletedAt" is null
                                 and not (
                                   exists (
@@ -9516,10 +9533,10 @@ with
                               smart_search donor_embedding
                               join smart_search target_embedding on target_embedding."assetId" = asset.id
                               and coalesce(
-                                $35::text::jsonb ->> "donor_embedding"."producerModelKey",
+                                $38::text::jsonb ->> "donor_embedding"."producerModelKey",
                                 "donor_embedding"."producerModelKey"
                               ) = coalesce(
-                                $36::text::jsonb ->> "target_embedding"."producerModelKey",
+                                $39::text::jsonb ->> "target_embedding"."producerModelKey",
                                 "target_embedding"."producerModelKey"
                               )
                             where
@@ -9551,18 +9568,18 @@ with
                   ) <= user_place."radiusMeters"
                 )
               where
-                user_place."ownerId" = $37::uuid
-                and user_place.id = any ($38::uuid[])
+                user_place."ownerId" = $40::uuid
+                and user_place.id = any ($41::uuid[])
             ) as every_hit
           group by
             id
         ) as "hit" on "hit"."id" = "asset"."id"
       where
-        "asset"."libraryScope" in ($39, $40)
+        "asset"."libraryScope" in ($42, $43)
         and (
-          "asset"."ownerId" = any ($41::uuid[])
+          "asset"."ownerId" = any ($44::uuid[])
           and (
-            "asset"."ownerId" = $42::uuid
+            "asset"."ownerId" = $45::uuid
             or (
               "asset"."deletedAt" is null
               and "asset"."visibility" in ('timeline', 'hidden')
@@ -9578,10 +9595,10 @@ with
             where
               asset_lock."assetId" = "asset"."id"
           )
-          or "asset"."ownerId" = $43::uuid
+          or "asset"."ownerId" = $46::uuid
         )
         and (
-          "asset"."ownerId" = $44::uuid
+          "asset"."ownerId" = $47::uuid
           or "asset"."deletedAt" is null
         )
         and not (
@@ -9602,7 +9619,7 @@ with
     select
       count(*) filter (
         where
-          kinds & $45::int <> 0
+          kinds & $48::int <> 0
       ) as total,
       count(*) filter (
         where
@@ -9634,6 +9651,10 @@ with
       ) as "description",
       count(*) filter (
         where
+          kinds & 256 <> 0
+      ) as "folder",
+      count(*) filter (
+        where
           kinds & 128 <> 0
       ) as "camera"
     from
@@ -9646,16 +9667,16 @@ with
       distance,
       "fileCreatedAt",
       case
-        when kinds & $46::int & 1 <> 0
-        and distance <= $47::float8 then 0
-        when kinds & $48::int & 6 <> 0 then 1
-        when kinds & $49::int & 1 <> 0 then 2
+        when kinds & $49::int & 1 <> 0
+        and distance <= $50::float8 then 0
+        when kinds & $51::int & 6 <> 0 then 1
+        when kinds & $52::int & 1 <> 0 then 2
         else 3
       end as tier
     from
       matched
     where
-      kinds & $50::int <> 0
+      kinds & $53::int <> 0
   ),
   placed as (
     select
@@ -9679,13 +9700,13 @@ with
     from
       placed
     where
-      (tier, position, id) > ($51::int, $52::float8, $53::uuid)
+      (tier, position, id) > ($54::int, $55::float8, $56::uuid)
     order by
       tier,
       position,
       id
     limit
-      $54
+      $57
   )
 select
   counts.*,
@@ -9702,6 +9723,11 @@ order by
 select
   asset.id,
   asset_exif.description,
+  regexp_replace(
+    coalesce("asset"."libraryPath", "asset"."originalPath"),
+    '[^/]*$',
+    ''
+  ) as folder,
   "asset_exif"."city",
   "asset_exif"."state",
   "asset_exif"."country",

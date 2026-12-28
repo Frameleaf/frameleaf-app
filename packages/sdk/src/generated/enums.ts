@@ -5913,7 +5913,7 @@ export enum SearchAskMode {
   Metadata = "metadata",
 }
 
-/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits */
+/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, folders, or the camera, lens and credits */
 export enum SearchMatchKind {
   Shows = "shows",
   Names = "names",
@@ -5922,6 +5922,7 @@ export enum SearchMatchKind {
   Spoken = "spoken",
   FileName = "fileName",
   Description = "description",
+  Folder = "folder",
   Camera = "camera",
 }
 

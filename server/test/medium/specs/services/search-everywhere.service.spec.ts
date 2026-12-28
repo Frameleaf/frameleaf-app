@@ -191,6 +191,18 @@ describe('SearchService.searchEverywhere', () => {
     expect(reasons(result, credited)).toEqual([{ kind: 'camera', text: 'Harbour Studio' }]);
   });
 
+  it('finds folders by the path shown for the photo, never by the file in it', async () => {
+    const { photo, search } = await setup();
+    const id = await photo({ originalPath: '/mnt/photos/2019/Été en Provence/IMG_1.jpg' });
+    const moved = await photo({ originalPath: '/data/provence/2.jpg', libraryPath: '/library/admin/2020/2.jpg' });
+    await photo({ originalPath: '/mnt/photos/2019/provence.jpg' });
+    expect(reasons(await search('ete en prov'), id)).toEqual([
+      { kind: 'folder', text: '/mnt/photos/2019/Été en Provence' },
+    ]);
+    expect(idsOf(await search('provence'))).toEqual([id]);
+    expect(idsOf(await search('admin/2020'))).toEqual([moved]);
+  });
+
   it('finds cameras, lenses and credits by the words in any of them, and never by part of a word', async () => {
     const { photo, search } = await setup();
     const id = await photo(
