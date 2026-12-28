@@ -20,18 +20,19 @@
   ] as const;
 
   let box = $state<HTMLDivElement>();
-  let dragged = $state<number | null>(null);
+  /** The point being dragged, and the curve it started on: a drag there and back leaves the curve as it was. */
+  let dragged = $state.raw<{ index: number; curve?: CurvePoint[] } | null>(null);
   const levels = $derived(curveLevels(curve));
   const line = $derived(
     Array.from({ length: 65 }, (_, step) => `${(step / 64) * 100},${100 - sampleCurve(curve, step / 64) * 100}`),
   );
-  const set = (index: number, value: number) => {
+  const set = (index: number, value: number, from = curve) => {
     const y = Math.round(Math.max(0, Math.min(1, value)) * 100) / 100;
     if (y !== levels[index]) {
       onChange(
         moveCurve(
-          curve,
-          levels.map((level, at) => (at === index ? y : level)),
+          from,
+          curveLevels(from).map((level, at) => (at === index ? y : level)),
         ),
       );
     }
@@ -39,7 +40,7 @@
   const drag = (event: PointerEvent) => {
     if (dragged !== null && box) {
       const { top, height } = box.getBoundingClientRect();
-      set(dragged, 1 - (event.clientY - top) / height);
+      set(dragged.index, 1 - (event.clientY - top) / height, dragged.curve);
     }
   };
   const nudge = (event: KeyboardEvent, index: number) => {
@@ -72,7 +73,7 @@
       onkeydown={(event) => nudge(event, index)}
       onpointerdown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
-        dragged = index;
+        dragged = { index, curve };
       }}
       onpointermove={drag}
       onpointerup={() => (dragged = null)}

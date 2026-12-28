@@ -118,7 +118,7 @@
   let messageTimer: ReturnType<typeof setTimeout> | undefined;
   let dialog = $state<'version' | 'sync' | 'export' | 'leave' | null>(null);
   let dialogOpen = $state(false);
-  let leaving = $state<'back' | 'proof'>('back');
+  let leaving = $state.raw<'back' | 'proof' | (() => void)>('back');
   let versionName = $state('');
   let syncGroups = $state<SyncGroup[]>(['tone', 'colour', 'detail']);
   let working = $state(false);
@@ -272,7 +272,10 @@
     }
   }
 
-  function leave(target: 'back' | 'proof') {
+  /** Asks about unsaved changes as Back does, then goes where the caller wants instead. */
+  export const leaveThen = (go: () => void) => leave(go);
+
+  function leave(target: typeof leaving) {
     leaving = target;
     if (session.dirtyIds.length > 0) {
       show('leave');
@@ -282,7 +285,9 @@
   }
 
   function proceed() {
-    if (leaving === 'proof') {
+    if (typeof leaving === 'function') {
+      leaving();
+    } else if (leaving === 'proof') {
       onProof?.(session.selected.length > 0 ? session.selected : session.photos.map((item) => item.id));
     } else {
       onBack();

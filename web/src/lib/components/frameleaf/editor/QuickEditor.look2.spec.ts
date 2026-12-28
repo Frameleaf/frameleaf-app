@@ -59,7 +59,7 @@ const revision = {
   createdAt: '2026-12-01T10:00:00.000Z',
 } as unknown as AssetDevelopRevisionResponseDto;
 
-const open = async (view: LookView) => {
+const open = async (view: LookView, asset = photo) => {
   authManager.setUser(userAdminFactory.build());
   authManager.setPreferences({
     ...preferencesFactory.build(),
@@ -67,7 +67,7 @@ const open = async (view: LookView) => {
   });
   const onClose = vi.fn();
   const onReopen = vi.fn();
-  const shown = render(QuickEditor, { asset: photo, onClose, onRendered, onReopen });
+  const shown = render(QuickEditor, { asset, onClose, onRendered, onReopen });
   unmount = shown.unmount;
   await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -320,6 +320,51 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     await slide('exposure', '2');
     expect(button('frameleaf_editor_save_version')).toBeEnabled();
   });
+
+  it('only offers to take a curve away from an HDR version, which is made without it', async () => {
+    const curve = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0.8 },
+    ];
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: revision.id,
+      revisions: [
+        {
+          ...revision,
+          status: AssetDevelopRevisionStatus.Rendered,
+          isCurrent: true,
+          recipe: { version: 6, imported: { curve } } as unknown as AssetDevelopRecipeDto,
+        },
+      ],
+    });
+    await open(LookView.Advanced);
+    expect(await screen.findByText('frameleaf_editor_hdr_color_note')).toBeInTheDocument();
+    expect(screen.getByText('frameleaf_edit2_tone_curve')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'frameleaf_edit2_tone_curve' })).not.toBeInTheDocument();
+    expect(screen.queryByText('frameleaf_edit2_color_mixer')).not.toBeInTheDocument();
+    const resets = screen.getAllByRole('button', { name: 'frameleaf_editor_reset_group' });
+    await fireEvent.click(resets.at(-1)!);
+    expect(screen.queryByText('frameleaf_edit2_tone_curve')).not.toBeInTheDocument();
+  });
+
+  it('keeps waiting for a saved version when RAW development closes', async () => {
+    const raw = { ...photo, originalFileName: 'IMG_0001.CR3' };
+    const onClose = await open(LookView.Advanced, raw);
+    await fireEvent.click(button('frameleaf_raw_quick_edits'));
+    await slide('exposure', '1');
+    await save();
+    await fireEvent.click(button('frameleaf_editor_more_actions'));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'frameleaf_editor_raw_development' }));
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: revision.id,
+      revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true }],
+    });
+    await fireEvent.click(document.querySelector('.rde-back')!);
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(onRendered).toHaveBeenCalledWith(photo.id), { timeout: 5000 });
+  }, 10_000);
 
   it('says a failed preview is the one before, not an approximation', async () => {
     await open(LookView.Advanced);

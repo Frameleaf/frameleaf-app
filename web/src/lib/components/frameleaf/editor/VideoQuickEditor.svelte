@@ -136,7 +136,7 @@
     mdiVideoStabilization,
     mdiVolumeHigh,
   } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import {
     clearEditorContinuity,
     continuityBase,
@@ -287,6 +287,9 @@
   let splitAt = $state(0.5);
   let time = $state(0);
   let lastPlayheadSavedAt = 0;
+  // the last save runs as the editor goes, when the viewer may already hold the next item
+  // svelte-ignore state_referenced_locally
+  const draftOf = asset.id;
 
   const saveDraftAt = (playhead: number) => {
     if (
@@ -298,7 +301,7 @@
       return;
     }
     saveEditorContinuity({
-      assetId: asset.id,
+      assetId: draftOf,
       kind: 'video',
       draft: $state.snapshot(draft),
       base: continuityBase({ ownerId: asset.ownerId, edit: opened }),
@@ -1129,7 +1132,11 @@
     if (key === 'z' && mod) {
       event.preventDefault();
       draft = travelVideoDraft(draft, event.shiftKey ? 'redo' : 'undo');
-    } else if (key === ' ' && target?.tagName !== 'BUTTON' && target?.getAttribute('role') !== 'slider') {
+    } else if (
+      key === ' ' &&
+      !['BUTTON', 'SUMMARY'].includes(target?.tagName ?? '') &&
+      target?.getAttribute('role') !== 'slider'
+    ) {
       event.preventDefault();
       playing = !playing;
     } else if (key === 'i' && !mod) {

@@ -24,8 +24,11 @@ export const COLOUR_BANDS = [
 export const MIX_KEYS = ['hue', 'saturation', 'luminance'] as const satisfies readonly MixKey[];
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-/** The renderer joins points with straight lines, so a smooth curve is sent as 17 of the 20 points it takes. */
+/** The renderer joins points with straight lines, so a move is drawn through 17 points. */
 const STEPS = 16;
+/** The server takes no more points than this, and none closer together. */
+const MAX_POINTS = 20;
+const MIN_GAP = 0.0025;
 
 /** A smooth line through the five levels that never passes beyond them (Fritsch-Carlson). */
 function smooth(levels: readonly number[], x: number) {
@@ -45,17 +48,36 @@ function smooth(levels: readonly number[], x: number) {
   );
 }
 
+/** Leaves out the points that change the curve least: those on the line between their neighbors, then any over the limit. */
+function thin(points: CurvePoint[]) {
+  const kept = [...points];
+  while (kept.length > 2) {
+    const bend = kept
+      .slice(1, -1)
+      .map(({ x, y }, index) => Math.abs(y - sampleCurve([kept[index], kept[index + 2]], x)));
+    const least = Math.min(...bend);
+    if (kept.length <= MAX_POINTS && least > 2e-4) {
+      break;
+    }
+    kept.splice(bend.indexOf(least) + 1, 1);
+  }
+  return kept;
+}
+
 /** Moves the five levels of a curve. What an imported curve does between them is kept. */
 export function moveCurve(curve: CurvePoint[] | undefined, levels: readonly number[]): CurvePoint[] | undefined {
-  if (levels.every((y, index) => Math.abs(y - CURVE_X[index]) < 0.001)) {
-    return undefined;
-  }
   const from = curveLevels(curve);
-  return Array.from({ length: STEPS + 1 }, (_, step) => {
-    const x = step / STEPS;
-    const y = sampleCurve(curve, x) + smooth(levels, x) - smooth(from, x);
-    return { x, y: Math.round(clamp(y, 0, 1) * 1e4) / 1e4 };
-  });
+  const own = curve?.map(({ x }) => x) ?? [];
+  const steps = Array.from({ length: STEPS + 1 }, (_, step) => step / STEPS);
+  const next = thin(
+    [...own, ...steps.filter((x) => own.every((at) => Math.abs(at - x) >= MIN_GAP))]
+      .sort((a, b) => a - b)
+      .map((x) => {
+        const y = sampleCurve(curve, x) + smooth(levels, x) - smooth(from, x);
+        return { x, y: Math.round(clamp(y, 0, 1) * 1e5) / 1e5 };
+      }),
+  );
+  return next.every(({ x, y }) => Math.abs(y - x) < 0.001) ? undefined : next;
 }
 
 /** One band's sliders changed; a mix with nothing in it is no mix at all. */

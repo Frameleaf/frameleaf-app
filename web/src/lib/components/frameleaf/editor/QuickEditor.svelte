@@ -1410,7 +1410,16 @@
   let syncOpen = $state(false);
   let synced = $state(0);
   const stripShown = $derived(look.isAdvanced && !!look2 && !!onOpen && photos.length > 1);
+  let rawEditor = $state<NativeRawEditor>();
   const openPhoto = (id: string) => {
+    if (nativeOpen && rawEditor) {
+      // RAW development keeps no draft, so it asks first
+      rawEditor.leaveThen(() => leaveFor(id));
+    } else {
+      leaveFor(id);
+    }
+  };
+  const leaveFor = (id: string) => {
     // unsaved edits stay with this photo (the draft record), and a version still being made is waited for
     keepFollowing();
     onOpen?.(id, saveChangedCurrent);
@@ -1476,7 +1485,9 @@
       return;
     }
     if (isVideo) {
-      videoQuickEditor?.keyDown(event);
+      if (!stepPhoto(event)) {
+        videoQuickEditor?.keyDown(event);
+      }
       return;
     }
     if (event.key === 'Escape') {
@@ -1982,18 +1993,22 @@
 {#snippet fold(id: 'curve' | 'mixer', label: string, changed: boolean, part: 'curve' | 'hsl', body: Snippet)}
   <section class="ed-group">
     <div class="ed-group-head">
-      <button
-        type="button"
-        class="ed-group-toggle"
-        aria-expanded={openColour[id]}
-        onclick={() => (openColour[id] = !openColour[id])}
-      >
-        <Icon icon={mdiChevronRight} size="18" class="ed-chevron" />
-        <span>{label}</span>
-        {#if changed}
-          <i class="ed-dot" aria-hidden="true"></i>
-        {/if}
-      </button>
+      {#if hdrEditing}
+        <span class="ed-group-toggle">{label}</span>
+      {:else}
+        <button
+          type="button"
+          class="ed-group-toggle"
+          aria-expanded={openColour[id]}
+          onclick={() => (openColour[id] = !openColour[id])}
+        >
+          <Icon icon={mdiChevronRight} size="18" class="ed-chevron" />
+          <span>{label}</span>
+          {#if changed}
+            <i class="ed-dot" aria-hidden="true"></i>
+          {/if}
+        </button>
+      {/if}
       <button
         type="button"
         class="ed-icon"
@@ -2005,7 +2020,7 @@
         <Icon icon={mdiRestore} size="18" />
       </button>
     </div>
-    {#if openColour[id]}
+    {#if openColour[id] && !hdrEditing}
       <div class="ed-group-body">{@render body()}</div>
     {/if}
   </section>
@@ -2054,8 +2069,10 @@
     />
   {/each}
   <!-- An HDR version is rendered without them, so they are offered only to take one away. -->
-  {#if !hdrEditing || coloured}
+  {#if !hdrEditing || colour.curve}
     {@render fold('curve', $t('frameleaf_edit2_tone_curve'), !!colour.curve, 'curve', curveBody)}
+  {/if}
+  {#if !hdrEditing || colour.hsl}
     {@render fold('mixer', $t('frameleaf_edit2_color_mixer'), !!colour.hsl, 'hsl', mixerBody)}
   {/if}
 {/snippet}
@@ -2125,13 +2142,25 @@
     <!-- Editor.jsx is one editor for photos and clips; the clip half lives in VideoQuickEditor (VE-1 … VE-12). -->
     <VideoQuickEditor bind:this={videoQuickEditor} {asset} {onClose} {onReopen} strip={stripShown ? strip : undefined} />
   {:else if nativeOpen}
+    {#snippet raw()}
+      <NativeRawEditor
+        bind:this={rawEditor}
+        {asset}
+        onClose={(refresh) => {
+          keepFollowing();
+          onClose(refresh || saveChangedCurrent);
+        }}
+        {onRendered}
+        onLegacy={() => (nativeOpen = false)}
+      />
+    {/snippet}
     {#if stripShown}
       <div class="fl2-raw">
-        <div><NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} /></div>
+        <div>{@render raw()}</div>
         {@render strip()}
       </div>
     {:else}
-      <NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} />
+      {@render raw()}
     {/if}
   {:else}
     <div class={['ed-shell', everyday && 'is-everyday', leftColumn && 'has-left']}>

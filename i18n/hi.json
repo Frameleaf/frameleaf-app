@@ -9938,7 +9938,7 @@
   "frameleaf_eagle_with_items": "लाए गए {count, plural, one {# आइटम} other {# आइटम}} के साथ",
   "frameleaf_edit2_aqua": "जलनील",
   "frameleaf_edit2_color_mixer": "रंग मिक्सर",
-  "frameleaf_edit2_fewer": "कम समायोजन",
+  "frameleaf_edit2_fewer": "कम समायोजन दिखाएँ",
   "frameleaf_edit2_hue": "रंगत",
   "frameleaf_edit2_left": "प्रीसेट और संस्करण",
   "frameleaf_edit2_luminance": "चमक",
