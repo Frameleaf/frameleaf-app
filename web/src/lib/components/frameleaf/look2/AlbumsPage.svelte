@@ -482,7 +482,13 @@
     view.sort === sort ? (view.order === 'asc' ? 'ascending' : 'descending') : undefined}
   <table class="fl2-al-table" aria-label={label || $t('albums')}>
     <colgroup>
-      {#each ['pick', 'name', 'items', 'dates', 'kind', 'shared', 'end'] as id (id)}<col class="fl2-col-{id}" />{/each}
+      <col class="fl2-col-pick" />
+      <col class="fl2-col-name" />
+      <col class="fl2-col-items" />
+      <col class="fl2-col-dates" />
+      <col class="fl2-col-kind" />
+      <col class="fl2-col-shared" />
+      <col class="fl2-col-end" />
     </colgroup>
     <!-- One row of headings for the page; the sections below it line up with the first. -->
     <thead class:sr-only={index > 0}>
@@ -617,7 +623,6 @@
   </Menu>
 {/snippet}
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="fl2-albums"
   class:is-selecting={page.selecting}

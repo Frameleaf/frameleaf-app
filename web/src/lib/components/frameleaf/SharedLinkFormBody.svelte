@@ -1011,11 +1011,13 @@
             <div class="slf-toggle">
               <span>
                 <strong>{includeLabel}</strong>
-                <small id="{ids}-sub-albums-hint">{$t(
+                <small id="{ids}-sub-albums-hint"
+                  >{$t(
                     isSpace
                       ? 'frameleaf_sharing.include_space_albums_description'
                       : 'frameleaf_sharing.include_sub_albums_description',
-                  )}</small>
+                  )}</small
+                >
               </span>
               <span class="slf-toggle-control">
                 <Toggle

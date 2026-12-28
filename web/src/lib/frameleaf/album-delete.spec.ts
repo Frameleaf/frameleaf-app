@@ -37,13 +37,13 @@ describe('deleting an album with Undo (FL-2485)', () => {
     session.undo?.();
     expect(withoutDeleted([album])).toEqual([album]);
     await vi.advanceTimersByTimeAsync(20_000);
-    globalThis.dispatchEvent(new Event('pagehide'));
+    dispatchEvent(new Event('pagehide'));
     expect(sdkMock.deleteAlbum).not.toHaveBeenCalled();
   });
 
   it('deletes when the page closes first, once', async () => {
     deleteAlbumsWithUndo([albumFactory.build()], 'Deleted');
-    globalThis.dispatchEvent(new Event('pagehide'));
+    dispatchEvent(new Event('pagehide'));
     await vi.advanceTimersByTimeAsync(20_000);
     expect(sdkMock.deleteAlbum).toHaveBeenCalledTimes(1);
     expect(sdkMock.deleteAlbum).toHaveBeenCalledWith(expect.anything(), { keepalive: true });
