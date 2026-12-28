@@ -1,0 +1,429 @@
+import { Kysely } from 'kysely';
+import { randomUUID } from 'node:crypto';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { EverywhereSearchDto, SearchMatchKind, SearchMatchStatus } from 'src/dtos/search.dto.js';
+import { AssetLockReason, AssetType, AssetVisibility, MediaOperationKind } from 'src/enum.js';
+import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
+import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
+import { MapRepository } from 'src/repositories/map.repository.js';
+import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
+import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
+import { PartnerOriginRepository } from 'src/repositories/partner-origin.repository.js';
+import { PartnerRepository } from 'src/repositories/partner.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
+import { SearchRepository } from 'src/repositories/search.repository.js';
+import { SpeechRepository } from 'src/repositories/speech.repository.js';
+import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { TagRepository } from 'src/repositories/tag.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
+import { DB } from 'src/schema/index.js';
+import { SearchService } from 'src/services/search.service.js';
+import { clearConfigCache } from 'src/utils/config.js';
+import { upsertTags } from 'src/utils/tag.js';
+import { newMediumService } from 'test/medium.factory.js';
+import { factory, newEmbedding } from 'test/small.factory.js';
+import { getActiveForkKyselyDB } from 'test/utils.js';
+
+let db: Kysely<DB>;
+let dimensions: number;
+
+beforeAll(async () => {
+  db = await getActiveForkKyselyDB();
+  dimensions = (await new DatabaseRepository(db, LoggingRepository.create(), new ConfigRepository()).getDimensionSize(
+    'smart_search',
+  )) as number;
+});
+afterAll(async () => {
+  await db?.destroy();
+});
+afterEach(async () => {
+  // a video left waiting would be the next one claimed
+  await db.deleteFrom('media_operation').execute();
+});
+
+const setup = async () => {
+  clearConfigCache();
+  const { sut, ctx } = newMediumService(SearchService, {
+    database: db,
+    real: [
+      AccessRepository,
+      AssetRepository,
+      ConfigRepository,
+      DatabaseRepository,
+      MapRepository,
+      PartnerRepository,
+      PersonRepository,
+      SearchRepository,
+      SystemMetadataRepository,
+      TagRepository,
+      UserRepository,
+    ],
+    mock: [LoggingRepository, MachineLearningRepository, MlDestinationRepository, JobRepository],
+  });
+  ctx.getMock(JobRepository).pinDestination.mockImplementation((_workload, id) => Promise.resolve(id));
+  const machineLearning = ctx.getMock(MachineLearningRepository);
+  machineLearning.clipCacheKey.mockResolvedValue(randomUUID());
+  machineLearning.clipIndexStale.mockResolvedValue(false);
+  machineLearning.captureClipRead.mockResolvedValue({
+    assertCurrent: () => Promise.resolve(),
+    publish: (write) => write(),
+  });
+  machineLearning.encodeText.mockResolvedValue(newEmbedding(dimensions));
+
+  const { user } = await ctx.newUser();
+  const locked = factory.auth({ user: { id: user.id } });
+  const unlocked = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
+
+  const photo = async (dto: Parameters<typeof ctx.newAsset>[0] = {}, exif: Record<string, unknown> = {}) => {
+    const { asset } = await ctx.newAsset({ ownerId: user.id, originalFileName: 'IMG_1.jpg', ...dto });
+    await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1000, ...exif });
+    return asset.id;
+  };
+  const lock = (assetId: string) =>
+    db.insertInto('asset_lock').values({ assetId, reason: AssetLockReason.Marked }).execute();
+  const show = (assetId: string) =>
+    db
+      .insertInto('smart_search')
+      .values({ assetId, embedding: newEmbedding(dimensions) })
+      .execute();
+  const read = (assetId: string, text: string) => db.insertInto('ocr_search').values({ assetId, text }).execute();
+  const personIn = async (name: string, assetIds: string[], extra = {}) => {
+    const { person } = await ctx.newPerson({ ownerId: user.id, name, ...extra });
+    for (const assetId of assetIds) {
+      await ctx.newAssetFace({ assetId, personGroupId: person.personGroupId });
+    }
+    return person;
+  };
+  const search = (query: string, extra: Partial<EverywhereSearchDto> = {}, auth: AuthDto = locked) =>
+    sut.searchEverywhere(auth, { query, size: 100, ...extra });
+
+  return { sut, ctx, user, locked, unlocked, photo, lock, show, read, personIn, search, machineLearning };
+};
+
+type Result = Awaited<ReturnType<SearchService['searchEverywhere']>>;
+const idsOf = (result: Result) => result.items.map(({ asset }) => asset.id);
+const counts = (result: Result) =>
+  Object.fromEntries(result.kinds.filter(({ count }) => count > 0).map(({ kind, count }) => [kind, count]));
+const statusOf = (result: Result, kind: SearchMatchKind) => result.kinds.find((item) => item.kind === kind)?.status;
+const reasons = (result: Result, id: string) => result.items.find(({ asset }) => asset.id === id)?.matches;
+
+/** Makes the videos of a library say these words, as the speech index stores them. */
+const say = async (ownerId: string, words: string[], count = 1) => {
+  const speech = new SpeechRepository(db);
+  const operations = new MediaOperationRepository(db);
+  if (!(await speech.settings(ownerId))) {
+    const { generation } = await speech.configure(ownerId, {
+      expectedGeneration: null,
+      enabled: true,
+      scope: 'library',
+      albumIds: [],
+      destinationId: randomUUID(),
+    });
+    await speech.setModel(ownerId, generation, 'a'.repeat(64));
+  }
+  await speech.reconcile(ownerId);
+  for (let index = 0; index < count; index++) {
+    const { operation, claimToken } = (await operations.claimNext({
+      kinds: [MediaOperationKind.SpeechTranscription],
+      workerId: 'test',
+      leaseMs: 60_000,
+    }))!;
+    const said = words.map((text, i) => ({ text, startMs: i * 1000, endMs: i * 1000 + 900 }));
+    await speech.saveChunk(operation, claimToken, 0, said, 'whisper-small', 'en');
+    await operations.beginValidation(operation.id, claimToken, true);
+    await speech.publish(operation, claimToken, 'whisper-small', 'en');
+  }
+};
+
+describe('SearchService.searchEverywhere', () => {
+  it('finds the words in every kind, lists each photo once and says why', async () => {
+    const { user, photo, show, read, personIn, search } = await setup();
+    const both = await photo({ originalFileName: 'harbour-1.jpg' }, { city: 'Harbour Grace', country: 'Canada' });
+    const shown = await photo();
+    const named = await photo();
+    const text = await photo();
+    const video = await photo({ type: AssetType.Video });
+    await photo({ originalFileName: 'other.jpg' }, { city: 'Calgary' });
+    await show(shown);
+    await personIn('Harbour Lee', [named]);
+    await read(text, 'open daily until nine at the harbour cafe by the pier');
+    await say(user.id, ['see', 'you', 'at', 'the', 'harbour', 'tonight']);
+
+    const result = await search('harbour');
+
+    expect(result.total).toBe(5);
+    expect(result.capped).toBe(false);
+    expect(new Set(idsOf(result))).toEqual(new Set([both, shown, named, text, video]));
+    expect(idsOf(result)).toHaveLength(5);
+    expect(idsOf(result)[0]).toBe(shown);
+    expect(new Set(idsOf(result).slice(1, 3))).toEqual(new Set([both, named]));
+    expect(counts(result)).toEqual({ shows: 1, names: 1, places: 1, text: 1, spoken: 1, fileName: 1 });
+    expect(result.kinds.every(({ status }) => status === SearchMatchStatus.Ready)).toBe(true);
+    expect(reasons(result, both)).toEqual([
+      { kind: 'places', text: 'Harbour Grace' },
+      { kind: 'fileName', text: 'harbour-1.jpg' },
+    ]);
+    expect(reasons(result, shown)).toEqual([{ kind: 'shows' }]);
+    expect(reasons(result, named)).toEqual([{ kind: 'names', text: 'Harbour Lee' }]);
+    expect(reasons(result, text)).toEqual([
+      { kind: 'text', text: expect.stringContaining('the harbour cafe') as unknown as string },
+    ]);
+    expect(reasons(result, video)).toEqual([
+      { kind: 'spoken', text: 'see you at the harbour tonight', startMs: 4000, endMs: 4900 },
+    ]);
+  });
+
+  it('narrows to the kinds asked for and still counts the others', async () => {
+    const { photo, read, search } = await setup();
+    const inName = await photo({ originalFileName: 'lantern.jpg' });
+    const inText = await photo();
+    await read(inText, 'lantern festival');
+
+    const result = await search('lantern', { foundIn: [SearchMatchKind.Text] });
+    expect(idsOf(result)).toEqual([inText]);
+    expect(result.total).toBe(1);
+    expect(counts(result)).toEqual({ text: 1, fileName: 1 });
+
+    const more = await search('lantern', { foundIn: [SearchMatchKind.Text, SearchMatchKind.FileName] });
+    expect(new Set(idsOf(more))).toEqual(new Set([inName, inText]));
+  });
+
+  it('finds places by province, by a named place, and never by part of a word', async () => {
+    const { user, photo, search } = await setup();
+    const lake = await photo({}, { city: 'Lake Louise', state: 'Alberta', country: 'Canada' });
+    const home = await photo({}, { latitude: 51.05, longitude: -114.07 });
+    await photo({}, { city: 'Stuttgart', country: 'Germany' });
+    await db
+      .insertInto('user_place')
+      .values({ ownerId: user.id, name: 'Artist cabin', latitude: 51.05, longitude: -114.07, radiusMeters: 200 })
+      .execute();
+    const { user: other } = await setup();
+    await db
+      .insertInto('user_place')
+      .values({ ownerId: other.id, name: 'Artist den', latitude: 51.05, longitude: -114.07, radiusMeters: 200 })
+      .execute();
+
+    const lakes = await search('lake lou');
+    expect(reasons(lakes, lake)).toEqual([{ kind: 'places', text: 'Lake Louise' }]);
+    const province = await search('alberta');
+    expect(reasons(province, lake)).toEqual([{ kind: 'places', text: 'Alberta' }]);
+    const art = await search('art');
+    expect(idsOf(art)).toEqual([home]);
+    expect(reasons(art, home)).toEqual([{ kind: 'places', text: 'Artist cabin' }]);
+  });
+
+  it('pages without a repeat or a gap, also when photos arrive in between', async () => {
+    const { photo, show, search } = await setup();
+    const ids: string[] = [];
+    for (let index = 0; index < 23; index++) {
+      const at = new Date(Date.UTC(2020, 0, 1 + (index % 5)));
+      const id = await photo(
+        { originalFileName: `meadow-${index}.jpg`, fileCreatedAt: at },
+        index % 3 === 0 ? { city: 'Meadow Lake' } : {},
+      );
+      if (index % 2 === 0) {
+        await show(id);
+      }
+      ids.push(id);
+    }
+
+    const all = idsOf(await search('meadow'));
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await search('meadow', { size: 5, cursor });
+      seen.push(...idsOf(page));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual(all);
+    expect(new Set(seen)).toEqual(new Set(ids));
+
+    const first = await search('meadow', { size: 5, foundIn: [SearchMatchKind.FileName] });
+    await photo({ originalFileName: 'meadow-new.jpg', fileCreatedAt: new Date(Date.UTC(2024, 0, 1)) });
+    const second = await search('meadow', {
+      size: 100,
+      foundIn: [SearchMatchKind.FileName],
+      cursor: first.nextCursor!,
+    });
+    const together = [...idsOf(first), ...idsOf(second)];
+    expect(together).toHaveLength(ids.length);
+    expect(new Set(together)).toEqual(new Set(ids));
+  });
+
+  it('answers without a kind that does not, and pages on without it when it comes back', async () => {
+    const { photo, show, search, machineLearning } = await setup();
+    const files = [await photo({ originalFileName: 'kite-1.jpg' }), await photo({ originalFileName: 'kite-2.jpg' })];
+    await show(await photo());
+    machineLearning.encodeText.mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+    const down = await search('kite', { size: 1 });
+    expect(statusOf(down, SearchMatchKind.Shows)).toBe('unavailable');
+    expect(statusOf(down, SearchMatchKind.FileName)).toBe('ready');
+    expect(down.total).toBe(2);
+
+    machineLearning.encodeText.mockResolvedValue(newEmbedding(dimensions));
+    const next = await search('kite', { size: 1, cursor: down.nextCursor! });
+    expect(statusOf(next, SearchMatchKind.Shows)).toBe('unavailable');
+    expect(new Set([...idsOf(down), ...idsOf(next)])).toEqual(new Set(files));
+
+    expect((await search('kite')).total).toBe(3);
+  });
+
+  it('names what is turned off or still being prepared, and still searches what was read before', async () => {
+    const { ctx, user, photo, show, read, search } = await setup();
+    const text = await photo();
+    const video = await photo({ type: AssetType.Video });
+    await show(text);
+    await read(text, 'gondola tickets');
+    await say(user.id, ['gondola']);
+    await photo({ type: AssetType.Video });
+    await new SpeechRepository(db).reconcile(user.id);
+    const config = await ctx.getConfig({ withCache: false });
+    config.machineLearning.clip.enabled = false;
+    config.machineLearning.ocr.enabled = false;
+    await ctx.updateConfig(config);
+    clearConfigCache();
+    try {
+      const result = await search('gondola');
+      expect(statusOf(result, SearchMatchKind.Shows)).toBe('off');
+      expect(statusOf(result, SearchMatchKind.Text)).toBe('off');
+      expect(statusOf(result, SearchMatchKind.Spoken)).toBe('preparing');
+      expect(counts(result)).toEqual({ text: 1, spoken: 1 });
+      expect(new Set(idsOf(result))).toEqual(new Set([text, video]));
+    } finally {
+      config.machineLearning.clip.enabled = true;
+      config.machineLearning.ocr.enabled = true;
+      await ctx.updateConfig(config);
+      clearConfigCache();
+    }
+  });
+
+  describe('what a viewer may see', () => {
+    /** One photo found in every way but speech. */
+    const everyWay = async (test: Awaited<ReturnType<typeof setup>>, dto: Parameters<typeof test.photo>[0] = {}) => {
+      const id = await test.photo({ originalFileName: 'willow.jpg', ...dto }, { city: 'Willow Creek' });
+      await test.show(id);
+      await test.read(id, 'willow street');
+      return id;
+    };
+    const nothing = { total: 0, items: [], nextCursor: null };
+
+    it('never finds, counts or explains with the photos of someone else, a partner included', async () => {
+      const mine = await setup();
+      const theirs = await setup();
+      await mine.ctx.newPartner({ sharedById: theirs.user.id, sharedWithId: mine.user.id });
+      await everyWay(theirs);
+      const video = await theirs.photo({ type: AssetType.Video });
+      await say(theirs.user.id, ['willow'], 1);
+      await theirs.personIn('Willow Hart', [video]);
+
+      for (const auth of [mine.locked, mine.unlocked]) {
+        const result = await mine.search('willow', {}, auth);
+        expect(result).toMatchObject(nothing);
+        expect(counts(result)).toEqual({});
+      }
+      expect((await theirs.search('willow')).total).toBe(2);
+    });
+
+    it('searches the copy a partner share keeps in the own library like any other photo', async () => {
+      const mine = await setup();
+      const theirs = await setup();
+      await mine.ctx.newPartner({ sharedById: theirs.user.id, sharedWithId: mine.user.id });
+      const sourceId = await everyWay(theirs);
+      const id = await everyWay(mine);
+      await mine.ctx.get(PartnerOriginRepository).createAssetOrigin({
+        id,
+        sourceId,
+        ownerId: mine.user.id,
+        rootOwnerId: theirs.user.id,
+        partnerSharedById: theirs.user.id,
+      });
+      const result = await mine.search('willow');
+      expect(idsOf(result)).toEqual([id]);
+      expect(counts(result)).toEqual({ shows: 1, places: 1, text: 1, fileName: 1 });
+    });
+
+    it('searches a shared album for its member, and never the Locked photos in it', async () => {
+      const owner = await setup();
+      const member = await setup();
+      const open = await everyWay(owner);
+      const hidden = await everyWay(owner);
+      await owner.lock(hidden);
+      const { album } = await owner.ctx.newAlbum({ ownerId: owner.user.id }, [open, hidden]);
+      const filter = { albumIds: { any: [album.id] } };
+
+      await expect(member.search('willow', { filter })).rejects.toThrow('Not found or no album.read access');
+
+      await owner.ctx.newAlbumUser({ albumId: album.id, userId: member.user.id });
+      for (const auth of [member.locked, member.unlocked]) {
+        const result = await member.search('willow', { filter }, auth);
+        expect(idsOf(result)).toEqual([open]);
+        expect(result.total).toBe(1);
+        expect(counts(result)).toEqual({ shows: 1, places: 1, text: 1, fileName: 1 });
+      }
+      // outside the album it is still not the member's photo
+      expect(await member.search('willow')).toMatchObject(nothing);
+    });
+
+    it('leaves Locked photos out of results, counts and reasons until the PIN, then treats them as any other', async () => {
+      const test = await setup();
+      const id = await everyWay(test);
+      await test.personIn('Willow Hart', [id]);
+      await test.lock(id);
+
+      const locked = await test.search('willow');
+      expect(locked).toMatchObject(nothing);
+      expect(counts(locked)).toEqual({});
+
+      const unlocked = await test.search('willow', {}, test.unlocked);
+      expect(idsOf(unlocked)).toEqual([id]);
+      expect(counts(unlocked)).toEqual({ shows: 1, names: 1, places: 1, text: 1, fileName: 1 });
+      await expect(test.search('willow', { filter: { visibility: { eq: AssetVisibility.Locked } } })).rejects.toThrow();
+    });
+
+    it('never tells what is said in a Locked video', async () => {
+      const test = await setup();
+      const id = await test.photo({ type: AssetType.Video });
+      await say(test.user.id, ['willow']);
+      expect(idsOf(await test.search('willow'))).toEqual([id]);
+      await test.lock(id);
+      expect(await test.search('willow')).toMatchObject(nothing);
+    });
+
+    it('leaves out photos hidden by a rule, hidden people, motion parts and the trash', async () => {
+      const test = await setup();
+      const shown = await everyWay(test);
+      const tagged = await everyWay(test);
+      await everyWay(test, { visibility: AssetVisibility.Hidden });
+      const trashed = await everyWay(test, { deletedAt: new Date() });
+      const archived = await everyWay(test, { visibility: AssetVisibility.Archive });
+      const secret = await test.photo();
+      const hiddenPerson = await test.personIn('Willow Hidden', [secret], { isHidden: true });
+      const [tag] = await upsertTags(test.ctx.get(TagRepository), { userId: test.user.id, tags: ['private'] });
+      await test.ctx.newTagAsset({ tagIds: [tag.id], assetIds: [tagged] });
+      const auth = {
+        ...test.locked,
+        hiddenContent: {
+          userId: test.user.id,
+          includeNsfw: false,
+          tagIds: [tag.id],
+          personIds: [hiddenPerson.personGroupId],
+          petIds: [],
+          scope: 'owned' as const,
+        },
+      };
+
+      const result = await test.search('willow', {}, auth);
+      expect(new Set(idsOf(result))).toEqual(new Set([shown, archived]));
+      expect(counts(result)).toEqual({ shows: 2, places: 2, text: 2, fileName: 2 });
+
+      const trash = await test.search('willow', { filter: { trashedAt: { ne: null } } });
+      expect(idsOf(trash)).toEqual([trashed]);
+    });
+  });
+});

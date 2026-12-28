@@ -2,7 +2,12 @@ import { BadRequestException, NotFoundException, UnauthorizedException } from '@
 import { beforeEach, vi } from 'vitest';
 import type { SyncRepository } from 'src/repositories/sync.repository.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
-import { SearchFacetField, SearchHistogramGranularity, SearchSuggestionType } from 'src/dtos/search.dto.js';
+import {
+  SearchFacetField,
+  SearchHistogramGranularity,
+  SearchMatchKind,
+  SearchSuggestionType,
+} from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope, Permission, PhoneModelFileName, UserMetadataKey } from 'src/enum.js';
 import { SearchService as SearchSvc } from 'src/services/search.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
@@ -1838,6 +1843,114 @@ function suiteBlock_1() {
       await expect(sut.searchSmartStatistics(authStub.user1, { query: 'beach' })).rejects.toThrowError(
         new BadRequestException('Smart search is not enabled'),
       );
+    });
+  });
+  describe('searchEverywhere', () => {
+    const page = (ids: string[], extra = {}) => ({
+      total: ids.length,
+      counts: { shows: ids.length, names: 0, places: 0, text: 0, spoken: 0, fileName: 0 },
+      rows: ids.map((id, index) => ({ id, kinds: 1, tier: 0, position: index })),
+      hasNextPage: false,
+      ...extra,
+    });
+    const status = (result: Awaited<ReturnType<SearchSvc['searchEverywhere']>>) =>
+      Object.fromEntries(result.kinds.map((item) => [item.kind, item.status]));
+
+    beforeEach(() => {
+      mocks.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
+      mocks.machineLearning.clipIndexStale.mockResolvedValue(false);
+      mocks.machineLearning.captureClipRead.mockResolvedValue({
+        assertCurrent: () => Promise.resolve(),
+        publish: (write) => write(),
+      });
+      mocks.search.countEmbeddingsUpTo.mockResolvedValue(1);
+      mocks.search.searchSmartHits.mockResolvedValue({ hits: [], capped: false });
+      mocks.search.getPlaceNames.mockResolvedValue([]);
+      mocks.search.getLandmarkNames.mockResolvedValue([]);
+      mocks.search.searchPetsByName.mockResolvedValue([]);
+      mocks.search.searchEverywhere.mockResolvedValue(page([]));
+      mocks.search.getSearchAssets.mockResolvedValue([]);
+      mocks.search.getMatchEvidence.mockResolvedValue(new Map());
+      mocks.map.getUserPlaces.mockResolvedValue([]);
+      mocks.person.getByName.mockResolvedValue([]);
+      mocks.speech.searchAssetIds.mockResolvedValue([]);
+      mocks.speech.firstHits.mockResolvedValue(new Map());
+      mocks.speech.settings.mockResolvedValue(undefined);
+    });
+
+    it('says when what photos show goes on past what is counted', async () => {
+      mocks.search.searchSmartHits.mockResolvedValue({
+        hits: [{ id: newUuid(), visualDistance: 0.5, searchDistance: 0.5 }],
+        capped: true,
+      });
+      const result = await sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 10 });
+      expect(result.capped).toBe(true);
+      expect(result.kinds.filter(({ capped }) => capped).map(({ kind }) => kind)).toEqual(['shows']);
+
+      const files = await sut.searchEverywhere(AuthFactory.create(), {
+        query: 'beach',
+        size: 10,
+        foundIn: [SearchMatchKind.FileName],
+      });
+      expect(files.capped).toBe(false);
+    });
+
+    it('does not wait for a machine learning service that hangs', async () => {
+      mocks.machineLearning.encodeText.mockReturnValue(new Promise(() => {}));
+      const answer = sut.searchEverywhere(AuthFactory.create(), { query: 'a hanging service', size: 10 });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(status(await answer)).toMatchObject({ shows: 'unavailable', names: 'ready', fileName: 'ready' });
+    });
+
+    it('goes on without spoken words, names or places that fail, and says so', async () => {
+      mocks.speech.searchAssetIds.mockRejectedValue(new Error('broken'));
+      mocks.person.getByName.mockRejectedValue(new Error('broken'));
+      mocks.search.getPlaceNames.mockRejectedValue(new Error('broken'));
+      const result = await sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 10 });
+      expect(status(result)).toEqual({
+        shows: 'ready',
+        names: 'unavailable',
+        places: 'unavailable',
+        text: 'ready',
+        spoken: 'unavailable',
+        fileName: 'ready',
+      });
+    });
+
+    it('says the search index is being prepared', async () => {
+      mocks.machineLearning.clipIndexStale.mockResolvedValue(true);
+      const result = await sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 10 });
+      expect(status(result)).toMatchObject({ shows: 'preparing' });
+      expect(mocks.machineLearning.encodeText).not.toHaveBeenCalled();
+    });
+
+    it('refuses to page on when the search changed or a kind it had stops answering', async () => {
+      const auth = AuthFactory.create();
+      mocks.search.searchEverywhere.mockResolvedValue(page([newUuid()], { hasNextPage: true }));
+      const { nextCursor } = await sut.searchEverywhere(auth, { query: 'beach', size: 1 });
+      const stale = { response: { code: 'search_cursor_stale' } };
+
+      await expect(sut.searchEverywhere(auth, { query: 'lake', size: 1, cursor: nextCursor! })).rejects.toMatchObject(
+        stale,
+      );
+      await expect(
+        sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 1, cursor: nextCursor! }),
+      ).rejects.toMatchObject(stale);
+      await expect(sut.searchEverywhere(auth, { query: 'beach', size: 1, cursor: '???' })).rejects.toThrow(
+        'Invalid cursor',
+      );
+      mocks.search.getPlaceNames.mockRejectedValue(new Error('broken'));
+      await expect(sut.searchEverywhere(auth, { query: 'beach', size: 1, cursor: nextCursor! })).rejects.toMatchObject(
+        stale,
+      );
+    });
+
+    it('refuses a shared link and an album the viewer has no access to', async () => {
+      const link = AuthFactory.from().sharedLink().build();
+      await expect(sut.searchEverywhere(link, { query: 'beach', size: 1 })).rejects.toThrow(BadRequestException);
+      const filter = { albumIds: { any: [newUuid()] } };
+      await expect(sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 1, filter })).rejects.toThrow();
+      expect(mocks.search.searchEverywhere).not.toHaveBeenCalled();
     });
   });
   describe('getLandmarkIcon', () => {
