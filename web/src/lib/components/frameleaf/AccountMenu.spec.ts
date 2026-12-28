@@ -2,6 +2,7 @@ import { CloudLinkState } from '@frameleaf/sdk';
 import { themeManager } from '@frameleaf/ui';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -56,6 +57,22 @@ describe('AccountMenu', () => {
     await open(false);
     await fireEvent.click(screen.getByRole('menuitem', { name: /frameleaf_frame_start/ }));
     expect(requestFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it('switches the 2.0 view and leads back to the classic look', async () => {
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    const set = vi.spyOn(look, 'set').mockResolvedValue();
+    await open(false);
+    expect(screen.getByRole('menuitemradio', { name: 'frameleaf_look_everyday' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: 'frameleaf_look_advanced' }));
+    expect(set).toHaveBeenLastCalledWith({ view: 'advanced' });
+    await open(false);
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'frameleaf_look_use_classic' }));
+    expect(set).toHaveBeenLastCalledWith({ design: 'classic' });
+    vi.restoreAllMocks();
   });
 
   it('draws Sign out as the danger item', async () => {

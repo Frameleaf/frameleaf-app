@@ -425,6 +425,9 @@ import type {
   LoginPageMessageFormat,
   LogoPosition,
   LogoVariant,
+  LookDesign,
+  LookView,
+  LookWorkspace,
   MachineLearningHardwareAcceleration,
   MailConnectionStatus,
   MailSignInProvider,
@@ -6026,6 +6029,7 @@ export type UserPreferencesResponseDto = {
   lockedPin?: LockedPinResponse;
   /** Whether privacy.suppression names the account's Locked people, pets and tags. False when they were blanked (a session that is not unlocked, or an administrator); such rules must never be edited and saved back (FL-67) */
   lockedRulesRevealed: boolean;
+  look?: LookResponse;
   memories: MemoriesResponse;
   notifications?: {
     devices?: ({
@@ -6201,6 +6205,13 @@ export type LibraryViewResponse = {
 export type LockedPinResponse = {
   /** How long Locked photos stay open after the PIN unlocks them, in minutes */
   relockMinutes: number;
+};
+
+export type LookResponse = {
+  design: LookDesign;
+  /** The workspaces this account has opened */
+  used: LookWorkspace[];
+  view: LookView;
 };
 
 export type MemoriesResponse = {
@@ -6392,6 +6403,7 @@ export type UserPreferencesUpdateDto = {
   folders?: FoldersUpdate;
   libraryView?: LibraryViewUpdate;
   lockedPin?: LockedPinUpdate;
+  look?: LookUpdate;
   memories?: MemoriesUpdate;
   /** Origin-server system notification language: account locale and optional session-specific device overrides. Save devices as a whole list with expectedRevision. */
   notifications?: {
@@ -6570,6 +6582,13 @@ export type LibraryViewUpdate = {
 export type LockedPinUpdate = {
   /** How long Locked photos stay open after the PIN unlocks them: 5, 15 or 60 minutes */
   relockMinutes?: number;
+};
+
+export type LookUpdate = {
+  design?: LookDesign;
+  /** The workspaces this account has opened. They join the Everyday menu */
+  used?: LookWorkspace[];
+  view?: LookView;
 };
 
 export type MemoriesUpdate = {

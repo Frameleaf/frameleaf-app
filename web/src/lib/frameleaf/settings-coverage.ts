@@ -2331,6 +2331,25 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
     evidence: 'sidebar.${id}',
   },
   {
+    // FL-2480: the account menu's look and view.
+    pattern: 'look.design',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/AccountMenu.svelte',
+    evidence: 'design:',
+  },
+  {
+    pattern: 'look.view',
+    kind: 'control',
+    file: 'src/lib/components/frameleaf/AccountMenu.svelte',
+    evidence: 'look.set({ view })',
+  },
+  {
+    pattern: 'look.used',
+    kind: 'control',
+    file: 'src/lib/frameleaf/look.svelte.ts',
+    evidence: 'used:',
+  },
+  {
     pattern: 'topNav.boards',
     kind: 'control',
     file: 'src/routes/(user)/user-settings/FeatureSettings.svelte',

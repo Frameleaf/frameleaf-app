@@ -1,0 +1,1 @@
+Instrument Sans weights 400, 500, 600 and 700 (Latin, Latin Extended and extra marks), copied byte-for-byte from @fontsource/instrument-sans 6.0.0. The Frameleaf 2.0 look uses it; browsers fetch it only when that look is on. Original SIL Open Font License is included. No remote font service is used.
