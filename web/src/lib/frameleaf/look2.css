@@ -129,6 +129,8 @@
 [data-look='2'] .fl-media-viewer,
 [data-look='2'] .frameleaf[data-theme='dark'] {
   --fl-sunken: #0b1115;
+  /* The symbol's own green, which is not the accent. */
+  --fl-brand-leaf: #3da87a;
   --fl-canvas: #0b1115;
   --fl-panel: #111a20;
   --fl-raised: #1c2830;
@@ -158,6 +160,7 @@
 [data-look='2']:not(.dark),
 [data-look='2'] .frameleaf[data-theme='light'] {
   --fl-sunken: #ebe6dd;
+  --fl-brand-leaf: #2a845e;
   --fl-canvas: #f5f2ec;
   --fl-panel: #fbf9f5;
   --fl-raised: #eae5db;
@@ -208,13 +211,27 @@
   --fl-rail-width: 252px;
   --fl-bar-height: 72px;
   --fl-gutter: 24px;
+  /* The 2.0 layout's in-between steps, beside --fl-space-1 (4), 2 (8), 3 (12), 4 (16) and 5 (20). */
+  --fl-space-1h: 6px;
+  --fl-space-2h: 10px;
+  --fl-space-3h: 14px;
+  --fl-space-4h: 18px;
 }
 @media (max-width: 700px) {
   [data-look='2'],
   [data-look='2'] .fl-media-viewer,
   [data-look='2'] .frameleaf {
     --fl-gutter: 16px;
+    --fl-bar-height: 60px;
   }
+}
+/* The taller 2.0 top bar, with the same extra rows and safe area as the classic one (app.css). */
+[data-look='2'] {
+  --fl-topbar-height: calc(
+    var(--fl-bar-height) + env(safe-area-inset-top, 0px) + var(--fl-setup-bar-height, 0px) +
+      var(--fl-import-bar-height, 0px) + var(--fl-move-bar-height, 0px)
+  );
+  --fl-topbar-height-phone: var(--fl-topbar-height);
 }
 /* "Use system font" still wins. */
 [data-look='2']:not([data-font='system']),

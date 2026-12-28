@@ -1,5 +1,12 @@
-import { LookDesign, LookView, LookWorkspace, type UserPreferencesResponseDto } from '@frameleaf/sdk';
+import {
+  LookDesign,
+  type LookLayoutsResponse,
+  LookView,
+  LookWorkspace,
+  type UserPreferencesResponseDto,
+} from '@frameleaf/sdk';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { USUAL_LOOK_LAYOUTS } from '$lib/frameleaf/look-layout';
 import { LOOK_KEY, LookStore } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -9,7 +16,13 @@ vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 const account = (look?: Partial<UserPreferencesResponseDto['look']>) =>
   ({
-    look: { design: LookDesign.Classic, view: LookView.Everyday, used: [], ...look },
+    look: {
+      design: LookDesign.Classic,
+      layouts: USUAL_LOOK_LAYOUTS,
+      view: LookView.Everyday,
+      used: [],
+      ...look,
+    },
   }) as unknown as UserPreferencesResponseDto;
 
 describe('LookStore (FL-2480)', () => {
@@ -26,7 +39,13 @@ describe('LookStore (FL-2480)', () => {
     vi.spyOn(authManager, 'preferences', 'get').mockImplementation(() => preferences);
     vi.spyOn(authManager, 'setPreferences').mockImplementation((next) => void (preferences = next));
     sdkMock.updateMyPreferences.mockImplementation(({ userPreferencesUpdateDto: { look } }) =>
-      Promise.resolve(account({ ...preferences.look, ...look })),
+      Promise.resolve(
+        account({
+          ...preferences.look,
+          ...look,
+          layouts: { ...preferences.look!.layouts, ...(look?.layouts as Partial<LookLayoutsResponse>) },
+        }),
+      ),
     );
   });
 
@@ -38,13 +57,24 @@ describe('LookStore (FL-2480)', () => {
     expect(page.dataset).toEqual({});
   });
 
+  it('keeps a layout for each view, and takes the account’s answer once saved', async () => {
+    const store = new LookStore();
+    const layout = { ...USUAL_LOOK_LAYOUTS[LookView.Everyday], albumsCount: 25 };
+    const saving = store.setLayout(layout, LookView.Everyday);
+    expect(store.layoutOf(LookView.Everyday)?.albumsCount).toBe(25);
+    await saving;
+    expect(store.layoutOf(LookView.Advanced)?.albumsCount).toBe(10);
+    preferences = account();
+    expect(store.layoutOf(LookView.Everyday)?.albumsCount).toBe(5);
+  });
+
   it('saves the choice to the account and puts it on the page', async () => {
     const store = new LookStore();
     const page = document.createElement('html');
     await store.set({ design: LookDesign.V2 });
     await store.set({ view: LookView.Advanced });
     store.apply(page);
-    expect(preferences.look).toEqual({ design: 'v2', view: 'advanced', used: [] });
+    expect(preferences.look).toMatchObject({ design: 'v2', view: 'advanced', used: [] });
     expect(store.isAdvanced).toBe(true);
     expect({ ...page.dataset }).toEqual({ look: '2', view: 'advanced' });
   });

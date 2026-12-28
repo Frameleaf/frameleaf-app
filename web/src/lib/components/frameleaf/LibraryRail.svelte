@@ -55,6 +55,7 @@
     currentPrimaryDestination,
     FOLDABLE_RAIL_SECTIONS,
     isDestinationCurrent,
+    LOOK2_CLOSED_SECTIONS_KEY,
     readClosedRailSections,
     SIDEBAR_ALL,
     toggleRailSection,
@@ -91,8 +92,10 @@
   } from '$lib/services/album.service';
   import { handleError } from '$lib/utils/handle-error';
   import { dropZone, planKeyMove, planRailMove, type RailDrop, type RailMove } from '$lib/frameleaf/rail-moves';
-  import { canEdit } from '$lib/frameleaf/album-directory';
-  import { draggedPhotos, endPhotoDrag } from '$lib/frameleaf/photo-drag';
+  import { canEdit, isOwner } from '$lib/frameleaf/album-directory';
+  import { endPhotoDrag, heldPhotos, holdsPhotos } from '$lib/frameleaf/photo-drag';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import {
     AlbumKind,
     AssetTypeEnum,
@@ -100,10 +103,12 @@
     LibraryItemSearchKind,
     LibraryScope,
     LibraryViewScope,
+    type LookFeature,
     getAlbumInfo,
     setAlbumOrder,
     type AlbumResponseDto,
     searchLibraryItems,
+    SidebarSection,
     type SearchFilter,
   } from '@frameleaf/sdk';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
@@ -166,10 +171,37 @@
 
   let { children }: Props = $props();
 
+  /** Frameleaf 2.0's sidebar (FL-2481): its pages, sections and list lengths come from the view's own layout. */
+  const shell = $derived(look.shell);
+  const places = $derived(shell?.look2Places);
+
   /** Sections folded on this device (`frameleaf.rail.closedSections`, as in the prototype). */
   let closedSections = $state<RailSectionId[]>(readClosedRailSections(browser ? localStorage : undefined));
+  /** 2.0 remembers its own: Explore and Tools starts folded there. */
+  let closedLook2Sections = $state<RailSectionId[]>(
+    readClosedRailSections(browser ? localStorage : undefined, LOOK2_CLOSED_SECTIONS_KEY, ['explore']),
+  );
   const foldSection = (id: RailSectionId) => {
-    closedSections = toggleRailSection(closedSections, id, browser ? localStorage : undefined);
+    if (!shell) {
+      closedSections = toggleRailSection(closedSections, id, browser ? localStorage : undefined);
+      return;
+    }
+    closedLook2Sections = toggleRailSection(
+      closedLook2Sections,
+      id,
+      browser ? localStorage : undefined,
+      LOOK2_CLOSED_SECTIONS_KEY,
+    );
+    if (!closedLook2Sections.includes(id)) {
+      // What just opened may be below the window: its heading goes to the top of the list.
+      setTimeout(
+        () =>
+          railElement
+            ?.querySelector(`[data-section="${id}"]`)
+            ?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }),
+        60,
+      );
+    }
   };
   /** The "+" beside a heading: New album, New shared space (`addButton` in LibraryRail.jsx). */
   const SECTION_CREATE: Partial<Record<RailSectionId, { labelKey: Translations; href: string }>> = {
@@ -262,14 +294,31 @@
     if (card) {
       return card;
     }
+    // 2.0: every page has a menu, wherever the account put it (the top bar and the foot included).
+    const page = places && element?.closest<HTMLElement>('[data-feature], [data-fixed]');
+    if (page) {
+      return page;
+    }
     if (!element || !railElement?.contains(element) || iconOnly) {
       return null;
     }
-    return element.closest<HTMLElement>('[data-album-id], [data-rail-create]');
+    return element.closest<HTMLElement>(`[data-album-id], [data-rail-create]${places ? ', [data-section]' : ''}`);
   };
   const openRailMenu = (holder: HTMLElement, point?: { x: number; y: number }) => {
     const rect = holder.getBoundingClientRect();
     const at = point ?? { x: rect.left + 12, y: rect.bottom };
+    const { feature, fixed } = holder.dataset;
+    if (places && (feature || fixed || holder.dataset.section === SidebarSection.Explore)) {
+      places.openMenu(
+        feature
+          ? { kind: 'page', id: feature as LookFeature }
+          : fixed
+            ? { kind: 'fixed', id: fixed as 'library' | 'settings' }
+            : { kind: 'section', id: SidebarSection.Explore },
+        at,
+      );
+      return true;
+    }
     const section = holder.dataset.railCreate;
     if (section === 'albums' || section === 'shared') {
       railMenu?.openHeading(section, at);
@@ -316,21 +365,45 @@
   let drop = $state<{ id: string; where: RailDrop } | null>(null);
   // A move is planned from the loaded tree, so a second one before the reload would undo part of the first.
   let moveRunning = false;
-  const applyMove = async (albumId: string, move: RailMove | null) => {
+  const applyMove = async (albumId: string, move: RailMove | null, undoable = true) => {
     if (!move || moveRunning) {
       return;
     }
     moveRunning = true;
     try {
-      await saveMove(albumId, move);
+      await saveMove(albumId, move, undoable);
     } finally {
       moveRunning = false;
     }
   };
-  const saveMove = async (albumId: string, move: RailMove) => {
+  /** The move that puts everything `move` changes back where it is now. */
+  const undoOf = (album: (typeof albumRecords)[number] | undefined, move: RailMove): RailMove | null => {
+    if (!album) {
+      return null;
+    }
+    const parentId = album.parentId ?? null;
+    return {
+      parentId,
+      albumIds: albumRecords
+        .filter((record) => record.kind !== AlbumKind.Space && (record.parentId ?? null) === parentId)
+        .map(({ id }) => id),
+      updates: move.updates.map(({ id, parentId: moved, sortOrder }) => {
+        const was = albumRecords.find((record) => record.id === id);
+        return {
+          id,
+          ...(moved !== undefined && { parentId }),
+          // One that had no place yet keeps the number: the person's own order is what shows.
+          ...(sortOrder !== undefined && typeof was?.sortOrder === 'number' && { sortOrder: was.sortOrder }),
+        };
+      }),
+    };
+  };
+  const saveMove = async (albumId: string, move: RailMove, undoable: boolean) => {
     const scope = workspaceScope;
     let album: AlbumResponseDto | undefined;
-    const name = albumRecords.find(({ id }) => id === albumId)?.albumName ?? '';
+    const before = albumRecords.find(({ id }) => id === albumId);
+    const name = before?.albumName ?? '';
+    const back = undoOf(before, move);
     movedAlbumId = albumId;
     // Through the album service, which reports a failure and announces each saved album (`AlbumUpdate`).
     let saved = true;
@@ -357,7 +430,12 @@
             ...(scope && { libraryScope: scope }),
           },
         });
-        toastManager.primary($t('frameleaf_rail_moved', { values: { name } }));
+        const message = $t('frameleaf_rail_moved', { values: { name } });
+        if (places && undoable && back) {
+          toastUndo(message, () => applyMove(albumId, back, false));
+        } else {
+          toastManager.primary(message);
+        }
         // The person's own order changes no album: announce the move so an open Albums page shows it too.
         album ??= await getAlbumInfo({ id: albumId }).catch(() => undefined);
         if (album) {
@@ -455,6 +533,37 @@
             }
           },
         };
+  /** 2.0: All Albums takes an album out to the top level, at the end. */
+  const heldInside = $derived(
+    dragId ? albumRecords.find(({ id, parentId }) => id === dragId && !!parentId) : undefined,
+  );
+  const topLevelAttrs = () => ({
+    'data-land': drop?.id === 'top' ? 'into' : undefined,
+    ondragover: (event: DragEvent) => {
+      if (heldInside && isOwner(heldInside, authManager.user.id)) {
+        event.preventDefault();
+        drop = { id: 'top', where: 'into' };
+      }
+    },
+    ondragleave: () => {
+      if (drop?.id === 'top') {
+        drop = null;
+      }
+    },
+    ondrop: (event: DragEvent) => {
+      const album = heldInside;
+      if (album && isOwner(album, authManager.user.id)) {
+        event.preventDefault();
+        dragId = null;
+        drop = null;
+        void applyMove(album.id, {
+          updates: [{ id: album.id, parentId: null }],
+          parentId: null,
+          albumIds: [...albumRoots.map(({ id }) => id), album.id],
+        });
+      }
+    },
+  });
   const dropClass = (id: string) => (drop?.id === id ? `fl-drop-${drop.where}` : '');
 
   /**
@@ -462,10 +571,15 @@
    * row (the tree, Pinned, Recent); the rows' own drag handlers are for moving albums and step aside for photos.
    */
   let photoDropId = $state<string | null>(null);
-  const photoTarget = (event: DragEvent) => {
+  type RailAlbum = (typeof albumRecords)[number];
+  // a collection holds albums, not photos; a smart album fills itself
+  const takesPhotos = (album: RailAlbum) =>
+    album.kind !== AlbumKind.Collection && !album.isSmart && canEdit(album, authManager.user.id);
+  /** The album row under the photos, whether or not it takes them. */
+  const photoRow = (event: DragEvent) => {
     // an album being moved or a pin reordered is not photos, and neither are files from the computer
     if (
-      !draggedPhotos() ||
+      !holdsPhotos() ||
       dragId ||
       pinDragId ||
       event.dataTransfer?.types.includes('Files') ||
@@ -474,16 +588,46 @@
       return;
     }
     const id = event.target.closest<HTMLElement>('a[data-album-id]')?.dataset.albumId;
-    const album = id ? albumRecords.find((record) => record.id === id) : undefined;
-    // a collection holds albums, not photos; a smart album fills itself
-    return album && album.kind !== AlbumKind.Collection && !album.isSmart && canEdit(album, authManager.user.id)
-      ? album.id
-      : undefined;
+    return id ? albumRecords.find((record) => record.id === id) : undefined;
   };
-  const onPhotoDragOver = (event: DragEvent) => {
-    const id = photoTarget(event);
-    photoDropId = id ?? null;
-    if (id) {
+  /** 2.0: pausing on a folded album while something is held opens it, to drop inside. */
+  let paused = { key: '', since: 0 };
+  const openWhenPaused = (event: DragEvent) => {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-album-id]') : null;
+    const id = row?.dataset.albumId;
+    const key = row && id ? (row.closest<HTMLElement>('[data-rail-zone]')?.dataset.railZone ?? '') + id : '';
+    if (paused.key !== key) {
+      paused = { key, since: Date.now() };
+    } else if (id && Date.now() - paused.since > 500 && !isCollectionOpen(key)) {
+      paused.since = Infinity;
+      if (findAlbumNode(id)?.children.length) {
+        toggleCollection(key);
+      }
+    }
+  };
+  /** Marked for the 2.0 stylesheet, which dims these while photos are held. */
+  const refusing = $derived(
+    new Set(shell ? albumRecords.filter((album) => !takesPhotos(album)).map(({ id }) => id) : []),
+  );
+  const refusesPhotos = (id: string) => refusing.has(id);
+  /** 2.0 says why an album did not take the photos, where the classic look only refuses the drop. */
+  const refusal = (album: RailAlbum) =>
+    $t(
+      album.isSmart
+        ? 'frameleaf_look_drop_smart'
+        : album.kind === AlbumKind.Collection
+          ? 'frameleaf_look_drop_collection'
+          : 'frameleaf_look_drop_view_only',
+      { values: { name: album.albumName } },
+    );
+  const onRailDragOver = (event: DragEvent) => {
+    const album = photoRow(event);
+    if (places && (dragId || holdsPhotos())) {
+      openWhenPaused(event);
+    }
+    const takes = !!album && takesPhotos(album);
+    photoDropId = album && takes ? album.id : null;
+    if (album && (takes || places)) {
       event.preventDefault();
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'copy';
@@ -491,15 +635,25 @@
     }
   };
   const onPhotoDrop = (event: DragEvent) => {
-    const id = photoTarget(event);
-    const assetIds = draggedPhotos();
+    const album = photoRow(event);
+    const held = album && heldPhotos();
     photoDropId = null;
     endPhotoDrag();
-    if (!id || !assetIds) {
+    if (!album || !held) {
+      return;
+    }
+    if (!takesPhotos(album)) {
+      if (places) {
+        event.preventDefault();
+        toastManager.warning(refusal(album));
+      }
       return;
     }
     event.preventDefault();
-    void addAssetsToAlbums([id], assetIds, { notify: true }).then(() => refreshAlbums());
+    void held
+      .then((assetIds) => assetIds.length > 0 && addAssetsToAlbums([album.id], assetIds, { notify: true }))
+      .then(() => refreshAlbums())
+      .catch((error: unknown) => handleError(error, $t('errors.frameleaf_unable_to_load_albums')));
   };
 
   const finishRename = async (node: FrameleafAlbumNode, value: string | null) => {
@@ -590,19 +744,24 @@
   // FL-1886: the account's own sidebar choices. Missing (an older server) reads as the usual sidebar.
   const sidebarChoices = $derived(preferences?.sidebar);
   /** FL-2069: Library care is in Settings, so Settings says when something there needs a look. */
-  const careCount = $derived(sidebarChoices?.libraryCare ? 0 : careAttention.count);
+  const showsCare = $derived(!!places || !sidebarChoices?.libraryCare);
+  const careCount = $derived(showsCare ? careAttention.count : 0);
   $effect(() => {
     void careAttention.resets;
-    if (authManager.authenticated && !sidebarChoices?.libraryCare) {
+    if (authManager.authenticated && showsCare) {
       untrack(() => void careAttention.refresh());
     }
   });
   const recentAlbumLimit = $derived(
-    sidebarChoices?.recentAlbums === false ? 0 : (sidebarChoices?.recentAlbumsCount ?? USUAL_SIDEBAR.recentAlbumsCount),
+    places
+      ? places.layout.recentAlbumsCount
+      : sidebarChoices?.recentAlbums === false
+        ? 0
+        : (sidebarChoices?.recentAlbumsCount ?? USUAL_SIDEBAR.recentAlbumsCount),
   );
-  const showAllAlbums = $derived(sidebarChoices?.allAlbums !== false);
+  const showAllAlbums = $derived(places ? places.layout.allAlbums : sidebarChoices?.allAlbums !== false);
   /** FL-2069: Your albums lists the first few top-level albums, or every one to sort and nest them here. */
-  const albumLimit = $derived(sidebarChoices?.albumsCount ?? USUAL_SIDEBAR.albumsCount);
+  const albumLimit = $derived(places?.layout.albumsCount ?? sidebarChoices?.albumsCount ?? USUAL_SIDEBAR.albumsCount);
   /** The album moved last stays listed, so it keeps the focus when it lands past the first few. */
   let movedAlbumId = $state<string>();
   const holdsMoved = (node: FrameleafAlbumNode): boolean =>
@@ -614,10 +773,15 @@
       (node) => isCollectionCurrent(node) || holdsMoved(node),
     ),
   );
+  const spaceLimit = $derived(
+    places
+      ? places.layout.spacesCount
+      : sidebarChoices?.sharedSpaces === false
+        ? 0
+        : (sidebarChoices?.spacesCount ?? USUAL_SIDEBAR.spacesCount),
+  );
   const listedSpaces = $derived(
-    sidebarChoices?.sharedSpaces === false
-      ? []
-      : capRows(tree.spaces, sidebarChoices?.spacesCount ?? USUAL_SIDEBAR.spacesCount, (node) => isSpaceCurrent(node)),
+    spaceLimit === 0 ? [] : capRows(tree.spaces, spaceLimit, (node) => isSpaceCurrent(node)),
   );
   const albumNodes = $derived(new Map(flattenAlbumTree(tree).map((node) => [node.id, node])));
   const findAlbumNode = (id: string) => albumNodes.get(id);
@@ -728,27 +892,28 @@
     return hidden;
   });
   const sections = $derived(
-    buildRailSections(
-      {
-        search: featureFlagsManager.value.search || workspaceScope === LibraryViewScope.Design,
-        map: featureFlagsManager.value.map,
-        trash: featureFlagsManager.value.trash,
-        // Feature preferences are the account's own display choices, never permissions:
-        // hiding a destination here does not revoke data or API access.
-        recentlyAdded: !!preferences?.recentlyAdded.sidebarWeb,
-        people: !!preferences?.people.enabled && preferences.people.sidebarWeb,
-        pets: preferences?.pets?.sidebarWeb ?? true,
-        memories: !!preferences?.memories.enabled && preferences.memories.sidebarWeb,
-        tags: !!preferences?.tags.enabled && preferences.tags.sidebarWeb,
-        folders: !!preferences?.folders.enabled && preferences.folders.sidebarWeb,
-        sharedLinks: !!preferences?.sharedLinks.enabled && preferences.sharedLinks.sidebarWeb,
-        prints: featureFlagsManager.value.prints,
-      },
-      hiddenDestinations,
-      sidebarChoices?.sectionOrder,
-    ).filter(
-      ({ id, destinations }) => id !== 'shared' || destinations.length > 0 || sidebarChoices?.sharedSpaces !== false,
-    ),
+    (
+      places?.sections ??
+      buildRailSections(
+        {
+          search: featureFlagsManager.value.search || workspaceScope === LibraryViewScope.Design,
+          map: featureFlagsManager.value.map,
+          trash: featureFlagsManager.value.trash,
+          // Feature preferences are the account's own display choices, never permissions:
+          // hiding a destination here does not revoke data or API access.
+          recentlyAdded: !!preferences?.recentlyAdded.sidebarWeb,
+          people: !!preferences?.people.enabled && preferences.people.sidebarWeb,
+          pets: preferences?.pets?.sidebarWeb ?? true,
+          memories: !!preferences?.memories.enabled && preferences.memories.sidebarWeb,
+          tags: !!preferences?.tags.enabled && preferences.tags.sidebarWeb,
+          folders: !!preferences?.folders.enabled && preferences.folders.sidebarWeb,
+          sharedLinks: !!preferences?.sharedLinks.enabled && preferences.sharedLinks.sidebarWeb,
+          prints: featureFlagsManager.value.prints,
+        },
+        hiddenDestinations,
+        sidebarChoices?.sectionOrder,
+      )
+    ).filter(({ id, destinations }) => id !== 'shared' || destinations.length > 0 || spaceLimit !== 0),
   );
 
   /** The list scrolls; the footer's entries stay at the foot of the rail (`sidebar-bottom`). */
@@ -771,7 +936,7 @@
   };
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   // The icon-only rail applies on desktop only; the mobile sidebar is a full overlay.
-  const wantsIconOnly = $derived($sidebarCollapsed && mediaQueryManager.isFullSidebar);
+  const wantsIconOnly = $derived($sidebarCollapsed && look.canCollapseRail && mediaQueryManager.isFullSidebar);
   /**
    * Collapsing is one gesture (review finding 126): the rail narrows over `--fl-duration` while its
    * labels fade, and only once it is narrow do the rows become icon-only. Taking the labels out at
@@ -802,7 +967,7 @@
     return () => clearTimeout(timer);
   });
   const isSectionOpen = (id: RailSectionId) =>
-    iconOnly || !FOLDABLE_RAIL_SECTIONS.includes(id) || !closedSections.includes(id);
+    iconOnly || !FOLDABLE_RAIL_SECTIONS.includes(id) || !(shell ? closedLook2Sections : closedSections).includes(id);
 
   /*
    * FL-707 B2 (LibraryRail.jsx): on short windows the pinned footer hides the end of the list. A
@@ -1223,9 +1388,10 @@
       aria-label={iconOnly ? (badge ? `${label} (${badgeLabel ?? badge})` : label) : undefined}
       data-album-id={typeof icon === 'string' ? undefined : icon.id}
       data-sveltekit-preload-data="hover"
-      {...typeof icon === 'string' ? {} : (attrs ?? moveAttrs(icon))}
+      {...attrs ?? (typeof icon === 'string' ? {} : moveAttrs(icon))}
       class:fl-dragging={typeof icon !== 'string' && (dragId === icon.id || pinDragId === icon.id)}
       class:fl-photo-drop={typeof icon !== 'string' && photoDropId === icon.id}
+      class:fl-no-photos={typeof icon !== 'string' && refusesPhotos(icon.id)}
       data-drop={typeof icon === 'string' ? undefined : dropClass(icon.id) || undefined}
     >
       {#if typeof icon === 'string'}
@@ -1253,14 +1419,21 @@
   {/if}
 {/snippet}
 
-{#snippet destinationLink(destination: RailDestination)}
+{#snippet destinationLink(destination: RailDestination, extra?: Record<string, unknown>)}
+  {@const attrs = places
+    ? places.isPage(destination.id)
+      ? { ...places.pageAttrs(destination.id, iconOnly), title: $t(destination.labelKey) }
+      : destination.id === 'library' || destination.id === 'settings'
+        ? { 'data-fixed': destination.id }
+        : extra
+    : undefined}
   {@render railLink(
     $t(destination.labelKey),
     destination.icon,
     destination.href,
     isDestinationCurrent(new URL(page.url.href), destination),
     false,
-    undefined,
+    attrs,
     '',
     destination.id === 'feed'
       ? feedUnseen.badge
@@ -1271,11 +1444,12 @@
   )}
 {/snippet}
 
-{#snippet albumBranch(node: FrameleafAlbumNode, zone = '', attrs?: Record<string, unknown>)}
+{#snippet albumBranch(node: FrameleafAlbumNode, zone = '', attrs?: Record<string, unknown>, depth = 0)}
   {#if node.children.length > 0 || node.kind === 'collection'}
     <!-- A pinned album opens and closes on its own, apart from its row in the tree. -->
     {@const openKey = zone + node.id}
-    <div class="nested-branch">
+    <!-- 2.0 indents by depth; past the seventh level the name needs the room more. -->
+    <div class="nested-branch" style:--depth={shell ? Math.min(depth, 7) : undefined}>
       <div class="fl-branch" class:fl-current={isCollectionCurrent(node)}>
         <!-- The twisty only opens the branch; the node keeps its own page,
                    so every album and node stays reachable from the rail. -->
@@ -1302,6 +1476,7 @@
             data-album-id={node.id}
             data-sveltekit-preload-data="hover"
             class:fl-photo-drop={photoDropId === node.id}
+            class:fl-no-photos={refusesPhotos(node.id)}
             {...attrs ?? moveAttrs(node)}
             class:fl-dragging={dragId === node.id || (!!attrs && pinDragId === node.id)}
             data-drop={dropClass(node.id) || undefined}
@@ -1314,7 +1489,7 @@
       </div>
       {#if isCollectionOpen(openKey)}
         {#each node.children as album (album.id)}
-          {@render albumBranch(album, zone)}
+          {@render albumBranch(album, zone, undefined, depth + 1)}
         {/each}
       {/if}
     </div>
@@ -1343,6 +1518,85 @@
 
 {#snippet spaceLink(node: FrameleafAlbumNode)}
   {@render railLink(node.name, node, Route.viewAlbum({ id: node.id }), isSpaceCurrent(node), true)}
+{/snippet}
+
+{#snippet pinnedAndRecent()}
+  <!-- FL-1836: Pinned, then Recent; the collapsed rail keeps the rows as icons (named on hover). -->
+  {#if pinnedNodes.length > 0}
+    {#if !iconOnly}
+      <div class="fl-subhead-row">
+        <h3 class="fl-subhead">{$t('frameleaf_rail_pinned')}</h3>
+        {#if pinnedCustomOrder}
+          <button type="button" class="fl-subhead-action" onclick={() => void sortPinnedByName()}>
+            {$t('frameleaf_rail_sort_az')}
+          </button>
+        {/if}
+      </div>
+      <p class="sr-only">{$t('frameleaf_rail_pinned_hint')}</p>
+    {/if}
+    {#each pinnedNodes as node (node.id)}
+      <!-- A pinned album opens like its row in the tree, with the albums inside it. -->
+      <div class="fl-album-rows" data-rail-zone="pin:{node.id}">
+        {#if iconOnly || node.kind === 'space'}
+          {@render shortcutLink(node, pinAttrs(node), `pin:${node.id}`)}
+        {:else}
+          {@render albumBranch(node, `pin:${node.id}`, pinAttrs(node))}
+        {/if}
+      </div>
+    {/each}
+  {/if}
+  {#if recentNodes.length > 0}
+    {#if !iconOnly}<h3 class="fl-subhead">{$t('frameleaf_rail_recent')}</h3>{/if}
+    <div data-rail-zone="recent">
+      {#each recentNodes as node (node.id)}
+        {@render shortcutLink(node, {}, 'recent')}
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet yourAlbums(destination: RailDestination)}
+  <!--
+    The albums, nested as on the Albums page: the place to move albums by dragging and to drop
+    photos on any of them. FL-2069: the first few unless the account lists every one; the
+    open album is always among them.
+  -->
+  {#if !iconOnly}
+    {@const listAlbums = albumLimit !== 0 && albumRoots.length > 0}
+    {#if listAlbums && !shell}<h3 class="fl-subhead">{$t('frameleaf_rail_your_albums')}</h3>{/if}
+    {#if showAllAlbums}
+      <!-- FL-2142: right-clicking All albums opens the Albums menu: what can be made, and Sort albums. -->
+      <div data-rail-create="albums">{@render destinationLink(destination, topLevelAttrs())}</div>
+    {/if}
+    {#if listAlbums}
+      <div class="fl-tree fl-album-rows" role="group" aria-label={$t('frameleaf_rail_your_albums')}>
+        <p class="sr-only">{$t('frameleaf_rail_move_hint')}</p>
+        {#each listedRoots as node (node.id)}
+          {@render albumBranch(node)}
+        {/each}
+      </div>
+      {#if albumLimit !== SIDEBAR_ALL && albumRoots.length > albumLimit}
+        <button
+          type="button"
+          class="fl-link fl-show-all"
+          aria-expanded={railSession.allAlbumsShown}
+          onclick={() => (railSession.allAlbumsShown = !railSession.allAlbumsShown)}
+        >
+          <Icon
+            icon={railSession.allAlbumsShown ? mdiChevronUp : mdiChevronDown}
+            size="1.25em"
+            aria-hidden={true}
+            class="fl-icon"
+          />
+          <span class="fl-label">
+            {railSession.allAlbumsShown
+              ? $t('frameleaf_eagle_show_fewer')
+              : $t('frameleaf_albums_show_all', { values: { count: albumRoots.length } })}
+          </span>
+        </button>
+      {/if}
+    {/if}
+  {/if}
 {/snippet}
 
 {#snippet boardsList()}
@@ -1585,19 +1839,23 @@
         <span aria-hidden="true">{$t('frameleaf_pro_title')}</span>
         <span class="fl-free" title={$t('frameleaf_boards_free_hint')}>{$t('frameleaf_boards_free')}</span>
       </span>
+    {:else if !iconOnly && shell}
+      <shell.ViewSwitch />
     {:else if !iconOnly}
       <span class="fl-rail-title fl-rail-text" aria-hidden="true">{$t('library')}</span>
     {/if}
-    <button
-      type="button"
-      class="fl-rail-toggle"
-      aria-expanded={!collapsed}
-      aria-label={collapsed ? $t('frameleaf_rail_expand') : $t('frameleaf_rail_collapse')}
-      title={collapsed ? $t('frameleaf_rail_expand') : $t('frameleaf_rail_collapse')}
-      onclick={toggle}
-    >
-      <Icon icon={collapsed ? mdiChevronDoubleRight : mdiChevronDoubleLeft} size="18" aria-hidden={true} />
-    </button>
+    {#if look.canCollapseRail}
+      <button
+        type="button"
+        class="fl-rail-toggle"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? $t('frameleaf_rail_expand') : $t('frameleaf_rail_collapse')}
+        title={collapsed ? $t('frameleaf_rail_expand') : $t('frameleaf_rail_collapse')}
+        onclick={toggle}
+      >
+        <Icon icon={collapsed ? mdiChevronDoubleRight : mdiChevronDoubleLeft} size="18" aria-hidden={true} />
+      </button>
+    {/if}
     <!-- The ☰ drawer (prototype phone menu): the same header, and « closes the drawer. -->
     <button
       type="button"
@@ -1729,7 +1987,8 @@
   <!-- svelte-ignore a11y_no_static_element_interactions (a drop target for the mouse; the keyboard has Add to album) -->
   <div
     bind:this={railElement}
-    ondragover={onPhotoDragOver}
+    ondragover={onRailDragOver}
+    ondragenter={(event) => places && photoRow(event) && event.preventDefault()}
     ondragleave={() => (photoDropId = null)}
     ondrop={onPhotoDrop}
     data-photo-drop={photoDropId ?? undefined}
@@ -1743,9 +2002,15 @@
     <!-- Phones only (≤700px): the top bar has no section tabs, so the sections open from here. -->
     {#if !iconOnly}
       <div class="fl-phone-sections" role="group" aria-label={$t('frameleaf_primary_navigation')}>
-        {#each phoneSections as section (section.id)}
-          {@render railLink($t(section.labelKey), section.icon, section.href, currentSection === section.id, false)}
-        {/each}
+        {#if places}
+          {#each places.phone as destination (destination.id)}
+            {@render destinationLink(destination)}
+          {/each}
+        {:else}
+          {#each phoneSections as section (section.id)}
+            {@render railLink($t(section.labelKey), section.icon, section.href, currentSection === section.id, false)}
+          {/each}
+        {/if}
         <button type="button" class="fl-link" aria-haspopup="dialog" onclick={openHelp}>
           <Icon icon={mdiHelpCircleOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
           <span class="fl-label">{$t('frameleaf_help_panel_open')}</span>
@@ -1761,7 +2026,11 @@
           <div class="fl-heading fl-heading-rule" aria-hidden="true"></div>
         {:else if section.labelKey}
           {@const create = SECTION_CREATE[section.id]}
-          <div class="fl-heading" data-rail-create={create ? section.id : undefined}>
+          <div
+            class="fl-heading"
+            data-rail-create={create ? section.id : undefined}
+            {...places?.headingAttrs(section.id as SidebarSection)}
+          >
             <!-- The heading folds its section away (LibraryRail.jsx `heading`). -->
             <h2>
               <button
@@ -1816,78 +2085,12 @@
               {/if}
 
               {#if destination.id === 'allAlbums'}
-                <!-- FL-1836: Pinned, then Recent; the collapsed rail keeps the rows as icons (named on hover). -->
-                {#if pinnedNodes.length > 0}
-                  {#if !iconOnly}
-                    <div class="fl-subhead-row">
-                      <h3 class="fl-subhead">{$t('frameleaf_rail_pinned')}</h3>
-                      {#if pinnedCustomOrder}
-                        <button type="button" class="fl-subhead-action" onclick={() => void sortPinnedByName()}>
-                          {$t('frameleaf_rail_sort_az')}
-                        </button>
-                      {/if}
-                    </div>
-                    <p class="sr-only">{$t('frameleaf_rail_pinned_hint')}</p>
-                  {/if}
-                  {#each pinnedNodes as node (node.id)}
-                    <!-- A pinned album opens like its row in the tree, with the albums inside it. -->
-                    <div class="fl-album-rows" data-rail-zone="pin:{node.id}">
-                      {#if iconOnly || node.kind === 'space'}
-                        {@render shortcutLink(node, pinAttrs(node), `pin:${node.id}`)}
-                      {:else}
-                        {@render albumBranch(node, `pin:${node.id}`, pinAttrs(node))}
-                      {/if}
-                    </div>
-                  {/each}
-                {/if}
-                {#if recentNodes.length > 0}
-                  {#if !iconOnly}<h3 class="fl-subhead">{$t('frameleaf_rail_recent')}</h3>{/if}
-                  <div data-rail-zone="recent">
-                    {#each recentNodes as node (node.id)}
-                      {@render shortcutLink(node, {}, 'recent')}
-                    {/each}
-                  </div>
-                {/if}
-                <!--
-                  The albums, nested as on the Albums page: the place to move albums by dragging and to drop
-                  photos on any of them. FL-2069: the first few unless the account lists every one; the
-                  open album is always among them.
-                -->
-                {#if !iconOnly}
-                  {@const listAlbums = albumLimit !== 0 && albumRoots.length > 0}
-                  {#if listAlbums}<h3 class="fl-subhead">{$t('frameleaf_rail_your_albums')}</h3>{/if}
-                  {#if showAllAlbums}
-                    <!-- FL-2142: right-clicking All albums opens the Albums menu: what can be made, and Sort albums. -->
-                    <div data-rail-create="albums">{@render destinationLink(destination)}</div>
-                  {/if}
-                  {#if listAlbums}
-                    <div class="fl-tree fl-album-rows" role="group" aria-label={$t('frameleaf_rail_your_albums')}>
-                      <p class="sr-only">{$t('frameleaf_rail_move_hint')}</p>
-                      {#each listedRoots as node (node.id)}
-                        {@render albumBranch(node)}
-                      {/each}
-                    </div>
-                    {#if albumLimit !== SIDEBAR_ALL && albumRoots.length > albumLimit}
-                      <button
-                        type="button"
-                        class="fl-link fl-show-all"
-                        aria-expanded={railSession.allAlbumsShown}
-                        onclick={() => (railSession.allAlbumsShown = !railSession.allAlbumsShown)}
-                      >
-                        <Icon
-                          icon={railSession.allAlbumsShown ? mdiChevronUp : mdiChevronDown}
-                          size="1.25em"
-                          aria-hidden={true}
-                          class="fl-icon"
-                        />
-                        <span class="fl-label">
-                          {railSession.allAlbumsShown
-                            ? $t('frameleaf_eagle_show_fewer')
-                            : $t('frameleaf_albums_show_all', { values: { count: albumRoots.length } })}
-                        </span>
-                      </button>
-                    {/if}
-                  {/if}
+                {#if shell}
+                  {@render yourAlbums(destination)}
+                  {@render pinnedAndRecent()}
+                {:else}
+                  {@render pinnedAndRecent()}
+                  {@render yourAlbums(destination)}
                 {/if}
                 <!-- LibraryRail.jsx: saved searches follow the albums, at the end of Albums. -->
                 <RailSavedSearches {iconOnly} />
@@ -1911,7 +2114,13 @@
   onRename={(id) => (renaming = id)}
   onRefresh={() => refreshAlbums()}
   libraryScope={workspaceScope}
+  step={(id, by) => {
+    const move = planKeyMove(albumRecords, id, by === -1 ? 'ArrowUp' : 'ArrowDown', authManager.user.id);
+    return move ? () => void applyMove(id, move) : undefined;
+  }}
 />
+
+{#if shell}<shell.RailPageMenu {iconOnly} />{/if}
 
 {#if extensionOpen}{#await import('$lib/components/frameleaf/BoardsExtensionDialog.svelte') then { default: BoardsExtensionDialog }}
     <BoardsExtensionDialog bind:open={extensionOpen} />

@@ -678,6 +678,7 @@ const PREFERENCE_PAGES: Pages = {
   clients: FEATURES,
   'memories.autoMovies': null,
   'memories.weeklyRecapPush': null,
+  'look.layouts': FEATURES,
   sidebar: FEATURES,
   topNav: FEATURES,
   'albums.defaultAssetOrder': LOOK,

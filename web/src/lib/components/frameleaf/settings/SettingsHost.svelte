@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { look } from '$lib/frameleaf/look.svelte';
   import type { SettingsAreaId as AreaId } from '$lib/frameleaf/settings-areas';
   import type { Component } from 'svelte';
 
@@ -969,6 +970,9 @@
 <div class="command-center" class:cc-collapsed={$sidebarCollapsed} class:cc-nav-open={sidebarStore.isOpen}>
   {#if !place}
     <aside class="cc-nav">
+      {#if look.shell && !$sidebarCollapsed}
+        <div class="fl2-settings-switch"><look.shell.ViewSwitch /></div>
+      {/if}
       <div class="cc-nav-title">
         <span>{$t('settings')}</span>
         <button

@@ -43,6 +43,7 @@
     occasionRegionLabel,
     resolveOccasionRegion,
   } from '$lib/frameleaf/occasions';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { createOwnPreferencesDraft } from '$lib/frameleaf/own-preferences-draft';
   import { browserTimeZone } from '$lib/frameleaf/time-zones';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -169,6 +170,8 @@
     ...SIDEBAR_LAYOUT_KEYS,
   ];
 
+  /** 2.0 chooses where each page appears per view (ToolsLayout); this page keeps what each feature does. */
+  const shell = $derived(look.shell);
   const prefs = createOwnPreferencesDraft(PREF_KEYS);
   const current = $derived(prefs.draft);
   const castBlockedByAdmin = $derived(current['cast.adminDisabled']);
@@ -193,7 +196,7 @@
   const labelForTool = (tool: ToolDescriptor) => $t(`frameleaf_prefs_tools_${tool.id}` as Translations);
 
   const toolTableRows = $derived(
-    TOOL_CATALOG.map((tool): TellRow => ({
+    TOOL_CATALOG.filter((tool) => !shell || tool.useKey).map((tool): TellRow => ({
       id: tool.id,
       label: labelForTool(tool),
       help:
@@ -424,389 +427,404 @@
   }
 </script>
 
+{#snippet features()}
+  <Section
+    title={$t(shell ? 'frameleaf_look_features' : 'frameleaf_prefs_tools_yours')}
+    description={$t(shell ? 'frameleaf_look_features_description' : 'frameleaf_prefs_tools_yours_description')}
+  >
+    <Tell
+      heading={$t('frameleaf_prefs_tools_heading')}
+      columns={[$t('frameleaf_prefs_tools_column_use'), ...(shell ? [] : [$t('frameleaf_prefs_tools_column_sidebar')])]}
+      rows={toolTableRows}
+    >
+      {#snippet detail(row)}
+        {#if row.id === 'memories' && current['memories.enabled']}
+          <details class="options">
+            <summary>{$t('frameleaf_prefs_tools_memories_options')}</summary>
+            <Row
+              label={$t('frameleaf_prefs_tools_memories_duration')}
+              help={$t('frameleaf_prefs_tools_memories_duration_help')}
+            >
+              <SegmentedControl
+                label={$t('frameleaf_prefs_tools_memories_duration')}
+                options={buildNumericOptions(
+                  DURATION_CHOICES,
+                  prefs.baseline['memories.duration'],
+                  'frameleaf_prefs_tools_seconds',
+                  'frameleaf_prefs_tools_custom_seconds',
+                )}
+                value={String(current['memories.duration'])}
+                onChange={(val) => prefs.set('memories.duration', Number(val))}
+              />
+            </Row>
+
+            <Row
+              label={$t('frameleaf_prefs_tools_memories_occasions')}
+              help={parentAvailable
+                ? $t('frameleaf_prefs_tools_memories_occasions_help')
+                : $t('frameleaf_prefs_tools_memories_occasions_needs_family')}
+            >
+              <Switch
+                label={$t('frameleaf_prefs_tools_memories_occasions')}
+                checked={parentAvailable && current['memories.occasions']}
+                held={!parentAvailable}
+                onChange={(val) => prefs.set('memories.occasions', val)}
+              />
+            </Row>
+
+            {#if parentAvailable && current['memories.occasions']}
+              <Row
+                label={$t('frameleaf_prefs_tools_memories_occasion_region')}
+                help={$t(occasionRegionHelp(resolvedOccasionRegion))}
+              >
+                <Select
+                  label={$t('frameleaf_prefs_tools_memories_occasion_region_label')}
+                  value={resolvedOccasionRegion}
+                  options={OCCASION_REGIONS.map((region) => ({
+                    value: region,
+                    label: $t(occasionRegionLabel(region)),
+                  }))}
+                  onChange={(val) => prefs.set('memories.occasionRegion', val)}
+                />
+              </Row>
+            {/if}
+
+            <Row
+              label={$t('frameleaf_prefs_tools_memories_day')}
+              help={pushDeviceAvailable
+                ? $t('frameleaf_prefs_tools_memories_day_help')
+                : $t('frameleaf_prefs_tools_memories_day_no_devices')}
+            >
+              <Switch
+                label={$t('frameleaf_prefs_tools_memories_day')}
+                checked={pushDeviceAvailable && current['memories.onThisDayPush']}
+                held={!pushDeviceAvailable}
+                onChange={(val) => prefs.set('memories.onThisDayPush', val)}
+              />
+            </Row>
+
+            {#if pushDeviceAvailable && current['memories.onThisDayPush']}
+              <Row
+                label={$t('frameleaf_prefs_tools_memories_day_time')}
+                help={current['memories.pushTimeZone']
+                  ? $t('frameleaf_prefs_tools_memories_day_time_help', {
+                      values: { zone: current['memories.pushTimeZone'] },
+                    })
+                  : $t('frameleaf_prefs_tools_memories_day_time_help_server')}
+              >
+                <input
+                  type="time"
+                  aria-label={$t('frameleaf_prefs_tools_memories_day_time_label')}
+                  value={current['memories.pushTime']}
+                  onchange={(event) => updatePushTime(event.currentTarget.value)}
+                />
+              </Row>
+            {/if}
+          </details>
+        {:else if row.id === 'people' && current['people.enabled']}
+          <details class="options">
+            <summary>{$t('frameleaf_prefs_tools_people_options')}</summary>
+            <Row
+              label={$t('frameleaf_prefs_tools_people_archived')}
+              help={$t('frameleaf_prefs_tools_people_archived_help')}
+            >
+              <Switch
+                label={$t('frameleaf_prefs_tools_people_archived')}
+                checked={current['people.includeArchived']}
+                onChange={(val) => prefs.set('people.includeArchived', val)}
+              />
+            </Row>
+            <Row
+              label={$t('frameleaf_prefs_tools_people_minimum')}
+              help={$t('frameleaf_prefs_tools_people_minimum_help')}
+            >
+              <SegmentedControl
+                label={$t('frameleaf_prefs_tools_people_minimum')}
+                options={buildNumericOptions(
+                  FACE_MIN_CHOICES,
+                  prefs.baseline['people.minimumFaces'],
+                  'frameleaf_prefs_tools_photos',
+                  'frameleaf_prefs_tools_custom_photos',
+                )}
+                value={String(current['people.minimumFaces'])}
+                onChange={(val) => prefs.set('people.minimumFaces', Number(val))}
+              />
+            </Row>
+          </details>
+        {:else if row.id === 'autostack' && current['autoStack.enabled']}
+          <details class="options">
+            <summary>{$t('frameleaf_prefs_tools_autostack_options')}</summary>
+            <Row
+              label={$t('frameleaf_prefs_tools_autostack_raw_jpeg')}
+              help={$t('frameleaf_prefs_tools_autostack_raw_jpeg_help')}
+            >
+              <Switch
+                label={$t('frameleaf_prefs_tools_autostack_raw_jpeg')}
+                checked={current['autoStack.rawJpeg']}
+                onChange={(val) => prefs.set('autoStack.rawJpeg', val)}
+              />
+            </Row>
+
+            {#if current['autoStack.rawJpeg']}
+              <Row
+                label={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary')}
+                help={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary_help')}
+              >
+                <SegmentedControl
+                  label={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary')}
+                  options={[
+                    { value: 'jpeg', label: $t('frameleaf_prefs_tools_autostack_primary_jpeg') },
+                    { value: 'raw', label: $t('frameleaf_prefs_tools_autostack_primary_raw') },
+                  ]}
+                  value={current['autoStack.rawJpegPrimary']}
+                  onChange={(val) => prefs.set('autoStack.rawJpegPrimary', val === 'raw' ? 'raw' : 'jpeg')}
+                />
+              </Row>
+            {/if}
+
+            <Row
+              label={$t('frameleaf_prefs_tools_autostack_suffixes')}
+              help={$t('frameleaf_prefs_tools_autostack_suffixes_help')}
+            >
+              <input
+                type="text"
+                class="suffix-input"
+                aria-label={$t('frameleaf_prefs_tools_autostack_suffixes')}
+                value={formattedSuffixList}
+                placeholder="_edited, -Edit, _HDR, _PANO"
+                onchange={(event) =>
+                  prefs.set('autoStack.filenameSuffixes', sanitizeSuffixInput(event.currentTarget.value))}
+              />
+            </Row>
+
+            {#if current['autoStack.filenameSuffixes'].length > 0}
+              <Row
+                label={$t('frameleaf_prefs_tools_autostack_prefer_suffix')}
+                help={$t('frameleaf_prefs_tools_autostack_prefer_suffix_help')}
+              >
+                <Switch
+                  label={$t('frameleaf_prefs_tools_autostack_prefer_suffix')}
+                  checked={current['autoStack.preferSuffixOnTop']}
+                  onChange={(val) => prefs.set('autoStack.preferSuffixOnTop', val)}
+                />
+              </Row>
+            {/if}
+
+            <Row
+              label={$t('frameleaf_prefs_tools_autostack_run')}
+              help={hasUnsavedAutoStack
+                ? $t('frameleaf_prefs_tools_autostack_run_save_first')
+                : stackJobState === 'queued'
+                  ? $t('frameleaf_prefs_tools_autostack_run_queued')
+                  : stackJobState === 'error'
+                    ? $t('frameleaf_prefs_tools_autostack_run_error')
+                    : $t('frameleaf_prefs_tools_autostack_run_help')}
+            >
+              <Button
+                disabled={hasUnsavedAutoStack || stackJobState === 'running'}
+                onclick={() => void runAutoStackJob()}
+              >
+                {$t(
+                  stackJobState === 'running'
+                    ? 'frameleaf_prefs_tools_autostack_running'
+                    : 'frameleaf_prefs_tools_autostack_run_button',
+                )}
+              </Button>
+            </Row>
+          </details>
+        {/if}
+      {/snippet}
+
+      {#snippet cell(row, colIndex)}
+        {@const tool = findToolForRow(row)}
+        {@const prefKey = colIndex === 0 ? tool.useKey : tool.sidebarKey}
+        {#if prefKey}
+          <Switch
+            label={$t(colIndex === 0 ? 'frameleaf_prefs_tools_use' : 'frameleaf_prefs_tools_show', {
+              values: { tool: row.label },
+            })}
+            checked={current[prefKey]}
+            held={colIndex === 0
+              ? tool.id === 'cast' && castBlockedByAdmin
+              : tool.useKey !== undefined && !current[tool.useKey]}
+            onChange={(val) => prefs.set(prefKey, val)}
+          />
+        {:else}
+          {colIndex === 0 ? $t('frameleaf_prefs_tools_always') : $t('frameleaf_prefs_tools_no_sidebar')}
+        {/if}
+      {/snippet}
+    </Tell>
+  </Section>
+{/snippet}
+
 <OwnPreferencesForm store={prefs}>
   <KitPage>
-    <div class="columns">
-      <div class="stack">
-        <Section title={$t('frameleaf_prefs_tools_yours')} description={$t('frameleaf_prefs_tools_yours_description')}>
-          <Tell
-            heading={$t('frameleaf_prefs_tools_heading')}
-            columns={[$t('frameleaf_prefs_tools_column_use'), $t('frameleaf_prefs_tools_column_sidebar')]}
-            rows={toolTableRows}
+    {#if shell}
+      <shell.ToolsLayout>
+        {@render features()}
+        <MySmartAlbums />
+        <SpokenWordsSettings />
+      </shell.ToolsLayout>
+    {:else}
+      <div class="columns">
+        <div class="stack">
+          {@render features()}
+
+          <Section title={$t('frameleaf_prefs_top_nav')} description={$t('frameleaf_prefs_top_nav_description')}>
+            <div class="places">
+              {#each topNavItems as item (item.id)}
+                <div class="place">
+                  <Icon icon={item.icon} size="18" aria-hidden={true} />
+                  <span>{item.label}</span>
+                  <Switch
+                    label={$t('frameleaf_prefs_top_nav_show', { values: { workspace: item.label } })}
+                    checked={current[item.key]}
+                    onChange={(val) => prefs.set(item.key, val)}
+                  />
+                </div>
+              {/each}
+            </div>
+          </Section>
+
+          <Section
+            title={$t('frameleaf_prefs_sidebar_places')}
+            description={$t('frameleaf_prefs_sidebar_places_description')}
           >
-            {#snippet detail(row)}
-              {#if row.id === 'memories' && current['memories.enabled']}
-                <details class="options">
-                  <summary>{$t('frameleaf_prefs_tools_memories_options')}</summary>
-                  <Row
-                    label={$t('frameleaf_prefs_tools_memories_duration')}
-                    help={$t('frameleaf_prefs_tools_memories_duration_help')}
-                  >
-                    <SegmentedControl
-                      label={$t('frameleaf_prefs_tools_memories_duration')}
-                      options={buildNumericOptions(
-                        DURATION_CHOICES,
-                        prefs.baseline['memories.duration'],
-                        'frameleaf_prefs_tools_seconds',
-                        'frameleaf_prefs_tools_custom_seconds',
-                      )}
-                      value={String(current['memories.duration'])}
-                      onChange={(val) => prefs.set('memories.duration', Number(val))}
-                    />
-                  </Row>
+            {#snippet action()}
+              {#if !matchesUsualSidebar}
+                <Button onclick={restoreDefaultSidebar}>
+                  <Icon icon={mdiRestore} size="18" aria-hidden={true} />
+                  {$t('frameleaf_prefs_sidebar_usual')}
+                </Button>
+              {/if}
+            {/snippet}
 
-                  <Row
-                    label={$t('frameleaf_prefs_tools_memories_occasions')}
-                    help={parentAvailable
-                      ? $t('frameleaf_prefs_tools_memories_occasions_help')
-                      : $t('frameleaf_prefs_tools_memories_occasions_needs_family')}
-                  >
-                    <Switch
-                      label={$t('frameleaf_prefs_tools_memories_occasions')}
-                      checked={parentAvailable && current['memories.occasions']}
-                      held={!parentAvailable}
-                      onChange={(val) => prefs.set('memories.occasions', val)}
-                    />
-                  </Row>
+            <div class="places">
+              {#each placeItems as item (item.id)}
+                <div class="place">
+                  <Icon icon={item.icon} size="18" aria-hidden={true} />
+                  <span>{item.label}</span>
+                  <Switch
+                    label={$t('frameleaf_prefs_tools_show', { values: { tool: item.label } })}
+                    checked={current[item.key]}
+                    onChange={(val) => prefs.set(item.key, val)}
+                  />
+                </div>
+              {/each}
+            </div>
+          </Section>
 
-                  {#if parentAvailable && current['memories.occasions']}
-                    <Row
-                      label={$t('frameleaf_prefs_tools_memories_occasion_region')}
-                      help={$t(occasionRegionHelp(resolvedOccasionRegion))}
-                    >
-                      <Select
-                        label={$t('frameleaf_prefs_tools_memories_occasion_region_label')}
-                        value={resolvedOccasionRegion}
-                        options={OCCASION_REGIONS.map((region) => ({
-                          value: region,
-                          label: $t(occasionRegionLabel(region)),
-                        }))}
-                        onChange={(val) => prefs.set('memories.occasionRegion', val)}
-                      />
-                    </Row>
-                  {/if}
+          <Section
+            title={$t('frameleaf_prefs_sidebar_albums')}
+            description={$t('frameleaf_prefs_sidebar_albums_description')}
+          >
+            <Row label={$t('frameleaf_prefs_sidebar_recent')} help={$t('frameleaf_prefs_sidebar_recent_help')}>
+              <SegmentedControl
+                label={$t('frameleaf_prefs_sidebar_recent_count')}
+                options={buildCountChoices([3, 5, 10], prefs.baseline['sidebar.recentAlbumsCount'], false)}
+                value={current['sidebar.recentAlbums'] ? String(current['sidebar.recentAlbumsCount']) : '0'}
+                onChange={(val) =>
+                  updateCountWithToggle('sidebar.recentAlbums', 'sidebar.recentAlbumsCount', Number(val))}
+              />
+            </Row>
 
-                  <Row
-                    label={$t('frameleaf_prefs_tools_memories_day')}
-                    help={pushDeviceAvailable
-                      ? $t('frameleaf_prefs_tools_memories_day_help')
-                      : $t('frameleaf_prefs_tools_memories_day_no_devices')}
-                  >
-                    <Switch
-                      label={$t('frameleaf_prefs_tools_memories_day')}
-                      checked={pushDeviceAvailable && current['memories.onThisDayPush']}
-                      held={!pushDeviceAvailable}
-                      onChange={(val) => prefs.set('memories.onThisDayPush', val)}
-                    />
-                  </Row>
+            <Row label={$t('frameleaf_rail_your_albums')} help={$t('frameleaf_prefs_sidebar_your_albums_help')}>
+              <SegmentedControl
+                label={$t('frameleaf_prefs_sidebar_your_albums_count')}
+                options={buildCountChoices([10, 25, 50], prefs.baseline['sidebar.albumsCount'])}
+                value={String(current['sidebar.albumsCount'])}
+                onChange={(val) => prefs.set('sidebar.albumsCount', Number(val))}
+              />
+            </Row>
 
-                  {#if pushDeviceAvailable && current['memories.onThisDayPush']}
-                    <Row
-                      label={$t('frameleaf_prefs_tools_memories_day_time')}
-                      help={current['memories.pushTimeZone']
-                        ? $t('frameleaf_prefs_tools_memories_day_time_help', {
-                            values: { zone: current['memories.pushTimeZone'] },
-                          })
-                        : $t('frameleaf_prefs_tools_memories_day_time_help_server')}
-                    >
-                      <input
-                        type="time"
-                        aria-label={$t('frameleaf_prefs_tools_memories_day_time_label')}
-                        value={current['memories.pushTime']}
-                        onchange={(event) => updatePushTime(event.currentTarget.value)}
-                      />
-                    </Row>
-                  {/if}
-                </details>
-              {:else if row.id === 'people' && current['people.enabled']}
-                <details class="options">
-                  <summary>{$t('frameleaf_prefs_tools_people_options')}</summary>
-                  <Row
-                    label={$t('frameleaf_prefs_tools_people_archived')}
-                    help={$t('frameleaf_prefs_tools_people_archived_help')}
-                  >
-                    <Switch
-                      label={$t('frameleaf_prefs_tools_people_archived')}
-                      checked={current['people.includeArchived']}
-                      onChange={(val) => prefs.set('people.includeArchived', val)}
-                    />
-                  </Row>
-                  <Row
-                    label={$t('frameleaf_prefs_tools_people_minimum')}
-                    help={$t('frameleaf_prefs_tools_people_minimum_help')}
-                  >
-                    <SegmentedControl
-                      label={$t('frameleaf_prefs_tools_people_minimum')}
-                      options={buildNumericOptions(
-                        FACE_MIN_CHOICES,
-                        prefs.baseline['people.minimumFaces'],
-                        'frameleaf_prefs_tools_photos',
-                        'frameleaf_prefs_tools_custom_photos',
-                      )}
-                      value={String(current['people.minimumFaces'])}
-                      onChange={(val) => prefs.set('people.minimumFaces', Number(val))}
-                    />
-                  </Row>
-                </details>
-              {:else if row.id === 'autostack' && current['autoStack.enabled']}
-                <details class="options">
-                  <summary>{$t('frameleaf_prefs_tools_autostack_options')}</summary>
-                  <Row
-                    label={$t('frameleaf_prefs_tools_autostack_raw_jpeg')}
-                    help={$t('frameleaf_prefs_tools_autostack_raw_jpeg_help')}
-                  >
-                    <Switch
-                      label={$t('frameleaf_prefs_tools_autostack_raw_jpeg')}
-                      checked={current['autoStack.rawJpeg']}
-                      onChange={(val) => prefs.set('autoStack.rawJpeg', val)}
-                    />
-                  </Row>
+            <Row label={$t('all_albums')} help={$t('frameleaf_prefs_sidebar_all_albums_help')}>
+              <Switch
+                label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('all_albums') } })}
+                checked={current['sidebar.allAlbums']}
+                onChange={(val) => prefs.set('sidebar.allAlbums', val)}
+              />
+            </Row>
+          </Section>
 
-                  {#if current['autoStack.rawJpeg']}
-                    <Row
-                      label={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary')}
-                      help={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary_help')}
-                    >
-                      <SegmentedControl
-                        label={$t('frameleaf_prefs_tools_autostack_raw_jpeg_primary')}
-                        options={[
-                          { value: 'jpeg', label: $t('frameleaf_prefs_tools_autostack_primary_jpeg') },
-                          { value: 'raw', label: $t('frameleaf_prefs_tools_autostack_primary_raw') },
-                        ]}
-                        value={current['autoStack.rawJpegPrimary']}
-                        onChange={(val) => prefs.set('autoStack.rawJpegPrimary', val === 'raw' ? 'raw' : 'jpeg')}
-                      />
-                    </Row>
-                  {/if}
+          <Section
+            title={$t('frameleaf_prefs_sidebar_shared')}
+            description={$t('frameleaf_prefs_sidebar_shared_description')}
+          >
+            <Row label={$t('frameleaf_shared_spaces')} help={$t('frameleaf_prefs_sidebar_spaces_help')}>
+              <SegmentedControl
+                label={$t('frameleaf_prefs_sidebar_spaces_count')}
+                options={buildCountChoices([5, 10], prefs.baseline['sidebar.spacesCount'])}
+                value={current['sidebar.sharedSpaces'] ? String(current['sidebar.spacesCount']) : '0'}
+                onChange={(val) => updateCountWithToggle('sidebar.sharedSpaces', 'sidebar.spacesCount', Number(val))}
+              />
+            </Row>
 
-                  <Row
-                    label={$t('frameleaf_prefs_tools_autostack_suffixes')}
-                    help={$t('frameleaf_prefs_tools_autostack_suffixes_help')}
-                  >
-                    <input
-                      type="text"
-                      class="suffix-input"
-                      aria-label={$t('frameleaf_prefs_tools_autostack_suffixes')}
-                      value={formattedSuffixList}
-                      placeholder="_edited, -Edit, _HDR, _PANO"
-                      onchange={(event) =>
-                        prefs.set('autoStack.filenameSuffixes', sanitizeSuffixInput(event.currentTarget.value))}
-                    />
-                  </Row>
+            <Row label={$t('frameleaf_feed_title')} help={$t('frameleaf_prefs_sidebar_feed_help')}>
+              <Switch
+                label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_feed_title') } })}
+                checked={current['sidebar.feed']}
+                onChange={(val) => prefs.set('sidebar.feed', val)}
+              />
+            </Row>
 
-                  {#if current['autoStack.filenameSuffixes'].length > 0}
-                    <Row
-                      label={$t('frameleaf_prefs_tools_autostack_prefer_suffix')}
-                      help={$t('frameleaf_prefs_tools_autostack_prefer_suffix_help')}
-                    >
-                      <Switch
-                        label={$t('frameleaf_prefs_tools_autostack_prefer_suffix')}
-                        checked={current['autoStack.preferSuffixOnTop']}
-                        onChange={(val) => prefs.set('autoStack.preferSuffixOnTop', val)}
-                      />
-                    </Row>
-                  {/if}
+            <Row label={$t('frameleaf_rail_all_shared')} help={$t('frameleaf_prefs_sidebar_all_shared_help')}>
+              <Switch
+                label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_rail_all_shared') } })}
+                checked={current['sidebar.allShared']}
+                onChange={(val) => prefs.set('sidebar.allShared', val)}
+              />
+            </Row>
+          </Section>
 
-                  <Row
-                    label={$t('frameleaf_prefs_tools_autostack_run')}
-                    help={hasUnsavedAutoStack
-                      ? $t('frameleaf_prefs_tools_autostack_run_save_first')
-                      : stackJobState === 'queued'
-                        ? $t('frameleaf_prefs_tools_autostack_run_queued')
-                        : stackJobState === 'error'
-                          ? $t('frameleaf_prefs_tools_autostack_run_error')
-                          : $t('frameleaf_prefs_tools_autostack_run_help')}
-                  >
+          <Section title={$t('frameleaf_prefs_sidebar_layout')}>
+            <Row label={$t('frameleaf_prefs_sidebar_order')} help={$t('frameleaf_prefs_sidebar_order_help')}>
+              <ol class="order">
+                {#each current['sidebar.sectionOrder'] as sectionId, idx (sectionId)}
+                  {@const sectionLabel = $t(SECTION_TITLE_KEYS[sectionId])}
+                  <li>
+                    <span>{sectionLabel}</span>
                     <Button
-                      disabled={hasUnsavedAutoStack || stackJobState === 'running'}
-                      onclick={() => void runAutoStackJob()}
+                      label={$t('frameleaf_studio_site_move_up', { values: { section: sectionLabel } })}
+                      disabled={idx === 0}
+                      onclick={() => reorderSection(idx, -1)}
                     >
-                      {$t(
-                        stackJobState === 'running'
-                          ? 'frameleaf_prefs_tools_autostack_running'
-                          : 'frameleaf_prefs_tools_autostack_run_button',
-                      )}
+                      <Icon icon={mdiArrowUp} size="16" aria-hidden={true} />
                     </Button>
-                  </Row>
-                </details>
-              {/if}
-            {/snippet}
+                    <Button
+                      label={$t('frameleaf_studio_site_move_down', { values: { section: sectionLabel } })}
+                      disabled={idx === current['sidebar.sectionOrder'].length - 1}
+                      onclick={() => reorderSection(idx, 1)}
+                    >
+                      <Icon icon={mdiArrowDown} size="16" aria-hidden={true} />
+                    </Button>
+                  </li>
+                {/each}
+              </ol>
+            </Row>
+          </Section>
+        </div>
 
-            {#snippet cell(row, colIndex)}
-              {@const tool = findToolForRow(row)}
-              {@const prefKey = colIndex === 0 ? tool.useKey : tool.sidebarKey}
-              {#if prefKey}
-                <Switch
-                  label={$t(colIndex === 0 ? 'frameleaf_prefs_tools_use' : 'frameleaf_prefs_tools_show', {
-                    values: { tool: row.label },
-                  })}
-                  checked={current[prefKey]}
-                  held={colIndex === 0
-                    ? tool.id === 'cast' && castBlockedByAdmin
-                    : tool.useKey !== undefined && !current[tool.useKey]}
-                  onChange={(val) => prefs.set(prefKey, val)}
-                />
-              {:else}
-                {colIndex === 0 ? $t('frameleaf_prefs_tools_always') : $t('frameleaf_prefs_tools_no_sidebar')}
-              {/if}
-            {/snippet}
-          </Tell>
-        </Section>
-
-        <Section title={$t('frameleaf_prefs_top_nav')} description={$t('frameleaf_prefs_top_nav_description')}>
-          <div class="places">
-            {#each topNavItems as item (item.id)}
-              <div class="place">
-                <Icon icon={item.icon} size="18" aria-hidden={true} />
-                <span>{item.label}</span>
-                <Switch
-                  label={$t('frameleaf_prefs_top_nav_show', { values: { workspace: item.label } })}
-                  checked={current[item.key]}
-                  onChange={(val) => prefs.set(item.key, val)}
-                />
-              </div>
-            {/each}
-          </div>
-        </Section>
-
-        <Section
-          title={$t('frameleaf_prefs_sidebar_places')}
-          description={$t('frameleaf_prefs_sidebar_places_description')}
-        >
-          {#snippet action()}
-            {#if !matchesUsualSidebar}
-              <Button onclick={restoreDefaultSidebar}>
-                <Icon icon={mdiRestore} size="18" aria-hidden={true} />
-                {$t('frameleaf_prefs_sidebar_usual')}
-              </Button>
+        <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_prefs_tools_sidebar')}>
+          <h2>{$t('frameleaf_prefs_tools_sidebar')}</h2>
+          {#each previewGroups as group (group.id)}
+            {#if group.labelKey}
+              <h3 id="preview-{group.id}">{$t(group.labelKey)}</h3>
             {/if}
-          {/snippet}
-
-          <div class="places">
-            {#each placeItems as item (item.id)}
-              <div class="place">
-                <Icon icon={item.icon} size="18" aria-hidden={true} />
-                <span>{item.label}</span>
-                <Switch
-                  label={$t('frameleaf_prefs_tools_show', { values: { tool: item.label } })}
-                  checked={current[item.key]}
-                  onChange={(val) => prefs.set(item.key, val)}
-                />
-              </div>
-            {/each}
-          </div>
-        </Section>
-
-        <Section
-          title={$t('frameleaf_prefs_sidebar_albums')}
-          description={$t('frameleaf_prefs_sidebar_albums_description')}
-        >
-          <Row label={$t('frameleaf_prefs_sidebar_recent')} help={$t('frameleaf_prefs_sidebar_recent_help')}>
-            <SegmentedControl
-              label={$t('frameleaf_prefs_sidebar_recent_count')}
-              options={buildCountChoices([3, 5, 10], prefs.baseline['sidebar.recentAlbumsCount'], false)}
-              value={current['sidebar.recentAlbums'] ? String(current['sidebar.recentAlbumsCount']) : '0'}
-              onChange={(val) =>
-                updateCountWithToggle('sidebar.recentAlbums', 'sidebar.recentAlbumsCount', Number(val))}
-            />
-          </Row>
-
-          <Row label={$t('frameleaf_rail_your_albums')} help={$t('frameleaf_prefs_sidebar_your_albums_help')}>
-            <SegmentedControl
-              label={$t('frameleaf_prefs_sidebar_your_albums_count')}
-              options={buildCountChoices([10, 25, 50], prefs.baseline['sidebar.albumsCount'])}
-              value={String(current['sidebar.albumsCount'])}
-              onChange={(val) => prefs.set('sidebar.albumsCount', Number(val))}
-            />
-          </Row>
-
-          <Row label={$t('all_albums')} help={$t('frameleaf_prefs_sidebar_all_albums_help')}>
-            <Switch
-              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('all_albums') } })}
-              checked={current['sidebar.allAlbums']}
-              onChange={(val) => prefs.set('sidebar.allAlbums', val)}
-            />
-          </Row>
-        </Section>
-
-        <Section
-          title={$t('frameleaf_prefs_sidebar_shared')}
-          description={$t('frameleaf_prefs_sidebar_shared_description')}
-        >
-          <Row label={$t('frameleaf_shared_spaces')} help={$t('frameleaf_prefs_sidebar_spaces_help')}>
-            <SegmentedControl
-              label={$t('frameleaf_prefs_sidebar_spaces_count')}
-              options={buildCountChoices([5, 10], prefs.baseline['sidebar.spacesCount'])}
-              value={current['sidebar.sharedSpaces'] ? String(current['sidebar.spacesCount']) : '0'}
-              onChange={(val) => updateCountWithToggle('sidebar.sharedSpaces', 'sidebar.spacesCount', Number(val))}
-            />
-          </Row>
-
-          <Row label={$t('frameleaf_feed_title')} help={$t('frameleaf_prefs_sidebar_feed_help')}>
-            <Switch
-              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_feed_title') } })}
-              checked={current['sidebar.feed']}
-              onChange={(val) => prefs.set('sidebar.feed', val)}
-            />
-          </Row>
-
-          <Row label={$t('frameleaf_rail_all_shared')} help={$t('frameleaf_prefs_sidebar_all_shared_help')}>
-            <Switch
-              label={$t('frameleaf_prefs_tools_show', { values: { tool: $t('frameleaf_rail_all_shared') } })}
-              checked={current['sidebar.allShared']}
-              onChange={(val) => prefs.set('sidebar.allShared', val)}
-            />
-          </Row>
-        </Section>
-
-        <Section title={$t('frameleaf_prefs_sidebar_layout')}>
-          <Row label={$t('frameleaf_prefs_sidebar_order')} help={$t('frameleaf_prefs_sidebar_order_help')}>
-            <ol class="order">
-              {#each current['sidebar.sectionOrder'] as sectionId, idx (sectionId)}
-                {@const sectionLabel = $t(SECTION_TITLE_KEYS[sectionId])}
-                <li>
-                  <span>{sectionLabel}</span>
-                  <Button
-                    label={$t('frameleaf_studio_site_move_up', { values: { section: sectionLabel } })}
-                    disabled={idx === 0}
-                    onclick={() => reorderSection(idx, -1)}
-                  >
-                    <Icon icon={mdiArrowUp} size="16" aria-hidden={true} />
-                  </Button>
-                  <Button
-                    label={$t('frameleaf_studio_site_move_down', { values: { section: sectionLabel } })}
-                    disabled={idx === current['sidebar.sectionOrder'].length - 1}
-                    onclick={() => reorderSection(idx, 1)}
-                  >
-                    <Icon icon={mdiArrowDown} size="16" aria-hidden={true} />
-                  </Button>
+            <ul aria-labelledby={group.labelKey ? `preview-${group.id}` : undefined}>
+              {#each group.items as entry (entry.id)}
+                <li class:is-fixed={entry.fixed}>
+                  <Icon icon={entry.icon} size="18" aria-hidden={true} />{entry.label}
                 </li>
               {/each}
-            </ol>
-          </Row>
-        </Section>
+            </ul>
+          {/each}
+          <p>{$t('frameleaf_prefs_sidebar_count', { values: { count: totalPreviewEntries } })}</p>
+        </aside>
       </div>
 
-      <aside class="preview fl-continuous-corners" aria-label={$t('frameleaf_prefs_tools_sidebar')}>
-        <h2>{$t('frameleaf_prefs_tools_sidebar')}</h2>
-        {#each previewGroups as group (group.id)}
-          {#if group.labelKey}
-            <h3 id="preview-{group.id}">{$t(group.labelKey)}</h3>
-          {/if}
-          <ul aria-labelledby={group.labelKey ? `preview-${group.id}` : undefined}>
-            {#each group.items as entry (entry.id)}
-              <li class:is-fixed={entry.fixed}>
-                <Icon icon={entry.icon} size="18" aria-hidden={true} />{entry.label}
-              </li>
-            {/each}
-          </ul>
-        {/each}
-        <p>{$t('frameleaf_prefs_sidebar_count', { values: { count: totalPreviewEntries } })}</p>
-      </aside>
-    </div>
-
-    <MySmartAlbums />
-    <SpokenWordsSettings />
+      <MySmartAlbums />
+      <SpokenWordsSettings />
+    {/if}
   </KitPage>
 </OwnPreferencesForm>
 
