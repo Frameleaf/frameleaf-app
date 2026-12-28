@@ -1,0 +1,812 @@
+/*
+ * Places and the Map of Frameleaf 2.0 (FL-2489), after the prototype's look2.css "Places and Map". Loaded with
+ * look2/PlacesPage.svelte and look2/AtlasMap.svelte, so the classic look never downloads it. The tiles, tabs and
+ * table are the Albums page's (look2-albums.css).
+ */
+
+/* ---- Tabs that are links ---- */
+.fl2-al-tabs a {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 var(--fl-space-4);
+  border-radius: var(--fl-shape-button);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-size);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.fl2-al-tabs a:hover {
+  color: var(--fl-text);
+}
+.fl2-al-tabs a[aria-current] {
+  background: var(--fl-tab-on);
+  color: var(--fl-text);
+}
+
+/* ---- The page ---- */
+.fl2-places [data-place] {
+  user-select: none;
+}
+.fl2-pl-section {
+  margin-top: var(--fl-space-10);
+}
+.fl2-pl-section > h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--fl-space-1) var(--fl-space-3);
+  margin: 0 0 var(--fl-space-3h);
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+
+  > :is(small, a) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  > a:hover {
+    color: var(--fl-text);
+  }
+  > button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+  }
+}
+.fl2-pl-hero + .fl2-pl-section {
+  margin-top: 0;
+}
+.fl2-pl-hero {
+  position: relative;
+  height: clamp(240px, 34vh, 380px);
+  margin-bottom: var(--fl-space-10);
+  overflow: hidden;
+  border-radius: var(--fl-shape-card);
+  background: var(--fl-raised);
+
+  > div,
+  > div > .fl-map {
+    height: 100%;
+    min-height: 0;
+  }
+  > :is(a, button) {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: pointer;
+  }
+  > :is(a, button):focus-visible {
+    outline-offset: -3px;
+  }
+}
+:is(.fl2-al-photo, .fl2-pl-photo > a) > :is(.lm-badge-kind, .lm-badge-brand) {
+  position: absolute;
+  bottom: var(--fl-space-2h);
+  inset-inline-start: var(--fl-space-2h);
+}
+.fl2-pl-photo > a > :is(.lm-badge-kind, .lm-badge-brand) {
+  top: var(--fl-space-3);
+  bottom: auto;
+  inset-inline-start: var(--fl-space-3);
+}
+.fl2-pl-region + .fl2-pl-region {
+  margin-top: var(--fl-space-6);
+}
+.fl2-pl-region h3 {
+  margin: 0 0 var(--fl-space-3);
+  color: var(--fl-muted);
+  font-size: 17px;
+  font-weight: 600;
+}
+.fl2-pl-region h3 a:hover {
+  color: var(--fl-text);
+}
+
+/* ---- A photo with its words on it: parks, trips and highlights ---- */
+.fl2-pl-parks {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--fl-space-3);
+
+  .fl2-pl-photo {
+    height: 260px;
+  }
+  .is-wide {
+    grid-column: span 2;
+  }
+}
+.fl2-pl-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-3);
+
+  .fl2-pl-photo {
+    flex: 1 1 200px;
+    height: 230px;
+  }
+  .is-wide {
+    flex: 2 1 380px;
+  }
+}
+.fl2-pl-photo {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--fl-shape-card);
+  /* The photo fades over black by itself: a dark layer on top leaves bright specks at the round corners. */
+  background: #000; /* fl-tokens-allow: what the photo fades into, in both themes */
+
+  > :is(a, button) {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    text-align: start;
+    cursor: pointer;
+  }
+  > :is(a, button):focus-visible {
+    outline-offset: -3px;
+  }
+  > :is(a, button) > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 32%;
+    -webkit-mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 28%)); /* fl-tokens-allow: mask */
+    mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 28%)); /* fl-tokens-allow: mask */
+  }
+  > :is(a, button) > span:last-child {
+    position: absolute;
+    inset: auto 0 0;
+    display: grid;
+    padding: var(--fl-space-3h);
+    color: #f2efea; /* fl-tokens-allow: text on a photo is light in both themes */
+  }
+  strong {
+    overflow: hidden;
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    overflow: hidden;
+    font-size: var(--fl-font-callout);
+    text-overflow: ellipsis;
+  }
+  > .fl2-al-more {
+    position: absolute;
+    top: var(--fl-space-2h);
+    inset-inline-end: var(--fl-space-2h);
+    background: rgb(11 17 21 / 62%);
+    color: #f2efea; /* fl-tokens-allow: on a photo in both themes */
+    opacity: 0;
+  }
+  &:is(:hover, :focus-within) > .fl2-al-more {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .fl2-pl-photo > .fl2-al-more {
+    opacity: 1;
+  }
+}
+.fl2-pl-play {
+  position: absolute;
+  top: var(--fl-space-3);
+  inset-inline-start: var(--fl-space-3);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgb(11 17 21 / 62%);
+  color: #f2efea; /* fl-tokens-allow: on a photo in both themes */
+}
+
+/* ---- Then and Now ---- */
+.fl2-pl-then > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--fl-space-1);
+  overflow: hidden;
+  border-radius: var(--fl-shape-card);
+}
+.fl2-pl-then button {
+  position: relative;
+  height: clamp(240px, 30vw, 420px);
+  padding: 0;
+  border: 0;
+  background: var(--fl-raised);
+  cursor: pointer;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 40%;
+  }
+  strong {
+    position: absolute;
+    bottom: var(--fl-space-3h);
+    inset-inline-start: var(--fl-space-3h);
+    padding: var(--fl-space-1) var(--fl-space-3);
+    border-radius: var(--fl-shape-chip);
+    background: rgb(6 10 12 / 62%);
+    color: #f2efea; /* fl-tokens-allow: on a photo in both themes */
+    font-size: 17px;
+  }
+}
+:is(.fl2-pl-then, .fl2-pl-photos, .fl2-pl-spots) button:focus-visible,
+.fl2-pl-shot:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---- Close By ---- */
+.fl2-pl-near {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--fl-space-1) var(--fl-space-3);
+
+  > a {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3h);
+    min-width: 0;
+    margin-inline-start: calc(-1 * var(--fl-space-2h));
+    padding: var(--fl-space-2h);
+    border-radius: var(--fl-shape-chip);
+  }
+  > a:hover {
+    background: var(--fl-raised);
+  }
+  > a > :first-child {
+    flex: none;
+  }
+  .lm-badge-kind {
+    background: color-mix(in srgb, var(--fl-accent) 18%, transparent);
+    color: var(--fl-accent);
+  }
+  > a > span:last-child {
+    display: grid;
+    min-width: 0;
+  }
+  :is(strong, small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  strong {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  small {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+}
+
+/* ---- One place ---- */
+.fl2-place {
+  --fl2-inset: 0px;
+
+  .fl2-cover-title h1 {
+    max-width: 14ch;
+    overflow-wrap: break-word;
+  }
+  .fl2-cover-title.has-picture h1 {
+    font-size: clamp(48px, 6.2vw, 88px);
+  }
+}
+.fl2-pl-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+  min-height: 40px;
+  margin-inline-start: calc(-1 * var(--fl-space-2h));
+  padding: 0 var(--fl-space-3) 0 var(--fl-space-2h);
+  border-radius: var(--fl-shape-button);
+  font-weight: 550;
+}
+.fl2-pl-back:hover {
+  background: color-mix(in srgb, var(--fl-text) 12%, transparent);
+}
+[dir='rtl'] .fl2-pl-back svg {
+  scale: -1 1;
+}
+.fl2-pl-head {
+  h1 {
+    margin: var(--fl-space-2) 0 0;
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+  p {
+    margin: var(--fl-space-1h) 0 0;
+    color: var(--fl-muted);
+    font-size: 16px;
+  }
+}
+.fl2-pl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-2h);
+  margin: var(--fl-space-5) 0 var(--fl-space-6);
+
+  :is(.fl-control, .menu-root > button) {
+    min-height: 40px;
+    padding-inline: var(--fl-space-4);
+    border-radius: var(--fl-shape-button);
+  }
+  :is(.fl-control:not(.primary), .menu-root > button) {
+    border: 0;
+    background: var(--fl-raised);
+  }
+}
+.fl2-pl-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-6) calc(var(--fl-space-6) * 2);
+
+  h2 {
+    margin: 0 0 var(--fl-space-3);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+}
+:is(.fl2-pl-people, .fl2-pl-spots) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-3) var(--fl-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fl2-pl-people {
+  a {
+    display: grid;
+    justify-items: center;
+    gap: var(--fl-space-1h);
+    max-width: 88px;
+    border-radius: var(--fl-radius-control);
+    font-size: var(--fl-font-callout);
+  }
+  img {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--fl-raised);
+    object-fit: cover;
+  }
+  span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.is-list .fl2-pl-people img {
+  width: 40px;
+  height: 40px;
+}
+.fl2-pl-spots {
+  button {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2h);
+    height: 56px;
+    max-width: 260px;
+    padding: 0;
+    padding-inline-end: var(--fl-space-3h);
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: start;
+    cursor: pointer;
+  }
+  img {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+  }
+}
+.fl2-pl-height {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 600;
+}
+.fl2-pl-photos {
+  --row: 220px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-half);
+}
+.fl2-pl-photos::after {
+  content: '';
+  flex: 1000 1 0;
+}
+.fl2-pl-photos button {
+  --ratio: 1.5;
+  flex: calc(var(--ratio) * 10) 1 calc(var(--ratio) * var(--row));
+  max-width: min(100%, calc(var(--ratio) * var(--row) * 1.6));
+  height: var(--row);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--fl-radius-control-compact);
+  background: var(--fl-raised);
+  cursor: pointer;
+}
+.fl2-pl-photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.is-list {
+  .fl2-pl-photos {
+    --row: 120px;
+  }
+  .fl2-pl-then button {
+    height: 220px;
+  }
+  .fl2-al-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+
+/* ---- Advanced: the list beside a working map ---- */
+.fl2-pl-split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+
+  > .fl2-albums {
+    box-sizing: border-box;
+    flex: 0 0 clamp(360px, 38%, 540px);
+    min-width: 0;
+    /* This page fills its room, so it leaves the whole gutter itself. */
+    padding-inline: var(--fl-gutter);
+    overflow: hidden auto;
+  }
+  &.is-alone > .fl2-albums {
+    flex: 1;
+  }
+  > .fl2-albums {
+    container-type: inline-size;
+  }
+}
+/* A narrow list beside the map keeps the names. */
+@container (max-width: 380px) {
+  .fl2-pl-table :is(td, th):nth-child(2),
+  .fl2-pl-split .fl2-al-word {
+    display: none;
+  }
+}
+.fl2-pl-side {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+
+  .fl2-map.fl-map {
+    min-height: 0;
+  }
+}
+.fl2-pl-table {
+  :is(td, th):nth-child(2) {
+    width: 112px;
+    padding-inline-start: 0;
+  }
+  :is(td, th):nth-child(3) {
+    width: 76px;
+  }
+  :is(td, th):nth-child(4) {
+    display: table-cell;
+    width: 44px;
+  }
+  .fl2-al-num a:hover {
+    color: var(--fl-text);
+    text-decoration: underline;
+  }
+  .fl2-al-thumb {
+    width: 40px;
+    height: 40px;
+  }
+}
+.fl2-pl-area {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--fl-text);
+  text-align: start;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  strong {
+    font-weight: 600;
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+.fl2-pl-rule {
+  height: 1px;
+  margin: var(--fl-space-1) var(--fl-space-2h);
+  border: 0;
+  background: var(--fl-border);
+}
+
+/* ---- The map ---- */
+.fl2-map .maplibregl-marker .fl2-map-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.fl2-map .maplibregl-marker:not(:hover, :focus-visible) :is(.cluster, .single) {
+  border-color: #fff; /* fl-tokens-allow: a photo's rim on the map, in both themes */
+}
+.fl2-map-count {
+  position: absolute;
+  top: calc(-1 * var(--fl-space-1h));
+  inset-inline-end: calc(-1 * var(--fl-space-1h));
+  min-width: 22px;
+  padding: 0 var(--fl-space-1h);
+  border-radius: var(--fl-radius-pill);
+  background: var(--fl-canvas);
+  color: var(--fl-text);
+  font-size: var(--fl-font-small);
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+}
+.fl2-map-facing {
+  position: absolute;
+  z-index: -1;
+  width: 144px;
+  height: 144px;
+  fill: color-mix(in srgb, var(--fl-accent) 48%, transparent);
+  pointer-events: none;
+}
+.fl2-map-near {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+  max-width: 200px;
+  padding: var(--fl-space-half);
+  padding-inline-end: var(--fl-space-2);
+  overflow: hidden;
+  border-radius: var(--fl-radius-pill);
+  background: color-mix(in srgb, var(--fl-panel) 88%, transparent);
+  color: var(--fl-text);
+  font-size: var(--fl-font-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .lm-badge-kind {
+    background: color-mix(in srgb, var(--fl-accent) 20%, transparent);
+    color: var(--fl-accent);
+  }
+}
+.fl2-map .top-left:not(.with-search) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-2h);
+}
+.fl2-map .fl2-pl-tabs {
+  background: var(--fl-panel);
+  box-shadow: var(--fl-shadow-1);
+}
+.fl2-pl-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+  min-height: 40px;
+  padding: 0 var(--fl-space-4);
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-panel);
+  box-shadow: var(--fl-shadow-1);
+  font-size: var(--fl-font-size);
+
+  a {
+    color: var(--fl-accent);
+    font-weight: 600;
+  }
+}
+/* A picture of the map: nothing on it is a control. */
+.fl2-map[data-mode='still'] :is(.overlay, .settings, .empty, .maplibregl-ctrl) {
+  display: none;
+}
+.fl2-pl-card {
+  position: absolute;
+  z-index: 3;
+  /* Clear of the map's credit, which must stay readable. */
+  bottom: 44px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+  box-sizing: border-box;
+  max-width: calc(100% - 32px);
+  padding: var(--fl-space-2h);
+  border-radius: var(--fl-shape-card);
+  background: var(--fl-panel);
+  box-shadow: var(--fl-shadow-2);
+  color: var(--fl-text);
+  transform: translateX(-50%);
+
+  > img {
+    flex: none;
+    width: 52px;
+    height: 52px;
+    border-radius: var(--fl-radius-control);
+    object-fit: cover;
+  }
+  > span {
+    display: grid;
+    min-width: 0;
+    padding: 0 var(--fl-space-1h);
+  }
+  > div {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+  :is(strong, small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  strong {
+    font-size: 17px;
+  }
+  small {
+    color: var(--fl-muted);
+  }
+  &.is-trip > span {
+    min-width: 170px;
+  }
+}
+.fl2-pl-shot {
+  flex: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-raised);
+  cursor: pointer;
+
+  img {
+    display: block;
+    width: 150px;
+    height: 100px;
+    object-fit: cover;
+  }
+}
+
+@media (max-width: 900px) {
+  .fl2-pl-split {
+    flex-direction: column-reverse;
+
+    > .fl2-albums {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+  }
+  .fl2-pl-side {
+    flex: 0 0 38%;
+  }
+}
+@media (max-width: 700px) {
+  .fl2-pl-hero {
+    height: 220px;
+    margin-bottom: var(--fl-space-6);
+  }
+  .fl2-pl-parks {
+    grid-template-columns: 1fr 1fr;
+
+    .fl2-pl-photo {
+      height: 200px;
+    }
+  }
+  .fl2-pl-photos {
+    --row: 130px;
+  }
+  .fl2-pl-then button {
+    height: 230px;
+  }
+  .fl2-pl-facts {
+    gap: var(--fl-space-6);
+  }
+  .fl2-pl-near {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fl2-pl-card {
+    bottom: calc(var(--fl-tabbar-space, 0px) + 12px);
+    flex-wrap: wrap;
+    width: calc(100% - 32px);
+
+    > span,
+    &.is-trip > span {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    > div {
+      flex: 1 1 100%;
+      justify-content: space-between;
+    }
+    > div > .fl-control:not([aria-label]) {
+      flex: 1;
+    }
+  }
+  .fl2-pl-side .fl2-pl-card {
+    bottom: 12px;
+  }
+  /* The outlines add a second line to the map's credit. */
+  .fl2-map.fl2-map .tools {
+    bottom: 68px;
+  }
+  .fl2-pl-table :is(td, th):nth-child(2) {
+    display: none;
+  }
+  .fl2-pl-shot img {
+    width: 84px;
+    height: 64px;
+  }
+  /* The card takes the tools' spot. */
+  .fl2-map:has(.fl2-pl-card) .tools {
+    display: none;
+  }
+}
+@media (pointer: coarse), (max-width: 700px) {
+  .fl2-al-tabs a {
+    height: 40px;
+  }
+}

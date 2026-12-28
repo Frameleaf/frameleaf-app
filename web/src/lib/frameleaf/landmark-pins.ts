@@ -84,6 +84,7 @@ export const layoutLandmarkPins = <T extends PinPlace>({
   project,
   bubbles,
   textWidth,
+  bubbleScale = 1,
 }: {
   places: T[];
   zoom: number;
@@ -91,11 +92,12 @@ export const layoutLandmarkPins = <T extends PinPlace>({
   project: (place: T) => { x: number; y: number };
   bubbles: { x: number; y: number; count: number }[];
   textWidth: (text: string, fontSize: number) => number;
+  bubbleScale?: number;
 }): LandmarkPin<T>[] => {
   const members = resortMembers(places);
   const split = new Set(members.values());
   const obstacles = bubbles.map(({ x, y, count }) => {
-    const radius = clusterRadius(count);
+    const radius = clusterRadius(count) * bubbleScale;
     return { x, y, left: x - radius, right: x + radius, top: y - radius, bottom: y + radius };
   });
   const taken: Box[] = [];

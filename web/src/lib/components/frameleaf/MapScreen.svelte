@@ -2,15 +2,38 @@
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
   import { rovingFocus } from '$lib/frameleaf/roving-focus';
-  import { setWorkerUrl } from 'maplibre-gl';
+  import type { SearchLandmarkResponseDto } from '@frameleaf/sdk';
+  import { setWorkerUrl, type Map } from 'maplibre-gl';
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+  import type { Snippet } from 'svelte';
 
   // FC-69: the Frameleaf tile host serves plain Z/X/Y vector tiles, so no pmtiles:// protocol is registered.
   setWorkerUrl(workerUrl);
+
+  /** Where a caller sends the map: an area to show whole, or a spot and how close. */
+  export type MapTarget =
+    | { bounds: { west: number; south: number; east: number; north: number } }
+    | { latitude: number; longitude: number; zoom: number };
+
+  /** What Frameleaf 2.0 adds to the map (look2/AtlasMap, FL-2489); without it the map is today's. */
+  export interface MapLook2 {
+    /** `side` is beside a list of places, so it has no list or address of its own; `still` is a picture. */
+    mode: 'page' | 'side' | 'still';
+    /** Over the map at the top left: the page's tabs. */
+    controls?: Snippet;
+    /** At the foot of the map: the place chosen, or the trip being played. */
+    card?: Snippet;
+    /** Drawn on the map: outlines, a trip, attractions close by. */
+    layers?: Snippet<[Map]>;
+    onLandmark?: (landmark: SearchLandmarkResponseDto) => void;
+    /** The person moved the map themselves. */
+    onMoved?: () => void;
+  }
 </script>
 
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { altitudeWords } from '$lib/frameleaf/atlas';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
@@ -35,6 +58,9 @@
     CLUSTER_PROPERTIES,
     clusterRadius,
     MAP_CLUSTER_DISTANCE,
+    PHOTO_BUBBLE_SCALE,
+    PHOTO_CLUSTER_DISTANCE,
+    PHOTO_CLUSTER_PROPERTIES,
     SINGLE_FILTER,
     updateBubbleNames,
   } from '$lib/frameleaf/map-clusters';
@@ -88,7 +114,6 @@
     type MapClusterListResponseDto,
     type MapMarkerResponseDto,
     type MapStatisticsResponseDto,
-    type SearchLandmarkResponseDto,
   } from '@frameleaf/sdk';
   import { Icon, Theme, themeManager } from '@frameleaf/ui';
   import {
@@ -96,6 +121,7 @@
     mdiClose,
     mdiCogOutline,
     mdiCrosshairsGps,
+    mdiImageMultipleOutline,
     mdiImageOutline,
     mdiMapMarkerOffOutline,
     mdiMagnify,
@@ -108,7 +134,7 @@
     mdiViewListOutline,
   } from '@mdi/js';
   import type { Feature, Point } from 'geojson';
-  import { LngLatBounds, type GeoJSONSource, type Map } from 'maplibre-gl';
+  import { LngLatBounds, type GeoJSONSource } from 'maplibre-gl';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { MediaQuery } from 'svelte/reactivity';
@@ -139,13 +165,21 @@
     onOpenAsset: (assetId: string, inView: string[], more?: () => Promise<string[]>) => void;
     /** "Search this area": the prototype opens the Library over the visible bounds. */
     onSearchArea?: (area: MapArea) => void;
+    look2?: MapLook2;
   }
 
-  let { albumId, title, onOpenAsset, onSearchArea }: Props = $props();
+  let { albumId, title, onOpenAsset, onSearchArea, look2 }: Props = $props();
+
+  // How this map is used does not change while it is open.
+  // svelte-ignore state_referenced_locally
+  const mode = look2?.mode ?? 'page';
+  const bubbleScale = $derived(look2 ? PHOTO_BUBBLE_SCALE : 1);
 
   /** The hover card's height and gap, over half a grown photo bubble. */
   const CARD_ROOM = 140;
   const MIN_ZOOM = 1;
+  /** From here a photo's wedge says which way the camera faced. */
+  const FACING_ZOOM = 11;
   // As close as the server groups items for (MAX_CLUSTER_ZOOM): photos taken a few steps apart come apart.
   const MAX_ZOOM = 22;
   const SEARCH_AREA_BESIDE_BOX_PX = 860;
@@ -167,10 +201,16 @@
     { key: 'withSharedAlbums', label: $t('frameleaf_map_include_shared') },
     ...(scoped ? [{ key: 'withPartners' as const, label: $t('frameleaf_map_include_partner') }] : []),
     { key: 'onlyFavorites', label: $t('frameleaf_map_only_favorites') },
-    { key: 'showAssetPanel', label: $t('frameleaf_map_show_list') },
+    ...(mode === 'page' ? [{ key: 'showAssetPanel' as const, label: $t('frameleaf_map_show_list') }] : []),
     // FL-1214: the whole library in one download, grouped by the browser, as before large libraries
     ...(scoped ? [] : [{ key: 'loadAllItems' as const, label: $t('frameleaf_map_load_all') }]),
   ]);
+
+  // 2.0's own two: on unless turned off
+  const look2Switches = $derived([
+    { key: 'hideOutlines', label: $t('frameleaf_places_map_outlines') },
+    { key: 'hideNearby', label: $t('frameleaf_places_close_by') },
+  ] as const);
 
   let map = $state<Map>();
   /** What the map groups: every located item, or (FL-1214) the server's cells and items for the view. */
@@ -249,14 +289,15 @@
   let tilesFailed = $state(false);
   let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 
-  const listOpen = $derived($mapSettings.showAssetPanel);
+  const listOpen = $derived(mode === 'page' && $mapSettings.showAssetPanel);
   const styleUrl = $derived(
     themeManager.value === Theme.Dark
       ? serverConfigManager.value.mapDarkStyleUrl
       : serverConfigManager.value.mapLightStyleUrl,
   );
   // A link from Places, an asset's location or the map itself carries `#zoom/lat/lng`.
-  const focusedByLink = typeof location !== 'undefined' && /^#[\d.-]+\/[\d.-]+\/[\d.-]+/.test(location.hash);
+  const focusedByLink =
+    mode === 'page' && typeof location !== 'undefined' && /^#[\d.-]+\/[\d.-]+\/[\d.-]+/.test(location.hash);
   /**
    * FL-2312: the view that link names. svelte-maplibre restores it as an `[lng, lat]` array, which never
    * compares equal to the map's own centre, so it also eases the new map "to" the same place. The map
@@ -522,6 +563,7 @@
       project: ({ longitude, latitude }) => instance.project([longitude, latitude]),
       bubbles,
       textWidth: pinNameWidth,
+      bubbleScale,
     });
   };
   $effect(() => {
@@ -723,7 +765,8 @@
     void namedPlaces.load();
   });
   // Places' "Name a place" opens the map with the panel up, once there is a map to centre it on.
-  let namingAsked = typeof location !== 'undefined' && new URLSearchParams(location.search).has('naming');
+  let namingAsked =
+    mode === 'page' && typeof location !== 'undefined' && new URLSearchParams(location.search).has('naming');
   $effect(() => {
     if (namingAsked && map && loaded) {
       namingAsked = false;
@@ -820,6 +863,8 @@
     video: boolean;
     count: number;
     videos: number;
+    /** 2.0: the way the camera faced, in degrees from north. */
+    direction?: number;
   };
   /**
    * FL-2309: each point's id is its feature id. MapLibre reads a source's features tile by tile, so a
@@ -828,6 +873,8 @@
    * time, which drew those photos twice. MapLibre's own bubbles keep their `cluster_id`.
    */
   const FEATURE_ID = 'id';
+  const altitudeOf = ({ marker }: MapPoint) =>
+    marker?.altitude == null ? '' : altitudeWords(marker.altitude, $locale === 'default' ? undefined : $locale);
   const features = $derived({
     type: 'FeatureCollection' as const,
     features: points.map((point): Feature<Point, PointProperties> => {
@@ -839,10 +886,11 @@
           id: point.id,
           place: point.place,
           name: detail?.name ?? '',
-          line: detail ? markerCardLine(detail) : '',
+          line: [detail && markerCardLine(detail), look2 && altitudeOf(point)].filter(Boolean).join(' · '),
           video: detail?.video ?? false,
           count: point.count,
           videos: point.videos,
+          ...(look2 && point.marker?.imageDirection != null && { direction: point.marker.imageDirection }),
         },
       };
     }),
@@ -905,6 +953,9 @@
    * fit starts below where they end.
    */
   const fitPadding = () => {
+    if (mode === 'still') {
+      return { top: 80, bottom: 56, left: 64, right: 64 };
+    }
     if (!phone.current) {
       return { top: FIT_CLEARANCE, bottom: 64, left: 48, right: 120 };
     }
@@ -927,6 +978,58 @@
       status = $t('frameleaf_map_status_reset');
     }
   };
+
+  /* What a 2.0 page asks of the map (FL-2489); kept until there is a map to do it. */
+  let target = $state.raw<MapTarget>();
+  /** Deliberately not $state: whether the map has come to rest. Before that it goes somewhere at once, for its own
+   * first view and its first size would stop a flight. */
+  let rested = false;
+  let asked = $state.raw<{ name: [number, number] } | { change: (typeof namedPlaces.places)[number] }>();
+  /** Shows a place, an area or a trip's stop. */
+  export const show = (next: MapTarget) => {
+    fitted = true;
+    target = next;
+  };
+  /** Starts naming a place at this spot. */
+  export const nameAt = (latitude: number, longitude: number) => (asked = { name: [latitude, longitude] });
+  /** Opens one of the person's places to move its pin, rename or resize it. */
+  export const changeAt = (place: (typeof namedPlaces.places)[number]) => (asked = { change: place });
+  $effect(() => {
+    if (!map || !target) {
+      return;
+    }
+    const instance = map;
+    const next = target;
+    const animate = mode !== 'still' && rested;
+    // svelte-maplibre may still be easing the new map to its own first view.
+    queueMicrotask(() => {
+      if ('bounds' in next) {
+        const { west, south, east, north } = next.bounds;
+        instance.fitBounds([west, south, east, north], {
+          padding: fitPadding(),
+          maxZoom: 13,
+          animate,
+        });
+      } else {
+        const view = { center: [next.longitude, next.latitude] as [number, number], zoom: next.zoom };
+        if (animate) {
+          instance.flyTo(view);
+        } else {
+          instance.jumpTo(view);
+        }
+      }
+    });
+    target = undefined;
+    changed = false;
+  });
+  $effect(() => {
+    if (!map || !asked) {
+      return;
+    }
+    const next = asked;
+    asked = undefined;
+    untrack(() => ('name' in next ? nameHere(...next.name) : changePlace(next.change)));
+  });
 
   // Fit once the first markers arrive, unless a link asked for a particular place.
   $effect(() => {
@@ -1016,7 +1119,7 @@
   /* Search box (FL-1027)                                                */
   /* ------------------------------------------------------------------ */
   // Named places are their owner's alone: no box on a shared link, nor on an album's map (FL-1019).
-  const showSearch = $derived(!scoped && !authManager.isSharedLink);
+  const showSearch = $derived(mode === 'page' && !scoped && !authManager.isSharedLink);
   let stageWidth = $state(0);
   /** Too narrow for "Search this area" beside the box: it goes in the column under it. */
   const searchAreaInColumn = $derived(showSearch && stageWidth < SEARCH_AREA_BESIDE_BOX_PX);
@@ -1100,8 +1203,10 @@
 
 {#snippet searchAreaButton()}
   <Button variant="primary" onclick={searchArea}>
-    <Icon icon={mdiMagnify} size="18" />
-    {$t('frameleaf_map_search_this_area')}
+    <Icon icon={look2 ? mdiImageMultipleOutline : mdiMagnify} size="18" />
+    {look2
+      ? $t('frameleaf_places_show_items', { values: { count: inViewCount } })
+      : $t('frameleaf_map_search_this_area')}
   </Button>
 {/snippet}
 
@@ -1111,6 +1216,8 @@
   class:with-list={listOpen}
   class:naming={!!draft}
   class:has-search={showSearch}
+  class:fl2-map={!!look2}
+  data-mode={look2?.mode}
   onkeydown={onKeydown}
 >
   <div
@@ -1123,7 +1230,7 @@
   >
     <MapLibre
       style=""
-      hash={!scoped}
+      hash={!scoped && mode === 'page'}
       class="fl-map-canvas"
       attributionControl={false}
       diffStyleUpdates={true}
@@ -1144,6 +1251,7 @@
         // In view list the offline card points to still follows the view.
         if (event.originalEvent) {
           changed = true;
+          look2?.onMoved?.();
         }
         updateInView();
       }}
@@ -1153,7 +1261,7 @@
         // it draws them, and a layer added there is drawn with no layout: the renderer throws. A theme
         // change does just that (it drops the obstacle layer from a source that keeps its tiles), so
         // the style is only changed once the frame is over.
-        const layoutLabels = () => queueMicrotask(() => applyClusterLabelLayout(instance, 'geojson'));
+        const layoutLabels = () => queueMicrotask(() => applyClusterLabelLayout(instance, 'geojson', bubbleScale));
         instance.on('styledata', layoutLabels);
         instance.on('sourcedata', (event: { sourceId?: string }) => {
           if (event.sourceId !== 'geojson') {
@@ -1163,14 +1271,15 @@
         });
         // The bubbles have settled for this view: the pins keep clear of where they are now.
         instance.on('idle', layoutPins);
+        instance.once('idle', () => (rested = true));
         // The markers source goes on at "style.load", so on a first load both events are over before
         // "load" attaches the listeners above, and nothing would lay the labels out until the view
         // crossed a zoom level. "load" itself is fired after the frame has been drawn.
         layoutLabels();
         // …and a place hidden under a bubble is named at the bubble's edge, once the map is at rest.
         // While it moves, a name goes as soon as its bubble regroups.
-        instance.on('idle', () => updateBubbleNames(instance, 'geojson'));
-        instance.on('move', () => queueMicrotask(() => updateBubbleNames(instance, 'geojson', false)));
+        instance.on('idle', () => updateBubbleNames(instance, 'geojson', true, bubbleScale));
+        instance.on('move', () => queueMicrotask(() => updateBubbleNames(instance, 'geojson', false, bubbleScale)));
       }}
       bind:map
     >
@@ -1179,7 +1288,11 @@
         data={features}
         id="geojson"
         promoteId={FEATURE_ID}
-        cluster={{ radius: MAP_CLUSTER_DISTANCE, maxZoom: 17, properties: CLUSTER_PROPERTIES }}
+        cluster={{
+          radius: look2 ? PHOTO_CLUSTER_DISTANCE : MAP_CLUSTER_DISTANCE,
+          maxZoom: 17,
+          properties: look2 ? PHOTO_CLUSTER_PROPERTIES : CLUSTER_PROPERTIES,
+        }}
       >
         <MarkerLayer
           filter={BUBBLE_FILTER}
@@ -1191,11 +1304,24 @@
             {@const count = bubbleCount(feature.properties)}
             <span
               class="cluster"
-              style:--fl-cluster-size="{clusterRadius(count) * 2}px"
+              style:--fl-cluster-size="{clusterRadius(count) * 2 * bubbleScale}px"
               role="img"
               aria-label={$t('frameleaf_map_cluster_label', { values: { count } })}
             >
-              {count.toLocaleString($locale)}
+              {#if look2}
+                <img
+                  class="fl2-map-photo"
+                  src={getAssetMediaUrl({
+                    id: (feature.properties?.cover ?? feature.properties?.id) as string,
+                    size: AssetMediaSize.Thumbnail,
+                  })}
+                  alt=""
+                  loading="lazy"
+                />
+                <b class="fl2-map-count">{count.toLocaleString($locale)}</b>
+              {:else}
+                {count.toLocaleString($locale)}
+              {/if}
               {#if bubbleKey(hoveredCluster) === bubbleKey(feature)}
                 {@const preview = clusterPreview?.cluster === bubbleKey(feature) ? clusterPreview : undefined}
                 <span class="card" class:below={cardBelow(feature)} aria-hidden="true">
@@ -1227,6 +1353,12 @@
             <!-- MapView.jsx:582-584, 626-628, 634-658: "Open name, place", a video dot, and the hover
                  card with the file name over the capture day and place. -->
             <span class="single">
+              {#if zoom >= FACING_ZOOM && feature.properties?.direction !== undefined}
+                <!-- 2.0: the way the camera faced, a wedge from the photo -->
+                <svg class="fl2-map-facing" viewBox="-72 -72 144 144" aria-hidden="true">
+                  <path d="M0 0 L-24 -66 A 70 70 0 0 1 24 -66 Z" transform="rotate({feature.properties.direction})" />
+                </svg>
+              {/if}
               <img
                 src={getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail })}
                 alt={place
@@ -1255,10 +1387,10 @@
         <Marker
           lngLat={[landmark.longitude, landmark.latitude]}
           anchor="bottom"
-          offset={[0, -30]}
+          offset={[0, -30 * bubbleScale]}
           zIndex={4}
           asButton
-          onclick={() => void goto(landmarkHref(landmark.id))}
+          onclick={() => (look2?.onLandmark ? look2.onLandmark(landmark) : void goto(landmarkHref(landmark.id)))}
         >
           <span
             class="lm-pin"
@@ -1279,6 +1411,7 @@
           </span>
         </Marker>
       {/each}
+      {#if map && look2?.layers}{@render look2.layers(map)}{/if}
       <!-- FL-1019: the person's places, soft circles with their names. Only the name takes the pointer, so
            photos under a circle stay clickable; a click on the circle itself is read by the map. -->
       {#each yourPlaces as place (place.id)}
@@ -1340,6 +1473,7 @@
     <p id="fl-map-help" class="sr-only">{$t('frameleaf_map_help')}</p>
 
     <div bind:this={topOverlay} class="overlay top-left" class:with-search={showSearch}>
+      {@render look2?.controls?.()}
       {#if showSearch}
         <MapSearch
           places={namedPlaces.places}
@@ -1358,7 +1492,9 @@
         <span class="chip">
           <Icon icon={mdiMapMarkerMultipleOutline} size="16" />
           {$t('frameleaf_map_in_view', { values: { count: inViewCount } })}
-          <small>· {$t('frameleaf_map_located', { values: { count: located.toLocaleString($locale) } })}</small>
+          {#if !look2}
+            <small>· {$t('frameleaf_map_located', { values: { count: located.toLocaleString($locale) } })}</small>
+          {/if}
         </span>
       {:else if !loadFailed}
         <!-- No counts until there is an answer: "0 in view" would read as an empty map. -->
@@ -1388,13 +1524,15 @@
       <IconButton label={$t('frameleaf_map_show_all')} onclick={() => fitAll()}>
         <Icon icon={mdiArrowExpandAll} size="20" />
       </IconButton>
-      <IconButton
-        label={listOpen ? $t('frameleaf_map_hide_list') : $t('frameleaf_map_show_list')}
-        pressed={listOpen}
-        onclick={() => patchSettings({ showAssetPanel: !listOpen })}
-      >
-        <Icon icon={mdiViewListOutline} size="20" />
-      </IconButton>
+      {#if mode === 'page'}
+        <IconButton
+          label={listOpen ? $t('frameleaf_map_hide_list') : $t('frameleaf_map_show_list')}
+          pressed={listOpen}
+          onclick={() => patchSettings({ showAssetPanel: !listOpen })}
+        >
+          <Icon icon={mdiViewListOutline} size="20" />
+        </IconButton>
+      {/if}
       {#if !scoped}
         <span bind:this={nameButton} class="gear">
           <IconButton
@@ -1413,14 +1551,19 @@
       </span>
     </div>
 
-    <div class="overlay legend" role="group" aria-label={$t('frameleaf_map_legend')}>
-      <span><i class="dot small"></i> 1</span>
-      <span><i class="dot"></i> 2–9</span>
-      <span><i class="dot large"></i> 10+</span>
-      <span class="legend-counts">
-        {$t('frameleaf_map_legend_counts', { values: { photos: counts.photos, videos: counts.videos } })}
-      </span>
-    </div>
+    {#if look2}
+      <!-- 2.0: a bubble is a photo with its count on it, so there is nothing for a legend to explain. -->
+      {@render look2.card?.()}
+    {:else}
+      <div class="overlay legend" role="group" aria-label={$t('frameleaf_map_legend')}>
+        <span><i class="dot small"></i> 1</span>
+        <span><i class="dot"></i> 2–9</span>
+        <span><i class="dot large"></i> 10+</span>
+        <span class="legend-counts">
+          {$t('frameleaf_map_legend_counts', { values: { photos: counts.photos, videos: counts.videos } })}
+        </span>
+      </div>
+    {/if}
 
     {#if tilesFailed || offline}
       <!-- FL-51: the tile source cannot be reached; the prototype's empty-state card, with the list
@@ -1430,7 +1573,7 @@
         <strong>{offline ? $t('frameleaf_map_offline_title') : $t('frameleaf_map_tiles_failed_title')}</strong>
         <p>{$t('frameleaf_map_tiles_failed_help')}</p>
         <div class="offline-actions">
-          {#if !listOpen}
+          {#if !listOpen && mode === 'page'}
             <Button onclick={() => patchSettings({ showAssetPanel: true })}>{$t('frameleaf_map_show_list')}</Button>
           {/if}
           {#if !offline}
@@ -1505,6 +1648,24 @@
             </div>
           {/if}
         </fieldset>
+        {#if look2 && !scoped}
+          <fieldset>
+            <legend>{$t('frameleaf_albums_show')}</legend>
+            {#each look2Switches as { key, label } (key)}
+              <button
+                type="button"
+                role="switch"
+                class="switch"
+                class:on={!$mapSettings[key]}
+                aria-checked={!$mapSettings[key]}
+                onclick={() => patchSettings({ [key]: !$mapSettings[key] })}
+              >
+                <span class="track" aria-hidden="true"></span>
+                <span>{label}</span>
+              </button>
+            {/each}
+          </fieldset>
+        {/if}
         <fieldset>
           <legend>{$t('frameleaf_map_include')}</legend>
           {#each switches as option (option.key)}
@@ -1533,6 +1694,17 @@
             <dt>{$t('frameleaf_map_count_in_view')}</dt>
             <dd>{inViewCount.toLocaleString($locale)}</dd>
           </div>
+          {#if look2}
+            <!-- What the classic legend says beside the bubbles. -->
+            <div>
+              <dt>{$t('photos')}</dt>
+              <dd>{counts.photos.toLocaleString($locale)}</dd>
+            </div>
+            <div>
+              <dt>{$t('videos')}</dt>
+              <dd>{counts.videos.toLocaleString($locale)}</dd>
+            </div>
+          {/if}
           {#if statistics}
             <div>
               <dt>{$t('frameleaf_map_count_unlocated')}</dt>

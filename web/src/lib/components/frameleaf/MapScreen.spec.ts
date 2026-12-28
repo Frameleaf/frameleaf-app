@@ -958,3 +958,29 @@ describe('MapScreen RC map fixes', () => {
     );
   });
 });
+
+describe('MapScreen in Frameleaf 2.0 (FL-2489)', () => {
+  const legend = () => screen.queryByRole('group', { name: en.frameleaf_map_legend });
+
+  it('keeps the legend, the list and the wording of the classic map without `look2`', () => {
+    render(MapScreen, { title: 'Map', onOpenAsset: vi.fn() });
+    expect(legend()).toBeInTheDocument();
+  });
+
+  it('has no legend, and switches for outlines and attractions in its settings', async () => {
+    render(MapScreen, { title: 'Map', onOpenAsset: vi.fn(), look2: { mode: 'page' } });
+    expect(legend()).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_map_settings }));
+    const outlines = screen.getByRole('switch', { name: en.frameleaf_places_map_outlines });
+    expect(outlines).toBeChecked();
+    await fireEvent.click(outlines);
+    expect(get(mapSettings).hideOutlines).toBe(true);
+    mapSettings.update(({ hideOutlines: _, ...settings }) => settings);
+  });
+
+  it('beside the list of places has no list or search of its own', () => {
+    render(MapScreen, { title: 'Map', onOpenAsset: vi.fn(), look2: { mode: 'side' } });
+    expect(screen.queryByRole('button', { name: en.frameleaf_map_show_list })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: en.frameleaf_map_search_label })).not.toBeInTheDocument();
+  });
+});

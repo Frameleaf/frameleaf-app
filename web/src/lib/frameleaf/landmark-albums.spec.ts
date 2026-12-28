@@ -35,7 +35,7 @@ describe('createLandmarkAlbum', () => {
 
       const pending = createLandmarkAlbum(visit);
       if (total > SNAPSHOT_MAX_ITEMS) {
-        await expect(pending).rejects.toThrow('The complete landmark visit could not be collected');
+        await expect(pending).rejects.toThrow('The complete place could not be collected');
         expect(sdkMock.createAlbum).not.toHaveBeenCalled();
         expect(sdkMock.addAssetsToAlbum).not.toHaveBeenCalled();
       } else {

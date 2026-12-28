@@ -92,7 +92,8 @@ const rawRoutes = {
 
   // explore & places
   explore: () => '/explore',
-  places: () => '/places',
+  /** `place` opens one place's own page (Frameleaf 2.0). */
+  places: (params?: { place?: string }) => `/places${asQueryString(params)}`,
 
   // frame mode (FL-848)
   frame: () => '/frame',
@@ -113,7 +114,10 @@ const rawRoutes = {
   // map
   map: (point?: { zoom: number; lat: number; lng: number }) =>
     point ? `/map#${point.zoom}/${point.lat}/${point.lng}` : '/map',
-  mapNaming: () => '/map?naming=1',
+  mapNaming: (point?: { zoom: number; lat: number; lng: number }) =>
+    point ? `/map?naming=1#${point.zoom}/${point.lat}/${point.lng}` : '/map?naming=1',
+  /** Frameleaf 2.0: the map at a place with its card, moving one of your places, or playing a trip memory. */
+  mapAt: (params: { place?: string; move?: string; trip?: string }) => `/map${asQueryString(params)}`,
   mapAlbum: ({ id }: { id: string }) => `/map${asQueryString({ albumId: id })}`,
 
   // memories

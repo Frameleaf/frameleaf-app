@@ -5,6 +5,7 @@ import {
   searchHistogram,
   SearchHistogramGranularity,
   searchSmart,
+  type SearchFilter,
 } from '@frameleaf/sdk';
 import { DateTime } from 'luxon';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
@@ -28,24 +29,33 @@ export const createLandmarkAlbum = async (visit: {
   assetIds?: string[];
 }): Promise<string | null> => {
   const dayAfter = DateTime.fromISO(visit.endDate, { zone: 'utc' }).plus({ days: 1 }).toISODate();
+  return createPlaceAlbum({
+    ...visit,
+    filter: {
+      landmarkIds: { any: [visit.landmarkId] },
+      // the local capture day, as the server grouped the visit
+      localDateTime: { gte: `${visit.startDate}T00:00:00.000Z`, lt: `${dayAfter}T00:00:00.000Z` },
+    },
+  });
+};
+
+/** Everything `filter` finds as a new album, with `assetIds` besides. Null when that is nothing. */
+export const createPlaceAlbum = async (visit: {
+  filter: SearchFilter;
+  albumName: string;
+  assetIds?: string[];
+}): Promise<string | null> => {
   const state = {
     version: 1,
     scope: { kind: 'library' },
-    query: {
-      ...emptyDiscoveryQuery(),
-      filter: {
-        landmarkIds: { any: [visit.landmarkId] },
-        // the local capture day, as the server grouped the visit
-        localDateTime: { gte: `${visit.startDate}T00:00:00.000Z`, lt: `${dayAfter}T00:00:00.000Z` },
-      },
-    },
+    query: { ...emptyDiscoveryQuery(), filter: visit.filter },
     sort: 'captured-desc',
     grouping: 'all',
     view: 'grid',
   };
   const taken = await resolveMatchingIds(state as LibraryViewState, { gateway: { searchAssets, searchSmart } });
   if (taken.truncated) {
-    throw new Error('The complete landmark visit could not be collected');
+    throw new Error('The complete place could not be collected');
   }
   const ids = [...new Set([...taken.ids, ...(visit.assetIds ?? [])])];
   if (ids.length === 0) {

@@ -8,6 +8,7 @@ import {
   type UserPlaceUpdateDto,
 } from '@frameleaf/sdk';
 import { untrack } from 'svelte';
+import { deleteWithUndo } from '$lib/frameleaf/delayed-delete';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
@@ -26,6 +27,8 @@ class NamedPlacesManager {
   #request: Promise<void> | undefined;
   #generation = 0;
   #watching = false;
+  /** Places being deleted, whose Undo still shows: a fresh list must not bring them back. */
+  #gone = new Set<string>();
 
   /** Reads the list once; `force` asks again (Try again). Safe to call from an effect. */
   load(force = false): Promise<void> {
@@ -53,7 +56,7 @@ class NamedPlacesManager {
         try {
           const places = await getUserPlaces();
           if (generation === this.#generation) {
-            this.places = [...(places ?? [])].sort(byName);
+            this.places = (places ?? []).filter(({ id }) => !this.#gone.has(id)).sort(byName);
             this.loaded = true;
             this.failed = false;
           }
@@ -89,7 +92,36 @@ class NamedPlacesManager {
     this.#changed(this.places.filter((item) => item.id !== id));
   }
 
+  /**
+   * Frameleaf 2.0 (FL-2489): the place leaves the screen at once and the server deletes it when its Undo has gone.
+   * It keeps its id that way, so searches and albums that name it still work after an Undo.
+   */
+  removeWithUndo(place: UserPlaceResponseDto, message: string, onFailed: (error: unknown) => void) {
+    const restore = () => {
+      // Not there after a change of account: the place is not the next person's.
+      if (this.#gone.delete(place.id)) {
+        this.#changed([...this.places, place]);
+      }
+    };
+    this.#gone.add(place.id);
+    this.#changed(this.places.filter(({ id }) => id !== place.id));
+    deleteWithUndo(message, {
+      remove: async (closing) => {
+        try {
+          await deleteUserPlace({ id: place.id }, closing ? { keepalive: true } : undefined);
+          this.#gone.delete(place.id);
+          this.revision += 1;
+        } catch (error) {
+          restore();
+          onFailed(error);
+        }
+      },
+      restore,
+    });
+  }
+
   reset() {
+    this.#gone.clear();
     this.#generation++;
     this.#request = undefined;
     this.places = [];

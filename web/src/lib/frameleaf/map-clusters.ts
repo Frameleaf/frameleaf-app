@@ -40,6 +40,11 @@ const BUBBLE_NAME_SIZE = 12;
 export const clusterRadius = (count: number) =>
   count <= 1 ? SINGLE_RADIUS : BASE_RADIUS + Math.min(count, COUNT_CAP) * PER_ITEM;
 
+/** Frameleaf 2.0 draws a photo in every bubble, so they are this much larger (FL-2489). */
+export const PHOTO_BUBBLE_SCALE = 1.35;
+/** Room for them: grouping distance in screen pixels. */
+export const PHOTO_CLUSTER_DISTANCE = 60;
+
 /** The obstacle layer that keeps place names clear of the (HTML) bubbles drawn over them. */
 export const CLUSTER_OBSTACLE_LAYER = 'fl-cluster-obstacles';
 export const CLUSTER_OBSTACLE_IMAGE = 'fl-cluster-obstacle';
@@ -55,6 +60,15 @@ export const CLUSTER_PROPERTIES = {
   items: ['+', ['get', 'count']],
   videos: ['+', ['get', 'videos']],
 } satisfies Record<string, ExpressionSpecification>;
+
+/** 2.0 fills a bubble with one of its photos: the first item's, or a server cell's own preview item. */
+export const PHOTO_CLUSTER_PROPERTIES = {
+  ...CLUSTER_PROPERTIES,
+  cover: [
+    ['coalesce', ['accumulated'], ['get', 'cover']],
+    ['get', 'id'],
+  ],
+} satisfies Record<string, ExpressionSpecification | [ExpressionSpecification, ExpressionSpecification]>;
 
 const countExpression: ExpressionSpecification = [
   'coalesce',
@@ -85,13 +99,17 @@ const radiusExpression: ExpressionSpecification = [
  * in symbol collision (and is drawn above the base map's labels, so it is placed first), which moves
  * a place name to another side of its dot, or hides it, rather than letting it run under a bubble.
  */
-export const clusterObstacleLayer = (source: string): LayerSpecification => ({
+export const clusterObstacleLayer = (source: string, scale = 1): LayerSpecification => ({
   id: CLUSTER_OBSTACLE_LAYER,
   type: 'symbol',
   source,
   layout: {
     'icon-image': CLUSTER_OBSTACLE_IMAGE,
-    'icon-size': ['/', ['*', 2, ['+', LABEL_GAP, radiusExpression]], CLUSTER_OBSTACLE_IMAGE_SIZE],
+    'icon-size': [
+      '/',
+      ['*', 2, ['+', LABEL_GAP, scale === 1 ? radiusExpression : ['*', scale, radiusExpression]]],
+      CLUSTER_OBSTACLE_IMAGE_SIZE,
+    ],
     'icon-allow-overlap': true,
     'icon-ignore-placement': false,
     // the image is the whole obstacle: MapLibre's default 2px around it would hold the bubble's own
@@ -169,7 +187,7 @@ const named = new WeakMap<MapLibreMap, Feature[]>();
  * style (a theme change) drops that layer and the label changes with it, and only then is the style
  * read and changed again.
  */
-export const applyClusterLabelLayout = (map: MapLibreMap, source: string) => {
+export const applyClusterLabelLayout = (map: MapLibreMap, source: string, scale = 1) => {
   if (map.getLayer(CLUSTER_OBSTACLE_LAYER) || !map.getSource(source)) {
     return;
   }
@@ -186,7 +204,7 @@ export const applyClusterLabelLayout = (map: MapLibreMap, source: string) => {
       return;
     }
   }
-  map.addLayer(clusterObstacleLayer(source));
+  map.addLayer(clusterObstacleLayer(source, scale));
   const places = style.layers.filter((layer) => isPlaceLabelLayer(layer));
   if (places.length > 0 && !map.getLayer(BUBBLE_NAME_LAYER)) {
     if (!map.getSource(BUBBLE_NAME_LAYER)) {
@@ -223,7 +241,7 @@ export const applyClusterLabelLayout = (map: MapLibreMap, source: string) => {
  * moves (`atRest` false) the bubbles regroup before the base map has settled: a name whose bubble
  * is gone goes with it, and new names wait for rest.
  */
-export const updateBubbleNames = (map: MapLibreMap, source: string, atRest = true) => {
+export const updateBubbleNames = (map: MapLibreMap, source: string, atRest = true, scale = 1) => {
   const names = map.getSource<GeoJSONSource>(BUBBLE_NAME_LAYER);
   const style = names && map.getStyle();
   if (!names || !style || !map.getSource(source)) {
@@ -286,7 +304,7 @@ export const updateBubbleNames = (map: MapLibreMap, source: string, atRest = tru
   const kept = new Map(previous.map((feature) => [feature.properties?.flBubble as string, nameOf(feature)]));
   const spots = [...bubbles].map(([key, { coordinates, count }]) => {
     const { x, y } = map.project(coordinates);
-    return { key, coordinates, x, y, radius: clusterRadius(count) };
+    return { key, coordinates, x, y, radius: clusterRadius(count) * scale };
   });
   const naming = new Map<string, { name: string; distance: number }>();
   for (const [name, place] of hidden) {
