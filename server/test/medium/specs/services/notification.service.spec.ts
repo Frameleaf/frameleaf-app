@@ -596,7 +596,7 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     expect(await titles()).toEqual(['cloud-backup:failed']);
     // each one that went away is told of, by its id, so that open pages leave it out
     const told = clientSend.mock.calls.filter(([event, userId]) => event === 'on_notification' && userId === admin.id);
-    expect(told.map(([, , item]) => item)).toEqual(
+    expect(told.map((call) => call[2])).toEqual(
       expect.arrayContaining(settled.map(({ id, title }) => expect.objectContaining({ id, title }))),
     );
     expect(told).toHaveLength(2);
