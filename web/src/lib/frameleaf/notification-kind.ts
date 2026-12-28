@@ -70,8 +70,6 @@ const BY_TYPE: Partial<Record<NotificationType, NotificationKind>> = {
   [NotificationType.ItemShare]: 'share',
   [NotificationType.SharedSpaceMention]: 'mention',
   [NotificationType.SharedSpaceReply]: 'reply',
-  [NotificationType.AlbumMention]: 'mention',
-  [NotificationType.AlbumReply]: 'reply',
 };
 
 /** The start of a notice's `dedupeKey`, most specific first. */
@@ -94,8 +92,21 @@ const BY_LEVEL: Partial<Record<NotificationLevel, NotificationKind>> = {
   [NotificationLevel.Error]: 'attention',
 };
 
+/** A comment in an album comes as an `AlbumUpdate`, which older apps know; `about` says what it was (FL-2487). */
+const albumComment = (data: unknown): NotificationKind | undefined => {
+  if (typeof data !== 'string') {
+    return;
+  }
+  try {
+    const about = (JSON.parse(data) as { about?: unknown } | null)?.about;
+    return about === 'mention' || about === 'reply' ? about : undefined;
+  } catch {
+    return;
+  }
+};
+
 export const notificationKind = ({ type, level, data }: Pick<NotificationDto, 'type' | 'level' | 'data'>) => {
-  const byType = BY_TYPE[type];
+  const byType = (type === NotificationType.AlbumUpdate && albumComment(data)) || BY_TYPE[type];
   if (byType) {
     return byType;
   }

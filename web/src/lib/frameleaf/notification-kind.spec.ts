@@ -22,8 +22,6 @@ describe('notificationKind', () => {
     [NotificationType.ItemShare, 'share'],
     [NotificationType.SharedSpaceMention, 'mention'],
     [NotificationType.SharedSpaceReply, 'reply'],
-    [NotificationType.AlbumMention, 'mention'],
-    [NotificationType.AlbumReply, 'reply'],
     [NotificationType.BackupFailed, 'backup'],
     [NotificationType.JobFailed, 'failed'],
   ])('knows %s by its type: %s', (type, kind) => {
@@ -43,6 +41,17 @@ describe('notificationKind', () => {
     ['memories/owner/2026-11-10', 'memories'],
   ])('reads what a system message is about from its key: %s is %s', (key, kind) => {
     expect(notificationKind(notice(NotificationType.SystemMessage, NotificationLevel.Warning, key))).toBe(kind);
+  });
+
+  it.each([
+    ['{"albumId":"a","about":"mention"}', 'mention'],
+    ['{"albumId":"a","about":"reply"}', 'reply'],
+    ['{"albumId":"a","about":"other"}', 'photos'],
+    ['{"albumId":"a"}', 'photos'],
+    ['null', 'photos'],
+    ['not json', 'photos'],
+  ])('tells a comment in an album from new photos: %s is %s', (data, kind) => {
+    expect(notificationKind({ ...notice(NotificationType.AlbumUpdate), data })).toBe(kind);
   });
 
   it('falls back to the level: finished work, something to look at, or plain information', () => {

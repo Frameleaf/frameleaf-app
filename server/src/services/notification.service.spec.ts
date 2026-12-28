@@ -837,7 +837,7 @@ function suiteBlock_1() {
 
     it.each([
       [AlbumKind.Space, NotificationType.SharedSpaceMention, 'Mentioned in a shared space'],
-      [AlbumKind.Album, NotificationType.AlbumMention, 'Mentioned in an album'],
+      [AlbumKind.Album, NotificationType.AlbumUpdate, 'Mentioned in an album'],
     ])('says where somebody was mentioned: %s', async (kind, type, title) => {
       const album = AlbumFactory.create({ albumName: 'Family', kind });
       mocks.album.getById.mockResolvedValue(getForAlbum(album));
@@ -852,6 +852,8 @@ function suiteBlock_1() {
       });
 
       expect(mocks.notification.create).toHaveBeenCalledWith(expect.objectContaining({ userId: '42', type, title }));
+      const { data } = mocks.notification.create.mock.calls[0][0];
+      expect(JSON.parse(data as string).about).toBe(kind === AlbumKind.Album ? 'mention' : undefined);
     });
 
     it('does nothing once the space is gone', async () => {

@@ -89,9 +89,7 @@
   const navigateForNotification = async (entry: NotificationDto) => {
     switch (entry.type) {
       case NotificationType.AlbumInvite:
-      case NotificationType.AlbumUpdate:
-      case NotificationType.AlbumMention:
-      case NotificationType.AlbumReply: {
+      case NotificationType.AlbumUpdate: {
         if (typeof entry.data !== 'string') {
           return;
         }

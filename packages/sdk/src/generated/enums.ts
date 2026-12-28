@@ -1278,8 +1278,6 @@ export enum NotificationType {
   ClusterGroupRequest = "ClusterGroupRequest",
   SharedSpaceMention = "SharedSpaceMention",
   SharedSpaceReply = "SharedSpaceReply",
-  AlbumMention = "AlbumMention",
-  AlbumReply = "AlbumReply",
   Custom = "Custom",
 }
 

@@ -158328,8 +158328,6 @@
           "ClusterGroupRequest",
           "SharedSpaceMention",
           "SharedSpaceReply",
-          "AlbumMention",
-          "AlbumReply",
           "Custom"
         ],
         "type": "string"

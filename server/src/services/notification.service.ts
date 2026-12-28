@@ -554,7 +554,8 @@ export class NotificationService extends BaseService {
    * as every other notification. This reads only the album's name — never an
    * asset — so it runs for every comment whatever the item's visibility, and
    * needs no elevated session; the client decides what to show when the
-   * notification is opened.
+   * notification is opened. In an album it is an `AlbumUpdate`, which every app
+   * already opens at the album, and `about` says it was a mention or a reply.
    */
   @OnEvent({ name: 'SharedSpaceMention' })
   async onSharedSpaceMention({ id, assetId, activityId, userIds, senderName }: ArgOf<'SharedSpaceMention'>) {
@@ -567,7 +568,7 @@ export class NotificationService extends BaseService {
     for (const userId of userIds) {
       const item = await this.notificationRepository.create({
         userId,
-        type: inSpace ? NotificationType.SharedSpaceMention : NotificationType.AlbumMention,
+        type: inSpace ? NotificationType.SharedSpaceMention : NotificationType.AlbumUpdate,
         level: NotificationLevel.Info,
         ...(await this.localText(
           userId,
@@ -581,7 +582,7 @@ export class NotificationService extends BaseService {
             body: `${senderName} mentioned you in ${album.albumName}`,
           },
         )),
-        data: JSON.stringify({ albumId: id, assetId, activityId }),
+        data: JSON.stringify({ albumId: id, assetId, activityId, ...(!inSpace && { about: 'mention' }) }),
       });
 
       this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
@@ -612,7 +613,7 @@ export class NotificationService extends BaseService {
     const inSpace = isSharedSpace(album);
     const item = await this.notificationRepository.create({
       userId,
-      type: inSpace ? NotificationType.SharedSpaceReply : NotificationType.AlbumReply,
+      type: inSpace ? NotificationType.SharedSpaceReply : NotificationType.AlbumUpdate,
       level: NotificationLevel.Info,
       ...(await this.localText(
         userId,
@@ -626,7 +627,13 @@ export class NotificationService extends BaseService {
           body: `${senderName} replied to your comment in ${album.albumName}`,
         },
       )),
-      data: JSON.stringify({ albumId: id, assetId, activityId, parentActivityId }),
+      data: JSON.stringify({
+        albumId: id,
+        assetId,
+        activityId,
+        parentActivityId,
+        ...(!inSpace && { about: 'reply' }),
+      }),
     });
 
     this.websocketRepository.clientSend('on_notification', userId, mapNotification(item));
