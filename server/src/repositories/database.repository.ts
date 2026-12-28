@@ -437,20 +437,22 @@ export class DatabaseRepository {
   }
 
   /**
-   * FL-2475: whether this server can rebuild a table while it is in use (`version`, `slots`), and how many other
-   * sessions keep an older view of this database (`snapshots`). A rebuilt table looks empty to such a view, so a
-   * backup must never meet one: pg_dump counts from its first moment, and so does any transaction that keeps its
-   * view between statements or has been running for a while. Autovacuum reads no table but its own.
+   * FL-2475: whether this server can rebuild a table while it is in use (`version`, `slots`), whether this role can
+   * see what other sessions are doing (`visible`: without it the next number means nothing), and how many other
+   * sessions hold a view of this database right now (`snapshots`). A rebuilt table looks empty to a view taken
+   * before the rebuild, so none may exist when one starts. pg_dump counts from the moment it connects. A session
+   * that is only between two statements of an ordinary transaction holds no view. Autovacuum reads no table but
+   * the one it is on.
    */
-  async getRepackState(): Promise<{ version: number; slots: number; snapshots: number }> {
-    const { rows } = await sql<{ version: number; slots: number; snapshots: number }>`
+  async getRepackState(): Promise<{ version: number; slots: number; visible: boolean; snapshots: number }> {
+    const { rows } = await sql<{ version: number; slots: number; visible: boolean; snapshots: number }>`
       SELECT current_setting('server_version_num')::int AS "version",
         coalesce(current_setting('max_repack_replication_slots', true), '0')::int AS "slots",
+        pg_has_role(current_user, 'pg_read_all_stats', 'USAGE') AS "visible",
         (
           SELECT count(*)::int FROM pg_stat_activity a
           WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.backend_type = 'client backend'
-            AND (a.application_name = 'pg_dump' OR (a.backend_xmin IS NOT NULL
-              AND (a.state LIKE 'idle in transaction%' OR a.xact_start < now() - interval '5 seconds')))
+            AND (a.application_name = 'pg_dump' OR a.backend_xmin IS NOT NULL)
         ) AS "snapshots"
     `.execute(this.db);
     return rows[0];
@@ -464,13 +466,12 @@ export class DatabaseRepository {
   /**
    * FL-2475: writes a table and its indexes again without the space deleted rows left, while it stays in use; only
    * the swap at the end locks it, for a moment. Needs free disk for the copy. A failure leaves the table as it was.
-   * Never while `getRepackState` reports `snapshots`.
+   * Never while `getRepackState` reports `snapshots`, and only while holding `DatabaseLock.BackupDatabase`.
    */
   async repack(table: string, lockTimeoutMs: number): Promise<void> {
-    await this.withLockTimeout(lockTimeoutMs, async (connection) => {
-      await sql`REPACK (CONCURRENTLY) ${sql.table(table)}`.execute(connection);
-      await sql`ANALYZE ${sql.table(table)}`.execute(connection);
-    });
+    await this.withLockTimeout(lockTimeoutMs, (connection) =>
+      sql`REPACK (CONCURRENTLY) ${sql.table(table)}`.execute(connection),
+    );
   }
 
   /** One connection, outside any transaction, whose statements give up on a lock they cannot get in time. */
@@ -744,6 +745,21 @@ export class DatabaseRepository {
         : this.db
             .connection()
             .execute((connection) => this.sessionLockConnection.run(connection, () => run(connection)));
+    });
+  }
+
+  /**
+   * Runs `callback` holding `lock` shared: any number of holders at once, never alongside an exclusive holder
+   * (`holdLock`, `withLock`), which it waits for.
+   */
+  async withSharedLock<R>(lock: DatabaseLock, callback: () => Promise<R>): Promise<R> {
+    return this.db.connection().execute(async (connection) => {
+      await sql`SELECT pg_advisory_lock_shared(${lock})`.execute(connection);
+      try {
+        return await callback();
+      } finally {
+        await withDatabaseCleanup(() => sql`SELECT pg_advisory_unlock_shared(${lock})`.execute(connection));
+      }
     });
   }
 

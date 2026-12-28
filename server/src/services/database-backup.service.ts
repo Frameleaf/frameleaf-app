@@ -373,18 +373,26 @@ export class DatabaseBackupService {
 
     this.activeTemporaryFiles.add(temporaryFilePath);
     try {
-      pgdump = this.processRepository.spawnDuplexStream(bin, args, {
-        signal,
-        env: {
-          PATH: process.env.PATH,
-          PGPASSWORD: databasePassword,
-        },
-      });
-      gzip = this.processRepository.spawnDuplexStream('gzip', ['--rsyncable'], { signal });
-      pgdump.on('data', (chunk: Buffer) => progress(chunk.length));
+      const dump = async () => {
+        pgdump = this.processRepository.spawnDuplexStream(bin, args, {
+          signal,
+          env: {
+            PATH: process.env.PATH,
+            PGPASSWORD: databasePassword,
+          },
+        });
+        gzip = this.processRepository.spawnDuplexStream('gzip', ['--rsyncable'], { signal });
+        pgdump.on('data', (chunk: Buffer) => progress(chunk.length));
 
-      const destination = this.storageRepository.createWriteStream(temporaryFilePath);
-      await pipeline(pgdump, gzip, destination, { signal });
+        const destination = this.storageRepository.createWriteStream(temporaryFilePath);
+        await pipeline(pgdump, gzip, destination, { signal });
+      };
+      // FL-2475: a table the overnight tidy-up rebuilds looks empty to a view of the database taken before the
+      // rebuild. pg_dump takes its view when it starts, so it starts only while no rebuild runs, and no rebuild
+      // starts while it runs. A dump from a view that already exists cannot wait: its owner holds the tables.
+      await (snapshot === undefined
+        ? this.databaseRepository.withSharedLock(DatabaseLock.BackupDatabase, dump)
+        : dump());
 
       if (verify) {
         await this.verifyDatabaseBackup(temporaryFilePath, {
