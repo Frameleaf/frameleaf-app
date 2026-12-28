@@ -53,6 +53,16 @@ describe(LibraryViewMenu.name, () => {
     expect(screen.queryByText('frameleaf_library_view_reset')).not.toBeInTheDocument();
   });
 
+  it('leaves the page when it closes on a phone, where it is drawn as a sheet elsewhere', () => {
+    const sheetRoot = document.createElement('div');
+    document.body.append(sheetRoot);
+    const { unmount } = render(LibraryViewMenu, { options: library, sheetRoot });
+    expect(sheetRoot.querySelector('.fl-view-menu')).not.toBeNull();
+    unmount();
+    expect(sheetRoot.querySelector('.fl-view-menu')).toBeNull();
+    sheetRoot.remove();
+  });
+
   it('keeps time and file name for the layout it is opened in', async () => {
     const { view } = setup({ ...library, layout: 'work', grid: true });
     expect(row('frameleaf_library_view_time')).toBeChecked();
