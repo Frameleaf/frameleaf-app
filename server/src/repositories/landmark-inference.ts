@@ -9,8 +9,38 @@ import {
   selectVisualLandmarks,
 } from 'src/utils/landmark-inference.js';
 
-/** Predictions are associations only: no EXIF, sidecars, originals or network requests are involved. */
-export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<void> => {
+/** Raise when the rules that turn located photos into predictions change, so every library gets one more pass. */
+const LANDMARK_INFERENCE_RULES = 1;
+
+/**
+ * FL-2473: everything a prediction takes from photos other than its own, in one value: the located photos that
+ * may lend a place, with what the rules read from each. A pass over the whole library is only needed when this
+ * differs from the pass before; a photo's own changes are followed up one photo at a time.
+ */
+export const landmarkDonorSignature = async (db: Kysely<DB>): Promise<string> => {
+  const { rows } = await sql<{ donors: string; hash: string }>`
+    select count(*)::text as donors, coalesce(sum(hashtextextended(row(
+      donor.id, donor."ownerId", donor."libraryId", donor."fileCreatedAt", donor."dateAccuracy", donor.checksum,
+      donor_exif.make, donor_exif.model, donor_exif.latitude, donor_exif.longitude,
+      (select "producerModelKey" from smart_search where "assetId" = donor.id),
+      array(select "landmarkId" from asset_landmark where "assetId" = donor.id and inference is null order by "landmarkId")
+    )::text, 0)), 0)::text as hash
+    from asset as donor
+    inner join asset_exif as donor_exif on donor_exif."assetId" = donor.id
+    where ${landmarkInferenceEligible('donor')}
+      and donor_exif.latitude is not null and donor_exif.longitude is not null`.execute(db);
+  return `${LANDMARK_INFERENCE_RULES}:${rows[0].donors}:${rows[0].hash}`;
+};
+
+/**
+ * Predictions are associations only: no EXIF, sidecars, originals or network requests are involved.
+ * A pass over the whole library starts behind `pass.after` and names the last photo of each page it finishes.
+ */
+export const inferLandmarks = async (
+  db: Kysely<DB>,
+  assetId?: string,
+  pass?: { after?: string; onPage: (after: string) => Promise<void> },
+): Promise<void> => {
   // Owners who have at least one eligible geotagged photo matched to a real landmark can donate places;
   // assets of other owners only need a per-asset transaction if that owner still has stale inferred rows to clear.
   const donorOwnerRows = await db
@@ -42,7 +72,7 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
     .execute();
   const staleOwners = new Set(staleOwnerRows.map(({ ownerId }) => ownerId));
 
-  let after = '';
+  let after = pass?.after ?? '';
   for (;;) {
     jobSignal()?.throwIfAborted();
     const targets = await db
@@ -72,6 +102,7 @@ export const inferLandmarks = async (db: Kysely<DB>, assetId?: string): Promise<
     }
     if (targets.length < 100 || assetId) return;
     after = targets.at(-1)!.id;
+    await pass?.onPage(after);
   }
 };
 
@@ -203,7 +234,7 @@ const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
       if (embedding) {
         await sql`set local hnsw.ef_search = 100`.execute(tx);
         await sql`set local hnsw.iterative_scan = strict_order`.execute(tx);
-        const neighbours = await donors
+        const nearest = donors
           .innerJoin('smart_search', 'smart_search.assetId', 'donor.id')
           .where('smart_search.producerModelKey', 'in', [...equivalentDesktopModelKeys(embedding.producerModelKey!)])
           .where('donor.checksum', '!=', target.checksum)
@@ -217,9 +248,14 @@ const inferOne = async (db: Kysely<DB>, id: string): Promise<void> => {
             ),
           )
           .orderBy('distance')
-          .orderBy('donor.id')
-          .limit(20)
-          .execute();
+          .orderBy('donor.id');
+        // FL-2473: only the three closest different files count. Asked for twenty, the planner compared a photo
+        // with every located photo in the library, on three processes, for owners holding a small share of them;
+        // asked for three it walks the vector index. Twenty are for when two of the three are one file.
+        let neighbours = await nearest.limit(3).execute();
+        if (new Set(neighbours.map(({ checksum }) => checksum.toString('hex'))).size < neighbours.length) {
+          neighbours = await nearest.limit(20).execute();
+        }
         const seen = new Set<string>();
         const independent = neighbours.filter(({ checksum }) => {
           const key = checksum.toString('hex');

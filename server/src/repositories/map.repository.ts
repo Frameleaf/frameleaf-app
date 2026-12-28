@@ -17,7 +17,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetType, AssetVisibility, LibraryScope, StorageFolder, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
-import { inferLandmarks } from 'src/repositories/landmark-inference.js';
+import { inferLandmarks, landmarkDonorSignature } from 'src/repositories/landmark-inference.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -467,8 +467,13 @@ export class MapRepository {
   }
 
   /** Runs local landmark inference for one asset or a bounded background slice. */
-  inferLandmarks(assetId?: string): Promise<void> {
-    return inferLandmarks(this.db, assetId);
+  inferLandmarks(assetId?: string, pass?: Parameters<typeof inferLandmarks>[2]): Promise<void> {
+    return inferLandmarks(this.db, assetId, pass);
+  }
+
+  /** Changes when a located photo that may lend its place to others does: see `landmarkDonorSignature`. */
+  landmarkDonorSignature(): Promise<string> {
+    return landmarkDonorSignature(this.db);
   }
 
   /** Returns located markers inside an album respecting album, locked, and hidden-content visibility. */

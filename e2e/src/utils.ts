@@ -171,6 +171,7 @@ const RESETTABLE_METADATA_KEYS = [
   'identical-files',
   'integrity-check-runs',
   'integrity-checksum-checkpoint',
+  'landmark-inference-state',
   'locked-detections-state',
   'maintenance-mode',
   'memories-state',

@@ -1770,6 +1770,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
     restoring?: boolean;
   };
   [SystemMetadataKey.MemoriesState]: MemoriesState;
+  [SystemMetadataKey.LandmarkInferenceState]: { signature: string; after?: string };
   [SystemMetadataKey.VersionCheckState]: VersionCheckMetadata;
 
   // Frameleaf Cloud link, identity, licensing, billing & mail

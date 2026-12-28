@@ -572,6 +572,9 @@ export class MetadataService extends BaseService {
     const { reverseGeocoding } = await this.getConfig({ withCache: true });
     if (reverseGeocoding.enabled) {
       await this.jobRepository.queue({ name: JobName.LandmarkInfer, ...(id && { data: { id, trigger: 'metadata' } }) });
+    } else {
+      // FL-2473: nothing follows a photo up while landmarks are off, so the next pass looks at every photo
+      await this.systemMetadataRepository.delete(SystemMetadataKey.LandmarkInferenceState);
     }
   }
 
@@ -602,7 +605,25 @@ export class MetadataService extends BaseService {
     if (!reverseGeocoding.enabled) {
       return JobStatus.Skipped;
     }
-    await this.mapRepository.inferLandmarks(id);
+    if (id) {
+      await this.mapRepository.inferLandmarks(id);
+      return JobStatus.Success;
+    }
+    // FL-2473: the pass over the whole library is asked for at every start and every night. It took two days on
+    // 890,000 photos and always began again at the first, so it never finished and never stopped. It now runs
+    // only when a located photo has changed since the last pass finished, and goes on from where it was stopped.
+    const key = SystemMetadataKey.LandmarkInferenceState;
+    const signature = await this.mapRepository.landmarkDonorSignature();
+    const last = await this.systemMetadataRepository.get(key);
+    const same = last?.signature === signature;
+    if (same && last?.after === undefined) {
+      return JobStatus.Skipped;
+    }
+    await this.mapRepository.inferLandmarks(undefined, {
+      after: same ? last?.after : undefined,
+      onPage: (after) => this.systemMetadataRepository.set(key, { signature, after }),
+    });
+    await this.systemMetadataRepository.set(key, { signature });
     return JobStatus.Success;
   }
 

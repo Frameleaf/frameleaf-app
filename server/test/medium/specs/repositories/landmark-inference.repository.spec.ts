@@ -339,4 +339,38 @@ describe('landmarks inferred from local photos (FL-358)', () => {
     );
     expect(completed).toBe(101);
   });
+
+  it('takes a stopped pass up behind the photo it reached (FL-2473)', async () => {
+    for (let index = 0; index < 101; index++) await makeAsset({ minute: index });
+    const reached: string[] = [];
+    const onPage = (after: string) => Promise.resolve(void reached.push(after));
+    await sut.inferLandmarks(undefined, { onPage });
+    expect(reached).toHaveLength(1);
+    let completed = 0;
+    const progress = (units: number) => void (completed = units);
+    await queueExecution.run({ signal: new AbortController().signal, progress, progressUnits: 0 } as never, () =>
+      sut.inferLandmarks(undefined, { after: reached[0], onPage }),
+    );
+    expect(completed).toBe(1);
+  });
+
+  it('gives the located photos one fingerprint, which changes when one of them does and only then (FL-2473)', async () => {
+    const donor = await makeAsset({ located: true });
+    const first = await sut.landmarkDonorSignature();
+    await makeAsset({ minute: 3 });
+    await sut.inferLandmarks();
+    await expect(matches(donor)).resolves.toHaveLength(1);
+    await expect(sut.landmarkDonorSignature()).resolves.toBe(first);
+
+    await db.updateTable('asset_exif').set({ latitude: 40 }).where('assetId', '=', donor).execute();
+    const moved = await sut.landmarkDonorSignature();
+    expect(moved).not.toBe(first);
+
+    await embed(donor);
+    const embedded = await sut.landmarkDonorSignature();
+    expect(embedded).not.toBe(moved);
+
+    await db.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', donor).execute();
+    await expect(sut.landmarkDonorSignature()).resolves.not.toBe(embedded);
+  });
 });
