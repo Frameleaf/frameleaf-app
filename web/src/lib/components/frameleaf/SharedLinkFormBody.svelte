@@ -170,9 +170,6 @@
     return { ids: target?.assetIds ?? [], count: target?.assetIds?.length ?? 0 };
   });
   const previewIds = $derived(shared.ids);
-  /** What the albums its maker put in a shared space hold. ponytail: an item in two of them counts twice. */
-  let spaceItems = $state(0);
-  const itemCount = $derived(shared.count + (!link && includeSubAlbums ? spaceItems : 0));
   const name = $derived(target?.name ?? (link?.album ? link.album.albumName : ''));
   const ids = $props.id();
 
@@ -185,6 +182,9 @@
   // FL-826: the owner can limit photo downloads through the link to web size.
   let webSizeOnly = $state(false);
   let includeSubAlbums = $state(false);
+  /** What the albums its maker put in a shared space hold. ponytail: an item in two of them counts twice. */
+  let spaceItems = $state(0);
+  const itemCount = $derived(shared.count + (!link && includeSubAlbums ? spaceItems : 0));
   let descendantCount = $state(0);
   let descendantRequest = 0;
   let allowUpload = $state(false);
