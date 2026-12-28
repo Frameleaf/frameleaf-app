@@ -87,6 +87,7 @@ import { SessionRepository } from 'src/repositories/session.repository.js';
 import { SharedLinkAssetRepository } from 'src/repositories/shared-link-asset.repository.js';
 import { SharedLinkRepository } from 'src/repositories/shared-link.repository.js';
 import { SmartAlbumRepository } from 'src/repositories/smart-album.repository.js';
+import { SpeechRepository } from 'src/repositories/speech.repository.js';
 import { StackRepository } from 'src/repositories/stack.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
@@ -437,6 +438,10 @@ export class MediumTestContext<S extends ClassConstructor<typeof BaseService> = 
         }
         case PasskeyRepository: {
           Object.assign(this.sut, { [key]: new PasskeyRepository(this.database) });
+          break;
+        }
+        case SpeechRepository: {
+          Object.assign(this.sut, { [key]: new SpeechRepository(this.database) });
           break;
         }
       }

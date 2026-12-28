@@ -68544,6 +68544,62 @@
         "x-frameleaf-permission": "asset.read"
       }
     },
+    "/search/everywhere": {
+      "post": {
+        "description": "Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.",
+        "operationId": "searchEverywhere",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EverywhereSearchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EverywhereSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Search everywhere",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/search/explore": {
       "get": {
         "description": "Retrieve data for the explore section, such as popular people and places.",
@@ -131710,6 +131766,123 @@
         ],
         "type": "object"
       },
+      "EverywhereSearchDto": {
+        "properties": {
+          "cursor": {
+            "description": "`nextCursor` of the page before, with the same request. When the search changed, or a kind the first page searched no longer answers, the response is 409 with code search_cursor_stale: start again without it",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/SearchFilter",
+            "description": "Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out"
+          },
+          "foundIn": {
+            "description": "Return only photos found in one of these. Counts are still given for every kind",
+            "items": {
+              "$ref": "#/components/schemas/SearchMatchKind"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "imageEnrichment": {
+            "$ref": "#/components/schemas/ImageEnrichmentFilter"
+          },
+          "language": {
+            "description": "Search language code",
+            "type": "string"
+          },
+          "libraryScope": {
+            "$ref": "#/components/schemas/LibraryViewScope"
+          },
+          "query": {
+            "description": "The words to look for",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "size": {
+            "default": 100,
+            "description": "Number of results to return",
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "suppressedOnly": {
+            "description": "Return only suppressed content. Requires an elevated session.",
+            "type": "boolean"
+          },
+          "withExif": {
+            "description": "Include EXIF data in response",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "EverywhereSearchItemDto": {
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetResponseDto"
+          },
+          "matches": {
+            "description": "Every kind this one was found in, with what was found",
+            "items": {
+              "$ref": "#/components/schemas/SearchMatchDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset",
+          "matches"
+        ],
+        "type": "object"
+      },
+      "EverywhereSearchResponseDto": {
+        "properties": {
+          "capped": {
+            "description": "There may be more than `total`: show it as \"or more\"",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Close matches for what a photo shows first, then names and places, then looser matches, then the rest, newest first",
+            "items": {
+              "$ref": "#/components/schemas/EverywhereSearchItemDto"
+            },
+            "type": "array"
+          },
+          "kinds": {
+            "description": "Every kind, once",
+            "items": {
+              "$ref": "#/components/schemas/SearchMatchKindResultDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Cursor for the next page of results",
+            "nullable": true,
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos and videos found, each counted once, in `foundIn` when it is given",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "capped",
+          "items",
+          "kinds",
+          "nextCursor",
+          "total"
+        ],
+        "type": "object"
+      },
       "ExifResponseDto": {
         "description": "EXIF response",
         "properties": {
@@ -149488,6 +149661,14 @@
         ],
         "type": "object"
       },
+      "LookDesign": {
+        "description": "The web app design: classic, or v2 for Frameleaf 2.0",
+        "enum": [
+          "classic",
+          "v2"
+        ],
+        "type": "string"
+      },
       "LookParameters": {
         "properties": {
           "intensity": {
@@ -149509,6 +149690,66 @@
           "name"
         ],
         "type": "object"
+      },
+      "LookResponse": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/LookDesign"
+          },
+          "used": {
+            "description": "The workspaces this account has opened",
+            "items": {
+              "$ref": "#/components/schemas/LookWorkspace"
+            },
+            "type": "array"
+          },
+          "view": {
+            "$ref": "#/components/schemas/LookView"
+          }
+        },
+        "required": [
+          "design",
+          "used",
+          "view"
+        ],
+        "type": "object"
+      },
+      "LookUpdate": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/LookDesign"
+          },
+          "used": {
+            "description": "The workspaces this account has opened. They join the Everyday menu",
+            "items": {
+              "$ref": "#/components/schemas/LookWorkspace"
+            },
+            "maxItems": 3,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "view": {
+            "$ref": "#/components/schemas/LookView"
+          }
+        },
+        "type": "object"
+      },
+      "LookView": {
+        "description": "The Frameleaf 2.0 view: everyday, or advanced",
+        "enum": [
+          "everyday",
+          "advanced"
+        ],
+        "type": "string"
+      },
+      "LookWorkspace": {
+        "description": "A workspace",
+        "enum": [
+          "boards",
+          "studio",
+          "clients"
+        ],
+        "type": "string"
       },
       "LostOriginalDto": {
         "properties": {
@@ -196158,6 +196399,84 @@
         ],
         "type": "object"
       },
+      "SearchMatchDto": {
+        "properties": {
+          "endMs": {
+            "description": "Spoken words: when they end in the video",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SearchMatchKind"
+          },
+          "startMs": {
+            "description": "Spoken words: when they start in the video",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "description": "What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SearchMatchKind": {
+        "description": "Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits",
+        "enum": [
+          "shows",
+          "names",
+          "places",
+          "text",
+          "spoken",
+          "fileName",
+          "description",
+          "camera"
+        ],
+        "type": "string"
+      },
+      "SearchMatchKindResultDto": {
+        "properties": {
+          "capped": {
+            "description": "What photos show is counted up to 1000: there are more, so show \"or more\"",
+            "type": "boolean"
+          },
+          "count": {
+            "description": "Photos and videos found this way, whatever `foundIn` says",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SearchMatchKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SearchMatchStatus"
+          }
+        },
+        "required": [
+          "capped",
+          "count",
+          "kind",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SearchMatchStatus": {
+        "description": "`ready`: searched. `preparing`: still being prepared, so results may be missing. `off`: turned off, so only what was read before is searched, if anything. `unavailable`: could not be searched just now",
+        "enum": [
+          "ready",
+          "preparing",
+          "off",
+          "unavailable"
+        ],
+        "type": "string"
+      },
       "SearchOrder": {
         "properties": {
           "direction": {
@@ -219194,6 +219513,15 @@
             "description": "Whether privacy.suppression names the account's Locked people, pets and tags. False when they were blanked (a session that is not unlocked, or an administrator); such rules must never be edited and saved back (FL-67)",
             "type": "boolean"
           },
+          "look": {
+            "$ref": "#/components/schemas/LookResponse",
+            "x-frameleaf-history": [
+              {
+                "version": "v3.5.0",
+                "state": "Added"
+              }
+            ]
+          },
           "memories": {
             "$ref": "#/components/schemas/MemoriesResponse"
           },
@@ -219370,6 +219698,15 @@
           },
           "lockedPin": {
             "$ref": "#/components/schemas/LockedPinUpdate"
+          },
+          "look": {
+            "$ref": "#/components/schemas/LookUpdate",
+            "x-frameleaf-history": [
+              {
+                "version": "v3.5.0",
+                "state": "Added"
+              }
+            ]
           },
           "memories": {
             "$ref": "#/components/schemas/MemoriesUpdate"

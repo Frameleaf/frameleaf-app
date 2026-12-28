@@ -13,6 +13,7 @@ const repository = resolve(import.meta.dirname, "..");
 // The files that define the tokens themselves.
 const tokenFiles = new Set([
   "web/src/lib/frameleaf/tokens.css",
+  "web/src/lib/frameleaf/look2.css",
   "web/src/lib/frameleaf/base.css",
   "web/src/app.css",
 ]);

@@ -810,3 +810,34 @@ describe('top navigation visibility preferences', () => {
     });
   });
 });
+
+describe('look preferences (Frameleaf 2.0)', () => {
+  it('starts in the classic design with the Everyday view and nothing opened', () => {
+    expect(mapPreferences(getPreferences([])).look).toEqual({ design: 'classic', view: 'everyday', used: [] });
+  });
+
+  it('stores only what differs from the defaults, and an update leaves the other choices alone', () => {
+    const chosen = mergePreferences(getPreferences([]), { look: { design: 'v2', used: ['studio'] } }, 'user');
+    expect(getPreferencesPartial(chosen)).toEqual({ look: { design: 'v2', used: ['studio'] } });
+
+    const advanced = mergePreferences(chosen, { look: { view: 'advanced' } }, 'user');
+    expect(advanced.look).toEqual({ design: 'v2', view: 'advanced', used: ['studio'] });
+  });
+
+  it('does not change which workspaces the top bar shows', () => {
+    const chosen = mergePreferences(
+      getPreferences([]),
+      { topNav: { studio: false }, look: { used: ['studio'] } },
+      'user',
+    );
+    expect(chosen.topNav.studio).toBe(false);
+  });
+
+  it('refuses an unknown design and a repeated workspace', () => {
+    expect(UserPreferencesUpdateDto.schema.safeParse({ look: { design: 'v3' } }).success).toBe(false);
+    expect(UserPreferencesUpdateDto.schema.safeParse({ look: { used: ['studio', 'studio'] } }).success).toBe(false);
+    expect(UserPreferencesUpdateDto.schema.safeParse({ look: { view: 'advanced', used: ['boards'] } }).success).toBe(
+      true,
+    );
+  });
+});

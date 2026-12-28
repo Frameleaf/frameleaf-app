@@ -265,7 +265,7 @@
     .px-8,
     .px-10
   ) {
-  border-radius: var(--fl-radius-control);
+  border-radius: var(--fl-shape-choice, var(--fl-radius-control));
 }
 
 .dark

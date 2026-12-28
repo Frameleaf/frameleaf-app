@@ -1458,6 +1458,28 @@
     "minimum": 5,
     "maximum": 60
   },
+  "preferences.look.design": {
+    "type": "string",
+    "enum": [
+      "classic",
+      "v2"
+    ]
+  },
+  "preferences.look.used": {
+    "type": "array",
+    "itemEnum": [
+      "boards",
+      "studio",
+      "clients"
+    ]
+  },
+  "preferences.look.view": {
+    "type": "string",
+    "enum": [
+      "everyday",
+      "advanced"
+    ]
+  },
   "preferences.memories.autoMovies": {
     "type": "boolean"
   },

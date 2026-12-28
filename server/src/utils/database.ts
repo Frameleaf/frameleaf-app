@@ -1033,6 +1033,14 @@ function communityPredicates(
   ];
 }
 
+/** The photo of `asset_exif` was taken inside `user_place`. */
+export const insideUserPlace = sql<SqlBool>`(
+  earth_box(ll_to_earth_public(user_place.latitude, user_place.longitude), user_place."radiusMeters")
+    @> ll_to_earth_public(asset_exif.latitude, asset_exif.longitude)
+  and earth_distance(
+    ll_to_earth_public(user_place.latitude, user_place.longitude),
+    ll_to_earth_public(asset_exif.latitude, asset_exif.longitude)) <= user_place."radiusMeters")`;
+
 function namedPlaceIdsPredicates(
   eb: AssetExpressionBuilder,
   filter: IdsFilter | undefined,
@@ -1046,15 +1054,7 @@ function namedPlaceIdsPredicates(
       .selectFrom('user_place')
       .where('user_place.ownerId', '=', viewerId ?? '')
       .where('user_place.id', '=', anyUuid(ids))
-      .where(
-        sql<SqlBool>`earth_box(ll_to_earth_public(user_place.latitude, user_place.longitude), user_place."radiusMeters")
-          @> ll_to_earth_public(asset_exif.latitude, asset_exif.longitude)`,
-      )
-      .where(
-        sql<SqlBool>`earth_distance(
-          ll_to_earth_public(user_place.latitude, user_place.longitude),
-          ll_to_earth_public(asset_exif.latitude, asset_exif.longitude)) <= user_place."radiusMeters"`,
-      );
+      .where(insideUserPlace);
 
   return idsPredicates(eb, filter, {
     matchesAny: (ids) => (viewerId ? eb.exists(byPlace(ids).select('user_place.id')) : eb.lit(false)),
@@ -1190,6 +1190,14 @@ type PatternStringColumn =
   | 'asset.originalFileName'
   | 'asset.originalPath';
 
+/** Contains this text, whatever its case and accents. */
+export const containsText = (target: Expression<unknown>, value: string) =>
+  sql<SqlBool>`f_unaccent(${target}) ilike ('%' || ${escapedLikeText(value)} || '%')`;
+
+/** Text read from a photo has these words, give or take a misread letter. */
+export const hasReadText = (target: Expression<unknown>, words: string) =>
+  sql<SqlBool>`f_unaccent(${target}) %>> f_unaccent(${tokenizeForSearch(words).join(' ')})`;
+
 function stringPatternPredicates(
   eb: AssetExpressionBuilder,
   column: PatternStringColumn,
@@ -1201,7 +1209,7 @@ function stringPatternPredicates(
   const target = column === 'asset.originalPath' ? displayPathSql() : sql.ref(column);
   const clauses = comparisonPredicates(eb, target, filter);
   if (filter.like !== undefined) {
-    clauses.push(sql<SqlBool>`f_unaccent(${target}) ilike ('%' || ${escapedLikeText(filter.like)} || '%')`);
+    clauses.push(containsText(target, filter.like));
   }
   if (filter.notLike !== undefined) {
     clauses.push(
@@ -1324,7 +1332,7 @@ function branchPredicates(
   paletteViewerId: string | null | undefined = privateViewerId,
 ): Expression<SqlBool>[] {
   const { encodedVideoPath } = branch;
-  const ocrTokens = branch.ocr ? tokenizeForSearch(branch.ocr.matches).join(' ') : undefined;
+  const ocrWords = branch.ocr?.matches;
 
   return [
     ...(branch.text
@@ -1370,20 +1378,20 @@ function branchPredicates(
     ...stringPatternPredicates(eb, 'asset_exif.artist', branch.artist),
     ...stringPatternPredicates(eb, 'asset.originalFileName', branch.originalFileName),
     ...stringPatternPredicates(eb, 'asset.originalPath', branch.originalPath),
-    ...(ocrTokens !== undefined
+    ...(ocrWords !== undefined
       ? [
           eb.or([
             eb.exists(
               eb
                 .selectFrom('ocr_search')
                 .whereRef('ocr_search.assetId', '=', 'asset.id')
-                .where(sql<SqlBool>`f_unaccent(ocr_search.text) %>> f_unaccent(${ocrTokens})`),
+                .where(hasReadText(sql.ref('ocr_search.text'), ocrWords)),
             ),
             eb.exists(
               eb
                 .selectFrom('asset_print_back')
                 .whereRef('asset_print_back.frontAssetId', '=', 'asset.id')
-                .where(sql<SqlBool>`f_unaccent(asset_print_back."searchText") %>> f_unaccent(${ocrTokens})`),
+                .where(hasReadText(sql.ref('asset_print_back.searchText'), ocrWords)),
             ),
           ]),
         ]

@@ -21,6 +21,8 @@ import { PersonResponseDto } from 'src/dtos/person.dto.js';
 import {
   AskSearchDto,
   AskSearchResponseDto,
+  EverywhereSearchDto,
+  EverywhereSearchResponseDto,
   LargeAssetSearchDto,
   MetadataSearchDto,
   PlacesResponseDto,
@@ -146,6 +148,19 @@ export class SearchController {
   // ---------------------------------------------------------------------------
   // Semantic & Natural Language Search
   // ---------------------------------------------------------------------------
+
+  @Post('everywhere')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Search everywhere',
+    description:
+      'Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  searchEverywhere(@Auth() auth: AuthDto, @Body() body: EverywhereSearchDto): Promise<EverywhereSearchResponseDto> {
+    return this.searchService.searchEverywhere(auth, body);
+  }
 
   @Post('smart')
   @Authenticated({ permission: Permission.AssetRead })

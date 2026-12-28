@@ -425,6 +425,9 @@ import type {
   LoginPageMessageFormat,
   LogoPosition,
   LogoVariant,
+  LookDesign,
+  LookView,
+  LookWorkspace,
   MachineLearningHardwareAcceleration,
   MailConnectionStatus,
   MailSignInProvider,
@@ -663,6 +666,8 @@ import type {
   SearchAskMode,
   SearchFacetField,
   SearchHistogramGranularity,
+  SearchMatchKind,
+  SearchMatchStatus,
   SearchOrderField,
   SearchSuggestionType,
   Selection,
@@ -6041,6 +6046,7 @@ export type UserPreferencesResponseDto = {
   lockedPin?: LockedPinResponse;
   /** Whether privacy.suppression names the account's Locked people, pets and tags. False when they were blanked (a session that is not unlocked, or an administrator); such rules must never be edited and saved back (FL-67) */
   lockedRulesRevealed: boolean;
+  look?: LookResponse;
   memories: MemoriesResponse;
   notifications?: {
     devices?: ({
@@ -6216,6 +6222,13 @@ export type LibraryViewResponse = {
 export type LockedPinResponse = {
   /** How long Locked photos stay open after the PIN unlocks them, in minutes */
   relockMinutes: number;
+};
+
+export type LookResponse = {
+  design: LookDesign;
+  /** The workspaces this account has opened */
+  used: LookWorkspace[];
+  view: LookView;
 };
 
 export type MemoriesResponse = {
@@ -6407,6 +6420,7 @@ export type UserPreferencesUpdateDto = {
   folders?: FoldersUpdate;
   libraryView?: LibraryViewUpdate;
   lockedPin?: LockedPinUpdate;
+  look?: LookUpdate;
   memories?: MemoriesUpdate;
   /** Origin-server system notification language: account locale and optional session-specific device overrides. Save devices as a whole list with expectedRevision. */
   notifications?: {
@@ -6585,6 +6599,13 @@ export type LibraryViewUpdate = {
 export type LockedPinUpdate = {
   /** How long Locked photos stay open after the PIN unlocks them: 5, 15 or 60 minutes */
   relockMinutes?: number;
+};
+
+export type LookUpdate = {
+  design?: LookDesign;
+  /** The workspaces this account has opened. They join the Everyday menu */
+  used?: LookWorkspace[];
+  view?: LookView;
 };
 
 export type MemoriesUpdate = {
@@ -25002,6 +25023,65 @@ export type SearchCityCountResponseDto = {
   city: string;
   /** Number of timeline photos and videos in this city */
   count: number;
+};
+
+export type EverywhereSearchDto = {
+  /** `nextCursor` of the page before, with the same request. When the search changed, or a kind the first page searched no longer answers, the response is 409 with code search_cursor_stale: start again without it */
+  cursor?: string;
+  /** Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out */
+  filter?: SearchFilter;
+  /** Return only photos found in one of these. Counts are still given for every kind */
+  foundIn?: SearchMatchKind[];
+  imageEnrichment?: ImageEnrichmentFilter;
+  /** Search language code */
+  language?: string;
+  libraryScope?: LibraryViewScope;
+  /** The words to look for */
+  query: string;
+  /** Number of results to return */
+  size?: number;
+  /** Return only suppressed content. Requires an elevated session. */
+  suppressedOnly?: boolean;
+  /** Include EXIF data in response */
+  withExif?: boolean;
+};
+
+export type EverywhereSearchResponseDto = {
+  /** There may be more than `total`: show it as "or more" */
+  capped: boolean;
+  /** Close matches for what a photo shows first, then names and places, then looser matches, then the rest, newest first */
+  items: EverywhereSearchItemDto[];
+  /** Every kind, once */
+  kinds: SearchMatchKindResultDto[];
+  /** Cursor for the next page of results */
+  nextCursor: string | null;
+  /** Photos and videos found, each counted once, in `foundIn` when it is given */
+  total: number;
+};
+
+export type EverywhereSearchItemDto = {
+  asset: AssetResponseDto;
+  /** Every kind this one was found in, with what was found */
+  matches: SearchMatchDto[];
+};
+
+export type SearchMatchDto = {
+  /** Spoken words: when they end in the video */
+  endMs?: number;
+  kind: SearchMatchKind;
+  /** Spoken words: when they start in the video */
+  startMs?: number;
+  /** What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows */
+  text?: string;
+};
+
+export type SearchMatchKindResultDto = {
+  /** What photos show is counted up to 1000: there are more, so show "or more" */
+  capped: boolean;
+  /** Photos and videos found this way, whatever `foundIn` says */
+  count: number;
+  kind: SearchMatchKind;
+  status: SearchMatchStatus;
 };
 
 export type SearchExploreResponseDto = {

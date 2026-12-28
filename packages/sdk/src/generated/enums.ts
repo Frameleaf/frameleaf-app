@@ -1667,6 +1667,25 @@ export enum DisplayHourCycle {
   H23 = "h23",
 }
 
+/** The web app design: classic, or v2 for Frameleaf 2.0 */
+export enum LookDesign {
+  Classic = "classic",
+  V2 = "v2",
+}
+
+/** A workspace */
+export enum LookWorkspace {
+  Boards = "boards",
+  Studio = "studio",
+  Clients = "clients",
+}
+
+/** The Frameleaf 2.0 view: everyday, or advanced */
+export enum LookView {
+  Everyday = "everyday",
+  Advanced = "advanced",
+}
+
 export enum SuppressionScope {
   Owned = "owned",
   Visible = "visible",
@@ -5911,6 +5930,26 @@ export enum SearchOrderField {
 export enum SearchAskMode {
   Smart = "smart",
   Metadata = "metadata",
+}
+
+/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits */
+export enum SearchMatchKind {
+  Shows = "shows",
+  Names = "names",
+  Places = "places",
+  Text = "text",
+  Spoken = "spoken",
+  FileName = "fileName",
+  Description = "description",
+  Camera = "camera",
+}
+
+/** `ready`: searched. `preparing`: still being prepared, so results may be missing. `off`: turned off, so only what was read before is searched, if anything. `unavailable`: could not be searched just now */
+export enum SearchMatchStatus {
+  Ready = "ready",
+  Preparing = "preparing",
+  Off = "off",
+  Unavailable = "unavailable",
 }
 
 export enum SearchFacetField {

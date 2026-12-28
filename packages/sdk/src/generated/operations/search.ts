@@ -29,6 +29,8 @@ import type {
   AssistantAskDto,
   AssistantAskResponseDto,
   AssistantSwitchBackDto,
+  EverywhereSearchDto,
+  EverywhereSearchResponseDto,
   LibraryItemSearchDto,
   LibraryItemSearchResponseDto,
   MetadataSearchDto,
@@ -212,6 +214,22 @@ export function getCityAssetCounts(opts?: RequestOpts) {
   }>("/search/cities/counts", {
     ...opts,
   }));
+}
+
+/** Search everywhere */
+export function searchEverywhere({
+  everywhereSearchDto,
+}: {
+  everywhereSearchDto: EverywhereSearchDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: EverywhereSearchResponseDto;
+  }>("/search/everywhere", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: everywhereSearchDto,
+  })));
 }
 
 /** Retrieve explore data */

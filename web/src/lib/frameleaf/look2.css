@@ -1,0 +1,256 @@
+/*
+ * Frameleaf 2.0: the second look, beside the tokens in ./tokens.css. `<html data-look="2">` turns it on
+ * (./look.svelte.ts, and app.html before the first paint) and nothing here matches without it, so the
+ * classic look never changes. Values follow the 2.0 prototype; tokens.spec.ts holds both looks to the
+ * same contrast rules. The outline colour is stronger than the prototype's, which fell short of 3:1.
+ */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B0, U+B4, U+B6-B8, U+BA-BB, U+BF-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC,
+    U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
+    U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-137,
+    U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-161, U+164-165, U+16A-17E, U+1CD-1CE, U+218-21B, U+237,
+    U+2C7, U+2DD, U+300-301, U+303-304, U+308, U+1E80-1E85, U+1E9E, U+1EF2-1EF3;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-extra-400-normal.woff2') format('woff2');
+  unicode-range: U+2D8-2D9, U+2DB, U+302, U+306-307, U+30A-30C, U+312, U+326-328, U+2030, U+2190, U+2192, U+2194-2199;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-500-normal.woff2') format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B0, U+B4, U+B6-B8, U+BA-BB, U+BF-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC,
+    U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
+    U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range:
+    U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-137,
+    U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-161, U+164-165, U+16A-17E, U+1CD-1CE, U+218-21B, U+237,
+    U+2C7, U+2DD, U+300-301, U+303-304, U+308, U+1E80-1E85, U+1E9E, U+1EF2-1EF3;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-extra-500-normal.woff2') format('woff2');
+  unicode-range: U+2D8-2D9, U+2DB, U+302, U+306-307, U+30A-30C, U+312, U+326-328, U+2030, U+2190, U+2192, U+2194-2199;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-600-normal.woff2') format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B0, U+B4, U+B6-B8, U+BA-BB, U+BF-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC,
+    U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
+    U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-ext-600-normal.woff2') format('woff2');
+  unicode-range:
+    U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-137,
+    U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-161, U+164-165, U+16A-17E, U+1CD-1CE, U+218-21B, U+237,
+    U+2C7, U+2DD, U+300-301, U+303-304, U+308, U+1E80-1E85, U+1E9E, U+1EF2-1EF3;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-extra-600-normal.woff2') format('woff2');
+  unicode-range: U+2D8-2D9, U+2DB, U+302, U+306-307, U+30A-30C, U+312, U+326-328, U+2030, U+2190, U+2192, U+2194-2199;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B0, U+B4, U+B6-B8, U+BA-BB, U+BF-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC,
+    U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122,
+    U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-137,
+    U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-161, U+164-165, U+16A-17E, U+1CD-1CE, U+218-21B, U+237,
+    U+2C7, U+2DD, U+300-301, U+303-304, U+308, U+1E80-1E85, U+1E9E, U+1EF2-1EF3;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('../assets/fonts/InstrumentSans/instrument-sans-extra-700-normal.woff2') format('woff2');
+  unicode-range: U+2D8-2D9, U+2DB, U+302, U+306-307, U+30A-30C, U+312, U+326-328, U+2030, U+2190, U+2192, U+2194-2199;
+}
+
+[data-look='2'].dark,
+[data-look='2'] .fl-media-viewer,
+[data-look='2'] .frameleaf[data-theme='dark'] {
+  --fl-sunken: #0b1115;
+  --fl-canvas: #0b1115;
+  --fl-panel: #111a20;
+  --fl-raised: #1c2830;
+  --fl-hover: #24323b;
+  --fl-overlay: #141d24;
+  --fl-control-track: #18222a;
+  --fl-control-thumb: #f2efea;
+  --fl-tab-on: #24323b;
+  --fl-border: #22303a;
+  --fl-border-strong: #6f818e;
+  --fl-text: #f2efea;
+  --fl-muted: #a6b2bc;
+  --fl-subtle: #8896a1;
+  --fl-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6b2bc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --fl-accent: #48b888;
+  --fl-accent-hover: #62cfa0;
+  --fl-accent-pressed: #3da87a;
+  --fl-accent-strong: #62cfa0;
+  --fl-accent-text: #07130e;
+  /* One green: progress and "complete" were teal. */
+  --fl-teal: #48b888;
+  --fl-teal-text: #07130e;
+  --fl-danger: #f57f7a;
+  --fl-on-material-muted: #d3dae0;
+  --fl-on-material-accent: #8fe3bf;
+}
+[data-look='2']:not(.dark),
+[data-look='2'] .frameleaf[data-theme='light'] {
+  --fl-sunken: #ebe6dd;
+  --fl-canvas: #f5f2ec;
+  --fl-panel: #fbf9f5;
+  --fl-raised: #eae5db;
+  --fl-hover: #e1dbcf;
+  --fl-overlay: #fffdf9;
+  --fl-control-track: #e6e0d5;
+  --fl-control-thumb: #0b1115;
+  --fl-tab-on: #fbf9f5;
+  --fl-border: #ddd6c9;
+  --fl-border-strong: #7a7466;
+  --fl-text: #0b1115;
+  --fl-muted: #4d5a63;
+  --fl-subtle: #5c6871;
+  --fl-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234d5a63' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --fl-accent: #23714f;
+  --fl-accent-hover: #1b5c40;
+  --fl-accent-pressed: #164c35;
+  --fl-accent-strong: #1b5c40;
+  --fl-accent-text: #ffffff;
+  --fl-teal: #23714f;
+  --fl-teal-text: #ffffff;
+  --fl-blue: #1f58d6;
+  --fl-warning: #7a5600;
+  --fl-danger: #b42318;
+  --fl-ai-ink: #5049c9;
+  --fl-on-material-muted: #36434b;
+  --fl-on-material-accent: #0e4a31;
+}
+[data-look='2'],
+[data-look='2'] .fl-media-viewer,
+[data-look='2'] .frameleaf {
+  --fl-radius: 12px;
+  --fl-radius-control: 12px;
+  --fl-radius-control-compact: 10px;
+  --fl-radius-card: 20px;
+  --fl-radius-capsule: 20px;
+  --fl-radius-dialog: 24px;
+  /* The Frameleaf leaf: one tight corner, bottom left. Buttons, chips, cards and small choices. */
+  --fl-shape-button: 999px 999px 999px 8px;
+  --fl-shape-chip: 999px 999px 999px 5px;
+  --fl-shape-card: 24px 24px 24px 6px;
+  --fl-shape-choice: 14px 14px 14px 5px;
+  --fl-font-size: 15px;
+  --fl-font-callout: 14px;
+  --fl-font-small: 13px;
+  --fl-font-micro: 12px;
+  --fl-tracking-micro: 0;
+  --fl-rail-width: 252px;
+  --fl-bar-height: 72px;
+  --fl-gutter: 24px;
+}
+@media (max-width: 700px) {
+  [data-look='2'],
+  [data-look='2'] .fl-media-viewer,
+  [data-look='2'] .frameleaf {
+    --fl-gutter: 16px;
+  }
+}
+/* "Use system font" still wins. */
+[data-look='2']:not([data-font='system']),
+[data-look='2']:not([data-font='system']) .fl-media-viewer,
+[data-look='2']:not([data-font='system']) .frameleaf {
+  --font-sans: 'Instrument Sans', Inter, -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
+  --fl-family-ui: 'Instrument Sans', Inter, -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
+  /* Without this the font draws the x in "7x4a" as a multiplication sign: wrong in addresses and file names. */
+  font-variant-ligatures: no-contextual;
+}
+/* The neutral ramp and corners behind the legacy kit and Tailwind (app.css @theme). */
+[data-look='2'] {
+  --radius-lg: 12px;
+  --radius-xl: 20px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --color-gray-50: #f5f2ec;
+  --color-gray-100: #eae5db;
+  --color-gray-200: #ddd6c9;
+  --color-gray-300: #c6bdad;
+  --color-gray-400: #a6b2bc;
+  --color-gray-500: #5c6871;
+  --color-gray-600: #4d5a63;
+  --color-gray-700: #22303a;
+  --color-gray-800: #1c2830;
+  --color-gray-900: #111a20;
+  --color-gray-950: #0b1115;
+  --color-neutral-50: #f5f2ec;
+  --color-neutral-100: #eae5db;
+  --color-neutral-200: #ddd6c9;
+  --color-neutral-300: #c6bdad;
+  --color-neutral-400: #a6b2bc;
+  --color-neutral-500: #5c6871;
+  --color-neutral-600: #4d5a63;
+  --color-neutral-700: #22303a;
+  --color-neutral-800: #1c2830;
+  --color-neutral-900: #111a20;
+  --color-neutral-950: #0b1115;
+}
