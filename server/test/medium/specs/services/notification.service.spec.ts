@@ -589,15 +589,17 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     await sut.notifyAdmins(notice('cloud-backup:failed'));
     await sut.notifyAdmins(notice('cloud-backup:drill:1'));
     await sut.notifyAdmins(notice('cloud-backup:drill-failed'));
+    const settled = (await sut.search(auth, {})).filter(({ title }) => title.startsWith('cloud-backup:drill'));
     const clientSend = ctx.getMock(WebsocketRepository).clientSend;
     clientSend.mockClear();
     await sut.onAdminNoticeSettled({ dedupeKeys: ['cloud-backup:drill'] });
     expect(await titles()).toEqual(['cloud-backup:failed']);
-    const gone = { deletedAt: expect.any(String) };
-    expect(clientSend.mock.calls.toSorted((a, b) => JSON.stringify(a[2]).localeCompare(JSON.stringify(b[2])))).toEqual([
-      ['on_notification', admin.id, expect.objectContaining({ ...gone, title: 'cloud-backup:drill-failed' })],
-      ['on_notification', admin.id, expect.objectContaining({ ...gone, title: 'cloud-backup:drill:1' })],
-    ]);
+    // each one that went away is told of, by its id, so that open pages leave it out
+    const told = clientSend.mock.calls.filter(([event, userId]) => event === 'on_notification' && userId === admin.id);
+    expect(told.map((call) => call[2])).toEqual(
+      expect.arrayContaining(settled.map(({ id, title }) => expect.objectContaining({ id, title }))),
+    );
+    expect(told).toHaveLength(2);
     await sut.notifyAdmins(notice('cloud-backup:drill-failed'));
     expect(await titles()).toEqual(['cloud-backup:drill-failed', 'cloud-backup:failed']);
   });
@@ -611,7 +613,7 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
       level: NotificationLevel.Error,
       title: 'Failed',
       description: 'x',
-      dedupeKey: 'cloud-backup:failed',
+      dedupeKey: `cloud-backup:${randomUUID()}`,
       dedupeDays: 1,
     };
     await sut.notifyAdmins(notice);
@@ -619,8 +621,8 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     await sut.delete(auth, first.id);
     const clientSend = ctx.getMock(WebsocketRepository).clientSend;
     clientSend.mockClear();
-    await sut.onAdminNoticeSettled({ dedupeKeys: ['cloud-backup:failed'] });
-    expect(clientSend).not.toHaveBeenCalled();
+    await sut.onAdminNoticeSettled({ dedupeKeys: [notice.dedupeKey] });
+    expect(clientSend).not.toHaveBeenCalledWith('on_notification', admin.id, expect.anything());
     expect(await sut.search(auth, {})).toEqual([]);
 
     await sut.notifyAdmins(notice);

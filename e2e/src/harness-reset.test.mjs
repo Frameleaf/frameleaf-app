@@ -357,9 +357,9 @@ test('configuration reset authenticates without existing work, then drains admit
   );
   assert.equal(joinedSignal.aborted, true);
   assert.deepEqual(order, ['owned-admin', 'cleaned-admin', 'restored', 'closed']);
-  // A virtual clock that advances 4 s per queue read reaches the 20 s work budget (24 s owner deadline minus the
-  // 4 s cleanup reserve) on the fifth read; without the reserve the quiesce deadline would run to 24 s. Real
-  // timers keep their full budgets.
+  // A virtual clock that advances 21 s in the configuration reset and 4 s per queue read reaches the 41 s work
+  // budget (45 s owner deadline minus the 4 s cleanup reserve) on the fifth read; without the reserve the quiesce
+  // deadline would run to 45 s. Real timers keep their full budgets.
   let clock = 0;
   t.mock.method(performance, 'now', () => clock);
   const fetchAllQueueStates = bindings.fetchAllQueueStates;
@@ -368,6 +368,7 @@ test('configuration reset authenticates without existing work, then drains admit
     return fetchAllQueueStates();
   };
   bindings.utils.resetAdminConfig = async () => {
+    clock += 21_000;
     unfinished = true;
   };
   bindings.emptyQueue = async () => {};
@@ -376,7 +377,7 @@ test('configuration reset authenticates without existing work, then drains admit
     makeDrain()(async () => assert.fail('unfinished queue reset mutated data'), undefined, true),
     /lastUnfinished=true; lastUnfinishedQueues=metadata/,
   );
-  assert.equal(clock, 20_000, 'the work budget limits the second drain on the fifth queue read');
+  assert.equal(clock, 41_000, 'the work budget limits the second drain on the fifth queue read');
   assert.deepEqual(order, ['owned-admin', 'cleaned-admin', 'restored', 'closed']);
   assert.equal(paused, false);
 });
@@ -843,7 +844,7 @@ test('active-job cancellation retries only confirmed statement-timeout row conte
         },
         databaseUrl: 'synthetic-owned-reset',
         ownedWait: (description, timeout, operation, signal) => {
-          assert.equal(timeout, 24_000);
+          assert.equal(timeout, 45_000);
           return withDeadline(description, timeout, operation, signal);
         },
         withDeadline,

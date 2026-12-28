@@ -33,7 +33,7 @@ import { getActiveForkKyselyDB } from 'test/utils.js';
  * timing is not: opening one month must never read the whole library.
  */
 const LIBRARY_SIZE = SCALE_ITEMS;
-/** The queries one facets request makes. */
+/** The queries one facets request reads with. */
 const FACET_QUERIES = 1;
 
 let db: Kysely<DB>;
@@ -307,8 +307,9 @@ describe('large-library query plans (FL-139)', () => {
         covers: true,
       },
     );
-    // not one query per facet value or per item: a fixed number however large the library
-    expect(captured.length).toBe(FACET_QUERIES);
+    // not one query per facet value or per item: a fixed number however large the library. The transaction that
+    // holds the time limit is not a read
+    expect(captured.filter((query) => /^(with|select)\b/i.test(query.sql.trimStart()))).toHaveLength(FACET_QUERIES);
   });
 
   /**

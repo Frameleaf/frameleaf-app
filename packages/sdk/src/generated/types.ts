@@ -667,11 +667,13 @@ import type {
   SdrToneMapper3,
   SdrToneMapper4,
   SearchAskMode,
+  SearchDescriptionStatus,
   SearchFacetField,
   SearchHistogramGranularity,
   SearchMatchKind,
   SearchMatchStatus,
   SearchOrderField,
+  SearchSensitivity,
   SearchSuggestionType,
   Selection,
   ServerRole,
@@ -12216,6 +12218,8 @@ export type SearchFilter = {
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
+  /** By its description: generated, written by someone, missing, or one that could not be generated */
+  descriptionStatus?: DescriptionStatusFilter;
   /** Video/GIF duration in milliseconds; null for static images */
   durationMs?: NumberFilterNullable;
   encodedVideoPath?: StringFilter;
@@ -12252,6 +12256,8 @@ export type SearchFilter = {
   personIds?: IdsFilter;
   petIds?: IdsFilter;
   rating?: NumberFilterNullable;
+  /** Photos by where they are in the sensitivity review */
+  sensitivity?: SensitivityFilter;
   source?: SourceFilter;
   state?: StringFilterNullable;
   tagIds?: IdsFilter;
@@ -12340,6 +12346,11 @@ export type DateFilter = {
   ne?: string;
 };
 
+export type DescriptionStatusFilter = {
+  any?: SearchDescriptionStatus[];
+  none?: SearchDescriptionStatus[];
+};
+
 export type BoolFilter = {
   eq: boolean;
 };
@@ -12384,6 +12395,8 @@ export type SearchFilterBranch = {
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
+  /** By its description: generated, written by someone, missing, or one that could not be generated */
+  descriptionStatus?: DescriptionStatusFilter;
   /** Video/GIF duration in milliseconds; null for static images */
   durationMs?: NumberFilterNullable;
   encodedVideoPath?: StringFilter;
@@ -12418,6 +12431,8 @@ export type SearchFilterBranch = {
   personIds?: IdsFilter;
   petIds?: IdsFilter;
   rating?: NumberFilterNullable;
+  /** Photos by where they are in the sensitivity review */
+  sensitivity?: SensitivityFilter;
   source?: SourceFilter;
   state?: StringFilterNullable;
   tagIds?: IdsFilter;
@@ -12434,6 +12449,11 @@ export type SearchFilterBranch = {
   visibility?: EnumFilterAssetVisibility;
   /** Source pixel width from metadata */
   width?: NumberFilterNullable;
+};
+
+export type SensitivityFilter = {
+  any?: SearchSensitivity[];
+  none?: SearchSensitivity[];
 };
 
 export type SourceFilter = {
@@ -20108,6 +20128,8 @@ export type PetResponseDto = {
   isFavorite: boolean;
   /** Is hidden */
   isHidden: boolean;
+  /** When the newest of those photos was taken; only in the list of pets */
+  lastSeenAt?: string | null;
   /** Pet name */
   name: string;
   species: PetSpecies;
@@ -20252,6 +20274,24 @@ export type PetCandidateRejectDto = {
   expectedChecksum?: string;
 };
 
+export type PetChangeResponseDto = {
+  /** When the pets were merged or deleted */
+  createdAt: string;
+  /** Change ID */
+  id: string;
+  /** Pets that went away and come back with an undo */
+  pets: ({
+    /** Pet ID */
+    id: string;
+    /** Is hidden */
+    isHidden: boolean;
+    /** Pet name */
+    name: string;
+  })[];
+  /** Pet the others were merged into; null when a pet was deleted */
+  targetId: string | null;
+};
+
 export type PetUpdateDto = {
   /** Pet date of birth */
   birthDate?: string | null;
@@ -20267,6 +20307,8 @@ export type PetUpdateDto = {
 };
 
 export type PetMergeDto = {
+  /** ID to keep this change under, for undoing it: a new one, chosen by the client */
+  changeId?: string;
   /** Pet IDs to merge into this pet */
   ids: string[];
 };
@@ -25511,6 +25553,8 @@ export type SearchFacetsDto = {
   albumIds?: string[];
   /** Filter by city name */
   city?: string | null;
+  /** Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts */
+  collapseStacks?: boolean;
   /** Filter by country name */
   country?: string | null;
   /** Filter by creation date (after) */
@@ -25523,7 +25567,7 @@ export type SearchFacetsDto = {
   facetCovers?: boolean;
   /** Most frequent values per facet (default 10) */
   facetLimit?: number;
-  /** Facets to count, each once (repeats are ignored); every facet when omitted */
+  /** Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds. For an API key, facets it may not read are left out of the answer: people and personCategories need person.read, tags tag.read, albums and albumSubtrees album.read, namedPlaces user.read */
   facets?: SearchFacetField[];
   filter?: SearchFilter;
   imageEnrichment?: ImageEnrichmentFilter;
@@ -25574,10 +25618,12 @@ export type SearchFacetsDto = {
   /** Filter by update date (before) */
   updatedBefore?: string;
   visibility?: AssetVisibility;
+  /** Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides */
+  withPartners?: boolean;
 };
 
 export type SearchFacetsResponseDto = {
-  /** Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses and tags count assets that have a value */
+  /** Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses, tags and the other facets count assets that have a value, and an asset with several counts in each */
   facets: SearchFacetResponseDto[];
   /** Number of assets the search body matches, as POST /search/statistics reports */
   total: number;
@@ -25588,6 +25634,8 @@ export type SearchHistogramDto = {
   albumIds?: string[];
   /** Filter by city name */
   city?: string | null;
+  /** Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts */
+  collapseStacks?: boolean;
   /** Filter by country name */
   country?: string | null;
   /** Filter by creation date (after) */
@@ -25647,6 +25695,8 @@ export type SearchHistogramDto = {
   /** Filter by update date (before) */
   updatedBefore?: string;
   visibility?: AssetVisibility;
+  /** Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides */
+  withPartners?: boolean;
 };
 
 export type SearchHistogramResponseDto = {
@@ -32618,6 +32668,11 @@ export type PetAssetObservationSearchDto = {
 export type PetCandidateSearchDto = {
   /** Number of candidates to return */
   size?: number;
+};
+
+export type PetDeleteDto = {
+  /** ID to keep this change under, for undoing it: a new one, chosen by the client */
+  changeId?: string;
 };
 
 export type PetObservationDeleteDto = {

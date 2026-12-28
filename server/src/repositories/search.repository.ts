@@ -32,6 +32,7 @@ import { deferJobAdoption } from 'src/queue/context.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
 import {
   LANDMARK_COVER_CANDIDATES,
+  type LibraryCounting,
   type MatchedAssetsQuery,
   UNRELATED_DISTANCE_MIN_SAMPLE,
   UNRELATED_DISTANCE_SAMPLE,
@@ -308,7 +309,10 @@ export interface SearchFacetOptions {
   suppressedPersonIds: string[];
   suppressedTagIds: string[];
   suppressedPetIds: string[];
+  suppressedAlbumIds?: string[];
+  lockedAlbums?: boolean;
   covers?: boolean;
+  library?: LibraryCounting;
 }
 
 export type SearchFacetRow = {
@@ -1408,8 +1412,8 @@ export class SearchRepository {
   }
 
   @GenerateSql({ params: [legacySearchExample, SearchHistogramGranularity.Month] })
-  searchHistogram(options: AssetSearchOptions, granularity: SearchHistogramGranularity) {
-    return executeHistogramQuery(this.db, searchAssetBuilderLegacy(this.db, options), granularity);
+  searchHistogram(options: AssetSearchOptions, granularity: SearchHistogramGranularity, library?: LibraryCounting) {
+    return executeHistogramQuery(this.db, searchAssetBuilderLegacy(this.db, options), granularity, library);
   }
 
   @GenerateSql({ params: [{}, v3ScopeExample, SearchHistogramGranularity.Day] })
@@ -1417,11 +1421,13 @@ export class SearchRepository {
     options: AssetSearchBuilderV3Options,
     scope: AssetSearchScope,
     granularity: SearchHistogramGranularity,
+    library?: LibraryCounting,
   ) {
     return executeHistogramQuery(
       this.db,
       searchAssetBuilder(this.db, options, scope) as MatchedAssetsQuery,
       granularity,
+      library,
     );
   }
 
