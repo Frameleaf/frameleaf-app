@@ -14,6 +14,8 @@ import {
   canEdit,
   isOwner,
   canDropOnCollection,
+  canJoinSpace,
+  defaultLook2AlbumView,
   canTakeOut,
   compareAlbums,
   defaultAlbumDirectoryView,
@@ -613,4 +615,70 @@ describe('the directory drawn from the slim list', () => {
     'waits for the full tree when the view needs it: %o',
     (chosen) => expect(laysOutFromRail({ ...defaultAlbumDirectoryView, ...chosen })).toBe(false),
   );
+});
+
+describe('Frameleaf 2.0 albums page (FL-2485)', () => {
+  const theirs = (overrides: Partial<AlbumResponseDto>) =>
+    albumFactory.build({
+      kind: AlbumKind.Album,
+      albumUsers: [
+        { user: jamie, role: AlbumUserRole.Owner },
+        { user: me, role: AlbumUserRole.Editor },
+      ],
+      ...overrides,
+    });
+  const trips = owned({ id: 'trips', albumName: 'Trips', kind: AlbumKind.Collection });
+  const lake = owned({ id: 'lake', albumName: 'Lake', parentId: 'trips', assetCount: 2 });
+  const alone = owned({ id: 'alone', albumName: 'Alone', assetCount: 1 });
+  const jamies = theirs({ id: 'jamies', albumName: 'Jamie’s', assetCount: 1 });
+  const imported = owned({
+    id: 'imported',
+    albumName: 'Imported',
+    assetCount: 1,
+    folderAlbum: { libraryId: 'library', folderPath: '/photos/imported' },
+  });
+  const everything = tree({
+    collections: [{ collection: trips, albums: [lake], albumCount: 1, assetCount: 2 }],
+    albums: [alone, jamies, imported],
+  });
+  const browse = (options: Partial<Parameters<typeof browseAlbumDirectory>[1]> = {}) =>
+    browseAlbumDirectory(everything, { ...defaultLook2AlbumView, inside: null, search: '', userId: 'me', ...options });
+
+  it('groups by whose the albums are and where they came from, and only at the top', () => {
+    expect(browse().groups.map(({ id, albums }) => [id, albums.map((album) => album.id)])).toEqual([
+      ['auto:collections', ['trips']],
+      ['auto:yours', ['alone']],
+      ['auto:shared', ['jamies']],
+      ['auto:folders', ['imported']],
+    ]);
+    expect(browse({ inside: 'trips' }).groups).toHaveLength(1);
+    expect(browse({ search: 'a' }).groups).toHaveLength(1);
+  });
+
+  it('gives each collection its own section on the Collections tab', () => {
+    const { groups, listed } = browse({ filter: 'collections' });
+    expect(groups.map(({ id, albums }) => [id, albums.map((album) => album.id)])).toEqual([
+      ['collection:trips', ['lake']],
+    ]);
+    expect(listed.map(({ id }) => id)).toEqual(['trips', 'lake']);
+  });
+
+  it('keeps the 2.0 choices out of the classic page', () => {
+    expect(normalizeAlbumDirectoryView({ filter: 'collections', group: 'auto' }, true)).toMatchObject({
+      filter: 'collections',
+      group: 'auto',
+    });
+    expect(normalizeAlbumDirectoryView({ filter: 'collections', group: 'auto' })).toMatchObject({
+      filter: 'all',
+      group: 'kind',
+    });
+  });
+
+  it('puts only your own albums in a new shared space, never Locked ones or another space', () => {
+    expect(canJoinSpace(alone, 'me')).toBe(true);
+    expect(canJoinSpace(trips, 'me')).toBe(true);
+    expect(canJoinSpace(jamies, 'me')).toBe(false);
+    expect(canJoinSpace(owned({ isLocked: true }), 'me')).toBe(false);
+    expect(canJoinSpace(owned({ kind: AlbumKind.Space }), 'me')).toBe(false);
+  });
 });

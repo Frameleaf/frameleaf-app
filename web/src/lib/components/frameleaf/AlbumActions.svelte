@@ -336,9 +336,7 @@
     shareManyDialog = { open: true, albums: own, left: albums.length - own.length };
   };
   const onSpaceMade = async (space: AlbumResponseDto, withLink: boolean) => {
-    announce(
-      $t('frameleaf_albums_space_made', { values: { name: nameOf(space), count: shareManyDialog.albums.length } }),
-    );
+    announce($t('frameleaf_albums_space_made', { values: { name: nameOf(space) } }));
     if (withLink) {
       linkDialog = { open: true, album: space };
     }

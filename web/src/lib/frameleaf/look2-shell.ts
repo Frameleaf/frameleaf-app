@@ -2,6 +2,7 @@
  * Frameleaf 2.0's own part of the shell (FL-2481): one chunk, loaded by `look.loadShell()` only when 2.0 is on.
  * The classic components read it through `look.shell`, which is undefined in the classic look.
  */
+import '$lib/frameleaf/look2-sharing.css';
 import '$lib/frameleaf/look2-shell.css';
 
 export { default as Look2Logo } from '$lib/components/frameleaf/look2/Look2Logo.svelte';

@@ -39,7 +39,7 @@
   const names = untrack(() => albums.map(({ albumName }) => albumName || $t('unnamed_album')));
   let name = $state(
     (names.length > 2
-      ? $t('frameleaf_albums_share_name_more', { values: { name: names[0], count: names.length - 1 } })
+      ? `${names[0]} + ${names.length - 1}`
       : new Intl.ListFormat($locale ?? undefined, { type: 'conjunction' }).format(names)
     ).slice(0, NAME_MAX),
   );
@@ -100,11 +100,7 @@
   };
 </script>
 
-<Dialog
-  title={$t('frameleaf_albums_share_many_title', { values: { count: albums.length } })}
-  closeLabel={$t('close')}
-  bind:open
->
+<Dialog title={$t('frameleaf_albums_share_many_title')} closeLabel={$t('close')} bind:open>
   <form
     id={formId}
     class="share"
@@ -127,13 +123,18 @@
     <label class="choice">
       <input type="checkbox" bind:checked={withLink} />
       <span>
-        <strong>{$t('frameleaf_albums_share_make_link')}</strong>
+        <strong>{$t('frameleaf_albums_create_link')}</strong>
         <small>{$t('frameleaf_albums_share_make_link_note')}</small>
       </span>
     </label>
     <fieldset>
       <legend>{$t('frameleaf_album_share_people')}</legend>
-      <input type="search" bind:value={query} placeholder={$t('search_people')} aria-label={$t('search_people')} />
+      <input
+        type="search"
+        bind:value={query}
+        placeholder={$t('frameleaf_spaces_invite_search')}
+        aria-label={$t('frameleaf_spaces_invite_search')}
+      />
       <div class="people">
         {#each matches as user (user.id)}
           <label class="choice">

@@ -47,6 +47,8 @@
    */
   interface Props {
     space: AlbumResponseDto;
+    /** "Comments" in the classic look; 2.0 has a Comments page beside this one, so it is "Activity" there. */
+    title?: string;
     members?: SharedSpaceMemberResponseDto[];
     /** The loader's first page. Null means fetch it here. */
     feed?: SharedSpaceActivityResponseDto | null;
@@ -57,7 +59,7 @@
     onMarked?: (feed: SharedSpaceActivityResponseDto) => void;
   }
 
-  let { space, members = [], feed = null, onClose, onOpenAsset, onMarked }: Props = $props();
+  let { space, title, members = [], feed = null, onClose, onOpenAsset, onMarked }: Props = $props();
 
   let events = $state<SharedSpaceEventResponseDto[]>([]);
   let hasMore = $state(false);
@@ -201,7 +203,7 @@
   <header>
     <div>
       <!-- Owner, 2026-10-16: the panel is "Comments", as its tab says; Activity is the app's own workspace. -->
-      <h2 id="frameleaf-space-activity">{$t('frameleaf_spaces_panel_comments')}</h2>
+      <h2 id="frameleaf-space-activity">{title ?? $t('frameleaf_spaces_panel_comments')}</h2>
       <p class="hint">{$t('frameleaf_spaces_activity_hint')}</p>
     </div>
     <div class="head-actions">

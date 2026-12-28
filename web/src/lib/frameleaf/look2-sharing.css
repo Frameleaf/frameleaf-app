@@ -1,0 +1,397 @@
+/*
+ * Albums, spaces and sharing in Frameleaf 2.0 (FL-2485), over the classic components' own styles: an album's page,
+ * All Shared, a shared space, Shared Links, the pages visitors see and the Family Feed. After the prototype's
+ * `sharing2.css`. Loaded with look2-shell.ts, so the classic look never downloads it. The Albums page itself has its
+ * own file, look2-albums.css.
+ */
+
+/* ---- What the pages share: one large title, quiet lines under it, leaf-shaped buttons and cards ---- */
+:root[data-look='2']
+  :is(
+    .fl2-shared .head,
+    .fl2-shared-space .title-row,
+    .sl-head,
+    .fl2-feed .head,
+    .album-header:not(.boards-page) .title-row
+  )
+  h1 {
+  font-size: clamp(34px, 3.6vw, 48px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+:root[data-look='2'][data-view='advanced']
+  :is(
+    .fl2-shared .head,
+    .fl2-shared-space .title-row,
+    .sl-head,
+    .fl2-feed .head,
+    .album-header:not(.boards-page) .title-row
+  )
+  h1 {
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+:root[data-look='2']
+  :is(.fl2-shared, .fl2-shared-space, .sl-screen, .fl2-feed, .album-header:not(.boards-page), .public-viewer) {
+  font-size: var(--fl-font-size);
+
+  :is(.crumbs, .summary, .shared-by, .badge-pill, .details-toggle, .members, .sl-head p, .sl-desc, .sl-meta, .sl-tab) {
+    font-size: var(--fl-font-callout);
+  }
+  :is(.badge-pill, .sl-badge, .sl-type, .sl-count, .count, .pv-avatar) {
+    font-size: var(--fl-font-small);
+  }
+}
+:root[data-look='2'] :is(.fl2-shared-space, .album-header:not(.boards-page)) {
+  gap: var(--fl-space-4);
+
+  /* The mark sits in the title's line, as in the sidebar. */
+  .main {
+    align-items: center;
+  }
+  .icon-button {
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+  }
+  .badge-pill {
+    padding-inline: var(--fl-space-2h);
+    border-radius: var(--fl-shape-chip);
+  }
+  .actions > :is(.action, .primary-menu .menu-root > button, .menu-root > button),
+  .actions .primary-menu .menu-root > button {
+    min-height: 40px;
+    padding-inline: var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    font-weight: 550;
+  }
+  .actions > .action:not(.primary) {
+    background: var(--fl-raised);
+  }
+  .actions > .action:not(.primary):hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+  .action[aria-pressed='true'] {
+    background: var(--fl-tab-on);
+  }
+  .sub-cover {
+    border-radius: var(--fl-shape-card);
+    box-shadow: none;
+  }
+}
+:root[data-look='2'] .album-header:not(.boards-page) :is(.sub-name, .sub-meta) {
+  font-size: var(--fl-font-callout);
+}
+
+/* ---- Tiles (AlbumTile) on All Shared and in a space ---- */
+:root[data-look='2'] :is(.fl2-shared, .fl2-shared-space) .tile.grid {
+  .cover {
+    aspect-ratio: 6 / 5;
+    border-radius: var(--fl-shape-card);
+    box-shadow: none;
+    transform: none;
+  }
+  .name {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .meta {
+    font-size: var(--fl-font-callout);
+  }
+}
+:root[data-look='2'] .fl2-shared :is(.grid, .swy-albums) {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--fl-space-6) var(--fl-space-4);
+}
+
+/* ---- All Shared: invitations, spaces, what people share with you, partners ---- */
+:root[data-look='2'] .fl2-shared {
+  gap: var(--fl-space-10);
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) 80px;
+
+  .primary {
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+  }
+  :is(.invitations > h2, .fl2-section h2, .partners h2, .swy header h2) {
+    display: block;
+    margin: 0;
+    font-size: 23px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  :is(.invitations > h2, .partners h2) small,
+  .fl2-section > header p,
+  .swy header p {
+    display: block;
+    margin: var(--fl-space-1) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .fl2-section > header {
+    margin-bottom: var(--fl-space-3h);
+  }
+  .swy {
+    margin: 0;
+  }
+  .swy-tile {
+    border-radius: var(--fl-shape-choice);
+  }
+  .invitations article,
+  .partner {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-panel);
+  }
+  .invitations footer button {
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    font-weight: 600;
+  }
+  .invitations footer button:not(.primary) {
+    background: var(--fl-raised);
+  }
+  .partner-text strong {
+    font-size: 16px;
+  }
+  .partner-text small {
+    font-size: var(--fl-font-callout);
+    white-space: normal;
+  }
+  .partners-manage {
+    font-size: var(--fl-font-size);
+  }
+}
+
+/* ---- A shared space: its pages are tabs ---- */
+:root[data-look='2'] .fl2-shared-space {
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) 80px;
+
+  .panels .segments {
+    padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-control-track);
+  }
+  .panels .segments button {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    box-shadow: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+  }
+  .panels .segments button[aria-pressed='true'] {
+    background: var(--fl-tab-on);
+    color: var(--fl-text);
+  }
+  .panel[data-panel='comments'] > *,
+  .panel[data-panel='activity'] > * {
+    max-width: 720px;
+  }
+}
+
+/* ---- Shared Links ---- */
+:root[data-look='2'] .sl-screen {
+  max-width: none;
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) 80px;
+
+  .sl-head {
+    align-items: flex-end;
+  }
+  .sl-tabs {
+    gap: 0;
+    padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-control-track);
+  }
+  .sl-tab {
+    min-height: 34px;
+    border-radius: var(--fl-shape-button);
+    font-weight: 500;
+  }
+  .sl-tab[aria-selected='true'] {
+    background: var(--fl-tab-on);
+  }
+  .sl-search input {
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+  }
+  .sl-grid {
+    gap: var(--fl-space-5) var(--fl-space-4h);
+  }
+  .sl-card {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+  }
+  .sl-card:hover {
+    box-shadow: none;
+  }
+  .sl-card h2 {
+    font-size: 16px;
+    font-weight: 650;
+  }
+  .sl-actions {
+    border-top: 0;
+  }
+  .sl-actions button {
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-raised);
+  }
+  .sl-actions button:hover {
+    background: var(--fl-hover);
+  }
+  .sl-badge {
+    padding-inline: var(--fl-space-2h);
+    border-radius: var(--fl-shape-chip);
+  }
+  /* The words carry the colour's meaning; the text itself is full strength so it can be read. */
+  .sl-badge[data-tone] {
+    color: var(--fl-text);
+  }
+  .sl-count {
+    color: var(--fl-text);
+  }
+  /* Over a photo in both themes: light words on a dark chip, 13:1 or better on any picture. */
+  .sl-cover-flag {
+    padding: var(--fl-space-1h) var(--fl-space-3);
+    border-radius: var(--fl-shape-chip);
+    background: rgb(11 17 21 / 88%);
+    color: #f2efea; /* fl-tokens-allow: on a photo, the same in both themes */
+    font-size: var(--fl-font-callout);
+    letter-spacing: 0;
+  }
+}
+@media (max-width: 700px) {
+  :root[data-look='2'] .sl-screen .sl-tab {
+    min-height: 40px;
+  }
+}
+
+/* ---- What a visitor sees ---- */
+:root[data-look='2'] .public-viewer {
+  .pv-header {
+    min-height: var(--fl-bar-height);
+    padding-inline: var(--fl-gutter);
+    border-bottom: 0;
+    background: var(--fl-canvas);
+  }
+  .pv-title h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .pv-title > span {
+    font-size: var(--fl-font-callout);
+  }
+  .pv-actions button {
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+  }
+  .pv-selectbar {
+    margin: 0 var(--fl-gutter);
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-raised);
+    font-size: var(--fl-font-size);
+  }
+  .pv-footer {
+    border-top: 0;
+  }
+  .pv-exit {
+    font-size: var(--fl-font-callout);
+  }
+  .pv-subalbum-card,
+  .pv-subalbum-thumb {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+  }
+  :is(.pv-password-card, .ul-card) {
+    gap: var(--fl-space-4h);
+    padding: var(--fl-space-8);
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    box-shadow: none;
+  }
+  :is(.pv-password-card, .ul-card) h1 {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  :is(.pv-password-card, .ul-card) p {
+    font-size: var(--fl-font-size);
+  }
+  :is(.pv-password-card, .ul-card) input {
+    min-height: 44px;
+    border-radius: var(--fl-shape-choice);
+  }
+  :is(.pv-password-card, .ul-card) button:not([aria-pressed]) {
+    min-height: 44px;
+    border-radius: var(--fl-shape-button);
+  }
+  .ul-drop {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-raised);
+  }
+  .ul-drop.is-dragging {
+    outline: 2px solid var(--fl-accent);
+  }
+}
+
+/* ---- Family Feed ---- */
+:root[data-look='2'] .fl2-feed {
+  max-width: 760px;
+  padding-top: var(--fl-space-3h);
+
+  :is(.head p, .day > h2, .privacy) {
+    font-size: var(--fl-font-callout);
+  }
+  .new-pill,
+  .chip {
+    border-radius: var(--fl-shape-button);
+  }
+  .chip {
+    border: 0;
+    background: var(--fl-raised);
+    font-weight: 500;
+  }
+  .chip:hover {
+    background: var(--fl-hover);
+  }
+  .chip[aria-pressed='true'] {
+    background: var(--fl-text);
+    color: var(--fl-canvas);
+  }
+  :is(.post, .skeleton-post) {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+  }
+}
+
+@media (max-width: 700px) {
+  :root[data-look='2'] .fl2-shared :is(.grid, .swy-albums) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--fl-space-4h) var(--fl-space-3);
+  }
+  :root[data-look='2'] .fl2-shared .invitations footer button {
+    flex: 1;
+    justify-content: center;
+  }
+}

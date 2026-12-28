@@ -196,7 +196,7 @@
   const older = $derived(byDay(shown.filter((item) => !isNew(item))));
 </script>
 
-<div class="feed-page">
+<div class="feed-page fl2-feed">
   <header class="head">
     <div>
       <h1>{$t('frameleaf_feed_title')}</h1>
