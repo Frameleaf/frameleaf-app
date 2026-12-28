@@ -152,6 +152,13 @@ export const executeUpsertExif = async (
               .else(eb.ref(`excluded.${col}`))
               .end();
           const ref = lockedPropertiesBehavior === 'skip' ? skipLocked : updateLocked;
+          // read with the position they describe, so the file's own never join one that was set or removed by hand
+          const withLocation = (col: 'gpsAccuracyM' | 'altitude' | 'imageDirection') =>
+            lockedPropertiesBehavior === 'skip'
+              ? sql<
+                  number | null
+                >`CASE WHEN 'latitude' = ANY(asset_exif."lockedProperties") THEN ${eb.ref(`asset_exif.${col}`)} ELSE ${eb.ref(`excluded.${col}`)} END`
+              : eb.ref(`excluded.${col}`);
           return {
             ...removeUndefinedKeys(
               {
@@ -173,12 +180,7 @@ export const executeUpsertExif = async (
                 }),
                 latitude: ref('latitude'),
                 longitude: ref('longitude'),
-                gpsAccuracyM:
-                  lockedPropertiesBehavior === 'skip'
-                    ? sql<
-                        number | null
-                      >`CASE WHEN 'latitude' = ANY(asset_exif."lockedProperties") THEN asset_exif."gpsAccuracyM" ELSE excluded."gpsAccuracyM" END`
-                    : eb.ref('excluded.gpsAccuracyM'),
+                gpsAccuracyM: withLocation('gpsAccuracyM'),
                 projectionType: ref('projectionType'),
                 city: ref('city'),
                 livePhotoCID: ref('livePhotoCID'),
@@ -200,6 +202,23 @@ export const executeUpsertExif = async (
                 fps: ref('fps'),
                 tags: ref('tags'),
                 mediaKinds: eb.ref('excluded.mediaKinds'),
+                // an upload writes this row before the scan reads the file, so the scan always lands here
+                altitude: withLocation('altitude'),
+                shutterCount: eb.ref('excluded.shutterCount'),
+                focalLengthIn35mm: eb.ref('excluded.focalLengthIn35mm'),
+                exposureCompensation: eb.ref('excluded.exposureCompensation'),
+                exposureProgram: eb.ref('excluded.exposureProgram'),
+                meteringMode: eb.ref('excluded.meteringMode'),
+                flash: eb.ref('excluded.flash'),
+                whiteBalance: eb.ref('excluded.whiteBalance'),
+                sceneCaptureType: eb.ref('excluded.sceneCaptureType'),
+                focusDistance: eb.ref('excluded.focusDistance'),
+                lensMake: eb.ref('excluded.lensMake'),
+                lensSerialNumber: eb.ref('excluded.lensSerialNumber'),
+                serialNumber: eb.ref('excluded.serialNumber'),
+                software: eb.ref('excluded.software'),
+                imageDirection: withLocation('imageDirection'),
+                gpsSpeed: eb.ref('excluded.gpsSpeed'),
                 lockedProperties:
                   lockedPropertiesBehavior === 'append'
                     ? distinctLocked(eb, exif.lockedProperties ?? null)
@@ -207,9 +226,11 @@ export const executeUpsertExif = async (
               },
               exif,
             ),
-            ...(exif.gpsAccuracyM === undefined && (exif.latitude !== undefined || exif.longitude !== undefined)
-              ? { gpsAccuracyM: null }
-              : {}),
+            ...((exif.latitude !== undefined || exif.longitude !== undefined) && {
+              ...(exif.gpsAccuracyM === undefined && { gpsAccuracyM: null }),
+              ...(exif.altitude === undefined && { altitude: null }),
+              ...(exif.imageDirection === undefined && { imageDirection: null }),
+            }),
           };
         });
         return expectedUpdateId === undefined
@@ -268,7 +289,9 @@ export const executeUpdateAllExif = async (
     .updateTable('asset_exif')
     .set((eb) => ({
       ...options,
-      ...(options.latitude !== undefined || options.longitude !== undefined ? { gpsAccuracyM: null } : {}),
+      ...(options.latitude !== undefined || options.longitude !== undefined
+        ? { gpsAccuracyM: null, altitude: null, imageDirection: null }
+        : {}),
       lockedProperties:
         unlock.length === 0
           ? distinctLocked(eb, locked)
@@ -295,6 +318,8 @@ export const executeClearLocation = async (db: Kysely<DB>, ids: string[]): Promi
       latitude: null,
       longitude: null,
       gpsAccuracyM: null,
+      altitude: null,
+      imageDirection: null,
       city: null,
       state: null,
       country: null,

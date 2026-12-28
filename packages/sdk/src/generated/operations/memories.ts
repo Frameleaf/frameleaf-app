@@ -45,6 +45,7 @@ import type {
   MemoryShowLessDto,
   MemoryShowLessResponseDto,
   MemoryStatisticsResponseDto,
+  MemoryStopResponseDto,
   MemoryUpdateDto,
 } from '../types.js';
 
@@ -666,4 +667,18 @@ export function createMemoryExport({
     method: "POST",
     body: memoryExportCreateDto,
   })));
+}
+
+/** Retrieve the stops of a memory */
+export function getMemoryStops({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MemoryStopResponseDto[];
+  }>(`/memories/${encodeURIComponent(id)}/stops`, {
+    ...opts,
+  }));
 }
