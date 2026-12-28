@@ -2,6 +2,7 @@ import { type getPetCandidates, PetRecognitionRunStatus, type PetResponseDto } f
 import { render } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { toastUndo } from '$lib/frameleaf/toast';
+import { UUID_REGEX } from '$lib/uuid';
 import { deferredPromise } from '@test-data/deferred';
 import type { PageData } from './$types';
 import PetsPage from './+page.svelte';
@@ -73,7 +74,6 @@ it('offers Undo after deleting a pet', async () => {
   const pet = { id: 'pet', name: 'Rex' } as PetResponseDto;
   const idle = { candidates: [], recognitionAvailable: true, recognition: { run: null } } as unknown as Candidates;
   sdkMock.getPetCandidates.mockResolvedValue(idle);
-  sdkMock.getPetChanges.mockResolvedValue([{ id: 'change', targetId: null, pets: [pet], createdAt: '' }]);
   sdkMock.getAllPets.mockResolvedValue([pet]);
   const { queryByTestId } = render(PetsPage, {
     data: { pets: [pet], candidates: idle, meta: { title: 'Pets' } } as unknown as PageData,
@@ -81,10 +81,11 @@ it('offers Undo after deleting a pet', async () => {
 
   card.props!.onDelete();
   await vi.waitFor(() => expect(toastUndo).toHaveBeenCalledOnce());
-  expect(sdkMock.deletePet).toHaveBeenCalledWith({ id: 'pet' });
+  const { changeId } = sdkMock.deletePet.mock.calls[0][0];
+  expect(sdkMock.deletePet).toHaveBeenCalledWith({ id: 'pet', changeId: expect.stringMatching(UUID_REGEX) });
   await vi.waitFor(() => expect(queryByTestId('frameleaf-empty-state')).not.toBeNull());
 
   void vi.mocked(toastUndo).mock.calls[0][1]();
   await vi.waitFor(() => expect(queryByTestId('frameleaf-empty-state')).toBeNull());
-  expect(sdkMock.undoPetChange).toHaveBeenCalledWith({ id: 'change' });
+  expect(sdkMock.undoPetChange).toHaveBeenCalledWith({ id: changeId });
 });

@@ -10,6 +10,7 @@ import {
   PetCandidateSearchDto,
   PetChangeResponseDto,
   PetCreateDto,
+  PetDeleteDto,
   PetMergeDto,
   PetObservationCreateDto,
   PetObservationDeleteDto,
@@ -225,8 +226,8 @@ export class PetController {
     description: 'Delete a pet identity and every observation recorded for it.',
     history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
   })
-  deletePet(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.remove(auth, id);
+  deletePet(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Query() dto: PetDeleteDto): Promise<void> {
+    return this.service.remove(auth, id, dto);
   }
 
   @Post(':id/merge')

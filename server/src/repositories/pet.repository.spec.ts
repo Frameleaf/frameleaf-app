@@ -32,11 +32,12 @@ describe('pet merge current durable decisions', () => {
             ...(target ? [{ id: 'fresh-target', petId: 'target', assetId: 'asset', state: target }] : []),
           ],
         };
+      if (sql.startsWith('INSERT INTO system_metadata')) return { numAffectedRows: 1n };
       return {};
     });
     try {
       // This plan was built before either of the current decisions above existed.
-      const stale = { sourceId: 'source', targetId: 'target', reassign: [], promote: [], discard: [] };
+      const stale = { sourceIds: ['source'], targetId: 'target', reassign: [], promote: [], discard: [] };
       await new PetRepository(db, { setContext: vi.fn() } as never).mergeInto('owner', stale);
       const observationWrites = queries.filter(({ sql }) => /^(update|delete from) "pet_observation"/.test(sql));
       if (expected === 'reassign') {
