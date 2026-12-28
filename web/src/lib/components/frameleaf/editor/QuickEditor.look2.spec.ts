@@ -381,34 +381,6 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     expect(await screen.findByText('frameleaf_editor_preview_error', {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.queryByText('frameleaf_editor_preview_approximate')).not.toBeInTheDocument();
   });
-});
-
-it('leaves an imported curve out of the classic stage, as before', async () => {
-  sessionStorage.clear();
-  const imported = {
-    curve: [
-      { x: 0, y: 0 },
-      { x: 1, y: 0.5 },
-    ],
-  };
-  vi.mocked(getAssetDevelop).mockResolvedValue({
-    assetId: photo.id,
-    currentRevisionId: revision.id,
-    revisions: [
-      {
-        ...revision,
-        status: AssetDevelopRevisionStatus.Rendered,
-        isCurrent: true,
-        recipe: { version: 1, imported } as unknown as AssetDevelopRecipeDto,
-      },
-    ],
-  });
-  vi.mocked(previewAssetDevelop).mockClear();
-  authManager.setUser(userAdminFactory.build());
-  authManager.setPreferences(preferencesFactory.build());
-  render(QuickEditor, { asset: photo, onClose: vi.fn() });
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  expect(previewAssetDevelop).not.toHaveBeenCalled();
 
   describe('with the photos around it', () => {
     const others = [
@@ -464,4 +436,32 @@ it('leaves an imported curve out of the classic stage, as before', async () => {
     await fireEvent.contextMenu(stage);
     expect(await screen.findByRole('menuitem', { name: 'frameleaf_editor_copy_settings' })).toBeInTheDocument();
   });
+});
+
+it('leaves an imported curve out of the classic stage, as before', async () => {
+  sessionStorage.clear();
+  const imported = {
+    curve: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0.5 },
+    ],
+  };
+  vi.mocked(getAssetDevelop).mockResolvedValue({
+    assetId: photo.id,
+    currentRevisionId: revision.id,
+    revisions: [
+      {
+        ...revision,
+        status: AssetDevelopRevisionStatus.Rendered,
+        isCurrent: true,
+        recipe: { version: 1, imported } as unknown as AssetDevelopRecipeDto,
+      },
+    ],
+  });
+  vi.mocked(previewAssetDevelop).mockClear();
+  authManager.setUser(userAdminFactory.build());
+  authManager.setPreferences(preferencesFactory.build());
+  render(QuickEditor, { asset: photo, onClose: vi.fn() });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(previewAssetDevelop).not.toHaveBeenCalled();
 });

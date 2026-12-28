@@ -91,7 +91,7 @@ async function syncOne(id: string, from: EditorRecipe, groups: readonly SyncGrou
   }
   const develop = await getAssetDevelop({ id });
   // a version still being made is what the person last saved there, so it is what the edits land on
-  const newest = develop.revisions.toSorted((a, b) => b.revision - a.revision)[0];
+  const newest = [...develop.revisions].sort((a, b) => b.revision - a.revision)[0];
   const base =
     newest && isRevisionBusy(newest.status)
       ? newest

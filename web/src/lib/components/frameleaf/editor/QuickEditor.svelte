@@ -159,7 +159,6 @@
     isHttpError,
     renderAssetDevelopRevision,
     revertAssetDevelop,
-    saveAssetDevelop,
     type AssetDevelopResponseDto,
     type AssetDevelopRevisionResponseDto,
     type AssetGenerativeEditResponseDto,
@@ -2420,7 +2419,8 @@
       {/if}
 
       <div class="ed-stage-wrap">
-        <!-- svelte-ignore a11y_no_static_element_interactions: the drag moves a zoomed photo and the right-click opens More, which has its own button -->
+        <!-- The drag moves a zoomed photo, and the right-click opens More, which has its own button. -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class={[
             'ed-stage',

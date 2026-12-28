@@ -101,7 +101,7 @@ describe('syncEdits', () => {
     ],
     [
       'a photo closed in Locked',
-      () => sdkMock.getAssetInfo.mockRejectedValueOnce(Object.assign(new Error(), { status: 400 })),
+      () => sdkMock.getAssetInfo.mockRejectedValueOnce(Object.assign(new Error('locked'), { status: 400 })),
     ],
   ])('leaves %s as it is and counts it', async (_, arrange) => {
     arrange();
