@@ -255,7 +255,10 @@
       .join(' · '),
   );
 
-  const selectedCards = $derived(displayedCards.filter(({ id }) => checkedIds.includes(id)));
+  const selectedCards = $derived.by(() => {
+    const checked = new Set(checkedIds);
+    return displayedCards.filter(({ id }) => checked.has(id));
+  });
   const visibleUnnamedCards = $derived(displayedCards.filter((item) => isUnnamedPerson(item) && !item.isHidden));
   const cardsEligibleToHide = $derived(selectedCards.filter((item) => !item.isHidden));
 
@@ -788,6 +791,17 @@
     rangeAnchorId = undefined;
   }
 
+  /** Only those an action was about: in 2.0 more may be ticked, on another tab or since. */
+  function leaveSelection(asked: { id: string }[]) {
+    const settled = new Set(asked.map(({ id }) => id));
+    const left = look.isV2 ? checkedIds.filter((id) => !settled.has(id)) : [];
+    if (left.length > 0) {
+      checkedIds = left;
+    } else {
+      exitSelectionMode();
+    }
+  }
+
   function toggleCardSelection(person: PeopleListItemDto, extendRange: boolean) {
     if (bulkHiding) {
       return;
@@ -821,8 +835,9 @@
     return { updated: [...succeededIds], failed: ids.length - succeededIds.size };
   }
 
-  async function hideSelectedPeople() {
-    const targetIds = cardsEligibleToHide.map(({ id }) => id);
+  /** Hides exactly the people given: those the button or the dialog counted. */
+  async function hideSelectedPeople(asked: PeopleListItemDto[] = selectedCards) {
+    const targetIds = asked.filter((item) => !item.isHidden).map(({ id }) => id);
     if (!sessionGuard() || bulkHiding || targetIds.length === 0) {
       return;
     }
@@ -832,7 +847,7 @@
       if (!sessionGuard()) {
         return;
       }
-      exitSelectionMode();
+      leaveSelection(asked);
       if (failed > 0) {
         toastManager.warning($t('frameleaf_people_bulk_hide_failed', { values: { count: failed } }));
       }
@@ -886,8 +901,8 @@
     bulkModalOpen = true;
   }
 
-  async function finishBulkMerge(target: PeopleListItemDto, mergedIds: string[]) {
-    exitSelectionMode();
+  async function finishBulkMerge(target: PeopleListItemDto, mergedIds: string[], asked: PeopleListItemDto[]) {
+    leaveSelection(asked);
     for (const id of mergedIds) {
       forgetSuggestionsAbout(id);
     }
@@ -1001,7 +1016,10 @@
     dates: (person) => showPersonModal('birthday', person),
     editCategories: () => (categoriesDialogOpen = true),
     changed: applyPersonPatch,
-    reload: () => void refreshPeople(),
+    mergedAway: (id) => {
+      forgetSuggestionsAbout(id);
+      void refreshPeople();
+    },
     empty: nobodyFound,
     notice,
   };
@@ -1279,13 +1297,13 @@
 {#if bulkModal}
   {#key bulkModal}
     {#if bulkModal.type === 'reset'}
-      <ResetPeopleDialog people={bulkModal.people} bind:open={bulkModalOpen} onStarted={exitSelectionMode} />
+      <ResetPeopleDialog people={bulkModal.people} bind:open={bulkModalOpen} onStarted={leaveSelection} />
     {:else}
       <MergeSelectedDialog
         people={bulkModal.people}
         bind:open={bulkModalOpen}
-        onMerged={(target, mergedIds) => void finishBulkMerge(target, mergedIds)}
-        onHide={() => void hideSelectedPeople()}
+        onMerged={(target, mergedIds, asked) => void finishBulkMerge(target, mergedIds, asked)}
+        onHide={() => void hideSelectedPeople(bulkModal?.people)}
       />
     {/if}
   {/key}

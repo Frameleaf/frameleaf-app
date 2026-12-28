@@ -73,10 +73,11 @@
     { id: 'family', label: $t('frameleaf_people_family'), count: relatives },
     { id: 'about', label: $t('about') },
   ]);
-  // Another person starts at their photos, and a photo opens over the photos.
+  // Another person starts at their photos, and a photo opens over the photos. The same person read again (a face
+  // moved, a photo archived) stays on the tab, with what is being typed there.
+  const place = $derived(`${data.person.id}:${page.params.assetId ?? ''}`);
   $effect(() => {
-    void data.person.id;
-    void page.params.assetId;
+    void place;
     tab = 'photos';
   });
 
@@ -185,7 +186,7 @@
 
 {#snippet tabRow()}
   {#await import('$lib/components/frameleaf/look2/PersonTabs.svelte') then { default: PersonTabs }}
-    <PersonTabs {tabs} bind:tab />
+    <PersonTabs {tabs} bind:tab panel={tab === 'photos' ? undefined : 'fl2-tabpanel'} />
   {/await}
 {/snippet}
 
@@ -197,13 +198,23 @@
         {@render hero(currentToken)}
       {/key}
       {@render tabRow()}
-      {#if tab === 'videos'}
-        {@render videos()}
-      {:else if tab === 'family'}
-        <FamilySection {person} />
-      {:else}
-        {@render about()}
-      {/if}
+      <div class="fl2-pp-panel" id="fl2-tabpanel" role="tabpanel" aria-labelledby="fl2-tab-{tab}">
+        {#if tab === 'videos'}
+          {@render videos()}
+        {:else if tab === 'family'}
+          <FamilySection
+            {person}
+            onFamilyRead={(id, relationships) => {
+              // the tabs draw this section anew, from the page's person
+              if (id === person.id) {
+                person = { ...person, relationships };
+              }
+            }}
+          />
+        {:else}
+          {@render about()}
+        {/if}
+      </div>
     </div>
   {:else}
     {#key `${person.id}:${timelineEpoch}`}

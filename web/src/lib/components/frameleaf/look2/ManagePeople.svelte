@@ -34,7 +34,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import PeopleTable from '$lib/components/frameleaf/look2/PeopleTable.svelte';
-  import PersonTabs from '$lib/components/frameleaf/look2/PersonTabs.svelte';
+  import PeopleSortMenu from '$lib/components/frameleaf/look2/PeopleSortMenu.svelte';
+  import PersonTabs, { PANEL, tabId } from '$lib/components/frameleaf/look2/PersonTabs.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
@@ -107,6 +108,7 @@
     <PersonTabs
       tabs={page.filters.map((filter) => ({ ...filter, count: filter.count.toLocaleString($locale ?? undefined) }))}
       bind:tab={page.filter}
+      panel={PANEL}
     />
     {#if page.loading}<span role="status">{$t('frameleaf_people_loading_everyone')}</span>{/if}
     <div class="fl2-pp-tools">
@@ -119,39 +121,49 @@
           aria-label={$t('frameleaf_people_find_a_person')}
         />
       </label>
+      <PeopleSortMenu
+        sort={page.sort}
+        onSort={(sort) => {
+          page.sort = sort;
+          order = undefined;
+        }}
+      />
     </div>
   </div>
 
-  {#if rows.length > 0}
-    <PeopleTable
-      {rows}
-      managing
-      label={$t('people')}
-      sort={page.sort}
-      order={way}
-      onSort={(sort, next) => {
-        page.sort = sort;
-        order = next;
-      }}
-      picked={page.isPicked}
-      onPick={(id, range) => page.pick(id, range, rows)}
-      allPicked={page.allPicked}
-      onPickAll={page.pickAll}
-      onPress={(event, row) => {
-        if (page.chosen.length > 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
-          event.preventDefault();
-          page.pick(row.id, event.shiftKey, rows);
-        }
-      }}
-      onMenu={openMenu}
-      onShow={(row, shown) => page.setHidden([row.person!], !shown)}
-      onUndoMerges={(row) => page.openDialog('reset', [row.person!])}
-      previousRoute={HERE}
-      busy={page.busy}
-    />
-  {:else if !page.loading}
-    {@render page.empty()}
-  {/if}
+  <div id={PANEL} role="tabpanel" aria-labelledby={tabId(page.filter)}>
+    {#if rows.length > 0}
+      <PeopleTable
+        {rows}
+        managing
+        label={$t('people')}
+        sort={page.sort}
+        order={way}
+        onSort={(sort, next) => {
+          page.sort = sort;
+          order = next;
+        }}
+        picked={page.isPicked}
+        onPick={(id, range) => page.pick(id, range, rows)}
+        allPicked={page.allPicked}
+        onPickAll={page.pickAll}
+        pickAllDisabled={page.loading}
+        onPress={(event, row) => {
+          if (page.chosen.length > 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
+            event.preventDefault();
+            page.pick(row.id, event.shiftKey, rows);
+          }
+        }}
+        onMenu={openMenu}
+        onShow={(row, shown) => page.setHidden([row.person!], !shown)}
+        onUndoMerges={(row) => page.openDialog('reset', [row.person!])}
+        previousRoute={HERE}
+        busy={page.busy}
+      />
+    {:else if !page.loading}
+      {@render page.empty()}
+    {/if}
+  </div>
 
   {#if page.chosen.length > 0 || page.last}
     <div class="fl2-pp-picked" role="toolbar" aria-label={$t('frameleaf_people_selection_label')}>
@@ -159,7 +171,7 @@
         {page.chosen.length > 0 ? $t('selected_count', { values: { count: page.chosen.length } }) : page.last?.message}
       </strong>
       {#if page.chosen.length > 0}
-        <button type="button" onclick={page.pickAll}>
+        <button type="button" disabled={page.loading} onclick={page.pickAll}>
           {$t(page.allPicked ? 'frameleaf_albums_select_none' : 'select_all')}
         </button>
         <button type="button" disabled={page.chosen.length < 2} onclick={() => page.openDialog('merge', page.chosen)}>

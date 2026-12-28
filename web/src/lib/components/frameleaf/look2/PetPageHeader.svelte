@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { goto, invalidateAll } from '$app/navigation';
-  import PersonTabs from '$lib/components/frameleaf/look2/PersonTabs.svelte';
+  import { goto } from '$app/navigation';
+  import PersonTabs, { PANEL } from '$lib/components/frameleaf/look2/PersonTabs.svelte';
   import PetHeader from '$lib/components/frameleaf/look2/PetHeader.svelte';
   import { PetsPage } from '$lib/frameleaf/pets-page.svelte';
   import { Route } from '$lib/route';
@@ -21,7 +21,6 @@
   {pet}
   {pets}
   backHref={back}
-  onChanged={() => void invalidateAll()}
   onMergedAway={(id) => void goto(Route.viewPet({ id }), { replaceState: true })}
   onDeleted={() => void goto(back, { replaceState: true })}
 />
@@ -31,4 +30,5 @@
     { id: 'answers', label: $t('frameleaf_pets_tab_answers') },
   ]}
   bind:tab
+  panel={tab === 'photos' ? undefined : PANEL}
 />

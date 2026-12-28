@@ -28,6 +28,7 @@ import { toastPetDecision } from '$lib/frameleaf/pet-undo';
 import { findPet, isRecognitionRunActive, isSourceConflict } from '$lib/frameleaf/pets';
 import { newRequestId } from '$lib/frameleaf/request-id';
 import { toastUndo } from '$lib/frameleaf/toast';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 
 /** How often a running recognition run is re-read, so progress and new suggestions appear. */
@@ -56,6 +57,14 @@ export class PetsPage {
 
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stopped = false;
+  // An Undo is often pressed on the page after: that page's own store has to hear of it.
+  #stopListening = eventManager.on({
+    PetsChange: ({ by }) => {
+      if (by !== this) {
+        void this.#refreshAfterChange();
+      }
+    },
+  });
 
   constructor(pets: PetResponseDto[] = [], candidates?: PetCandidateListResponseDto) {
     this.pets = pets;
@@ -83,6 +92,7 @@ export class PetsPage {
   stop() {
     this.#stopped = true;
     clearTimeout(this.#timer);
+    this.#stopListening();
   }
 
   nameOf = (pet: { name: string } | undefined) => pet?.name || get(t)('frameleaf_pets_unnamed');
@@ -189,6 +199,7 @@ export class PetsPage {
   update = async (pet: PetResponseDto, petUpdateDto: PetUpdateDto) => {
     try {
       this.#replace(await updatePet({ id: pet.id, petUpdateDto }));
+      eventManager.emit('PetsChange', { by: this });
       return true;
     } catch (error) {
       handleError(error, get(t)('frameleaf_pets_error_update'));
@@ -239,7 +250,7 @@ export class PetsPage {
         return;
       }
       toastManager.primary(translate('frameleaf_pets_undone'));
-      await this.#refreshAfterChange();
+      eventManager.emit('PetsChange', { photos: true });
     });
   }
 

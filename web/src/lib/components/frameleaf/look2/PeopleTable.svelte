@@ -36,6 +36,8 @@
     onPick: (id: string, range: boolean) => void;
     allPicked: boolean;
     onPickAll: () => void;
+    /** Not everybody is loaded yet, so nobody can be chosen at once. */
+    pickAllDisabled?: boolean;
     /** The row a page's Info is about. */
     currentId?: string;
     editingId?: string;
@@ -63,6 +65,7 @@
     onPick,
     allPicked,
     onPickAll,
+    pickAllDisabled = false,
     currentId,
     editingId,
     nameField,
@@ -107,7 +110,13 @@
   <div class="fl2-pp-tr fl2-pp-thead" role="row" aria-rowindex={1}>
     <span role="columnheader">
       <label class="fl2-pp-check">
-        <input type="checkbox" checked={allPicked} aria-label={$t('select_all')} onclick={onPickAll} />
+        <input
+          type="checkbox"
+          checked={allPicked}
+          disabled={pickAllDisabled}
+          aria-label={$t('select_all')}
+          onclick={onPickAll}
+        />
         <Icon icon={mdiCheck} size="14" aria-hidden={true} />
       </label>
     </span>

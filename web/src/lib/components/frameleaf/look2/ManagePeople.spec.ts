@@ -65,4 +65,13 @@ describe('Manage People in Frameleaf 2.0', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'undo' }));
     expect(done.undoLast).toHaveBeenCalledOnce();
   });
+
+  it('has the sort menu, and selects everybody only once they have loaded', async () => {
+    const page = tools({ loading: true });
+    const view = render(ManagePeople, { page });
+    expect(screen.getByRole('checkbox', { name: /select_all|select_every/ })).toBeDisabled();
+    await view.rerender({ page: tools() });
+    expect(screen.getByRole('checkbox', { name: /select_all|select_every/ })).toBeEnabled();
+    expect(document.querySelector('.fl2-pp-tools [aria-haspopup="menu"]')).not.toBeNull();
+  });
 });

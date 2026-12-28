@@ -134,6 +134,10 @@ it('shows family and about as tabs in 2.0, and photos again for the next person'
   expect(await tab('frameleaf_people_family')).toHaveAttribute('aria-selected', 'true');
   expect(view.container.querySelector('.fl2-person')).not.toBeNull();
 
+  // the same person read again, as after an edit
+  await view.rerender({ data: data() });
+  expect(await tab('frameleaf_people_family')).toHaveAttribute('aria-selected', 'true');
+
   await view.rerender({ data: data('replacement') });
   expect(await tab('photos')).toHaveAttribute('aria-selected', 'true');
   expect(view.container.querySelector('.fl2-person')).toBeNull();

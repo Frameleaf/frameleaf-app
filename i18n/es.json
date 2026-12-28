@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} está oculta en la página Personas. Sus fotos permanecen en la biblioteca.",
   "frameleaf_people_hidden_from_people": "Oculto en Personas",
   "frameleaf_people_hidden_status": "{name} está oculta.",
-  "frameleaf_people_hidden_total": "{count, number} ocultos",
+  "frameleaf_people_hidden_total": "{count, plural, one {# oculto} other {# ocultos}}",
   "frameleaf_people_hide": "Ocultar",
   "frameleaf_people_hide_hidden": "Ocultar ocultos",
   "frameleaf_people_hide_selected": "{count, plural, =0 {Ocultar} other {Ocultar #}}",

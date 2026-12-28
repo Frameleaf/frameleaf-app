@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
   import PetDecisions from '$lib/components/frameleaf/pets/PetDecisions.svelte';
@@ -54,11 +55,12 @@
   /** Bumped when a decision about this pet changes which photos it is in: the view reads them again. */
   let refresh = $state(0);
 
-  // Frameleaf 2.0 shows the photos or the answers.
+  // Frameleaf 2.0 shows the photos or the answers. Another pet starts at the photos, and a photo opens over them;
+  // the same pet read again stays where it is.
   let tab = $state('photos');
+  const place = $derived(`${data.pet.id}:${page.params.assetId ?? ''}`);
   $effect(() => {
-    void data.pet.id;
-    void page.params.assetId;
+    void place;
     tab = 'photos';
   });
 
@@ -89,6 +91,15 @@
   };
 </script>
 
+<OnEvents
+  onPetsChange={({ photos }) => {
+    void invalidateAll();
+    if (photos) {
+      refresh++;
+    }
+  }}
+/>
+
 <!-- The same shell as a person's page: LibraryView is the page area's own child, so the header and the
      toolbar band span the page and the grid keeps the Library's gutter. -->
 {#snippet header()}
@@ -101,7 +112,9 @@
   {#if look.isV2 && tab !== 'photos'}
     <div class="fl2-person">
       {@render header()}
-      <PetDecisions petId={pet.id} species={pet.species} expanded onChanged={() => refresh++} />
+      <div class="fl2-pp-panel" id="fl2-tabpanel" role="tabpanel" aria-labelledby="fl2-tab-{tab}">
+        <PetDecisions petId={pet.id} species={pet.species} expanded onChanged={() => refresh++} />
+      </div>
     </div>
   {:else}
     {#key `${pet.id}:${refresh}`}

@@ -36,11 +36,12 @@
 
   const save = async () => {
     busy = true;
+    // One person is saved after the other: all of them get what was chosen when Save was pressed.
+    const chosen = new Map(changes);
+    const ids = personCategories.list.map(({ id }) => id);
     try {
       const saved = await onSave((person) =>
-        personCategories.list
-          .map(({ id }) => id)
-          .filter((id) => changes.get(id) ?? person.categoryIds?.includes(id) ?? false),
+        ids.filter((id) => chosen.get(id) ?? person.categoryIds?.includes(id) ?? false),
       );
       if (saved) {
         open = false;
@@ -59,6 +60,7 @@
       <label>
         <input
           type="checkbox"
+          disabled={busy}
           checked={changes.get(category.id) ?? count === people.length}
           indeterminate={some}
           onchange={(event) => changes.set(category.id, event.currentTarget.checked)}

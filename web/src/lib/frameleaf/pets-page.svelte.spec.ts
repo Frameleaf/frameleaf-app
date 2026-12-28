@@ -34,7 +34,7 @@ it('offers Undo for a merge or a delete whose lists cannot be read again', async
   expect(store.pets).toEqual([]);
   await vi.waitFor(() => expect(handleError).toHaveBeenCalledTimes(2));
   await vi.mocked(toastUndo).mock.calls[1][1]();
-  expect(handleError).toHaveBeenCalledTimes(3);
+  await vi.waitFor(() => expect(handleError).toHaveBeenCalledTimes(3));
   expect(vi.mocked(handleError).mock.calls.every(([, message]) => message === 'errors.something_went_wrong')).toBe(
     true,
   );

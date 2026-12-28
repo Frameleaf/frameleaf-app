@@ -37,24 +37,18 @@
     pets: PetsPage;
     /** Where the way back leads; Info has none, and draws the dialogs with the page's own. */
     backHref?: string;
-    onChanged?: () => void;
     onMergedAway?: (id: string) => void;
     onDeleted?: () => void;
   }
-  let { pet, pets, backHref, onChanged, onMergedAway, onDeleted }: Props = $props();
+  let { pet, pets, backHref, onMergedAway, onDeleted }: Props = $props();
 
   const row = $derived(petRow(pet));
   const name = $derived(pets.nameOf(pet));
   const age = $derived(petAgeInYears(pet.birthDate));
   let editing = $state(false);
 
-  const save = async (change: Promise<unknown>) => {
-    await change;
-    onChanged?.();
-  };
   const remove = async () => {
-    await pets.remove(pet);
-    if (pets.pets.every(({ id }) => id !== pet.id)) {
+    if (await pets.remove(pet)) {
       onDeleted?.();
     }
   };
@@ -81,7 +75,7 @@
           placeholder={$t('frameleaf_pets_add_a_name')}
           onCommit={(next) => {
             editing = false;
-            void save(pets.rename(pet, next));
+            void pets.rename(pet, next);
           }}
           onCancel={() => (editing = false)}
         />
@@ -124,7 +118,7 @@
       <Button
         pressed={pet.isFavorite}
         label={$t(pet.isFavorite ? 'unfavorite' : 'favorite')}
-        onclick={() => void save(pets.toggle(pet, { isFavorite: !pet.isFavorite }))}
+        onclick={() => void pets.toggle(pet, { isFavorite: !pet.isFavorite })}
       >
         <Icon icon={pet.isFavorite ? mdiHeart : mdiHeartOutline} size="18" aria-hidden={true} />
         {@render word($t(pet.isFavorite ? 'unfavorite' : 'favorite'))}
@@ -134,7 +128,7 @@
         <MenuItem onSelect={() => pets.ask({ type: 'details', pet })}>
           <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden={true} />{$menuName('frameleaf_pets_edit_details')}
         </MenuItem>
-        <MenuItem onSelect={() => void save(pets.toggle(pet, { isHidden: !pet.isHidden }))}>
+        <MenuItem onSelect={() => void pets.toggle(pet, { isHidden: !pet.isHidden })}>
           <Icon icon={pet.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden={true} />
           {$menuName(pet.isHidden ? 'frameleaf_people_show_on_people' : 'frameleaf_people_hide')}
         </MenuItem>
@@ -150,5 +144,5 @@
 </section>
 
 {#if backHref}
-  <PetDialogs page={pets} onSaved={onChanged} onMerged={onMergedAway} />
+  <PetDialogs page={pets} onMerged={onMergedAway} />
 {/if}

@@ -100,7 +100,8 @@ describe('FamilySection (FL-842)', () => {
     const person = personWith({ ...none, siblings: [relative('a', 'Alex')] });
     api.deletePersonRelationship.mockResolvedValue(undefined);
     api.getPersonRelationships.mockResolvedValue(none);
-    render(FamilySection, { person });
+    const onFamilyRead = vi.fn();
+    render(FamilySection, { person, onFamilyRead });
 
     await fireEvent.click(screen.getByRole('button', { name: "Remove Alex as Taylor's sibling" }));
 
@@ -110,6 +111,8 @@ describe('FamilySection (FL-842)', () => {
       ),
     );
     expect(api.deletePersonRelationship).toHaveBeenCalledWith({ id: person.id, relatedPersonId: 'a' });
+    // FL-2486: the page keeps it, for when this section is opened again
+    expect(onFamilyRead).toHaveBeenCalledWith(person.id, none);
   });
 
   it('offers no remove for a sibling who only shares a parent', () => {

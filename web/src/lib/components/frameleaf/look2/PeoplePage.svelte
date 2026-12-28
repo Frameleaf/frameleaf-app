@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { PeopleGridSort } from '$lib/frameleaf/people';
+  import type { PeopleShow } from '$lib/frameleaf/people-rows';
   import type {
     PeopleListItemDto,
     PersonMergeSuggestionDto,
@@ -9,6 +10,8 @@
     PersonSplitVerdict,
   } from '@frameleaf/sdk';
   import type { Snippet } from 'svelte';
+
+  const SHOWS: PeopleShow[] = ['named', 'unnamed', 'look', 'hidden'];
 
   /** What the People page lends the 2.0 layout: who is on it, its choices and its commands. */
   export interface PeoplePageTools {
@@ -40,7 +43,8 @@
     dates: (person: PeopleListItemDto) => void;
     editCategories: () => void;
     changed: (person: PersonResponseDto) => void;
-    reload: () => void;
+    /** Somebody was merged into another person: nothing is asked about them again, and the list is read anew. */
+    mergedAway: (id: string) => void;
     /** Shown when nobody has been found, with why. */
     empty: Snippet;
     notice: Snippet;
@@ -54,10 +58,11 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import PeopleFace from '$lib/components/frameleaf/look2/PeopleFace.svelte';
+  import PeopleSortMenu from '$lib/components/frameleaf/look2/PeopleSortMenu.svelte';
   import PeopleTable from '$lib/components/frameleaf/look2/PeopleTable.svelte';
   import PersonCategoriesDialog from '$lib/components/frameleaf/look2/PersonCategoriesDialog.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
-  import PersonTabs, { type PersonTab } from '$lib/components/frameleaf/look2/PersonTabs.svelte';
+  import PersonTabs, { PANEL, tabId, type PersonTab } from '$lib/components/frameleaf/look2/PersonTabs.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import FeaturedPhotoDialog from '$lib/components/frameleaf/people/FeaturedPhotoDialog.svelte';
@@ -80,7 +85,6 @@
     pickRows,
     sortRows,
     type PeopleRow,
-    type PeopleShow,
   } from '$lib/frameleaf/people-rows';
   import { PetsPage } from '$lib/frameleaf/pets-page.svelte';
   import { personCategories } from '$lib/frameleaf/person-categories.svelte';
@@ -116,11 +120,10 @@
     mdiPawOutline,
     mdiPencilOutline,
     mdiRestore,
-    mdiSortVariant,
     mdiTagOutline,
     mdiTrashCanOutline,
   } from '@mdi/js';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -136,8 +139,32 @@
   onDestroy(() => pets.stop());
 
   const everyday = $derived(!look.isAdvanced);
-  let show = $state<PeopleShow>(route.url.searchParams.get('show') === 'pets' || !page ? 'pets' : 'all');
-  let categoryIds = $state<string[]>([]);
+  // The tab and the categories are in the address, so a link opens them and Back returns to them.
+  const inAddress = $derived(route.url.searchParams.get('show'));
+  const show = $derived<PeopleShow>(
+    !page || inAddress === 'pets'
+      ? 'pets'
+      : // Everyday has no Named, Hidden and the like: coming from Advanced it opens on everyone.
+        (!everyday && SHOWS.find((id) => id === inAddress)) || 'all',
+  );
+  const categoryIds = $derived(route.url.searchParams.get('category')?.split(',') ?? []);
+  const turnTo = (next: PeopleShow, categories: string[]) => {
+    const url = new URL(route.url);
+    for (const [key, value] of [
+      ['show', next === 'all' ? '' : next],
+      ['category', categories.join(',')],
+    ]) {
+      if (value) {
+        url.searchParams.set(key, value);
+      } else {
+        url.searchParams.delete(key);
+      }
+    }
+    editingId = undefined;
+    if (url.search !== route.url.search) {
+      void goto(url, { replaceState: true, reset: false });
+    }
+  };
   let order = $state<'asc' | 'desc'>();
   let everyQuestion = $state(false);
   let editingId = $state<string>();
@@ -161,9 +188,10 @@
 
   const nameOf = (row: PeopleRow) =>
     row.unnamed ? $t(row.pet ? 'frameleaf_pets_unnamed' : 'unnamed_person') : row.name;
+  const here = $derived(`${Route.people()}${route.url.search}`);
   const itemsOf = (row: PeopleRow) => $t('frameleaf_people_items_count', { values: { count: row.items } });
   const hrefOf = (row: PeopleRow) =>
-    row.pet ? Route.viewPet({ id: row.pet.id }) : Route.viewPerson({ id: row.id }, { previousRoute: Route.people() });
+    row.pet ? Route.viewPet({ id: row.pet.id }) : Route.viewPerson({ id: row.id }, { previousRoute: here });
 
   /* ---- who is here ---- */
   const rows = $derived([
@@ -214,21 +242,32 @@
       .join(' · '),
   );
 
+  const noPeople = $derived(
+    !!page && page.people.length === 0 && !page.hasNextPage && show !== 'pets' && !search.trim(),
+  );
+
   // Somebody further down the list may still fit the tab; and a list turned round starts from its last page.
   $effect(() => {
-    if (page?.hasNextPage && !page.loading && show !== 'pets' && (onPage.length === 0 || way !== naturalOrder(sort))) {
+    // Large portraits alone draw no list that asks for more as it scrolls.
+    const nobodyAsks = everyday ? rest.length === 0 && !(everyQuestion && strangers.length > 0) : onPage.length === 0;
+    if (page?.hasNextPage && !page.loading && show !== 'pets' && (nobodyAsks || way !== naturalOrder(sort))) {
       page.loadNextPage();
     }
   });
 
   /* ---- picking several ---- */
-  const chosen = $derived(onPage.filter(({ id }) => list.checkedIds.includes(id)));
+  const checked = $derived(new Set(list.checkedIds));
+  const chosen = $derived(onPage.filter(({ id }) => checked.has(id)));
   const chosenPeople = $derived(chosen.flatMap(({ person }) => person ?? []));
   const onlyPeople = $derived(chosen.length > 0 && chosenPeople.length === chosen.length);
   const allPicked = $derived(onPage.length > 0 && chosen.length === onPage.length);
   const allHidden = $derived(chosen.length > 0 && chosen.every(({ isHidden }) => isHidden));
 
+  /** Everybody was asked for before everybody was loaded: chosen once they are. */
+  let pickingAll = $state(false);
+  let hiding = $state(false);
   const clear = () => {
+    pickingAll = false;
     if (page) {
       page.exitSelection();
     } else {
@@ -237,7 +276,18 @@
     }
     anchor = undefined;
   };
+  /** Only those an action was about: more may have been chosen while it ran, or on another tab. */
+  const unpick = (ids: string[]) => {
+    const settled = new Set(ids);
+    const left = list.checkedIds.filter((id) => !settled.has(id));
+    if (left.length > 0) {
+      list.checkedIds = left;
+    } else {
+      clear();
+    }
+  };
   const pick = (id: string, range: boolean) => {
+    pickingAll = false;
     const ids = onPage.map((row) => row.id);
     const [from, to] = [anchor === undefined ? -1 : ids.indexOf(anchor), ids.indexOf(id)];
     const before = list.selecting ? list.checkedIds : [];
@@ -250,12 +300,41 @@
     anchor = id;
   };
   const pickAll = () => {
-    const ids = allPicked ? [] : onPage.map(({ id }) => id);
     list.selecting = true;
-    list.checkedIds = ids;
+    if (allPicked) {
+      list.checkedIds = [];
+    } else if (page?.hasNextPage && show !== 'pets') {
+      pickingAll = true;
+    } else {
+      everyQuestion = true;
+      list.checkedIds = onPage.map(({ id }) => id);
+    }
+  };
+  $effect(() => {
+    if (!pickingAll || page?.loading) {
+      return;
+    }
+    if (page?.hasNextPage && show !== 'pets') {
+      page.loadNextPage();
+    } else {
+      pickingAll = false;
+      untrack(pickAll);
+    }
+  });
+  const hideChosen = async () => {
+    if (hiding) {
+      return;
+    }
+    hiding = true;
+    try {
+      unpick(await setShown(chosen, allHidden));
+    } finally {
+      hiding = false;
+    }
   };
   const pickUnnamed = () => {
-    choose(everyday ? 'all' : 'unnamed');
+    pickingAll = false;
+    turnTo(everyday ? 'all' : 'unnamed', []);
     search = '';
     everyQuestion = true;
     list.selecting = true;
@@ -291,8 +370,10 @@
   };
 
   /* ---- changes ---- */
-  const setShown = async (set: PeopleRow[], visible: boolean, undoable = true) => {
+  /** Answers who of `set` is now as asked. */
+  const setShown = async (set: PeopleRow[], visible: boolean, undoable = true): Promise<string[]> => {
     const changing = set.filter(({ isHidden }) => isHidden === visible);
+    const settled = set.filter(({ isHidden }) => isHidden !== visible).map(({ id }) => id);
     const people = changing.filter(({ person }) => person);
     try {
       const saved =
@@ -315,8 +396,9 @@
           }),
         );
       }
+      settled.push(...done.map(({ id }) => id));
       if (done.length === 0) {
-        return;
+        return settled;
       }
       const values = { count: done.length, name: nameOf(done[0]) };
       const message =
@@ -326,12 +408,14 @@
             ? $t(visible ? 'frameleaf_people_bulk_shown_status' : 'frameleaf_people_bulk_hidden_status', { values })
             : $t(visible ? 'frameleaf_people_pets_shown_status' : 'frameleaf_people_hidden_total', { values });
       if (undoable) {
-        toastUndo(message, () =>
-          setShown(
-            done.map((row) => ({ ...row, isHidden: !visible })),
-            !visible,
-            false,
-          ),
+        toastUndo(
+          message,
+          () =>
+            void setShown(
+              done.map((row) => ({ ...row, isHidden: !visible })),
+              !visible,
+              false,
+            ),
         );
       } else {
         toastManager.primary(message);
@@ -339,6 +423,7 @@
     } catch (error) {
       handleError(error, $t('errors.unable_to_change_visibility', { values: { count: changing.length } }));
     }
+    return settled;
   };
   const rename = (row: PeopleRow, name: string) => {
     editingId = undefined;
@@ -360,7 +445,7 @@
         page?.changed({ ...person, categoryIds });
       }
       toastManager.primary($t('frameleaf_person_categories_saved'));
-      clear();
+      unpick(people.map(({ id }) => id));
       return true;
     } catch (error) {
       handleError(error, $t('frameleaf_person_categories_error'));
@@ -408,30 +493,17 @@
   const tab = $derived(
     everyday && show !== 'pets' ? (chosenCategories.length === 1 ? `category:${chosenCategories[0]}` : 'all') : show,
   );
-  // Everyday has no Named, Hidden and the like: coming from Advanced it opens on everyone.
-  $effect(() => {
-    if (everyday && show !== 'pets') {
-      show = 'all';
-    }
-  });
   const choose = (id: string) => {
     const category = id.startsWith('category:') ? id.slice('category:'.length) : undefined;
-    if (everyday) {
-      categoryIds = category ? [category] : [];
-    }
-    show = category ? 'all' : (id as PeopleShow);
-    editingId = undefined;
+    pickingAll = false;
+    turnTo(category ? 'all' : (id as PeopleShow), everyday ? (category ? [category] : []) : chosenCategories);
   };
-  const SORTS = [
-    ['count', 'frameleaf_people_sort_count'],
-    ['name', 'name'],
-    ['recent', 'frameleaf_people_sort_recent'],
-  ] as const;
   const title = $derived($t(page ? 'frameleaf_look_name_people_pets' : 'frameleaf_pets_title'));
   const toggleCategory = (id: string) => {
-    categoryIds = chosenCategories.includes(id)
-      ? chosenCategories.filter((other) => other !== id)
-      : [...chosenCategories, id];
+    turnTo(
+      show,
+      chosenCategories.includes(id) ? chosenCategories.filter((other) => other !== id) : [...chosenCategories, id],
+    );
   };
 </script>
 
@@ -460,7 +532,7 @@
   <label class="fl2-pp-check">
     <input
       type="checkbox"
-      checked={list.checkedIds.includes(row.id)}
+      checked={checked.has(row.id)}
       aria-label={$t('frameleaf_people_select_person', { values: { name: nameOf(row) } })}
       onclick={(event) => pick(row.id, event.shiftKey)}
     />
@@ -491,7 +563,7 @@
   <article
     class={{ 'fl2-pp-lead': kind === 'lead', 'fl2-pp-tile': kind === 'tile', 'fl2-pp-who': kind === 'who' }}
     data-people-id={row.id}
-    data-picked={list.checkedIds.includes(row.id) ? '' : undefined}
+    data-picked={checked.has(row.id) ? '' : undefined}
     data-hidden={row.isHidden ? '' : undefined}
     oncontextmenu={(event) => openMenu(event, row)}
     onkeydown={(event) => openMenu(event, row)}
@@ -626,21 +698,13 @@
 {/snippet}
 
 {#snippet sortMenu()}
-  <Menu label={$t('frameleaf_people_sort')} align="end">
-    {#snippet trigger()}
-      <Icon icon={mdiSortVariant} size="18" aria-hidden={true} />
-      <span class="fl2-pp-word">{$menuName(SORTS.find(([id]) => id === sort)![1])}</span>
-    {/snippet}
-    {#each SORTS as [id, label] (id)}
-      <MenuItem
-        checked={sort === id}
-        onSelect={() => {
-          list.sort = id;
-          order = undefined;
-        }}>{$menuName(label)}</MenuItem
-      >
-    {/each}
-  </Menu>
+  <PeopleSortMenu
+    {sort}
+    onSort={(id) => {
+      list.sort = id;
+      order = undefined;
+    }}
+  />
 {/snippet}
 
 <div class="fl2-pp-split">
@@ -698,7 +762,7 @@
 
     <div class="fl2-pp-bar">
       {#if page}
-        <PersonTabs {tabs} bind:tab={() => tab, choose} />
+        <PersonTabs {tabs} bind:tab={() => tab, choose} panel={PANEL} />
         {#if everyday}
           <button
             type="button"
@@ -735,7 +799,7 @@
                     : $menuName('frameleaf_analytics_col_category')}
                 </span>
               {/snippet}
-              <MenuItem checked={chosenCategories.length === 0} onSelect={() => (categoryIds = [])}>
+              <MenuItem checked={chosenCategories.length === 0} onSelect={() => turnTo(show, [])}>
                 {$menuName('frameleaf_person_categories_everyone')}
               </MenuItem>
               <div class="fl2-menu-separator" role="separator"></div>
@@ -761,124 +825,131 @@
 
     {@render page?.notice()}
 
-    {#if show === 'pets' && !search.trim()}
-      <WildlifeChips placement="pets" />
-      {#if pets.candidates.length > 0}{@render review()}{/if}
-    {/if}
-    {#if !everyday && show === 'look' && questions > 0}
-      <div class="fl2-pp-questions">{@render question()}</div>
-    {/if}
+    <div {...page && { id: PANEL, role: 'tabpanel', 'aria-labelledby': tabId(tab) }}>
+      {#if show === 'pets' && !search.trim()}
+        <WildlifeChips placement="pets" />
+        {#if pets.candidates.length > 0}{@render review()}{/if}
+      {/if}
+      {#if !everyday && show === 'look' && questions > 0}
+        <div class="fl2-pp-questions">{@render question()}</div>
+      {/if}
 
-    {#if everyday}
-      {#if leads.length > 0}
-        <div class="fl2-pp-leads">
-          {#each leads as row (row.id)}{@render card(row, 'lead')}{/each}
-        </div>
-      {/if}
-      {#if rest.length > 0}
-        <div class="fl2-pp-grid">
-          <PeopleInfiniteScroll
-            people={rest}
-            hasNextPage={page?.hasNextPage && show !== 'pets'}
-            loadNextPage={() => page?.loadNextPage()}
-          >
-            {#snippet children({ person: row })}{@render card(row, 'tile')}{/snippet}
-          </PeopleInfiniteScroll>
-        </div>
-      {/if}
-      {#if apart && questions + strangers.length > 0}
-        <section class="fl2-pp-section" aria-labelledby="fl2-pp-who">
-          <header>
-            <h2 id="fl2-pp-who">{$t('frameleaf_people_who_is_this')}</h2>
-            {#if strangers.length > 3}
-              <button type="button" aria-expanded={everyQuestion} onclick={() => (everyQuestion = !everyQuestion)}>
-                {everyQuestion
-                  ? $t('frameleaf_albums_show_less')
-                  : $t('frameleaf_albums_show_all', { values: { count: strangers.length } })}
-              </button>
-            {/if}
-          </header>
-          {#if everyQuestion}
-            {#if questions > 0}<div class="fl2-pp-questions">{@render question()}</div>{/if}
-            <div class="fl2-pp-strangers">
-              <PeopleInfiniteScroll
-                people={strangers}
-                hasNextPage={page?.hasNextPage}
-                loadNextPage={() => page?.loadNextPage()}
-              >
-                {#snippet children({ person: row })}{@render card(row, 'who')}{/snippet}
-              </PeopleInfiniteScroll>
-            </div>
-          {:else}
-            <div class="fl2-pp-row" class:has-question={questions > 0}>
-              {@render question()}
-              {#each shownStrangers as row (row.id)}{@render card(row, 'who')}{/each}
-            </div>
-          {/if}
-        </section>
-      {/if}
-    {:else if shown.length > 0}
-      <PeopleTable
-        rows={shown}
-        label={title}
-        {sort}
-        order={way}
-        onSort={(id, next) => {
-          list.sort = id;
-          order = next;
-        }}
-        picked={(id) => list.checkedIds.includes(id)}
-        onPick={pick}
-        {allPicked}
-        onPickAll={pickAll}
-        currentId={infoId}
-        {editingId}
-        {nameField}
-        onPress={press}
-        onOpen={open}
-        onMenu={openMenu}
-        onShow={(row, visible) => void setShown([row], visible)}
-        previousRoute={Route.people()}
-        hasNextPage={page?.hasNextPage && show !== 'pets'}
-        loadNextPage={() => page?.loadNextPage()}
-      />
-    {/if}
-
-    {#if onPage.length === 0 && (!page?.hasNextPage || show === 'pets') && !(everyday && apart && questions > 0)}
-      {#if search.trim()}
-        <EmptyState icon={mdiMagnify} message={$t(page ? 'frameleaf_people_no_match' : 'frameleaf_pets_no_matches')} />
-      {:else if show === 'pets' && !pets.loaded}
-        <ListSkeleton rows={3} />
-      {:else if show === 'pets'}
-        <EmptyState
-          icon={mdiPawOutline}
-          message={$t(pets.pets.length === 0 ? 'frameleaf_pets_empty' : 'frameleaf_pets_all_hidden')}
-        />
-      {:else if page && page.people.length === 0}
-        {@render page.empty()}
-      {:else if chosenCategories.length > 0}
-        <EmptyState icon={mdiTagOutline} message={$t('frameleaf_person_categories_nobody')} />
-      {:else if show === 'all'}
-        <EmptyState icon={mdiEyeOffOutline} message={$t('frameleaf_people_everyone_hidden')} />
-      {:else}
-        <EmptyState icon={mdiCheck} message={$t('frameleaf_people_filter_empty')} />
-      {/if}
-    {/if}
-
-    {#if show === 'pets' && !search.trim()}
-      <div class="fl2-pp-recognition">
-        {#if pets.recognition}
-          <PetRecognitionPanel
-            recognition={pets.recognition}
-            isAdmin={authManager.user.isAdmin}
-            busy={pets.recognitionBusy}
-            onStart={() => void pets.startRecognition()}
-            onCancel={() => void pets.cancelRecognition()}
-          />
+      {#if everyday}
+        {#if leads.length > 0}
+          <div class="fl2-pp-leads">
+            {#each leads as row (row.id)}{@render card(row, 'lead')}{/each}
+          </div>
         {/if}
-        {#if pets.candidates.length === 0 && pets.recognitionAvailable}{@render review()}{/if}
-      </div>
-    {/if}
+        {#if rest.length > 0}
+          <div class="fl2-pp-grid">
+            <PeopleInfiniteScroll
+              people={rest}
+              hasNextPage={page?.hasNextPage && show !== 'pets'}
+              loadNextPage={() => page?.loadNextPage()}
+            >
+              {#snippet children({ person: row })}{@render card(row, 'tile')}{/snippet}
+            </PeopleInfiniteScroll>
+          </div>
+        {/if}
+        {#if apart && questions + strangers.length > 0}
+          <section class="fl2-pp-section" aria-labelledby="fl2-pp-who">
+            <header>
+              <h2 id="fl2-pp-who">{$t('frameleaf_people_who_is_this')}</h2>
+              {#if strangers.length > 3}
+                <button type="button" aria-expanded={everyQuestion} onclick={() => (everyQuestion = !everyQuestion)}>
+                  {everyQuestion
+                    ? $t('frameleaf_albums_show_less')
+                    : $t('frameleaf_albums_show_all', { values: { count: strangers.length } })}
+                </button>
+              {/if}
+            </header>
+            {#if everyQuestion}
+              {#if questions > 0}<div class="fl2-pp-questions">{@render question()}</div>{/if}
+              <div class="fl2-pp-strangers">
+                <PeopleInfiniteScroll
+                  people={strangers}
+                  hasNextPage={page?.hasNextPage}
+                  loadNextPage={() => page?.loadNextPage()}
+                >
+                  {#snippet children({ person: row })}{@render card(row, 'who')}{/snippet}
+                </PeopleInfiniteScroll>
+              </div>
+            {:else}
+              <div class="fl2-pp-row" class:has-question={questions > 0}>
+                {@render question()}
+                {#each shownStrangers as row (row.id)}{@render card(row, 'who')}{/each}
+              </div>
+            {/if}
+          </section>
+        {/if}
+      {:else if shown.length > 0}
+        <PeopleTable
+          rows={shown}
+          label={title}
+          {sort}
+          order={way}
+          onSort={(id, next) => {
+            list.sort = id;
+            order = next;
+          }}
+          picked={(id) => checked.has(id)}
+          onPick={pick}
+          {allPicked}
+          onPickAll={pickAll}
+          pickAllDisabled={pickingAll}
+          currentId={infoId}
+          {editingId}
+          {nameField}
+          onPress={press}
+          onOpen={open}
+          onMenu={openMenu}
+          onShow={(row, visible) => void setShown([row], visible)}
+          previousRoute={here}
+          hasNextPage={page?.hasNextPage && show !== 'pets'}
+          loadNextPage={() => page?.loadNextPage()}
+        />
+      {/if}
+
+      {#if noPeople && !(everyday && apart && questions > 0)}
+        <!-- Why nobody was found, also below a pet or two. -->
+        {@render page?.empty()}
+      {:else if onPage.length === 0 && (!page?.hasNextPage || show === 'pets') && !(everyday && apart && questions > 0)}
+        {#if search.trim()}
+          <EmptyState
+            icon={mdiMagnify}
+            message={$t(page ? 'frameleaf_people_no_match' : 'frameleaf_pets_no_matches')}
+          />
+        {:else if show === 'pets' && !pets.loaded}
+          <ListSkeleton rows={3} />
+        {:else if show === 'pets'}
+          <EmptyState
+            icon={mdiPawOutline}
+            message={$t(pets.pets.length === 0 ? 'frameleaf_pets_empty' : 'frameleaf_pets_all_hidden')}
+          />
+        {:else if chosenCategories.length > 0}
+          <EmptyState icon={mdiTagOutline} message={$t('frameleaf_person_categories_nobody')} />
+        {:else if show === 'all'}
+          <EmptyState icon={mdiEyeOffOutline} message={$t('frameleaf_people_everyone_hidden')} />
+        {:else}
+          <EmptyState icon={mdiCheck} message={$t('frameleaf_people_filter_empty')} />
+        {/if}
+      {/if}
+
+      {#if show === 'pets' && !search.trim()}
+        <div class="fl2-pp-recognition">
+          {#if pets.recognition}
+            <PetRecognitionPanel
+              recognition={pets.recognition}
+              isAdmin={authManager.user.isAdmin}
+              busy={pets.recognitionBusy}
+              onStart={() => void pets.startRecognition()}
+              onCancel={() => void pets.cancelRecognition()}
+            />
+          {/if}
+          {#if pets.candidates.length === 0 && pets.recognitionAvailable}{@render review()}{/if}
+        </div>
+      {/if}
+    </div>
 
     {#if list.selecting}
       <div class="fl2-pp-picked" role="toolbar" aria-label={$t('frameleaf_people_selection_label')}>
@@ -887,7 +958,15 @@
             ? $t('selected_count', { values: { count: chosen.length } })
             : $t('frameleaf_people_select_hint')}
         </strong>
-        <button type="button" onclick={pickAll}>{$t(allPicked ? 'frameleaf_albums_select_none' : 'select_all')}</button>
+        <button type="button" disabled={pickingAll} onclick={pickAll}>
+          {$t(
+            pickingAll
+              ? 'frameleaf_people_loading_everyone'
+              : allPicked
+                ? 'frameleaf_albums_select_none'
+                : 'select_all',
+          )}
+        </button>
         {#if page}
           <button
             type="button"
@@ -900,15 +979,13 @@
             <Icon icon={mdiTagOutline} size="18" aria-hidden={true} />{$t('frameleaf_people_set_category')}
           </button>
         {/if}
-        <button
-          type="button"
-          disabled={chosen.length === 0}
-          onclick={() => void setShown(chosen, allHidden).then(clear)}
-        >
+        <button type="button" disabled={chosen.length === 0 || hiding} onclick={() => void hideChosen()}>
           <Icon icon={allHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden={true} />
           {allHidden
             ? $t('frameleaf_people_unhide')
-            : $t('frameleaf_people_hide_selected', { values: { count: chosen.length } })}
+            : $t('frameleaf_people_hide_selected', {
+                values: { count: chosen.filter(({ isHidden }) => !isHidden).length },
+              })}
         </button>
         {#if page}
           <button type="button" disabled={!onlyPeople} onclick={() => page.askAbout('reset', chosenPeople)}>
@@ -944,8 +1021,10 @@
               {pets}
               onPersonChange={(person) => page?.changed(person)}
               onMergedAway={(id) => {
+                if (row.person) {
+                  page?.mergedAway(row.id);
+                }
                 infoId = id;
-                page?.reload();
               }}
             />
           {/key}
@@ -984,7 +1063,7 @@
     {/if}
     <MenuItem onSelect={() => pick(row.id, false)}>
       <Icon icon={mdiCheckboxMultipleMarkedOutline} size="18" aria-hidden={true} />
-      {$menuName(list.checkedIds.includes(row.id) ? 'frameleaf_selection_deselect' : 'select')}
+      {$menuName(checked.has(row.id) ? 'frameleaf_selection_deselect' : 'select')}
     </MenuItem>
     <div class="fl2-menu-separator" role="separator"></div>
     <MenuItem onSelect={() => (editingId = row.id)}>
@@ -1038,7 +1117,15 @@
   </Menu>
 {/if}
 
-<PetDialogs page={pets} />
+<PetDialogs
+  page={pets}
+  onMerged={(id) => {
+    // Info was about the pet that went away: it follows it into the other one.
+    if (infoId && !byId.has(infoId)) {
+      infoId = `pet:${id}`;
+    }
+  }}
+/>
 
 {#if dialog && page}
   {#key dialog}

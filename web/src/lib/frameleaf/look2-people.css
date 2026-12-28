@@ -369,6 +369,8 @@
   top: var(--fl-space-2h);
   inset-inline-start: var(--fl-space-2h);
   opacity: 0;
+  /* What cannot be seen is not pressed: on a touch screen the tap opens the person. */
+  pointer-events: none;
 }
 :is(.fl2-pp-lead, .fl2-pp-tile, .fl2-pp-who) > .fl2-pp-check:not(:has(:checked)) {
   /* On a photo in both themes. */
@@ -378,6 +380,7 @@
 :is(.fl2-pp-lead, .fl2-pp-tile, .fl2-pp-who):is(:hover, :focus-within) > .fl2-pp-check,
 .fl2-people.is-selecting .fl2-pp-check {
   opacity: 1;
+  pointer-events: auto;
 }
 [data-picked] .fl2-pp-photo {
   outline: 3px solid var(--fl-accent);
@@ -1010,11 +1013,13 @@
     width: fit-content;
     margin: 0 var(--fl-gutter) var(--fl-space-5);
   }
-  > :not(.pd-hero, .fl2-pp-tabs) {
+  > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
+  > .fl2-pp-panel > * {
     margin: var(--fl-space-2) var(--fl-gutter) var(--fl-space-8);
   }
-  > .about.about,
-  > :not(.pd-hero, .fl2-pp-tabs, .decisions) {
+  > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
+  > .fl2-pp-panel > .about.about,
+  > .fl2-pp-panel > :not(.decisions) {
     padding-inline: 0;
     padding-top: 0;
   }

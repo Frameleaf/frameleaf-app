@@ -33,11 +33,19 @@
   let person = $state.raw<PersonResponseDto>();
   let statistics = $state.raw<PersonStatisticsResponseDto>();
 
+  // An answer from before the last question, or before a change made here, is old.
+  let asked = 0;
   const load = async (id: string) => {
+    const mine = ++asked;
     try {
-      [person, statistics] = await Promise.all([getPerson({ id }), getPersonStatistics({ id })]);
+      const answers = await Promise.all([getPerson({ id }), getPersonStatistics({ id })]);
+      if (mine === asked) {
+        [person, statistics] = answers;
+      }
     } catch (error) {
-      handleError(error, $t('errors.something_went_wrong'));
+      if (mine === asked) {
+        handleError(error, $t('errors.something_went_wrong'));
+      }
     }
   };
   // Read again when the list changed this person: a rename or a new date in the table shows here too.
@@ -49,6 +57,7 @@
   });
 
   const change = (updated: PersonResponseDto) => {
+    asked++;
     person = updated;
     onPersonChange(updated);
   };

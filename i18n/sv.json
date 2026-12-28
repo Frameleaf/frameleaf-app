@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} är dold från sidan Personer. Personens bilder finns kvar i biblioteket.",
   "frameleaf_people_hidden_from_people": "Dold i Personer",
   "frameleaf_people_hidden_status": "{name} är dold.",
-  "frameleaf_people_hidden_total": "{count, number} dolda",
+  "frameleaf_people_hidden_total": "{count, plural, one {# dold} other {# dolda}}",
   "frameleaf_people_hide": "Dölj",
   "frameleaf_people_hide_hidden": "Dölj dolda",
   "frameleaf_people_hide_selected": "{count, plural, =0 {Dölj} other {Dölj #}}",
