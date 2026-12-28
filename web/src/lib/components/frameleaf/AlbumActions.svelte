@@ -18,7 +18,6 @@
     directoryAlbums,
     isOwner,
     moveTargets,
-    spaceContents,
     type AlbumDetailsDraft,
   } from '$lib/frameleaf/album-directory';
   import { deleteAlbumsWithUndo } from '$lib/frameleaf/album-delete.svelte';
@@ -755,7 +754,7 @@
       albumId: linkDialog.album.id,
       name: nameOf(linkDialog.album),
       previewAssetIds: linkDialog.album.albumThumbnailAssetId ? [linkDialog.album.albumThumbnailAssetId] : [],
-      count: spaceContents(linkDialog.album)?.items ?? linkDialog.album.assetCount,
+      count: linkDialog.album.assetCount,
       isSpace: isSpace(linkDialog.album),
     }}
   />
