@@ -120,7 +120,6 @@ describe('People and Pets in Frameleaf 2.0', () => {
   });
 
   it('offers Undo after deleting a pet', async () => {
-    sdkMock.getPetChanges.mockResolvedValue([{ id: 'change', targetId: null, pets: [rex], createdAt: '' }]);
     render(PeoplePage, { page: tools([]) });
     await waitFor(() => expect(cards()).toEqual(['pet:r']));
 
@@ -128,6 +127,9 @@ describe('People and Pets in Frameleaf 2.0', () => {
     await fireEvent.click(await screen.findByRole('menuitem', { name: 'frameleaf_pets_delete' }));
     await waitFor(() => expect(toastUndo).toHaveBeenCalledOnce());
     await vi.mocked(toastUndo).mock.calls[0][1]();
-    expect(sdkMock.undoPetChange).toHaveBeenCalledWith({ id: 'change' });
+    // the change this very request made
+    const { changeId } = sdkMock.deletePet.mock.calls[0][0];
+    expect(changeId).toBeTruthy();
+    expect(sdkMock.undoPetChange).toHaveBeenCalledWith({ id: changeId });
   });
 });
