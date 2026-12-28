@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import LibraryEmptyState from '$lib/components/frameleaf/LibraryEmptyState.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
   import SharedFavorites from '$lib/components/frameleaf/SharedFavorites.svelte';
@@ -76,7 +77,7 @@
     onOpen={openAssetInViewer}
   >
     {#snippet subheader()}
-      {#if showSplitSummary && personalCount !== undefined && sharedCount !== undefined}
+      {#if !look.isV2 && showSplitSummary && personalCount !== undefined && sharedCount !== undefined}
         <p class="favorites-summary" data-testid="favorites-counts">
           {$t('frameleaf_favorites_counts', {
             values: {
