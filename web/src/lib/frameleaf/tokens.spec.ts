@@ -1081,6 +1081,7 @@ describe('Frameleaf 2.0 theme contract', () => {
 
   it('is on before the first paint, in its own canvas colour', () => {
     const html = readFileSync('src/app.html', 'utf8');
+    expect(html).toContain("getItem('frameleaf-look')");
     expect(html.indexOf("getItem('frameleaf-look')")).toBeLessThan(html.indexOf('%sveltekit.head%'));
     for (const theme of ['dark', 'light'] as const) {
       expect(LOOK2_THEME_COLORS[theme]).toBe(color(theme, 'canvas'));

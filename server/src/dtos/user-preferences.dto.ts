@@ -558,6 +558,7 @@ const LookUpdateSchema = z
       .array(LookWorkspaceSchema)
       .max(LOOK_WORKSPACES.length)
       .refine((used) => new Set(used).size === used.length, 'Each workspace may be named once')
+      .meta({ uniqueItems: true })
       .optional()
       .describe('The workspaces this account has opened. They join the Everyday menu'),
     layouts: z

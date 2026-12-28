@@ -149638,7 +149638,8 @@
               "$ref": "#/components/schemas/LookWorkspace"
             },
             "maxItems": 3,
-            "type": "array"
+            "type": "array",
+            "uniqueItems": true
           },
           "view": {
             "$ref": "#/components/schemas/LookView"
