@@ -109,7 +109,7 @@
 /* ---- All Shared: invitations, spaces, what people share with you, partners ---- */
 :root[data-look='2'] .fl2-shared {
   gap: var(--fl-space-10);
-  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) 80px;
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
 
   .primary {
     min-height: 40px;
@@ -171,7 +171,7 @@
 
 /* ---- A shared space: its pages are tabs ---- */
 :root[data-look='2'] .fl2-shared-space {
-  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) 80px;
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
 
   .panels .segments {
     padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
@@ -204,7 +204,7 @@
 /* ---- Shared Links ---- */
 :root[data-look='2'] .sl-screen {
   max-width: none;
-  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) 80px;
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
 
   .sl-head {
     align-items: flex-end;

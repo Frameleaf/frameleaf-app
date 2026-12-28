@@ -3,7 +3,7 @@
  * look2/AlbumsPage.svelte, so the classic look never downloads it.
  */
 .fl2-albums {
-  padding: var(--fl-space-3h) var(--fl-gutter) 120px;
+  padding: var(--fl-space-3h) var(--fl-gutter) calc(var(--fl-space-16) * 2);
   color: var(--fl-text);
   font-size: var(--fl-font-size);
 
@@ -298,7 +298,7 @@
     overflow: hidden;
     /* Names on photos stay light on dark in both themes. */
     background: linear-gradient(transparent, rgb(7 12 15 / 78%));
-    color: #f2efea;
+    color: #f2efea; /* fl-tokens-allow: text on a photo is light in both themes */
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -546,7 +546,7 @@
   th > div {
     display: flex;
     align-items: center;
-    padding-inline-start: calc(var(--depth) * 27px);
+    padding-inline-start: calc(var(--depth) * var(--fl-space-6));
   }
 }
 .fl2-col-pick {
@@ -669,7 +669,7 @@ button.fl2-al-twist {
 }
 @media (max-width: 700px) {
   .fl2-albums {
-    padding-block: var(--fl-space-2) 150px;
+    padding-block: var(--fl-space-2) calc(var(--fl-space-16) * 2);
   }
   .fl2-al-head {
     gap: var(--fl-space-2h);
