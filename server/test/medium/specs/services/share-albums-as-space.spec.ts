@@ -158,7 +158,7 @@ describe('sharing several albums as one space (FL-2485)', () => {
   });
 
   it.each([
-    ['an album of somebody else', async (t: Awaited<ReturnType<typeof setup>>) => t.theirs.id],
+    ['an album of somebody else', (t: Awaited<ReturnType<typeof setup>>) => Promise.resolve(t.theirs.id)],
     [
       'an album shared with them as an editor',
       async (t: Awaited<ReturnType<typeof setup>>) => {

@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "En casa",
   "frameleaf_computers_where_server": "Integrado",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {queda #} other {quedan #}}",
+  "frameleaf_confirm_you_body": "Esto requiere un inicio de sesión de los últimos 10 minutos. Inicia sesión con tu proveedor, vuelve aquí y empieza de nuevo.",
+  "frameleaf_confirm_you_title": "Vuelve a iniciar sesión para continuar",
   "frameleaf_connect_all_read": "Ver toda mi biblioteca",
   "frameleaf_connect_callback_help": "Copia la dirección de retorno exacta que muestra la aplicación. Usa HTTPS o una dirección de bucle local para una aplicación de este equipo.",
   "frameleaf_connect_client_ready": "Copia este identificador en la aplicación. No es una contraseña.",

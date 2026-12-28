@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "வீட்டில்",
   "frameleaf_computers_where_server": "உள்ளமைக்கப்பட்டது",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# மீதமுள்ளது} other {# மீதமுள்ளன}}",
+  "frameleaf_confirm_you_body": "இதற்குக் கடந்த 10 நிமிடங்களுக்குள் உள்நுழைந்திருக்க வேண்டும். உங்கள் வழங்குநர் மூலம் உள்நுழைந்து, இங்கே திரும்பி வந்து மீண்டும் தொடங்கவும்.",
+  "frameleaf_confirm_you_title": "தொடர மீண்டும் உள்நுழையவும்",
   "frameleaf_connect_all_read": "எனது முழு நூலகத்தையும் பார்க்க",
   "frameleaf_connect_callback_help": "செயலி காட்டும் சரியான திரும்பும் முகவரியை நகலெடுக்கவும். HTTPS அல்லது இந்தக் கணினியில் உள்ள செயலிக்கு லூப்பேக் முகவரியைப் பயன்படுத்தவும்.",
   "frameleaf_connect_client_ready": "இந்த செயலி ID-ஐ செயலியில் நகலெடுக்கவும். இது கடவுச்சொல் அல்ல.",

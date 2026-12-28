@@ -1,7 +1,9 @@
 import { toastManager } from '@frameleaf/ui';
+import { offerProviderSignIn } from '$lib/frameleaf/confirm-its-you';
 import { handleError, setUnauthorizedHandler } from '$lib/utils/handle-error';
 import { revokeSessionView } from '$lib/utils/session-privacy';
 
+vi.mock('$lib/frameleaf/confirm-its-you', () => ({ offerProviderSignIn: vi.fn() }));
 vi.mock('$lib/utils/session-privacy', () => ({ revokeSessionView: vi.fn() }));
 
 const httpError = (status: number, message = 'Invalid share key') => ({
@@ -62,6 +64,15 @@ describe('handleError', () => {
     const here = encodeURIComponent(location.pathname + location.search);
     expect(revokeSessionView).toHaveBeenCalledWith(`/auth/change-password?continue=${here}`);
     expect(toastManager.danger).not.toHaveBeenCalled();
+  });
+
+  it('offers the sign-in provider when an action needs a recent sign-in, and otherwise says it failed', async () => {
+    const refused = { ...httpError(403, 'Confirm it’s you'), data: { code: 'confirmation_required' } };
+    handleError(refused, 'Unable to start maintenance');
+    await vi.waitFor(() => expect(offerProviderSignIn).toHaveBeenCalledOnce());
+    expect(toastManager.danger).not.toHaveBeenCalled();
+    vi.mocked(offerProviderSignIn).mock.calls[0][0]();
+    expect(toastManager.danger).toHaveBeenCalledWith(expect.stringContaining('Unable to start maintenance'));
   });
 
   it('shows Frameleaf Cloud’s whole message when it paused new work (FC-62), and shortens others', () => {

@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Sa bahay",
   "frameleaf_computers_where_server": "Built-in",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# ang natitira} other {# ang natitira}}",
+  "frameleaf_confirm_you_body": "Kailangan nito ng pag-sign in sa nakalipas na 10 minuto. Mag-sign in gamit ang iyong provider, pagkatapos ay bumalik dito at magsimulang muli.",
+  "frameleaf_confirm_you_title": "Mag-sign in muli para magpatuloy",
   "frameleaf_connect_all_read": "Tingnan ang buo kong library",
   "frameleaf_connect_callback_help": "Kopyahin ang eksaktong return address na ipinapakita ng app. Gumamit ng HTTPS, o loopback address para sa isang app sa computer na ito.",
   "frameleaf_connect_client_ready": "Kopyahin ang app ID na ito sa app. Hindi ito password.",

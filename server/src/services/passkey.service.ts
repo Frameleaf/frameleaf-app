@@ -461,8 +461,8 @@ export class PasskeyService extends BaseService {
     if (await this.passkeyRepository.hasPasswordProof(sessionId)) {
       return;
     }
-    // confirmed recently: a Frameleaf sign-in (its auth_time, kept across handoffs) or a local passkey, not older
-    // than 10 minutes
+    // confirmed recently: a Frameleaf sign-in (its auth_time, kept across handoffs), an OIDC one or a local
+    // passkey, not older than 10 minutes
     if (await sessionIsConfirmedRecently(auth.session, (id) => this.frameleafAccountRepository.getSession(id))) {
       return;
     }

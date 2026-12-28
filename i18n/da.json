@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Hjemme",
   "frameleaf_computers_where_server": "Indbygget",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# tilbage} other {# tilbage}}",
+  "frameleaf_confirm_you_body": "Dette kræver et login inden for de seneste 10 minutter. Log ind hos din udbyder, kom så tilbage hertil og start forfra.",
+  "frameleaf_confirm_you_title": "Log ind igen for at fortsætte",
   "frameleaf_connect_all_read": "Se hele mit bibliotek",
   "frameleaf_connect_callback_help": "Kopiér den præcise returadresse, som appen viser. Brug HTTPS eller en loopback-adresse til en app på denne computer.",
   "frameleaf_connect_client_ready": "Kopiér dette app-ID til appen. Det er ikke en adgangskode.",

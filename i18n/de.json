@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Zu Hause",
   "frameleaf_computers_where_server": "Eingebaut",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# übrig} other {# übrig}}",
+  "frameleaf_confirm_you_body": "Dafür ist eine Anmeldung aus den letzten 10 Minuten nötig. Melde dich bei deinem Anbieter an, komm dann hierher zurück und starte den Vorgang noch einmal.",
+  "frameleaf_confirm_you_title": "Zum Fortfahren erneut anmelden",
   "frameleaf_connect_all_read": "Meine gesamte Mediathek sehen",
   "frameleaf_connect_callback_help": "Kopiere die genaue Rücksprungadresse aus der App. Verwende HTTPS oder eine Loopback-Adresse für eine App auf diesem Computer.",
   "frameleaf_connect_client_ready": "Kopiere diese App-ID in die App. Sie ist kein Passwort.",

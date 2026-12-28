@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Em casa",
   "frameleaf_computers_where_server": "Integrado",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# por processar} other {# por processar}}",
+  "frameleaf_confirm_you_body": "Isto requer um início de sessão nos últimos 10 minutos. Inicie sessão com o seu fornecedor, volte aqui e comece de novo.",
+  "frameleaf_confirm_you_title": "Inicie sessão novamente para continuar",
   "frameleaf_connect_all_read": "Ver toda a minha biblioteca",
   "frameleaf_connect_callback_help": "Copie o endereço de retorno exato apresentado pela aplicação. Use HTTPS ou um endereço de loopback para uma aplicação neste computador.",
   "frameleaf_connect_client_ready": "Copie este ID para a aplicação. Não é uma palavra-passe.",

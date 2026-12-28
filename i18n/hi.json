@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "घर पर",
   "frameleaf_computers_where_server": "अंतर्निर्मित",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# शेष} other {# शेष}}",
+  "frameleaf_confirm_you_body": "इसके लिए पिछले 10 मिनट के भीतर साइन इन किया होना ज़रूरी है। अपने प्रदाता से साइन इन करें, फिर यहाँ वापस आकर इसे दोबारा शुरू करें।",
+  "frameleaf_confirm_you_title": "जारी रखने के लिए फिर से साइन इन करें",
   "frameleaf_connect_all_read": "मेरी पूरी लाइब्रेरी देखें",
   "frameleaf_connect_callback_help": "ऐप द्वारा दिखाया गया सटीक रिटर्न पता कॉपी करें। HTTPS का उपयोग करें, या इस कंप्यूटर पर मौजूद ऐप के लिए लूपबैक पते का उपयोग करें।",
   "frameleaf_connect_client_ready": "इस ऐप ID को ऐप में कॉपी करें। यह कोई पासवर्ड नहीं है।",

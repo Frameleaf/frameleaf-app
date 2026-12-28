@@ -12,6 +12,7 @@ type UnauthorizedCallback = (showFallbackToast: () => void) => void;
 
 const FORBIDDEN_REASON_REMOTE_SIGN_IN = 'frameleaf_sign_in_required';
 const FORBIDDEN_REASON_PASSWORD_CHANGE = 'password_change_required';
+const FORBIDDEN_REASON_CONFIRMATION = 'confirmation_required';
 
 let activeUnauthorizedHandler: UnauthorizedCallback | undefined;
 
@@ -25,6 +26,10 @@ export const isFrameleafSignInRequired = (error: unknown): boolean =>
 /** FL-2100: an administrator mandated a password update while this view was active. */
 const isPasswordChangeRequired = (error: unknown): boolean =>
   isHttpError(error) && error.status === 403 && readErrorCode(error) === FORBIDDEN_REASON_PASSWORD_CHANGE;
+
+/** The action needs a sign-in from the last 10 minutes (restore, maintenance mode, removing a person). */
+const isConfirmationRequired = (error: unknown): boolean =>
+  isHttpError(error) && error.status === 403 && readErrorCode(error) === FORBIDDEN_REASON_CONFIRMATION;
 
 const parseHttpPayload = (rawData: unknown): Record<string, unknown> | undefined => {
   let candidate = rawData;
@@ -199,6 +204,13 @@ export function handleError(error: unknown, localizedMessage: string, options?: 
   }
 
   const showFallback = () => dispatchErrorToast(error, localizedMessage, shouldNotify);
+
+  if (shouldNotify && isConfirmationRequired(error)) {
+    void import('$lib/frameleaf/confirm-its-you')
+      .then(({ offerProviderSignIn }) => offerProviderSignIn(showFallback))
+      .catch(showFallback);
+    return localizedMessage;
+  }
 
   // FL-721: locked-folder actions prompt for passphrase or PIN before falling back to a toast
   if (handledLockedKeyError(error, showFallback)) {

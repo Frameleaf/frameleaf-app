@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "ఇంట్లో",
   "frameleaf_computers_where_server": "అంతర్నిర్మితం",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# మిగిలి ఉంది} other {# మిగిలి ఉన్నాయి}}",
+  "frameleaf_confirm_you_body": "దీనికి గత 10 నిమిషాల్లో సైన్ ఇన్ చేసి ఉండాలి. మీ ప్రొవైడర్‌తో సైన్ ఇన్ చేసి, ఇక్కడికి తిరిగి వచ్చి మళ్లీ ప్రారంభించండి.",
+  "frameleaf_confirm_you_title": "కొనసాగించడానికి మళ్లీ సైన్ ఇన్ చేయండి",
   "frameleaf_connect_all_read": "నా పూర్తి లైబ్రరీని చూడండి",
   "frameleaf_connect_callback_help": "యాప్ చూపే ఖచ్చితమైన రిటర్న్ చిరునామాను కాపీ చేయండి. HTTPS ని ఉపయోగించండి, లేదా ఈ కంప్యూటర్‌లోని యాప్ కోసం లూప్‌బ్యాక్ చిరునామాను ఉపయోగించండి.",
   "frameleaf_connect_client_ready": "ఈ యాప్ ID ని యాప్‌లో కాపీ చేయండి. ఇది పాస్‌వర్డ్ కాదు.",

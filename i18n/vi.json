@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Tại nhà",
   "frameleaf_computers_where_server": "Tích hợp sẵn",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {còn #} other {còn #}}",
+  "frameleaf_confirm_you_body": "Thao tác này cần một lần đăng nhập trong 10 phút vừa qua. Hãy đăng nhập bằng nhà cung cấp của bạn, rồi quay lại đây và bắt đầu lại.",
+  "frameleaf_confirm_you_title": "Đăng nhập lại để tiếp tục",
   "frameleaf_connect_all_read": "Xem toàn bộ thư viện của tôi",
   "frameleaf_connect_callback_help": "Sao chép chính xác địa chỉ trả về mà ứng dụng hiển thị. Hãy dùng HTTPS hoặc địa chỉ loopback cho ứng dụng trên máy tính này.",
   "frameleaf_connect_client_ready": "Sao chép ID ứng dụng này vào ứng dụng. Đây không phải là mật khẩu.",

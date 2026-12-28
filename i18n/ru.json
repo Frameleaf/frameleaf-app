@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Дома",
   "frameleaf_computers_where_server": "Встроено",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {остался #} few {осталось #} many {осталось #} other {осталось #}}",
+  "frameleaf_confirm_you_body": "Для этого нужен вход, выполненный за последние 10 минут. Войдите через своего провайдера, затем вернитесь сюда и начните заново.",
+  "frameleaf_confirm_you_title": "Войдите снова, чтобы продолжить",
   "frameleaf_connect_all_read": "Просматривать всю мою библиотеку",
   "frameleaf_connect_callback_help": "Скопируйте точный адрес возврата, показанный в приложении. Используйте HTTPS или loopback-адрес для приложения на этом компьютере.",
   "frameleaf_connect_client_ready": "Скопируйте этот ID приложения в приложение. Это не пароль.",

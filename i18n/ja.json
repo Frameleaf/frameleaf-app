@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "自宅",
   "frameleaf_computers_where_server": "内蔵",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {残り # 件} other {残り # 件}}",
+  "frameleaf_confirm_you_body": "この操作には、過去10分以内のサインインが必要です。ご利用のプロバイダーでサインインしてから、ここに戻ってもう一度やり直してください。",
+  "frameleaf_confirm_you_title": "続けるにはもう一度サインインしてください",
   "frameleaf_connect_all_read": "ライブラリ全体を表示",
   "frameleaf_connect_callback_help": "アプリに表示されている正確なリターンアドレスをコピーしてください。HTTPS、またはこのコンピューター上のアプリ向けのループバックアドレスを使用します。",
   "frameleaf_connect_client_ready": "このアプリ ID をアプリにコピーしてください。パスワードではありません。",

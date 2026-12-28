@@ -8135,6 +8135,8 @@
   "frameleaf_computers_where_home": "Evde",
   "frameleaf_computers_where_server": "Yerleşik",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# kaldı} other {# kaldı}}",
+  "frameleaf_confirm_you_body": "Bunun için son 10 dakika içinde oturum açmış olmanız gerekir. Sağlayıcınızla oturum açın, sonra buraya dönüp yeniden başlatın.",
+  "frameleaf_confirm_you_title": "Devam etmek için yeniden oturum açın",
   "frameleaf_connect_all_read": "Tüm kitaplığımı gör",
   "frameleaf_connect_callback_help": "Uygulamanın gösterdiği dönüş adresini birebir kopyalayın. Bu bilgisayardaki bir uygulama için HTTPS veya geri döngü (loopback) adresi kullanın.",
   "frameleaf_connect_client_ready": "Bu uygulama kimliğini uygulamaya kopyalayın. Bu bir parola değildir.",

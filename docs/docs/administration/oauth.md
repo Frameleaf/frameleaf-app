@@ -59,6 +59,12 @@ An OAuth callback completes only in the browser or mobile app that initiated it 
 
 Raw provider error parameters are never echoed onto the sign-in screen, and post-login `continue` redirects stay strictly on the same server origin. Callbacks opened in another tab of the same browser remain valid for 15 minutes.
 
+## Confirming Sensitive Actions {#confirming-sensitive-actions}
+
+Restoring a backup, starting maintenance mode and removing a person need a sign-in from the last 10 minutes. The web app and older mobile apps are asked for it only when an administrator turns on **Apply to older apps too** under **Settings → Access & security**. An administrator who signs in through your provider, including one with no Frameleaf password, confirms by signing in there again. Frameleaf then returns to the same page so they can start the action again. This new web sign-in lasts until the browser is closed.
+
+Frameleaf asks the provider for a new sign-in with `prompt=login` and `max_age=0`, and measures the 10 minutes from the `auth_time` claim in the ID token. A single sign-on that skips the provider's sign-in page keeps the time of the original sign-in. If your provider doesn't send `auth_time`, its sign-ins can't confirm these actions; the administrator needs a Frameleaf password or a linked Frameleaf account instead.
+
 ## Configuring OAuth in Frameleaf {#enable-oauth}
 
 Open **Settings → Access & security → Sign-in methods** and configure your OIDC client fields:
