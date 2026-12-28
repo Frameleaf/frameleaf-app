@@ -144,6 +144,8 @@ export function newAssetRepositoryMock(): AssetRepositoryMock {
     getTimeBucket: vi.fn(),
     getTimelineOrdered: vi.fn(),
     getTimeBuckets: vi.fn(),
+    currentSnapshot: vi.fn().mockResolvedValue(undefined),
+    timelineUnchangedSince: vi.fn().mockResolvedValue(undefined),
     pruneTimelineChanges: vi.fn().mockResolvedValue(undefined),
     getTimelineHighlights: vi.fn(),
     recordView: vi.fn(),
