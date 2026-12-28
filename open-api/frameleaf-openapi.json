@@ -57495,6 +57495,103 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/pets/changes": {
+      "get": {
+        "description": "The merges and deletions of the last 30 days that can be undone now, newest first. One covered by a later change to the same pet is listed once that change is undone.",
+        "operationId": "getPetChanges",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PetChangeResponseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve pet merges and deletions that can be undone",
+        "tags": [
+          "Pets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/pets/changes/{id}/undo": {
+      "post": {
+        "description": "Bring back the pets a merge or a deletion took away, with their photos. Refused with 409 while a later change to the same pet stands.",
+        "operationId": "undoPetChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo a pet merge or deletion",
+        "tags": [
+          "Pets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.5.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.5.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/pets/observations": {
       "get": {
         "description": "Retrieve the signed-in account’s decisions about which of its pets appear in one asset.",
@@ -57751,6 +57848,17 @@
         "description": "Delete a pet identity and every observation recorded for it.",
         "operationId": "deletePet",
         "parameters": [
+          {
+            "name": "changeId",
+            "required": false,
+            "in": "query",
+            "description": "ID to keep this change under, for undoing it: a new one, chosen by the client",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
           {
             "name": "id",
             "required": true,
@@ -165114,6 +165222,63 @@
         },
         "type": "object"
       },
+      "PetChangeResponseDto": {
+        "properties": {
+          "createdAt": {
+            "description": "When the pets were merged or deleted",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Change ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "pets": {
+            "description": "Pets that went away and come back with an undo",
+            "items": {
+              "properties": {
+                "id": {
+                  "description": "Pet ID",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "isHidden": {
+                  "description": "Is hidden",
+                  "type": "boolean"
+                },
+                "name": {
+                  "description": "Pet name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "isHidden"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "targetId": {
+            "description": "Pet the others were merged into; null when a pet was deleted",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "pets",
+          "targetId"
+        ],
+        "type": "object"
+      },
       "PetCreateDto": {
         "properties": {
           "birthDate": {
@@ -165149,8 +165314,25 @@
         },
         "type": "object"
       },
+      "PetDeleteDto": {
+        "properties": {
+          "changeId": {
+            "description": "ID to keep this change under, for undoing it: a new one, chosen by the client",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PetMergeDto": {
         "properties": {
+          "changeId": {
+            "description": "ID to keep this change under, for undoing it: a new one, chosen by the client",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
           "ids": {
             "description": "Pet IDs to merge into this pet",
             "items": {
@@ -165565,6 +165747,12 @@
           "isHidden": {
             "description": "Is hidden",
             "type": "boolean"
+          },
+          "lastSeenAt": {
+            "description": "When the newest of those photos was taken; only in the list of pets",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "name": {
             "description": "Pet name",

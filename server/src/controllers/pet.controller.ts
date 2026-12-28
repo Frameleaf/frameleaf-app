@@ -8,7 +8,9 @@ import {
   PetCandidateRejectDto,
   PetCandidateReviewDto,
   PetCandidateSearchDto,
+  PetChangeResponseDto,
   PetCreateDto,
+  PetDeleteDto,
   PetMergeDto,
   PetObservationCreateDto,
   PetObservationDeleteDto,
@@ -26,7 +28,7 @@ import { UUIDParamDto } from 'src/validation.js';
 /**
  * Pets (FL-58).
  *
- * Route order matters: `candidates`, `recognition` and `observations` are declared before
+ * Route order matters: `candidates`, `changes`, `recognition` and `observations` are declared before
  * `:id` so they are not swallowed by the pet lookup, and observation routes sit under `observations/:id` so a
  * durable decision can be undone by its own id.
  *
@@ -101,6 +103,31 @@ export class PetController {
     @Body() dto: PetCandidateRejectDto,
   ): Promise<PetObservationResponseDto> {
     return this.service.rejectCandidate(auth, id, dto);
+  }
+
+  @Get('changes')
+  @Authenticated()
+  @Endpoint({
+    summary: 'Retrieve pet merges and deletions that can be undone',
+    description:
+      'The merges and deletions of the last 30 days that can be undone now, newest first. One covered by a later change to the same pet is listed once that change is undone.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  getPetChanges(@Auth() auth: AuthDto): Promise<PetChangeResponseDto[]> {
+    return this.service.getChanges(auth);
+  }
+
+  @Post('changes/:id/undo')
+  @Authenticated()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Undo a pet merge or deletion',
+    description:
+      'Bring back the pets a merge or a deletion took away, with their photos. Refused with 409 while a later change to the same pet stands.',
+    history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
+  })
+  undoPetChange(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
+    return this.service.undoChange(auth, id);
   }
 
   @Get('recognition')
@@ -199,8 +226,8 @@ export class PetController {
     description: 'Delete a pet identity and every observation recorded for it.',
     history: new HistoryBuilder().added('v3.0.0').alpha('v3.0.0'),
   })
-  deletePet(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<void> {
-    return this.service.remove(auth, id);
+  deletePet(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto, @Query() dto: PetDeleteDto): Promise<void> {
+    return this.service.remove(auth, id, dto);
   }
 
   @Post(':id/merge')

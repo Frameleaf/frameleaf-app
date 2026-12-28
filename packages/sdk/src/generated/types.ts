@@ -20093,6 +20093,8 @@ export type PetResponseDto = {
   isFavorite: boolean;
   /** Is hidden */
   isHidden: boolean;
+  /** When the newest of those photos was taken; only in the list of pets */
+  lastSeenAt?: string | null;
   /** Pet name */
   name: string;
   species: PetSpecies;
@@ -20237,6 +20239,24 @@ export type PetCandidateRejectDto = {
   expectedChecksum?: string;
 };
 
+export type PetChangeResponseDto = {
+  /** When the pets were merged or deleted */
+  createdAt: string;
+  /** Change ID */
+  id: string;
+  /** Pets that went away and come back with an undo */
+  pets: ({
+    /** Pet ID */
+    id: string;
+    /** Is hidden */
+    isHidden: boolean;
+    /** Pet name */
+    name: string;
+  })[];
+  /** Pet the others were merged into; null when a pet was deleted */
+  targetId: string | null;
+};
+
 export type PetUpdateDto = {
   /** Pet date of birth */
   birthDate?: string | null;
@@ -20252,6 +20272,8 @@ export type PetUpdateDto = {
 };
 
 export type PetMergeDto = {
+  /** ID to keep this change under, for undoing it: a new one, chosen by the client */
+  changeId?: string;
   /** Pet IDs to merge into this pet */
   ids: string[];
 };
@@ -32586,6 +32608,11 @@ export type PetAssetObservationSearchDto = {
 export type PetCandidateSearchDto = {
   /** Number of candidates to return */
   size?: number;
+};
+
+export type PetDeleteDto = {
+  /** ID to keep this change under, for undoing it: a new one, chosen by the client */
+  changeId?: string;
 };
 
 export type PetObservationDeleteDto = {
