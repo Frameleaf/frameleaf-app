@@ -110,6 +110,7 @@
     openingRecipe,
     pickSettings,
     RECIPE_VERSION,
+    recipeFingerprint,
     redoDraft,
     resetGeometry,
     sameRecipe,
@@ -197,6 +198,7 @@
   import {
     clearEditorContinuity,
     continuityBase,
+    readEditorContinuity,
     resumeEditorContinuity,
     saveEditorContinuity,
   } from '$lib/frameleaf/editor-continuity';
@@ -332,6 +334,8 @@
   /** The photo's Tone Curve and Color Mixer. An HDR render leaves both out; the recipe keeps them. */
   const colour = $derived(colourOf(recipe));
   const coloured = $derived(!!(colour.curve || colour.hsl));
+  /** Only 2.0's stage waits for the server's picture of them. */
+  const colourOnStage = $derived(look.isV2 && coloured);
 
   /* Server state --------------------------------------------------------- */
   let develop = $state<AssetDevelopResponseDto | null>(null);
@@ -363,7 +367,11 @@
    */
   const canSave = $derived.by(() => {
     if (currentRevision?.kind === AssetDevelopRevisionKind.External && sourceRevisionId !== currentRevision.id) {
-      return true;
+      // unless that is saved already and only waits to be made
+      const from = revisions.find(({ id }) => id === sourceRevisionId);
+      const saved =
+        from && from.status !== AssetDevelopRevisionStatus.Rendered && sameRecipe(recipe, normalizeRecipe(from.recipe));
+      return !saved;
     }
     if (dirty || draft.undo.length === 0) {
       return dirty;
@@ -414,6 +422,13 @@
     );
   };
 
+  /** What the editor opens on, with the crop shape it was framed with. */
+  const startingRecipe = (from: Parameters<typeof openingRecipe>[0]): EditorRecipe => {
+    const opening = openingRecipe(from, hdrSource);
+    return { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
+  };
+  const draftBase = (edit: EditorRecipe) => continuityBase({ ownerId: asset.ownerId, edit: recipeFingerprint(edit) });
+
   onMount(async () => {
     if (isVideo) {
       return;
@@ -426,15 +441,30 @@
       develop = loaded;
       baseCurrentRevisionId = loaded.currentRevisionId ?? null;
       sourceRevisionId = loaded.currentRevisionId ?? undefined;
-      const opening = openingRecipe(loaded, hdrSource);
-      const start = { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
+      let start = startingRecipe(loaded);
+      const kept = readEditorContinuity(asset.id);
+      if (kept?.sourceRevisionId && kept.base !== draftBase(start)) {
+        // The draft goes on from a version this editor saved, which is not the one on show yet.
+        const made = loaded.revisions.find(({ id }) => id === kept.sourceRevisionId);
+        const newest = Math.max(...loaded.revisions.map(({ revision }) => revision));
+        if (made && made.status !== AssetDevelopRevisionStatus.Rendered && made.revision === newest) {
+          const from = startingRecipe({ currentRevisionId: made.id, revisions: [made] });
+          if (kept.base === draftBase(from)) {
+            start = from;
+            sourceRevisionId = made.id;
+            ownRevisionIds.add(made.id);
+          }
+        }
+      }
       draft = rebaseDraft(draft, start, false);
       opened = start;
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
       // the version the editor has now (App.jsx keeps one edit across the editor and Studio).
+      // A draft kept before bases were canonical (an update while the tab was open) is still taken up.
+      const plainBase = continuityBase({ ownerId: asset.ownerId, edit: start });
       const resumed = resumeEditorContinuity<EditorDraft>(
         asset.id,
-        continuityBase({ ownerId: asset.ownerId, edit: start }),
+        kept?.base === plainBase ? plainBase : draftBase(start),
       );
       if (resumed.status === 'resumed') {
         draft = { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) };
@@ -480,7 +510,7 @@
   const identityTone = $derived(
     DEVELOP_KEYS.every((key) => recipe[key] === 0) &&
       presetFor(recipe.preset).id === AssetDevelopPreset.Original &&
-      !coloured &&
+      !colourOnStage &&
       recipe.masks.every((mask) => !maskIsActive(mask)) &&
       // any Redact operation, painted here or drawn as a region elsewhere, needs the server's render
       recipe.redactions.every((item) => !item.enabled),
@@ -528,7 +558,7 @@
     if (identity && !hdrEditing) {
       previewPending = false;
       previewFailed = false;
-      if (untrack(() => serverPreview)) {
+      if (look.isV2 && untrack(() => serverPreview)) {
         // an older edit must not flash on the stage when a curve or color mix is made next
         untrack(() => serverPreview?.revoke());
         serverPreview = null;
@@ -695,9 +725,9 @@
   const isOriginal = $derived(!externalBase && sameRecipe(recipe, openingRecipe(null, hdrSource)));
   // A browser filter cannot draw a curve or color mix: the last server preview stays until the next one arrives.
   const serverShown = $derived(
-    (!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing || coloured),
+    (!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing || colourOnStage),
   );
-  const settled = $derived(previewMatches || hdrEditing || (coloured && serverShown));
+  const settled = $derived(previewMatches || hdrEditing || (colourOnStage && serverShown));
   // ponytail: an External base is shown as made; adjusting on top of it still renders from the original
   const baseShown = $derived(!!externalBase && !serverShown && !showingOriginal);
   // FL-2228: the recipe's crop and rotation apply to the original, never to a saved version's size.
@@ -888,11 +918,18 @@
   const currentSettings = $derived(presetSettingsFrom(pickSettings(recipe)));
 
   let versionCompare = $state<RestorationCompareRequest | null>(null);
+  // Another tool, or a finished Generate result, takes the stage back.
   $effect(() => {
-    if (tool !== 'versions' && !leftColumn) {
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    [tool, generateResult?.id];
+    versionCompare = null;
+  });
+  const step = (to: typeof undoDraft) => {
+    if (leftColumn) {
       versionCompare = null;
     }
-  });
+    draft = to(draft);
+  };
   const compareVersion = (revision: AssetDevelopRevisionResponseDto) => {
     versionCompare = versionCompare?.after.includes(revision.id)
       ? null
@@ -954,7 +991,8 @@
     assetId: asset.id,
     kind: 'photo' as const,
     draft: $state.snapshot(draft),
-    base: continuityBase({ ownerId: asset.ownerId, edit: opened }),
+    base: draftBase(opened),
+    ...(sourceRevisionId && { sourceRevisionId }),
     tool,
     playhead: { num: 0, den: 1 },
   });
@@ -991,7 +1029,14 @@
     if (dirty) {
       toastManager.primary($t('frameleaf_editor_studio_edits_waiting'));
     }
-    keepFollowing();
+    const pending = pendingOwn();
+    if (pending) {
+      // Studio shows the saved photo, so it waits for the version just saved here.
+      announce = $t('frameleaf_editor_studio_finishing');
+      toastManager.primary(announce);
+      finishThenStudio(pending.id);
+      return;
+    }
     onClose(saveChangedCurrent);
     void goto(Route.studio({ assetIds: [asset.id], returnTo: asset.id }));
   };
@@ -1016,6 +1061,54 @@
   let studioAfter = $state<string | null>(null);
   /** The recipe the save on its way holds. */
   let savingRecipe: EditorRecipe | undefined;
+  const postVersion = async (savedRecipe: EditorRecipe) => {
+    // The editor sends its complete lossless snapshot. Replacement makes deliberate mask
+    // removal and Original reset explicit; the named source is independently owner-checked.
+    const request = {
+      id: asset.id,
+      assetDevelopSaveDto: {
+        recipe: toServerRecipe(savedRecipe),
+        render: true,
+        replaceRecipe: true,
+        ...(sourceRevisionId && { sourceRevisionId }),
+        ...(baseCurrentRevisionId !== undefined && { expectedCurrentRevisionId: baseCurrentRevisionId }),
+      },
+    };
+    try {
+      return { revision: await saveAssetDevelop(request), saveOnly: false };
+    } catch (error) {
+      if (
+        !isHttpError(error) ||
+        error.status !== 400 ||
+        (error.data as { code?: unknown } | undefined)?.code !== 'develop_renderer_unsupported'
+      ) {
+        throw error;
+      }
+      // Only this pre-write server refusal permits retry. All other failures remain failures.
+      const revision = await saveAssetDevelop({
+        ...request,
+        assetDevelopSaveDto: { ...request.assetDevelopSaveDto, render: false },
+      });
+      return { revision, saveOnly: true };
+    }
+  };
+  const isVersionConflict = (error: unknown) =>
+    isHttpError(error) &&
+    error.status === 409 &&
+    (error.data as { code?: unknown } | undefined)?.code === 'develop_current_revision_changed';
+  /** Whether what became current is this editor's own version, finished since the last look at the server. */
+  const ownVersionLanded = async () => {
+    // a failed look is reported with the conflict itself
+    const latest = ownRevisionIds.size > 0 ? await getAssetDevelop({ id: asset.id }).catch(() => null) : null;
+    const current = latest?.currentRevisionId;
+    if (!latest || !current || current === baseCurrentRevisionId || !ownRevisionIds.has(current)) {
+      return false;
+    }
+    develop = latest;
+    baseCurrentRevisionId = current;
+    saveChangedCurrent = true;
+    return true;
+  };
   const saveVersion = async (thenStudio = false) => {
     if (saving || studioAfter) {
       return;
@@ -1026,37 +1119,12 @@
     savingRecipe = savedRecipe;
     const assetId = asset.id;
     try {
-      // The editor sends its complete lossless snapshot. Replacement makes deliberate mask
-      // removal and Original reset explicit; the named source is independently owner-checked.
-      const request = {
-        id: assetId,
-        assetDevelopSaveDto: {
-          recipe: toServerRecipe(savedRecipe),
-          render: true,
-          replaceRecipe: true,
-          ...(sourceRevisionId && { sourceRevisionId }),
-          ...(baseCurrentRevisionId !== undefined && { expectedCurrentRevisionId: baseCurrentRevisionId }),
-        },
-      };
-      let saveOnly = false;
-      let revision: AssetDevelopRevisionResponseDto;
-      try {
-        revision = await saveAssetDevelop(request);
-      } catch (error) {
-        if (
-          !isHttpError(error) ||
-          error.status !== 400 ||
-          (error.data as { code?: unknown } | undefined)?.code !== 'develop_renderer_unsupported'
-        ) {
-          throw error;
+      const { revision, saveOnly } = await postVersion(savedRecipe).catch(async (error) => {
+        if (isVersionConflict(error) && (await ownVersionLanded())) {
+          return postVersion(savedRecipe);
         }
-        // Only this pre-write server refusal permits retry. All other failures remain failures.
-        revision = await saveAssetDevelop({
-          ...request,
-          assetDevelopSaveDto: { ...request.assetDevelopSaveDto, render: false },
-        });
-        saveOnly = true;
-      }
+        throw error;
+      });
       if (destroyed) {
         // Closed while saving: the version exists, so its render is still reported, but this closed
         // editor must not close whatever is open now or take the person to Studio.
@@ -1071,7 +1139,14 @@
         currentRevisionId: develop?.currentRevisionId ?? null,
         revisions: [revision, ...(develop?.revisions ?? []).filter((item) => item.id !== revision.id)],
       };
-      opened = normalizeRecipe(savedRecipe, false);
+      // What the server wrote is what the next edit builds on, and what a draft is matched against later.
+      const written = {
+        ...openingRecipe({ currentRevisionId: revision.id, revisions: [revision] }, hdrSource),
+        aspect: savedRecipe.aspect,
+      };
+      const settle = (one: EditorRecipe) => (sameRecipe(one, savedRecipe) ? { ...written, aspect: one.aspect } : one);
+      draft = { recipe: settle(recipe), undo: draft.undo.map(settle), redo: draft.redo.map(settle) };
+      opened = written;
       draftReady = false;
       clearEditorContinuity(asset.id);
       announce = saveOnly
@@ -1099,11 +1174,7 @@
       }
       onClose(saveChangedCurrent);
     } catch (error) {
-      if (
-        isHttpError(error) &&
-        error.status === 409 &&
-        (error.data as { code?: unknown } | undefined)?.code === 'develop_current_revision_changed'
-      ) {
+      if (isVersionConflict(error)) {
         await reloadAfterConflict();
         return;
       }
@@ -1240,9 +1311,10 @@
     );
   };
   /** Advanced saves and stays, so it can close while a saved version is still being made: the viewer waits for it. */
+  const pendingOwn = () =>
+    look.isAdvanced ? revisions.find(({ id, status }) => ownRevisionIds.has(id) && isRevisionBusy(status)) : undefined;
   const keepFollowing = () => {
-    const pending =
-      look.isAdvanced && revisions.find(({ id, status }) => ownRevisionIds.has(id) && isRevisionBusy(status));
+    const pending = pendingOwn();
     if (pending) {
       followAfterClose(pending.id, asset.id);
     }
@@ -1336,10 +1408,10 @@
     const mod = event.metaKey || event.ctrlKey;
     if (key === 'z' && mod && event.shiftKey) {
       event.preventDefault();
-      draft = redoDraft(draft);
+      step(redoDraft);
     } else if (key === 'z' && mod) {
       event.preventDefault();
-      draft = undoDraft(draft);
+      step(undoDraft);
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {
@@ -1492,13 +1564,15 @@
           },
         ]
       : []),
-    ...(everyday && !split
+    ...(everyday || (look.isV2 && mediaQueryManager.maxMd)
       ? [
           {
             id: 'split',
             label: $t('frameleaf_editor_split_view'),
             icon: mdiCompareHorizontal,
-            onSelect: () => (split = true),
+            checked: split,
+            toggle: true,
+            onSelect: () => (split = !split),
           },
         ]
       : []),
@@ -1989,7 +2063,7 @@
               aria-label={$t('undo')}
               title={$t('undo')}
               disabled={draft.undo.length === 0}
-              onclick={() => (draft = undoDraft(draft))}
+              onclick={() => step(undoDraft)}
             >
               <Icon icon={mdiUndo} size={ICON_SIZE.xl} />
             </button>
@@ -1999,7 +2073,7 @@
               aria-label={$t('frameleaf_editor_redo')}
               title={$t('frameleaf_editor_redo')}
               disabled={draft.redo.length === 0}
-              onclick={() => (draft = redoDraft(draft))}
+              onclick={() => step(redoDraft)}
             >
               <Icon icon={mdiRedo} size={ICON_SIZE.xl} />
             </button>
@@ -2308,7 +2382,7 @@
             <span class="ed-badge centre busy" role="status">{$t('frameleaf_editor_preview_rendering')}</span>
           {:else if !before && (!identityTone || hdrEditing) && previewFailed}
             <span class="ed-badge centre" role="status"
-              >{$t(hdrEditing ? 'frameleaf_editor_preview_error' : 'frameleaf_editor_preview_approximate')}</span
+              >{$t(settled ? 'frameleaf_editor_preview_error' : 'frameleaf_editor_preview_approximate')}</span
             >
           {/if}
         </div>
