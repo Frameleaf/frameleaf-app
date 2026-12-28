@@ -19814,6 +19814,8 @@ export type PetResponseDto = {
   isFavorite: boolean;
   /** Is hidden */
   isHidden: boolean;
+  /** When the newest of those photos was taken; only in the list of pets */
+  lastSeenAt?: string | null;
   /** Pet name */
   name: string;
   species: PetSpecies;
@@ -19956,6 +19958,24 @@ export type PetObservationResponseDto = {
 export type PetCandidateRejectDto = {
   /** Checksum of the original the decision was made on (base64); refused with 409 when it changed */
   expectedChecksum?: string;
+};
+
+export type PetChangeResponseDto = {
+  /** When the pets were merged or deleted */
+  createdAt: string;
+  /** Change ID */
+  id: string;
+  /** Pets that went away and come back with an undo */
+  pets: ({
+    /** Pet ID */
+    id: string;
+    /** Is hidden */
+    isHidden: boolean;
+    /** Pet name */
+    name: string;
+  })[];
+  /** Pet the others were merged into; null when a pet was deleted */
+  targetId: string | null;
 };
 
 export type PetUpdateDto = {

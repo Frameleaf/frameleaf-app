@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { OnEvent } from 'src/decorators.js';
 import {
@@ -7,6 +8,7 @@ import {
   PetCandidateRejectDto,
   PetCandidateReviewDto,
   PetCandidateSearchDto,
+  PetChangeResponseDto,
   PetCreateDto,
   PetMergeDto,
   PetObservationCreateDto,
@@ -18,6 +20,7 @@ import {
   PetUpdateDto,
   mapPet,
   mapPetCandidate,
+  mapPetChange,
   mapPetObservation,
   mapPetRecognitionStatus,
 } from 'src/dtos/pet.dto.js';
@@ -31,6 +34,7 @@ import {
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { type ArgOf, EventRepository } from 'src/repositories/event.repository.js';
+import { petIdsOf } from 'src/repositories/internal/pet-changes.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PetRepository } from 'src/repositories/pet.repository.js';
@@ -99,6 +103,17 @@ export class PetService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrapCoverRepair() {
     handlePromiseError(this.petRepository.releaseTrashedCovers(), this.logger);
+  }
+
+  /** What could still be undone goes with the account, and after 30 days. */
+  @OnEvent({ name: 'UserDelete' })
+  async onUserDelete({ id }: ArgOf<'UserDelete'>) {
+    await this.petRepository.deleteChanges(id);
+  }
+
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  onBootstrapPruneChanges() {
+    handlePromiseError(this.petRepository.pruneChanges(), this.logger);
   }
 
   // ------------------------------------------------------------------------- identity
@@ -212,10 +227,12 @@ export class PetService {
     const observations = await this.petRepository.getObservations(auth.user.id, [target.id, ...sourceIds], {
       withLocked: true,
     });
+    const changeId = randomUUID();
     for (const source of sources) {
       await this.petRepository.mergeInto(auth.user.id, {
         sourceId: source.id,
         targetId: target.id,
+        changeId,
       });
     }
 
@@ -225,6 +242,34 @@ export class PetService {
       await this.eventRepository.emit('AssetsChanged', { assetIds });
     }
     return mapPet(await this.findOrFail(auth, id));
+  }
+
+  /** FL-2486: the merges and deletes of the last 30 days that can be undone now, newest first. */
+  async getChanges(auth: AuthDto): Promise<PetChangeResponseDto[]> {
+    const changes = await this.petRepository.getChanges(auth.user.id);
+    return changes
+      .filter((change) => petIdsOf(change).every((id) => !isSuppressedWhileLocked(auth, 'pet', id)))
+      .map((change) => mapPetChange(change));
+  }
+
+  async undoChange(auth: AuthDto, id: string): Promise<void> {
+    const changes = await this.petRepository.getChanges(auth.user.id);
+    const change = changes.find((item) => item.id === id);
+    if (change && petIdsOf(change).some((petId) => isSuppressedWhileLocked(auth, 'pet', petId))) {
+      // As `findOrFail`: a suppressed pet answers like one that does not exist.
+      throw new NotFoundException('Change not found');
+    }
+
+    const result = await this.petRepository.undoChange(auth.user.id, id);
+    if (result.status === 'missing') {
+      throw new NotFoundException('Change not found');
+    }
+    if (result.status === 'blocked') {
+      throw new ConflictException('Undo the later change to this pet first');
+    }
+    if (result.assetIds.length > 0) {
+      await this.eventRepository.emit('AssetsChanged', { assetIds: result.assetIds });
+    }
   }
 
   // --------------------------------------------------------------- durable observations

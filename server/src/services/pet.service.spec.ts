@@ -136,6 +136,10 @@ describe(PetService.name, () => {
       deleteObservation: vi.fn().mockResolvedValue(true),
       getDecisions: vi.fn().mockResolvedValue([]),
       mergeInto: vi.fn(),
+      getChanges: vi.fn().mockResolvedValue([]),
+      undoChange: vi.fn(),
+      deleteChanges: vi.fn(),
+      pruneChanges: vi.fn(),
       getCandidates: vi.fn().mockResolvedValue([]),
       getCandidateById: vi.fn().mockResolvedValue(reviewCandidate()),
       deleteCandidates: vi.fn(),
@@ -336,7 +340,11 @@ describe(PetService.name, () => {
 
       await sut.merge(authStub.user1, petId, { ids: [otherPetId] });
 
-      expect(petRepository.mergeInto).toHaveBeenCalledWith(ownerId, { sourceId: otherPetId, targetId: petId });
+      expect(petRepository.mergeInto).toHaveBeenCalledWith(ownerId, {
+        sourceId: otherPetId,
+        targetId: petId,
+        changeId: expect.any(String),
+      });
       expect(petRepository.getObservations).toHaveBeenCalledWith(ownerId, [petId, otherPetId], { withLocked: true });
     });
 
@@ -808,8 +816,64 @@ describe(PetService.name, () => {
       expect(petRepository.mergeInto).toHaveBeenCalledWith(ownerId, {
         sourceId: otherPetId,
         targetId: petId,
+        changeId: expect.any(String),
       });
       expect(petRepository.getObservations).toHaveBeenCalledWith(ownerId, [petId, otherPetId], { withLocked: true });
+    });
+  });
+
+  describe('changes', () => {
+    const changeId = '77777777-7777-4777-8777-777777777777';
+    const change = {
+      id: changeId,
+      targetId: otherPetId,
+      at: '2026-12-28T10:00:00.000Z',
+      steps: [{ pet: pet(), moved: [], dropped: [], promoted: [], at: '2026-12-28T10:00:00.000Z' }],
+    };
+
+    it('lists the pets a change took away', async () => {
+      (petRepository.getChanges as AnyMock).mockResolvedValue([change]);
+
+      await expect(sut.getChanges(authStub.user1)).resolves.toEqual([
+        {
+          id: changeId,
+          targetId: otherPetId,
+          pets: [{ id: petId, name: 'Biscuit', isHidden: false }],
+          createdAt: '2026-12-28T10:00:00.000Z',
+        },
+      ]);
+      expect(petRepository.getChanges).toHaveBeenCalledWith(ownerId);
+    });
+
+    it('answers a change to a pet suppressed while the session is locked like a missing one', async () => {
+      (petRepository.getChanges as AnyMock).mockResolvedValue([change]);
+
+      await expect(sut.getChanges(lockedAuth())).resolves.toEqual([]);
+      await expect(sut.undoChange(lockedAuth(), changeId)).rejects.toBeInstanceOf(NotFoundException);
+      expect(petRepository.undoChange).not.toHaveBeenCalled();
+      await expect(sut.getChanges(unlockedAuth())).resolves.toHaveLength(1);
+    });
+
+    it('undoes a change of the caller and announces the photos', async () => {
+      (petRepository.undoChange as AnyMock).mockResolvedValue({ status: 'undone', assetIds: [assetId] });
+
+      await sut.undoChange(authStub.user1, changeId);
+
+      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId);
+      expect(mocks.event.emit).toHaveBeenCalledWith('AssetsChanged', { assetIds: [assetId] });
+    });
+
+    it('refuses a missing change and one a later change covers', async () => {
+      (petRepository.undoChange as AnyMock).mockResolvedValue({ status: 'missing' });
+      await expect(sut.undoChange(authStub.user1, changeId)).rejects.toBeInstanceOf(NotFoundException);
+      (petRepository.undoChange as AnyMock).mockResolvedValue({ status: 'blocked' });
+      await expect(sut.undoChange(authStub.user1, changeId)).rejects.toBeInstanceOf(ConflictException);
+      expect(mocks.event.emit).not.toHaveBeenCalled();
+    });
+
+    it('forgets what could be undone with the account', async () => {
+      await sut.onUserDelete({ id: ownerId } as never);
+      expect(petRepository.deleteChanges).toHaveBeenCalledWith(ownerId);
     });
   });
 

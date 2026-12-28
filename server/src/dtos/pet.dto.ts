@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import type { PetChange } from 'src/repositories/internal/pet-changes.js';
 import type {
   PetObservation,
   PetRecognitionRun,
@@ -128,10 +129,33 @@ export const PetResponseSchema = z
     isHidden: z.boolean().describe('Is hidden'),
     isFavorite: z.boolean().describe('Is favorite'),
     assetCount: z.int().min(0).describe('Number of assets with a confirmed observation of this pet'),
+    lastSeenAt: z
+      .string()
+      .meta({ format: 'date-time' })
+      .nullable()
+      .optional()
+      .describe('When the newest of those photos was taken; only in the list of pets'),
     createdAt: z.string().meta({ format: 'date-time' }).describe('Creation date'),
     updatedAt: z.string().meta({ format: 'date-time' }).describe('Last update date'),
   })
   .meta({ id: 'PetResponseDto' });
+
+export const PetChangeResponseSchema = z
+  .object({
+    id: z.uuidv4().describe('Change ID'),
+    targetId: z.uuidv4().nullable().describe('Pet the others were merged into; null when a pet was deleted'),
+    pets: z
+      .array(
+        z.object({
+          id: z.uuidv4().describe('Pet ID'),
+          name: z.string().describe('Pet name'),
+          isHidden: z.boolean().describe('Is hidden'),
+        }),
+      )
+      .describe('Pets that went away and come back with an undo'),
+    createdAt: z.string().meta({ format: 'date-time' }).describe('When the pets were merged or deleted'),
+  })
+  .meta({ id: 'PetChangeResponseDto' });
 
 export const PetObservationResponseSchema = z
   .object({
@@ -237,6 +261,7 @@ export class PetAssetObservationSearchDto extends createZodDto(PetAssetObservati
 export class PetRecognitionStatusResponseDto extends createZodDto(PetRecognitionStatusResponseSchema) {}
 export class PetRecognitionRunResponseDto extends createZodDto(PetRecognitionRunResponseSchema) {}
 export class PetResponseDto extends createZodDto(PetResponseSchema) {}
+export class PetChangeResponseDto extends createZodDto(PetChangeResponseSchema) {}
 export class PetObservationResponseDto extends createZodDto(PetObservationResponseSchema) {}
 export class PetCandidateResponseDto extends createZodDto(PetCandidateResponseSchema) {}
 export class PetCandidateListResponseDto extends createZodDto(PetCandidateListResponseSchema) {}
@@ -250,8 +275,16 @@ export const mapPet = (pet: PetWithCounts): PetResponseDto => ({
   isHidden: pet.isHidden,
   isFavorite: pet.isFavorite,
   assetCount: pet.assetCount,
+  ...(pet.lastSeenAt !== undefined && { lastSeenAt: pet.lastSeenAt && asDateTimeString(pet.lastSeenAt) }),
   createdAt: asDateTimeString(pet.createdAt),
   updatedAt: asDateTimeString(pet.updatedAt),
+});
+
+export const mapPetChange = ({ id, targetId, steps, at }: PetChange): PetChangeResponseDto => ({
+  id,
+  targetId,
+  pets: steps.map(({ pet }) => ({ id: pet.id, name: pet.name, isHidden: pet.isHidden })),
+  createdAt: at,
 });
 
 export const mapPetObservation = (observation: PetObservation): PetObservationResponseDto => ({

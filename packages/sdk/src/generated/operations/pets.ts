@@ -13,6 +13,7 @@ import type {
   PetCandidateListResponseDto,
   PetCandidateRejectDto,
   PetCandidateReviewDto,
+  PetChangeResponseDto,
   PetCreateDto,
   PetMergeDto,
   PetObservationCreateDto,
@@ -102,6 +103,28 @@ export function rejectPetCandidate({
     method: "POST",
     body: petCandidateRejectDto,
   })));
+}
+
+/** Retrieve pet merges and deletions that can be undone */
+export function getPetChanges(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: PetChangeResponseDto[];
+  }>("/pets/changes", {
+    ...opts,
+  }));
+}
+
+/** Undo a pet merge or deletion */
+export function undoPetChange({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/pets/changes/${encodeURIComponent(id)}/undo`, {
+    ...opts,
+    method: "POST",
+  }));
 }
 
 /** Retrieve the pet observations of an asset */
