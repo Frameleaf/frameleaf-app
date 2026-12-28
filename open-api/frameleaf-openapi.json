@@ -16257,6 +16257,68 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/albums/{id}/folders/undo": {
+      "post": {
+        "description": "Put back what saving the choices replaced, as the `undo` of that save: the album's own choices or having none, and the library's where they were changed too. The library's owner only.",
+        "operationId": "undoAlbumFolders",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumFoldersUndoDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumFoldersResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Undo how folders show in an album",
+        "tags": [
+          "Albums"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "album.update"
+      }
+    },
     "/albums/{id}/items": {
       "get": {
         "description": "Ordered by kind then ID. Counts apply media privacy filters and keep assetCount separate from bookmarkCount.",
@@ -73134,6 +73196,57 @@
         "x-frameleaf-permission": "sharedLink.read"
       }
     },
+    "/shared-spaces": {
+      "post": {
+        "description": "Make a shared space that holds several albums you own, and invite people to it, in one step: if anything is refused, nothing is made. The albums stay where they are in your own library. To share by link, make a link to the new space with `includeSubAlbums` on. Needs permission to share each album.",
+        "operationId": "createSharedSpace",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSpaceCreateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Share albums as one shared space",
+        "tags": [
+          "Shared spaces"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "album.create"
+      }
+    },
     "/shared-spaces/invitations": {
       "get": {
         "description": "Shared spaces the authenticated user has been invited to and has not answered. Each entry is the same safe preview as GET /shared-spaces/{id}/preview: up to 12 preview item ids, and counts that exclude media marked sensitive and Locked media.",
@@ -98913,6 +99026,36 @@
         ],
         "type": "object"
       },
+      "AlbumFolderChoicesDto": {
+        "properties": {
+          "folders": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AlbumFolderDisplay"
+            },
+            "description": "Per folder name (matched without regard to case). A folder left out uses the default: RAW hidden, Video and Videos in their own section, any other with the others",
+            "type": "object"
+          },
+          "prefer": {
+            "description": "The folders whose version stands in front, first wins",
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "versions": {
+            "$ref": "#/components/schemas/AlbumFolderVersions"
+          }
+        },
+        "required": [
+          "folders",
+          "prefer",
+          "versions"
+        ],
+        "type": "object"
+      },
       "AlbumFolderDisplay": {
         "description": "with: its photos sit with the others; section: in a headed section of their own below them; album: as an album inside this one; hidden: not shown in the album (they stay in the library, in search and in the folder)",
         "enum": [
@@ -99056,6 +99199,31 @@
         ],
         "type": "string"
       },
+      "AlbumFoldersLibraryUndoDto": {
+        "properties": {
+          "choices": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumFolderChoicesDto"
+              }
+            ],
+            "description": "The library's choices as they were; null when it had none",
+            "nullable": true
+          },
+          "subfolders": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FolderAlbumSubfolderRule"
+            },
+            "description": "Which folders inside an album had an album of their own, by the rules of the library",
+            "type": "object"
+          }
+        },
+        "required": [
+          "choices",
+          "subfolders"
+        ],
+        "type": "object"
+      },
       "AlbumFoldersResponseDto": {
         "properties": {
           "albums": {
@@ -99131,6 +99299,16 @@
             "minimum": 0,
             "type": "integer"
           },
+          "undo": {
+            "$ref": "#/components/schemas/AlbumFoldersUndoDto",
+            "description": "Only after saving: what the save replaced. Send it to POST /albums/{id}/folders/undo to put it back",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
+          },
           "usesLibraryChoice": {
             "description": "The album has no choice of its own and follows its library's",
             "type": "boolean"
@@ -99156,6 +99334,27 @@
           "usesLibraryChoice",
           "versions",
           "versionsChanged"
+        ],
+        "type": "object"
+      },
+      "AlbumFoldersUndoDto": {
+        "properties": {
+          "choices": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumFolderChoicesDto"
+              }
+            ],
+            "description": "The album's own choices as they were; null when it had none and followed its library",
+            "nullable": true
+          },
+          "library": {
+            "$ref": "#/components/schemas/AlbumFoldersLibraryUndoDto",
+            "description": "Only after `applyToLibrary`"
+          }
+        },
+        "required": [
+          "choices"
         ],
         "type": "object"
       },
@@ -129482,6 +129681,23 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
+          },
+          "albumIds": {
+            "description": "Several albums to download together. An item in more than one of them is included once",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array",
+            "x-frameleaf-history": [
+              {
+                "version": "v3",
+                "state": "Added"
+              }
+            ]
           },
           "archiveSize": {
             "description": "Archive size limit in bytes",
@@ -198000,7 +198216,7 @@
             "type": "string"
           },
           "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off",
+            "description": "Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: off",
             "type": "boolean",
             "x-frameleaf-history": [
               {
@@ -198120,7 +198336,7 @@
             "type": "string"
           },
           "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged",
+            "description": "Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: unchanged",
             "type": "boolean",
             "x-frameleaf-history": [
               {
@@ -198350,7 +198566,7 @@
             "type": "string"
           },
           "includeSubAlbums": {
-            "description": "Include all sub-albums and their media below the shared album or collection. Always sent",
+            "description": "Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Always sent",
             "type": "boolean",
             "x-frameleaf-history": [
               {
@@ -198397,7 +198613,7 @@
             ]
           },
           "subAlbums": {
-            "description": "Sub-albums reachable through this link when includeSubAlbums is enabled",
+            "description": "Sub-albums, or albums in the shared space, reachable through this link when includeSubAlbums is enabled",
             "items": {
               "$ref": "#/components/schemas/SharedLinkSubAlbumResponseDto"
             },
@@ -199212,6 +199428,39 @@
           "cleanup",
           "editedCount",
           "lockedCount"
+        ],
+        "type": "object"
+      },
+      "SharedSpaceCreateDto": {
+        "properties": {
+          "albumIds": {
+            "description": "The albums and collections to put in it, with the sub-albums below them. Each must be yours and none of them Locked or a shared space; if one is not, nothing is made",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "albumName": {
+            "description": "Shared space name",
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "albumUsers": {
+            "description": "People to invite, each as an editor or a viewer",
+            "items": {
+              "$ref": "#/components/schemas/AlbumUserCreateDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "albumIds",
+          "albumName"
         ],
         "type": "object"
       },

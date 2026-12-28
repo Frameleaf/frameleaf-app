@@ -7828,6 +7828,8 @@ export type AlbumFoldersResponseDto = {
   shownPhotos: number;
   /** Videos the album shows with these choices */
   shownVideos: number;
+  /** Only after saving: what the save replaced. Send it to POST /albums/{id}/folders/undo to put it back */
+  undo?: AlbumFoldersUndoDto;
   /** The album has no choice of its own and follows its library's */
   usesLibraryChoice: boolean;
   versions: AlbumFolderVersions;
@@ -7866,6 +7868,32 @@ export type AlbumFolderItemDto = {
   /** Asset ID */
   id: string;
   isVideo: boolean;
+};
+
+export type AlbumFoldersUndoDto = {
+  /** The album's own choices as they were; null when it had none and followed its library */
+  choices: AlbumFolderChoicesDto | null;
+  /** Only after `applyToLibrary` */
+  library?: AlbumFoldersLibraryUndoDto;
+};
+
+export type AlbumFolderChoicesDto = {
+  /** Per folder name (matched without regard to case). A folder left out uses the default: RAW hidden, Video and Videos in their own section, any other with the others */
+  folders: {
+    [key: string]: AlbumFolderDisplay;
+  };
+  /** The folders whose version stands in front, first wins */
+  prefer: string[];
+  versions: AlbumFolderVersions;
+};
+
+export type AlbumFoldersLibraryUndoDto = {
+  /** The library's choices as they were; null when it had none */
+  choices: AlbumFolderChoicesDto | null;
+  /** Which folders inside an album had an album of their own, by the rules of the library */
+  subfolders: {
+    [key: string]: FolderAlbumSubfolderRule;
+  };
 };
 
 export type AlbumFoldersUpdateDto = {
@@ -14197,6 +14225,8 @@ export type DownloadArchiveDto = {
 export type DownloadInfoDto = {
   /** Album ID to download */
   albumId?: string;
+  /** Several albums to download together. An item in more than one of them is included once */
+  albumIds?: string[];
   /** Archive size limit in bytes */
   archiveSize?: number;
   /** Asset IDs to download */
@@ -26382,7 +26412,7 @@ export type SharedLinkResponseDto = {
   expiresAt: string | null;
   /** Shared link ID */
   id: string;
-  /** Include all sub-albums and their media below the shared album or collection. Always sent */
+  /** Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Always sent */
   includeSubAlbums?: boolean;
   /** Encryption key (base64url) */
   key: string;
@@ -26396,7 +26426,7 @@ export type SharedLinkResponseDto = {
   slug: string | null;
   /** FL-915: how many times the link was opened and downloaded from, and when it last was, not counting its owner's own visits. Sent only to the link's owner; left out of what the link's visitors receive. */
   stats?: SharedLinkStatsResponseDto | null;
-  /** Sub-albums reachable through this link when includeSubAlbums is enabled */
+  /** Sub-albums, or albums in the shared space, reachable through this link when includeSubAlbums is enabled */
   subAlbums?: SharedLinkSubAlbumResponseDto[];
   type: SharedLinkType;
   /** FL-887: how many items have come in through the link */
@@ -26471,7 +26501,7 @@ export type SharedLinkCreateDto = {
   description?: string | null;
   /** Expiration date */
   expiresAt?: string | null;
-  /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: off */
+  /** Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: off */
   includeSubAlbums?: boolean;
   /** Link password */
   password?: string | null;
@@ -26517,7 +26547,7 @@ export type SharedLinkEditDto = {
   description?: string | null;
   /** Expiration date */
   expiresAt?: string | null;
-  /** Include all sub-albums and their media below the shared album or collection. Album links only. Left out: unchanged */
+  /** Include all sub-albums and their media below the shared album or collection or, for a shared space, the albums the link owner put in it. Album links only. Left out: unchanged */
   includeSubAlbums?: boolean;
   /** Link password */
   password?: string | null;
@@ -26555,6 +26585,15 @@ export type SharedLinkUploadResponseDto = {
   type: AssetTypeEnum;
   /** The name the visitor gave; null when none was asked for or given */
   uploaderName: string | null;
+};
+
+export type SharedSpaceCreateDto = {
+  /** The albums and collections to put in it, with the sub-albums below them. Each must be yours and none of them Locked or a shared space; if one is not, nothing is made */
+  albumIds: string[];
+  /** Shared space name */
+  albumName: string;
+  /** People to invite, each as an editor or a viewer */
+  albumUsers?: AlbumUserCreateDto[];
 };
 
 export type SharedSpacePreviewResponseDto = {
