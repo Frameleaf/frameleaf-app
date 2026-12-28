@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "Nyumbani",
   "frameleaf_computers_where_server": "Imejumuishwa ndani",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# imebaki} other {# zimebaki}}",
+  "frameleaf_confirm_you_body": "Hili linahitaji uwe umeingia ndani ya dakika 10 zilizopita. Ingia kwa kutumia mtoa huduma wako, kisha rudi hapa uanze tena.",
+  "frameleaf_confirm_you_title": "Ingia tena ili kuendelea",
   "frameleaf_connect_all_read": "Tazama maktaba yangu yote",
   "frameleaf_connect_callback_help": "Nakili anwani halisi ya kurejea inayoonyeshwa na programu. Tumia HTTPS, au anwani ya loopback kwa programu iliyo kwenye kompyuta hii.",
   "frameleaf_connect_client_ready": "Nakili kitambulisho hiki cha programu kwenye programu. Sio nenosiri.",

@@ -8121,6 +8121,8 @@
   "frameleaf_computers_where_home": "Di rumah",
   "frameleaf_computers_where_server": "Terbina dalam",
   "frameleaf_computers_work_left": "{name}: {count, plural, one {# berbaki} other {# berbaki}}",
+  "frameleaf_confirm_you_body": "Tindakan ini memerlukan log masuk dalam 10 minit yang lalu. Log masuk dengan pembekal anda, kemudian kembali ke sini dan mulakan semula.",
+  "frameleaf_confirm_you_title": "Log masuk semula untuk meneruskan",
   "frameleaf_connect_all_read": "Lihat seluruh pustaka saya",
   "frameleaf_connect_callback_help": "Salin alamat pulangan tepat yang ditunjukkan oleh aplikasi. Gunakan HTTPS, atau alamat gelung balik untuk aplikasi pada komputer ini.",
   "frameleaf_connect_client_ready": "Salin ID aplikasi ini ke dalam aplikasi. Ia bukan kata laluan.",

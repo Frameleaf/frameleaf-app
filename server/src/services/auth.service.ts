@@ -77,7 +77,7 @@ import { OAuthAppService } from 'src/services/oauth-app.service.js';
 import { SignInSecurityService } from 'src/services/sign-in-security.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { DecimalSize } from 'src/utils/bytes.js';
-import { CONFIRMATION_REQUIRED, sessionIsConfirmedRecently, signInIsRecent } from 'src/utils/confirmed-recently.js';
+import { CONFIRMATION_REQUIRED, OIDC_METHOD, sessionIsConfirmedRecently } from 'src/utils/confirmed-recently.js';
 import { CONNECT_PATH, isConnectResource, requireConnectPolicy } from 'src/utils/connect-policy.js';
 import { frameleafBackchannelLogout } from 'src/utils/frameleaf-backchannel-logout.js';
 import { identityDirectory, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
@@ -548,7 +548,7 @@ export class AuthService extends BaseService {
 
   /**
    * Unified sign-in "confirmed recently" for the actions that had no check before (restore from a backup,
-   * removing a person): a recent Frameleaf or passkey sign-in, or the password (and authenticator code) typed
+   * removing a person): a recent Frameleaf, OIDC or passkey sign-in, or the password (and authenticator code) typed
    * now. A session that is legacy keeps today's rights until "Apply to older apps too".
    */
   async requireConfirmedRecently(
@@ -789,21 +789,11 @@ export class AuthService extends BaseService {
 
   /**
    * "Confirmed recently" for a two-step change: the password typed for the action, or (with none sent) a
-   * Frameleaf or passkey sign-in from the last 10 minutes (`signInIsRecent`).
+   * Frameleaf, OIDC or passkey sign-in from the last 10 minutes (`signInIsRecent`).
    */
   private async requireAccountPassword(userId: string, password: string | undefined, session?: AuthSession) {
     if (password === undefined) {
       if (await sessionIsConfirmedRecently(session, (id) => this.frameleafAccountRepository.getSession(id))) {
-        return;
-      }
-      // an account with no password here (it signs in with the administrator's own provider) has nothing to type:
-      // a sign-in from the last 10 minutes is its confirmation, so it can still set up Two-Step Verification
-      // (a local sign-in only: a Frameleaf one counts above, and only while its tag is live)
-      const local = session?.signIn?.source === 'local' ? session.signIn : undefined;
-      if (
-        signInIsRecent(local ? { ...local, source: 'frameleaf' } : undefined) &&
-        !(await this.userRepository.getForChangePassword(userId)).password
-      ) {
         return;
       }
       throw new ForbiddenException({
@@ -1740,8 +1730,11 @@ export class AuthService extends BaseService {
     }
 
     const redirectUri = rewriteMobileRedirect(oauth, dto.redirectUri);
+    // both ways to ask for a new sign-in: some providers ignore one of them. A provider that ignores both still sends
+    // the time of the real sign-in, which is what counts
+    const provider = dto.reauthenticate ? { ...oauth, prompt: 'login' } : oauth;
     const extraOptions = dto.reauthenticate ? { maxAge: 0 } : {};
-    return this.oauthRepository.authorize(oauth, redirectUri, dto.state, dto.codeChallenge, extraOptions);
+    return this.oauthRepository.authorize(provider, redirectUri, dto.state, dto.codeChallenge, extraOptions);
   }
 
   async callback(dto: OAuthCallbackDto, headers: IncomingHttpHeaders, details: LoginDetails) {
@@ -1791,7 +1784,7 @@ export class AuthService extends BaseService {
       loginDetails,
       { sid: oauthSid, bearerToken: oauthBearerToken },
       'oauth',
-      [],
+      [OIDC_METHOD],
       providerAuthTime,
     );
   }
