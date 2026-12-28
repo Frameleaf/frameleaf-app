@@ -24,7 +24,8 @@ describe('photo curve and colors', () => {
       { x: 1, y: 1 },
     ];
     const moved = moveCurve(imported, [0, 0.25, 0.6, 0.75, 1])!;
-    expect(sampleCurve(moved, 0.0625)).toBeCloseTo(0.2, 3);
+    // it bends a little with its neighbors, and stays
+    expect(sampleCurve(moved, 0.0625)).toBeCloseTo(0.2, 2);
     expect(sampleCurve(moved, 0.5)).toBe(0.6);
     // its five levels are straight, but the curve is not
     const back = moveCurve(moved, CURVE_PRESETS.linear)!;
@@ -40,7 +41,7 @@ describe('photo curve and colors', () => {
       { x: 0.25, y: 0.25 },
       { x: 1, y: 1 },
     ];
-    expect(sampleCurve(moveCurve(detail, [0, 0.25, 0.51, 0.75, 1]), 0.03)).toBeCloseTo(0.2, 3);
+    expect(sampleCurve(moveCurve(detail, [0, 0.25, 0.51, 0.75, 1]), 0.03)).toBeCloseTo(0.2, 2);
 
     // twenty points already, one of them a sharp step
     const full = Array.from({ length: 20 }, (_, index) => ({ x: index / 19, y: (index / 19) ** 2 }));

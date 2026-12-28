@@ -1,6 +1,6 @@
 import type { AssetDevelopRecipeDto, DevelopPresetColour } from '@frameleaf/sdk';
 import { presetColour, withPresetColour } from '$lib/frameleaf/photo-tools';
-import { CURVE_X, curveLevels, sampleCurve, type CurvePoint } from '$lib/frameleaf/raw-develop';
+import { curveLevels, sampleCurve, type CurvePoint } from '$lib/frameleaf/raw-develop';
 
 /**
  * The Tone Curve and Color Mixer of the photo editor (FL-2490). Both are stored in the recipe's `imported.curve` and

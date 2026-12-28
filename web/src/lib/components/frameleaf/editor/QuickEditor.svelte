@@ -1172,7 +1172,11 @@
         aspect: savedRecipe.aspect,
       };
       const settle = (one: EditorRecipe) => (sameRecipe(one, savedRecipe) ? { ...written, aspect: one.aspect } : one);
-      draft = { recipe: settle(recipe), undo: draft.undo.map(settle), redo: draft.redo.map(settle) };
+      draft = {
+        recipe: settle(recipe),
+        undo: draft.undo.map((one) => settle(one)),
+        redo: draft.redo.map((one) => settle(one)),
+      };
       opened = written;
       draftReady = false;
       clearEditorContinuity(asset.id);
