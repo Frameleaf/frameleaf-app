@@ -340,7 +340,7 @@
     justify-content: center;
     gap: 8px;
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control);
+    border-radius: var(--fl-shape-choice, var(--fl-radius-control));
     background: var(--fl-raised);
     color: var(--fl-text);
     padding: 7px 11px;

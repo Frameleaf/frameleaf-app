@@ -149280,6 +149280,14 @@
         ],
         "type": "object"
       },
+      "LookDesign": {
+        "description": "The web app design: classic, or v2 for Frameleaf 2.0",
+        "enum": [
+          "classic",
+          "v2"
+        ],
+        "type": "string"
+      },
       "LookParameters": {
         "properties": {
           "intensity": {
@@ -149301,6 +149309,66 @@
           "name"
         ],
         "type": "object"
+      },
+      "LookResponse": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/LookDesign"
+          },
+          "used": {
+            "description": "The workspaces this account has opened",
+            "items": {
+              "$ref": "#/components/schemas/LookWorkspace"
+            },
+            "type": "array"
+          },
+          "view": {
+            "$ref": "#/components/schemas/LookView"
+          }
+        },
+        "required": [
+          "design",
+          "used",
+          "view"
+        ],
+        "type": "object"
+      },
+      "LookUpdate": {
+        "properties": {
+          "design": {
+            "$ref": "#/components/schemas/LookDesign"
+          },
+          "used": {
+            "description": "The workspaces this account has opened. They join the Everyday menu",
+            "items": {
+              "$ref": "#/components/schemas/LookWorkspace"
+            },
+            "maxItems": 3,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "view": {
+            "$ref": "#/components/schemas/LookView"
+          }
+        },
+        "type": "object"
+      },
+      "LookView": {
+        "description": "The Frameleaf 2.0 view: everyday, or advanced",
+        "enum": [
+          "everyday",
+          "advanced"
+        ],
+        "type": "string"
+      },
+      "LookWorkspace": {
+        "description": "A workspace",
+        "enum": [
+          "boards",
+          "studio",
+          "clients"
+        ],
+        "type": "string"
       },
       "LostOriginalDto": {
         "properties": {
@@ -218964,6 +219032,15 @@
             "description": "Whether privacy.suppression names the account's Locked people, pets and tags. False when they were blanked (a session that is not unlocked, or an administrator); such rules must never be edited and saved back (FL-67)",
             "type": "boolean"
           },
+          "look": {
+            "$ref": "#/components/schemas/LookResponse",
+            "x-frameleaf-history": [
+              {
+                "version": "v3.5.0",
+                "state": "Added"
+              }
+            ]
+          },
           "memories": {
             "$ref": "#/components/schemas/MemoriesResponse"
           },
@@ -219140,6 +219217,15 @@
           },
           "lockedPin": {
             "$ref": "#/components/schemas/LockedPinUpdate"
+          },
+          "look": {
+            "$ref": "#/components/schemas/LookUpdate",
+            "x-frameleaf-history": [
+              {
+                "version": "v3.5.0",
+                "state": "Added"
+              }
+            ]
           },
           "memories": {
             "$ref": "#/components/schemas/MemoriesUpdate"

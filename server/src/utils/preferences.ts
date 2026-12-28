@@ -194,6 +194,11 @@ const buildDefaultPreferences = (): FrameleafUserPreferences => ({
     spacesCount: 5,
     sectionOrder: [...SIDEBAR_SECTIONS],
   },
+  look: {
+    design: 'classic',
+    view: 'everyday',
+    used: [],
+  },
   topNav: {
     boards: true,
     clients: false,

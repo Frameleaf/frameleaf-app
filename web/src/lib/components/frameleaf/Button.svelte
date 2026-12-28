@@ -59,7 +59,7 @@
     color: var(--fl-text);
     background: var(--fl-raised);
     border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control);
+    border-radius: var(--fl-shape-choice, var(--fl-radius-control));
     /* The Press pattern (base.css): settle on the spring, colours on the ease curve. */
     transition:
       transform var(--fl-duration) var(--fl-spring),

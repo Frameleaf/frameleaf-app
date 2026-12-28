@@ -429,6 +429,9 @@ describe('the page each Change history entry opens (FL-2124)', () => {
         "preference: libraryView.timelineNames",
         "preference: libraryView.timelineTime",
         "preference: libraryView.workTime",
+        "preference: look.design",
+        "preference: look.view",
+        "preference: look.used",
         "preference: savedSearches",
       ]
     `);

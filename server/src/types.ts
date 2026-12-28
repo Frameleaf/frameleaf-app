@@ -1838,6 +1838,13 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
 // ============================================================================
 
 /** Reorderable Library sidebar section identifiers. */
+/** Which design the web app shows: `classic` is the original one, `v2` is Frameleaf 2.0. */
+export const LOOK_DESIGNS = ['classic', 'v2'] as const;
+/** The two views of Frameleaf 2.0. */
+export const LOOK_VIEWS = ['everyday', 'advanced'] as const;
+/** The workspaces that join the Everyday menu once they have been opened. */
+export const LOOK_WORKSPACES = ['boards', 'studio', 'clients'] as const;
+
 export const SIDEBAR_SECTIONS = ['shared', 'explore', 'albums'] as const;
 
 /** Union of configurable Library sidebar section keys. */
@@ -2005,6 +2012,11 @@ export type UserPreferences = {
     albumsCount: number;
     spacesCount: number;
     sectionOrder: SidebarSection[];
+  };
+  look: {
+    design: (typeof LOOK_DESIGNS)[number];
+    view: (typeof LOOK_VIEWS)[number];
+    used: (typeof LOOK_WORKSPACES)[number][];
   };
   topNav: {
     boards: boolean;

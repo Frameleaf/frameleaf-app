@@ -1667,6 +1667,25 @@ export enum DisplayHourCycle {
   H23 = "h23",
 }
 
+/** The web app design: classic, or v2 for Frameleaf 2.0 */
+export enum LookDesign {
+  Classic = "classic",
+  V2 = "v2",
+}
+
+/** A workspace */
+export enum LookWorkspace {
+  Boards = "boards",
+  Studio = "studio",
+  Clients = "clients",
+}
+
+/** The Frameleaf 2.0 view: everyday, or advanced */
+export enum LookView {
+  Everyday = "everyday",
+  Advanced = "advanced",
+}
+
 export enum SuppressionScope {
   Owned = "owned",
   Visible = "visible",

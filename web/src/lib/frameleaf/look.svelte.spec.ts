@@ -1,0 +1,131 @@
+import { LookDesign, LookView, LookWorkspace, type UserPreferencesResponseDto } from '@frameleaf/sdk';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { LOOK_KEY, LookStore } from '$lib/frameleaf/look.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import { eventManager } from '$lib/managers/event-manager.svelte';
+import { handleError } from '$lib/utils/handle-error';
+
+vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
+
+const account = (look?: Partial<UserPreferencesResponseDto['look']>) =>
+  ({
+    look: { design: LookDesign.Classic, view: LookView.Everyday, used: [], ...look },
+  }) as unknown as UserPreferencesResponseDto;
+
+describe('LookStore (FL-2480)', () => {
+  let signedIn: boolean;
+  let preferences: UserPreferencesResponseDto;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    signedIn = true;
+    preferences = account();
+    vi.spyOn(authManager, 'authenticated', 'get').mockImplementation(() => signedIn);
+    vi.spyOn(authManager, 'isSharedLink', 'get').mockReturnValue(false);
+    vi.spyOn(authManager, 'preferences', 'get').mockImplementation(() => preferences);
+    vi.spyOn(authManager, 'setPreferences').mockImplementation((next) => void (preferences = next));
+    sdkMock.updateMyPreferences.mockImplementation(({ userPreferencesUpdateDto: { look } }) =>
+      Promise.resolve(account({ ...preferences.look, ...look })),
+    );
+  });
+
+  it('starts in the classic look', () => {
+    const store = new LookStore();
+    const page = document.createElement('html');
+    store.apply(page);
+    expect(store.isV2).toBe(false);
+    expect(page.dataset).toEqual({});
+  });
+
+  it('saves the choice to the account and puts it on the page', async () => {
+    const store = new LookStore();
+    const page = document.createElement('html');
+    await store.set({ design: LookDesign.V2 });
+    await store.set({ view: LookView.Advanced });
+    store.apply(page);
+    expect(preferences.look).toEqual({ design: 'v2', view: 'advanced', used: [] });
+    expect(store.isAdvanced).toBe(true);
+    expect({ ...page.dataset }).toEqual({ look: '2', view: 'advanced' });
+  });
+
+  it('keeps the look on the signed-out pages of this browser', () => {
+    preferences = account({ design: LookDesign.V2 });
+    new LookStore().apply(document.createElement('html'));
+    signedIn = false;
+    expect(localStorage.getItem(LOOK_KEY)).toBe('v2 everyday');
+    expect(new LookStore().isV2).toBe(true);
+  });
+
+  it("takes the account's choice over what this browser remembers", () => {
+    localStorage.setItem(LOOK_KEY, 'v2 advanced');
+    expect(new LookStore().isV2).toBe(false);
+  });
+
+  it('keeps a choice that could not be saved, says so, and drops it at sign-out', async () => {
+    sdkMock.updateMyPreferences.mockRejectedValueOnce(new Error('offline'));
+    const store = new LookStore();
+    await store.set({ design: LookDesign.V2 });
+    expect(handleError).toHaveBeenCalledOnce();
+    expect(store.isV2).toBe(true);
+    eventManager.emit('AuthLogout');
+    expect(store.isV2).toBe(false);
+  });
+
+  it('keeps the look when the same page signs out', () => {
+    const store = new LookStore();
+    preferences = account({ design: LookDesign.V2, view: LookView.Advanced });
+    store.apply(document.createElement('html'));
+    signedIn = false;
+    eventManager.emit('AuthLogout');
+    store.apply(document.createElement('html'));
+    expect(store.isAdvanced).toBe(true);
+    expect(localStorage.getItem(LOOK_KEY)).toBe('v2 advanced');
+  });
+
+  it('saves one choice at a time, so the latest one stays', async () => {
+    const answers: (() => void)[] = [];
+    sdkMock.updateMyPreferences.mockImplementation(
+      ({ userPreferencesUpdateDto: { look } }) =>
+        new Promise((resolve) => {
+          answers.push(() => resolve(account({ ...preferences.look, ...look })));
+        }),
+    );
+    const store = new LookStore();
+    const first = store.set({ view: LookView.Advanced });
+    const second = store.set({ view: LookView.Everyday });
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]();
+    await first;
+    expect(store.view).toBe('everyday');
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]();
+    await second;
+    expect(preferences.look?.view).toBe('everyday');
+  });
+
+  it('notes each opened workspace once', async () => {
+    const store = new LookStore();
+    store.noteUsed(LookWorkspace.Studio);
+    await vi.waitFor(() => expect(preferences.look?.used).toEqual(['studio']));
+    store.noteUsed(LookWorkspace.Studio);
+    expect(sdkMock.updateMyPreferences).toHaveBeenCalledOnce();
+  });
+
+  it('opens from ?look= and ignores anything else', () => {
+    const store = new LookStore();
+    store.openFrom(new URL('http://localhost/photos?look=v3'));
+    expect(store.isV2).toBe(false);
+    store.openFrom(new URL('http://localhost/photos?look=v2'));
+    expect(store.isV2).toBe(true);
+  });
+
+  it('does not repeat ?look= after another choice at the same address', async () => {
+    const store = new LookStore();
+    const url = new URL('http://localhost/photos?look=v2');
+    store.openFrom(url);
+    await store.set({ design: LookDesign.Classic });
+    store.openFrom(url);
+    expect(store.isV2).toBe(false);
+  });
+});
