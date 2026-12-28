@@ -788,3 +788,15 @@ it('lists only the failed videos of the viewer that they may see, and counts for
   ]);
   expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 0, failed: 2 });
 });
+
+it('counts every video still to listen to, not only the 50 handed out so far (FL-2491)', async () => {
+  await db.updateTable('speech_settings').set({ enabled: false }).execute();
+  const f = await setup();
+  for (let index = 0; index < 52; index++) {
+    await f.asset();
+  }
+  expect(await repository.reconcile(f.user.id)).toBe(50);
+  expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 52, failed: 0 });
+  await repository.reconcile(f.user.id);
+  expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 52, failed: 0 });
+});

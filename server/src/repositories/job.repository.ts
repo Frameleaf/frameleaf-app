@@ -1089,6 +1089,11 @@ export class JobRepository {
     return this.store.getSchedule(name);
   }
 
+  /** Whether it is paused, and until when quiet hours close it, in one read. */
+  getQueueHold(name: PausableWork) {
+    return this.store.hold(name);
+  }
+
   /** Resolves effective worker execution capacity from environment, system setting, or auto-sizing. */
   getExecutionCapacity(): { value: number; source: 'environment' | 'setting' | 'automatic' } {
     const envCapacity = readJobCapacity();

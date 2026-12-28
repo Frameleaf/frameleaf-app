@@ -411,7 +411,7 @@ export const startReceiver = (server: HouseholdServer) => {
     unlink: (path: string) => unlink(path),
   };
   const jobs = {
-    getQueueHolds: vi.fn(() => Promise.resolve([] as Array<{ closedUntil: Date | null }>)),
+    getQueueHolds: vi.fn(() => Promise.resolve([] as Array<{ name?: string; closedUntil: Date | null }>)),
     queueAll: vi.fn<AnyMock>(),
   };
   const comments = server.world.comments;
