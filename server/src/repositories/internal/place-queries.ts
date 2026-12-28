@@ -151,32 +151,55 @@ export type AttractionRow = {
 const METERS_PER_DEGREE = 111_319.9;
 /** No two points of a cell of 0.1 degrees are farther apart than this. */
 const CELL_METERS = 16_000;
-/** Farther than this from an edge a flat map is no longer near enough, and its circle is. */
-const FLAT_METERS = 300_000;
+
+const metersToCentre = (place: string, point: string) =>
+  metersBetween(
+    sql.ref(`${place}.latitude`),
+    sql.ref(`${place}.longitude`),
+    sql.ref(`${point}.latitude`),
+    sql.ref(`${point}.longitude`),
+  );
 
 /**
- * Metres from a point to the edge of a place `shape` drew: 0 inside. A place without an outline is its circle.
+ * Metres from a point to the edge of a place `shape` drew: 0 inside. The flat map only finds the nearest point of each
+ * side; the distance to it is on the sphere, so it holds however far away. A place without an outline is its circle.
  */
 const metersToEdge = (place: string, point: string) => {
   const column = (name: string) => sql.ref(`${place}.${name}`);
   const latitude = sql.ref(`${point}.latitude`);
   const longitude = sql.ref(`${point}.longitude`);
-  const centre = metersBetween(column('latitude'), column('longitude'), latitude, longitude);
-  return sql<number>`(case when ${column('rings')} is null or ${centre} > ${column('radiusM')} + ${sql.lit(FLAT_METERS)}
-    then greatest(0, ${centre} - ${column('radiusM')})
-    else (select min(ring <-> point((${longitude} + 360 * round((${column('longitude')} - ${longitude}) / 360)) * ${column('narrow')}, ${latitude}))
-      from unnest(${column('rings')}) ring) * ${sql.lit(METERS_PER_DEGREE)} end)`;
+  // on the side of 180 degrees the place is drawn on
+  const flat = sql`point((${longitude} + 360 * round((${column('longitude')} - ${longitude}) / 360)) * ${column('narrow')}, ${latitude})`;
+  return sql<number>`(case when ${column('sides')} is null then greatest(0, ${metersToCentre(place, point)} - ${column('radiusM')})
+    when exists (select from unnest(${column('rings')}) ring where ring @> ${flat}) then 0
+    else (select min(${metersBetween(latitude, longitude, sql`near[1]`, sql`near[0] / ${column('narrow')}`)})
+      from (select ${flat} ## side as near from unnest(${column('sides')}) side offset 0) nearest_points) end)`;
 };
 
-/** The landmark `id`, with its outlines on a flat map true to scale at their centre. */
+/** The landmark `id`, with its outlines on a flat map true to scale at their centre: whole, and side by side. */
 const shape = (id: RawBuilder<unknown>) => sql`
-  select l.id, l.latitude, l.longitude, l."radiusM", cos(radians(l.latitude)) as narrow, (
-    select array_agg((
-      select string_agg(format('(%s,%s)', (corner->>0)::float8 * cos(radians(l.latitude)), corner->>1), ',')
-      from jsonb_array_elements(translate(landmark_area.area::text, '()', '[]')::jsonb) corner
-    )::polygon) from landmark_area where landmark_area."landmarkId" = l.id
-  ) as rings
-  from landmark l where l.id = ${id}`;
+  select l.id, l.latitude, l.longitude, l."radiusM", cos(radians(l.latitude)) as narrow, drawn.rings, drawn.sides
+  from landmark l cross join lateral (
+    select array_agg(ring) as rings, (
+      select array_agg(lseg(corner, following)) from (
+        select corner, coalesce(lead(corner) over ring_order, first_value(corner) over ring_order) as following
+        from (
+          select area_id, position, point((value->>0)::float8 * cos(radians(l.latitude)), (value->>1)::float8) as corner
+          from (select row_number() over () as area_id, area from landmark_area where "landmarkId" = l.id) numbered
+          cross join lateral jsonb_array_elements(translate(area::text, '()', '[]')::jsonb) with ordinality corners(value, position)
+        ) placed
+        window ring_order as (partition by area_id order by position)
+      ) sided
+    ) as sides
+    from (
+      select (
+        select string_agg(format('(%s,%s)', (corner->>0)::float8 * cos(radians(l.latitude)), corner->>1), ',')
+        from jsonb_array_elements(translate(landmark_area.area::text, '()', '[]')::jsonb) corner
+      )::polygon as ring
+      from landmark_area where landmark_area."landmarkId" = l.id
+    ) flattened
+  ) drawn
+  where l.id = ${id}`;
 
 /**
  * Attractions the viewer has no visible photo at, best known first: those near their photos (of one place, with
@@ -218,14 +241,16 @@ export const getCloseByAttractions = async (
               and ${metersBetween(sql`cell.latitude`, sql`cell.longitude`, sql`wide.latitude`, sql`wide.longitude`)} <= wide."radiusM" + ${cellReach}))`
       : sql`(f_unaccent(l.name) ilike f_unaccent(${pattern}) or exists (
           select from jsonb_each_text(l.names) other where f_unaccent(other.value) ilike f_unaccent(${pattern})))`;
-  // How far a cell's points can be from the cell on an outline's flat map, which stretches the longitudes nearer a pole
-  // than its centre; the last hundredth and ten metres are slack.
-  const spread = sql`(cell.reach * greatest(1, shaped.narrow / cos(radians(least(89.9, abs(cell.latitude))))) * 1.01 + 10)`;
+  // How far a cell's points can be from its middle, with slack for the flat map picking a point beside the nearest one.
+  const spread = (distance: RawBuilder<unknown>) => sql`(cell.reach + ${distance} * 0.01 + 10)`;
+  const cellToEdge = metersToEdge('shaped', 'cell');
   const near =
     pattern === undefined
       ? sql`exists (
           select from cell inner join spot on spot."cellLat" = cell."cellLat" and spot."cellLon" = cell."cellLon"
-          where ${metersToEdge('shaped', 'cell')} - ${spread} <= ${sql.lit(CLOSE_BY_METERS)} and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)})`
+          where case when ${metersToCentre('shaped', 'cell')} > shaped."radiusM" + ${cellReach} then false
+            else ${cellToEdge} - ${spread(sql.lit(CLOSE_BY_METERS))} <= ${sql.lit(CLOSE_BY_METERS)} end
+            and ${metersToEdge('shaped', 'spot')} <= ${sql.lit(CLOSE_BY_METERS)})`
       : sql`true`;
   const { rows } = await sql<AttractionRow>`
     with spot as materialized (
@@ -248,14 +273,22 @@ export const getCloseByAttractions = async (
       where ${near}
       limit ${take}
     ),
+    around as materialized (
+      -- an outline lies within its circle, so the circle leaves out most cells before the outline is measured
+      select * from (
+        select shaped.id, cell.*, ${metersToCentre('shaped', 'cell')} as centre, shaped."radiusM",
+          min(${metersToCentre('shaped', 'cell')} + cell.reach) over (partition by shaped.id) as closest
+        from shaped cross join cell
+      ) c where centre - reach - "radiusM" * 1.01 <= closest + "radiusM" * 1.01
+    ),
     away as materialized (
-      select shaped.id, cell."cellLat", cell."cellLon", ${metersToEdge('shaped', 'cell')} as distance, ${spread} as spread
-      from shaped cross join cell
+      select cell.id, cell."cellLat", cell."cellLon", cell.reach, ${cellToEdge} as distance
+      from around cell inner join shaped on shaped.id = cell.id
     ),
     near_cell as materialized (
       -- every cell that can hold the nearest point: its least distance is within the smallest greatest one
-      select * from (select *, min(distance + spread) over (partition by id) as most from away) a
-      where distance - spread <= most
+      select * from (select *, min(distance + ${spread(sql`distance`)}) over (partition by id) as most from away cell) cell
+      where distance - ${spread(sql`distance`)} <= most
     ), nearest as (
       select shaped.id, min(${metersToEdge('shaped', 'spot')}) as distance
       from near_cell inner join shaped on shaped.id = near_cell.id
@@ -395,7 +428,7 @@ export const getPlace = async (
   const cover = sql`(array_agg(matched."assetId" order by ${bestLandmarkCover}))[1]`;
   const scored = sql`matched left join asset_best_photo_score on asset_best_photo_score."assetId" = matched."assetId"`;
   const list = (query: RawBuilder<unknown>) => sql`(select coalesce(json_agg(item), '[]') from (${query}) item)`;
-  const { rows } = await sql<PlaceRow>`
+  const { rows } = await sql<PlaceRow & { westAcross: number | null; eastAcross: number | null }>`
     with matched as materialized (${photos}),
     met as (
       select f."assetId", f."personGroupId" from matched inner join asset_face f on f."assetId" = matched."assetId"
@@ -407,8 +440,11 @@ export const getPlace = async (
     select count(*)::int as "assetCount", ${cover} as "coverAssetId",
       to_char(min("localDateTime") filter (where dated) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "firstTakenAt",
       to_char(max("localDateTime") filter (where dated) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "lastTakenAt",
-      min(altitude) as lowest, max(altitude) as highest,
+      min(altitude) filter (where latitude is not null and longitude is not null) as lowest,
+      max(altitude) filter (where latitude is not null and longitude is not null) as highest,
       min(longitude) as west, min(latitude) as south, max(longitude) as east, max(latitude) as north,
+      min(longitude + case when longitude < 0 then 360 else 0 end) as "westAcross",
+      max(longitude + case when longitude < 0 then 360 else 0 end) as "eastAcross",
       ${list(sql`
         select ("localDateTime" at time zone 'UTC')::date::text as day, count(*)::int as count,
           (array_agg("assetId" order by "localDateTime", "assetId"))[1:${sql.lit(VISIT_PREVIEWS)}] as "assetIds"
@@ -451,7 +487,15 @@ export const getPlace = async (
         group by i.insight->>'placeId' order by 3 desc, 1 limit ${PLACE_LIST_LIMIT}`)} as stops
     from ${scored}
   `.execute(db);
-  return rows[0];
+  const [{ westAcross, eastAcross, ...place }] = rows;
+  // the narrower way round: across 180 degrees, west is then greater than east
+  return westAcross !== null && eastAcross !== null && eastAcross - westAcross < place.east! - place.west!
+    ? {
+        ...place,
+        west: westAcross > 180 ? westAcross - 360 : westAcross,
+        east: eastAcross > 180 ? eastAcross - 360 : eastAcross,
+      }
+    : place;
 };
 
 export const getLandmark = (db: Kysely<DB>, id: string) =>

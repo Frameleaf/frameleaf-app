@@ -175,7 +175,7 @@ const PlaceSchema = z
       .object({ west: double(), south: double(), east: double(), north: double() })
       .meta({ id: 'MapPlaceBoundsDto' })
       .nullable()
-      .describe('The area the photos cover'),
+      .describe('The area the photos cover; west is greater than east when it crosses 180°'),
     visits: z
       .array(
         z

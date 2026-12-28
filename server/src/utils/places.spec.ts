@@ -130,6 +130,15 @@ describe('places', () => {
       ]);
     });
 
+    it('puts the photos of one moment together whatever their order', () => {
+      const sydney = { latitude: -33.9, longitude: 151.2 };
+      const photos = [at('C1', 0, {}), at('S1', 0, sydney), at('C2', 0, {}), at('S2', 0, sydney)];
+      expect(ids(photos)).toEqual([
+        ['C1', 'C2'],
+        ['S1', 'S2'],
+      ]);
+    });
+
     it('tells a city from a state of the same name', () => {
       expect(ids([at('1', 0, { city: 'Victoria' }), at('2', 1, { state: 'Victoria' })])).toEqual([['1'], ['2']]);
     });

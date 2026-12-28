@@ -119,15 +119,13 @@ const UNNAMED_STOP_METERS = 25_000;
 export const groupTripStops = <T extends TripPhoto>(photos: T[]): T[][] => {
   const stops: T[][] = [];
   const time = (photo: T) => new Date(photo.localDateTime).getTime();
-  /** Adds a photo without a place name to the stop the trip is at when that is near enough. */
-  const stays = (photo: T) => {
-    const here = stops.at(-1);
-    const last = here?.at(-1);
-    if (!here || !last || placeOf(last) !== '' || distanceMeters(photo, last) > UNNAMED_STOP_METERS) {
-      return false;
-    }
-    here.push(photo);
-    return true;
+  /** Adds a photo without a place name to the newest of `near` that is near enough. */
+  const joins = (photo: T, near: T[][]) => {
+    const stop = near.findLast(
+      (stop) => placeOf(stop[0]) === '' && distanceMeters(photo, stop.at(-1)!) <= UNNAMED_STOP_METERS,
+    );
+    stop?.push(photo);
+    return stop !== undefined;
   };
   for (let from = 0, to = 0; from < photos.length; from = to) {
     while (to < photos.length && time(photos[to]) === time(photos[from])) {
@@ -145,7 +143,7 @@ export const groupTripStops = <T extends TripPhoto>(photos: T[]): T[][] => {
     } else if (staying) {
       places.set(
         '',
-        staying.filter((photo) => !stays(photo)),
+        staying.filter((photo) => !joins(photo, [here!])),
       );
     }
     for (const [place, group] of places) {
@@ -153,9 +151,13 @@ export const groupTripStops = <T extends TripPhoto>(photos: T[]): T[][] => {
         stops.push(group);
         continue;
       }
+      const near = here ? [here] : [];
       for (const photo of group) {
-        if (!stays(photo)) {
-          stops.push([photo]);
+        // ponytail: only the last 50 stops of the moment are looked at; a spatial grid would find any of them
+        if (!joins(photo, near.slice(-50))) {
+          const stop = [photo];
+          near.push(stop);
+          stops.push(stop);
         }
       }
     }

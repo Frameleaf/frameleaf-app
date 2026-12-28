@@ -1,4 +1,5 @@
 import { Kysely } from 'kysely';
+import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetLockReason, AssetType, AssetVisibility, MemoryType } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -14,6 +15,7 @@ import { MapService } from 'src/services/map.service.js';
 import { MemoryService } from 'src/services/memory.service.js';
 import { captureDetails } from 'src/utils/capture-details.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { distanceMeters } from 'src/utils/named-place.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getActiveForkKyselyDB as getKyselyDB } from 'test/utils.js';
@@ -170,6 +172,30 @@ describe('Places page (FL-2488)', () => {
     const stored = await db.selectFrom('asset_exif').selectAll().where('assetId', '=', asset.id).executeTakeFirst();
     expect(Object.values(details)).not.toContain(null);
     expect(stored).toMatchObject(details);
+  });
+
+  it('returns no altitude or direction once the location is removed, also after the file is read again', async () => {
+    const { ctx, auth, photo } = await setup();
+    const id = await photo({ at: home, altitude: 1045 });
+    const assets = ctx.get(AssetRepository);
+    const share = factory.auth({ user: auth.user, sharedLink: { showExif: true } });
+    const seen = async (as: typeof auth) => {
+      const asset = await assets.getById(id, { exifInfo: true });
+      return mapAsset(asset!, { auth: as }).exifInfo!;
+    };
+    expect(await seen(auth)).toMatchObject({ altitude: 1045, imageDirection: 90 });
+    expect(await seen(share)).toMatchObject({ altitude: 1045, imageDirection: 90 });
+
+    await assets.clearLocation([id]);
+    await assets.upsertExif({
+      exif: { assetId: id, latitude: home[0], longitude: home[1], altitude: 1045, imageDirection: 90 },
+      lockedPropertiesBehavior: 'skip',
+    });
+    for (const exif of [await seen(auth), await seen(share)]) {
+      expect(exif).toMatchObject({ latitude: null, longitude: null });
+      expect(exif.altitude).toBeUndefined();
+      expect(exif.imageDirection).toBeUndefined();
+    }
   });
 
   describe('highlights', () => {
@@ -373,6 +399,79 @@ describe('Places page (FL-2488)', () => {
     expect(await sut.getAttractions(auth, { take: 1 })).toMatchObject([{ id: 'Q1', distance }]);
   });
 
+  it.each<{ name: string; ring: [number, number][]; radiusM: number; photos: [number, number][] }>([
+    {
+      name: 'a flat one, about 300 km beyond its circle',
+      ring: [
+        [-0.5, 9.99],
+        [0.5, 9.99],
+        [0.5, 10.01],
+        [-0.5, 10.01],
+      ],
+      radiusM: 60_000,
+      photos: [
+        [13.14, 0],
+        [13.22, 0],
+        [13.24, 0],
+      ],
+    },
+    {
+      name: 'a tall one, from beside its top',
+      ring: [
+        [-0.1, 50],
+        [0.1, 50],
+        [0.1, 52],
+        [-0.1, 52],
+      ],
+      radiusM: 120_000,
+      photos: [
+        [52, 0.9],
+        [51.9, 0.95],
+        [53, 0],
+      ],
+    },
+    {
+      name: 'a wide one across 180 degrees, from many squares',
+      ring: [
+        [178.5, -17],
+        [181.5, -17],
+        [181.5, -16],
+        [180, -16.8],
+        [178.5, -16],
+      ],
+      radiusM: 180_000,
+      photos: Array.from({ length: 40 }, (_, index) => [-15 + (index % 7) * 0.13, 178.2 + index * 0.09]).map(
+        ([latitude, longitude]) => [latitude, longitude > 180 ? longitude - 360 : longitude],
+      ),
+    },
+  ])('measures to the outline of $name as an exact search would', async ({ ring, radiusM, photos }) => {
+    const { sut, auth, photo } = await setup();
+    const middle = (axis: 0 | 1) =>
+      (Math.min(...ring.map((corner) => corner[axis])) + Math.max(...ring.map((corner) => corner[axis]))) / 2;
+    await landmark('Q1', [middle(1), middle(0) > 180 ? middle(0) - 360 : middle(0)], { radiusM });
+    await db
+      .insertInto('landmark_area')
+      .values({ landmarkId: 'Q1', area: `(${ring.map(([x, y]) => `(${x},${y})`).join(',')})` })
+      .execute();
+    for (const at of photos) {
+      await photo({ at });
+    }
+
+    // every photo against 2,000 points of every side
+    let nearest = Infinity;
+    for (const [latitude, longitude] of photos) {
+      for (const [index, [x, y]] of ring.entries()) {
+        const [toX, toY] = ring[(index + 1) % ring.length];
+        for (let along = 0; along <= 1; along += 1 / 2000) {
+          const point = { latitude: y + (toY - y) * along, longitude: x + (toX - x) * along };
+          nearest = Math.min(nearest, distanceMeters({ latitude, longitude }, point));
+        }
+      }
+    }
+    const [found] = await sut.getAttractions(auth, { take: 1, name: 'Q1' });
+    expect(Math.abs(found.distance! - nearest)).toBeLessThan(100);
+  });
+
   it('is not inside an attraction on the other side of the world', async () => {
     const { sut, auth, photo } = await setup();
     await landmark('Q1', [0, 179.7], { size: 0.4, radiusM: 30_000 });
@@ -451,6 +550,22 @@ describe('Places page (FL-2488)', () => {
   }, 60_000);
 
   describe('one place', () => {
+    it('gives the area across 180 degrees the narrow way round, and takes an id in capitals', async () => {
+      const { sut, auth, user, photo } = await setup();
+      const { id } = await db
+        .insertInto('user_place')
+        .values({ ownerId: user.id, name: 'Island', latitude: -17, longitude: 180, radiusMeters: 5000 })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await photo({ at: [-17, 179.99] });
+      await photo({ at: [-17, -179.99] });
+
+      const place = await sut.getPlace(auth, { namedPlaceId: id.toUpperCase() });
+      expect(place.assetCount).toBe(2);
+      expect(place.bounds!.west).toBeCloseTo(179.99);
+      expect(place.bounds!.east).toBeCloseTo(-179.99);
+    });
+
     it('answers alike for a landmark, a town and a named place', async () => {
       const { sut, ctx, auth, user, photo } = await setup();
       await landmark('Q1', banff, { rank: 99 });

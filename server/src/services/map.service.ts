@@ -243,7 +243,7 @@ export class MapService extends BaseService {
     }
     if (namedPlaceId !== undefined) {
       const places = await this.mapRepository.getUserPlaces(auth.user.id);
-      const place = places.find(({ id }) => id === namedPlaceId);
+      const place = places.find(({ id }) => id === namedPlaceId.toLowerCase());
       if (!place) {
         throw new NotFoundException('Place not found');
       }
