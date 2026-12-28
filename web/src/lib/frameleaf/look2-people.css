@@ -807,7 +807,8 @@
 :root[data-look='2'] .pd-hero {
   position: relative;
   isolation: isolate;
-  margin-inline: calc(-1 * var(--fl-library-gutter-start, 0px)) calc(-1 * var(--fl-library-gutter-end, 0px));
+  margin-inline: calc(-1 * (var(--fl-library-gutter-start, 0px) + var(--fl2-inset, 0px)))
+    calc(-1 * (var(--fl-library-gutter-end, 0px) + var(--fl2-inset, 0px)));
   margin-bottom: 0;
   background: none;
 
@@ -1123,13 +1124,6 @@
   .fl2-pp-more {
     width: 44px;
     height: 44px;
-  }
-}
-/* Phones: out through the library header's own 8px too, as the classic hero. */
-@media (max-width: 767px) {
-  .fl-library .pd-hero.pd-hero.pd-hero {
-    margin-inline: calc(-1 * (var(--fl-library-gutter-start, 0px) + var(--fl-space-2)))
-      calc(-1 * (var(--fl-library-gutter-end, 0px) + var(--fl-space-2)));
   }
 }
 @media (max-width: 700px) {
