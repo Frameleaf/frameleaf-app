@@ -45767,7 +45767,7 @@
     },
     "/map/highlights": {
       "get": {
-        "description": "Retrieve the caller's highest photo, the one farthest from home and the town they first visited most recently. Home is their place with that name, or else the area with the most photos; the answer says which.",
+        "description": "Retrieve the caller's highest photo, the one farthest from home and the town they first visited most recently. Home is their place with that name, or else the area with the most photos; the answer says which. An API key without user.read always gets the area with the most photos.",
         "operationId": "getMapHighlights",
         "parameters": [],
         "responses": {
@@ -45984,6 +45984,8 @@
             "in": "query",
             "description": "East edge of the area (longitude)",
             "schema": {
+              "minimum": -180,
+              "maximum": 180,
               "format": "double",
               "type": "number"
             }
@@ -45994,6 +45996,8 @@
             "in": "query",
             "description": "North edge of the area (latitude)",
             "schema": {
+              "minimum": -90,
+              "maximum": 90,
               "format": "double",
               "type": "number"
             }
@@ -46004,6 +46008,8 @@
             "in": "query",
             "description": "South edge of the area (latitude)",
             "schema": {
+              "minimum": -90,
+              "maximum": 90,
               "format": "double",
               "type": "number"
             }
@@ -46014,6 +46020,8 @@
             "in": "query",
             "description": "West edge of the area (longitude); past the east edge when it crosses 180°",
             "schema": {
+              "minimum": -180,
+              "maximum": 180,
               "format": "double",
               "type": "number"
             }
@@ -46069,7 +46077,7 @@
     },
     "/map/place": {
       "get": {
-        "description": "Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes.",
+        "description": "Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.",
         "operationId": "getMapPlace",
         "parameters": [
           {
@@ -152139,21 +152147,29 @@
           "east": {
             "description": "East edge of the area (longitude)",
             "format": "double",
+            "maximum": 180,
+            "minimum": -180,
             "type": "number"
           },
           "north": {
             "description": "North edge of the area (latitude)",
             "format": "double",
+            "maximum": 90,
+            "minimum": -90,
             "type": "number"
           },
           "south": {
             "description": "South edge of the area (latitude)",
             "format": "double",
+            "maximum": 90,
+            "minimum": -90,
             "type": "number"
           },
           "west": {
             "description": "West edge of the area (longitude); past the east edge when it crosses 180°",
             "format": "double",
+            "maximum": 180,
+            "minimum": -180,
             "type": "number"
           },
           "zoom": {
@@ -152366,14 +152382,14 @@
             "type": "string"
           },
           "people": {
-            "description": "Named people who were there, most often first",
+            "description": "Named people who were there, most often first; empty for an API key without person.read",
             "items": {
               "$ref": "#/components/schemas/MapPlacePersonDto"
             },
             "type": "array"
           },
           "stops": {
-            "description": "Businesses and sights a photo location scan named; empty without one",
+            "description": "Businesses and sights a photo location scan named; empty without one, or for an API key without asset.read",
             "items": {
               "$ref": "#/components/schemas/MapPlaceStopDto"
             },
