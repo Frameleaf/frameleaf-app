@@ -834,12 +834,15 @@ it('sweeps private input orphaned by an owner deletion without touching unrelate
 });
 
 it('does not back off while an unfinished scan is waiting on nextAttemptAt, and wakes immediately on PhotoLocationsWake', async () => {
+  const { service, repository } = setup();
+  repository.claim.mockResolvedValue(undefined);
+  repository.hasUnfinished.mockResolvedValue(true);
+  // The first step sweeps orphaned input, which reads the disk; fake timers cannot wait for that, so the first
+  // claim came too late for the count below. Let the hourly sweep run before the clock is faked.
+  await service.tick();
+  repository.claim.mockClear();
   vi.useFakeTimers();
   try {
-    const { service, repository } = setup();
-    repository.claim.mockResolvedValue(undefined);
-    repository.hasUnfinished.mockResolvedValue(true);
-
     service.onBootstrap();
     await vi.advanceTimersByTimeAsync(0);
     expect(repository.claim).toHaveBeenCalledTimes(1);
