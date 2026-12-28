@@ -955,9 +955,9 @@
   .pd-hero-content {
     grid-template-areas: 'back avatar identity' 'back avatar actions';
     grid-template-columns: auto auto minmax(0, 1fr);
-    align-items: center;
-    gap: var(--fl-space-1h) var(--fl-space-3h);
-    padding-block: var(--fl-space-4);
+    align-items: start;
+    gap: var(--fl-space-1h) var(--fl-space-4);
+    padding-block: var(--fl-space-5) var(--fl-space-4);
   }
   .fl2-pp-back {
     align-self: start;
