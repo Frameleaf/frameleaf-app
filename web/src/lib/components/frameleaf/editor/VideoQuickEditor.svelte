@@ -25,6 +25,9 @@
   import EditorMenu, { type EditorMenuItem } from '$lib/components/frameleaf/editor/EditorMenu.svelte';
   import { discardWithUndo } from '$lib/components/frameleaf/editor/discarded-draft';
   import EditorSlider from '$lib/components/frameleaf/editor/EditorSlider.svelte';
+  import EverydayAdjust from '$lib/components/frameleaf/editor/EverydayAdjust.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import Histogram from '$lib/components/frameleaf/editor/Histogram.svelte';
   import PresetStrip from '$lib/components/frameleaf/editor/PresetStrip.svelte';
   import RestorationCompare from '$lib/components/frameleaf/editor/RestorationCompare.svelte';
@@ -106,6 +109,7 @@
     mdiAutoFix,
     mdiCameraIris,
     mdiClose,
+    mdiChevronDown,
     mdiCompare,
     mdiCompareHorizontal,
     mdiContentCopy,
@@ -1027,6 +1031,7 @@
    * Save version is off and the original is untouched.
    */
   const colorPolicy = $derived(source?.colorPolicy ?? 'preserve');
+  const everyday = $derived(look.isV2 && !look.isAdvanced);
   const cannotSave = $derived(colorPolicy === 'unsupported');
   const unsupportedMessage = $derived($t(decodeRefusalMessageKey(source?.decodeRefusal)));
 
@@ -1121,7 +1126,11 @@
     if (key === 'z' && mod) {
       event.preventDefault();
       draft = travelVideoDraft(draft, event.shiftKey ? 'redo' : 'undo');
-    } else if (key === ' ' && target?.tagName !== 'BUTTON' && target?.getAttribute('role') !== 'slider') {
+    } else if (
+      key === ' ' &&
+      !['BUTTON', 'SUMMARY'].includes(target?.tagName ?? '') &&
+      target?.getAttribute('role') !== 'slider'
+    ) {
       event.preventDefault();
       playing = !playing;
     } else if (key === 'i' && !mod) {
@@ -1188,7 +1197,32 @@
   ];
 </script>
 
-<div class="ed-shell">
+{#snippet groups()}
+  {#each DEVELOP_GROUPS as group (group.id)}
+    <DevelopGroup
+      group={group.id}
+      label={$t(group.label)}
+      {values}
+      bind:open={openGroups[group.id]}
+      onChange={(patch) => change(patch)}
+    />
+  {/each}
+{/snippet}
+
+{#snippet restore()}
+  <RestorationPanel
+    subsection
+    title={$t('frameleaf_video_editor_restore_video')}
+    {asset}
+    onCompare={(compare) => (restorationCompare = compare)}
+    onCurrentChanged={() => (saveChangedCurrent = true)}
+    loupe={restorationLoupe}
+    onLoupeChange={(value) => (restorationLoupe = value)}
+    currentFrameSeconds={() => (restorationCompare || videoError ? null : (videoEl?.currentTime ?? null))}
+  />
+{/snippet}
+
+<div class={['ed-shell', everyday && 'is-everyday']}>
   <!-- The same grouped top bar as the photo editor: leave and title, history and compare, versions, More and Save. -->
   <header class="ed-top grouped">
     <div class="ed-top-start">
@@ -1199,7 +1233,7 @@
         title={$t('frameleaf_editor_cancel_title')}
       >
         <Icon icon={mdiClose} size="20" />
-        <span>{$t('cancel')}</span>
+        <span>{$t(look.isV2 && !dirty ? 'done' : 'cancel')}</span>
       </button>
       <div class="ed-title">
         <strong>
@@ -1300,7 +1334,15 @@
         onclick={saveVersion}
         title={cannotSave ? unsupportedMessage : $t('frameleaf_video_editor_save_title')}
       >
-        <span>{saving ? $t('frameleaf_editor_saving') : $t('frameleaf_editor_save_version')}</span>
+        <span>
+          {#if saving}
+            {$t('frameleaf_editor_saving')}
+          {:else if everyday || (look.isV2 && mediaQueryManager.maxMd)}
+            {$t('save')}
+          {:else}
+            {$t('frameleaf_editor_save_version')}
+          {/if}
+        </span>
       </button>
     </div>
   </header>
@@ -1582,7 +1624,9 @@
                 <Icon icon={mdiRestore} size="18" />
               </button>
             </div>
-            <Histogram source={videoEl} approximation={filterInfo} fromServer={false} {tick} />
+            {#if !everyday}
+              <Histogram source={videoEl} approximation={filterInfo} fromServer={false} {tick} />
+            {/if}
             <div class="ed-row spread">
               <button type="button" class="ed-button" aria-pressed={autoToneApplied(values, auto)} onclick={applyAuto}>
                 <Icon icon={mdiAutoFix} size="18" />
@@ -1593,15 +1637,11 @@
             {#if edit.legacy.length > 0}
               <p class="ed-note" role="note">{$t('frameleaf_video_editor_legacy_adjustments')}</p>
             {/if}
-            {#each DEVELOP_GROUPS as group (group.id)}
-              <DevelopGroup
-                group={group.id}
-                label={$t(group.label)}
-                {values}
-                bind:open={openGroups[group.id]}
-                onChange={(patch) => change(patch)}
-              />
-            {/each}
+            {#if everyday}
+              <EverydayAdjust {values} onChange={(patch) => change(patch)}>{@render groups()}</EverydayAdjust>
+            {:else}
+              {@render groups()}
+            {/if}
           </div>
         {:else if tool === 'crop'}
           <div class="ed-panel-body">
@@ -2128,16 +2168,18 @@
               FL-83 (E-9): restoration is the prototype's "Restore video" section of Enhance
               (Editor.jsx:1869-1920), not a tool of its own.
             -->
-            <RestorationPanel
-              subsection
-              title={$t('frameleaf_video_editor_restore_video')}
-              {asset}
-              onCompare={(compare) => (restorationCompare = compare)}
-              onCurrentChanged={() => (saveChangedCurrent = true)}
-              loupe={restorationLoupe}
-              onLoupeChange={(value) => (restorationLoupe = value)}
-              currentFrameSeconds={() => (restorationCompare || videoError ? null : (videoEl?.currentTime ?? null))}
-            />
+            {#if everyday}
+              <details class="fl2-job" name="fl2-enhance-job">
+                <summary>
+                  <Icon icon={mdiAutoFix} size="20" />
+                  <span>{$t('frameleaf_video_editor_restore_video')}</span>
+                  <Icon icon={mdiChevronDown} size="20" />
+                </summary>
+                {@render restore()}
+              </details>
+            {:else}
+              {@render restore()}
+            {/if}
           </div>
         {/if}
       </fieldset>

@@ -37,6 +37,8 @@ export interface EditorContinuity<Draft = unknown> {
   draft: Draft;
   /** Fingerprint of the saved state the draft was built on. */
   base: string;
+  /** The version the draft goes on from, which may still be rendering. */
+  sourceRevisionId?: string;
   /** The quick editor tool that was open. */
   tool: string;
   /** Where the person was, as exact seconds on the source (FL-93). Stills keep 0. */

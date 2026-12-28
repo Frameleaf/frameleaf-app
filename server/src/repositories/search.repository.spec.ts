@@ -1,4 +1,5 @@
-import { SearchFacetField } from 'src/dtos/search.dto.js';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { SearchFacetField, SearchHistogramGranularity } from 'src/dtos/search.dto.js';
 import { AssetVisibility, LibraryScope } from 'src/enum.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { scriptedKysely } from 'test/scripted-kysely.js';
@@ -24,10 +25,13 @@ describe('SearchRepository read hot-path query shapes', () => {
           covers: true,
         },
       );
-      expect(queries).toHaveLength(1);
-      const { sql } = queries[0];
+      const [{ sql }, ...more] = queries.filter(({ sql }) => sql.includes('matched'));
+      expect(more).toEqual([]);
       expect(sql).toContain('matched_exif as materialized');
-      expect(sql.match(/join asset_exif/g)).toHaveLength(1);
+      expect(sql.match(/join asset_exif e /g)).toHaveLength(1);
+      // named places find their photos by the location index of the table itself; landmarks compare with others
+      expect(sql.match(/join asset_exif (?!e |(?:donor|target|nearby)_exif)/g)).toHaveLength(1);
+      expect(sql.match(/join asset_metadata/g)).toHaveLength(1);
       expect(sql.match(/timestamptz_send/g)).toHaveLength(2); // single coverKey expression (2 calls inside set_byte)
     } finally {
       await db.destroy();
@@ -52,9 +56,39 @@ describe('SearchRepository read hot-path query shapes', () => {
           covers: false,
         },
       );
-      expect(queries).toHaveLength(1);
-      expect(queries[0].sql).not.toContain('matched_exif');
-      expect(queries[0].sql).not.toContain('timestamptz_send');
+      const [{ sql }, ...more] = queries.filter(({ sql }) => sql.includes('matched'));
+      expect(more).toEqual([]);
+      expect(sql).not.toContain('matched_exif');
+      expect(sql).not.toContain('timestamptz_send');
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('stops counting after a while, and says it is busy (FL-2484)', async () => {
+    const { db, queries } = scriptedKysely(({ sql }) => {
+      if (sql.includes('matched')) {
+        throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+      }
+      return {};
+    });
+    try {
+      const repo = new SearchRepository(db);
+      const facets = {
+        viewerId: userId,
+        facets: [SearchFacetField.City],
+        limit: 10,
+        suppressedPersonIds: [],
+        suppressedTagIds: [],
+        suppressedPetIds: [],
+      };
+      await expect(repo.searchFacets({ userIds: [userId] }, facets)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      await expect(
+        repo.searchHistogram({ userIds: [userId] }, SearchHistogramGranularity.Month),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(queries.filter(({ sql }) => sql.startsWith('set local statement_timeout'))).toHaveLength(2);
     } finally {
       await db.destroy();
     }

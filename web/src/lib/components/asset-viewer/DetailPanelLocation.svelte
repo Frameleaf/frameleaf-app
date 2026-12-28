@@ -12,6 +12,7 @@
   import ViewerLocationDialog from '$lib/components/frameleaf/ViewerLocationDialog.svelte';
   import { coordinateLabel, coordinatesOf, locationLabel, osmLink } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { landmarkHref, landmarkKind } from '$lib/frameleaf/landmarks';
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
@@ -50,7 +51,9 @@
   let retryChange = $state<LocationPatchValue | null>(null);
 
   const coordinatesPoint = $derived(coordinatesOf(asset.exifInfo));
-  const placeSummary = $derived(locationLabel(asset.exifInfo));
+  // 2.0 names the community too. The server sends it only to those it sends the city to.
+  const community = $derived(look.isV2 ? asset.exifInfo?.community : undefined);
+  const placeSummary = $derived([community, locationLabel(asset.exifInfo)].filter(Boolean).join(', ') || null);
   const formattedCoords = $derived(coordinateLabel(coordinatesPoint));
   const openStreetMapUrl = $derived(osmLink(coordinatesPoint));
 

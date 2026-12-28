@@ -1,0 +1,534 @@
+/*
+ * Frameleaf 2.0's photo and video editor (FL-2490), over the classic editor's own styles (editor.css). Loaded by
+ * look2-editor.ts, so the classic look never downloads it. The photo sits on the page's own color in both themes; the
+ * tools are tabs above one panel, and Advanced adds the presets and versions on the left of a wide window.
+ */
+:root[data-look='2'] .fl-editor {
+  --ed-chrome-bg: var(--fl-canvas);
+  --ed-ink: var(--fl-text);
+  --ed-text: var(--fl-text);
+  --fl-viewer-text: var(--fl-text);
+  --fl-viewer-muted: var(--fl-muted);
+  --fl-viewer-border: var(--fl-border);
+  --fl-viewer-raised: var(--fl-raised);
+  --fl-viewer-canvas: var(--fl-raised);
+  --fl-viewer-panel: var(--fl-canvas);
+  --fl-viewer-focus: var(--fl-accent);
+  --fl-font-small: 14px;
+  --fl-font-micro: 13px;
+
+  .ed-shell {
+    grid-template: 68px minmax(0, 1fr) / minmax(0, 1fr) 360px;
+
+    &.has-left {
+      grid-template-columns: 252px minmax(0, 1fr) 360px;
+    }
+  }
+  .ed-stage-wrap {
+    background: none;
+  }
+  .has-left > .ed-stage-wrap {
+    grid-column: 2;
+  }
+  .ed-stage {
+    padding: var(--fl-space-2) var(--fl-space-6) var(--fl-space-6);
+  }
+  .ed-stage.cropping {
+    padding: var(--fl-space-8) var(--fl-space-12) var(--fl-space-12);
+  }
+  .ed-frame,
+  .ed-media > :is(img, video, canvas) {
+    background: none;
+  }
+  .ed-crop {
+    --fl-viewer-text: #fff; /* fl-tokens-allow: drawn on the photo, not on the theme */
+    box-shadow: 0 0 0 4000px color-mix(in srgb, var(--fl-canvas) 72%, transparent);
+  }
+  .ed-handle::after {
+    background: #fff; /* fl-tokens-allow: drawn on the photo, not on the theme */
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45); /* fl-tokens-allow: drawn on the photo, not on the theme */
+  }
+  .ed-crop-size,
+  .ed-badge {
+    background: var(--fl-overlay);
+    color: var(--fl-text);
+  }
+  .ed-transport,
+  .ed-transport input[type='range'] {
+    border: 0;
+    background: none;
+  }
+
+  /* Top bar */
+  .ed-top {
+    gap: var(--fl-space-2);
+    padding: 0 var(--fl-space-5) 0 var(--fl-space-4);
+    border: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ed-cluster {
+    gap: var(--fl-space-half);
+    padding: 0;
+    border: 0;
+  }
+  .ed-title {
+    padding: 0 var(--fl-space-3);
+
+    strong {
+      font-size: 17px;
+      font-weight: 650;
+    }
+  }
+  .is-everyday .ed-title > span {
+    display: none;
+  }
+  .ed-title .ed-edited {
+    background: none;
+    color: var(--fl-muted);
+    font-weight: 500;
+  }
+  .ed-tool,
+  .ed-cluster .ed-tool {
+    min-width: 42px;
+    height: 42px;
+    border: 0;
+    border-radius: var(--fl-radius-card);
+    color: var(--fl-text);
+  }
+  .ed-tool:hover:not(:disabled) {
+    background: var(--fl-raised);
+  }
+  .ed-tool[aria-pressed='true'] {
+    background: var(--fl-raised);
+    color: var(--fl-accent);
+  }
+  .ed-tool.compact,
+  .ed-tool.primary {
+    padding: 0 var(--fl-space-5);
+    border-radius: var(--fl-radius-pill);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .ed-tool.compact {
+    background: var(--fl-raised);
+
+    svg {
+      display: none;
+    }
+  }
+  .ed-tool.primary,
+  .ed-tool.primary:hover:not(:disabled) {
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+  }
+  .ed-menu .ed-menu-popover {
+    top: 50px;
+    width: 288px;
+    border-color: var(--fl-border-strong);
+    border-radius: var(--fl-radius-capsule);
+    background: var(--fl-overlay);
+  }
+  .ed-menu [role^='menuitem'] {
+    min-height: 40px;
+    border-radius: var(--fl-radius-control);
+    font-size: 15px;
+  }
+
+  /* The tools and their panel */
+  .ed-side {
+    display: flex;
+    flex-direction: column;
+    grid-column: -2 / -1;
+    grid-row: 2;
+    min-height: 0;
+  }
+  .ed-rail {
+    flex: none;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0;
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-3);
+    border: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    overflow: visible;
+
+    &:has(button:nth-child(7)) {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+    }
+  }
+  .ed-rail-tool {
+    flex: 1 1 0;
+    align-content: center;
+    width: auto;
+    min-width: 0;
+    min-height: 58px;
+    border-radius: var(--fl-radius-card);
+    color: var(--fl-muted);
+    font-weight: 600;
+
+    span {
+      font-size: 12px;
+    }
+    &[aria-selected='true'] {
+      background: var(--fl-raised);
+      color: var(--fl-text);
+
+      svg {
+        color: var(--fl-accent);
+      }
+    }
+  }
+  .ed-panel {
+    flex: 1;
+    padding: 0 var(--fl-space-5) var(--fl-space-8);
+    border: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ed-left {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-8) var(--fl-space-4);
+    overflow-y: auto;
+
+    > .ed-panel-body + .ed-panel-body {
+      margin-top: var(--fl-space-8);
+    }
+    p {
+      margin: var(--fl-space-2) 0;
+      color: var(--fl-muted);
+      font-size: var(--fl-font-small);
+      line-height: 1.45;
+    }
+    .ed-presets {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--fl-space-3);
+      overflow: visible;
+    }
+    .ed-preset,
+    .ed-preset-thumb {
+      width: 100%;
+    }
+  }
+  .ed-panel-head h2 {
+    font-size: 18px;
+    font-weight: 650;
+  }
+  :is(.ed-panel, .ed-left) h3 {
+    margin: var(--fl-space-4) 0 var(--fl-space-2);
+    color: var(--fl-text);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* Buttons */
+  .ed-button {
+    min-height: 42px;
+    border: 0;
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-weight: 600;
+
+    &[aria-pressed='true'] {
+      background: color-mix(in srgb, var(--fl-accent) 26%, var(--fl-panel));
+    }
+  }
+  .ed-chip {
+    border: 0;
+    border-radius: var(--fl-radius-pill);
+    background: var(--fl-raised);
+    white-space: normal;
+
+    &:is([aria-checked='true'], [aria-pressed='true']) {
+      background: var(--fl-text);
+      color: var(--fl-canvas);
+
+      small {
+        color: inherit;
+      }
+    }
+  }
+  .ed-text-button {
+    min-height: 40px;
+    padding: 0 var(--fl-space-1);
+    border: 0;
+    background: none;
+    color: var(--fl-accent);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+
+    &:disabled {
+      visibility: hidden;
+    }
+  }
+  .fl2-auto {
+    margin-bottom: var(--fl-space-2);
+
+    .ed-button {
+      min-width: 128px;
+      border-radius: var(--fl-radius-pill);
+      font-size: 15px;
+    }
+  }
+  .is-everyday .fl2-auto .ed-button {
+    min-height: 48px;
+  }
+
+  /* Sliders: Advanced keeps each on one line, so a whole group fits without scrolling. */
+  .ed-slider {
+    label {
+      font-size: 15px;
+    }
+    &.changed label::after {
+      content: none;
+    }
+    input[type='range'] {
+      --fill: var(--fl-accent);
+      height: 28px;
+    }
+    input[type='range'][data-param='temperature'] {
+      --fl2-track: linear-gradient(to right, #5b8fe0, #8d979d, #e0a04a); /* fl-tokens-allow: cool to warm */
+    }
+    input[type='range'][data-param='tint'] {
+      --fl2-track: linear-gradient(to right, #57ab6c, #8d979d, #cf6cc0); /* fl-tokens-allow: green to magenta */
+    }
+    input[type='range']:is([data-param='temperature'], [data-param='tint'])::-webkit-slider-runnable-track {
+      background: var(--fl2-track);
+    }
+    input[type='range']:is([data-param='temperature'], [data-param='tint'])::-moz-range-track {
+      background: var(--fl2-track);
+    }
+  }
+  .ed-shell:not(.is-everyday) .ed-side .ed-slider {
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+    padding: 0;
+
+    label {
+      font-size: var(--fl-font-small);
+    }
+    input[type='range'] {
+      grid-area: 1 / 2;
+      height: 32px;
+    }
+    output {
+      grid-area: 1 / 3;
+    }
+  }
+  .ed-group {
+    padding: 0;
+    border: 0;
+  }
+  .ed-group-toggle {
+    min-height: 42px;
+    font-size: 16px;
+    font-weight: 650;
+  }
+  .ed-group-body .ed-row {
+    padding-top: var(--fl-space-2);
+  }
+  .ed-dot {
+    background: var(--fl-accent);
+  }
+  .ed-open-masks {
+    margin-top: var(--fl-space-2);
+  }
+  .ed-histogram {
+    border: 0;
+    border-radius: var(--fl-radius-card);
+    background: #0b1115; /* fl-tokens-allow: the histogram is drawn in light, so its well is dark in every theme */
+  }
+
+  /* Tone Curve and Color Mixer */
+  .fl2-curve {
+    position: relative;
+    aspect-ratio: 1.7;
+    margin: var(--fl-space-2);
+
+    svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+    :is(path, polyline) {
+      fill: none;
+      stroke: var(--fl-border-strong);
+      vector-effect: non-scaling-stroke;
+    }
+    polyline {
+      stroke: var(--fl-text);
+      stroke-width: 2px;
+    }
+    button {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      min-height: 0;
+      padding: 0;
+      border: 6px solid transparent;
+      border-radius: 50%;
+      background: var(--fl-text);
+      background-clip: padding-box;
+      translate: -50% -50%;
+      cursor: ns-resize;
+      touch-action: none;
+    }
+  }
+  .fl2-mixer {
+    display: flex;
+    justify-content: space-between;
+    padding: var(--fl-space-2) var(--fl-space-1);
+
+    button {
+      position: relative;
+      width: 28px;
+      height: 28px;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: hsl(var(--band) 52% 58%); /* fl-tokens-allow: shows the photo color it changes */
+
+      &[aria-checked='true'] {
+        outline: 2px solid var(--fl-text);
+        outline-offset: 3px;
+      }
+      &.changed::after {
+        content: '';
+        position: absolute;
+        inset-inline-end: calc(-1 * var(--fl-space-half));
+        top: calc(-1 * var(--fl-space-half));
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--fl-canvas);
+        border-radius: 50%;
+        background: var(--fl-accent);
+      }
+    }
+  }
+
+  /* Enhance in Everyday: one job open at a time */
+  .fl2-job {
+    margin-bottom: var(--fl-space-2);
+    padding: 0 var(--fl-space-3h);
+    border-radius: var(--fl-radius-capsule);
+    background: var(--fl-panel);
+
+    > summary {
+      display: flex;
+      align-items: center;
+      gap: var(--fl-space-3);
+      min-height: 52px;
+      font-size: 15px;
+      font-weight: 650;
+      cursor: pointer;
+      list-style: none;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+      svg {
+        fill: currentColor;
+        color: var(--fl-muted);
+      }
+      svg:last-child {
+        margin-inline-start: auto;
+        transition: rotate var(--fl-motion-fast) var(--fl-ease);
+      }
+    }
+    &[open] > summary svg:last-child {
+      rotate: 180deg;
+    }
+    .ed-toggle {
+      padding-top: 0;
+      border: 0;
+
+      > strong {
+        display: none;
+      }
+    }
+  }
+  .ed-toggle {
+    border: 0;
+  }
+}
+
+@media (max-width: 1000px) {
+  :root[data-look='2'] .fl-editor .ed-shell {
+    grid-template-columns: minmax(0, 1fr) 312px;
+  }
+}
+@media (max-width: 700px) {
+  :root[data-look='2'] .fl-editor {
+    .ed-shell {
+      grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    }
+    .ed-top {
+      padding: var(--fl-space-1) var(--fl-space-2);
+    }
+    .ed-tool.compact,
+    .ed-tool.primary {
+      padding: 0 var(--fl-space-3);
+    }
+    .ed-tool.compact span {
+      display: inline;
+    }
+    .ed-stage {
+      padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-3);
+    }
+    .ed-stage.cropping {
+      padding: var(--fl-space-8);
+    }
+    .ed-side {
+      grid-column: 1;
+      grid-row: 3;
+      border: 0;
+      background: var(--fl-panel);
+    }
+    .ed-rail,
+    .ed-rail:has(button:nth-child(7)) {
+      display: flex;
+      padding: var(--fl-space-2);
+      overflow: auto hidden;
+    }
+    .ed-rail-tool {
+      flex: 1 0 64px;
+    }
+    .ed-panel {
+      padding: 0 var(--fl-space-4) var(--fl-space-5);
+    }
+    .ed-slider input[type='range'],
+    .ed-shell:not(.is-everyday) .ed-side .ed-slider input[type='range'] {
+      height: 40px;
+    }
+    .fl2-curve button {
+      width: 40px;
+      min-width: 0;
+      height: 40px;
+      border-width: 13px;
+    }
+    .fl2-mixer button {
+      width: 40px;
+      min-width: 0;
+      height: 40px;
+      border: 7px solid transparent;
+      background-clip: padding-box;
+
+      &[aria-checked='true'] {
+        outline-offset: -4px;
+      }
+    }
+  }
+}

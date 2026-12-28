@@ -7309,6 +7309,9 @@ where
   )
 
 -- SearchRepository.searchFacets
+begin
+set
+  local statement_timeout = 30000
 with
   matched as materialized (
     (
@@ -7317,6 +7320,8 @@ with
         "asset"."ownerId",
         "asset"."type",
         "asset"."isFavorite",
+        "asset"."visibility",
+        "asset"."is_nsfw",
         set_byte(
           timestamptz_send (asset."fileCreatedAt"),
           0,
@@ -7368,18 +7373,127 @@ with
       m."coverKey",
       "e"."rating",
       nullif(trim("e"."city"), '') as "city",
+      nullif(trim("e"."state"), '') as "state",
       nullif(trim("e"."country"), '') as "country",
       nullif(trim("e"."make"), '') as "make",
       nullif(trim("e"."model"), '') as "model",
       nullif(trim("e"."lensModel"), '') as "lensModel",
-      "e"."mediaKinds"
+      "e"."mediaKinds",
+      array_remove(
+        array[
+          case
+            when coalesce(
+              strpos(
+                nullif(btrim(enrichment.description, E' \t\r\n'), ''),
+                case
+                  when enrichment.value #>> '{description,status}' = 'success'
+                  and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $8::text || btrim(
+                    enrichment.value #>> '{description,result,description}',
+                    E' \t\r\n'
+                  )
+                end
+              ) > 0,
+              false
+            ) then 'generated'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is not null
+              and nullif(btrim(enrichment.description, E' \t\r\n'), '') is distinct from case
+                when enrichment.value #>> '{description,status}' = 'success'
+                and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $9::text || btrim(
+                  enrichment.value #>> '{description,result,description}',
+                  E' \t\r\n'
+                )
+              end
+            ) then 'written'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is null
+            ) then 'missing'
+          end,
+          case
+            when (
+              enrichment.value #>> '{description,status}' is not distinct from 'failed'
+            ) then 'failed'
+          end
+        ],
+        null
+      ) as "descriptionStates",
+      case
+        when m.type = 'IMAGE' then array_remove(
+          array[
+            case
+              when "m"."is_nsfw" is true then 'flagged'
+            end,
+            case
+              when (
+                (
+                  "m"."is_nsfw" is true
+                  and enrichment.value is not null
+                  and enrichment.value #> '{nsfwDetection,review}' is null
+                )
+                or exists (
+                  select
+                    1
+                  from
+                    tag_asset
+                    inner join tag on tag.id = tag_asset."tagId"
+                  where
+                    tag_asset."assetId" = "m"."id"
+                    and tag.value = $10
+                )
+              ) then 'needs-review'
+            end,
+            case
+              when (
+                enrichment.value #> '{nsfwDetection,review}' is not null
+              ) then 'reviewed'
+            end,
+            case
+              when coalesce(
+                enrichment.value #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'),
+                false
+              ) then 'overridden'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is not distinct from 'failed'
+              ) then 'failed'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is distinct from 'success'
+              ) then 'not-checked'
+            end
+          ],
+          null
+        )
+      end as "sensitivityStates"
     from
       matched m
       left join asset_exif e on e."assetId" = m.id
+      left join asset_metadata metadata on metadata."assetId" = m.id
+      and metadata.key = $11
+      cross join lateral (
+        select
+          case
+            when metadata.value is not null then jsonb_build_object(
+              'description',
+              metadata.value -> 'description',
+              'nsfwDetection',
+              metadata.value -> 'nsfwDetection'
+            )
+          end as value,
+          e.description
+        offset
+          0
+      ) enrichment
   ),
   facet_rows as (
     select
-      $8::text as field,
+      $12::text as field,
       m.type::text as value,
       null::text as label,
       count(*) as count,
@@ -7390,11 +7504,11 @@ with
       2
     union all
     select
-      $9::text as field,
+      $13::text as field,
       (
         (
           (
-            "m"."ownerId" = $10::uuid
+            "m"."ownerId" = $14::uuid
             AND "m"."isFavorite"
           )
           OR EXISTS (
@@ -7404,7 +7518,7 @@ with
               public.asset_favorite af
             WHERE
               af."assetId" = "m"."id"
-              AND af."userId" = $11::uuid
+              AND af."userId" = $15::uuid
           )
         )
       )::text as value,
@@ -7417,7 +7531,7 @@ with
       2
     union all
     select
-      $12::text as field,
+      $16::text as field,
       case
         when m.rating between 1 and 5 then m.rating::text
         else 'unrated'
@@ -7431,7 +7545,7 @@ with
       2
     union all
     select
-      $13::text as field,
+      $17::text as field,
       "m"."city" as value,
       null::text as label,
       count(*) as count,
@@ -7444,7 +7558,20 @@ with
       2
     union all
     select
-      $14::text as field,
+      $18::text as field,
+      "m"."state" as value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched_exif m
+    where
+      "m"."state" is not null
+    group by
+      2
+    union all
+    select
+      $19::text as field,
       "m"."country" as value,
       null::text as label,
       count(*) as count,
@@ -7457,7 +7584,7 @@ with
       2
     union all
     select
-      $15::text as field,
+      $20::text as field,
       "m"."make" as value,
       null::text as label,
       count(*) as count,
@@ -7470,7 +7597,7 @@ with
       2
     union all
     select
-      $16::text as field,
+      $21::text as field,
       "m"."model" as value,
       null::text as label,
       count(*) as count,
@@ -7483,7 +7610,7 @@ with
       2
     union all
     select
-      $17::text as field,
+      $22::text as field,
       "m"."lensModel" as value,
       null::text as label,
       count(*) as count,
@@ -7496,7 +7623,7 @@ with
       2
     union all
     select
-      $18::text as field,
+      $23::text as field,
       k.kind::text as value,
       null::text as label,
       count(*) as count,
@@ -7510,7 +7637,7 @@ with
       2
     union all
     select
-      $19::text as field,
+      $24::text as field,
       m."personGroupId"::text as value,
       max(nullif(p.name, '')) as label,
       count(*) as count,
@@ -7528,15 +7655,15 @@ with
           and f."isVisible" is true
       ) m
       inner join person p on p."personGroupId" = m."personGroupId"
-      and p."ownerId" = $20::uuid
+      and p."ownerId" = $25::uuid
       and not p."isHidden"
     where
-      not (m."personGroupId" = any ($21::uuid[]))
+      not (m."personGroupId" = any ($26::uuid[]))
     group by
       m."personGroupId"
     union all
     select
-      $22::text as field,
+      $27::text as field,
       t.id::text as value,
       max(t.value) as label,
       count(*) as count,
@@ -7553,7 +7680,7 @@ with
           inner join tag_closure tc on tc.id_descendant = ta."tagId"
       ) m
       inner join tag t on t.id = m."tagId"
-      and t."userId" = $23::uuid
+      and t."userId" = $28::uuid
     where
       not exists (
         select
@@ -7562,13 +7689,13 @@ with
           tag_closure
         where
           tag_closure.id_descendant = "t"."id"
-          and tag_closure.id_ancestor = any ($24::uuid[])
+          and tag_closure.id_ancestor = any ($29::uuid[])
       )
     group by
       t.id
     union all
     select
-      $25::text as field,
+      $30::text as field,
       pet.id::text as value,
       max(nullif(pet.name, '')) as label,
       count(distinct m.id) as count,
@@ -7576,14 +7703,944 @@ with
     from
       matched m
       inner join pet_observation po on po."assetId" = m.id
-      and po.state = $26
+      and po.state = $31
       inner join pet on pet.id = po."petId"
-      and pet."ownerId" = $27::uuid
+      and pet."ownerId" = $32::uuid
       and not pet."isHidden"
     where
-      not (pet.id = any ($28::uuid[]))
+      not (pet.id = any ($33::uuid[]))
     group by
       pet.id
+    union all
+    select
+      $34::text as field,
+      m.visibility::text as value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+    group by
+      2
+    union all
+    select
+      $35::text,
+      $36::text,
+      null::text,
+      count(*),
+      max(m."coverKey")
+    from
+      matched m
+    where
+      m.visibility != 'hidden'
+      and exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "m"."id"
+      )
+    having
+      count(*) > 0
+    union all
+    select
+      $37::text as field,
+      c.name as value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset_community c on c."assetId" = m.id
+    group by
+      2
+    union all
+    select
+      $38::text as field,
+      user_place.id::text as value,
+      max(user_place.name) as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset_exif on asset_exif."assetId" = m.id
+      inner join user_place on user_place."ownerId" = $39::uuid
+      and (
+        earth_box (
+          ll_to_earth_public (user_place.latitude, user_place.longitude),
+          user_place."radiusMeters"
+        ) @> ll_to_earth_public (asset_exif.latitude, asset_exif.longitude)
+        and earth_distance (
+          ll_to_earth_public (user_place.latitude, user_place.longitude),
+          ll_to_earth_public (asset_exif.latitude, asset_exif.longitude)
+        ) <= user_place."radiusMeters"
+      )
+    group by
+      user_place.id
+    union all
+    select
+      $40::text as field,
+      landmark.id as value,
+      max(landmark.name) as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset on asset.id = m.id
+      inner join asset_landmark on asset_landmark."assetId" = m.id
+      and (
+        asset_landmark.inference is null
+        or (
+          (
+            (
+              "asset"."visibility" = 'timeline'
+              and not exists (
+                select
+                  1
+                from
+                  asset_lock
+                where
+                  asset_lock."assetId" = "asset"."id"
+              )
+            )
+            and "asset"."libraryScope" in ($41, $42)
+            and "asset"."type" = $43
+            and "asset"."deletedAt" is null
+            and not (
+              exists (
+                select
+                  1
+                from
+                  user_metadata as owner_rules
+                where
+                  owner_rules."userId" = "asset"."ownerId"
+                  and owner_rules.key = 'preferences'
+                  and (
+                    exists (
+                      select
+                        1
+                      from
+                        tag_asset
+                        inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                      where
+                        tag_asset."assetId" = "asset"."id"
+                        and tag_closure.id_ancestor in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.tagIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                    )
+                    or exists (
+                      select
+                        1
+                      from
+                        asset_face
+                      where
+                        asset_face."assetId" = "asset"."id"
+                        and asset_face."personGroupId" in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.personIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                        and asset_face."deletedAt" is null
+                        and asset_face."isVisible" is true
+                    )
+                    or exists (
+                      select
+                        1
+                      from
+                        video_face
+                      where
+                        video_face."personGroupId" in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.personIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                        and video_face."assetId" = "asset"."id"
+                    )
+                    or exists (
+                      select
+                        1
+                      from
+                        pet_observation
+                        inner join pet on pet.id = pet_observation."petId"
+                      where
+                        pet_observation."assetId" = "asset"."id"
+                        and pet_observation."petId" in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.petIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                        and pet_observation.state = 'confirmed'
+                        and pet."ownerId" = "asset"."ownerId"
+                    )
+                  )
+              )
+              or exists (
+                with recursive
+                  owner_rules_lineage ("assetId") as (
+                    select
+                      owner_rules_source."assetId"
+                    from
+                      studio_export_version as owner_rules_export
+                      inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                    where
+                      owner_rules_export."resultAssetId" = "asset"."id"
+                      and owner_rules_export.state = 'published'
+                      and owner_rules_source."assetId" is not null
+                    union
+                    select
+                      owner_rules_source."assetId"
+                    from
+                      owner_rules_lineage
+                      inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                      inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                    where
+                      owner_rules_export.state = 'published'
+                      and owner_rules_source."assetId" is not null
+                  )
+                select
+                  1
+                from
+                  owner_rules_lineage
+                  inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                where
+                  exists (
+                    select
+                      1
+                    from
+                      user_metadata as owner_rules
+                    where
+                      owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                      and owner_rules.key = 'preferences'
+                      and (
+                        exists (
+                          select
+                            1
+                          from
+                            tag_asset
+                            inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                          where
+                            tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                            and tag_closure.id_ancestor in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.tagIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            asset_face
+                          where
+                            asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                            and asset_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and asset_face."deletedAt" is null
+                            and asset_face."isVisible" is true
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            video_face
+                          where
+                            video_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            pet_observation
+                            inner join pet on pet.id = pet_observation."petId"
+                          where
+                            pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                            and pet_observation."petId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.petIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and pet_observation.state = 'confirmed'
+                            and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                        )
+                      )
+                  )
+              )
+            )
+          )
+          and exists (
+            select
+              1
+            from
+              asset_exif inferred_exif
+            where
+              inferred_exif."assetId" = asset.id
+              and not coalesce(
+                inferred_exif."lockedProperties" && array['latitude', 'longitude']::varchar[],
+                false
+              )
+              and (
+                asset_landmark.inference != 'temporal'
+                or (
+                  inferred_exif.latitude is null
+                  and inferred_exif.longitude is null
+                )
+              )
+          )
+          and cardinality(asset_landmark."sourceAssetIds") = (
+            select
+              count(distinct donor.checksum)
+            from
+              asset donor
+              join asset_exif donor_exif on donor_exif."assetId" = donor.id
+              join asset_exif target_exif on target_exif."assetId" = asset.id
+              join asset_landmark recorded on recorded."assetId" = donor.id
+              and recorded."landmarkId" = asset_landmark."landmarkId"
+              and recorded.inference is null
+            where
+              donor.id = any (asset_landmark."sourceAssetIds")
+              and donor.id != asset.id
+              and donor."ownerId" = asset."ownerId"
+              and (
+                (
+                  "donor"."visibility" = 'timeline'
+                  and not exists (
+                    select
+                      1
+                    from
+                      asset_lock
+                    where
+                      asset_lock."assetId" = "donor"."id"
+                  )
+                )
+                and "donor"."libraryScope" in ($44, $45)
+                and "donor"."type" = $46
+                and "donor"."deletedAt" is null
+                and not (
+                  exists (
+                    select
+                      1
+                    from
+                      user_metadata as owner_rules
+                    where
+                      owner_rules."userId" = "donor"."ownerId"
+                      and owner_rules.key = 'preferences'
+                      and (
+                        exists (
+                          select
+                            1
+                          from
+                            tag_asset
+                            inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                          where
+                            tag_asset."assetId" = "donor"."id"
+                            and tag_closure.id_ancestor in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.tagIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            asset_face
+                          where
+                            asset_face."assetId" = "donor"."id"
+                            and asset_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and asset_face."deletedAt" is null
+                            and asset_face."isVisible" is true
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            video_face
+                          where
+                            video_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and video_face."assetId" = "donor"."id"
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            pet_observation
+                            inner join pet on pet.id = pet_observation."petId"
+                          where
+                            pet_observation."assetId" = "donor"."id"
+                            and pet_observation."petId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.petIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and pet_observation.state = 'confirmed'
+                            and pet."ownerId" = "donor"."ownerId"
+                        )
+                      )
+                  )
+                  or exists (
+                    with recursive
+                      owner_rules_lineage ("assetId") as (
+                        select
+                          owner_rules_source."assetId"
+                        from
+                          studio_export_version as owner_rules_export
+                          inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                        where
+                          owner_rules_export."resultAssetId" = "donor"."id"
+                          and owner_rules_export.state = 'published'
+                          and owner_rules_source."assetId" is not null
+                        union
+                        select
+                          owner_rules_source."assetId"
+                        from
+                          owner_rules_lineage
+                          inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                          inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                        where
+                          owner_rules_export.state = 'published'
+                          and owner_rules_source."assetId" is not null
+                      )
+                    select
+                      1
+                    from
+                      owner_rules_lineage
+                      inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                    where
+                      exists (
+                        select
+                          1
+                        from
+                          user_metadata as owner_rules
+                        where
+                          owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                          and owner_rules.key = 'preferences'
+                          and (
+                            exists (
+                              select
+                                1
+                              from
+                                tag_asset
+                                inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                              where
+                                tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                and tag_closure.id_ancestor in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.tagIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                            )
+                            or exists (
+                              select
+                                1
+                              from
+                                asset_face
+                              where
+                                asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                and asset_face."personGroupId" in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.personIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                                and asset_face."deletedAt" is null
+                                and asset_face."isVisible" is true
+                            )
+                            or exists (
+                              select
+                                1
+                              from
+                                video_face
+                              where
+                                video_face."personGroupId" in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.personIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                                and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                            )
+                            or exists (
+                              select
+                                1
+                              from
+                                pet_observation
+                                inner join pet on pet.id = pet_observation."petId"
+                              where
+                                pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                and pet_observation."petId" in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.petIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                                and pet_observation.state = 'confirmed'
+                                and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                            )
+                          )
+                      )
+                  )
+                )
+              )
+              and donor_exif.latitude is not null
+              and donor_exif.longitude is not null
+              and case
+                when asset_landmark.inference = 'temporal' then donor."libraryId" is not distinct from asset."libraryId"
+                and nullif(trim(target_exif.make), '') is not null
+                and nullif(trim(target_exif.model), '') is not null
+                and donor_exif.make = target_exif.make
+                and donor_exif.model = target_exif.model
+                and abs(
+                  extract(
+                    epoch
+                    from
+                      donor."fileCreatedAt" - asset."fileCreatedAt"
+                  )
+                ) <= 300
+                and not exists (
+                  select
+                    1
+                  from
+                    asset nearby
+                    join asset_exif nearby_exif on nearby_exif."assetId" = nearby.id
+                  where
+                    nearby."ownerId" = asset."ownerId"
+                    and nearby.id != asset.id
+                    and nearby."libraryId" is not distinct from asset."libraryId"
+                    and (
+                      (
+                        "nearby"."visibility" = 'timeline'
+                        and not exists (
+                          select
+                            1
+                          from
+                            asset_lock
+                          where
+                            asset_lock."assetId" = "nearby"."id"
+                        )
+                      )
+                      and "nearby"."libraryScope" in ($47, $48)
+                      and "nearby"."type" = $49
+                      and "nearby"."deletedAt" is null
+                      and not (
+                        exists (
+                          select
+                            1
+                          from
+                            user_metadata as owner_rules
+                          where
+                            owner_rules."userId" = "nearby"."ownerId"
+                            and owner_rules.key = 'preferences'
+                            and (
+                              exists (
+                                select
+                                  1
+                                from
+                                  tag_asset
+                                  inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                where
+                                  tag_asset."assetId" = "nearby"."id"
+                                  and tag_closure.id_ancestor in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.tagIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  asset_face
+                                where
+                                  asset_face."assetId" = "nearby"."id"
+                                  and asset_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and asset_face."deletedAt" is null
+                                  and asset_face."isVisible" is true
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  video_face
+                                where
+                                  video_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and video_face."assetId" = "nearby"."id"
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  pet_observation
+                                  inner join pet on pet.id = pet_observation."petId"
+                                where
+                                  pet_observation."assetId" = "nearby"."id"
+                                  and pet_observation."petId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.petIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and pet_observation.state = 'confirmed'
+                                  and pet."ownerId" = "nearby"."ownerId"
+                              )
+                            )
+                        )
+                        or exists (
+                          with recursive
+                            owner_rules_lineage ("assetId") as (
+                              select
+                                owner_rules_source."assetId"
+                              from
+                                studio_export_version as owner_rules_export
+                                inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                              where
+                                owner_rules_export."resultAssetId" = "nearby"."id"
+                                and owner_rules_export.state = 'published'
+                                and owner_rules_source."assetId" is not null
+                              union
+                              select
+                                owner_rules_source."assetId"
+                              from
+                                owner_rules_lineage
+                                inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                                inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                              where
+                                owner_rules_export.state = 'published'
+                                and owner_rules_source."assetId" is not null
+                            )
+                          select
+                            1
+                          from
+                            owner_rules_lineage
+                            inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                          where
+                            exists (
+                              select
+                                1
+                              from
+                                user_metadata as owner_rules
+                              where
+                                owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                                and owner_rules.key = 'preferences'
+                                and (
+                                  exists (
+                                    select
+                                      1
+                                    from
+                                      tag_asset
+                                      inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                    where
+                                      tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                      and tag_closure.id_ancestor in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.tagIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      asset_face
+                                    where
+                                      asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                      and asset_face."personGroupId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.personIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and asset_face."deletedAt" is null
+                                      and asset_face."isVisible" is true
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      video_face
+                                    where
+                                      video_face."personGroupId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.personIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      pet_observation
+                                      inner join pet on pet.id = pet_observation."petId"
+                                    where
+                                      pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                      and pet_observation."petId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.petIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and pet_observation.state = 'confirmed'
+                                      and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                                  )
+                                )
+                            )
+                        )
+                      )
+                    )
+                    and nearby_exif.make = target_exif.make
+                    and nearby_exif.model = target_exif.model
+                    and nearby."fileCreatedAt" between asset."fileCreatedAt" - interval '5 minutes' and asset."fileCreatedAt" + interval '5 minutes'
+                    and nearby_exif.latitude is not null
+                    and nearby_exif.longitude is not null
+                    and earth_distance (
+                      ll_to_earth_public (donor_exif.latitude, donor_exif.longitude),
+                      ll_to_earth_public (nearby_exif.latitude, nearby_exif.longitude)
+                    ) > 200
+                )
+                else exists (
+                  select
+                    1
+                  from
+                    smart_search donor_embedding
+                    join smart_search target_embedding on target_embedding."assetId" = asset.id
+                    and coalesce(
+                      $50::text::jsonb ->> "donor_embedding"."producerModelKey",
+                      "donor_embedding"."producerModelKey"
+                    ) = coalesce(
+                      $51::text::jsonb ->> "target_embedding"."producerModelKey",
+                      "target_embedding"."producerModelKey"
+                    )
+                  where
+                    donor_embedding."assetId" = donor.id
+                    and target_embedding."producerModelKey" is not null
+                    and (
+                      donor_embedding.embedding <=> target_embedding.embedding
+                    ) <= 0.12
+                )
+              end
+          )
+        )
+      )
+      inner join landmark on landmark.id = asset_landmark."landmarkId"
+    group by
+      landmark.id
+    union all
+    select
+      $52::text as field,
+      category.id::text as value,
+      max(category.name) as label,
+      count(distinct m.id) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset_face f on f."assetId" = m.id
+      and f."deletedAt" is null
+      and f."isVisible" is true
+      inner join person_category_member member on member."personId" = f."personGroupId"
+      and member."ownerId" = $53::uuid
+      inner join person_category category on category.id = member."categoryId"
+      and category."ownerId" = $54::uuid
+    group by
+      category.id
+    union all
+    select
+      $55::text as field,
+      album.id::text as value,
+      max(album."albumName") as label,
+      count(distinct m.id) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join album_asset on album_asset."assetId" = m.id
+      inner join album on album.id = album_asset."albumId"
+      and "album"."deletedAt" is null
+      and not "album"."isLocked"
+      and exists (
+        select
+        from
+          album_user
+        where
+          album_user."albumId" = "album"."id"
+          and album_user."userId" = $56::uuid
+      )
+    group by
+      album.id
+    union all
+    select
+      $57::text as field,
+      root.id::text as value,
+      max(root."albumName") as label,
+      count(distinct m.id) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join album_asset on album_asset."assetId" = m.id
+      inner join album on album.id = album_asset."albumId"
+      and "album"."deletedAt" is null
+      and not "album"."isLocked"
+      and exists (
+        select
+        from
+          album_user
+        where
+          album_user."albumId" = "album"."id"
+          and album_user."userId" = $58::uuid
+      )
+      inner join album_closure on album_closure.id_descendant = album.id
+      inner join album as root on root.id = album_closure.id_ancestor
+      and "root"."deletedAt" is null
+      and not "root"."isLocked"
+      and exists (
+        select
+        from
+          album_user
+        where
+          album_user."albumId" = "root"."id"
+          and album_user."userId" = $59::uuid
+      )
+    group by
+      root.id
+    union all
+    select
+      $60::text as field,
+      state.value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched_exif m
+      cross join lateral unnest("m"."descriptionStates") as state (value)
+    group by
+      2
+    union all
+    select
+      $61::text as field,
+      state.value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched_exif m
+      cross join lateral unnest("m"."sensitivityStates") as state (value)
+    group by
+      2
     union all
     select
       'total'::text as field,
@@ -7623,12 +8680,16 @@ select
 from
   ranked
 where
-  rank <= $29
+  rank <= $62
 order by
   field,
   rank
+commit
 
 -- SearchRepository.searchFacetsV3
+begin
+set
+  local statement_timeout = 30000
 with
   matched as materialized (
     (
@@ -7637,6 +8698,8 @@ with
         "asset"."ownerId",
         "asset"."type",
         "asset"."isFavorite",
+        "asset"."visibility",
+        "asset"."is_nsfw",
         set_byte(
           timestamptz_send (asset."fileCreatedAt"),
           0,
@@ -7707,18 +8770,127 @@ with
       m."coverKey",
       "e"."rating",
       nullif(trim("e"."city"), '') as "city",
+      nullif(trim("e"."state"), '') as "state",
       nullif(trim("e"."country"), '') as "country",
       nullif(trim("e"."make"), '') as "make",
       nullif(trim("e"."model"), '') as "model",
       nullif(trim("e"."lensModel"), '') as "lensModel",
-      "e"."mediaKinds"
+      "e"."mediaKinds",
+      array_remove(
+        array[
+          case
+            when coalesce(
+              strpos(
+                nullif(btrim(enrichment.description, E' \t\r\n'), ''),
+                case
+                  when enrichment.value #>> '{description,status}' = 'success'
+                  and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $10::text || btrim(
+                    enrichment.value #>> '{description,result,description}',
+                    E' \t\r\n'
+                  )
+                end
+              ) > 0,
+              false
+            ) then 'generated'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is not null
+              and nullif(btrim(enrichment.description, E' \t\r\n'), '') is distinct from case
+                when enrichment.value #>> '{description,status}' = 'success'
+                and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $11::text || btrim(
+                  enrichment.value #>> '{description,result,description}',
+                  E' \t\r\n'
+                )
+              end
+            ) then 'written'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is null
+            ) then 'missing'
+          end,
+          case
+            when (
+              enrichment.value #>> '{description,status}' is not distinct from 'failed'
+            ) then 'failed'
+          end
+        ],
+        null
+      ) as "descriptionStates",
+      case
+        when m.type = 'IMAGE' then array_remove(
+          array[
+            case
+              when "m"."is_nsfw" is true then 'flagged'
+            end,
+            case
+              when (
+                (
+                  "m"."is_nsfw" is true
+                  and enrichment.value is not null
+                  and enrichment.value #> '{nsfwDetection,review}' is null
+                )
+                or exists (
+                  select
+                    1
+                  from
+                    tag_asset
+                    inner join tag on tag.id = tag_asset."tagId"
+                  where
+                    tag_asset."assetId" = "m"."id"
+                    and tag.value = $12
+                )
+              ) then 'needs-review'
+            end,
+            case
+              when (
+                enrichment.value #> '{nsfwDetection,review}' is not null
+              ) then 'reviewed'
+            end,
+            case
+              when coalesce(
+                enrichment.value #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'),
+                false
+              ) then 'overridden'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is not distinct from 'failed'
+              ) then 'failed'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is distinct from 'success'
+              ) then 'not-checked'
+            end
+          ],
+          null
+        )
+      end as "sensitivityStates"
     from
       matched m
       left join asset_exif e on e."assetId" = m.id
+      left join asset_metadata metadata on metadata."assetId" = m.id
+      and metadata.key = $13
+      cross join lateral (
+        select
+          case
+            when metadata.value is not null then jsonb_build_object(
+              'description',
+              metadata.value -> 'description',
+              'nsfwDetection',
+              metadata.value -> 'nsfwDetection'
+            )
+          end as value,
+          e.description
+        offset
+          0
+      ) enrichment
   ),
   facet_rows as (
     select
-      $10::text as field,
+      $14::text as field,
       m.type::text as value,
       null::text as label,
       count(*) as count,
@@ -7729,11 +8901,11 @@ with
       2
     union all
     select
-      $11::text as field,
+      $15::text as field,
       (
         (
           (
-            "m"."ownerId" = $12::uuid
+            "m"."ownerId" = $16::uuid
             AND "m"."isFavorite"
           )
           OR EXISTS (
@@ -7743,7 +8915,7 @@ with
               public.asset_favorite af
             WHERE
               af."assetId" = "m"."id"
-              AND af."userId" = $13::uuid
+              AND af."userId" = $17::uuid
           )
         )
       )::text as value,
@@ -7756,7 +8928,7 @@ with
       2
     union all
     select
-      $14::text as field,
+      $18::text as field,
       case
         when m.rating between 1 and 5 then m.rating::text
         else 'unrated'
@@ -7770,7 +8942,7 @@ with
       2
     union all
     select
-      $15::text as field,
+      $19::text as field,
       "m"."city" as value,
       null::text as label,
       count(*) as count,
@@ -7783,7 +8955,20 @@ with
       2
     union all
     select
-      $16::text as field,
+      $20::text as field,
+      "m"."state" as value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched_exif m
+    where
+      "m"."state" is not null
+    group by
+      2
+    union all
+    select
+      $21::text as field,
       "m"."country" as value,
       null::text as label,
       count(*) as count,
@@ -7796,7 +8981,7 @@ with
       2
     union all
     select
-      $17::text as field,
+      $22::text as field,
       "m"."make" as value,
       null::text as label,
       count(*) as count,
@@ -7809,7 +8994,7 @@ with
       2
     union all
     select
-      $18::text as field,
+      $23::text as field,
       "m"."model" as value,
       null::text as label,
       count(*) as count,
@@ -7822,7 +9007,7 @@ with
       2
     union all
     select
-      $19::text as field,
+      $24::text as field,
       "m"."lensModel" as value,
       null::text as label,
       count(*) as count,
@@ -7835,7 +9020,7 @@ with
       2
     union all
     select
-      $20::text as field,
+      $25::text as field,
       k.kind::text as value,
       null::text as label,
       count(*) as count,
@@ -7849,7 +9034,7 @@ with
       2
     union all
     select
-      $21::text as field,
+      $26::text as field,
       m."personGroupId"::text as value,
       max(nullif(p.name, '')) as label,
       count(*) as count,
@@ -7867,15 +9052,15 @@ with
           and f."isVisible" is true
       ) m
       inner join person p on p."personGroupId" = m."personGroupId"
-      and p."ownerId" = $22::uuid
+      and p."ownerId" = $27::uuid
       and not p."isHidden"
     where
-      not (m."personGroupId" = any ($23::uuid[]))
+      not (m."personGroupId" = any ($28::uuid[]))
     group by
       m."personGroupId"
     union all
     select
-      $24::text as field,
+      $29::text as field,
       t.id::text as value,
       max(t.value) as label,
       count(*) as count,
@@ -7892,7 +9077,7 @@ with
           inner join tag_closure tc on tc.id_descendant = ta."tagId"
       ) m
       inner join tag t on t.id = m."tagId"
-      and t."userId" = $25::uuid
+      and t."userId" = $30::uuid
     where
       not exists (
         select
@@ -7901,13 +9086,13 @@ with
           tag_closure
         where
           tag_closure.id_descendant = "t"."id"
-          and tag_closure.id_ancestor = any ($26::uuid[])
+          and tag_closure.id_ancestor = any ($31::uuid[])
       )
     group by
       t.id
     union all
     select
-      $27::text as field,
+      $32::text as field,
       pet.id::text as value,
       max(nullif(pet.name, '')) as label,
       count(distinct m.id) as count,
@@ -7915,14 +9100,944 @@ with
     from
       matched m
       inner join pet_observation po on po."assetId" = m.id
-      and po.state = $28
+      and po.state = $33
       inner join pet on pet.id = po."petId"
-      and pet."ownerId" = $29::uuid
+      and pet."ownerId" = $34::uuid
       and not pet."isHidden"
     where
-      not (pet.id = any ($30::uuid[]))
+      not (pet.id = any ($35::uuid[]))
     group by
       pet.id
+    union all
+    select
+      $36::text as field,
+      m.visibility::text as value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+    group by
+      2
+    union all
+    select
+      $37::text,
+      $38::text,
+      null::text,
+      count(*),
+      max(m."coverKey")
+    from
+      matched m
+    where
+      m.visibility != 'hidden'
+      and exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "m"."id"
+      )
+    having
+      count(*) > 0
+    union all
+    select
+      $39::text as field,
+      c.name as value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset_community c on c."assetId" = m.id
+    group by
+      2
+    union all
+    select
+      $40::text as field,
+      user_place.id::text as value,
+      max(user_place.name) as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset_exif on asset_exif."assetId" = m.id
+      inner join user_place on user_place."ownerId" = $41::uuid
+      and (
+        earth_box (
+          ll_to_earth_public (user_place.latitude, user_place.longitude),
+          user_place."radiusMeters"
+        ) @> ll_to_earth_public (asset_exif.latitude, asset_exif.longitude)
+        and earth_distance (
+          ll_to_earth_public (user_place.latitude, user_place.longitude),
+          ll_to_earth_public (asset_exif.latitude, asset_exif.longitude)
+        ) <= user_place."radiusMeters"
+      )
+    group by
+      user_place.id
+    union all
+    select
+      $42::text as field,
+      landmark.id as value,
+      max(landmark.name) as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset on asset.id = m.id
+      inner join asset_landmark on asset_landmark."assetId" = m.id
+      and (
+        asset_landmark.inference is null
+        or (
+          (
+            (
+              "asset"."visibility" = 'timeline'
+              and not exists (
+                select
+                  1
+                from
+                  asset_lock
+                where
+                  asset_lock."assetId" = "asset"."id"
+              )
+            )
+            and "asset"."libraryScope" in ($43, $44)
+            and "asset"."type" = $45
+            and "asset"."deletedAt" is null
+            and not (
+              exists (
+                select
+                  1
+                from
+                  user_metadata as owner_rules
+                where
+                  owner_rules."userId" = "asset"."ownerId"
+                  and owner_rules.key = 'preferences'
+                  and (
+                    exists (
+                      select
+                        1
+                      from
+                        tag_asset
+                        inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                      where
+                        tag_asset."assetId" = "asset"."id"
+                        and tag_closure.id_ancestor in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.tagIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                    )
+                    or exists (
+                      select
+                        1
+                      from
+                        asset_face
+                      where
+                        asset_face."assetId" = "asset"."id"
+                        and asset_face."personGroupId" in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.personIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                        and asset_face."deletedAt" is null
+                        and asset_face."isVisible" is true
+                    )
+                    or exists (
+                      select
+                        1
+                      from
+                        video_face
+                      where
+                        video_face."personGroupId" in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.personIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                        and video_face."assetId" = "asset"."id"
+                    )
+                    or exists (
+                      select
+                        1
+                      from
+                        pet_observation
+                        inner join pet on pet.id = pet_observation."petId"
+                      where
+                        pet_observation."assetId" = "asset"."id"
+                        and pet_observation."petId" in (
+                          select
+                            (
+                              jsonb_path_query(
+                                owner_rules.value,
+                                '$.privacy.suppression.petIds[*]'
+                              ) #>> '{}'
+                            )::uuid
+                        )
+                        and pet_observation.state = 'confirmed'
+                        and pet."ownerId" = "asset"."ownerId"
+                    )
+                  )
+              )
+              or exists (
+                with recursive
+                  owner_rules_lineage ("assetId") as (
+                    select
+                      owner_rules_source."assetId"
+                    from
+                      studio_export_version as owner_rules_export
+                      inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                    where
+                      owner_rules_export."resultAssetId" = "asset"."id"
+                      and owner_rules_export.state = 'published'
+                      and owner_rules_source."assetId" is not null
+                    union
+                    select
+                      owner_rules_source."assetId"
+                    from
+                      owner_rules_lineage
+                      inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                      inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                    where
+                      owner_rules_export.state = 'published'
+                      and owner_rules_source."assetId" is not null
+                  )
+                select
+                  1
+                from
+                  owner_rules_lineage
+                  inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                where
+                  exists (
+                    select
+                      1
+                    from
+                      user_metadata as owner_rules
+                    where
+                      owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                      and owner_rules.key = 'preferences'
+                      and (
+                        exists (
+                          select
+                            1
+                          from
+                            tag_asset
+                            inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                          where
+                            tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                            and tag_closure.id_ancestor in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.tagIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            asset_face
+                          where
+                            asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                            and asset_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and asset_face."deletedAt" is null
+                            and asset_face."isVisible" is true
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            video_face
+                          where
+                            video_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            pet_observation
+                            inner join pet on pet.id = pet_observation."petId"
+                          where
+                            pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                            and pet_observation."petId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.petIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and pet_observation.state = 'confirmed'
+                            and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                        )
+                      )
+                  )
+              )
+            )
+          )
+          and exists (
+            select
+              1
+            from
+              asset_exif inferred_exif
+            where
+              inferred_exif."assetId" = asset.id
+              and not coalesce(
+                inferred_exif."lockedProperties" && array['latitude', 'longitude']::varchar[],
+                false
+              )
+              and (
+                asset_landmark.inference != 'temporal'
+                or (
+                  inferred_exif.latitude is null
+                  and inferred_exif.longitude is null
+                )
+              )
+          )
+          and cardinality(asset_landmark."sourceAssetIds") = (
+            select
+              count(distinct donor.checksum)
+            from
+              asset donor
+              join asset_exif donor_exif on donor_exif."assetId" = donor.id
+              join asset_exif target_exif on target_exif."assetId" = asset.id
+              join asset_landmark recorded on recorded."assetId" = donor.id
+              and recorded."landmarkId" = asset_landmark."landmarkId"
+              and recorded.inference is null
+            where
+              donor.id = any (asset_landmark."sourceAssetIds")
+              and donor.id != asset.id
+              and donor."ownerId" = asset."ownerId"
+              and (
+                (
+                  "donor"."visibility" = 'timeline'
+                  and not exists (
+                    select
+                      1
+                    from
+                      asset_lock
+                    where
+                      asset_lock."assetId" = "donor"."id"
+                  )
+                )
+                and "donor"."libraryScope" in ($46, $47)
+                and "donor"."type" = $48
+                and "donor"."deletedAt" is null
+                and not (
+                  exists (
+                    select
+                      1
+                    from
+                      user_metadata as owner_rules
+                    where
+                      owner_rules."userId" = "donor"."ownerId"
+                      and owner_rules.key = 'preferences'
+                      and (
+                        exists (
+                          select
+                            1
+                          from
+                            tag_asset
+                            inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                          where
+                            tag_asset."assetId" = "donor"."id"
+                            and tag_closure.id_ancestor in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.tagIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            asset_face
+                          where
+                            asset_face."assetId" = "donor"."id"
+                            and asset_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and asset_face."deletedAt" is null
+                            and asset_face."isVisible" is true
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            video_face
+                          where
+                            video_face."personGroupId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.personIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and video_face."assetId" = "donor"."id"
+                        )
+                        or exists (
+                          select
+                            1
+                          from
+                            pet_observation
+                            inner join pet on pet.id = pet_observation."petId"
+                          where
+                            pet_observation."assetId" = "donor"."id"
+                            and pet_observation."petId" in (
+                              select
+                                (
+                                  jsonb_path_query(
+                                    owner_rules.value,
+                                    '$.privacy.suppression.petIds[*]'
+                                  ) #>> '{}'
+                                )::uuid
+                            )
+                            and pet_observation.state = 'confirmed'
+                            and pet."ownerId" = "donor"."ownerId"
+                        )
+                      )
+                  )
+                  or exists (
+                    with recursive
+                      owner_rules_lineage ("assetId") as (
+                        select
+                          owner_rules_source."assetId"
+                        from
+                          studio_export_version as owner_rules_export
+                          inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                        where
+                          owner_rules_export."resultAssetId" = "donor"."id"
+                          and owner_rules_export.state = 'published'
+                          and owner_rules_source."assetId" is not null
+                        union
+                        select
+                          owner_rules_source."assetId"
+                        from
+                          owner_rules_lineage
+                          inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                          inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                        where
+                          owner_rules_export.state = 'published'
+                          and owner_rules_source."assetId" is not null
+                      )
+                    select
+                      1
+                    from
+                      owner_rules_lineage
+                      inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                    where
+                      exists (
+                        select
+                          1
+                        from
+                          user_metadata as owner_rules
+                        where
+                          owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                          and owner_rules.key = 'preferences'
+                          and (
+                            exists (
+                              select
+                                1
+                              from
+                                tag_asset
+                                inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                              where
+                                tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                and tag_closure.id_ancestor in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.tagIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                            )
+                            or exists (
+                              select
+                                1
+                              from
+                                asset_face
+                              where
+                                asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                and asset_face."personGroupId" in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.personIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                                and asset_face."deletedAt" is null
+                                and asset_face."isVisible" is true
+                            )
+                            or exists (
+                              select
+                                1
+                              from
+                                video_face
+                              where
+                                video_face."personGroupId" in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.personIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                                and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                            )
+                            or exists (
+                              select
+                                1
+                              from
+                                pet_observation
+                                inner join pet on pet.id = pet_observation."petId"
+                              where
+                                pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                and pet_observation."petId" in (
+                                  select
+                                    (
+                                      jsonb_path_query(
+                                        owner_rules.value,
+                                        '$.privacy.suppression.petIds[*]'
+                                      ) #>> '{}'
+                                    )::uuid
+                                )
+                                and pet_observation.state = 'confirmed'
+                                and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                            )
+                          )
+                      )
+                  )
+                )
+              )
+              and donor_exif.latitude is not null
+              and donor_exif.longitude is not null
+              and case
+                when asset_landmark.inference = 'temporal' then donor."libraryId" is not distinct from asset."libraryId"
+                and nullif(trim(target_exif.make), '') is not null
+                and nullif(trim(target_exif.model), '') is not null
+                and donor_exif.make = target_exif.make
+                and donor_exif.model = target_exif.model
+                and abs(
+                  extract(
+                    epoch
+                    from
+                      donor."fileCreatedAt" - asset."fileCreatedAt"
+                  )
+                ) <= 300
+                and not exists (
+                  select
+                    1
+                  from
+                    asset nearby
+                    join asset_exif nearby_exif on nearby_exif."assetId" = nearby.id
+                  where
+                    nearby."ownerId" = asset."ownerId"
+                    and nearby.id != asset.id
+                    and nearby."libraryId" is not distinct from asset."libraryId"
+                    and (
+                      (
+                        "nearby"."visibility" = 'timeline'
+                        and not exists (
+                          select
+                            1
+                          from
+                            asset_lock
+                          where
+                            asset_lock."assetId" = "nearby"."id"
+                        )
+                      )
+                      and "nearby"."libraryScope" in ($49, $50)
+                      and "nearby"."type" = $51
+                      and "nearby"."deletedAt" is null
+                      and not (
+                        exists (
+                          select
+                            1
+                          from
+                            user_metadata as owner_rules
+                          where
+                            owner_rules."userId" = "nearby"."ownerId"
+                            and owner_rules.key = 'preferences'
+                            and (
+                              exists (
+                                select
+                                  1
+                                from
+                                  tag_asset
+                                  inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                where
+                                  tag_asset."assetId" = "nearby"."id"
+                                  and tag_closure.id_ancestor in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.tagIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  asset_face
+                                where
+                                  asset_face."assetId" = "nearby"."id"
+                                  and asset_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and asset_face."deletedAt" is null
+                                  and asset_face."isVisible" is true
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  video_face
+                                where
+                                  video_face."personGroupId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.personIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and video_face."assetId" = "nearby"."id"
+                              )
+                              or exists (
+                                select
+                                  1
+                                from
+                                  pet_observation
+                                  inner join pet on pet.id = pet_observation."petId"
+                                where
+                                  pet_observation."assetId" = "nearby"."id"
+                                  and pet_observation."petId" in (
+                                    select
+                                      (
+                                        jsonb_path_query(
+                                          owner_rules.value,
+                                          '$.privacy.suppression.petIds[*]'
+                                        ) #>> '{}'
+                                      )::uuid
+                                  )
+                                  and pet_observation.state = 'confirmed'
+                                  and pet."ownerId" = "nearby"."ownerId"
+                              )
+                            )
+                        )
+                        or exists (
+                          with recursive
+                            owner_rules_lineage ("assetId") as (
+                              select
+                                owner_rules_source."assetId"
+                              from
+                                studio_export_version as owner_rules_export
+                                inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                              where
+                                owner_rules_export."resultAssetId" = "nearby"."id"
+                                and owner_rules_export.state = 'published'
+                                and owner_rules_source."assetId" is not null
+                              union
+                              select
+                                owner_rules_source."assetId"
+                              from
+                                owner_rules_lineage
+                                inner join studio_export_version as owner_rules_export on owner_rules_export."resultAssetId" = owner_rules_lineage."assetId"
+                                inner join studio_export_version_source as owner_rules_source on owner_rules_source."versionId" = owner_rules_export.id
+                              where
+                                owner_rules_export.state = 'published'
+                                and owner_rules_source."assetId" is not null
+                            )
+                          select
+                            1
+                          from
+                            owner_rules_lineage
+                            inner join asset as owner_rules_lineage_asset on owner_rules_lineage_asset.id = owner_rules_lineage."assetId"
+                          where
+                            exists (
+                              select
+                                1
+                              from
+                                user_metadata as owner_rules
+                              where
+                                owner_rules."userId" = "owner_rules_lineage_asset"."ownerId"
+                                and owner_rules.key = 'preferences'
+                                and (
+                                  exists (
+                                    select
+                                      1
+                                    from
+                                      tag_asset
+                                      inner join tag_closure on tag_closure.id_descendant = tag_asset."tagId"
+                                    where
+                                      tag_asset."assetId" = "owner_rules_lineage_asset"."id"
+                                      and tag_closure.id_ancestor in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.tagIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      asset_face
+                                    where
+                                      asset_face."assetId" = "owner_rules_lineage_asset"."id"
+                                      and asset_face."personGroupId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.personIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and asset_face."deletedAt" is null
+                                      and asset_face."isVisible" is true
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      video_face
+                                    where
+                                      video_face."personGroupId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.personIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and video_face."assetId" = "owner_rules_lineage_asset"."id"
+                                  )
+                                  or exists (
+                                    select
+                                      1
+                                    from
+                                      pet_observation
+                                      inner join pet on pet.id = pet_observation."petId"
+                                    where
+                                      pet_observation."assetId" = "owner_rules_lineage_asset"."id"
+                                      and pet_observation."petId" in (
+                                        select
+                                          (
+                                            jsonb_path_query(
+                                              owner_rules.value,
+                                              '$.privacy.suppression.petIds[*]'
+                                            ) #>> '{}'
+                                          )::uuid
+                                      )
+                                      and pet_observation.state = 'confirmed'
+                                      and pet."ownerId" = "owner_rules_lineage_asset"."ownerId"
+                                  )
+                                )
+                            )
+                        )
+                      )
+                    )
+                    and nearby_exif.make = target_exif.make
+                    and nearby_exif.model = target_exif.model
+                    and nearby."fileCreatedAt" between asset."fileCreatedAt" - interval '5 minutes' and asset."fileCreatedAt" + interval '5 minutes'
+                    and nearby_exif.latitude is not null
+                    and nearby_exif.longitude is not null
+                    and earth_distance (
+                      ll_to_earth_public (donor_exif.latitude, donor_exif.longitude),
+                      ll_to_earth_public (nearby_exif.latitude, nearby_exif.longitude)
+                    ) > 200
+                )
+                else exists (
+                  select
+                    1
+                  from
+                    smart_search donor_embedding
+                    join smart_search target_embedding on target_embedding."assetId" = asset.id
+                    and coalesce(
+                      $52::text::jsonb ->> "donor_embedding"."producerModelKey",
+                      "donor_embedding"."producerModelKey"
+                    ) = coalesce(
+                      $53::text::jsonb ->> "target_embedding"."producerModelKey",
+                      "target_embedding"."producerModelKey"
+                    )
+                  where
+                    donor_embedding."assetId" = donor.id
+                    and target_embedding."producerModelKey" is not null
+                    and (
+                      donor_embedding.embedding <=> target_embedding.embedding
+                    ) <= 0.12
+                )
+              end
+          )
+        )
+      )
+      inner join landmark on landmark.id = asset_landmark."landmarkId"
+    group by
+      landmark.id
+    union all
+    select
+      $54::text as field,
+      category.id::text as value,
+      max(category.name) as label,
+      count(distinct m.id) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join asset_face f on f."assetId" = m.id
+      and f."deletedAt" is null
+      and f."isVisible" is true
+      inner join person_category_member member on member."personId" = f."personGroupId"
+      and member."ownerId" = $55::uuid
+      inner join person_category category on category.id = member."categoryId"
+      and category."ownerId" = $56::uuid
+    group by
+      category.id
+    union all
+    select
+      $57::text as field,
+      album.id::text as value,
+      max(album."albumName") as label,
+      count(distinct m.id) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join album_asset on album_asset."assetId" = m.id
+      inner join album on album.id = album_asset."albumId"
+      and "album"."deletedAt" is null
+      and not "album"."isLocked"
+      and exists (
+        select
+        from
+          album_user
+        where
+          album_user."albumId" = "album"."id"
+          and album_user."userId" = $58::uuid
+      )
+    group by
+      album.id
+    union all
+    select
+      $59::text as field,
+      root.id::text as value,
+      max(root."albumName") as label,
+      count(distinct m.id) as count,
+      max(m."coverKey") as cover
+    from
+      matched m
+      inner join album_asset on album_asset."assetId" = m.id
+      inner join album on album.id = album_asset."albumId"
+      and "album"."deletedAt" is null
+      and not "album"."isLocked"
+      and exists (
+        select
+        from
+          album_user
+        where
+          album_user."albumId" = "album"."id"
+          and album_user."userId" = $60::uuid
+      )
+      inner join album_closure on album_closure.id_descendant = album.id
+      inner join album as root on root.id = album_closure.id_ancestor
+      and "root"."deletedAt" is null
+      and not "root"."isLocked"
+      and exists (
+        select
+        from
+          album_user
+        where
+          album_user."albumId" = "root"."id"
+          and album_user."userId" = $61::uuid
+      )
+    group by
+      root.id
+    union all
+    select
+      $62::text as field,
+      state.value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched_exif m
+      cross join lateral unnest("m"."descriptionStates") as state (value)
+    group by
+      2
+    union all
+    select
+      $63::text as field,
+      state.value,
+      null::text as label,
+      count(*) as count,
+      max(m."coverKey") as cover
+    from
+      matched_exif m
+      cross join lateral unnest("m"."sensitivityStates") as state (value)
+    group by
+      2
     union all
     select
       'total'::text as field,
@@ -7962,12 +10077,16 @@ select
 from
   ranked
 where
-  rank <= $31
+  rank <= $64
 order by
   field,
   rank
+commit
 
 -- SearchRepository.searchHistogram
+begin
+set
+  local statement_timeout = 30000
 with
   matched as (
     (
@@ -8029,8 +10148,12 @@ group by
   1
 order by
   1
+commit
 
 -- SearchRepository.searchHistogramV3
+begin
+set
+  local statement_timeout = 30000
 with
   matched as (
     (
@@ -8092,6 +10215,7 @@ group by
   1
 order by
   1
+commit
 
 -- SearchRepository.searchSmartCount
 begin
