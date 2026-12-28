@@ -1082,11 +1082,11 @@
       }
     },
     {
-      "date": "2026-12-28",
-      "reason": "FL-2480: the Frameleaf 2.0 look, its colours and the choice between looks",
-      "raised": 2,
-      "bytes": 20854,
       "added": 0,
+      "bytes": 20854,
+      "date": "2026-12-28",
+      "raised": 2,
+      "reason": "FL-2480: the Frameleaf 2.0 look, its colours and the choice between looks",
       "removed": 0,
       "routes": {
         "/auth/register": 10582,
