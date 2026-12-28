@@ -378,7 +378,8 @@ export type MatchEvidence = PlaceNames &
   CameraNames & {
     id: string;
     description: string | null;
-    folder: string;
+    /** The folder the words were found in; null when the file name has them. */
+    folder: string | null;
     personIds: string[];
     petIds: string[];
     landmarkId: string | null;
@@ -386,11 +387,11 @@ export type MatchEvidence = PlaceNames &
     texts: string[];
   };
 
-/** How many of the nearest photos a first page of smart search ranks. */
 /** Where a place, camera or credit is kept: the community in a table of its own, the others in `asset_exif`. */
 const nameRef = (column: string) =>
   sql.ref<string | null>(column === 'community' ? 'asset_community.name' : `asset_exif.${column}`);
 
+/** How many of the nearest photos a first page of smart search ranks. */
 const SMART_SEARCH_LEAD_CANDIDATES = 300;
 
 /** The farthest candidate, when there is one more than the cap. */
@@ -1554,7 +1555,7 @@ export class SearchRepository {
         from asset_print_back where ${hasReadText(sql.ref('asset_print_back.searchText'), hits.words)}`,
       sql`select "assetId", ${bit(SearchMatchKind.Description)}, ${plain}
         from asset_exif where ${containsText(sql.ref('asset_exif.description'), hits.words)}`,
-      sql`select asset.id, ${bit(SearchMatchKind.Folder)}, ${plain}
+      sql`select asset.id, ${bit(SearchMatchKind.FileName)}, ${plain}
         from asset where ${containsText(displayFolderSql(), hits.words)}
           and ${containsText(namedFolderSql(hits.mediaLocation), hits.words)}`,
     ];
@@ -1621,7 +1622,7 @@ export class SearchRepository {
           { model: DummyValue.STRING, make: null, lensModel: null, artist: null, copyright: null, title: null },
         ],
       },
-      { size: 100, kinds: 511, after: { tier: 1, position: -1, id: DummyValue.UUID } },
+      { size: 100, kinds: 255, after: { tier: 1, position: -1, id: DummyValue.UUID } },
     ],
   })
   async searchEverywhere(
@@ -1705,6 +1706,7 @@ export class SearchRepository {
       [DummyValue.UUID],
       DummyValue.UUID,
       {
+        words: DummyValue.STRING,
         mediaLocation: DummyValue.STRING,
         personIds: [DummyValue.UUID],
         petIds: [DummyValue.UUID],
@@ -1715,12 +1717,14 @@ export class SearchRepository {
   async getMatchEvidence(
     ids: string[],
     viewerId: string,
-    hits: Pick<EverywhereHits, 'mediaLocation' | 'personIds' | 'petIds'> & {
+    hits: Pick<EverywhereHits, 'words' | 'mediaLocation' | 'personIds' | 'petIds'> & {
       places: Pick<EverywhereHits['places'], 'landmarkIds' | 'userPlaceIds'>;
     },
   ) {
     const { rows } = await sql<MatchEvidence>`
-      select asset.id, asset_exif.description, ${namedFolderSql(hits.mediaLocation)} as folder,
+      select asset.id, asset_exif.description,
+        case when not ${containsText(sql.ref('asset.originalFileName'), hits.words)}
+          then ${namedFolderSql(hits.mediaLocation)} end as folder,
         ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql`${nameRef(column)} as ${sql.ref(column)}`))},
         array(select distinct "personGroupId"::text from asset_face
           where asset_face."assetId" = asset.id and "personGroupId" = ${anyUuid(hits.personIds)}

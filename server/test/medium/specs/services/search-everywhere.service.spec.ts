@@ -199,9 +199,24 @@ describe('SearchService.searchEverywhere', () => {
     const id = await photo({ originalPath: `${own}/2019/Été en Provence/IMG_1.jpg` });
     const moved = await photo({ originalPath: '/data/library/x/provence/2.jpg', libraryPath: `${own}/2020/2.jpg` });
     await photo({ originalPath: `${own}/2019/provence.jpg` });
-    expect(reasons(await search('ete en prov'), id)).toEqual([{ kind: 'folder', text: '2019/Été en Provence' }]);
+    expect(reasons(await search('ete en prov'), id)).toEqual([
+      { kind: 'fileName', text: 'IMG_1.jpg', folder: '2019/Été en Provence' },
+    ]);
     expect(idsOf(await search('provence'))).toEqual([id]);
-    expect(reasons(await search('/2020'), moved)).toEqual([{ kind: 'folder', text: '2020' }]);
+    expect(reasons(await search('/2020'), moved)).toEqual([{ kind: 'fileName', text: 'IMG_1.jpg', folder: '2020' }]);
+  });
+
+  it('counts a photo once when its file name and its folder both have the words, and names the file only', async () => {
+    const { user, photo, search } = await setup();
+    const originalPath = `/data/library/${user.id}/Été/ete.jpg`;
+    const both = await photo({ originalFileName: 'ete.jpg', originalPath });
+    const inFolder = await photo({ originalPath: `/data/library/${user.id}/Été/IMG_1.jpg` });
+    const result = await search('été', { foundIn: [SearchMatchKind.FileName] });
+    expect(new Set(idsOf(result))).toEqual(new Set([both, inFolder]));
+    expect(result.total).toBe(2);
+    expect(counts(result)).toEqual({ fileName: 2 });
+    expect(reasons(result, both)).toEqual([{ kind: 'fileName', text: 'ete.jpg' }]);
+    expect(reasons(result, inFolder)).toEqual([{ kind: 'fileName', text: 'IMG_1.jpg', folder: 'Été' }]);
   });
 
   it('never finds folders by where Frameleaf keeps its files, only by folders people named', async () => {
@@ -217,7 +232,7 @@ describe('SearchService.searchEverywhere', () => {
       const id = await photo({ originalPath: `/data/library/sarah/My ${word}/4.jpg` });
       const result = await search(word);
       expect(idsOf(result), word).toEqual([id]);
-      expect(reasons(result, id)).toEqual([{ kind: 'folder', text: `My ${word}` }]);
+      expect(reasons(result, id)).toEqual([{ kind: 'fileName', text: 'IMG_1.jpg', folder: `My ${word}` }]);
     }
   });
 
@@ -235,7 +250,9 @@ describe('SearchService.searchEverywhere', () => {
     expect((await search('scans')).total).toBe(0);
 
     const below = await photo({ libraryId, originalPath: '/mnt/photos/Old photos/library/3.jpg' });
-    expect(reasons(await search('photos'), below)).toEqual([{ kind: 'folder', text: 'Old photos/library' }]);
+    expect(reasons(await search('photos'), below)).toEqual([
+      { kind: 'fileName', text: 'IMG_1.jpg', folder: 'Old photos/library' },
+    ]);
     expect(idsOf(await search('photos'))).toEqual([below]);
     expect(idsOf(await search('library'))).toEqual([below]);
     expect((await search('upload')).total).toBe(1);

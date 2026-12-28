@@ -863,7 +863,6 @@ export class SearchService extends BaseService {
       [SearchMatchKind.Spoken]: spoken.status,
       [SearchMatchKind.FileName]: SearchMatchStatus.Ready,
       [SearchMatchKind.Description]: SearchMatchStatus.Ready,
-      [SearchMatchKind.Folder]: SearchMatchStatus.Ready,
       [SearchMatchKind.Camera]: cameras.status,
     };
     const skipped = matchKindBits([
@@ -951,13 +950,10 @@ export class SearchService extends BaseService {
           return said.get(id) ?? {};
         }
         case SearchMatchKind.FileName: {
-          return { text: fileName };
+          return { text: fileName, folder: row?.folder?.replaceAll(/^\/|\/$/g, '') || undefined };
         }
         case SearchMatchKind.Description: {
           return { text: row?.description ? textExcerpt(row.description, terms) : undefined };
-        }
-        case SearchMatchKind.Folder: {
-          return { text: row?.folder.replaceAll(/^\/|\/$/g, '') || undefined };
         }
         case SearchMatchKind.Camera: {
           return {
