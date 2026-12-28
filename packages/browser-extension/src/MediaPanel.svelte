@@ -11,6 +11,7 @@
   import { onMount } from "svelte";
   import CertificateHelp from "./CertificateHelp.svelte";
   import CollectionPicker from "./CollectionPicker.svelte";
+  import SecureAddress from "./SecureAddress.svelte";
   import Icon from "./Icon.svelte";
   import type {
     MediaCapabilityView,
@@ -923,6 +924,7 @@
     <p class="hint warning">
       Site access can only be shared with a Library opened over HTTPS.
     </p>
+    <SecureAddress {origin} disabled={busy} />
   {:else if !site.allowed}
     <p class="hint">
       Your browser will ask to let Save to Frameleaf read your sign-in for

@@ -783,3 +783,65 @@ describe('Sign in with your Frameleaf account (FL-655)', () => {
     expect(launch).not.toHaveBeenCalled();
   });
 });
+
+describe('Moving to the secure address (FL-2476)', () => {
+  const plain = { ...binding, origin: 'http://192.168.1.10:2283' };
+  const secure = {
+    ...binding,
+    origin: 'https://192-168-1-10.abc123.frameleaf.net:2443',
+  };
+  const move = async (address: string) => {
+    const { saveConnection } = await import('./settings');
+    await saveConnection(plain, 'access-key', { method: 'sign-in' });
+    const { handleMessage } = await import('./background');
+    return handleMessage({ type: 'use-secure-address', address }, popup);
+  };
+
+  it('stays signed in, with the same access, at the secure address', async () => {
+    vi.mocked(connectServer).mockResolvedValue(secure);
+    const reply = await move(secure.origin);
+    expect(reply).toMatchObject({
+      ok: true,
+      connection: { status: 'connected', binding: { origin: secure.origin } },
+    });
+    expect(connectServer).toHaveBeenCalledWith(secure.origin, 'access-key');
+    expect(launch).not.toHaveBeenCalled();
+  });
+  it('sends the access to no address but its own', async () => {
+    const reply = await move('https://192-168-1-10.abc123.evil.example');
+    expect(reply).toMatchObject({
+      ok: false,
+      connection: { binding: { origin: plain.origin } },
+    });
+    expect(connectServer).not.toHaveBeenCalled();
+  });
+  it('waits for an open sign-in window, which replaces the access', async () => {
+    const window = Promise.withResolvers<string>();
+    launch.mockReturnValue(window.promise);
+    const { handleMessage } = await import('./background');
+    const signingIn = handleMessage(
+      { type: 'sign-in', address: 'https://photos.example' },
+      popup,
+    );
+    await vi.waitFor(() => expect(launch).toHaveBeenCalled());
+    expect(await move(secure.origin)).toMatchObject({
+      ok: false,
+      connection: { binding: { origin: plain.origin } },
+    });
+    window.reject(new Error('The user did not approve access.'));
+    await signingIn;
+  });
+  it('changes nothing when another server answers, or none does', async () => {
+    vi.mocked(connectServer).mockResolvedValueOnce({
+      ...secure,
+      serverId: 'server-b',
+    });
+    const stays = {
+      ok: false,
+      connection: { status: 'connected', binding: { origin: plain.origin } },
+    };
+    expect(await move(secure.origin)).toMatchObject(stays);
+    vi.mocked(connectServer).mockRejectedValueOnce(new Error('offline'));
+    expect(await move(secure.origin)).toMatchObject(stays);
+  });
+});

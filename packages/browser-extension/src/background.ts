@@ -20,6 +20,7 @@ import {
   listCaptures,
   retryCapture,
   cancelQueuedCapture,
+  followHomeServer,
   requestCaptureCancellation,
   QueueFailure,
 } from './queue';
@@ -51,6 +52,7 @@ import {
   releaseScreenshot,
 } from './preview';
 import { sameBinding } from './api';
+import { isSecureAddressOf } from './secure-address';
 import {
   CaptureFailure,
   connectServer,
@@ -102,6 +104,7 @@ import {
   signInNotice,
   type SignInProblem,
   initializeStorage,
+  moveConnection,
   pauseConnection,
   saveCatalog,
   saveConnection,
@@ -310,7 +313,10 @@ async function queueProgress(): Promise<QueueProgress> {
   };
 }
 /** FL-1427: the Media tab. Never queued behind other messages: the Library may take a while. */
-async function runMedia(message: { type: string; [key: string]: unknown }): Promise<ExtensionReply> {
+async function runMedia(message: {
+  type: string;
+  [key: string]: unknown;
+}): Promise<ExtensionReply> {
   let current: Awaited<ReturnType<typeof connectionStatus>> = null;
   try {
     current = await connectionStatus();
@@ -380,6 +386,9 @@ async function refresh() {
     await pauseConnection(current.binding);
     throw new CaptureFailure('permission');
   }
+  // FL-2476: items left waiting at this home server's other address follow you here. Every way of
+  // getting there passes this, and one that was interrupted is finished next time.
+  await followHomeServer(current.binding).catch(() => {});
   try {
     await saveCatalog(
       current.binding,
@@ -504,6 +513,45 @@ export function handleMessage(
         case 'refresh':
           await refresh();
           break;
+        case 'use-secure-address': {
+          if (!('address' in message) || typeof message.address !== 'string')
+            throw new Error();
+          // finishing that window replaces the access this would move
+          if (signingIn)
+            throw new QueueFailure(
+              'A sign-in window is open. Finish there, or close it, then try again.',
+            );
+          const origin = normalizeServerAddress(message.address);
+          const current = await connectionStatus();
+          if (current?.status !== 'connected')
+            throw new CaptureFailure('credential');
+          if (!isSecureAddressOf(origin, current.binding.origin))
+            throw new CaptureFailure('address');
+          if (!(await hasServerAccess(origin)))
+            throw new CaptureFailure('permission');
+          const binding = await connectServer(
+            origin,
+            await credentialFor(current.binding),
+          );
+          if (
+            binding.serverId !== current.binding.serverId ||
+            binding.userId !== current.binding.userId
+          )
+            throw new QueueFailure(
+              'A different server answered at the secure address, so nothing changed.',
+            );
+          // nothing is sent to the old address while the waiting items move
+          stopDelivery();
+          stopScreenshot();
+          if (!(await moveConnection(current.binding, binding)))
+            throw new CaptureFailure('credential');
+          generation++;
+          await rememberServer(origin, binding.userName);
+          // moved already: a collection list that can't be read now is read next time
+          await refresh().catch(() => {});
+          wake();
+          break;
+        }
         case 'discover':
         case 'bookmark': {
           if (!trustedSender(sender, ['/popup.html'])) throw new Error();

@@ -41,6 +41,28 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 describe('durable capture queue', () => {
+  it('waiting items follow a home server between its two addresses, for the same account only (FL-2476)', async () => {
+    const plain = { ...binding, origin: 'http://192.168.1.10:2283' };
+    const secure = {
+      ...binding,
+      origin: 'https://192-168-1-10.abc123.frameleaf.net:2443',
+    };
+    const other = { ...plain, serverId: 'server-two' };
+    const mine = await queue.enqueueCapture({ ...file(), binding: plain });
+    const theirs = await queue.enqueueCapture({ ...file(), binding: other });
+    const elsewhere = await queue.enqueueCapture(file());
+    await queue.followHomeServer(secure);
+    expect(await queue.listCaptures(plain)).toEqual([]);
+    expect(await queue.listCaptures(secure)).toEqual([
+      { ...mine, binding: { ...mine.binding, origin: secure.origin } },
+    ]);
+    // and back, when the secure address stops answering
+    await queue.followHomeServer(plain);
+    expect(await queue.listCaptures(secure)).toEqual([]);
+    expect(await queue.listCaptures(plain)).toEqual([mine]);
+    expect((await queue.listCaptures(other))[0].id).toBe(theirs.id);
+    expect((await queue.listCaptures(binding))[0].id).toBe(elsewhere.id);
+  });
   it('bounds completed local history without deleting pending originals or other accounts', async () => {
     const original = await queue.enqueueCapture(file());
     const bookmark = await queue.enqueueCapture({

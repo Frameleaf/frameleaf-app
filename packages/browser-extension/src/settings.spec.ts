@@ -32,6 +32,39 @@ beforeEach(() => {
 });
 
 describe('trusted connection storage', () => {
+  it('moves the connection to its secure address with its access, collections and last choice (FL-2476)', async () => {
+    const settings = await import('./settings');
+    const plain = { ...binding, origin: 'http://192.168.1.10:2283' };
+    const secure = {
+      ...binding,
+      origin: 'https://192-168-1-10.abc123.frameleaf.net:2443',
+      credentialId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    };
+    await settings.saveConnection(plain, 'private-key', {
+      method: 'sign-in',
+      apiKeyId: 'access-1',
+      grant: 'media',
+    });
+    await settings.rememberServer(plain.origin, 'Taylor');
+    await settings.rememberCollection(plain.origin, 'album');
+
+    expect(
+      await settings.moveConnection(plain, { ...secure, serverId: 'other' }),
+    ).toBe(false);
+    expect(await settings.moveConnection(plain, secure)).toBe(true);
+    await settings.rememberServer(secure.origin, 'Taylor');
+
+    expect(await settings.accessFor(secure)).toEqual({
+      token: 'private-key',
+      method: 'sign-in',
+      apiKeyId: 'access-1',
+    });
+    expect((await settings.connectionStatus())?.grant).toBe('media');
+    expect(await settings.lastCollection(secure.origin)).toBe('album');
+    expect((await settings.recentServers()).map((item) => item.origin)).toEqual(
+      [secure.origin],
+    );
+  });
   it('restricts access before writing a key and returns no key to UI callers', async () => {
     const gate = Promise.withResolvers<void>();
     local.setAccessLevel.mockReturnValue(gate.promise);

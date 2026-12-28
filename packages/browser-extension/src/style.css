@@ -1022,6 +1022,9 @@ details.source[open] {
   flex-direction: column;
   gap: 2px;
 }
+.sign-in-notice .link-button {
+  align-self: flex-start;
+}
 .sign-in-notice strong {
   color: var(--fl-text);
 }

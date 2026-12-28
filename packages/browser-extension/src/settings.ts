@@ -6,6 +6,7 @@ import {
   type ServerBinding,
 } from './api';
 import { trustedStorage } from './platform';
+import { isSecureAddressOf } from './secure-address';
 
 /**
  * FL-655: how this browser got its access. `sign-in`: Save to Frameleaf signed in with your
@@ -121,6 +122,24 @@ export async function saveConnection(
     } satisfies Connection,
   });
 }
+/**
+ * FL-2476: the same server and account at its secure address: the access, what it may do and the
+ * collections stay as they are. False when the connection changed meanwhile.
+ */
+export async function moveConnection(from: ServerBinding, to: ServerBinding) {
+  const value = await read();
+  if (
+    value?.status !== 'connected' ||
+    !sameBinding(value.binding, from) ||
+    from.serverId !== to.serverId ||
+    from.userId !== to.userId
+  )
+    return false;
+  const last = await lastCollection(from.origin);
+  await trustedStorage().set({ [key]: { ...value, binding: to } });
+  if (last) await rememberCollection(to.origin, last);
+  return true;
+}
 /** FL-655: the key and its access id, for signing out on the server. */
 export async function accessFor(binding: ServerBinding) {
   const value = await read();
@@ -220,7 +239,8 @@ export async function recentServers(): Promise<RecentServer[]> {
 }
 export async function rememberServer(origin: string, account?: string) {
   const others = (await recentServers()).filter(
-    (item) => item.origin !== origin,
+    // a server's secure address takes the place of its plain one (FL-2476)
+    (item) => item.origin !== origin && !isSecureAddressOf(origin, item.origin),
   );
   await trustedStorage().set({
     [recentKey]: [

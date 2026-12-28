@@ -16,7 +16,17 @@
     lastUsed,
     SIGN_IN_PROBLEMS,
   } from "./sign-in-words";
-  import { openLibrary, requestServerAccess, sendRequest } from "./platform";
+  import {
+    hasServerAccess,
+    openLibrary,
+    requestServerAccess,
+    sendRequest,
+  } from "./platform";
+  import {
+    findSecureAddress,
+    plainHomeAddress,
+    SECURE_ADDRESS_GUIDE,
+  } from "./secure-address";
   import type { RecentServer, SignInProblem } from "./settings";
 
   let {
@@ -56,6 +66,15 @@
   /** The problem this form just met (the stored one is for a popup opened again). */
   let met = $state<{ problem: SignInProblem; origin: string } | null>(null);
 
+  /**
+   * FL-2476: a home address's secure one, found and waiting for you to continue (the browser asks
+   * about one address per press), or blocked by the network.
+   */
+  let secure = $state<{ plain: string; origin: string | null } | null>(null);
+  const secureFor = $derived(
+    secure && plainHomeAddress(address) === secure.plain ? secure : null,
+  );
+
   const currentProblem = $derived(met ?? problem);
   const shown = $derived(
     currentProblem ? SIGN_IN_PROBLEMS[currentProblem.problem] : null,
@@ -68,6 +87,8 @@
     recent.filter((item) => mode !== "switch" || item.origin !== current),
   );
   const keysLink = $derived.by(() => {
+    const home = secureFor?.origin ?? plainHomeAddress(address);
+    if (home) return `${home}/user-settings?isOpen=api-keys`;
     const checked = checkServerAddress(address, allowLocalhost);
     return checked.ok
       ? `${checked.origin}/user-settings?isOpen=api-keys`
@@ -80,11 +101,48 @@
     if (item.origin.startsWith("http:")) allowLocalhost = true;
   }
 
+  /**
+   * The address to sign in at. A home address uses its secure one when it answers; with the switch
+   * on, the plain one is the way on. Null when there is something to read or press first.
+   */
+  async function addressToUse(): Promise<string | null> {
+    const plain = plainHomeAddress(address);
+    if (!plain) return requestServerAccess(checkedOrigin(), allowLocalhost);
+    if (secureFor?.origin) {
+      const origin = await requestServerAccess(secureFor.origin, false);
+      // allowed: what happens next is said by the sign-in, and another try checks again
+      secure = null;
+      return origin;
+    }
+    secure = null;
+    await requestServerAccess(plain, true);
+    const found = await findSecureAddress(plain);
+    if (found.state === "found") {
+      if (await hasServerAccess(found.origin)) return found.origin;
+      secure = { plain, origin: found.origin };
+      return null;
+    }
+    if (allowLocalhost) return plain;
+    if (found.state === "blocked") secure = { plain, origin: null };
+    else
+      invalid =
+        found.state === "none"
+          ? "This server has no secure address yet. To use it without HTTPS, turn on “Allow a local server without HTTPS” below."
+          : "Frameleaf didn’t answer at this address. Check that your server is turned on. If it only answers over HTTPS, start the address with https://.";
+    return null;
+  }
+  function checkedOrigin() {
+    const checked = checkServerAddress(address, allowLocalhost);
+    if (!checked.ok) throw new CaptureFailure("address");
+    return checked.origin;
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (working) return;
     const checked = checkServerAddress(address, allowLocalhost);
-    if (!checked.ok) {
+    // a home address without the switch is not refused yet: it may have a secure one
+    if (!checked.ok && !plainHomeAddress(address)) {
       invalid = checked.problem;
       return;
     }
@@ -92,7 +150,8 @@
     error = "";
     working = true;
     try {
-      const origin = await requestServerAccess(checked.origin, allowLocalhost);
+      const origin = await addressToUse();
+      if (!origin) return;
       if (mode === "key") {
         const reply = await sendRequest({
           type: "connect",
@@ -149,7 +208,7 @@
         screenshots into Boards.
       </p>
     {/if}
-    {#if shown && mode !== "key"}
+    {#if shown && mode !== "key" && !secureFor}
       <div
         class="sign-in-notice {shown.tone}"
         role={shown.tone === "info" ? "status" : "alert"}
@@ -167,8 +226,9 @@
         If your server uses the certificate it made for itself, open it and
         accept the certificate when the browser asks, then try again here.
         {#if homeHost(new URL(currentProblem.origin).hostname)}
-          If it’s on your home network without HTTPS, use http:// with “Allow a
-          local server without HTTPS” turned on.
+          If it’s on your home network, you can also type its address starting
+          with http://, such as http://192.168.1.10:2283. Its secure address is
+          found for you.
         {/if}
         <button
           type="button"
@@ -178,6 +238,37 @@
           ><Icon name="openInNew" />Open {problemHost}</button
         >
       </p>
+    {/if}
+    {#if secureFor}
+      <div
+        class="sign-in-notice {secureFor.origin ? 'info' : 'warn'}"
+        role={secureFor.origin ? "status" : "alert"}
+      >
+        <Icon
+          name={secureFor.origin ? "informationOutline" : "alertCircleOutline"}
+          size={18}
+        />
+        {#if secureFor.origin}
+          <span
+            ><strong>Your server has a secure address</strong>Press Continue to
+            sign in there. The browser asks once more, for {hostOf(
+              secureFor.origin,
+            )}.</span
+          >
+        {:else}
+          <span
+            ><strong>The secure address didn’t answer</strong><span
+              >Your server has one, but it couldn’t be reached from this computer. Some routers
+            block it.
+            <a href={SECURE_ADDRESS_GUIDE} target="_blank" rel="noopener noreferrer"
+              >How to fix this<span class="visually-hidden">
+                (opens a new tab)</span
+              ></a
+            >, or turn on “Allow a local server without HTTPS” below.</span
+            ></span
+          >
+        {/if}
+      </div>
     {/if}
     {#if waiting}
       <p class="hint" role="status">
@@ -205,7 +296,8 @@
         <small class="error" id="server-help">{invalid}</small>
       {:else}
         <small class="hint" id="server-help"
-          >The address you use to open Frameleaf in your browser.</small
+          >The address you use to open Frameleaf in your browser. A home address
+          such as 192.168.1.10:2283 works too.</small
         >
       {/if}
     </div>
@@ -284,7 +376,7 @@
         class="primary"
         type="submit"
         disabled={working || !address.trim() || !token.trim()}
-        >{working ? "Connecting…" : "Connect"}</button
+        >{working ? "Connecting…" : secureFor?.origin ? "Continue" : "Connect"}</button
       >
     {:else if shown?.key}
       <button type="submit" disabled={working}>Try again</button>
@@ -298,10 +390,14 @@
     {:else}
       <button class="primary" type="submit" disabled={working}
         ><Icon name="login" size={16} />{working
-          ? "Signing in…"
-          : shown?.tone === "warn"
-            ? "Try again"
-            : "Sign in"}</button
+          ? waiting
+            ? "Signing in…"
+            : "Checking the address…"
+          : secureFor?.origin
+            ? "Continue"
+            : shown?.tone === "warn"
+              ? "Try again"
+              : "Sign in"}</button
       >
     {/if}
   </footer>
