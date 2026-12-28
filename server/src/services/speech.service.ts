@@ -65,6 +65,7 @@ export class SpeechService {
   private cleanupCursor?: string;
   private lastDueCheckAt = 0;
   private lastCleanupAt = 0;
+  private dueWakeGeneration = 0;
   private wakes = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
   constructor(
     private repository: SpeechRepository,
@@ -84,6 +85,22 @@ export class SpeechService {
 
   private changed(ownerId: string) {
     this.websocket.clientSend('on_speech_index_change', ownerId);
+  }
+
+  private wakeDue() {
+    this.dueWakeGeneration++;
+    this.lastDueCheckAt = 0;
+    this.websocket.serverSend?.('SpeechIndexWake');
+    if (this.timer) {
+      this.tick();
+    }
+  }
+
+  @OnEvent({ name: 'SpeechIndexWake', workers: [FrameleafWorker.Microservices], server: true })
+  onSpeechIndexWake() {
+    this.dueWakeGeneration++;
+    this.lastDueCheckAt = 0;
+    this.tick();
   }
 
   @OnEvent({ name: 'AssetChanged' })
@@ -141,6 +158,7 @@ export class SpeechService {
     wake.last = Date.now();
     await this.repository.wake(ownerId);
     this.changed(ownerId);
+    this.wakeDue();
   }
 
   // Bulk events can carry an empty userId (integrity repair), so owners also come from the assets themselves.
@@ -292,6 +310,7 @@ export class SpeechService {
     if (settings.enabled && settings.modelFingerprint !== identity.fingerprint) {
       await this.repository.setModel(ownerId, settings.generation, identity.fingerprint);
       this.changed(ownerId);
+      this.wakeDue();
     }
     return this.repository.settings(ownerId);
   }
@@ -326,6 +345,7 @@ export class SpeechService {
     }
     await this.repository.configure(ownerId, dto);
     this.changed(ownerId);
+    this.wakeDue();
     return this.status(auth);
   }
 
@@ -333,12 +353,14 @@ export class SpeechService {
     const ownerId = this.owner(auth);
     await this.repository.configure(ownerId, dto, true);
     this.changed(ownerId);
+    this.wakeDue();
     return this.status(auth);
   }
 
   async retry(auth: AuthDto, dto: SpeechRevisionDto) {
     await this.repository.retry(this.owner(auth), dto.expectedGeneration);
     this.changed(auth.user.id);
+    this.wakeDue();
     return this.status(auth);
   }
 
@@ -389,8 +411,9 @@ export class SpeechService {
       await this.cleanupFolders();
     }
     if (this.lastDueCheckAt === 0 || now - this.lastDueCheckAt >= SPEECH_DUE_INTERVAL_MS) {
+      const startGeneration = this.dueWakeGeneration;
       const due = await this.repository.due();
-      this.lastDueCheckAt = due.length > 0 ? 0 : now;
+      this.lastDueCheckAt = due.length > 0 || this.dueWakeGeneration !== startGeneration ? 0 : now;
       const speechModel = due.length > 0 ? await this.speechModelName() : SPEECH_AUTO_MODEL;
       for (const settings of due) {
         try {
@@ -399,7 +422,10 @@ export class SpeechService {
             await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
             this.changed(settings.ownerId);
           }
-          await this.repository.reconcile(settings.ownerId);
+          const inserted = await this.repository.reconcile(settings.ownerId);
+          if (inserted > 0) {
+            this.operations.invalidateIdleCache?.();
+          }
         } catch {
           // Let other accounts enter the bounded scheduler page while this worker is unavailable.
           await this.repository.defer(settings.ownerId, settings.generation);

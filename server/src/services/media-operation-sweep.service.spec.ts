@@ -1,4 +1,5 @@
 import { JobName, MediaOperationKind } from 'src/enum.js';
+import { type ChannelNotificationHandle, pgChannelNotifications } from 'src/queue/notifications.js';
 import { MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import {
   MEDIA_OPERATION_LEASE_EXPIRED,
@@ -6,6 +7,37 @@ import {
   MediaOperationSweepService,
 } from 'src/services/media-operation-sweep.service.js';
 import { getMocks } from 'test/utils.js';
+
+const listenerFixture = vi.hoisted(() => ({
+  subscribed: false,
+  wake: undefined as (() => void) | undefined,
+  onSubscribed: undefined as ((subscribed: boolean) => void) | undefined,
+  connect: vi.fn(),
+  close: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('src/queue/notifications.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('src/queue/notifications.js')>();
+  return {
+    ...actual,
+    pgChannelNotifications: vi.fn(
+      (
+        _target: unknown,
+        _channel: string,
+        wake: () => void,
+        options?: { onSubscribed?: (subscribed: boolean) => void },
+      ): ChannelNotificationHandle => {
+        listenerFixture.wake = wake;
+        listenerFixture.onSubscribed = options?.onSubscribed;
+        return {
+          isSubscribed: () => listenerFixture.subscribed,
+          connect: listenerFixture.connect,
+          close: listenerFixture.close,
+        };
+      },
+    ),
+  };
+});
 
 const nothing = { requeued: 0, retried: 0, failed: 0, abandonedCancels: 0, paused: 0 };
 
@@ -16,17 +48,35 @@ describe(MediaOperationSweepService.name, () => {
     claimJobQueueDispatch: ReturnType<typeof vi.fn>;
     releaseJobQueueDispatch: ReturnType<typeof vi.fn>;
     requestCancel: ReturnType<typeof vi.fn>;
+    enableChangeNotifications: ReturnType<typeof vi.fn>;
+    disableChangeNotifications: ReturnType<typeof vi.fn>;
+    enableIdleCoalescing: ReturnType<typeof vi.fn>;
+    disableIdleCoalescing: ReturnType<typeof vi.fn>;
+    invalidateIdleCache: ReturnType<typeof vi.fn>;
+    setListenerSubscribed: ReturnType<typeof vi.fn>;
   };
   let jobs: { queue: ReturnType<typeof vi.fn>; queueAll: ReturnType<typeof vi.fn> };
   let logger: ReturnType<typeof getMocks>['logger'];
 
   beforeEach(() => {
+    vi.mocked(pgChannelNotifications).mockClear();
+    listenerFixture.subscribed = false;
+    listenerFixture.wake = undefined;
+    listenerFixture.onSubscribed = undefined;
+    listenerFixture.connect.mockClear();
+    listenerFixture.close.mockClear().mockResolvedValue(undefined);
     logger = getMocks().logger;
     operations = {
       recoverExpiredClaims: vi.fn().mockResolvedValue(nothing),
       claimJobQueueDispatch: vi.fn().mockResolvedValue([]),
       releaseJobQueueDispatch: vi.fn().mockResolvedValue(undefined),
       requestCancel: vi.fn().mockResolvedValue(undefined),
+      enableChangeNotifications: vi.fn(),
+      disableChangeNotifications: vi.fn(),
+      enableIdleCoalescing: vi.fn(),
+      disableIdleCoalescing: vi.fn(),
+      invalidateIdleCache: vi.fn(),
+      setListenerSubscribed: vi.fn(),
     };
     jobs = { queue: vi.fn().mockResolvedValue(undefined), queueAll: vi.fn().mockResolvedValue(undefined) };
     sut = new MediaOperationSweepService(
@@ -169,6 +219,47 @@ describe(MediaOperationSweepService.name, () => {
       await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS * 2);
 
       expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves a NOTIFY received during an idle sweep so the next scheduled pass is not skipped', async () => {
+      vi.useFakeTimers();
+      const config = { getEnv: () => ({ database: { config: { connectionType: 'url', url: 'postgres://test' } } }) };
+      sut = new MediaOperationSweepService(
+        logger as never,
+        operations as unknown as MediaOperationRepository,
+        jobs as never,
+        config as never,
+      );
+      listenerFixture.subscribed = true;
+
+      let finishDispatch!: (rows: unknown[]) => void;
+      operations.claimJobQueueDispatch.mockImplementationOnce(
+        () => new Promise((resolve) => (finishDispatch = resolve)),
+      );
+
+      sut.onBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(1);
+
+      // A NOTIFY arrives while the initial idle sweep is still awaiting dispatch().
+      listenerFixture.wake?.();
+      finishDispatch([]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Because a wake arrived mid-sweep, the next 30 s tick must NOT be skipped.
+      await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS);
+      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(2);
+
+      // With no wake during the second idle sweep, the following 30 s tick skips once (60 s idle cadence).
+      await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS);
+      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(2);
+
+      // Listener loss immediately clears subscription state and restores the 30 s sweep cadence.
+      listenerFixture.subscribed = false;
+      listenerFixture.onSubscribed?.(false);
+      expect(operations.setListenerSubscribed).toHaveBeenCalledWith(false);
+      await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS);
+      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(3);
     });
   });
 });

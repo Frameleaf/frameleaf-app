@@ -16,7 +16,11 @@ import {
   MediaOperationStatus,
 } from 'src/enum.js';
 import { DerivativePrivacyRepository } from 'src/repositories/derivative-privacy.repository.js';
-import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
+import {
+  MEDIA_OPERATION_CHANNEL,
+  MediaOperation,
+  MediaOperationRepository,
+} from 'src/repositories/media-operation.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SpeechSettingsTable } from 'src/schema/tables/speech.table.js';
 import { anyUuid, hiddenFromOthers, searchAssetBuilder } from 'src/utils/database.js';
@@ -309,8 +313,8 @@ export class SpeechRepository {
       .execute();
   }
 
-  async reconcile(ownerId: string) {
-    await this.db.transaction().execute(async (tx) => {
+  async reconcile(ownerId: string): Promise<number> {
+    return this.db.transaction().execute(async (tx) => {
       const setting = await tx
         .selectFrom('speech_settings')
         .selectAll()
@@ -318,13 +322,14 @@ export class SpeechRepository {
         .forUpdate()
         .skipLocked()
         .executeTakeFirst();
-      if (!setting?.enabled || !setting.destinationId || !setting.modelFingerprint) return;
+      if (!setting?.enabled || !setting.destinationId || !setting.modelFingerprint) return 0;
       const assets = await this.eligible(ownerId, {}, tx)
         .select(['asset.id', 'asset.checksum'])
         .$if(!!setting.cursor, (qb) => qb.where('asset.id', '>', setting.cursor!))
         .orderBy('asset.id')
         .limit(50)
         .execute();
+      let inserted = 0;
       for (const asset of assets) {
         const existing = await tx
           .selectFrom('speech_transcript')
@@ -366,6 +371,7 @@ export class SpeechRepository {
           })
           .returning('id')
           .executeTakeFirstOrThrow();
+        inserted++;
         await tx.deleteFrom('speech_window').where('assetId', '=', asset.id).execute();
         await tx.deleteFrom('speech_checkpoint').where('assetId', '=', asset.id).execute();
         const values = {
@@ -394,6 +400,10 @@ export class SpeechRepository {
         })
         .where('ownerId', '=', ownerId)
         .execute();
+      if (inserted > 0) {
+        await sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(tx);
+      }
+      return inserted;
     });
   }
 

@@ -67,8 +67,6 @@ export async function coordinate({
   let executionCapacity = initialCapacity ?? QUEUE_EXECUTION_CAPACITY;
   const createClient = (maxConnections: number) => createQueueClient(connection, maxConnections);
   const client = createClient(2);
-  // LISTEN owns its own bounded one-connection pool; it can never reserve a dispatch connection.
-  const listener = createClient(1);
   // A slow renewal still renews: on saturated NAS disks a 5 s limit can fail every beat until the lease runs out.
   const heartbeatClient = createQueueClient(connection, 1, QUEUE_TIMING.heartbeat);
   // Two sessions so `reconcileHolds` never waits behind a long `finishRuns`/`refreshRunCounts` sweep.
@@ -84,7 +82,8 @@ export async function coordinate({
   let stopping = false;
   let ready = false;
   let lastHeartbeat = performance.now();
-  let lastSweep = 0;
+  let lastRecovery = 0;
+  let lastHousekeeping = 0;
   let idleSweep = false;
   let maintenance: Promise<void> | undefined;
   let progressBusy = false;
@@ -156,15 +155,23 @@ export async function coordinate({
   const heartbeat = setInterval(() => void beat(), QUEUE_TIMING.heartbeat);
 
   // A recovery backlog must neither hold dispatch nor reserve one of its database sessions.
+  // Expired-claim recovery always stays on the normal 30 s cadence (persisted claims from other workers can expire
+  // while this coordinator's local `active` map is empty), while heavier history/run housekeeping backs off to 120 s
+  // when idle and LISTEN is healthy.
   const sweep = () => {
-    const interval =
+    if (stopping || maintenance) return;
+    const startedAt = performance.now();
+    const recoveryDue = lastRecovery === 0 || startedAt - lastRecovery >= QUEUE_TIMING.sweep;
+    const housekeepingInterval =
       idleSweep && active.size === 0 && notifications.isSubscribed?.() ? IDLE_SWEEP_MS : QUEUE_TIMING.sweep;
-    if (stopping || maintenance || performance.now() - lastSweep < interval) return;
+    const housekeepingDue = lastHousekeeping === 0 || startedAt - lastHousekeeping >= housekeepingInterval;
+    if (!recoveryDue && !housekeepingDue) return;
     maintenance = (async () => {
       // Each step on its own: a step that keeps failing (a run too big to finish in time) must not stop lease
       // recovery, pruning or the other steps behind it.
       let failed = false;
       let hadWork = false;
+      let recoveredAny = false;
       const step = async <T>(work: () => Promise<T>): Promise<T | undefined> => {
         if (stopping) return undefined;
         try {
@@ -176,62 +183,80 @@ export async function coordinate({
         }
       };
       try {
-        await step(() => maintenanceStore.recoverExpired());
-        // FL-1213: one page per sweep cannot keep up after a big library scan (millions of jobs at 250
-        // per 30 seconds), so keep going for a few seconds while pages are full and still deleting. A full
-        // page that deleted nothing waits for the next sweep once its history is not yet due; one kept whole for
-        // an open run goes on to the history behind it (capped per sweep so unprunable rows cannot spin for 5 s).
-        await step(async () => {
-          const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
-          let first = true;
-          let emptyPages = 0;
-          while (!stopping) {
-            const page = await pruneQueueHistoryPage(maintenanceDb, { housekeeping: first });
-            first = false;
-            if ((page?.pruned ?? 0) > 0) {
-              hadWork = true;
-              emptyPages = 0;
-            } else {
-              emptyPages++;
-            }
-            if (
-              !page?.fullPage ||
-              (page.pruned === 0 && !page.due) ||
-              emptyPages >= MAX_EMPTY_PRUNE_PAGES ||
-              performance.now() >= deadline
-            ) {
-              break;
-            }
+        if (recoveryDue) {
+          const recovered = await step(() => maintenanceStore.recoverExpired());
+          if ((recovered ?? 0) > 0) {
+            hadWork = true;
+            recoveredAny = true;
           }
-        });
-        // FL-1826: an open run's photos whose every task finished over an hour ago leave `job` for the run's totals.
-        // Its own few seconds: a long import finishes jobs faster than one page a sweep can fold them.
-        await step(async () => {
-          const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
-          let emptyPages = 0;
-          while (!stopping) {
-            const page = await foldOpenRunsPage(maintenanceDb);
-            if ((page?.folded ?? 0) > 0) {
-              hadWork = true;
-              emptyPages = 0;
-            } else {
-              emptyPages++;
+        }
+        if (housekeepingDue) {
+          // FL-1213: one page per sweep cannot keep up after a big library scan (millions of jobs at 250
+          // per 30 seconds), so keep going for a few seconds while pages are full and still deleting. A full
+          // page that deleted nothing waits for the next sweep once its history is not yet due; one kept whole for
+          // an open run goes on to the history behind it (capped per sweep so unprunable rows cannot spin for 5 s).
+          await step(async () => {
+            const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
+            let first = true;
+            let emptyPages = 0;
+            while (!stopping) {
+              const page = await pruneQueueHistoryPage(maintenanceDb, { housekeeping: first });
+              first = false;
+              if ((page?.pruned ?? 0) > 0) {
+                hadWork = true;
+                emptyPages = 0;
+              } else {
+                emptyPages++;
+              }
+              if (
+                !page?.fullPage ||
+                (page.pruned === 0 && !page.due) ||
+                emptyPages >= MAX_EMPTY_PRUNE_PAGES ||
+                performance.now() >= deadline
+              ) {
+                break;
+              }
             }
-            if (!page?.more || emptyPages >= MAX_EMPTY_FOLD_PAGES || performance.now() >= deadline) break;
-          }
-        });
-        // FL-1265: runs whose work has ended are finished, their counts written once.
-        const finished = await step(() => finishRuns(maintenanceDb, 10));
-        if ((finished ?? 0) > 0) hadWork = true;
-        // FL-1656: large runs still open keep a stored tally, so reading Activity never counts their jobs.
-        const refreshed = await step(() => refreshRunCounts(maintenanceDb));
-        if ((refreshed?.length ?? 0) > 0) hadWork = true;
-        const settled = await step(() => maintenanceStore.settleTerminalLibrarySources());
-        if ((settled ?? 0) > 0) hadWork = true;
+          });
+          // FL-1826: an open run's photos whose every task finished over an hour ago leave `job` for the run's totals.
+          // Its own few seconds: a long import finishes jobs faster than one page a sweep can fold them.
+          await step(async () => {
+            const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
+            let emptyPages = 0;
+            while (!stopping) {
+              const page = await foldOpenRunsPage(maintenanceDb);
+              if ((page?.folded ?? 0) > 0) {
+                hadWork = true;
+                emptyPages = 0;
+              } else {
+                emptyPages++;
+              }
+              if (!page?.more || emptyPages >= MAX_EMPTY_FOLD_PAGES || performance.now() >= deadline) break;
+            }
+          });
+          // FL-1265: runs whose work has ended are finished, their counts written once.
+          const finished = await step(() => finishRuns(maintenanceDb, 10));
+          if ((finished ?? 0) > 0) hadWork = true;
+          // FL-1656: large runs still open keep a stored tally, so reading Activity never counts their jobs.
+          const refreshed = await step(() => refreshRunCounts(maintenanceDb));
+          if ((refreshed?.length ?? 0) > 0) hadWork = true;
+          const settled = await step(() => maintenanceStore.settleTerminalLibrarySources());
+          if ((settled ?? 0) > 0) hadWork = true;
+        }
       } finally {
-        lastSweep = performance.now();
-        idleSweep = !failed && !hadWork && active.size === 0;
+        if (recoveryDue) lastRecovery = startedAt;
+        if (housekeepingDue) {
+          lastHousekeeping = performance.now();
+          idleSweep = !failed && !hadWork && active.size === 0;
+        } else if (recoveredAny) {
+          idleSweep = false;
+        }
         maintenance = undefined;
+        if (recoveredAny && !stopping) {
+          idleScanStep = 0;
+          scansBeforeTick = 0;
+          void tick();
+        }
       }
     })();
   };
@@ -364,7 +389,13 @@ export async function coordinate({
           // 2, 4, then 6 scans: 10 s, 20 s, then 30 s apart (or 30 s..180 s when idle LISTEN backoff is active)
           scansBeforeReconciliation = Math.min(2 ** idleReconciliations, 6) - 1;
         }
-        if (notifications.isSubscribed?.() && (!reconcile ? !hadUnfinished : true) && holdsFailures === 0) {
+        // After an empty full reconciliation, verify no delayed/unfinished jobs remain before backing off the scan,
+        // because delayed jobs become claimable by time alone without a new NOTIFY.
+        let queueIdle = !reconcile && !hadUnfinished;
+        if (reconcile && !stopping && notifications.isSubscribed?.() && holdsFailures === 0) {
+          queueIdle = (await store.queuesWithUnfinishedWork(queues, false)).length === 0;
+        }
+        if (notifications.isSubscribed?.() && queueIdle && holdsFailures === 0) {
           idleScanStep = Math.min(idleScanStep + 1, 3);
           scansBeforeTick = Math.min(2 ** idleScanStep, MAX_IDLE_SCAN_MULTIPLIER) - 1;
         } else {
@@ -380,7 +411,8 @@ export async function coordinate({
       parentPort!.postMessage({ type: 'unavailable' });
     }
   });
-  const notifications = queueNotifications(listener, () => {
+  // LISTEN owns its own dedicated one-connection pg pool; socket drops immediately clear `isSubscribed()`.
+  const notifications = queueNotifications(connection, () => {
     idleScanStep = 0;
     scansBeforeTick = 0;
     void tick();

@@ -157,7 +157,7 @@ describe(PostgresSocketTransport.name, () => {
     expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.payloadThreshold).toBeLessThan(8000);
   });
 
-  it('heartbeats every 10 seconds and throttles expired-worker cleanup to once a minute', async () => {
+  it('heartbeats every 2 seconds with a 6-second lease, retries failed beats in 1 second, and throttles expired-worker cleanup to once a minute', async () => {
     const transport = new PostgresSocketTransport({} as ConfigRepository);
     const io = server();
     const ready = transport.attach(io);
@@ -169,23 +169,31 @@ describe(PostgresSocketTransport.name, () => {
     await client.query('LISTEN "frameleaf-socket.io#/"');
     await ready;
 
-    expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.heartbeatInterval).toBe(10_000);
+    expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.heartbeatInterval).toBe(2000);
+    expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.heartbeatTimeout).toBe(6000);
     fixture.query.mockClear();
 
-    // No heartbeat at 5 s.
-    await vi.advanceTimersByTimeAsync(5000);
+    // No heartbeat at 1 s.
+    await vi.advanceTimersByTimeAsync(1000);
     expect(fixture.query).not.toHaveBeenCalled();
 
-    // At 10 s: renews the lease with INSERT only; expired-row DELETE stays throttled for 60 s.
-    await vi.advanceTimersByTimeAsync(5000);
+    // At 2 s: renews the lease with INSERT only; expired-row DELETE stays throttled for 60 s.
+    await vi.advanceTimersByTimeAsync(1000);
     expect(fixture.query).toHaveBeenCalledTimes(1);
     expect(fixture.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO public.frameleaf_websocket_worker'),
       [expect.any(String)],
     );
 
-    // At 60 s after startup: expired-row DELETE runs again.
-    await vi.advanceTimersByTimeAsync(50_000);
+    // A failed beat retries after 1 s instead of waiting another 2 s so healthy workers stay inside the 6 s lease.
+    fixture.query.mockRejectedValueOnce(new Error('transient timeout'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fixture.query).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fixture.query).toHaveBeenCalledTimes(3);
+
+    // At 60 s after startup: expired-row DELETE runs again once.
+    await vi.advanceTimersByTimeAsync(56_000);
     expect(
       fixture.query.mock.calls.filter(
         ([text]) =>

@@ -256,7 +256,6 @@ export const carrierGradeNat = (routerIp: string | null, observedIp: string | nu
 export class EdgeStateService {
   private timer?: NodeJS.Timeout;
   private running: Promise<void> | null = null;
-  private idleSkipNext = false;
   private stopped = false;
   private lock: HeldLock | null = null;
   private readonly bootId = randomUUID();
@@ -299,16 +298,10 @@ export class EdgeStateService {
     this.logger.setContext(EdgeStateService.name);
   }
 
-  /** Start the loop: once now, then every 10 seconds (backing off to 20 s while remote access is steady-state off). */
+  /** Start the loop: once now, then every 10 seconds. */
   start() {
     void this.tick();
-    this.timer = setInterval(() => {
-      if (this.idleSkipNext) {
-        this.idleSkipNext = false;
-        return;
-      }
-      void this.tick();
-    }, EDGE_POLL_MS);
+    this.timer = setInterval(() => void this.tick(), EDGE_POLL_MS);
   }
 
   /** `AppShutdown`: stop the loop and close the listener and every connection within 5 seconds. */
@@ -497,10 +490,8 @@ export class EdgeStateService {
     }
     if (!desired.serve) {
       await this.idle(desired, previous, now);
-      this.idleSkipNext = true;
       return;
     }
-    this.idleSkipNext = false;
     await this.serve(desired, previous, now);
   }
 

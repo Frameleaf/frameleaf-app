@@ -33,7 +33,7 @@ describe(PrivateMlLogsService.name, () => {
     }
   });
 
-  it('backs off empty ML log polls up to 60 seconds and resets when fresh logs arrive', async () => {
+  it('backs off empty ML log polls up to 15 seconds and resets when fresh logs arrive', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const root = await mkdtemp(join(tmpdir(), 'frameleaf-ml-logs-backoff-'));
     const config = { getEnv: () => ({ logRetentionDays: 7, storage: { mediaLocation: root } }) };
@@ -51,21 +51,86 @@ describe(PrivateMlLogsService.name, () => {
       await waitIdle();
       expect(readBundledWorkerLogs).toHaveBeenCalledTimes(1);
 
-      // 5 s later (10 s total): still waiting for the 10 s backoff.
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(1);
+      // Second poll at +10 s returns empty -> next delay caps at 15 s.
+      await vi.advanceTimersByTimeAsync(10_000);
+      await waitIdle();
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(2);
 
-      // At 15 s total: second poll fires and receives a fresh log -> resets to 5 s.
+      // At +10 s (below 15 s cap): still waiting.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(2);
+
+      // At +15 s: third poll fires and receives a fresh log -> resets to 5 s.
       const row = { id: randomUUID(), at: new Date().toISOString(), level: 'warn', message: 'active log' };
       readBundledWorkerLogs.mockResolvedValueOnce(JSON.stringify(row));
       await vi.advanceTimersByTimeAsync(5000);
       await waitIdle();
-      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(2);
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(3);
 
       // 5 s later: polls immediately again because fresh logs reset the backoff.
       await vi.advanceTimersByTimeAsync(5000);
       await waitIdle();
-      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(3);
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(4);
+    } finally {
+      service.stop();
+      vi.useRealTimers();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('collects an entire 6,000-row idle-to-active burst without evicting unread rows from the 5,000-row ML buffer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const root = await mkdtemp(join(tmpdir(), 'frameleaf-ml-logs-burst-'));
+    const config = { getEnv: () => ({ logRetentionDays: 7, storage: { mediaLocation: root } }) };
+    const ringBuffer: Array<{ at: string; raw: string }> = [];
+    const emitRows = (count: number) => {
+      const at = new Date().toISOString();
+      for (let i = 0; i < count; i++) {
+        ringBuffer.push({
+          at,
+          raw: JSON.stringify({ id: randomUUID(), at, level: 'warn', message: `burst-${i}` }),
+        });
+      }
+      if (ringBuffer.length > 5000) {
+        ringBuffer.splice(0, ringBuffer.length - 5000);
+      }
+    };
+    const readBundledWorkerLogs = vi.fn(async (since: string) =>
+      ringBuffer
+        .filter((item) => !since || item.at >= since)
+        .map((item) => item.raw)
+        .join('\n'),
+    );
+    const service = new PrivateMlLogsService(config as never, { readBundledWorkerLogs } as never);
+    const waitIdle = async () => {
+      await vi.waitFor(() => expect((service as unknown as { busy: boolean }).busy).toBe(false));
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    try {
+      service.start();
+      await (service as unknown as { initialized?: Promise<void> }).initialized;
+      // Back off all the way to the 15 s idle cap (5 s -> 10 s -> 15 s).
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitIdle();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await waitIdle();
+
+      // Now burst 6,000 rows at 100 rows/s over 60 seconds while the collector starts from max idle backoff.
+      for (let second = 0; second < 60; second++) {
+        emitRows(100);
+        await vi.advanceTimersByTimeAsync(1000);
+        await waitIdle();
+      }
+      // One final poll to pick up the trailing second's rows.
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitIdle();
+
+      const store = privateLogStore(7, root);
+      let collected = 0;
+      for await (const batch of store.read({ worker: 'machine-learning' })) {
+        collected += batch.length;
+      }
+      expect(collected).toBe(6000);
     } finally {
       service.stop();
       vi.useRealTimers();

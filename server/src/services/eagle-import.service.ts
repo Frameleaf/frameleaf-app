@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import { EagleImportRepository } from 'src/repositories/eagle-import.repository.
 import { EagleLibraryRepository, EagleListingUnavailableError } from 'src/repositories/eagle-library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { TakeoutStagingError, TakeoutStagingRepository } from 'src/repositories/takeout-staging.repository.js';
+import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { EagleImportTable } from 'src/schema/tables/eagle-import.table.js';
 import { requireUploadsNotPaused } from 'src/utils/access.js';
 import { asDateTimeString } from 'src/utils/date.js';
@@ -61,6 +63,7 @@ export class EagleImportService {
     private repository: EagleImportRepository,
     private libraries: EagleLibraryRepository,
     private staging: TakeoutStagingRepository,
+    @Optional() private websocket?: WebsocketRepository,
   ) {
     this.logger.setContext(EagleImportService.name);
   }
@@ -134,6 +137,7 @@ export class EagleImportService {
       // Carrying on keeps the collection names the import started with (see `restart`).
       const restarted = await this.repository.restart(earlier.id, { target });
       if (restarted) {
+        this.websocket?.serverSend?.('EagleImportWake');
         this.logger.log(`Eagle import ${earlier.id} carries on`);
         return this.present(restarted);
       }
@@ -151,6 +155,7 @@ export class EagleImportService {
     if (!row) {
       throw new ConflictException('This library is being imported already');
     }
+    this.websocket?.serverSend?.('EagleImportWake');
     this.logger.log(`Eagle import ${row.id} started from a server folder`);
     return this.present(row);
   }

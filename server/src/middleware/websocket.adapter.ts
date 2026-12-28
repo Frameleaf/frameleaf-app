@@ -9,11 +9,12 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { closeSharedServicePool, createSharedServicePool, trackPoolClients } from 'src/utils/shared-service-pool.js';
 
 const SOCKET_CHANNEL_PREFIX = 'frameleaf-socket.io';
-const WORKER_HEARTBEAT_MS = 10_000;
-const WORKER_LEASE_SECONDS = 30;
+const WORKER_HEARTBEAT_MS = 2000;
+const WORKER_HEARTBEAT_RETRY_MS = 1000;
+const WORKER_LEASE_SECONDS = 6;
 const WORKER_CLEANUP_MS = 60_000;
 const ADAPTER_CLEANUP_MS = 60_000;
-const ADAPTER_HEARTBEAT_TIMEOUT_MS = 25_000;
+const ADAPTER_HEARTBEAT_TIMEOUT_MS = 6000;
 const WORKER_DISCOVERY_TIMEOUT_MS = 5000;
 const POLL_INTERVAL_MS = 50;
 
@@ -160,7 +161,8 @@ export class PostgresSocketTransport {
       serverTransports.delete(this.attachedServer);
     }
 
-    clearInterval(this.heartbeatTimer);
+    clearTimeout(this.heartbeatTimer);
+    this.heartbeatTimer = undefined;
     await this.startupPromise?.catch(() => {
       // Ensure cleanup runs even if initialization rejected
     });
@@ -222,17 +224,28 @@ export class PostgresSocketTransport {
   }
 
   private startHeartbeatLoop(): void {
-    this.heartbeatTimer = setInterval(() => {
-      if (this.inflightHeartbeat) {
+    const schedule = (delayMs: number) => {
+      if (this.closed) {
         return;
       }
-      this.inflightHeartbeat = this.updateWorkerLease()
-        .catch((error: Error) => console.error('Websocket worker heartbeat failed:', error.message))
-        .finally(() => {
-          this.inflightHeartbeat = undefined;
-        });
-    }, WORKER_HEARTBEAT_MS);
-    this.heartbeatTimer.unref();
+      this.heartbeatTimer = setTimeout(() => {
+        if (this.closed || this.inflightHeartbeat) {
+          return;
+        }
+        let nextDelay = WORKER_HEARTBEAT_MS;
+        this.inflightHeartbeat = this.updateWorkerLease()
+          .catch((error: Error) => {
+            nextDelay = WORKER_HEARTBEAT_RETRY_MS;
+            console.error('Websocket worker heartbeat failed:', error.message);
+          })
+          .finally(() => {
+            this.inflightHeartbeat = undefined;
+            schedule(nextDelay);
+          });
+      }, delayMs);
+      this.heartbeatTimer.unref();
+    };
+    schedule(WORKER_HEARTBEAT_MS);
   }
 
   private async awaitChannelReady(channel: string): Promise<void> {

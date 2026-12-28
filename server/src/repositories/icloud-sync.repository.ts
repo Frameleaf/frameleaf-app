@@ -2,7 +2,6 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { Kysely, RawBuilder, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
-import type { MediaOperation } from 'src/repositories/media-operation.repository.js';
 import {
   ICLOUD_DEFAULT_MAX_STAGING_BYTES,
   ICLOUD_MAX_CONCURRENCY,
@@ -20,6 +19,7 @@ import {
 import { recordSyncIdentity, releaseSyncClaim } from 'src/repositories/icloud-identity.repository.js';
 import { lockICloudItemClaims } from 'src/repositories/icloud-item-claim-lock.js';
 import { ICloudScheduledStagingRepository } from 'src/repositories/icloud-scheduled-staging.repository.js';
+import { MEDIA_OPERATION_CHANNEL, type MediaOperation } from 'src/repositories/media-operation.repository.js';
 import { DB } from 'src/schema/index.js';
 import {
   parseICloudAlbum,
@@ -1676,6 +1676,7 @@ export class ICloudSyncRepository {
         })
         .returningAll()
         .executeTakeFirstOrThrow();
+      await sql`select pg_notify(${MEDIA_OPERATION_CHANNEL}, '')`.execute(db);
       return { outcome: 'created', operation: operation as unknown as MediaOperation };
     });
   }

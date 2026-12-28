@@ -5,6 +5,7 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -30,6 +31,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MetadataRepository } from 'src/repositories/metadata.repository.js';
 import { type LocationScan, PhotoLocationsRepository } from 'src/repositories/photo-locations.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
 import { loadInstanceIdentity, readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
@@ -80,6 +82,7 @@ export class PhotoLocationsService {
   private lastSweepAt = 0;
   private idleStep = 0;
   private skipsRemaining = 0;
+  private wakeGeneration = 0;
 
   constructor(
     private repository: PhotoLocationsRepository,
@@ -91,8 +94,24 @@ export class PhotoLocationsService {
     private metadataRepository: MetadataRepository,
     private logger: LoggingRepository,
     private cloudMlJobService: CloudMlJobService,
+    @Optional() private websocket?: WebsocketRepository,
   ) {
     this.logger.setContext(PhotoLocationsService.name);
+  }
+
+  private wakeWorker() {
+    this.wakeGeneration++;
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
+    this.websocket?.serverSend?.('PhotoLocationsWake');
+  }
+
+  @OnEvent({ name: 'PhotoLocationsWake', workers: [FrameleafWorker.Microservices], server: true })
+  onPhotoLocationsWake() {
+    this.wakeGeneration++;
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
+    void this.tick();
   }
 
   private deps() {
@@ -201,6 +220,7 @@ export class PhotoLocationsService {
       await this.requirePermission(auth, approved.quote.holdMicros);
       try {
         const scan = await this.repository.create(auth.user.id, approved.refresh, gateway, approved.quote, quote);
+        this.wakeWorker();
         return { enabled: true, available: true, scan: summary(scan) };
       } catch (error) {
         if ((error as { code?: string }).code === '23505')
@@ -310,6 +330,7 @@ export class PhotoLocationsService {
     const scan = await this.repository.get(id, auth.user.id);
     if (!scan || auth.sharedLink) throw new NotFoundException('Location scan not found');
     await this.repository.cancel(id, auth.user.id);
+    this.wakeWorker();
     // Cancellation fences normal processing; cleanup retains only work already checked when Cloud stops.
   }
 
@@ -363,10 +384,17 @@ export class PhotoLocationsService {
       await this.sweepOrphans();
       this.lastSweepAt = Date.now();
     }
+    const startGeneration = this.wakeGeneration;
     const scan = await this.repository.claim();
     if (!scan?.leaseToken) {
+      if (this.wakeGeneration !== startGeneration) {
+        this.idleStep = 0;
+        this.skipsRemaining = 0;
+        return;
+      }
       this.idleStep = Math.min(this.idleStep + 1, 2);
       // Back off from 15 s up to 60 s (4 * 15 s) while no location scan is queued.
+      // New/cancelled scans wake this worker immediately via `PhotoLocationsWake`.
       this.skipsRemaining = Math.min(2 ** this.idleStep, 4) - 1;
       return;
     }

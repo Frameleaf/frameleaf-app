@@ -49,6 +49,11 @@ export const serverEvents = [
   'LockedKeyChanged',
   'LegacyClaimReleased',
   'WorkflowRunRequested',
+  'ModelDownloadKeyChanged',
+  'SpeechIndexWake',
+  'LibrarySetupWake',
+  'EagleImportWake',
+  'PhotoLocationsWake',
 ] as const;
 
 export type ServerEvents = (typeof serverEvents)[number];

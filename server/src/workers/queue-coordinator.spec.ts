@@ -675,4 +675,47 @@ describe('coordinator capacity admission', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(8);
   });
+
+  it('does not back off after an empty full reconciliation while delayed unfinished work remains', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    // Delayed job exists in 'deep' (unfinished, not yet claimable on startup reconcile).
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue(['deep']);
+    fixture.store.claim.mockResolvedValue([]);
+    await coordinate(coordinatorData);
+    fixture.store.claim.mockClear();
+
+    // Job becomes claimable at 5 s (the first scan interval): coordinator must dispatch at 5 s, not 10 s.
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'delayed-1', queue: 'deep', deadlineMs: 60_000 }]);
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.scan);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({
+      type: 'execute',
+      claim: { id: 'delayed-1', queue: 'deep', deadlineMs: 60_000 },
+    });
+  });
+
+  it('keeps expired-claim recovery on the 30-second cadence while housekeeping backs off to 120 seconds when idle', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue([]);
+    fixture.store.recoverExpired.mockResolvedValue(0);
+
+    await coordinate(coordinatorData);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(1);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(1);
+
+    // Advance 30 s: recovery must run again on its normal 30 s cadence even with local active.size === 0,
+    // while heavier housekeeping remains backed off until 120 s.
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.sweep);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(2);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(1);
+
+    // Advance another 90 s (120 s total since startup): recovery runs at 60 s, 90 s, 120 s and housekeeping runs at 120 s.
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(fixture.store.recoverExpired).toHaveBeenCalledTimes(5);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(2);
+  });
 });

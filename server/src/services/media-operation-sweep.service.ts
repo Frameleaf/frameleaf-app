@@ -1,8 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { performance } from 'node:perf_hooks';
 import { OnEvent } from 'src/decorators.js';
 import { FrameleafWorker } from 'src/enum.js';
-import { createQueueClient } from 'src/queue/connection.js';
+import { type ChannelNotificationHandle, pgChannelNotifications } from 'src/queue/notifications.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -16,49 +15,6 @@ import { MEDIA_OPERATION_LEASE_EXPIRED } from 'src/utils/media-operation.js';
 
 /** How often lapsed claims are recovered. */
 export const MEDIA_OPERATION_SWEEP_MS = 30_000;
-
-type OperationListener = {
-  isSubscribed: () => boolean;
-  connect: () => void;
-  close: () => Promise<void>;
-};
-
-const createOperationListener = (
-  client: ReturnType<typeof createQueueClient>,
-  wake: () => void,
-  onSubscribed?: (subscribed: boolean) => void,
-): OperationListener => {
-  let subscribed = false;
-  let pending = false;
-  let closed = false;
-  let nextConnect = 0;
-  return {
-    isSubscribed: () => subscribed,
-    connect() {
-      if (closed || subscribed || pending || performance.now() < nextConnect) return;
-      pending = true;
-      nextConnect = performance.now() + MEDIA_OPERATION_SWEEP_MS;
-      void client
-        .listen(MEDIA_OPERATION_CHANNEL, wake, wake)
-        .then(() => {
-          subscribed = true;
-          onSubscribed?.(true);
-        })
-        .catch(() => {
-          // Idle backoff still re-checks queued operations even while LISTEN is unavailable.
-        })
-        .finally(() => {
-          pending = false;
-        });
-    },
-    async close() {
-      closed = true;
-      subscribed = false;
-      onSubscribed?.(false);
-      await client.end({ timeout: 1 }).catch(() => {});
-    },
-  };
-};
 
 /**
  * The one recovery pass for media operations (FL-104).
@@ -78,8 +34,9 @@ const createOperationListener = (
 export class MediaOperationSweepService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<MediaOperationRecovery | undefined>;
-  private listener?: OperationListener;
+  private listener?: ChannelNotificationHandle;
   private skipNextIdleTick = false;
+  private wakeGeneration = 0;
 
   private edits: EditOperationTracker;
 
@@ -107,14 +64,24 @@ export class MediaOperationSweepService {
     if (!this.listener && this.configRepository) {
       const { database } = this.configRepository.getEnv();
       if (database?.config) {
-        const client = createQueueClient(database.config, 1);
-        this.listener = createOperationListener(
-          client,
+        this.listener = pgChannelNotifications(
+          database.config,
+          MEDIA_OPERATION_CHANNEL,
           () => {
+            this.wakeGeneration++;
             this.skipNextIdleTick = false;
             this.operations.invalidateIdleCache?.();
           },
-          (subscribed) => this.operations.setListenerSubscribed?.(subscribed),
+          {
+            retryMs: MEDIA_OPERATION_SWEEP_MS,
+            onSubscribed: (subscribed) => {
+              if (!subscribed) {
+                this.wakeGeneration++;
+                this.skipNextIdleTick = false;
+              }
+              this.operations.setListenerSubscribed?.(subscribed);
+            },
+          },
         );
         this.listener.connect();
       }
@@ -160,6 +127,7 @@ export class MediaOperationSweepService {
   }
 
   async sweep(): Promise<MediaOperationRecovery> {
+    const startGeneration = this.wakeGeneration;
     const recovered = await this.operations.recoverExpiredClaims(MEDIA_OPERATION_LEASE_EXPIRED);
     const { requeued, retried, failed, abandonedCancels, paused } = recovered;
     if (requeued || retried || failed || abandonedCancels || paused) {
@@ -175,7 +143,7 @@ export class MediaOperationSweepService {
       this.logger.log(`Dispatched ${dispatched} edit render(s) to the job queue`);
     }
     const hadActivity = !!(requeued || retried || failed || abandonedCancels || paused || dispatched);
-    this.skipNextIdleTick = !hadActivity;
+    this.skipNextIdleTick = !hadActivity && this.wakeGeneration === startGeneration;
     return recovered;
   }
 }

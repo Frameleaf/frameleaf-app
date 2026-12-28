@@ -8,7 +8,11 @@ import { privateLogStore } from 'src/utils/private-log-runtime.js';
 import { privateLogLevels } from 'src/utils/private-log-store.js';
 
 const BASE_POLL_MS = 5000;
-const MAX_IDLE_POLL_MS = 60_000;
+/**
+ * Cap idle backoff at 15 s (down from 12 polls/min to 4 polls/min) so a burst into the ML worker's
+ * bounded 5,000-row memory/SQLite spool is drained well before unread rows can be evicted.
+ */
+const MAX_IDLE_POLL_MS = 15_000;
 
 @Injectable()
 export class PrivateMlLogsService {

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -16,6 +16,7 @@ import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { type MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import { SyncCheckpointRepository } from 'src/repositories/sync-checkpoint.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { DB } from 'src/schema/index.js';
 import { LibraryScanService } from 'src/services/library-scan.service.js';
 import { MediaHealthService } from 'src/services/media-health.service.js';
@@ -148,6 +149,7 @@ export class FrameleafLibrarySetupService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<unknown>;
   private idleSkipsRemaining = 0;
+  private wakeGeneration = 0;
   constructor(
     @InjectKysely() private db: Kysely<DB>,
     private libraries: LibraryRepository,
@@ -158,7 +160,20 @@ export class FrameleafLibrarySetupService {
     private mediaHealth: MediaHealthService,
     private config: SystemConfigService,
     private operations: MediaOperationRepository,
+    @Optional() private websocket?: WebsocketRepository,
   ) {}
+
+  private wakeWorker() {
+    this.wakeGeneration++;
+    this.idleSkipsRemaining = 0;
+    this.websocket?.serverSend?.('LibrarySetupWake');
+  }
+
+  @OnEvent({ name: 'LibrarySetupWake', workers: [FrameleafWorker.Microservices], server: true })
+  onLibrarySetupWake() {
+    this.wakeGeneration++;
+    this.idleSkipsRemaining = 0;
+  }
 
   private identity() {
     const installation = process.env.FRAMELEAF_MANAGER_INSTALLATION;
@@ -314,6 +329,7 @@ export class FrameleafLibrarySetupService {
     });
     // Committed now: Activity's next read must not reuse counts from before the retry.
     if (retriedImportedWork) this.jobs.forgetRunReads();
+    if (retry) this.wakeWorker();
   }
 
   private importedRun(db = this.db, lock = false) {
@@ -681,6 +697,7 @@ export class FrameleafLibrarySetupService {
       await this.write(this.key(), state, db);
     });
     for (const row of changed) this.operations.notifyCancellation(row);
+    if (!paused) this.wakeWorker();
     return this.progress();
   }
 
@@ -745,10 +762,16 @@ export class FrameleafLibrarySetupService {
         this.idleSkipsRemaining--;
         return;
       }
+      const startGeneration = this.wakeGeneration;
       this.active = this.status()
         .then((result) => {
           // Once Manager setup is complete (or dismissed) and any imported regeneration has settled,
           // back off from 10 s to 5 min so an idle NAS stops locking and polling setup state.
+          // Preserve any reopen/retry wake that arrived while this status check was in flight.
+          if (this.wakeGeneration !== startGeneration) {
+            this.idleSkipsRemaining = 0;
+            return;
+          }
           const regenerationSettled =
             !result.regeneration ||
             ['completed', 'cancelled', 'completed_with_errors', 'needs_attention', 'unavailable'].includes(

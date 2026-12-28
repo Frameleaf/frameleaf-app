@@ -1147,17 +1147,19 @@ export class SqlQueueStore {
     return rows;
   }
 
-  async recoverExpired() {
+  async recoverExpired(): Promise<number> {
     const { rows } = await sql<QueueClaim>`select id, queue, token from job
       where state = 'active' and ("leaseExpiresAt" < now() or ${workerStopped})
       order by "leaseExpiresAt" limit ${QUEUE_BATCH}`.execute(this.db);
     // Each row on its own: the oldest expiry comes first every sweep, so one that cannot settle must not stop the rest.
     let failure: unknown;
+    let recovered = 0;
     for (const claim of rows) {
       try {
         await this.fail(claim, 'Worker lease expired after confirmed executor stop', undefined, {
           expiredRecovery: true,
         });
+        recovered++;
       } catch (error) {
         failure ??= error;
       }
@@ -1167,6 +1169,7 @@ export class SqlQueueStore {
       this.db,
     );
     if (failure) throw failure;
+    return recovered;
   }
 
   private async settleDependencies(tx: Executor, parentIds: string[]) {

@@ -464,3 +464,75 @@ describe('AssetMetadataExtracted', () => {
     }
   });
 });
+
+describe('cross-process wake and snapshot invalidation', () => {
+  it('bypasses the 30 s due-check throttle on SpeechIndexWake and invalidates idle cache after reconcile inserts rows', async () => {
+    const due = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          ownerId: 'owner-a',
+          generation: 'gen-1',
+          destinationId: 'dest-1',
+          modelFingerprint: 'fp-1',
+        },
+      ]);
+    const reconcile = vi.fn().mockResolvedValue(2);
+    const repository = {
+      due,
+      reconcile,
+      owners: vi.fn().mockResolvedValue([]),
+      cleanup: vi.fn().mockResolvedValue(undefined),
+      wake: vi.fn().mockResolvedValue(undefined),
+    };
+    const operations = {
+      claimNext: vi.fn().mockResolvedValue(undefined),
+      invalidateIdleCache: vi.fn(),
+    };
+    const machineLearning = {
+      transcriptionIdentity: vi.fn().mockResolvedValue({ fingerprint: 'fp-1' }),
+    };
+    const mlDestinations = {
+      getById: vi.fn().mockResolvedValue({
+        id: 'dest-1',
+        kind: MlDestinationKind.Local,
+        baseUrl: 'http://ml:3003',
+        enabled: true,
+      }),
+    };
+    const websocket = { clientSend: vi.fn(), serverSend: vi.fn() };
+    const logger = { setContext: vi.fn(), warn: vi.fn() };
+    const none = {} as never;
+    const service = new SpeechService(
+      repository as never,
+      operations as never,
+      none,
+      none,
+      none,
+      machineLearning as never,
+      mlDestinations as never,
+      logger as never,
+      websocket as never,
+    );
+
+    // Initial idle drain checks due() once and throttles the next due() check for 30 s.
+    await service.drain();
+    expect(due).toHaveBeenCalledTimes(1);
+
+    await service.drain();
+    expect(due).toHaveBeenCalledTimes(1);
+
+    // Explicit wake emits cross-process SpeechIndexWake and immediately resets the due-check throttle.
+    await service.onAssetTrash({ userId: 'owner-a' });
+    expect(websocket.serverSend).toHaveBeenCalledWith('SpeechIndexWake');
+
+    // Receiving SpeechIndexWake on microservices immediately checks due(), runs reconcile(), and invalidates idle cache.
+    service.onSpeechIndexWake();
+    await (service as unknown as { active?: Promise<void> }).active;
+    expect(due).toHaveBeenCalledTimes(2);
+    expect(reconcile).toHaveBeenCalledWith('owner-a');
+    expect(operations.invalidateIdleCache).toHaveBeenCalledTimes(1);
+    expect(operations.claimNext).toHaveBeenCalled();
+  });
+});
