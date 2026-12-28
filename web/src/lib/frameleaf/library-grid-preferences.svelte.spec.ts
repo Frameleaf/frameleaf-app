@@ -1,13 +1,27 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { THUMBNAIL_SIZE_DEFAULT, THUMBNAIL_SIZE_MAX, THUMBNAIL_SIZE_MIN } from '$lib/frameleaf/library-grid';
 import {
   LibraryGridPreferences,
   THUMBNAIL_SIZE_STORAGE_KEY,
   WORK_FILE_NAMES_STORAGE_KEY,
 } from '$lib/frameleaf/library-grid-preferences.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 
 describe('LibraryGridPreferences', () => {
   beforeEach(() => localStorage.clear());
+
+  it('opens Browse in Comfortable in 2.0 until the person chooses (FL-2482)', () => {
+    const preferences = new LibraryGridPreferences();
+    expect(preferences.comfortableIn('browse')).toBe(false);
+    const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    expect(preferences.comfortableIn('browse')).toBe(true);
+    expect(preferences.comfortableIn('work')).toBe(false);
+    preferences.comfortable = false;
+    expect(preferences.comfortableIn('browse')).toBe(false);
+    preferences.resetComfortable();
+    expect(new LibraryGridPreferences().comfortableIn('browse')).toBe(true);
+    isV2.mockRestore();
+  });
 
   it('keeps designer grid preferences separate from photography defaults', () => {
     const personal = new LibraryGridPreferences();

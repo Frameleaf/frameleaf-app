@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
   import PageShell from '$lib/components/layouts/UserPageLayout.svelte';
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
@@ -31,7 +32,7 @@
 <PageShell scrollbar={false}>
   <LibraryView
     bind:timelineManager={timeline}
-    title={data.meta.title}
+    title={look.isV2 ? $t('frameleaf_look_name_recently_added') : data.meta.title}
     options={queryOptions}
     destination={{ kind: 'library' }}
     downloadFileName={brandedArchiveName($t('frameleaf_archive_name_recently_added'))}

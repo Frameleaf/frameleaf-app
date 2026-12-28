@@ -14,6 +14,10 @@ export type LibraryGroupBy = (typeof LIBRARY_GROUPS)[number];
 export type LibraryViewOptions = Omit<LibraryViewResponse, 'groupBy' | 'highlights'> & {
   groupBy: LibraryGroupBy;
   highlights: boolean;
+  /** 2.0 (FL-2482): Work's photos stand on cards, their stars under them. */
+  starCards: boolean;
+  /** 2.0: the year scrubber beside the Everyday timeline; `scrubber` is Advanced's (and the classic look's). */
+  everydayScrubber: boolean;
 };
 /** The layouts that keep their own captions; the List view follows the layout it belongs to. */
 export type LibraryCaptionLayout = 'timeline' | 'browse' | 'work';
@@ -35,6 +39,8 @@ export type LibraryViewMenuOptions = {
    * them on its photos (owner, 2026-11-10), so its menu does not offer the three switches.
    */
   marks: boolean;
+  /** Frameleaf 2.0's menu: Quick Filters are in Filter, and the memories row is only in Everyday. */
+  look2?: 'everyday' | 'advanced';
 };
 
 export const DEFAULT_LIBRARY_VIEW: LibraryViewOptions = Object.freeze({
@@ -56,10 +62,26 @@ export const DEFAULT_LIBRARY_VIEW: LibraryViewOptions = Object.freeze({
   quickFilters: true,
   quickFilterButtons: ['favorites', 'topRated', 'videos', 'ask'],
   highlights: true,
+  starCards: false,
+  everydayScrubber: false,
 });
 
+/**
+ * What 2.0 leaves off a photo until it is asked for (FL-2482). The classic look starts with most of these on
+ * and keeps them with the account, so 2.0 keeps its own on this device and never changes the classic ones.
+ */
+export const LOOK2_VIEW = Object.freeze({
+  ratings: false,
+  badges: false,
+  timelineTime: false,
+  workTime: false,
+  starCards: false,
+  everydayScrubber: false,
+} satisfies Partial<LibraryViewOptions>);
+export type Look2View = { [K in keyof typeof LOOK2_VIEW]: boolean };
+
 /** The stored choices over the defaults; an unknown grouping (a newer client's) reads as none. */
-export const libraryViewFrom = (stored?: Partial<LibraryViewResponse>): LibraryViewOptions => ({
+export const libraryViewFrom = (stored?: Partial<LibraryViewResponse | LibraryViewOptions>): LibraryViewOptions => ({
   ...DEFAULT_LIBRARY_VIEW,
   ...stored,
   highlights: stored?.highlights ?? DEFAULT_LIBRARY_VIEW.highlights,
