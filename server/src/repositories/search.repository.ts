@@ -64,6 +64,7 @@ import {
   withHiddenContentFilter,
   withSearchOrder,
 } from 'src/utils/database.js';
+import { displayFolderSql, namedFolderSql } from 'src/utils/library-path.js';
 import { libraryScopePredicate } from 'src/utils/library-scope.js';
 import { isLocked, isNotLocked, isTimelineVisible } from 'src/utils/locked.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
@@ -355,6 +356,8 @@ const smartRankExample: SmartRankOptions = {
 /** What each kind found for a search everywhere, looked up before the photos are. */
 export type EverywhereHits = {
   words: string;
+  /** Where Frameleaf keeps its own files: that part of a path is no folder anyone named. */
+  mediaLocation: string;
   shows: { id: string; distance: number }[];
   /** How far the close matches for what a photo shows reach; null when they are all as good. */
   closeUpTo: number | null;
@@ -375,12 +378,18 @@ export type MatchEvidence = PlaceNames &
   CameraNames & {
     id: string;
     description: string | null;
+    /** The folder the words were found in; null when the file name has them. */
+    folder: string | null;
     personIds: string[];
     petIds: string[];
     landmarkId: string | null;
     userPlaceId: string | null;
     texts: string[];
   };
+
+/** Where a place, camera or credit is kept: the community in a table of its own, the others in `asset_exif`. */
+const nameRef = (column: string) =>
+  sql.ref<string | null>(column === 'community' ? 'asset_community.name' : `asset_exif.${column}`);
 
 /** How many of the nearest photos a first page of smart search ranks. */
 const SMART_SEARCH_LEAD_CANDIDATES = 300;
@@ -1485,10 +1494,10 @@ export class SearchRepository {
   @GenerateSql()
   async getPlaceNames(): Promise<(PlaceNames & { id: string })[]> {
     const { rows } = await sql<PlaceNames & { id: string }>`
-      select ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}, min("assetId"::text) as id
-      from asset_exif
-      where coalesce(${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}) is not null
-      group by ${sql.join(PLACE_NAME_COLUMNS.map((column) => sql.ref(column)))}
+      select asset_community.name as community, city, state, country, min(asset_exif."assetId"::text) as id
+      from asset_exif left join asset_community on asset_community."assetId" = asset_exif."assetId"
+      where coalesce(asset_community.name, city, state, country) is not null
+      group by asset_community.name, city, state, country
     `.execute(this.db);
     return rows;
   }
@@ -1523,10 +1532,13 @@ export class SearchRepository {
 
   /** The photos on which these names are written together. */
   private withNames<T extends string>(kind: number, columns: readonly T[], names: Record<T, string | null>[]) {
-    const written = columns.map((column) => sql`coalesce(${sql.ref(column)}, '')`);
+    const written = columns.map((column) => sql`coalesce(${nameRef(column)}, '')`);
     const wanted = columns.map((column) => sql`${names.map((name) => name[column] ?? '')}::text[]`);
-    return sql`select "assetId", ${sql.lit(kind)}, null::float8 as distance
-      from asset_exif where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
+    const communities = columns.some((column) => column === 'community')
+      ? sql`left join asset_community on asset_community."assetId" = asset_exif."assetId"`
+      : sql``;
+    return sql`select asset_exif."assetId", ${sql.lit(kind)}, null::float8 as distance
+      from asset_exif ${communities} where (${sql.join(written)}) in (select * from unnest(${sql.join(wanted)}))`;
   }
 
   /** Where each kind found the words, before any of it is checked against what the viewer may see. */
@@ -1543,6 +1555,9 @@ export class SearchRepository {
         from asset_print_back where ${hasReadText(sql.ref('asset_print_back.searchText'), hits.words)}`,
       sql`select "assetId", ${bit(SearchMatchKind.Description)}, ${plain}
         from asset_exif where ${containsText(sql.ref('asset_exif.description'), hits.words)}`,
+      sql`select asset.id, ${bit(SearchMatchKind.FileName)}, ${plain}
+        from asset where ${containsText(displayFolderSql(), hits.words)}
+          and ${containsText(namedFolderSql(hits.mediaLocation), hits.words)}`,
     ];
     if (shows.length > 0) {
       parts.push(sql`select id, ${bit(SearchMatchKind.Shows)}, distance
@@ -1592,13 +1607,14 @@ export class SearchRepository {
       v3ScopeExample,
       {
         words: DummyValue.STRING,
+        mediaLocation: DummyValue.STRING,
         shows: [{ id: DummyValue.UUID, distance: 0.5 }],
         closeUpTo: 0.5,
         spoken: [DummyValue.UUID],
         personIds: [DummyValue.UUID],
         petIds: [DummyValue.UUID],
         places: {
-          names: [{ city: DummyValue.STRING, state: null, country: null }],
+          names: [{ community: null, city: DummyValue.STRING, state: null, country: null }],
           landmarkIds: [DummyValue.STRING],
           userPlaceIds: [DummyValue.UUID],
         },
@@ -1690,6 +1706,8 @@ export class SearchRepository {
       [DummyValue.UUID],
       DummyValue.UUID,
       {
+        words: DummyValue.STRING,
+        mediaLocation: DummyValue.STRING,
         personIds: [DummyValue.UUID],
         petIds: [DummyValue.UUID],
         places: { landmarkIds: [DummyValue.STRING], userPlaceIds: [DummyValue.UUID] },
@@ -1699,13 +1717,15 @@ export class SearchRepository {
   async getMatchEvidence(
     ids: string[],
     viewerId: string,
-    hits: Pick<EverywhereHits, 'personIds' | 'petIds'> & {
+    hits: Pick<EverywhereHits, 'words' | 'mediaLocation' | 'personIds' | 'petIds'> & {
       places: Pick<EverywhereHits['places'], 'landmarkIds' | 'userPlaceIds'>;
     },
   ) {
     const { rows } = await sql<MatchEvidence>`
       select asset.id, asset_exif.description,
-        ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql.ref(`asset_exif.${column}`)))},
+        case when not ${containsText(sql.ref('asset.originalFileName'), hits.words)}
+          then ${namedFolderSql(hits.mediaLocation)} end as folder,
+        ${sql.join([...PLACE_NAME_COLUMNS, ...CAMERA_NAME_COLUMNS].map((column) => sql`${nameRef(column)} as ${sql.ref(column)}`))},
         array(select distinct "personGroupId"::text from asset_face
           where asset_face."assetId" = asset.id and "personGroupId" = ${anyUuid(hits.personIds)}
             and "deletedAt" is null and "isVisible" is true) as "personIds",
@@ -1724,6 +1744,7 @@ export class SearchRepository {
           select asset_print_back."searchText" from asset_print_back where asset_print_back."frontAssetId" = asset.id
         ) as read(text) where text is not null) as texts
       from asset left join asset_exif on asset_exif."assetId" = asset.id
+        left join asset_community on asset_community."assetId" = asset.id
       where asset.id = ${anyUuid(ids)}
     `.execute(this.db);
     return new Map(rows.map((row) => [row.id, row]));

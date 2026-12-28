@@ -687,7 +687,7 @@ export enum SearchMatchKind {
 const SearchMatchKindSchema = z
   .enum(SearchMatchKind)
   .describe(
-    'Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits',
+    'Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names and the folders the files are in, descriptions, or the camera, lens and credits',
   )
   .meta({ id: 'SearchMatchKind' });
 
@@ -712,7 +712,9 @@ const EverywhereSearchSchema = z
       .array(SearchMatchKindSchema)
       .min(1)
       .optional()
-      .describe('Return only photos found in one of these. Counts are still given for every kind'),
+      .describe(
+        'Return only photos found in one of these; `fileName` includes the folders the files are in. Counts are still given for every kind',
+      ),
     filter: SearchFilterSchema.optional().describe(
       'Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out',
     ),
@@ -742,6 +744,10 @@ const SearchMatchSchema = z
       .describe(
         'What was found: the names, the place, the words read, spoken or written, the file name, or the camera, lens or credit. Absent for what a photo shows',
       ),
+    folder: z
+      .string()
+      .optional()
+      .describe('File names: the folder the words were found in, when they were not in the file name'),
     startMs: z.int().min(0).optional().describe('Spoken words: when they start in the video'),
     endMs: z.int().min(0).optional().describe('Spoken words: when they end in the video'),
   })
