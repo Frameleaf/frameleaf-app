@@ -98,8 +98,8 @@
     "/auth/logout": 481573,
     "/auth/onboarding": 542129,
     "/auth/pin-prompt": 486870,
-    "/auth/register": 524619,
-    "/auth/request-account": 479874,
+    "/auth/register": 535201,
+    "/auth/request-account": 490146,
     "/frame": 489319,
     "/link": 479872,
     "/maintenance": 503010,
@@ -1079,6 +1079,18 @@
       "removed": 0,
       "routes": {
         "messages/prints": 204
+      }
+    },
+    {
+      "date": "2026-12-28",
+      "reason": "FL-2480: the Frameleaf 2.0 look, its colours and the choice between looks",
+      "raised": 2,
+      "bytes": 20854,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/auth/register": 10582,
+        "/auth/request-account": 10272
       }
     }
   ]
