@@ -377,7 +377,7 @@
   </li>
 {/snippet}
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes it from anywhere inside) -->
+<!-- Escape closes it from anywhere inside -->
 <div
   bind:this={panel}
   id="notification-panel"

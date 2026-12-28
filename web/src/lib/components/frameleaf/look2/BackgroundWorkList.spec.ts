@@ -89,7 +89,7 @@ describe('Background Work in 2.0 (FL-2491)', () => {
     await screen.findByRole('region', { name: 'Working Now' });
     await screen.findByText('Spoken Words');
   };
-  const feature = (id: string) => document.querySelector<HTMLElement>(`[data-feature="${id}"]`)!;
+  const feature = (id: string) => document.querySelector<HTMLElement>(`[data-feature="${CSS.escape(id)}"]`)!;
 
   it('has no view switch of its own, and groups the features', async () => {
     await mount();

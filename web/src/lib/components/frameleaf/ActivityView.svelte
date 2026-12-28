@@ -128,11 +128,10 @@
   let partsFailed = $state(false);
   $effect(() => {
     if (look.isV2 && !parts) {
-      import('$lib/frameleaf/look2-activity').then(
-        (loaded) => (parts = loaded),
+      import('$lib/frameleaf/look2-activity')
+        .then((loaded) => (parts = loaded))
         // Offline, or an update replaced the file: the classic page does everything too.
-        () => (partsFailed = true),
-      );
+        .catch(() => (partsFailed = true));
     }
   });
   const two = $derived(look.isV2 ? parts : undefined);
@@ -1033,7 +1032,7 @@
     </section>
   {/if}
 
-  {#if showProgress && !allQuiet && !(activitySession.loading && items.length === 0) && !(everyday && inProgress.length === 0 && !showsWork)}
+  {#if showProgress && !allQuiet && !(activitySession.loading && items.length === 0) && (!everyday || inProgress.length > 0 || showsWork)}
     <section class="fla-section" aria-labelledby="{rowIdPrefix}-in-progress">
       <div class="fla-heading-row">
         <h2 id="{rowIdPrefix}-in-progress" class="fla-section-title">
@@ -1133,9 +1132,9 @@
             <span class="fla-edits-text">
               <strong>{editName(batch)}</strong>
               <small
-                >{sentOut(batch)}{#if two && batch.returnedCount}{' · '}{$t('frameleaf_activity_edits_matched', {
-                    values: { done: batch.returnedCount, total: batch.itemCount },
-                  })}{/if}</small
+                >{sentOut(batch)}{two && batch.returnedCount
+                  ? ` · ${$t('frameleaf_activity_edits_matched', { values: { done: batch.returnedCount, total: batch.itemCount } })}`
+                  : ''}</small
               >
             </span>
             <Button
