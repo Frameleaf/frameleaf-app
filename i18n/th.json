@@ -9938,7 +9938,7 @@
   "frameleaf_eagle_with_items": "รวมอยู่ใน{count, plural, one {# รายการ} other {# รายการ}}ที่นำเข้ามา",
   "frameleaf_edit2_aqua": "ฟ้าน้ำทะเล",
   "frameleaf_edit2_color_mixer": "ตัวผสมสี",
-  "frameleaf_edit2_fewer": "ลดการปรับ",
+  "frameleaf_edit2_fewer": "แสดงการปรับน้อยลง",
   "frameleaf_edit2_hue": "เฉดสี",
   "frameleaf_edit2_left": "ค่าที่ตั้งไว้และเวอร์ชัน",
   "frameleaf_edit2_luminance": "ความสว่าง",

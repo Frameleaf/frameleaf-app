@@ -9938,7 +9938,7 @@
   "frameleaf_eagle_with_items": "আনা হয়েছে এমন {count, plural, one {#টি আইটেমের} other {#টি আইটেমের}} সাথে",
   "frameleaf_edit2_aqua": "জলনীল",
   "frameleaf_edit2_color_mixer": "রং মিক্সার",
-  "frameleaf_edit2_fewer": "কম সমন্বয়",
+  "frameleaf_edit2_fewer": "কম সমন্বয় দেখান",
   "frameleaf_edit2_hue": "বর্ণচ্ছটা",
   "frameleaf_edit2_left": "প্রিসেট ও সংস্করণ",
   "frameleaf_edit2_luminance": "উজ্জ্বলতা",

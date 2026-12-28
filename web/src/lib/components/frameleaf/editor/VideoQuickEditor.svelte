@@ -1126,7 +1126,11 @@
     if (key === 'z' && mod) {
       event.preventDefault();
       draft = travelVideoDraft(draft, event.shiftKey ? 'redo' : 'undo');
-    } else if (key === ' ' && target?.tagName !== 'BUTTON' && target?.getAttribute('role') !== 'slider') {
+    } else if (
+      key === ' ' &&
+      !['BUTTON', 'SUMMARY'].includes(target?.tagName ?? '') &&
+      target?.getAttribute('role') !== 'slider'
+    ) {
       event.preventDefault();
       playing = !playing;
     } else if (key === 'i' && !mod) {

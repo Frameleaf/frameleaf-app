@@ -9938,7 +9938,7 @@
   "frameleaf_eagle_with_items": "取り込んだ {count, plural, other {# 件の項目}}とともに",
   "frameleaf_edit2_aqua": "アクア",
   "frameleaf_edit2_color_mixer": "カラーミキサー",
-  "frameleaf_edit2_fewer": "調整を減らす",
+  "frameleaf_edit2_fewer": "調整項目を少なく表示",
   "frameleaf_edit2_hue": "色相",
   "frameleaf_edit2_left": "プリセットとバージョン",
   "frameleaf_edit2_luminance": "輝度",

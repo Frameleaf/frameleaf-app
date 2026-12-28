@@ -1874,18 +1874,22 @@
 {#snippet fold(id: 'curve' | 'mixer', label: string, changed: boolean, part: 'curve' | 'hsl', body: Snippet)}
   <section class="ed-group">
     <div class="ed-group-head">
-      <button
-        type="button"
-        class="ed-group-toggle"
-        aria-expanded={openColour[id]}
-        onclick={() => (openColour[id] = !openColour[id])}
-      >
-        <Icon icon={mdiChevronRight} size="18" class="ed-chevron" />
-        <span>{label}</span>
-        {#if changed}
-          <i class="ed-dot" aria-hidden="true"></i>
-        {/if}
-      </button>
+      {#if hdrEditing}
+        <span class="ed-group-toggle">{label}</span>
+      {:else}
+        <button
+          type="button"
+          class="ed-group-toggle"
+          aria-expanded={openColour[id]}
+          onclick={() => (openColour[id] = !openColour[id])}
+        >
+          <Icon icon={mdiChevronRight} size="18" class="ed-chevron" />
+          <span>{label}</span>
+          {#if changed}
+            <i class="ed-dot" aria-hidden="true"></i>
+          {/if}
+        </button>
+      {/if}
       <button
         type="button"
         class="ed-icon"
@@ -1897,7 +1901,7 @@
         <Icon icon={mdiRestore} size="18" />
       </button>
     </div>
-    {#if openColour[id]}
+    {#if openColour[id] && !hdrEditing}
       <div class="ed-group-body">{@render body()}</div>
     {/if}
   </section>
@@ -1946,8 +1950,10 @@
     />
   {/each}
   <!-- An HDR version is rendered without them, so they are offered only to take one away. -->
-  {#if !hdrEditing || coloured}
+  {#if !hdrEditing || colour.curve}
     {@render fold('curve', $t('frameleaf_edit2_tone_curve'), !!colour.curve, 'curve', curveBody)}
+  {/if}
+  {#if !hdrEditing || colour.hsl}
     {@render fold('mixer', $t('frameleaf_edit2_color_mixer'), !!colour.hsl, 'hsl', mixerBody)}
   {/if}
 {/snippet}
@@ -2017,7 +2023,15 @@
     <!-- Editor.jsx is one editor for photos and clips; the clip half lives in VideoQuickEditor (VE-1 … VE-12). -->
     <VideoQuickEditor bind:this={videoQuickEditor} {asset} {onClose} {onReopen} />
   {:else if nativeOpen}
-    <NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} />
+    <NativeRawEditor
+      {asset}
+      onClose={(refresh) => {
+        keepFollowing();
+        onClose(refresh || saveChangedCurrent);
+      }}
+      {onRendered}
+      onLegacy={() => (nativeOpen = false)}
+    />
   {:else}
     <div class={['ed-shell', everyday && 'is-everyday', leftColumn && 'has-left']}>
       <!--

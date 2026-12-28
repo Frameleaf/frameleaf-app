@@ -1,7 +1,7 @@
 import type { AssetDevelopRecipeDto } from '@frameleaf/sdk';
 import { changeDraft, createDraft, sameRecipe, toServerRecipe } from '$lib/frameleaf/editor-draft';
 import { changeMix, colourOf, moveCurve, withColour } from '$lib/frameleaf/photo-colour';
-import { CURVE_PRESETS, curveLevels } from '$lib/frameleaf/raw-develop';
+import { CURVE_PRESETS, curveLevels, sampleCurve } from '$lib/frameleaf/raw-develop';
 
 describe('photo curve and colors', () => {
   it('sends a curve the server accepts, and none for a straight line', () => {
@@ -24,8 +24,32 @@ describe('photo curve and colors', () => {
       { x: 1, y: 1 },
     ];
     const moved = moveCurve(imported, [0, 0.25, 0.6, 0.75, 1])!;
-    expect(moved[1].y).toBeCloseTo(0.2, 1);
-    expect(moved[8].y).toBe(0.6);
+    expect(sampleCurve(moved, 0.0625)).toBeCloseTo(0.2, 3);
+    expect(sampleCurve(moved, 0.5)).toBe(0.6);
+    // its five levels are straight, but the curve is not
+    const back = moveCurve(moved, CURVE_PRESETS.linear)!;
+    for (const { x, y } of imported) {
+      expect(sampleCurve(back, x)).toBeCloseTo(y, 3);
+    }
+  });
+
+  it('keeps detail that falls between its own steps, within what the server takes', () => {
+    const detail = [
+      { x: 0, y: 0 },
+      { x: 0.03, y: 0.2 },
+      { x: 0.25, y: 0.25 },
+      { x: 1, y: 1 },
+    ];
+    expect(sampleCurve(moveCurve(detail, [0, 0.25, 0.51, 0.75, 1]), 0.03)).toBeCloseTo(0.2, 3);
+
+    // twenty points already, one of them a sharp step
+    const full = Array.from({ length: 20 }, (_, index) => ({ x: index / 19, y: (index / 19) ** 2 }));
+    full[3].y = 0.4;
+    const moved = moveCurve(full, [0, 0.0625, 0.3, 0.5625, 1])!;
+    expect(moved.length).toBeLessThanOrEqual(20);
+    expect(moved.every((point, index) => index === 0 || point.x - moved[index - 1].x >= 0.0025)).toBe(true);
+    expect([moved[0].x, moved.at(-1)!.x]).toEqual([0, 1]);
+    expect(sampleCurve(moved, 3 / 19)).toBeCloseTo(0.4, 1);
   });
 
   it('changes one color, and drops a mix that changes nothing', () => {
