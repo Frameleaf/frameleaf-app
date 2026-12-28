@@ -76,7 +76,12 @@ const RunningJobsResponseSchema = z
     operations: z.array(MediaOperationSchema),
     memoryExports: z.array(MemoryExportResponseSchema),
     queues: z.array(QueueRunSchema).describe('Server job queues with work; always empty for non-administrators'),
-    allPaused: z.boolean().optional().describe('Every job queue that can be paused is, and finding spoken words where somebody uses it; administrators only'),
+    allPaused: z
+      .boolean()
+      .optional()
+      .describe(
+        'Every job queue that can be paused is, and finding spoken words where somebody uses it; administrators only',
+      ),
     spokenWords: SpokenWordsWorkSchema.optional().describe(
       'Finding spoken words, for everybody on this server; administrators only, absent while nobody uses it',
     ),

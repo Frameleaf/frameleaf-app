@@ -351,9 +351,9 @@ it('defers unavailable accounts so they cannot monopolize the bounded scheduler 
     cleanup: vi.fn(),
   });
   Object.assign(f.operations, {
-      canSkipIdlePoll: vi.fn().mockResolvedValue(false),
-      claimNext: vi.fn().mockResolvedValue(undefined),
-    });
+    canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+    claimNext: vi.fn().mockResolvedValue(undefined),
+  });
   f.ml.transcriptionIdentity.mockRejectedValueOnce(new Error('offline'));
   await f.service.drain();
   expect(defer).toHaveBeenCalledWith(first.ownerId, first.generation);
