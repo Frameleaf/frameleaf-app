@@ -1238,6 +1238,13 @@ export class SqlQueueStore {
     return rows[0]?.closedUntil ?? null;
   }
 
+  async hold(name: string): Promise<{ isPaused: boolean; closedUntil: Date | null }> {
+    const { rows } = await sql<{ isPaused: boolean; closedUntil: Date | null }>`select paused "isPaused",
+      case when "closedUntil" > now() then "closedUntil" end "closedUntil"
+      from job_queue where name = ${name}`.execute(this.db);
+    return rows[0] ?? { isPaused: false, closedUntil: null };
+  }
+
   /** With `ownerId`, only the jobs that work for that account (FL-71), counted in full however long the queue. */
   async counts(name: string, ownerId?: string) {
     const steps = FOLLOW_UP_STEPS[name];

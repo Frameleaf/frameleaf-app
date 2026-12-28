@@ -688,7 +688,7 @@ export class SpeechRepository {
     const owners = await this.db
       .selectFrom('speech_settings')
       .innerJoin('user', 'user.id', 'speech_settings.ownerId')
-      .select('ownerId')
+      .select(['ownerId', sql<boolean>`"destinationId" is not null and "modelFingerprint" is not null`.as('canListen')])
       .where('enabled', '=', true)
       .where('user.deletedAt', 'is', null)
       .execute();
@@ -697,11 +697,17 @@ export class SpeechRepository {
     }
     const total = { done: 0, waiting: 0, failed: 0 };
     // ponytail: one small read per account; one grouped read if a server ever has hundreds of them
-    for (const { ownerId } of owners) {
-      const { indexed, pending, failed } = await this.status(ownerId);
+    for (const { ownerId, canListen } of owners) {
+      const { indexed, failed } = await this.status(ownerId);
       total.done += indexed;
-      total.waiting += pending;
       total.failed += failed;
+      if (canListen) {
+        // every video still to do, not only those handed out: that is 50 at a time, and progress would go backwards
+        const { count } = await this.eligible(ownerId)
+          .select(sql<number>`count(*)::integer`.as('count'))
+          .executeTakeFirstOrThrow();
+        total.waiting += Math.max(0, count - indexed - failed);
+      }
     }
     const { count } = await this.db
       .selectFrom('speech_transcript')

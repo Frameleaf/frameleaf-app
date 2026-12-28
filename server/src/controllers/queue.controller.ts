@@ -17,6 +17,7 @@ import {
   QueueResponseDto,
   QueueRetryFailedResponseDto,
   QueueRunOneDto,
+  QueueUpdateAllDto,
   QueueUpdateDto,
 } from 'src/dtos/queue.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
@@ -41,6 +42,19 @@ export class QueueController {
   })
   getQueues(@Auth() auth: AuthDto): Promise<QueueResponseDto[]> {
     return this.queueService.getAll(auth);
+  }
+
+  @Put()
+  @Authenticated({ permission: Permission.QueueUpdate, admin: true })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Pause or resume all background work',
+    description:
+      'Pauses every queue that can be paused and finding spoken words, or resumes everything that is paused. What is running finishes first.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  updateQueues(@Body() body: QueueUpdateAllDto): Promise<void> {
+    return this.queueService.updateAll(body.isPaused);
   }
 
   @Get('overview')

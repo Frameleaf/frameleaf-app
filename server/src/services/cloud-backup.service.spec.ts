@@ -2357,6 +2357,10 @@ describe(CloudBackupService.name, () => {
       const snapshot = { version: 1, bucketRef: ref, keyFingerprint: fingerprint, scheduled: true };
       await sut.run(operationOf({ snapshot }), 'claim-1');
 
+      // what administrators were told about an earlier failure is over (FL-2491)
+      expect(mocks.event.emit).toHaveBeenCalledWith('AdminNoticeSettled', {
+        dedupeKeys: ['cloud-backup:failed', 'cloud-backup:key-locked'],
+      });
       expect(operations.complete).toHaveBeenCalled();
       expect(operations.createExclusive).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -4724,6 +4728,7 @@ describe(CloudBackupService.name, () => {
       expect(metadata[SystemMetadataKey.FrameleafCloudBackup]).toMatchObject({
         lastRestore: { operationId: 'restore-1', scope: 'files', status: 'completed', files: 1 },
       });
+      expect(mocks.event.emit).toHaveBeenCalledWith('AdminNoticeSettled', { dedupeKeys: ['cloud-backup:restore'] });
     });
 
     describe('by folder and version (FL-1677)', () => {

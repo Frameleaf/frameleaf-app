@@ -434,6 +434,20 @@ function suiteBlock_1() {
       expect(mocks.event.emit).not.toHaveBeenCalledWith('QueueResumed', expect.anything());
     });
 
+    it('pauses and resumes everything, finding spoken words included (FL-2491)', async () => {
+      mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.SmartSearch]));
+      await sut.updateAll(true);
+      const paused = mocks.job.pause.mock.calls.map(([name]) => name);
+      expect(paused).toEqual(expect.arrayContaining([QueueName.ThumbnailGeneration, 'spokenWords']));
+      expect(paused).not.toContain(QueueName.SmartSearch);
+      // the server's own upkeep cannot be paused
+      expect(paused).not.toContain(QueueName.BackgroundTask);
+
+      mocks.job.getPausedQueues.mockResolvedValue(new Set([QueueName.SmartSearch, 'spokenWords']));
+      await sut.updateAll(false);
+      expect(mocks.job.resume.mock.calls).toEqual([[QueueName.SmartSearch], ['spokenWords']]);
+    });
+
     it('resumes a held queue under the quiet hours lock, before the hold is released (FL-711)', async () => {
       mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
       mocks.systemMetadata.get.mockResolvedValue({

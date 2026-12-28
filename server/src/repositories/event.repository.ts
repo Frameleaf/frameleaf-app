@@ -173,6 +173,8 @@ type EventMap = {
   CloudBackupKeyUpdate: [BackupKeyUpdate];
 
   AdminNotify: [AdminNotice];
+  /** FL-2491: what administrators were told about works again; every notice whose key starts so goes. */
+  AdminNoticeSettled: [{ dedupeKeys: string[] }];
   PushNotify: [PushNotice];
 
   RestoreDrillFinished: [

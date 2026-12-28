@@ -363,9 +363,8 @@ export class SpeechService {
 
   /** FL-2491: paused by an administrator, or waiting for the overnight window. */
   private async heldBack() {
-    const isPaused = (await this.jobRepository?.isPaused(SPOKEN_WORDS_WORK)) ?? false;
-    const closedUntil = (await this.jobRepository?.getQueueSchedule(SPOKEN_WORDS_WORK)) ?? null;
-    return isPaused || closedUntil ? { isPaused, closedUntil } : null;
+    const hold = await this.jobRepository?.getQueueHold(SPOKEN_WORDS_WORK);
+    return hold?.isPaused || hold?.closedUntil ? hold : null;
   }
 
   async configure(auth: AuthDto, dto: SpeechSettingsUpdateDto) {
@@ -465,13 +464,12 @@ export class SpeechService {
         }
       }
     }
-    const job = (await this.heldBack())
-      ? null
-      : await this.operations.claimNext({
-          kinds: [MediaOperationKind.SpeechTranscription],
-          workerId: this.workerId,
-          leaseMs: LEASE_MS,
-        });
+    const kinds = [MediaOperationKind.SpeechTranscription];
+    // with nothing waiting (the usual case) this reads nothing more: the operations' own idle snapshot answers
+    const job =
+      (await this.operations.canSkipIdlePoll(kinds)) || (await this.heldBack())
+        ? null
+        : await this.operations.claimNext({ kinds, workerId: this.workerId, leaseMs: LEASE_MS });
     if (job) {
       this.lastDueCheckAt = 0;
       await this.run(job.operation, job.claimToken);

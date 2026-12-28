@@ -50,6 +50,7 @@ type QueueRuns = { queues: QueueRunDto[]; allPaused: boolean; spokenWords?: Spok
 
 /** The spoken words counts look through every account's videos, so a summary polled every few seconds reuses them. */
 const SPOKEN_WORDS_COUNTS_MS = 15_000;
+const SPOKEN_WORDS_IDLE_COUNTS_MS = 2 * 60_000;
 
 /**
  * The one summary the notifications panel polls (FL-104, owner request September 23, 2026; FL-72).
@@ -67,7 +68,7 @@ const SPOKEN_WORDS_COUNTS_MS = 15_000;
 @Injectable()
 export class RunningJobService {
   private queueRunsInFlight?: Promise<QueueRuns>;
-  private spokenWordsCounts?: { at: number; counts: SpokenWordsCounts | null };
+  private spokenWordsCounts?: { at: number; counts: SpokenWordsCounts | null; isWorking: boolean };
 
   constructor(
     private logger: LoggingRepository,
@@ -150,10 +151,11 @@ export class RunningJobService {
       runs.push(...(await Promise.all(batch.map((name) => this.getQueueRun(name, paused, holds, featureOff)))));
     }
 
+    const spokenWords = await this.getSpokenWords(paused, holds);
     return {
       queues: runs.filter((run): run is QueueRunDto => run !== null),
-      allPaused: !!paused && isAllWorkPaused(paused),
-      spokenWords: await this.getSpokenWords(paused, holds),
+      allPaused: !!paused && isAllWorkPaused(paused) && (!spokenWords || spokenWords.isPaused),
+      spokenWords,
     };
   }
 
@@ -163,10 +165,7 @@ export class RunningJobService {
     holds: Map<PausableWork, string | null>,
   ): Promise<SpokenWordsWorkDto | undefined> {
     try {
-      if (!this.spokenWordsCounts || Date.now() - this.spokenWordsCounts.at >= SPOKEN_WORDS_COUNTS_MS) {
-        this.spokenWordsCounts = { at: Date.now(), counts: await this.speechRepository.serverCounts() };
-      }
-      const { counts } = this.spokenWordsCounts;
+      const counts = await this.getSpokenWordsCounts();
       if (!counts) {
         return;
       }
@@ -179,6 +178,25 @@ export class RunningJobService {
     } catch {
       this.logger.warn('Unable to read spoken words for the running-jobs summary');
     }
+  }
+
+  /**
+   * Counting looks at every account's videos, so it is done again only while a video is being listened to, once more
+   * after that ends, and now and then for what else changes them.
+   */
+  private async getSpokenWordsCounts(): Promise<SpokenWordsCounts | null> {
+    const last = this.spokenWordsCounts;
+    const age = last ? Date.now() - last.at : Infinity;
+    if (last && age < SPOKEN_WORDS_COUNTS_MS) {
+      return last.counts;
+    }
+    const isWorking = await this.speechRepository.isWorking();
+    if (last && !isWorking && !last.isWorking && age < SPOKEN_WORDS_IDLE_COUNTS_MS) {
+      return last.counts;
+    }
+    const counts = await this.speechRepository.serverCounts();
+    this.spokenWordsCounts = { at: Date.now(), counts, isWorking };
+    return counts;
   }
 
   private async getQueueRun(

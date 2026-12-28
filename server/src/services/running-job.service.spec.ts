@@ -161,6 +161,46 @@ describe(RunningJobService.name, () => {
       expect(mocks.speech.serverCounts).toHaveBeenCalledTimes(1);
     });
 
+    it('is part of "everything is paused", where somebody uses it', async () => {
+      const queues = Object.values(QueueName).filter((name) => name !== QueueName.BackgroundTask);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(queues));
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: false });
+      mocks.job.getPausedQueues.mockResolvedValue(new Set([...queues, 'spokenWords']));
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: true });
+    });
+
+    it('is not a reason to say something runs while nobody uses it', async () => {
+      const queues = Object.values(QueueName).filter((name) => name !== QueueName.BackgroundTask);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(queues));
+      mocks.speech.serverCounts.mockResolvedValue(null);
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: true });
+    });
+
+    it('counts again only while a video is being listened to, and once after', async () => {
+      vi.useFakeTimers();
+      try {
+        mocks.speech.serverCounts.mockResolvedValue(counts);
+        const after = async (seconds: number) => {
+          await vi.advanceTimersByTimeAsync(seconds * 1000);
+          await sut.getRunning(authStub.admin);
+          return mocks.speech.serverCounts.mock.calls.length;
+        };
+        expect(await after(0)).toBe(1);
+        expect(await after(16)).toBe(1);
+        expect(await after(16)).toBe(1);
+        mocks.speech.isWorking.mockResolvedValue(true);
+        expect(await after(16)).toBe(2);
+        expect(await after(16)).toBe(3);
+        mocks.speech.isWorking.mockResolvedValue(false);
+        expect(await after(16)).toBe(4);
+        expect(await after(16)).toBe(4);
+        expect(await after(120)).toBe(5);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('tells nobody else, and says nothing while nobody uses it', async () => {
       mocks.speech.serverCounts.mockResolvedValue(counts);
       expect(await sut.getRunning(authStub.user1)).not.toHaveProperty('spokenWords');

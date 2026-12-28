@@ -222,7 +222,10 @@ describe('the automatic speech model (FL-2375)', () => {
       reconcile,
       cleanup: vi.fn().mockResolvedValue(undefined),
     });
-    Object.assign(f.operations, { claimNext: vi.fn().mockResolvedValue(undefined) });
+    Object.assign(f.operations, {
+      canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+      claimNext: vi.fn().mockResolvedValue(undefined),
+    });
     f.ml.transcriptionIdentity.mockResolvedValue(auto);
 
     await f.service.drain();
@@ -347,7 +350,10 @@ it('defers unavailable accounts so they cannot monopolize the bounded scheduler 
     reconcile,
     cleanup: vi.fn(),
   });
-  Object.assign(f.operations, { claimNext: vi.fn().mockResolvedValue(undefined) });
+  Object.assign(f.operations, {
+      canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+      claimNext: vi.fn().mockResolvedValue(undefined),
+    });
   f.ml.transcriptionIdentity.mockRejectedValueOnce(new Error('offline'));
   await f.service.drain();
   expect(defer).toHaveBeenCalledWith(first.ownerId, first.generation);
@@ -551,13 +557,11 @@ it.each([
     status: vi.fn().mockResolvedValue({ indexed: 1, pending: 2, failed: 0 }),
   });
   const claimNext = vi.fn().mockResolvedValue(null);
-  const jobs = {
-    isPaused: vi.fn().mockResolvedValue(isPaused),
-    getQueueSchedule: vi.fn().mockResolvedValue(closedUntil),
-  };
+  const canSkipIdlePoll = vi.fn().mockResolvedValue(true);
+  const jobs = { getQueueHold: vi.fn().mockResolvedValue({ isPaused, closedUntil }) };
   const service = new SpeechService(
     repository as never,
-    { ...f.operations, claimNext } as never,
+    { ...f.operations, canSkipIdlePoll, claimNext } as never,
     f.media as never,
     {} as never,
     f.extractor as never,
@@ -569,13 +573,18 @@ it.each([
     undefined,
     jobs as never,
   );
+  // nothing waits: whether it is paused is not asked, every five seconds, on servers that never listen
   await service.drain();
+  expect(jobs.getQueueHold).not.toHaveBeenCalled();
+
+  canSkipIdlePoll.mockResolvedValue(false);
+  await service.drain();
+  expect(jobs.getQueueHold).toHaveBeenCalledTimes(1);
   expect(claimNext).not.toHaveBeenCalled();
   const status = await service.status(factory.auth());
   expect(status).toMatchObject(isPaused ? { isPaused: true } : { resumesAt: closedUntil!.toISOString() });
 
-  jobs.isPaused.mockResolvedValue(false);
-  jobs.getQueueSchedule.mockResolvedValue(null);
+  jobs.getQueueHold.mockResolvedValue({ isPaused: false, closedUntil: null });
   await service.drain();
   expect(claimNext).toHaveBeenCalledTimes(1);
   expect(await service.status(factory.auth())).not.toHaveProperty('isPaused');

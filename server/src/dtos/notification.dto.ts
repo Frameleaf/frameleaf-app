@@ -115,7 +115,7 @@ const NotificationDeleteAllSchema = z
 
 const NotificationRestoreSchema = z
   .object({
-    ids: z.array(NotificationIdSchema).min(1).max(1000).describe('Notification IDs to bring back'),
+    ids: z.array(NotificationIdSchema).min(1).describe('Notification IDs to bring back'),
   })
   .meta({ id: 'NotificationRestoreDto' });
 

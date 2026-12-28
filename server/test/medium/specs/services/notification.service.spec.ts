@@ -1,4 +1,5 @@
 import { Kysely, sql } from 'kysely';
+import { randomUUID } from 'node:crypto';
 import {
   AlbumUserRole,
   AssetFileType,
@@ -6,6 +7,8 @@ import {
   AssetMetadataKey,
   JobName,
   JobStatus,
+  NotificationLevel,
+  NotificationType,
   Permission,
   UserMetadataKey,
 } from 'src/enum.js';
@@ -496,6 +499,15 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     expect((await f.only()).assetIds).toEqual([f.assets[3].id]);
   });
 
+  it('leaves out a photo that is in the trash, and what was said about it', async () => {
+    const f = await sharedAlbum(2);
+    await f.mention(f.assets[0].id);
+    await f.ctx.softDeleteAsset(f.assets[0].id);
+    const item = await f.only();
+    expect(item).not.toHaveProperty('assetIds');
+    expect(item).not.toHaveProperty('comment');
+  });
+
   it('shows the words and the photo of a mention, until either is gone', async () => {
     const f = await sharedAlbum();
     const activityId = await f.mention(f.assets[0].id);
@@ -509,6 +521,83 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     const gone = await f.only();
     expect(gone).not.toHaveProperty('comment');
     expect(gone).not.toHaveProperty('assetIds');
+  });
+
+  it('shows nothing of what a deleted account said (FL-2491)', async () => {
+    const f = await sharedAlbum();
+    await f.mention(f.assets[0].id);
+    await defaultDatabase.updateTable('user').set({ deletedAt: new Date() }).where('id', '=', f.owner.id).execute();
+    const item = await f.only();
+    for (const field of ['from', 'assetIds', 'comment']) {
+      expect(item).not.toHaveProperty(field);
+    }
+  });
+
+  it('gives each notification of one album the photos that were new then', async () => {
+    const f = await sharedAlbum(6);
+    const minutes = (value: number) => new Date(Date.now() - value * 60_000);
+    const placed = [300, 299, 200, 100, 99, 1];
+    for (const [index, ago] of placed.entries()) {
+      await defaultDatabase
+        .updateTable('album_asset')
+        .set({ createdAt: minutes(ago) })
+        .where('assetId', '=', f.assets[index].id)
+        .execute();
+    }
+    for (const ago of [298, 98, 0]) {
+      await f.update();
+      await defaultDatabase
+        .updateTable('notification')
+        .set({ createdAt: minutes(ago) })
+        .where('userId', '=', f.recipient.id)
+        .where('createdAt', '>', minutes(0.5))
+        .execute();
+    }
+    const ids = (indexes: number[]) => indexes.map((index) => f.assets[index].id);
+    const items = await f.sut.search(f.auth, {});
+    expect(items.map(({ assetIds }) => assetIds)).toEqual([ids([5]), ids([4, 3]), ids([1, 0])]);
+  });
+
+  it.each([-1, 2.5, 1e12])('reads the list whatever number of photos a notification names (%s)', async (count) => {
+    const f = await sharedAlbum();
+    await defaultDatabase
+      .insertInto('notification')
+      .values({
+        userId: f.recipient.id,
+        type: NotificationType.ItemShare,
+        level: NotificationLevel.Info,
+        title: 'Photos',
+        data: { ownerId: f.owner.id, count },
+      })
+      .execute();
+    expect((await f.only()).title).toBe('Photos');
+  });
+
+  it('takes a failure notice away once it works again, and tells the next failure', async () => {
+    const { sut, ctx } = setup();
+    const { user: admin } = await ctx.newUser({ isAdmin: true });
+    const auth = AuthFactory.create({ id: admin.id, isAdmin: true });
+    const notice = (dedupeKey: string) => ({
+      type: NotificationType.BackupFailed,
+      level: NotificationLevel.Error,
+      title: dedupeKey,
+      description: 'x',
+      dedupeKey,
+      dedupeDays: 1,
+    });
+    const titles = async () => (await sut.search(auth, {})).map(({ title }) => title).toSorted();
+    await sut.notifyAdmins(notice('cloud-backup:failed'));
+    await sut.notifyAdmins(notice('cloud-backup:drill:1'));
+    await sut.notifyAdmins(notice('cloud-backup:drill-failed'));
+    await sut.onAdminNoticeSettled({ dedupeKeys: ['cloud-backup:drill'] });
+    expect(await titles()).toEqual(['cloud-backup:failed']);
+    expect(ctx.getMock(WebsocketRepository).clientSend).toHaveBeenLastCalledWith(
+      'on_notification',
+      admin.id,
+      expect.anything(),
+    );
+    await sut.notifyAdmins(notice('cloud-backup:drill-failed'));
+    expect(await titles()).toEqual(['cloud-backup:drill-failed', 'cloud-backup:failed']);
   });
 
   it('hides what was said about a photo the receiver may no longer see', async () => {
@@ -570,9 +659,10 @@ describe('who a notification is from, its photos and words (FL-2491)', () => {
     const { id } = await f.only();
     await f.sut.delete(f.auth, id);
     await expect(f.sut.search(f.auth, {})).resolves.toEqual([]);
-    await expect(f.sut.restore(AuthFactory.create({ id: f.owner.id }), { ids: [id] })).rejects.toThrow();
+    await f.sut.restore(AuthFactory.create({ id: f.owner.id }), { ids: [id] });
     await expect(f.sut.search(f.auth, {})).resolves.toEqual([]);
-    await f.sut.restore(f.auth, { ids: [id] });
+    // one that is gone for good does not keep the others away
+    await f.sut.restore(f.auth, { ids: [randomUUID(), id] });
     expect((await f.only()).id).toBe(id);
   });
 });

@@ -41,6 +41,7 @@ import {
 } from 'src/enum.js';
 import { publishJobResult } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
+import { UNPAUSABLE_QUEUES } from 'src/utils/attention.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import {
@@ -671,6 +672,23 @@ export class QueueService extends BaseService {
     await this.recordPauseTimestamp(queueName, false);
     if (queueName !== SPOKEN_WORDS_WORK) {
       await this.eventRepository.emit('QueueResumed', { queue: queueName });
+    }
+  }
+
+  /**
+   * FL-2491: pauses everything that can pause, or resumes everything that is paused, finding spoken words included, so
+   * that whatever one page paused another page's "Resume all" starts again.
+   */
+  async updateAll(isPaused: boolean): Promise<void> {
+    const paused = await this.jobRepository.getPausedQueues();
+    const works: PausableWork[] = [
+      ...Object.values(QueueName).filter((name) => !UNPAUSABLE_QUEUES.has(name)),
+      SPOKEN_WORDS_WORK,
+    ];
+    for (const name of works) {
+      if (paused.has(name) !== isPaused) {
+        await (isPaused ? this.pauseManually(name) : this.resumeAndClearQuietHold(name));
+      }
     }
   }
 

@@ -61,6 +61,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const PHOTOS_SHOWN = 4;
 const PHOTO_CANDIDATES = 24;
 const DETAILED_NOTIFICATIONS = 200;
+const NOTIFICATIONS_WITH_PHOTOS = 30;
 const SESSION_DELETE_NOTIFY_DELAY_MS = 500;
 const SESSION_DELETE_DISCONNECT_DELAY_MS = 1500;
 const ALBUM_THUMBNAIL_CID = 'album-thumbnail';
@@ -87,7 +88,11 @@ const notificationFacts = ({ data }: NotificationDto) => {
     albumId: id('albumId'),
     activityId: id('activityId'),
     senderId: id('senderId') ?? id('ownerId'),
-    count: typeof facts.count === 'number' ? facts.count : undefined,
+    // whoever made the notification chose it, and it becomes a SQL limit
+    count:
+      typeof facts.count === 'number'
+        ? Math.trunc(Math.min(PHOTO_CANDIDATES, Math.max(0, facts.count)))
+        : PHOTO_CANDIDATES,
   };
 };
 
@@ -169,10 +174,12 @@ export class NotificationService extends BaseService {
     await this.notificationRepository.deleteAll(payload.ids);
   }
 
-  /** FL-2491: Undo after dismissing. */
+  /** FL-2491: Undo after dismissing. What was cleaned up for good since does not keep the rest away. */
   async restore(auth: AuthDto, payload: NotificationRestoreDto): Promise<void> {
-    await this.requireAccess({ auth, ids: payload.ids, permission: Permission.NotificationUpdate });
-    await this.notificationRepository.restoreAll(payload.ids);
+    const ids = await this.checkAccess({ auth, ids: payload.ids, permission: Permission.NotificationUpdate });
+    if (ids.size > 0) {
+      await this.notificationRepository.restoreAll([...ids]);
+    }
   }
 
   async get(auth: AuthDto, notificationId: string) {
@@ -188,8 +195,7 @@ export class NotificationService extends BaseService {
   async update(auth: AuthDto, notificationId: string, payload: NotificationUpdateDto) {
     await this.requireAccess({ auth, ids: [notificationId], permission: Permission.NotificationUpdate });
     const updated = await this.notificationRepository.update(notificationId, { readAt: payload.readAt });
-    const [detailed] = await this.withDetails(auth, [mapNotificationSummary(updated)]);
-    return detailed;
+    return mapNotificationSummary(updated);
   }
 
   /**
@@ -218,27 +224,27 @@ export class NotificationService extends BaseService {
         .filter(({ albumId }) => albums.has(albumId))
         .map((comment) => [comment.id, comment]),
     );
+    const sources = notifications.flatMap(({ id, type, createdAt }): PhotoSource[] => {
+      const fact = facts.get(id);
+      if (!fact || fact.activityId || (fact.albumId && !albums.has(fact.albumId))) {
+        return [];
+      }
+      const until = new Date(createdAt);
+      const window = { until, limit: PHOTO_CANDIDATES };
+      if (type === NotificationType.ItemShare) {
+        const since = new Date(until.getTime() - MINUTE_MS);
+        return fact.senderId ? [{ ...window, id, ownerId: fact.senderId, since, limit: fact.count }] : [];
+      }
+      if (!fact.albumId) {
+        return [];
+      }
+      // an invitation shows the album; "new photos" only what is new
+      const since = type === NotificationType.AlbumInvite ? new Date(0) : new Date(until.getTime() - HOUR_MS);
+      return [{ ...window, id, albumId: fact.albumId, since }];
+    });
     const candidates = await this.notificationRepository.getPhotoCandidates(
       auth.user.id,
-      notifications.flatMap(({ id, type, createdAt }): PhotoSource[] => {
-        const fact = facts.get(id);
-        if (!fact || fact.activityId || (fact.albumId && !albums.has(fact.albumId))) {
-          return [];
-        }
-        const until = new Date(createdAt);
-        const window = { until, limit: PHOTO_CANDIDATES };
-        if (type === NotificationType.ItemShare) {
-          const since = new Date(until.getTime() - MINUTE_MS);
-          const limit = Math.min(PHOTO_CANDIDATES, fact.count ?? PHOTO_CANDIDATES);
-          return fact.senderId ? [{ ...window, id, ownerId: fact.senderId, since, limit }] : [];
-        }
-        if (!fact.albumId) {
-          return [];
-        }
-        // an invitation shows the album; "new photos" only what is new
-        const since = type === NotificationType.AlbumInvite ? new Date(0) : new Date(until.getTime() - HOUR_MS);
-        return [{ ...window, id, albumId: fact.albumId, since }];
-      }),
+      sources.slice(0, NOTIFICATIONS_WITH_PHOTOS),
     );
     const commentRows = comments.values().toArray();
     const visible = await this.visiblePhotos(receiver, [
@@ -824,6 +830,18 @@ export class NotificationService extends BaseService {
       await this.notifyAdmins(notice);
     } catch (error) {
       this.logger.warn(`Unable to notify administrators (${notice.title}): ${error}`);
+    }
+  }
+
+  /** FL-2491: what these notices were about works again, so nobody has to put them away. */
+  @OnEvent({ name: 'AdminNoticeSettled' })
+  async onAdminNoticeSettled({ dedupeKeys }: ArgOf<'AdminNoticeSettled'>) {
+    try {
+      for (const { userId, ...notice } of await this.notificationRepository.settle(dedupeKeys)) {
+        this.websocketRepository.clientSend('on_notification', userId, mapNotification(notice));
+      }
+    } catch (error) {
+      this.logger.warn(`Unable to clear settled notifications: ${error}`);
     }
   }
 

@@ -2973,6 +2973,7 @@ export class CloudBackupService {
     const finishedAt = new Date().toISOString();
     const firstBackup = !run.metadata.lastSuccessAt;
     await this.recordRun(operation, result, 'completed');
+    this.settleNotices('cloud-backup:failed', 'cloud-backup:key-locked');
     // FL-1769: recorded complete here, so Cloud must never hear "failed" for this run: a step below that
     // throws is logged, and the run is reported as succeeded before the operation is closed
     run.progress.completed = true;
@@ -3353,6 +3354,8 @@ export class CloudBackupService {
           dedupeKey: `cloud-backup:verify:${operation.id}`,
           dedupeDays: 7,
         });
+      } else {
+        this.settleNotices('cloud-backup:verify');
       }
     } catch (error) {
       if (await this.failTask(operation, claimToken, error, 'Cloud backup check')) {
@@ -3619,6 +3622,7 @@ export class CloudBackupService {
     });
     if (outcome.result === 'passed') {
       await this.databaseBackup.recordDrillVerification(operation.id, operation.ownerId, finishedAt);
+      this.settleNotices('cloud-backup:drill');
     } else {
       const words = DRILL_FAILURE_WORDS[outcome.failedStep ?? 'fetch'];
       this.notify({
@@ -3695,6 +3699,9 @@ export class CloudBackupService {
         },
       }));
       await this.completeTask(operation, claimToken);
+      if (!dryRun) {
+        this.settleNotices('cloud-backup:prune');
+      }
     } catch (error) {
       await this.failTask(operation, claimToken, error, 'Cloud backup clean-up');
     }
@@ -3838,6 +3845,7 @@ export class CloudBackupService {
       }
       await this.recordRestore(operation, snapshot, done, 'completed');
       await this.completeTask(operation, claimToken);
+      this.settleNotices('cloud-backup:restore');
       this.logger.log(
         `Cloud backup restore ${operation.id} (${snapshot.scope}) finished: ${done.files} files, ${done.skipped} already in place, ${done.replaced} moved aside`,
       );
@@ -5552,6 +5560,13 @@ export class CloudBackupService {
         dedupeKey: `cloud-backup-attention/${notice.dedupeKey}`,
       })
       .catch((error) => this.logger.warn(`Could not notify administrators' devices: ${errorMessage(error)}`));
+  }
+
+  /** FL-2491: a run that succeeded takes the notices of the failed ones before it away. */
+  private settleNotices(...dedupeKeys: string[]) {
+    this.eventRepository
+      .emit('AdminNoticeSettled', { dedupeKeys })
+      .catch((error) => this.logger.warn(`Could not clear settled notices: ${errorMessage(error)}`));
   }
 
   /* ------------------------------------------------------------------ */
