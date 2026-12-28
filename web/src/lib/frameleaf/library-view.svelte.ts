@@ -1,13 +1,40 @@
 import { updateMyPreferences } from '@frameleaf/sdk';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { DEFAULT_LIBRARY_VIEW, libraryViewFrom, type LibraryViewOptions } from '$lib/frameleaf/library-view';
+import {
+  DEFAULT_LIBRARY_VIEW,
+  libraryViewFrom,
+  LOOK2_VIEW,
+  type LibraryViewOptions,
+  type Look2View,
+} from '$lib/frameleaf/library-view';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 
 /** Switches flipped one after another are saved together. */
 const SAVE_DELAY_MS = 400;
+export const LOOK2_VIEW_KEY = 'frameleaf-look2-view';
+const LOOK2_KEYS: ReadonlySet<string> = new Set(Object.keys(LOOK2_VIEW));
+
+/** The defaults the account knows: Star Cards and Everyday's scrubber are only ever kept on the device. */
+const ACCOUNT_DEFAULTS = Object.fromEntries(
+  Object.entries(DEFAULT_LIBRARY_VIEW).filter(([key]) => key !== 'starCards' && key !== 'everydayScrubber'),
+) as Partial<LibraryViewOptions>;
+
+const readLook2View = (): Look2View => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOOK2_VIEW_KEY) ?? '{}') as Record<string, unknown> | null;
+    const read = Object.entries(LOOK2_VIEW).map(([key, off]) => [
+      key,
+      typeof saved?.[key] === 'boolean' ? saved[key] : off,
+    ]);
+    return Object.fromEntries(read) as Look2View;
+  } catch {
+    return { ...LOOK2_VIEW };
+  }
+};
 
 /**
  * The Library View menu's choices for the signed-in account (FL-1398).
@@ -19,6 +46,8 @@ const SAVE_DELAY_MS = 400;
  */
 export class LibraryViewStore {
   #local = $state<Partial<LibraryViewOptions>>({});
+  /** 2.0's own switches, on this device (`LOOK2_VIEW`). */
+  #look2 = $state(readLook2View());
   #pending: Partial<LibraryViewOptions> = {};
   #timer: ReturnType<typeof setTimeout> | undefined;
   #inFlight: Promise<void> | undefined;
@@ -38,10 +67,27 @@ export class LibraryViewStore {
     return libraryViewFrom({
       ...(this.#account() && authManager.preferences.libraryView),
       ...this.#local,
+      ...(look.isV2 && this.#look2),
     });
   }
 
-  set(patch: Partial<LibraryViewOptions>) {
+  /** Keep the switches 2.0 has of its own on this device; what is left is the account's. */
+  #setLook2(patch: Partial<LibraryViewOptions>): Partial<LibraryViewOptions> {
+    const own = Object.entries(patch).filter(([key]) => LOOK2_KEYS.has(key));
+    this.#look2 = { ...this.#look2, ...(Object.fromEntries(own) as Partial<Look2View>) };
+    try {
+      localStorage.setItem(LOOK2_VIEW_KEY, JSON.stringify(this.#look2));
+    } catch {
+      // Private mode or a full quota: the choice lasts for this page only.
+    }
+    return Object.fromEntries(Object.entries(patch).filter(([key]) => !LOOK2_KEYS.has(key)));
+  }
+
+  set(change: Partial<LibraryViewOptions>) {
+    const patch = look.isV2 ? this.#setLook2(change) : change;
+    if (Object.keys(patch).length === 0) {
+      return;
+    }
     this.#local = { ...this.#local, ...patch };
     if (!this.#account()) {
       return;
@@ -57,7 +103,7 @@ export class LibraryViewStore {
    */
   reset() {
     const { quickFilterButtons } = this.value;
-    this.set({ ...DEFAULT_LIBRARY_VIEW, quickFilterButtons });
+    this.set({ ...ACCOUNT_DEFAULTS, quickFilterButtons, ...(look.isV2 && LOOK2_VIEW) });
   }
 
   /** Drop unsaved overrides and timers when the signed-in account changes or signs out. */

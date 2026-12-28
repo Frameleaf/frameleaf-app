@@ -3,6 +3,7 @@ import { Kysely } from 'kysely';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import {
   EverywhereSearchDto,
   LargeAssetSearchDto,
@@ -72,6 +73,7 @@ const mulberry32 = (seed: number) => () => {
 
 let db: Kysely<DB>;
 beforeAll(async () => {
+  StorageCore.setMediaLocation('/data');
   db = await getKyselyDB();
 });
 afterAll(async () => {
@@ -111,7 +113,7 @@ const ACTORS = [
 ] as const;
 type Actor = (typeof ACTORS)[number];
 
-/** A library whose every item carries its own file name, city and camera make as evidence. */
+/** A library whose every item carries its own file name, city, camera make and folder as evidence. */
 const library = async (ctx: Context) => {
   const tag = randomUUID().slice(0, 8);
   const { user: owner } = await ctx.newUser();
@@ -126,8 +128,9 @@ const library = async (ctx: Context) => {
     dto: Parameters<Context['newAsset']>[0] = {},
     lock?: AssetLockReason,
   ) => {
-    const evidence = [`fz-${label}-${tag}.jpg`, `City-${label}-${tag}`, `Make-${label}-${tag}`];
-    const { asset } = await ctx.newAsset({ ownerId, originalFileName: evidence[0], ...dto });
+    const evidence = [`fz-${label}-${tag}.jpg`, `City-${label}-${tag}`, `Make-${label}-${tag}`, `Dir-${label}-${tag}`];
+    const originalPath = `/data/library/${ownerId}/${evidence[3]}/${evidence[0]}`;
+    const { asset } = await ctx.newAsset({ ownerId, originalFileName: evidence[0], originalPath, ...dto });
     await ctx.newExif({
       assetId: asset.id,
       city: evidence[1],
@@ -362,12 +365,13 @@ describe('search privacy fuzz (FL-137 QA-101)', () => {
       expect(facets.total, `facets total ${context}`).toBe(statistics.value.total);
       expect(histogram.total, `histogram total ${context}`).toBe(statistics.value.total);
 
-      // Search Everywhere (FL-2483): every item has "fz" in its file name and "City" as its place, "Make" as its camera.
+      // Search Everywhere (FL-2483): every item has "fz" in its file name and "City" as its place, "Make" as its camera
+      // and "Dir" as its folder.
       if (actor !== 'link') {
         const found = new Set<string>();
         let after: string | undefined;
         let total: number;
-        const query = gen.pick(['fz-', 'City', 'Make', 'fz City']);
+        const query = gen.pick(['fz-', 'City', 'Make', 'Dir-', 'fz City']);
         do {
           const everywhere = await sut.searchEverywhere(
             auth,

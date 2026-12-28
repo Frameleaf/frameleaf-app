@@ -155,7 +155,7 @@ export class SearchController {
   @Endpoint({
     summary: 'Search everywhere',
     description:
-      'Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.',
+      'Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names and folders, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.',
     history: new HistoryBuilder().added('v3.5.0').alpha('v3.5.0'),
   })
   searchEverywhere(@Auth() auth: AuthDto, @Body() body: EverywhereSearchDto): Promise<EverywhereSearchResponseDto> {

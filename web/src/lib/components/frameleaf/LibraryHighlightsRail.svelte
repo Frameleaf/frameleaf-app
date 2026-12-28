@@ -28,6 +28,7 @@
   } from '$lib/frameleaf/memory-intelligence';
   import { memoryOverlineKey, memoryPreviewMotion, memoryMotionStyle } from '$lib/frameleaf/memory-engine';
   import { memoryOccasion, memoryStoryKind, occasionOverlineKey } from '$lib/frameleaf/memory-stories';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { LoadedMemory } from '$lib/managers/memory-manager.svelte';
@@ -62,7 +63,10 @@
     }
   };
 
-  let collapsed = $state(readCollapsed());
+  /** 2.0 draws the row alone: View hides it and the sidebar has Memories (FL-2482). */
+  const Arrows = $derived(look.shell?.RowArrows);
+  let folded = $state(readCollapsed());
+  const collapsed = $derived(folded && !Arrows);
   let track = $state<HTMLElement>();
 
   const autoMoviesEnabled = $derived(
@@ -74,8 +78,8 @@
   const highlights = $derived(pickLibraryHighlights(memories, 8));
 
   const toggleCollapsed = () => {
-    collapsed = !collapsed;
-    writeCollapsed(collapsed);
+    folded = !folded;
+    writeCollapsed(folded);
   };
 
   const scrollTrack = (direction: -1 | 1) => {
@@ -131,30 +135,34 @@
         </a>
       </div>
     {:else}
-      <div class="fl-hl-header">
-        <div class="fl-hl-heading">
-          <span class="fl-hl-spark" aria-hidden="true"><Icon icon={mdiCreation} size="16" /></span>
-          <h2>{$t('frameleaf_library_highlights_title')}</h2>
-          <span class="fl-hl-sub">
-            {$t('frameleaf_library_highlights_story_count', { values: { count: highlights.length } })}
-          </span>
+      {#if !Arrows}
+        <div class="fl-hl-header">
+          <div class="fl-hl-heading">
+            <span class="fl-hl-spark" aria-hidden="true"><Icon icon={mdiCreation} size="16" /></span>
+            <h2>{$t('frameleaf_library_highlights_title')}</h2>
+            <span class="fl-hl-sub">
+              {$t('frameleaf_library_highlights_story_count', { values: { count: highlights.length } })}
+            </span>
+          </div>
+          <div class="fl-hl-actions">
+            <button type="button" class="fl-hl-btn" aria-expanded="true" onclick={toggleCollapsed}>
+              <Icon icon={mdiChevronUp} size="16" aria-hidden="true" />
+              {$t('frameleaf_library_highlights_collapse')}
+            </button>
+            <a class="fl-hl-all" href={Route.memories()}>
+              {$t('frameleaf_library_highlights_see_all')}
+              <Icon icon={mdiChevronRight} size="15" aria-hidden="true" />
+            </a>
+          </div>
         </div>
-        <div class="fl-hl-actions">
-          <button type="button" class="fl-hl-btn" aria-expanded="true" onclick={toggleCollapsed}>
-            <Icon icon={mdiChevronUp} size="16" aria-hidden="true" />
-            {$t('frameleaf_library_highlights_collapse')}
-          </button>
-          <a class="fl-hl-all" href={Route.memories()}>
-            {$t('frameleaf_library_highlights_see_all')}
-            <Icon icon={mdiChevronRight} size="15" aria-hidden="true" />
-          </a>
-        </div>
-      </div>
+      {/if}
 
-      <div class="fl-hl-stage">
-        <button type="button" class="fl-hl-nav is-prev" aria-label={$t('previous')} onclick={() => scrollTrack(-1)}>
-          <Icon icon={mdiChevronLeft} size="20" aria-hidden="true" />
-        </button>
+      <div class="fl-hl-stage" class:fl2-arrow-row={!!Arrows}>
+        {#if !Arrows}
+          <button type="button" class="fl-hl-nav is-prev" aria-label={$t('previous')} onclick={() => scrollTrack(-1)}>
+            <Icon icon={mdiChevronLeft} size="20" aria-hidden="true" />
+          </button>
+        {/if}
 
         <div class="fl-hl-rail" bind:this={track}>
           {#each highlights as item, index (item.memory.id)}
@@ -260,9 +268,13 @@
           {/each}
         </div>
 
-        <button type="button" class="fl-hl-nav is-next" aria-label={$t('next')} onclick={() => scrollTrack(1)}>
-          <Icon icon={mdiChevronRight} size="20" aria-hidden="true" />
-        </button>
+        {#if Arrows}
+          <Arrows row={track} />
+        {:else}
+          <button type="button" class="fl-hl-nav is-next" aria-label={$t('next')} onclick={() => scrollTrack(1)}>
+            <Icon icon={mdiChevronRight} size="20" aria-hidden="true" />
+          </button>
+        {/if}
       </div>
     {/if}
   </section>

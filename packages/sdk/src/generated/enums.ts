@@ -4067,16 +4067,6 @@ export enum LivePhotoMatchConfidence {
   Low = "low",
 }
 
-export enum MapMeasuredFrom {
-  Home = "home",
-  MostPhotos = "most-photos",
-}
-
-export enum MapPlaceStopRelation {
-  At = "at",
-  Near = "near",
-}
-
 export enum MediaConnectionStatus {
   Connected = "connected",
   Expired = "expired",
@@ -5973,7 +5963,7 @@ export enum SearchAskMode {
   Metadata = "metadata",
 }
 
-/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits */
+/** Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names and the folders the files are in, descriptions, or the camera, lens and credits */
 export enum SearchMatchKind {
   Shows = "shows",
   Names = "names",

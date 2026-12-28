@@ -69130,7 +69130,7 @@
     },
     "/search/everywhere": {
       "post": {
-        "description": "Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.",
+        "description": "Look for words in what photos show, the names of people and pets, places, text in photos, spoken words, file names and folders, descriptions, and cameras and credits at once. Each photo comes back once, with every reason it matched. A kind that is turned off or does not answer is left out and named; the others still answer.",
         "operationId": "searchEverywhere",
         "parameters": [],
         "requestBody": {
@@ -132517,7 +132517,7 @@
             "description": "Without a `visibility` condition, Timeline and Archive are searched; without a `trashedAt` condition, the trash is left out"
           },
           "foundIn": {
-            "description": "Return only photos found in one of these. Counts are still given for every kind",
+            "description": "Return only photos found in one of these; `fileName` includes the folders the files are in. Counts are still given for every kind",
             "items": {
               "$ref": "#/components/schemas/SearchMatchKind"
             },
@@ -198435,6 +198435,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "folder": {
+            "description": "File names: the folder the words were found in, when they were not in the file name",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/components/schemas/SearchMatchKind"
           },
@@ -198455,7 +198459,7 @@
         "type": "object"
       },
       "SearchMatchKind": {
-        "description": "Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names, descriptions, or the camera, lens and credits",
+        "description": "Where a search found its words: what a photo shows, the names of people and pets, places, text in photos, spoken words, file names and the folders the files are in, descriptions, or the camera, lens and credits",
         "enum": [
           "shows",
           "names",

@@ -1,0 +1,706 @@
+/*
+ * Frameleaf 2.0's Library (FL-2482): the cover, the one row above the photos, what opens from it, the memories
+ * row, and the photos themselves. Loaded with look2-shell.ts, so the classic look never downloads it. LibraryView
+ * says it is drawing 2.0 with `data-look2`; a public page and a picking step never do.
+ */
+.fl2-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Cover ---- */
+.fl2-cover {
+  position: fixed;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 560px;
+  pointer-events: none;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+/* Three quiet shades keep the words readable: under the top bar, under the sidebar, and into the page. */
+.fl2-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--fl-canvas) 92%, transparent) 150px, transparent 420px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--fl-canvas) 78%, transparent), transparent 130px),
+    linear-gradient(
+      to top,
+      var(--fl-canvas) 4%,
+      color-mix(in srgb, var(--fl-canvas) 62%, transparent) 34%,
+      transparent 66%
+    );
+}
+[dir='rtl'] .fl2-cover::after {
+  scale: -1 1;
+}
+/* What stands over the photo lets it through; it is gone by the time the photos reach the top bar. */
+:root[data-look='2'][data-fl-cover] :is(body, .frameleaf.fl-topbar, .fl-library) {
+  background: none;
+}
+@media (min-width: 850px) {
+  :root[data-look='2'][data-fl-cover] #sidebar.frameleaf {
+    background: none;
+  }
+}
+.fl2-cover-title {
+  padding: var(--fl-space-6) var(--fl2-inset) 0;
+
+  h1 {
+    margin: 0;
+    font-size: var(--fl-font-display);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  p {
+    margin: var(--fl-space-3h) 0 0;
+    font-size: 17px;
+    font-weight: 500;
+  }
+}
+.fl2-cover-title.has-picture {
+  padding-top: 190px; /* fl-tokens-allow: the cover's open space above its title */
+
+  h1 {
+    font-size: clamp(52px, 7.4vw, 104px);
+    line-height: 0.95;
+    letter-spacing: -0.045em;
+  }
+}
+
+/* ---- The row above the photos ---- */
+.fl-library[data-look2] {
+  --fl2-inset: 0px;
+
+  .fl-library-toolbar {
+    padding-inline: 0;
+  }
+  .fl-library-toolbar::before {
+    content: none;
+  }
+}
+/* The page's gutter, less what the photo area already leaves at its sides. */
+.fl-library[data-look2][data-page-level] .fl-timeline {
+  --fl2-inset: calc(var(--fl-gutter) - var(--fl-library-gutter-start, 0px));
+}
+.fl-library[data-look2='everyday'].has-sticky-toolbar .fl-library-toolbar.fl-library-toolbar {
+  position: relative;
+}
+.fl-library[data-look2='advanced'] .fl-library-toolbar {
+  margin-inline: calc(-1 * var(--fl-library-gutter-start, 0px)) calc(-1 * var(--fl-library-gutter-end, 0px));
+  background: color-mix(in srgb, var(--fl-canvas) 94%, transparent);
+}
+.fl2-library-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-height: 60px;
+  padding-block: var(--fl-space-1h);
+}
+.fl-library[data-page-level] .fl2-library-row {
+  /* Its last control's icon, not its padding, ends on the gutter. */
+  padding-inline: var(--fl-gutter) calc(var(--fl-gutter) - var(--fl-space-2h));
+}
+.fl2-library-row.is-everyday {
+  justify-content: flex-end;
+}
+/* On the cover the row shares the line with the date. */
+.fl2-cover-title.has-picture + .fl-library-toolbar {
+  margin-block-start: -42px; /* fl-tokens-allow: lifts the row onto the date's line */
+  pointer-events: none;
+
+  .fl2-library-row > * {
+    pointer-events: auto;
+  }
+}
+.fl2-bar-title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--fl-space-2h);
+  min-width: 0;
+
+  h1 {
+    margin: 0;
+    overflow: hidden;
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.fl2-page-title {
+  margin: 0;
+  padding: var(--fl-space-3) var(--fl2-inset);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.fl2-bar-count {
+  flex: none;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fl2-library-row.is-everyday > .fl2-bar-count {
+  margin-inline-end: auto;
+}
+.fl2-layouts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline-end: var(--fl-space-2);
+  border-inline-end: 1px solid var(--fl-border);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    min-width: 36px;
+    height: 40px;
+    justify-content: center;
+    padding: 0 var(--fl-space-2);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: none;
+    color: var(--fl-muted);
+    font: inherit;
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover {
+    color: var(--fl-text);
+  }
+  button[aria-pressed='true'] {
+    color: var(--fl-accent);
+  }
+}
+.fl2-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--fl-space-half);
+}
+.fl2-tool.fl2-tool,
+.fl2-tools .fl-tool.fl-view-button,
+.fl2-tools .fl-slot-more .fl-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fl-space-1h);
+  min-width: 40px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 var(--fl-space-2h);
+  border: 0;
+  border-radius: var(--fl-shape-chip);
+  background: none;
+  color: var(--fl-text);
+  font: inherit;
+  font-size: var(--fl-font-size);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* View needs no arrow beside the other plain words. */
+.fl2-tools .fl-view-button > svg:last-of-type {
+  display: none;
+}
+.fl2-tool.fl2-tool:hover:not(:disabled),
+.fl2-tools .fl-view-button:hover,
+.fl2-tools .fl-slot-more .fl-control:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--fl-text) 12%, transparent);
+}
+.fl2-tool.fl2-tool.is-on,
+.fl2-tools .fl-view-button.is-open {
+  background: color-mix(in srgb, var(--fl-accent) 26%, transparent);
+}
+.fl2-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fl2-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--fl-space-1);
+  border-radius: var(--fl-radius-pill);
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+  font-size: var(--fl-font-micro);
+  font-weight: 600;
+}
+/* Sort is its icon; the browser's own list opens over it. */
+.fl2-sort.fl2-sort {
+  position: relative;
+  padding: 0;
+
+  select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-height: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+}
+.fl2-sort:has(select:focus-visible) {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}
+.fl-library[data-look2] .fl-grouping-modes {
+  flex: none;
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-control-track);
+  box-shadow: none;
+}
+.fl-library[data-look2] :is(.fl-grouping-modes::before, .fl-grouping-modes button) {
+  border-radius: var(--fl-shape-button);
+}
+/* What the page itself has to say, under its row. */
+.fl2-notes {
+  padding-inline: var(--fl2-inset);
+}
+.fl2-notes:has(> *) {
+  display: grid;
+  gap: var(--fl-space-3);
+  padding-block-end: var(--fl-space-3);
+
+  > *:not(#fl2) {
+    margin-block: 0;
+  }
+}
+.fl2-notes:not(:has(> *)) {
+  display: none;
+}
+
+/* ---- What opens from the row ---- */
+.fl2-pop {
+  position: fixed;
+  z-index: var(--fl-z-menu);
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: var(--fl-space-1h);
+  overflow: auto;
+  outline: none;
+}
+.fl2-pop,
+:root[data-look='2'] .fl-view-menu {
+  border: 1px solid var(--fl-border);
+  border-radius: 18px 18px 18px 6px;
+  background: var(--fl-overlay);
+  color: var(--fl-text);
+  box-shadow: var(--fl-shadow-2);
+}
+.fl2-pop section,
+.fl2-pop.fl2-pop .fl-quick-filters {
+  display: block;
+  margin: 0;
+  padding: var(--fl-space-2h) var(--fl-space-3);
+}
+.fl2-pop h3,
+:root[data-look='2'] .fl-view-menu.is-full h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 var(--fl-space-2);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.fl2-pop h3 button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fl-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.fl2-chips,
+.fl2-pop.fl2-pop .fl-quick-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-1h);
+  overflow: visible;
+}
+.fl2-pop.fl2-pop .fl-quick-chip {
+  min-height: 34px;
+  padding: 0 var(--fl-space-3);
+  border: 0;
+  border-radius: var(--fl-shape-chip);
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font-size: var(--fl-font-callout);
+}
+.fl2-pop.fl2-pop .fl-quick-chip:hover {
+  background: var(--fl-hover);
+}
+.fl2-pop.fl2-pop .fl-quick-chip.is-on {
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+  font-weight: 600;
+}
+.fl2-filter-by > button {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+  width: 100%;
+  min-height: 38px;
+  padding: 0 var(--fl-space-2h);
+  border: 0;
+  border-radius: var(--fl-radius-control);
+  background: none;
+  color: var(--fl-text);
+  font: inherit;
+  font-size: var(--fl-font-size);
+  text-align: start;
+  cursor: pointer;
+
+  > span {
+    flex: 1;
+  }
+}
+.fl2-filter-by > button:hover {
+  background: var(--fl-hover);
+}
+.fl2-view-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-3);
+  width: 100%;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fl-text);
+  font: inherit;
+  font-size: var(--fl-font-small);
+  cursor: pointer;
+
+  > span {
+    white-space: nowrap;
+  }
+  select {
+    width: auto;
+    max-width: 170px;
+    min-height: 32px;
+    height: 32px;
+    padding-block: 0;
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background-color: var(--fl-raised);
+    color: var(--fl-text);
+    font: inherit;
+    font-weight: 600;
+  }
+}
+:root[data-look='2'] .fl-view-segmented {
+  display: flex;
+  padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-control-track);
+  box-shadow: none;
+
+  button {
+    min-height: 28px;
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    color: var(--fl-muted);
+    font: inherit;
+    font-size: var(--fl-font-small);
+    cursor: pointer;
+  }
+  button[aria-pressed='true'] {
+    background: var(--fl-control-thumb);
+    box-shadow: none;
+    color: var(--fl-canvas);
+  }
+}
+
+/* ---- Memories ---- */
+.fl2-arrow-row {
+  position: relative;
+}
+.fl2-row-arrow {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% - 22px);
+  display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fl-radius-pill);
+  background: color-mix(in srgb, var(--fl-canvas) 88%, transparent);
+  color: var(--fl-text);
+  box-shadow: var(--fl-shadow-2);
+  opacity: 0;
+  transition: opacity var(--fl-motion-fast) var(--fl-ease);
+  cursor: pointer;
+}
+.fl2-row-arrow.is-back {
+  inset-inline-start: 10px;
+}
+.fl2-row-arrow.is-more {
+  inset-inline-end: 14px;
+}
+.fl2-row-arrow:hover {
+  background: var(--fl-canvas);
+}
+[dir='rtl'] .fl2-row-arrow svg {
+  scale: -1 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .fl2-row-arrow {
+    display: grid;
+  }
+  .fl2-arrow-row:hover .fl2-row-arrow {
+    opacity: 1;
+  }
+  /* At the end the arrow dims and stays until the pointer leaves it, so one click too many can't open a memory. */
+  .fl2-arrow-row:hover .fl2-row-arrow:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .fl2-row-arrow:disabled:not(:hover) {
+    display: none;
+  }
+}
+.fl-library[data-look2] .fl-hl {
+  margin-block: 0;
+  padding: 26px 0; /* fl-tokens-allow: the memories row's room between the cover and the photos */
+
+  .fl-hl-rail {
+    gap: var(--fl-space-2h);
+    padding: 0 var(--fl2-inset);
+    scroll-padding-inline: var(--fl2-inset);
+  }
+  .fl-hl-card,
+  .fl-hl-card.is-lead {
+    flex: 0 0 232px;
+    height: 168px;
+    border-radius: var(--fl-shape-card);
+    /* Each photo fades over black by itself: a dark layer on top leaves bright specks at the round corners. */
+    background: #000; /* fl-tokens-allow: what the photo fades into, in both themes */
+    overflow: hidden;
+  }
+  .fl-hl-card.is-lead {
+    flex-basis: 340px;
+  }
+  .fl-hl-card-link {
+    border-radius: inherit;
+  }
+  .fl-hl-img.is-single,
+  .fl-hl-triptych {
+    -webkit-mask-image: linear-gradient(rgb(0 0 0 / 95%) 32%, rgb(0 0 0 / 38%) 62%, rgb(0 0 0 / 10%));
+    mask-image: linear-gradient(rgb(0 0 0 / 95%) 32%, rgb(0 0 0 / 38%) 62%, rgb(0 0 0 / 10%));
+  }
+  :is(.fl-hl-shade, .fl-hl-badge, .fl-hl-overline, .fl-hl-play) {
+    display: none;
+  }
+  .fl-hl-copy.fl-hl-copy {
+    inset-inline: var(--fl-space-3);
+    inset-block-end: var(--fl-space-2h);
+  }
+  .fl-hl-card .fl-hl-copy strong {
+    font-size: 16px;
+    font-weight: 650;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  .fl-hl-copy small {
+    font-size: var(--fl-font-callout);
+  }
+  .fl-hl-studio {
+    opacity: 0;
+  }
+  .fl-hl-card:is(:hover, :focus-within) .fl-hl-studio {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .fl-hl-studio {
+      opacity: 1;
+    }
+  }
+}
+
+/* ---- Photos ---- */
+.fl-library[data-look2] {
+  .fl-tile,
+  .fl-tile.has-caption .fl-tile-open {
+    border-radius: 0;
+  }
+  /* The day's name and what is above and below the photos keep the page's gutter. */
+  .fl-group-header,
+  .fl-tl-cards,
+  .fl-timeline-bottom > div {
+    padding-inline: var(--fl2-inset);
+  }
+  /* The day's name starts at the page's edge, so the circle that picks the whole day follows it. */
+  .fl-group-header .fl-group-select {
+    order: 1;
+  }
+  .fl-group-header.is-stacked {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    & h2 {
+      grid-column: 1;
+    }
+    & .fl-group-count {
+      grid-column: 2;
+    }
+    & .fl-group-select {
+      grid-column: 3;
+    }
+    & .fl-group-places,
+    & .fl-group-flag {
+      grid-column: 1 / 3;
+    }
+  }
+  .fl-grouping.is-in-header.is-in-header {
+    margin: 0;
+  }
+  .fl-dates-notice.fl-dates-notice {
+    margin: 0 var(--fl2-inset) var(--fl-space-3);
+  }
+  /* A video's length always shows, whatever else is off. */
+  .fl-tile .fl-badge.fl-badge-duration {
+    display: inline-flex;
+  }
+  /* Work: the photo alone. Its stars come up when you point at it, reach it or pick it. */
+  @media (hover: hover) {
+    .fl-tile[data-layout='work']:not(:hover, :focus-within, .is-selected) .fl-tile-rating {
+      opacity: 0;
+    }
+  }
+  .fl-library-panel {
+    border-inline-start: 0;
+  }
+}
+@media (min-width: 1280px) {
+  .fl-library[data-look2] .fl-library-panel {
+    flex-basis: 360px;
+  }
+}
+/* Star Cards, from Work's View menu: every photo whole, on a card, with its stars under it. */
+.fl-library[data-star-cards] .fl-tile[data-layout='work'] {
+  background: var(--fl-panel);
+
+  .fl-tile-open {
+    background: none;
+  }
+  .fl-tile-image {
+    background: none;
+    object-fit: contain;
+  }
+  .fl-tile-media {
+    inset: var(--fl-space-2h) var(--fl-space-2h) 0;
+  }
+  .fl-tile-caption {
+    padding-inline: var(--fl-space-2h);
+  }
+}
+.fl-library[data-star-cards] .fl-tile[data-layout='work'].is-selected {
+  background: var(--fl-hover);
+}
+.fl-tile-stars {
+  display: inline-flex;
+  flex: none;
+}
+
+/* ---- Documents, Wildlife and the closed Locked page: the same quiet head, without lines or bands ---- */
+:root[data-look='2'] {
+  .frameleaf :is(.doc-head, .wild-head)::after,
+  .frameleaf :is(.doc-toolbar, .wild-toolbar)::before {
+    border-bottom: 0;
+  }
+  .frameleaf :is(.doc-toolbar, .wild-toolbar)::before {
+    background: color-mix(in srgb, var(--fl-canvas) 94%, transparent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .fl-locked-gate .fl-locked-gate-header {
+    border-bottom: 0;
+  }
+  /* One layout is no choice. */
+  .fl-locked-gate .fl-locked-gate-layouts {
+    display: none;
+  }
+}
+
+/* ---- Narrower ---- */
+@container fl-timeline (max-width: 860px) {
+  .fl2-bar-title {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+@container fl-timeline (max-width: 700px) {
+  .fl2-library-row .fl2-tool-label {
+    display: none;
+  }
+  .fl2-tools .fl-tool.fl-view-button {
+    width: 40px;
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 700px) {
+  .fl-library[data-look2='advanced'] .fl2-library-row {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .fl2-bar-title.fl2-bar-title {
+    flex: 1 0 100%;
+    flex-direction: row;
+    gap: var(--fl-space-2h);
+  }
+  .fl2-layouts {
+    margin-inline: calc(-1 * var(--fl-space-2)) auto;
+    border: 0;
+  }
+  .fl2-layouts button {
+    min-width: 40px;
+  }
+  .fl2-cover {
+    height: 440px;
+  }
+  .fl2-cover-title.has-picture {
+    padding-top: 150px; /* fl-tokens-allow: the cover's open space above its title */
+  }
+  .fl2-cover-title.has-picture + .fl-library-toolbar {
+    margin-block-start: 0;
+  }
+}
+@media (pointer: coarse) {
+  .fl2-pop.fl2-pop .fl-quick-chip,
+  .fl2-filter-by > button,
+  .fl2-view-row,
+  .fl2-view-row select {
+    min-height: 44px;
+  }
+}

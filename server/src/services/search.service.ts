@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { LRUMap } from 'mnemonist';
+import { resolve } from 'node:path';
 import type { SystemConfig } from 'src/config.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { PhoneModelStream } from 'src/repositories/machine-learning.repository.js';
@@ -12,6 +13,7 @@ import type {
   SearchFacetOptions,
   SearchFacetResult,
 } from 'src/repositories/search.repository.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { type AssetMapOptions, AssetResponseDto, type MapAsset, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { PersonResponseDto, mapPerson } from 'src/dtos/person.dto.js';
 import {
@@ -877,6 +879,7 @@ export class SearchService extends BaseService {
 
     const hits: EverywhereHits = {
       words: dto.query,
+      mediaLocation: resolve(StorageCore.getMediaLocation()),
       shows: shows.found?.hits ?? [],
       closeUpTo: shows.found?.closeUpTo ?? null,
       spoken: spoken.found?.ids ?? [],
@@ -947,7 +950,7 @@ export class SearchService extends BaseService {
           return said.get(id) ?? {};
         }
         case SearchMatchKind.FileName: {
-          return { text: fileName };
+          return { text: fileName, folder: row?.folder?.replaceAll(/^\/|\/$/g, '') || undefined };
         }
         case SearchMatchKind.Description: {
           return { text: row?.description ? textExcerpt(row.description, terms) : undefined };
@@ -1076,7 +1079,7 @@ export class SearchService extends BaseService {
 
   private readonly placeNameReads = costReusedRead(() => this.searchRepository.getPlaceNames());
 
-  /** Cities, provinces and countries, parks and attractions, and the viewer's own places, by any name shown for them. */
+  /** Communities, cities, provinces and countries, parks and attractions, and the viewer's own places, by any name shown for them. */
   private async findPlaces(auth: AuthDto, terms: string[], withLandmarks: boolean) {
     const language = await this.getPlaceNameLanguage(auth);
     const [written, landmarks, userPlaces] = await Promise.all([
@@ -1090,7 +1093,10 @@ export class SearchService extends BaseService {
       found: {
         names: written.flatMap((place) => {
           const local = localized.get(place.id);
-          const names = PLACE_NAME_COLUMNS.flatMap((column) => [local?.[column], place[column]]);
+          const names = PLACE_NAME_COLUMNS.flatMap((column) => [
+            column === 'community' ? null : local?.[column],
+            place[column],
+          ]);
           return namesMatch(terms, ...names) ? [{ ...place, label: matchedName(terms, names) }] : [];
         }),
         landmarks: landmarks.flatMap(({ id, name, localName }) =>

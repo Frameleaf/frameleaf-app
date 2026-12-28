@@ -35,7 +35,7 @@
   import { ProjectionType } from '$lib/constants';
   import { durableBulkTracker } from '$lib/frameleaf/durable-bulk-tracker.svelte';
   import { formatLuxon } from '$lib/frameleaf/date-format';
-  import type { TileLayout } from '$lib/frameleaf/library-grid';
+  import { STAR_CARD_HEIGHT, type TileLayout } from '$lib/frameleaf/library-grid';
   import type { TileQuickActions } from '$lib/frameleaf/tile-actions';
   import { lockBadgeLabelKey } from '$lib/frameleaf/locked-view';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
@@ -64,6 +64,7 @@
     mdiPlay,
     mdiShieldLockOutline,
     mdiStar,
+    mdiStarOutline,
   } from '@mdi/js';
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { DateTime } from 'luxon';
@@ -235,10 +236,15 @@
   // Production stores durations in milliseconds on the timeline model, as the upstream thumbnail does.
   const durationSeconds = $derived(asset.duration ? Number(asset.duration) / 1000 : 0);
   const stars = $derived(typeof rating === 'number' ? rating : typeof asset.rating === 'number' ? asset.rating : 0);
+  /** 2.0's Star Cards (FL-2482): the stars stand under the photo instead of on it. */
+  const starCard = $derived(layout === 'work' && captionHeight === STAR_CARD_HEIGHT);
   // Browse never shows ratings and Work always does (September 24); in the Timeline they are chrome,
   // not content, and show on hover or while the item is selected, unless "Star rating" keeps them on.
   const showRating = $derived(
-    stars !== 0 && layout !== 'browse' && (layout === 'work' || badges.rating || hovered || selected || !!previewMode),
+    stars !== 0 &&
+      !(starCard && stars > 0) &&
+      layout !== 'browse' &&
+      (layout === 'work' || badges.rating || hovered || selected || !!previewMode),
   );
   const title = $derived($getAltText(asset));
   const withCaption = $derived(layout !== 'list' && captionHeight > 0);
@@ -603,7 +609,7 @@
       <!-- A photo that can't be shown says so along the bottom of the tile, where the badges would be. -->
       <span class="fl-tile-badges" hidden={cantShow && imageFailed}>
         {#if asset.isVideo && badges.duration}
-          <span class="fl-badge">
+          <span class="fl-badge fl-badge-duration">
             <Icon icon={mdiPlay} size="12" />
             <!-- FL-1409: no "0:00" until the video's length is known. -->
             {#if durationSeconds > 0}{durationLabel(durationSeconds)}{/if}
@@ -777,6 +783,17 @@
   {#if withCaption}
     <!-- Template `.at-caption`: the name and the capture time, inset from the tile edges. -->
     <div class="fl-tile-caption" class:is-time-only={!captionName} style:height="{captionHeight}px">
+      {#if starCard}
+        <span
+          class="fl-tile-stars"
+          role="img"
+          aria-label={$t('frameleaf_library_rating_stars', { values: { count: Math.max(0, stars) } })}
+        >
+          {#each { length: 5 } as _, index (index)}
+            <Icon icon={index < stars ? mdiStar : mdiStarOutline} size="14" />
+          {/each}
+        </span>
+      {/if}
       {#if captionName}
         <span title={captionName}>{captionName}</span>
       {/if}
