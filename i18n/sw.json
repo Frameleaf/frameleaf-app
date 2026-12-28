@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} amefichwa kwenye ukurasa wa Watu. Picha zake zinabaki kwenye maktaba.",
   "frameleaf_people_hidden_from_people": "Waliofichwa kutoka Watu",
   "frameleaf_people_hidden_status": "{name} amefichwa.",
-  "frameleaf_people_hidden_total": "{count, plural, one {# imefichwa} other {# zimefichwa}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} imefichwa} other {{count, number} zimefichwa}}",
   "frameleaf_people_hide": "Ficha",
   "frameleaf_people_hide_hidden": "Ficha waliofichwa",
   "frameleaf_people_hide_selected": "{count, plural, =0 {Ficha} other {Ficha #}}",

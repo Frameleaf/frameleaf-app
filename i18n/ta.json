@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "நபர்கள் பக்கத்திலிருந்து {name} மறைக்கப்பட்டுள்ளார். அவர்களின் புகைப்படங்கள் நூலகத்தில் இருக்கும்.",
   "frameleaf_people_hidden_from_people": "நபர்கள் பக்கத்திலிருந்து மறைக்கப்பட்டது",
   "frameleaf_people_hidden_status": "{name} மறைக்கப்பட்டுள்ளார்.",
-  "frameleaf_people_hidden_total": "{count, plural, one {# மறைக்கப்பட்டது} other {# மறைக்கப்பட்டவை}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} மறைக்கப்பட்டது} other {{count, number} மறைக்கப்பட்டவை}}",
   "frameleaf_people_hide": "மறை",
   "frameleaf_people_hide_hidden": "மறைக்கப்பட்டதை மறை",
   "frameleaf_people_hide_selected": "{count, plural, =0 {மறை} other {#-ஐ மறை}}",

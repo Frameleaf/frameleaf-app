@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} को लोग पृष्ठ से छिपा दिया गया है। उनकी फ़ोटो लाइब्रेरी में बनी रहेंगी।",
   "frameleaf_people_hidden_from_people": "लोग पृष्ठ से छिपाया गया",
   "frameleaf_people_hidden_status": "{name} छिपे हुए हैं।",
-  "frameleaf_people_hidden_total": "{count, plural, one {# छिपा हुआ} other {# छिपे हुए}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} छिपा हुआ} other {{count, number} छिपे हुए}}",
   "frameleaf_people_hide": "छिपाएँ",
   "frameleaf_people_hide_hidden": "छिपे हुए छिपाएँ",
   "frameleaf_people_hide_selected": "{count, plural, =0 {छिपाएँ} other {# छिपाएँ}}",

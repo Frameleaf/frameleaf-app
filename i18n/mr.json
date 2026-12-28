@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} यांना 'लोक' पृष्ठावरून लपवले आहे. त्यांचे फोटो लायब्ररीमध्ये राहतील.",
   "frameleaf_people_hidden_from_people": "'लोक' मधून लपवले",
   "frameleaf_people_hidden_status": "{name} यांना लपवले आहे.",
-  "frameleaf_people_hidden_total": "{count, plural, one {# लपवलेला} other {# लपवलेले}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} लपवलेला} other {{count, number} लपवलेले}}",
   "frameleaf_people_hide": "लपवा",
   "frameleaf_people_hide_hidden": "लपवलेले लपवा",
   "frameleaf_people_hide_selected": "{count, plural, =0 {लपवा} other {# लपवा}}",

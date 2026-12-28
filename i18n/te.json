@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "వ్యక్తుల పేజీ నుండి {name} దాచబడ్డారు. వారి ఫోటోలు లైబ్రరీలో ఉంటాయి.",
   "frameleaf_people_hidden_from_people": "వ్యక్తుల నుండి దాచబడింది",
   "frameleaf_people_hidden_status": "{name} దాచబడ్డారు.",
-  "frameleaf_people_hidden_total": "{count, plural, one {# దాచబడింది} other {# దాచబడ్డాయి}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} దాచబడింది} other {{count, number} దాచబడ్డాయి}}",
   "frameleaf_people_hide": "దాచు",
   "frameleaf_people_hide_hidden": "దాచిన వాటిని దాచు",
   "frameleaf_people_hide_selected": "{count, plural, =0 {దాచు} other {#ని దాచు}}",

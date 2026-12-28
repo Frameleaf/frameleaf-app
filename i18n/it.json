@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} è nascosta dalla pagina Persone. Le sue foto restano nella libreria.",
   "frameleaf_people_hidden_from_people": "Nascosto in Persone",
   "frameleaf_people_hidden_status": "{name} è nascosta.",
-  "frameleaf_people_hidden_total": "{count, plural, one {# nascosto} other {# nascosti}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} nascosto} other {{count, number} nascosti}}",
   "frameleaf_people_hide": "Nascondi",
   "frameleaf_people_hide_hidden": "Nascondi nascosti",
   "frameleaf_people_hide_selected": "{count, plural, =0 {Nascondi} other {Nascondi #}}",

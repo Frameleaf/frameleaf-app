@@ -149,7 +149,7 @@
   );
   const categoryIds = $derived(route.url.searchParams.get('category')?.split(',') ?? []);
   const turnTo = (next: PeopleShow, categories: string[]) => {
-    const url = new URL(route.url);
+    const url = new URL(route.url.href);
     for (const [key, value] of [
       ['show', next === 'all' ? '' : next],
       ['category', categories.join(',')],

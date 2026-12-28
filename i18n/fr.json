@@ -17204,7 +17204,7 @@
   "frameleaf_people_hidden_detail_status": "{name} est masqué de la page Personnes. Ses photos restent dans la bibliothèque.",
   "frameleaf_people_hidden_from_people": "Masqué(e) dans Personnes",
   "frameleaf_people_hidden_status": "{name} est masqué.",
-  "frameleaf_people_hidden_total": "{count, plural, one {# masqué} other {# masqués}}",
+  "frameleaf_people_hidden_total": "{count, plural, one {{count, number} masqué} other {{count, number} masqués}}",
   "frameleaf_people_hide": "Masquer",
   "frameleaf_people_hide_hidden": "Masquer les masqués",
   "frameleaf_people_hide_selected": "{count, plural, =0 {Masquer} other {Masquer #}}",
