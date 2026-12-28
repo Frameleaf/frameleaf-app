@@ -7,7 +7,7 @@ import { feedUnseen, formatUnseenBadge } from '$lib/frameleaf/family-feed.svelte
 import en from '../../../../../i18n/en.json';
 
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
-  authManager: { authenticated: true, user: { id: 'me-1', name: 'Me' } },
+  authManager: { authenticated: true, user: { id: 'me-1', name: 'Me' }, preferences: {} },
 }));
 
 describe('FL-861 Family Feed & Emoji Reactions', () => {

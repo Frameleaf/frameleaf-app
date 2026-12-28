@@ -10,8 +10,10 @@ import { tick } from 'svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { goto, replaceState } from '$app/navigation';
+import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { addToAlbumTarget } from '$lib/frameleaf/add-to-album-target.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { openFileUploadDialog } from '$lib/utils/file-uploader';
@@ -374,5 +376,22 @@ describe('SharedSpaceDetail header (FL-83 AL-42)', () => {
 
     eventManager.emit('AlbumDelete', space);
     await waitFor(() => expect(goto).toHaveBeenCalledWith('/sharing'));
+  });
+
+  it('has Comments and Activity as pages of their own in Frameleaf 2.0 only (FL-2485)', () => {
+    const props = { space: spaceAs(AlbumUserRole.Viewer), members: [], activity: activity(0), onRefresh: vi.fn() };
+    const panels = () =>
+      within(screen.getByRole('group', { name: en.frameleaf_spaces_panels }))
+        .getAllByRole('button')
+        .map((button) => button.textContent?.trim());
+
+    const { unmount } = render(SharedSpaceDetail, { props });
+    expect(panels()).toEqual(['Photos', 'Albums', 'People', 'Places', 'Comments', 'Members']);
+    unmount();
+
+    const v2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    render(SharedSpaceDetail, { props });
+    expect(panels()).toEqual(['Photos', 'Albums', 'People', 'Places', 'Comments', 'Activity', 'Members']);
+    v2.mockRestore();
   });
 });
