@@ -73,7 +73,7 @@ describe('DetailPanelLocation', () => {
     const location = screen.getByTestId('frameleaf-info-location').parentElement!;
     const text = location.textContent ?? '';
     expect(/1,383\s?m/.test(text)).toBe(shown);
-    expect(/North.*359°/.test(text)).toBe(shown);
+    expect(/north.*359°/.test(text)).toBe(shown);
     authManager.reset();
   });
 });
