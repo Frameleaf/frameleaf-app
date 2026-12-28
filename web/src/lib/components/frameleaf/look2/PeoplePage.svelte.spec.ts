@@ -299,6 +299,6 @@ describe('People and Pets in Frameleaf 2.0', () => {
       ),
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(button('save')).toBeInTheDocument();
+    expect(button('save').closest('dialog')!.open).toBe(true);
   });
 });
