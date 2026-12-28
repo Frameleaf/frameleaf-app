@@ -95,11 +95,13 @@ describe(PrivateMlLogsService.name, () => {
         ringBuffer.splice(0, ringBuffer.length - 5000);
       }
     };
-    const readBundledWorkerLogs = vi.fn(async (since: string) =>
-      ringBuffer
-        .filter((item) => !since || item.at >= since)
-        .map((item) => item.raw)
-        .join('\n'),
+    const readBundledWorkerLogs = vi.fn((since: string) =>
+      Promise.resolve(
+        ringBuffer
+          .filter((item) => !since || item.at >= since)
+          .map((item) => item.raw)
+          .join('\n'),
+      ),
     );
     const service = new PrivateMlLogsService(config as never, { readBundledWorkerLogs } as never);
     const waitIdle = async () => {

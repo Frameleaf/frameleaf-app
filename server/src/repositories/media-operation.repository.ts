@@ -2771,6 +2771,27 @@ export class MediaOperationRepository {
     limit: number;
     staleMs: number;
   }): Promise<Pick<MediaOperation, 'id' | 'ownerId' | 'snapshot'>[]> {
+    // Fast read-only probe so idle 30 s sweeps open zero write transactions when no job-queue edits await dispatch.
+    const candidate = await this.db
+      .selectFrom('media_operation')
+      .select('id')
+      .where('status', '=', MediaOperationStatus.Queued)
+      .where('cancelRequestedAt', 'is', null)
+      .where(sql<boolean>`"snapshot"->>'executor' = ${JOB_QUEUE_EXECUTOR}`)
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb('claimedBy', 'is', null),
+            eb.or([eb('retryAt', 'is', null), eb('retryAt', '<=', sql<Date>`now()`)]),
+          ]),
+          eb.and([eb('claimedBy', '=', JOB_QUEUE_CLAIMANT), eb('updatedAt', '<', nowPlus(-options.staleMs))]),
+        ]),
+      )
+      .limit(1)
+      .executeTakeFirst();
+    if (!candidate) {
+      return [];
+    }
     const rows = await this.write((db) =>
       db
         .updateTable('media_operation')

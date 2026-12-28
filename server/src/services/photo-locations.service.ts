@@ -387,13 +387,15 @@ export class PhotoLocationsService {
     const startGeneration = this.wakeGeneration;
     const scan = await this.repository.claim();
     if (!scan?.leaseToken) {
-      if (this.wakeGeneration !== startGeneration) {
+      // Do not back off while an unfinished scan is waiting on its nextAttemptAt (typically 15 s ahead) or
+      // if a wake arrived while claim() was running, so running scans keep their normal 30 s step cadence.
+      if (this.wakeGeneration !== startGeneration || (await this.repository.hasUnfinished?.())) {
         this.idleStep = 0;
         this.skipsRemaining = 0;
         return;
       }
       this.idleStep = Math.min(this.idleStep + 1, 2);
-      // Back off from 15 s up to 60 s (4 * 15 s) while no location scan is queued.
+      // Back off from 15 s up to 60 s (4 * 15 s) only when no location scan is active or waiting.
       // New/cancelled scans wake this worker immediately via `PhotoLocationsWake`.
       this.skipsRemaining = Math.min(2 ** this.idleStep, 4) - 1;
       return;

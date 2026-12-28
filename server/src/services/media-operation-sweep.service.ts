@@ -35,8 +35,6 @@ export class MediaOperationSweepService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<MediaOperationRecovery | undefined>;
   private listener?: ChannelNotificationHandle;
-  private skipNextIdleTick = false;
-  private wakeGeneration = 0;
 
   private edits: EditOperationTracker;
 
@@ -68,17 +66,11 @@ export class MediaOperationSweepService {
           database.config,
           MEDIA_OPERATION_CHANNEL,
           () => {
-            this.wakeGeneration++;
-            this.skipNextIdleTick = false;
             this.operations.invalidateIdleCache?.();
           },
           {
             retryMs: MEDIA_OPERATION_SWEEP_MS,
             onSubscribed: (subscribed) => {
-              if (!subscribed) {
-                this.wakeGeneration++;
-                this.skipNextIdleTick = false;
-              }
               this.operations.setListenerSubscribed?.(subscribed);
             },
           },
@@ -88,10 +80,6 @@ export class MediaOperationSweepService {
     }
     this.timer ??= setInterval(() => {
       this.listener?.connect();
-      if (this.listener?.isSubscribed() && this.skipNextIdleTick) {
-        this.skipNextIdleTick = false;
-        return;
-      }
       void this.tick();
     }, MEDIA_OPERATION_SWEEP_MS);
     void this.tick();
@@ -127,7 +115,6 @@ export class MediaOperationSweepService {
   }
 
   async sweep(): Promise<MediaOperationRecovery> {
-    const startGeneration = this.wakeGeneration;
     const recovered = await this.operations.recoverExpiredClaims(MEDIA_OPERATION_LEASE_EXPIRED);
     const { requeued, retried, failed, abandonedCancels, paused } = recovered;
     if (requeued || retried || failed || abandonedCancels || paused) {
@@ -142,8 +129,6 @@ export class MediaOperationSweepService {
     if (dispatched > 0) {
       this.logger.log(`Dispatched ${dispatched} edit render(s) to the job queue`);
     }
-    const hadActivity = !!(requeued || retried || failed || abandonedCancels || paused || dispatched);
-    this.skipNextIdleTick = !hadActivity && this.wakeGeneration === startGeneration;
     return recovered;
   }
 }

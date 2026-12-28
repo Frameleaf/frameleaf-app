@@ -66,6 +66,22 @@ describe('bounded PostgreSQL queue history', () => {
     ).toEqual([{ name: 'failed-recent' }, { name: 'fresh' }]);
   });
 
+  it('prunes due completed jobs in one page without being blocked behind retained failed history', async () => {
+    // 300 failed jobs under 30 days old precede 5 completed jobs over 1 hour old in finishedAt order.
+    await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+      select gen_random_uuid(), ${queue}, 'failed-kept', '{}', 'failed', true, 1,
+        now() - interval '10 days' + (n * interval '1 second')
+      from generate_series(1, ${QUEUE_PRUNE_BATCH + 50}) n`.execute(db);
+    await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+      select gen_random_uuid(), ${queue}, 'completed-due', '{}', 'completed', true, 1,
+        now() - interval '2 hours' + (n * interval '1 second')
+      from generate_series(1, 5) n`.execute(db);
+
+    expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 5, fullPage: false, due: true });
+    // Second pass sees no due candidates at all.
+    expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: false, due: false });
+  });
+
   describe('an open run (FL-1826)', () => {
     /** One task of a photo; `age`: how long ago it ended (null: it has not). */
     const task = (runId: string, photo: string, name: string, state: string, age: string | null) =>

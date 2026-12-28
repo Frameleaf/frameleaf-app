@@ -667,15 +667,6 @@ describe('coordinator capacity admission', () => {
     });
   });
 
-  it('caps consecutive zero-prune retention pages per sweep so unprunable history cannot spin', async () => {
-    vi.useFakeTimers();
-    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
-    vi.mocked(pruneQueueHistoryPage).mockResolvedValue({ pruned: 0, fullPage: true, due: true });
-    await coordinate(coordinatorData);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(8);
-  });
-
   it('does not back off after an empty full reconciliation while delayed unfinished work remains', async () => {
     vi.useFakeTimers();
     vi.spyOn(performance, 'now').mockImplementation(() => Date.now());

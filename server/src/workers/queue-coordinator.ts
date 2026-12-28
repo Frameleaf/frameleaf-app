@@ -38,10 +38,6 @@ const VIDEO_STAGE_QUEUES = new Set<string>([QueueName.VideoConversion]);
 
 /** How many earlier-stage jobs are claimed before one video or ML backlog job is let in ahead of them. */
 const LATER_STAGE_TURN = 8;
-/** Max consecutive zero-prune retention pages per sweep so open-run/retained rows cannot pin Postgres for 5s. */
-const MAX_EMPTY_PRUNE_PAGES = 8;
-/** Max consecutive zero-fold pages per sweep when an open run has recently finished photos not yet old enough to fold. */
-const MAX_EMPTY_FOLD_PAGES = 4;
 /** Max multiplier of `QUEUE_TIMING.scan` between idle fallback ticks when PostgreSQL LISTEN is active (6 * 5s = 30s). */
 const MAX_IDLE_SCAN_MULTIPLIER = 6;
 /** Idle sweep interval (120s) when the coordinator has no active work and the previous sweep had no maintenance work. */
@@ -194,44 +190,25 @@ export async function coordinate({
           // FL-1213: one page per sweep cannot keep up after a big library scan (millions of jobs at 250
           // per 30 seconds), so keep going for a few seconds while pages are full and still deleting. A full
           // page that deleted nothing waits for the next sweep once its history is not yet due; one kept whole for
-          // an open run goes on to the history behind it (capped per sweep so unprunable rows cannot spin for 5 s).
+          // an open run goes on to the history behind it.
           await step(async () => {
             const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
             let first = true;
-            let emptyPages = 0;
             while (!stopping) {
               const page = await pruneQueueHistoryPage(maintenanceDb, { housekeeping: first });
               first = false;
-              if ((page?.pruned ?? 0) > 0) {
-                hadWork = true;
-                emptyPages = 0;
-              } else {
-                emptyPages++;
-              }
-              if (
-                !page?.fullPage ||
-                (page.pruned === 0 && !page.due) ||
-                emptyPages >= MAX_EMPTY_PRUNE_PAGES ||
-                performance.now() >= deadline
-              ) {
-                break;
-              }
+              if ((page?.pruned ?? 0) > 0) hadWork = true;
+              if (!page?.fullPage || (page.pruned === 0 && !page.due) || performance.now() >= deadline) break;
             }
           });
           // FL-1826: an open run's photos whose every task finished over an hour ago leave `job` for the run's totals.
           // Its own few seconds: a long import finishes jobs faster than one page a sweep can fold them.
           await step(async () => {
             const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
-            let emptyPages = 0;
             while (!stopping) {
               const page = await foldOpenRunsPage(maintenanceDb);
-              if ((page?.folded ?? 0) > 0) {
-                hadWork = true;
-                emptyPages = 0;
-              } else {
-                emptyPages++;
-              }
-              if (!page?.more || emptyPages >= MAX_EMPTY_FOLD_PAGES || performance.now() >= deadline) break;
+              if ((page?.folded ?? 0) > 0) hadWork = true;
+              if (!page?.more || performance.now() >= deadline) break;
             }
           });
           // FL-1265: runs whose work has ended are finished, their counts written once.

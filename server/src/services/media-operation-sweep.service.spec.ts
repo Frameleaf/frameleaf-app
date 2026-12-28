@@ -221,7 +221,7 @@ describe(MediaOperationSweepService.name, () => {
       expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(1);
     });
 
-    it('preserves a NOTIFY received during an idle sweep so the next scheduled pass is not skipped', async () => {
+    it('keeps sweeping on the 30-second cadence while wiring live LISTEN subscription and invalidation to the repository', async () => {
       vi.useFakeTimers();
       const config = { getEnv: () => ({ database: { config: { connectionType: 'url', url: 'postgres://test' } } }) };
       sut = new MediaOperationSweepService(
@@ -230,36 +230,30 @@ describe(MediaOperationSweepService.name, () => {
         jobs as never,
         config as never,
       );
-      listenerFixture.subscribed = true;
-
-      let finishDispatch!: (rows: unknown[]) => void;
-      operations.claimJobQueueDispatch.mockImplementationOnce(
-        () => new Promise((resolve) => (finishDispatch = resolve)),
-      );
 
       sut.onBootstrap();
       await vi.advanceTimersByTimeAsync(0);
       expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(1);
 
-      // A NOTIFY arrives while the initial idle sweep is still awaiting dispatch().
+      // Subscription state propagates to the repository for idle snapshot TTL coordination.
+      listenerFixture.subscribed = true;
+      listenerFixture.onSubscribed?.(true);
+      expect(operations.setListenerSubscribed).toHaveBeenCalledWith(true);
+
+      // Notifications immediately invalidate cached idle snapshots.
       listenerFixture.wake?.();
-      finishDispatch([]);
-      await vi.advanceTimersByTimeAsync(0);
+      expect(operations.invalidateIdleCache).toHaveBeenCalledTimes(1);
 
-      // Because a wake arrived mid-sweep, the next 30 s tick must NOT be skipped.
+      // Recovery and edit-retry dispatch continue on the normal 30 s cadence even while LISTEN is healthy.
       await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS);
       expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(2);
-
-      // With no wake during the second idle sweep, the following 30 s tick skips once (60 s idle cadence).
       await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS);
-      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(2);
+      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(3);
 
-      // Listener loss immediately clears subscription state and restores the 30 s sweep cadence.
+      // Listener loss immediately propagates false to restore short snapshot polling.
       listenerFixture.subscribed = false;
       listenerFixture.onSubscribed?.(false);
       expect(operations.setListenerSubscribed).toHaveBeenCalledWith(false);
-      await vi.advanceTimersByTimeAsync(MEDIA_OPERATION_SWEEP_MS);
-      expect(operations.recoverExpiredClaims).toHaveBeenCalledTimes(3);
     });
   });
 });

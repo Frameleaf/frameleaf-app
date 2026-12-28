@@ -57,17 +57,23 @@ export async function pruneQueueHistoryPage(
             throughId: string;
           }>`select id as "throughId", "finishedAt"::text as "throughAt" from job
             where state in ('completed','failed','cancelled','blocked') and "latestPending" is null
-              and "finishedAt" is not null order by job."finishedAt" desc,id desc limit 1`.execute(tx)
+              and "finishedAt" is not null
+              and "finishedAt" < now() - interval '1 hour'
+              and (state = 'completed' or "finishedAt" < now() - interval '30 days')
+            order by job."finishedAt" desc, id desc limit 1`.execute(tx)
         ).rows[0];
     // LIMIT must precede dependency/evidence checks. Otherwise an ineligible parent prefix
     // can force every coordinator sweep to rescan the entire retained history.
+    // Excluding not-yet-due rows here keeps idle sweeps from reading pages and prevents retained
+    // < 30-day failed/cancelled/blocked rows from blocking completed jobs (> 1 hour) behind them.
     const candidates = through
       ? (
-          await sql<{ id: string; finishedAt: string; due: boolean }>`select id, "finishedAt"::text,
-        "finishedAt" < now() - case when state = 'completed' then interval '1 hour' else interval '30 days' end due
+          await sql<{ id: string; finishedAt: string }>`select id, "finishedAt"::text
       from job
       where state in ('completed','failed','cancelled','blocked') and "latestPending" is null
         and "finishedAt" is not null
+        and "finishedAt" < now() - interval '1 hour'
+        and (state = 'completed' or "finishedAt" < now() - interval '30 days')
         and ("finishedAt",id) <= (${through.throughAt}::timestamptz,${through.throughId}::uuid)
         ${continuing && cursor?.finishedAt && cursor.id ? sql`and ("finishedAt",id) > (${cursor.finishedAt}::timestamptz,${cursor.id}::uuid)` : sql``}
       order by job."finishedAt", id limit ${QUEUE_PRUNE_BATCH}`.execute(tx)
@@ -130,7 +136,7 @@ export async function pruneQueueHistoryPage(
       )`.execute(tx);
       await pruneWorkerStopEvidence(tx);
     }
-    return { pruned, fullPage: candidates.length === QUEUE_PRUNE_BATCH, due: candidates.some((row) => row.due) };
+    return { pruned, fullPage: candidates.length === QUEUE_PRUNE_BATCH, due: candidates.length > 0 };
   });
 }
 
