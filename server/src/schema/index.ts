@@ -13,6 +13,7 @@ import {
   album_user_delete,
   album_user_delete_audit,
   asset_delete_audit,
+  asset_exif_community_match,
   asset_exif_landmark_match,
   asset_face_audit,
   asset_face_updated_at,
@@ -22,6 +23,7 @@ import {
   asset_ocr_delete_audit,
   asset_print_back_not_shared,
   asset_print_back_released,
+  community_at,
   desktop_clip_producer_guard,
   f_concat_ws,
   f_unaccent,
@@ -46,6 +48,7 @@ import {
 } from 'src/schema/functions.js';
 import { AccountEventTable } from 'src/schema/tables/account-event.table.js';
 import { AccountRequestTable } from 'src/schema/tables/account-request.table.js';
+import { ActivityCommentLikeTable } from 'src/schema/tables/activity-comment-like.table.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { AdminAuditEventTable } from 'src/schema/tables/admin-audit-event.table.js';
 import { AlbumAssetAuditTable } from 'src/schema/tables/album-asset-audit.table.js';
@@ -76,6 +79,7 @@ import { AssetAuditTable } from 'src/schema/tables/asset-audit.table.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
 import { AssetBackupDeletionTable } from 'src/schema/tables/asset-backup-deletion.table.js';
 import { AssetBestPhotoScoreTable } from 'src/schema/tables/asset-best-photo-score.table.js';
+import { AssetCommunityTable } from 'src/schema/tables/asset-community.table.js';
 import { AssetCompanionFileTable } from 'src/schema/tables/asset-companion-file.table.js';
 import { AssetContentCredentialTable } from 'src/schema/tables/asset-content-credential.table.js';
 import { AssetDateFindingTable } from 'src/schema/tables/asset-date-finding.table.js';
@@ -180,6 +184,7 @@ import { FaceFolderExclusionTable } from 'src/schema/tables/face-folder-exclusio
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { FoundFileTable } from 'src/schema/tables/found-file.table.js';
 import { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
+import { GeodataCommunityTable } from 'src/schema/tables/geodata-community.table.js';
 import { GeodataPlaceNameTable } from 'src/schema/tables/geodata-place-name.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { HouseholdCommentTable, HouseholdRemoteAuthorTable } from 'src/schema/tables/household-comment.table.js';
@@ -616,6 +621,10 @@ export class ImmichDatabase {
     GeodataPlacesTable,
     GeodataPlaceNameTable,
     AssetGeonameTable,
+    // FL-2487: these three are typed outside DB (TS2590)
+    GeodataCommunityTable,
+    AssetCommunityTable,
+    ActivityCommentLikeTable,
     TimelineSummaryTable,
     TimelineChangeTable,
     LandmarkTable,
@@ -820,6 +829,8 @@ export class ImmichDatabase {
     f_concat_ws,
     f_unaccent,
     ll_to_earth_public,
+    community_at,
+    asset_exif_community_match,
     asset_exif_landmark_match,
     user_delete_audit,
     partner_delete_audit,

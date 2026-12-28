@@ -43,6 +43,19 @@ describe('notificationKind', () => {
     expect(notificationKind(notice(NotificationType.SystemMessage, NotificationLevel.Warning, key))).toBe(kind);
   });
 
+  it.each([
+    ['{"albumId":"a","about":"mention"}', 'mention'],
+    ['{"albumId":"a","about":"reply"}', 'reply'],
+    ['{"albumId":"a","about":"other"}', 'photos'],
+    ['{"albumId":"a"}', 'photos'],
+    ['null', 'photos'],
+    ['not json', 'photos'],
+  ])('tells a comment in an album from new photos: %s is %s', (data, kind) => {
+    // the API types `data` as an object, but it arrives as JSON text
+    const update = { ...notice(NotificationType.AlbumUpdate), data: data as unknown as object };
+    expect(notificationKind(update)).toBe(kind);
+  });
+
   it('falls back to the level: finished work, something to look at, or plain information', () => {
     expect(notificationKind(notice(NotificationType.Custom, NotificationLevel.Success))).toBe('done');
     expect(notificationKind(notice(NotificationType.SystemMessage, NotificationLevel.Warning))).toBe('attention');

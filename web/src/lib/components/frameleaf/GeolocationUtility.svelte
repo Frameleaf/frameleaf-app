@@ -40,7 +40,7 @@
     place && place.latitude === latitude && place.longitude === longitude ? place.label : undefined,
   );
   const placeText = (found: PlacesResponseDto) =>
-    [found.name, found.admin1name].filter((part) => part && part.trim()).join(', ');
+    [found.name, found.city, found.admin1name].filter((part) => part && part.trim()).join(', ');
   const findPlaces = async (name: string) => {
     try {
       const found = await searchPlaces({ name });
@@ -369,7 +369,9 @@
             <li>
               <button type="button" onclick={() => choosePlace(found)}>
                 <strong>{found.name}</strong>
-                {#if found.admin1name}<small>{found.admin1name}</small>{/if}
+                {#if found.city || found.admin1name}<small
+                    >{[found.city, found.admin1name].filter(Boolean).join(', ')}</small
+                  >{/if}
               </button>
             </li>
           {/each}

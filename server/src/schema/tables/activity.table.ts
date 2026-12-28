@@ -85,6 +85,10 @@ export class ActivityTable {
   @sql.Column({ type: 'boolean', default: false })
   isLiked!: sql.Generated<boolean>;
 
+  /** FL-2487: when the author last changed the comment; null when never. `updatedAt` also moves in an album merge. */
+  @sql.Column({ type: 'timestamp with time zone', nullable: true })
+  editedAt!: sql.Timestamp | null;
+
   @schema.UpdateIdColumn({ index: true })
   updateId!: sql.Generated<string>;
 }
