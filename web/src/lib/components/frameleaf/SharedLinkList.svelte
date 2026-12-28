@@ -28,6 +28,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import {
+    AlbumKind,
     AlbumUserRole,
     getSharedLinkById,
     getSharedLinkPage,
@@ -358,6 +359,7 @@
         name: album.albumName,
         previewAssetIds: cover ? [cover] : [],
         count: album.assetCount,
+        isSpace: album.kind === AlbumKind.Space,
       },
     };
     formOpen = true;

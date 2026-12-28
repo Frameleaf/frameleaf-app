@@ -8,12 +8,16 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { toastUndo } from '$lib/frameleaf/toast';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AlbumFolderDisplay,
     AlbumFolderVersions,
+    undoAlbumFolders,
     updateAlbumFolders,
     type AlbumFoldersResponseDto,
+    type AlbumFoldersUndoDto,
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -119,6 +123,15 @@
     prefer = next;
   };
 
+  /** The choices from before the save, the album's own and, when it was changed too, the library's (FL-2485). */
+  const putBack = async (undo: AlbumFoldersUndoDto) => {
+    try {
+      onSaved(await undoAlbumFolders({ id: albumId, albumFoldersUndoDto: undo }));
+    } catch (error) {
+      handleError(error, $t('frameleaf_album_folders_save_error'));
+    }
+  };
+
   const save = async () => {
     saving = true;
     try {
@@ -127,11 +140,15 @@
         albumFoldersUpdateDto: { folders: display, versions, prefer, applyToLibrary },
       });
       onSaved(saved);
-      toastManager.primary(
-        applyToLibrary
-          ? $t('frameleaf_album_folders_saved_all', { values: { library: libraryName } })
-          : $t('frameleaf_album_folders_saved'),
-      );
+      const message = applyToLibrary
+        ? $t('frameleaf_album_folders_saved_all', { values: { library: libraryName } })
+        : $t('frameleaf_album_folders_saved');
+      const { undo } = saved;
+      if (look.isV2 && undo) {
+        toastUndo(message, () => putBack(undo));
+      } else {
+        toastManager.primary(message);
+      }
       open = false;
     } catch (error) {
       handleError(error, $t('frameleaf_album_folders_save_error'));

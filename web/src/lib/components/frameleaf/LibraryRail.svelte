@@ -33,7 +33,9 @@
   import { menuButtonId } from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { websocketEvents } from '$lib/stores/websocket';
+  import { withoutDeleted } from '$lib/frameleaf/album-delete.svelte';
   import {
+    buildRailAlbumTree,
     emptyAlbumTree,
     flattenAlbumTree,
     type FrameleafAlbumNode,
@@ -229,9 +231,11 @@
    * going blank on every page.
    */
   const railAlbums = $derived(railSession.albums[workspaceScope ?? '']);
-  const tree = $derived<FrameleafAlbumTree>(railAlbums?.tree ?? emptyAlbumTree());
+  const tree = $derived<FrameleafAlbumTree>(
+    railAlbums ? (albumRecords === railAlbums.records ? railAlbums.tree : buildRailAlbumTree(albumRecords)) : emptyAlbumTree(),
+  );
   /** The slim albums as the server sent them, in rail order (FL-1796): moves, names, edit rights. */
-  const albumRecords = $derived(railAlbums?.records ?? []);
+  const albumRecords = $derived(withoutDeleted(railAlbums?.records ?? []));
   /** The full albums, for the dialogs that need members, links or origin; read when one opens. */
   const fullAlbums = () => railSession.fullAlbums(workspaceScope);
   const albumRoots = $derived(

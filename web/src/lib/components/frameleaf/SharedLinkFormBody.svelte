@@ -17,9 +17,12 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
+  import { look } from '$lib/frameleaf/look.svelte';
   import {
+    AlbumKind,
     getAlbumDescendantCount,
     getAllSharedLinks,
+    getSharedSpaceAlbums,
     SharedLinkType,
     type SharedLinkResponseDto,
   } from '@frameleaf/sdk';
@@ -105,6 +108,8 @@
       previewAssetIds?: string[];
       /** For an album, how many items it holds. */
       count?: number;
+      /** The album is a shared space, so a new link shows the albums in it as well. */
+      isSpace?: boolean;
     };
     link?: SharedLinkResponseDto;
     /** The id the form element carries, for a submit button drawn outside it. */
@@ -314,6 +319,7 @@
           },
         });
 
+  const isSpace = $derived(target?.isSpace ?? link?.album?.kind === AlbumKind.Space);
   const loadDescendantCount = async () => {
     const request = ++descendantRequest;
     descendantCount = 0;
@@ -322,9 +328,15 @@
       return;
     }
     try {
-      const response = await getAlbumDescendantCount({ id });
+      // A space's link shows the albums its maker put there, and only when they ask for it (FL-2485).
+      const count = isSpace
+        ? look.isV2
+          ? (await getSharedSpaceAlbums({ id })).albums.filter(({ linkedBy }) => linkedBy?.id === authManager.user.id)
+              .length
+          : 0
+        : (await getAlbumDescendantCount({ id }))?.count;
       if (request === descendantRequest) {
-        descendantCount = response?.count ?? 0;
+        descendantCount = count ?? 0;
       }
     } catch {
       if (request === descendantRequest) {
@@ -332,6 +344,10 @@
       }
     }
   };
+
+  const includeLabel = $derived(
+    $t(isSpace ? 'frameleaf_sharing.include_space_albums' : 'frameleaf_sharing.include_sub_albums'),
+  );
 
   const resetFromLink = () => {
     description = link?.description ?? '';
@@ -341,7 +357,7 @@
     slug = link?.slug ?? '';
     allowDownload = link ? link.allowDownload && link.showMetadata : false;
     webSizeOnly = !!link?.webSizeOnly;
-    includeSubAlbums = !!link?.includeSubAlbums;
+    includeSubAlbums = link ? !!link.includeSubAlbums : isSpace && look.isV2;
     allowUpload = link ? link.allowUpload : false;
     showMetadata = link ? link.showMetadata : false;
     uploadOnly = !!link?.uploadOnly;
@@ -994,12 +1010,16 @@
           {#if type === SharedLinkType.Album && (descendantCount > 0 || includeSubAlbums)}
             <div class="slf-toggle">
               <span>
-                <strong>{$t('frameleaf_sharing.include_sub_albums')}</strong>
-                <small id="{ids}-sub-albums-hint">{$t('frameleaf_sharing.include_sub_albums_description')}</small>
+                <strong>{includeLabel}</strong>
+                <small id="{ids}-sub-albums-hint">{$t(
+                    isSpace
+                      ? 'frameleaf_sharing.include_space_albums_description'
+                      : 'frameleaf_sharing.include_sub_albums_description',
+                  )}</small>
               </span>
               <span class="slf-toggle-control">
                 <Toggle
-                  label={$t('frameleaf_sharing.include_sub_albums')}
+                  label={includeLabel}
                   bind:checked={includeSubAlbums}
                   onLabel={$t('enabled')}
                   offLabel={$t('disabled')}

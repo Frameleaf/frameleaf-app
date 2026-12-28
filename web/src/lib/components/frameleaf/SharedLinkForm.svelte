@@ -29,6 +29,7 @@
       previewAssetIds?: string[];
       /** For an album, how many items it holds. */
       count?: number;
+      isSpace?: boolean;
     };
     link?: SharedLinkResponseDto;
     /** Called once the form (or its "Link ready" step) has closed. */

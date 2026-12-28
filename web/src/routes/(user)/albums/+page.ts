@@ -2,6 +2,7 @@ import { getSharedSpaceInvitations } from '@frameleaf/sdk';
 import { get } from 'svelte/store';
 import { laysOutFromRail, normalizeAlbumDirectoryView } from '$lib/frameleaf/album-directory';
 import { loadAlbumTree, openAlbumDirectory } from '$lib/frameleaf/album-tree-cache';
+import { look } from '$lib/frameleaf/look.svelte';
 import { searchContextFor } from '$lib/frameleaf/search-context';
 import { pendingInvitations } from '$lib/frameleaf/shared-space';
 import { albumDirectoryView } from '$lib/stores/preferences.store';
@@ -14,7 +15,8 @@ export const load: AlbumsIndexLoad = async (event) => {
   event.depends('album:data');
 
   const activeScope = searchContextFor(new URL(event.url.href)).query.filter.libraryScope;
-  const namesFirst = laysOutFromRail(normalizeAlbumDirectoryView(get(albumDirectoryView)));
+  // 2.0 sorts the albums by whose they are and where they came from, which only the full list tells.
+  const namesFirst = !look.isV2 && laysOutFromRail(normalizeAlbumDirectoryView(get(albumDirectoryView)));
   const [directory, spaceInviteList, translate] = await Promise.all([
     namesFirst
       ? openAlbumDirectory(activeScope)

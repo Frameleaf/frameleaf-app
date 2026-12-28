@@ -449,6 +449,7 @@
     name,
     previewAssetIds: space.albumThumbnailAssetId ? [space.albumThumbnailAssetId] : [],
     count: space.assetCount,
+    isSpace: true,
   });
 
   /** "Select from library": the Library picks, its selection bar adds straight to this space (as on an album). */
