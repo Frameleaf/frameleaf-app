@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import { appPath } from '$lib/utils/base-path';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -357,7 +358,11 @@
   <button type="button" class="search-entry fl-control" data-testid="search-entry" onclick={openEntry}>
     <Icon icon={mdiMagnify} size="1.25em" aria-hidden={true} />
     <!-- FL-1870: an "All text" search carries its words in the filter; the field still shows them. -->
-    <span class="label">{currentQuery.text || readAllText(currentQuery.filter) || $t('frameleaf_search_title')}</span>
+    <span class="label"
+      >{currentQuery.text ||
+        readAllText(currentQuery.filter) ||
+        $t(look.shell ? 'frameleaf_look_search' : 'frameleaf_search_title')}</span
+    >
     <!-- S-25 / CC-7 (App.jsx:2374 "⌘ K"): the hint names the platform's own modifier. -->
     <kbd aria-hidden="true">{$t(searchShortcutHintKey())}</kbd>
   </button>

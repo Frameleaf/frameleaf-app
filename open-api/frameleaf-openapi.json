@@ -149461,6 +149461,293 @@
         ],
         "type": "string"
       },
+      "LookFeature": {
+        "description": "A page the Frameleaf 2.0 sidebar and top bar can show",
+        "enum": [
+          "favorites",
+          "bestPhotos",
+          "recentlyAdded",
+          "memories",
+          "people",
+          "places",
+          "explore",
+          "documents",
+          "tags",
+          "folders",
+          "feed",
+          "allShared",
+          "sharedLinks",
+          "boards",
+          "studio",
+          "clients",
+          "create",
+          "prints",
+          "sentOut",
+          "tidy",
+          "libraryCare",
+          "activity",
+          "automations",
+          "support",
+          "locked",
+          "archive",
+          "trash"
+        ],
+        "type": "string"
+      },
+      "LookLayoutResponse": {
+        "properties": {
+          "albumsCount": {
+            "description": "How many top-level albums the sidebar lists: 0 lists none, -1 every one",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "allAlbums": {
+            "description": "Whether the sidebar shows All Albums",
+            "type": "boolean"
+          },
+          "lists": {
+            "$ref": "#/components/schemas/LookListsResponse"
+          },
+          "recentAlbumsCount": {
+            "description": "How many recently opened albums the sidebar lists",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "sectionOrder": {
+            "description": "The order of the sidebar sections. Names every section once",
+            "items": {
+              "$ref": "#/components/schemas/SidebarSection"
+            },
+            "type": "array"
+          },
+          "spacesCount": {
+            "description": "How many shared spaces the sidebar lists: 0 lists none, -1 every one",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "albumsCount",
+          "allAlbums",
+          "lists",
+          "recentAlbumsCount",
+          "sectionOrder",
+          "spacesCount"
+        ],
+        "type": "object"
+      },
+      "LookLayoutUpdate": {
+        "properties": {
+          "albumsCount": {
+            "description": "How many top-level albums the sidebar lists: 0 lists none, -1 every one",
+            "maximum": 1000,
+            "minimum": -1,
+            "type": "integer"
+          },
+          "allAlbums": {
+            "description": "Whether the sidebar shows All Albums",
+            "type": "boolean"
+          },
+          "lists": {
+            "$ref": "#/components/schemas/LookListsUpdate"
+          },
+          "recentAlbumsCount": {
+            "description": "How many recently opened albums it lists",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sectionOrder": {
+            "description": "The order of the sidebar sections",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "spacesCount": {
+            "description": "How many shared spaces the sidebar lists: 0 lists none, -1 every one",
+            "maximum": 1000,
+            "minimum": -1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LookLayoutsResponse": {
+        "description": "How each view of Frameleaf 2.0 is arranged",
+        "properties": {
+          "advanced": {
+            "$ref": "#/components/schemas/LookLayoutResponse"
+          },
+          "everyday": {
+            "$ref": "#/components/schemas/LookLayoutResponse"
+          }
+        },
+        "required": [
+          "advanced",
+          "everyday"
+        ],
+        "type": "object"
+      },
+      "LookLayoutsUpdate": {
+        "description": "How each view of Frameleaf 2.0 is arranged",
+        "properties": {
+          "advanced": {
+            "$ref": "#/components/schemas/LookLayoutUpdate"
+          },
+          "everyday": {
+            "$ref": "#/components/schemas/LookLayoutUpdate"
+          }
+        },
+        "type": "object"
+      },
+      "LookListsResponse": {
+        "description": "The features in each place, in order. Names every feature once",
+        "properties": {
+          "bar": {
+            "description": "The top bar, beside Library",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          },
+          "explore": {
+            "description": "The Explore and Tools section",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          },
+          "foot": {
+            "description": "The bottom of the sidebar, beside Settings",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          },
+          "hidden": {
+            "description": "Only in search",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          },
+          "main": {
+            "description": "The main list, under Library",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          },
+          "shared": {
+            "description": "The Shared section",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          },
+          "used": {
+            "description": "Workspaces that join the top bar once they have been opened",
+            "items": {
+              "$ref": "#/components/schemas/LookFeature"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bar",
+          "explore",
+          "foot",
+          "hidden",
+          "main",
+          "shared",
+          "used"
+        ],
+        "type": "object"
+      },
+      "LookListsUpdate": {
+        "description": "The features in each place, in order. Each is kept once, unknown names are dropped, and one that is missing goes to its usual place",
+        "properties": {
+          "bar": {
+            "description": "The top bar, beside Library; five at most",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "explore": {
+            "description": "The Explore and Tools section",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "foot": {
+            "description": "The bottom of the sidebar, beside Settings",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "hidden": {
+            "description": "Only in search",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "main": {
+            "description": "The main list, under Library",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "shared": {
+            "description": "The Shared section",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "used": {
+            "description": "Workspaces that join the top bar once they have been opened",
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "bar",
+          "explore",
+          "foot",
+          "hidden",
+          "main",
+          "shared",
+          "used"
+        ],
+        "type": "object"
+      },
       "LookParameters": {
         "properties": {
           "intensity": {
@@ -149488,6 +149775,9 @@
           "design": {
             "$ref": "#/components/schemas/LookDesign"
           },
+          "layouts": {
+            "$ref": "#/components/schemas/LookLayoutsResponse"
+          },
           "used": {
             "description": "The workspaces this account has opened",
             "items": {
@@ -149501,6 +149791,7 @@
         },
         "required": [
           "design",
+          "layouts",
           "used",
           "view"
         ],
@@ -149510,6 +149801,9 @@
         "properties": {
           "design": {
             "$ref": "#/components/schemas/LookDesign"
+          },
+          "layouts": {
+            "$ref": "#/components/schemas/LookLayoutsUpdate"
           },
           "used": {
             "description": "The workspaces this account has opened. They join the Everyday menu",

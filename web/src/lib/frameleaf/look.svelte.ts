@@ -1,4 +1,12 @@
-import { LookDesign, LookView, type LookWorkspace, updateMyPreferences, type LookUpdate } from '@frameleaf/sdk';
+import {
+  LookDesign,
+  type LookLayoutResponse,
+  LookView,
+  type LookWorkspace,
+  updateMyPreferences,
+  type LookUpdate,
+} from '@frameleaf/sdk';
+import { untrack } from 'svelte';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { browser } from '$app/env';
@@ -13,6 +21,9 @@ import { handleError } from '$lib/utils/handle-error';
  * paint and the signed-out pages match; the account's own choice wins as soon as it is read.
  */
 export const LOOK_KEY = 'frameleaf-look';
+
+/** Everything only 2.0 draws, loaded when it is on, so the classic look never downloads it. */
+type Look2Shell = typeof import('$lib/frameleaf/look2-shell');
 
 type LookChoice = { design: LookDesign; view: LookView };
 
@@ -32,7 +43,9 @@ const readCopy = (): LookChoice => {
 
 export class LookStore {
   #copy = $state<LookChoice>(readCopy());
-  #unsaved = $state<LookUpdate>({});
+  // Always replaced whole; a deep state would hand out copies that no longer match what was asked for.
+  #unsaved = $state.raw<LookUpdate>({});
+  #shell = $state.raw<Look2Shell>();
   #saving: Promise<void> = Promise.resolve();
   #asked: string | null = null;
 
@@ -71,6 +84,38 @@ export class LookStore {
     return this.#saved().used;
   }
 
+  /** Where each page appears in `view` (look-layout.ts); none before the account is read. */
+  layoutOf(view: LookView): LookLayoutResponse | undefined {
+    return (
+      (this.#unsaved.layouts?.[view] as LookLayoutResponse | undefined) ??
+      (this.#account() ? authManager.preferences.look?.layouts?.[view] : undefined)
+    );
+  }
+
+  setLayout(layout: LookLayoutResponse, view = this.view) {
+    return this.set({ layouts: { ...this.#unsaved.layouts, [view]: layout } });
+  }
+
+  /** Everyday always shows the whole sidebar; only Advanced (and the classic look) narrows it to icons. */
+  get canCollapseRail(): boolean {
+    return !this.isV2 || this.isAdvanced;
+  }
+
+  /** The 2.0 pieces, once loaded. Until then, and in the classic look, the shell draws its classic self. */
+  get shell(): Look2Shell | undefined {
+    return this.isV2 ? this.#shell : undefined;
+  }
+
+  async loadShell() {
+    if (this.isV2 && !this.#shell) {
+      try {
+        this.#shell = await import('$lib/frameleaf/look2-shell');
+      } catch {
+        // Offline, or an update replaced the file: the classic shell still works, and the next page asks again.
+      }
+    }
+  }
+
   /** Put the look on the page and keep this browser's copy current. */
   apply(target: HTMLElement = document.documentElement) {
     const { design, view } = this.#saved();
@@ -80,6 +125,7 @@ export class LookStore {
     if (design === LookDesign.V2) {
       target.dataset.look = '2';
       target.dataset.view = view;
+      untrack(() => void this.loadShell());
     } else {
       delete target.dataset.look;
       delete target.dataset.view;

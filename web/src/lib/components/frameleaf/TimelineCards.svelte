@@ -19,11 +19,20 @@
   } from '$lib/frameleaf/timeline-cards';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { endPhotoDrag, startPeriodDrag } from '$lib/frameleaf/photo-drag';
+  import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import { websocketEvents, type AssetLocalEffectsV1 } from '$lib/stores/websocket';
   import { getAssetMediaUrl } from '$lib/utils';
-  import { AssetMediaSize, getTimelineHighlights, TimelineHighlightGrouping } from '@frameleaf/sdk';
+  import {
+    AssetMediaSize,
+    getTimeBucket,
+    getTimeBuckets,
+    getTimelineHighlights,
+    TimelineHighlightGrouping,
+  } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiImageOutline } from '@mdi/js';
   import { DateTime } from 'luxon';
@@ -226,6 +235,17 @@
       .filter(Boolean)
       .join(' · ');
 
+  /** Everything in the card's month or year, read when the card lands on an album in the sidebar. */
+  const photosIn = async (card: TimelineCard) => {
+    const query = timelineManager.bucketQuery;
+    const months = (await getTimeBuckets(query)).filter(({ timeBucket }) => timeBucket.startsWith(`${card.id}-`));
+    const ids: string[] = [];
+    for (const { timeBucket } of months) {
+      ids.push(...(await getTimeBucket({ ...query, timeBucket })).id);
+    }
+    return ids;
+  };
+
   const media = (id: string, size: AssetMediaSize) => getAssetMediaUrl({ id, size });
 </script>
 
@@ -260,11 +280,20 @@
                 values: { title, meta },
               },
             )}
+            draggable={look.isV2 && !mediaQueryManager.pointerCoarse ? true : undefined}
+            ondragstart={(event) => look.isV2 && startPeriodDrag(event, card.count, () => photosIn(card))}
+            ondragend={endPhotoDrag}
             onclick={() => onOpen(cardTarget(card))}
           >
             <span class="fl-tl-card-media">
               {#if card.keyAssetId}
-                <img src={media(card.keyAssetId, AssetMediaSize.Preview)} alt="" loading="lazy" decoding="async" />
+                <img
+                  src={media(card.keyAssetId, AssetMediaSize.Preview)}
+                  alt=""
+                  draggable={look.isV2 ? 'false' : undefined}
+                  loading="lazy"
+                  decoding="async"
+                />
               {:else}
                 <Icon icon={mdiImageOutline} size="32" aria-hidden />
               {/if}
@@ -276,7 +305,13 @@
             {#if card.highlightAssetIds.length > 0}
               <span class="fl-tl-card-strip" aria-hidden="true">
                 {#each card.highlightAssetIds as id (id)}
-                  <img src={media(id, AssetMediaSize.Thumbnail)} alt="" loading="lazy" decoding="async" />
+                  <img
+                    src={media(id, AssetMediaSize.Thumbnail)}
+                    alt=""
+                    draggable={look.isV2 ? 'false' : undefined}
+                    loading="lazy"
+                    decoding="async"
+                  />
                 {/each}
               </span>
             {/if}

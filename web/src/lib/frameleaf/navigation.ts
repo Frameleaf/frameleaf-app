@@ -304,7 +304,12 @@ export type RailDestinationId =
   | 'libraryCare'
   | 'automations'
   | 'settings'
-  | 'support';
+  | 'support'
+  // Frameleaf 2.0 can put the workspaces and Activity in the sidebar too (look-layout.ts).
+  | 'boards'
+  | 'studio'
+  | 'clients'
+  | 'activity';
 
 export interface RailDestination {
   id: RailDestinationId;
@@ -526,6 +531,7 @@ export const buildRailSections = (
 const ALSO_CURRENT: Partial<Record<RailDestinationId, string[]>> = {
   people: [pathOf(Route.pets())],
   places: [pathOf(Route.map())],
+  studio: [pathOf(Route.studio())],
 };
 
 /** The rail entry a Command Center area belongs to when it is a place rather than a setting (FL-1806). */
@@ -592,6 +598,8 @@ export const FOLDABLE_RAIL_SECTIONS: readonly RailSectionId[] = Object.freeze(['
 
 /** The prototype's per-device key (`CLOSED_KEY` in LibraryRail.jsx). */
 export const RAIL_CLOSED_SECTIONS_KEY = 'frameleaf.rail.closedSections';
+/** Frameleaf 2.0 folds its own sections, so neither look changes the other. */
+export const LOOK2_CLOSED_SECTIONS_KEY = 'frameleaf.look2.closedSections';
 
 const isFoldable = (value: unknown): value is RailSectionId =>
   typeof value === 'string' && FOLDABLE_RAIL_SECTIONS.includes(value as RailSectionId);
@@ -600,12 +608,16 @@ const isFoldable = (value: unknown): value is RailSectionId =>
  * The sections folded on this device. Anything unreadable (no storage, a private window, a value
  * another version wrote) reads as "everything open", because this is a convenience only.
  */
-export const readClosedRailSections = (storage: Pick<Storage, 'getItem'> | undefined): RailSectionId[] => {
+export const readClosedRailSections = (
+  storage: Pick<Storage, 'getItem'> | undefined,
+  key = RAIL_CLOSED_SECTIONS_KEY,
+  usual: RailSectionId[] = [],
+): RailSectionId[] => {
   try {
-    const value: unknown = JSON.parse(storage?.getItem(RAIL_CLOSED_SECTIONS_KEY) ?? '[]');
-    return Array.isArray(value) ? [...new Set(value.filter((item) => isFoldable(item)))] : [];
+    const value: unknown = JSON.parse(storage?.getItem(key) ?? 'null');
+    return Array.isArray(value) ? [...new Set(value.filter((item) => isFoldable(item)))] : usual;
   } catch {
-    return [];
+    return usual;
   }
 };
 
@@ -614,10 +626,11 @@ export const toggleRailSection = (
   closed: readonly RailSectionId[],
   id: RailSectionId,
   storage?: Pick<Storage, 'setItem'>,
+  key = RAIL_CLOSED_SECTIONS_KEY,
 ): RailSectionId[] => {
   const next = closed.includes(id) ? closed.filter((item) => item !== id) : [...closed, id];
   try {
-    storage?.setItem(RAIL_CLOSED_SECTIONS_KEY, JSON.stringify(next));
+    storage?.setItem(key, JSON.stringify(next));
   } catch {
     // Per-device convenience only; the rail still folds for this visit.
   }
