@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import BestMoments from '$lib/components/frameleaf/BestMoments.svelte';
   import LibraryEmptyState from '$lib/components/frameleaf/LibraryEmptyState.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -77,7 +78,8 @@
   >
     <!-- FL-978 (FL-821 mock): the ranking's aesthetic score is learned from common photographic taste -->
     <!-- FL-1870: what the page is comes first; the caveat about how the picks are made follows it, smaller. -->
-    <p class="best-intro">{$t('frameleaf_best_photos_intro')}</p>
+    <!-- FL-2482: 2.0 needs no line saying what a page is under its name. -->
+    {#if !look.isV2}<p class="best-intro">{$t('frameleaf_best_photos_intro')}</p>{/if}
     <p class="aesthetic-note">{$t('frameleaf_best_photos_aesthetic_note')}</p>
 
     {#snippet subheader()}

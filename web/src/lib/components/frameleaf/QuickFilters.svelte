@@ -57,9 +57,20 @@
     onApply: (next: DiscoveryQuery) => void;
     /** A pinned search: the page applies it, or opens it as a search. */
     onOpenSearch: (saved: DiscoveryQuery) => void;
+    /** In 2.0's Filter panel (FL-2482): every quick filter and saved search, no chooser and no date chart. */
+    panel?: boolean;
   };
 
-  let { query, destination, months, loading = false, monthsQuery = null, onApply, onOpenSearch }: Props = $props();
+  let {
+    query,
+    destination,
+    months,
+    loading = false,
+    monthsQuery = null,
+    onApply,
+    onOpenSearch,
+    panel = false,
+  }: Props = $props();
 
   onMount(() => {
     void savedSearchesStore.load();
@@ -73,7 +84,7 @@
     );
   });
   const chosen = $derived(libraryView.value.quickFilterButtons);
-  const buttons = $derived(offered.filter(({ id }) => chosen.includes(id)));
+  const buttons = $derived(panel ? offered : offered.filter(({ id }) => chosen.includes(id)));
   const searches = $derived(
     savedSearchesStore.list.flatMap((item) => {
       const saved = fromSavedSearch(item);
@@ -205,7 +216,7 @@
         {$t(item.label)}
       </button>
     {/each}
-    {#each searches.filter(({ pinned }) => pinned) as saved (saved.name)}
+    {#each searches.filter(({ pinned }) => panel || pinned) as saved (saved.name)}
       {@const on = isSearchOn(saved.query)}
       <button
         type="button"
@@ -220,29 +231,31 @@
     {/each}
   </div>
 
-  <div class="fl-quick-choose">
-    <Menu label={$t('frameleaf_quick_filters_choose')}>
-      {#snippet trigger()}<Icon icon={mdiPencilOutline} size="16" aria-hidden />{/snippet}
-      <p role="presentation">{$t('frameleaf_quick_filters_buttons')}</p>
-      {#each offered as item (item.id)}
-        <MenuItem checked={chosen.includes(item.id)} keepOpen onSelect={() => choose(item.id)}>
-          <Icon icon={item.icon} size="16" aria-hidden />
-          {$t(item.label)}
-        </MenuItem>
-      {/each}
-      {#if searches.length > 0}
-        <p role="presentation">{$t('frameleaf_search_saved_searches')}</p>
-        {#each searches as saved (saved.name)}
-          <MenuItem checked={saved.pinned} keepOpen onSelect={() => void pin(saved.name, !saved.pinned)}>
-            <Icon icon={mdiFilterOutline} size="16" aria-hidden />
-            <span class="fl-quick-name">{saved.name}</span>
+  {#if !panel}
+    <div class="fl-quick-choose">
+      <Menu label={$t('frameleaf_quick_filters_choose')}>
+        {#snippet trigger()}<Icon icon={mdiPencilOutline} size="16" aria-hidden />{/snippet}
+        <p role="presentation">{$t('frameleaf_quick_filters_buttons')}</p>
+        {#each offered as item (item.id)}
+          <MenuItem checked={chosen.includes(item.id)} keepOpen onSelect={() => choose(item.id)}>
+            <Icon icon={item.icon} size="16" aria-hidden />
+            {$t(item.label)}
           </MenuItem>
         {/each}
-      {/if}
-    </Menu>
-  </div>
+        {#if searches.length > 0}
+          <p role="presentation">{$t('frameleaf_search_saved_searches')}</p>
+          {#each searches as saved (saved.name)}
+            <MenuItem checked={saved.pinned} keepOpen onSelect={() => void pin(saved.name, !saved.pinned)}>
+              <Icon icon={mdiFilterOutline} size="16" aria-hidden />
+              <span class="fl-quick-name">{saved.name}</span>
+            </MenuItem>
+          {/each}
+        {/if}
+      </Menu>
+    </div>
+  {/if}
 
-  {#if chart.bars.length > 1 || chart.canGoBack}
+  {#if !panel && (chart.bars.length > 1 || chart.canGoBack)}
     <div class="fl-quick-dates">
       {#if chart.year !== null && chart.canGoBack}
         <button
