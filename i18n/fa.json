@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "مشاهده عکس‌های گمشده",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# فایل XMP} other {# فایل XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "این فایل‌ها امتیازها، کلیدواژه‌ها و ویرایش‌های برنامه‌های دیگر را نگه می‌دارند. خود عکس‌ها با آن‌ها از دست نمی‌روند.",
-  "frameleaf_care_fc_kinds_sidecars_status": "عکس‌ها سالم‌اند",
+  "frameleaf_care_fc_kinds_sidecars_status": "هیچ عکسی از دست نرفته",
   "frameleaf_care_fc_kinds_title": "فایل‌های گمشده",
   "frameleaf_care_fc_loading": "در حال خواندن بررسی‌های فایل…",
   "frameleaf_care_fc_look": "مشاهده آن",

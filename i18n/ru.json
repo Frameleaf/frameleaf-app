@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Посмотреть отсутствующие фото",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# файл XMP} few {# файла XMP} many {# файлов XMP} other {# файла XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "В них хранятся оценки, ключевые слова и правки из других приложений. Сами фото вместе с ними не теряются.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Фото в порядке",
+  "frameleaf_care_fc_kinds_sidecars_status": "Ни один снимок не потерян",
   "frameleaf_care_fc_kinds_title": "Отсутствующие файлы",
   "frameleaf_care_fc_loading": "Чтение результатов проверки файлов…",
   "frameleaf_care_fc_look": "Посмотреть",

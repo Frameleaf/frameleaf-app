@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "गहाळ फोटो पहा",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP फाइल} other {# XMP फाइल्स}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "त्यांमध्ये इतर अ‍ॅप्समधील रेटिंग, कीवर्ड आणि संपादने असतात. त्यांच्यासोबत प्रत्यक्ष फोटो गमावले जात नाहीत.",
-  "frameleaf_care_fc_kinds_sidecars_status": "फोटो ठीक आहेत",
+  "frameleaf_care_fc_kinds_sidecars_status": "कोणताही फोटो गमावला नाही",
   "frameleaf_care_fc_kinds_title": "गहाळ फाइल्स",
   "frameleaf_care_fc_loading": "फाइल तपासणी वाचत आहे…",
   "frameleaf_care_fc_look": "हे पहा",

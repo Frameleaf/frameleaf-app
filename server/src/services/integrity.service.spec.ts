@@ -1228,13 +1228,15 @@ function runIntegrityServiceSpecs() {
     });
 
     it('trashes nothing and keeps the findings, even from a job queued before an upgrade (FL-2465)', async () => {
-      await sut.handleDeleteIntegrityReports({
+      const result = await sut.handleDeleteIntegrityReports({
         reports: [
           { id: 'photo', assetId: 'asset-1', fileAssetId: null, path: '/data/upload/u/IMG_1.JPG' },
           { id: 'preview', assetId: null, fileAssetId: 'file-1', path: preview },
         ],
       });
 
+      // the queue's history says it was skipped, not that the list was dealt with
+      expect(result).toBe(JobStatus.Skipped);
       expect(mocks.asset.updateAll).not.toHaveBeenCalled();
       expect(mocks.asset.deleteFiles).not.toHaveBeenCalled();
       expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetTrashAll', expect.anything());

@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "누락된 사진 보기",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, other {XMP 파일 #개}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "다른 앱에서 지정한 평점, 키워드, 편집 내용이 들어 있습니다. 이 파일이 없어도 사진 자체는 사라지지 않습니다.",
-  "frameleaf_care_fc_kinds_sidecars_status": "사진은 이상 없음",
+  "frameleaf_care_fc_kinds_sidecars_status": "잃어버린 사진 없음",
   "frameleaf_care_fc_kinds_title": "누락된 파일",
   "frameleaf_care_fc_loading": "파일 검사 결과를 읽는 중…",
   "frameleaf_care_fc_look": "확인하기",

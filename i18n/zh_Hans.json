@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "查看缺失的照片",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, other {#个XMP文件}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "它们保存来自其他应用的评分、关键词和编辑信息。照片本身不会因此丢失。",
-  "frameleaf_care_fc_kinds_sidecars_status": "照片完好",
+  "frameleaf_care_fc_kinds_sidecars_status": "没有照片丢失",
   "frameleaf_care_fc_kinds_title": "缺失文件",
   "frameleaf_care_fc_loading": "正在读取文件检查……",
   "frameleaf_care_fc_look": "查看详情",

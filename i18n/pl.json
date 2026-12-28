@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Zobacz brakujące zdjęcia",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# plik XMP} few {# pliki XMP} many {# plików XMP} other {# pliku XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Przechowują oceny, słowa kluczowe i edycje z innych aplikacji. Same zdjęcia nie są z nimi tracone.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Zdjęcia są w porządku",
+  "frameleaf_care_fc_kinds_sidecars_status": "Nie utracono żadnego obrazu",
   "frameleaf_care_fc_kinds_title": "Brakujące pliki",
   "frameleaf_care_fc_loading": "Odczytywanie kontroli plików…",
   "frameleaf_care_fc_look": "Przyjrzyj się",

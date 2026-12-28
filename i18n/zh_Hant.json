@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "檢視遺失的相片",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, other {# 個 XMP 檔案}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "它們儲存了來自其他應用程式的評分、關鍵字與編輯紀錄。相片本身不會因此遺失。",
-  "frameleaf_care_fc_kinds_sidecars_status": "相片完好",
+  "frameleaf_care_fc_kinds_sidecars_status": "沒有相片遺失",
   "frameleaf_care_fc_kinds_title": "遺失的檔案",
   "frameleaf_care_fc_loading": "正在讀取檔案檢查結果…",
   "frameleaf_care_fc_look": "檢視",

@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "見つからない写真を見る",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, other {XMPファイル #件}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "ほかのアプリで付けた評価、キーワード、編集内容が保存されています。これらがなくても、写真自体は失われません。",
-  "frameleaf_care_fc_kinds_sidecars_status": "写真は無事です",
+  "frameleaf_care_fc_kinds_sidecars_status": "失われた写真はありません",
   "frameleaf_care_fc_kinds_title": "見つからないファイル",
   "frameleaf_care_fc_loading": "ファイルチェックを読み込んでいます…",
   "frameleaf_care_fc_look": "確認する",

@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "காணாமல் போன புகைப்படங்களைப் பார்",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP கோப்பு} other {# XMP கோப்புகள்}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "இவற்றில் பிற செயலிகளின் மதிப்பீடுகள், முக்கியச் சொற்கள் மற்றும் திருத்தங்கள் இருக்கும். இவற்றுடன் புகைப்படங்கள் இழக்கப்படுவதில்லை.",
-  "frameleaf_care_fc_kinds_sidecars_status": "புகைப்படங்கள் நலமாக உள்ளன",
+  "frameleaf_care_fc_kinds_sidecars_status": "எந்தப் புகைப்படமும் இழக்கப்படவில்லை",
   "frameleaf_care_fc_kinds_title": "காணாமல் போன கோப்புகள்",
   "frameleaf_care_fc_loading": "கோப்புச் சரிபார்ப்புகளைப் படிக்கிறது…",
   "frameleaf_care_fc_look": "அதைப் பார்க்கவும்",

@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Ver as fotografias em falta",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# ficheiro XMP} other {# ficheiros XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Guardam classificações, palavras-chave e edições de outras aplicações. As fotografias em si não se perdem com eles.",
-  "frameleaf_care_fc_kinds_sidecars_status": "As fotografias estão bem",
+  "frameleaf_care_fc_kinds_sidecars_status": "Nenhuma imagem se perdeu",
   "frameleaf_care_fc_kinds_title": "Ficheiros em falta",
   "frameleaf_care_fc_loading": "A ler as verificações de ficheiros…",
   "frameleaf_care_fc_look": "Ver",

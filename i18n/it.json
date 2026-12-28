@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Vedi le foto mancanti",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# file XMP} other {# file XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Contengono valutazioni, parole chiave e modifiche di altre app. Le foto non vanno perse con loro.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Le foto sono a posto",
+  "frameleaf_care_fc_kinds_sidecars_status": "Nessuna immagine persa",
   "frameleaf_care_fc_kinds_title": "File mancanti",
   "frameleaf_care_fc_loading": "Lettura dei controlli dei file…",
   "frameleaf_care_fc_look": "Dai un’occhiata",

@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Xem các ảnh bị thiếu",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# tệp XMP} other {# tệp XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Các tệp này lưu xếp hạng, từ khóa và chỉnh sửa từ ứng dụng khác. Bản thân ảnh không bị mất theo chúng.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Ảnh vẫn ổn",
+  "frameleaf_care_fc_kinds_sidecars_status": "Không mất ảnh nào",
   "frameleaf_care_fc_kinds_title": "Tệp bị thiếu",
   "frameleaf_care_fc_loading": "Đang đọc kết quả kiểm tra tệp…",
   "frameleaf_care_fc_look": "Xem chi tiết",

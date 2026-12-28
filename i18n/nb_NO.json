@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Se de manglende bildene",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP-fil} other {# XMP-filer}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "De inneholder vurderinger, nøkkelord og redigeringer fra andre apper. Selve bildene går ikke tapt med dem.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Bildene er i orden",
+  "frameleaf_care_fc_kinds_sidecars_status": "Ingen bilder tapt",
   "frameleaf_care_fc_kinds_title": "Manglende filer",
   "frameleaf_care_fc_loading": "Leser filsjekkene …",
   "frameleaf_care_fc_look": "Se på den",

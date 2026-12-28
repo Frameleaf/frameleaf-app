@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Tingnan ang mga nawawalang larawan",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP file} other {# XMP file}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Naglalaman ang mga ito ng mga rating, keyword, at pag-edit mula sa ibang app. Hindi nawawala ang mismong mga larawan kasama ng mga ito.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Maayos ang mga larawan",
+  "frameleaf_care_fc_kinds_sidecars_status": "Walang larawang nawala",
   "frameleaf_care_fc_kinds_title": "Mga nawawalang file",
   "frameleaf_care_fc_loading": "Binabasa ang mga pagsusuri sa file…",
   "frameleaf_care_fc_look": "Tingnan ito",

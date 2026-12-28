@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "عرض الصور المفقودة",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, zero {لا توجد ملفات XMP} one {ملف XMP واحد} two {ملفا XMP} few {# ملفات XMP} many {# ملف XMP} other {# ملف XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "تحتوي على التقييمات والكلمات المفتاحية والتعديلات من تطبيقات أخرى. ولا تُفقد الصور نفسها بفقدانها.",
-  "frameleaf_care_fc_kinds_sidecars_status": "الصور سليمة",
+  "frameleaf_care_fc_kinds_sidecars_status": "لم تُفقد أي صورة",
   "frameleaf_care_fc_kinds_title": "الملفات المفقودة",
   "frameleaf_care_fc_loading": "جارٍ قراءة فحوصات الملفات…",
   "frameleaf_care_fc_look": "معاينته",

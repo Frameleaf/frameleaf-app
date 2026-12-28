@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Voir les photos manquantes",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# fichier XMP} many {# fichiers XMP} other {# fichiers XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Ils contiennent des notes, des mots-clés et des retouches provenant d’autres applications. Les photos elles-mêmes ne sont pas perdues avec eux.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Photos intactes",
+  "frameleaf_care_fc_kinds_sidecars_status": "Aucune image perdue",
   "frameleaf_care_fc_kinds_title": "Fichiers manquants",
   "frameleaf_care_fc_loading": "Chargement des vérifications des fichiers…",
   "frameleaf_care_fc_look": "Voir le fichier",

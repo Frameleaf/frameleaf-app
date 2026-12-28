@@ -191,7 +191,7 @@ describe('File checks (FL-366)', () => {
       const rows = section.getAllByRole('listitem').map((row) => row.textContent);
       expect(rows).toHaveLength(3);
       expect(rows[0]).toMatch(/3,204 photos and videos.*Missing/s);
-      expect(rows[1]).toMatch(/96 XMP files.*Photos are fine/s);
+      expect(rows[1]).toMatch(/96 XMP files.*No picture lost/s);
       expect(rows[2]).toMatch(/2,712 files Frameleaf can make again.*Nothing lost/s);
       expect(section.queryByRole('button', { name: /Trash|Compare|Make them again/ })).toBeNull();
 

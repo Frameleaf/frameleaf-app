@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Visa de saknade bilderna",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP-fil} other {# XMP-filer}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "De innehåller betyg, nyckelord och redigeringar från andra appar. Själva bilderna går inte förlorade med dem.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Bilderna är oskadda",
+  "frameleaf_care_fc_kinds_sidecars_status": "Ingen bild förlorad",
   "frameleaf_care_fc_kinds_title": "Saknade filer",
   "frameleaf_care_fc_loading": "Läser filkontrollerna…",
   "frameleaf_care_fc_look": "Titta på den",

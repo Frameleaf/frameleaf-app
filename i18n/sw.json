@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Tazama picha zinazokosekana",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {faili # ya XMP} other {faili # za XMP}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Zinahifadhi ukadiriaji, maneno muhimu na marekebisho kutoka programu nyingine. Picha zenyewe hazipotei pamoja nazo.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Picha ziko salama",
+  "frameleaf_care_fc_kinds_sidecars_status": "Hakuna picha iliyopotea",
   "frameleaf_care_fc_kinds_title": "Faili zinazokosekana",
   "frameleaf_care_fc_loading": "Inasoma ukaguzi wa faili…",
   "frameleaf_care_fc_look": "Iangalie",

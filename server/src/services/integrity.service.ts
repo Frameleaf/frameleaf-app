@@ -710,6 +710,10 @@ export class IntegrityService extends BaseService {
   async handleDeleteIntegrityReports({ reports }: IIntegrityDeleteReportsJob): Promise<JobStatus> {
     // FL-2465: photos are only moved to Trash one at a time. This also stops a job queued before an upgrade.
     const pathReports = reports.filter((report) => !report.assetId && !report.fileAssetId);
+    if (reports.length > 0 && pathReports.length === 0) {
+      this.logger.log(`Skipped ${reports.length} reports: photos are only moved to Trash one at a time.`);
+      return JobStatus.Skipped;
+    }
 
     let removed = 0;
     if (pathReports.length > 0) {

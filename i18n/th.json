@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "ดูรูปภาพที่หายไป",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {ไฟล์ XMP # ไฟล์} other {ไฟล์ XMP # ไฟล์}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "ไฟล์เหล่านี้เก็บคะแนน คำสำคัญ และการแก้ไขจากแอปอื่น ตัวรูปภาพเองไม่ได้สูญหายไปด้วย",
-  "frameleaf_care_fc_kinds_sidecars_status": "รูปภาพยังอยู่ดี",
+  "frameleaf_care_fc_kinds_sidecars_status": "ไม่มีรูปภาพใดสูญหาย",
   "frameleaf_care_fc_kinds_title": "ไฟล์ที่หายไป",
   "frameleaf_care_fc_loading": "กำลังอ่านผลการตรวจสอบไฟล์…",
   "frameleaf_care_fc_look": "ดูรายการนี้",

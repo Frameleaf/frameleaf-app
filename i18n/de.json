@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "Fehlende Fotos ansehen",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP-Datei} other {# XMP-Dateien}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Sie enthalten Bewertungen, Stichwörter und Bearbeitungen aus anderen Apps. Die Fotos selbst gehen mit ihnen nicht verloren.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Fotos sind in Ordnung",
+  "frameleaf_care_fc_kinds_sidecars_status": "Kein Bild verloren",
   "frameleaf_care_fc_kinds_title": "Fehlende Dateien",
   "frameleaf_care_fc_loading": "Die Dateiprüfungen werden gelesen …",
   "frameleaf_care_fc_look": "Ansehen",

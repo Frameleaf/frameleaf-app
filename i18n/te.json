@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "తప్పిపోయిన ఫోటోలను చూడండి",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP ఫైల్} other {# XMP ఫైల్‌లు}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "వాటిలో ఇతర యాప్‌ల నుండి వచ్చిన రేటింగ్‌లు, కీవర్డ్‌లు మరియు ఎడిట్‌లు ఉంటాయి. వాటితో పాటు అసలు ఫోటోలు పోవు.",
-  "frameleaf_care_fc_kinds_sidecars_status": "ఫోటోలు బాగానే ఉన్నాయి",
+  "frameleaf_care_fc_kinds_sidecars_status": "ఏ ఫోటో పోలేదు",
   "frameleaf_care_fc_kinds_title": "తప్పిపోయిన ఫైల్‌లు",
   "frameleaf_care_fc_loading": "ఫైల్ తనిఖీలను చదువుతోంది…",
   "frameleaf_care_fc_look": "దీన్ని చూడండి",

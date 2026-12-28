@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "De ontbrekende foto’s bekijken",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP-bestand} other {# XMP-bestanden}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "Ze bevatten beoordelingen, trefwoorden en bewerkingen uit andere apps. De foto’s zelf gaan er niet mee verloren.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Foto’s zijn in orde",
+  "frameleaf_care_fc_kinds_sidecars_status": "Geen beeld verloren",
   "frameleaf_care_fc_kinds_title": "Ontbrekende bestanden",
   "frameleaf_care_fc_loading": "De bestandscontroles lezen…",
   "frameleaf_care_fc_look": "Bekijken",

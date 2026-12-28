@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "گمشدہ تصاویر دیکھیں",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP فائل} other {# XMP فائلیں}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "ان میں دوسری ایپس کی درجہ بندی، کلیدی الفاظ اور ترامیم ہوتی ہیں۔ ان کے ساتھ خود تصاویر ضائع نہیں ہوتیں۔",
-  "frameleaf_care_fc_kinds_sidecars_status": "تصاویر ٹھیک ہیں",
+  "frameleaf_care_fc_kinds_sidecars_status": "کوئی تصویر ضائع نہیں ہوئی",
   "frameleaf_care_fc_kinds_title": "گمشدہ فائلیں",
   "frameleaf_care_fc_loading": "فائل جانچ پڑتال پڑھی جا رہی ہے…",
   "frameleaf_care_fc_look": "اسے دیکھیں",

@@ -5896,7 +5896,7 @@
   "frameleaf_care_fc_kinds_see": "See the missing photos",
   "frameleaf_care_fc_kinds_sidecars": "{count, plural, one {# XMP file} other {# XMP files}}",
   "frameleaf_care_fc_kinds_sidecars_detail": "They hold ratings, keywords and edits from other apps. The photos themselves are not lost with them.",
-  "frameleaf_care_fc_kinds_sidecars_status": "Photos are fine",
+  "frameleaf_care_fc_kinds_sidecars_status": "No picture lost",
   "frameleaf_care_fc_kinds_title": "Missing Files",
   "frameleaf_care_fc_loading": "Reading the file checks…",
   "frameleaf_care_fc_look": "Look at it",
