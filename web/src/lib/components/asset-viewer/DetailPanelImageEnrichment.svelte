@@ -31,6 +31,7 @@
   import DetailPanelFold from '$lib/components/asset-viewer/DetailPanelFold.svelte';
   import LocalDescriptionReview from './LocalDescriptionReview.svelte';
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { staleReasonKey } from '$lib/frameleaf/enrichment';
   import { descriptionReview, sensitivityReview, type DescriptionReview } from '$lib/frameleaf/info-panel';
   import { ensureLockedPin, undoLock } from '$lib/frameleaf/locked-access';
@@ -81,6 +82,8 @@
     descriptionEditor?: Snippet<[Snippet | undefined]>;
     /** FL-1811: what the panel shows between the description and the folded sensitive-content check. */
     beforeSensitivity?: Snippet;
+    /** The administrator's local description draft; 2.0 Everyday leaves it to Advanced. */
+    localDraft?: boolean;
   }
 
   let {
@@ -91,6 +94,7 @@
     onDescriptionReview,
     descriptionEditor,
     beforeSensitivity,
+    localDraft = true,
   }: Props = $props();
 
   let enrichment = $state<AssetImageEnrichmentResponseDto>();
@@ -527,7 +531,7 @@
   {@render evidence()}
 {/if}
 
-{#if canReview && authManager.authenticated && authManager.user.isAdmin}
+{#if localDraft && canReview && authManager.authenticated && authManager.user.isAdmin}
   <LocalDescriptionReview {asset} {onAssetRefresh} />
 {/if}
 
@@ -535,7 +539,10 @@
 
 <!-- FL-1811: the check folds away; its heading is the fold's own label. -->
 {#if showSensitivity}
-  <DetailPanelFold id="sensitive" label={$t('frameleaf_info_sensitive_content')}>
+  <DetailPanelFold
+    id="sensitive"
+    label={$t(look.isV2 ? 'frameleaf_info2_sensitive' : 'frameleaf_info_sensitive_content')}
+  >
     <section
       class="fl-sensitivity"
       aria-label={$t('frameleaf_info_sensitive_content')}

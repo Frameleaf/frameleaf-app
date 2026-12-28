@@ -10,9 +10,18 @@
    * The only folds there are. Fixed names on purpose: the store outlives a sign-out, so it must never
    * hold anything tied to an item or an account (an asset id, an album name).
    */
-  export type FoldId = 'details' | 'credits' | 'sensitive' | 'scan' | 'text';
+  export type FoldId = 'details' | 'credits' | 'sensitive' | 'scan' | 'text' | 'keywords' | 'source' | 'credentials';
+  type FoldKey = FoldId | `work-${FoldId}`;
 
-  const folds = new PersistedLocalStorage<Partial<Record<FoldId, boolean>>>('frameleaf-viewer-info-folds', {});
+  /** Set around the panel in the Library's Work layout, whose folds are remembered apart from the viewer's. */
+  export const WORK_PANEL = Symbol('work-panel');
+
+  const folds = new PersistedLocalStorage<Partial<Record<FoldKey, boolean>>>('frameleaf-viewer-info-folds', {});
+
+  /** Opens a fold of the viewer's panel, for a shortcut that goes to a field inside it. */
+  export const openFold = (id: FoldId) => {
+    folds.current = { ...folds.current, [id]: true };
+  };
 </script>
 
 <script lang="ts">
@@ -23,32 +32,44 @@
    */
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronDown } from '@mdi/js';
-  import type { Snippet } from 'svelte';
+  import { getContext, type Snippet } from 'svelte';
 
   type Props = {
     id: FoldId;
     label: string;
     /** Keep the headings of the sections inside: for a fold that holds more than one kind of thing. */
     headings?: boolean;
+    /** Its content is made when it is opened, for a fold that always has something and reads it from the server. */
+    lazy?: boolean;
     children: Snippet;
   };
 
-  let { id, label, headings = false, children }: Props = $props();
+  let { id, label, headings = false, lazy = false, children }: Props = $props();
+
+  const work = getContext<boolean | undefined>(WORK_PANEL) ?? false;
+  const key = $derived<FoldKey>(work ? `work-${id}` : id);
+  // Work is where the technical details are looked up, so they start open there.
+  const isOpen = $derived(folds.current[key] ?? (work && id === 'details'));
 
   const onToggle = (event: Event & { currentTarget: HTMLDetailsElement }) => {
     const open = event.currentTarget.open;
-    if ((folds.current[id] ?? false) !== open) {
-      folds.current = { ...folds.current, [id]: open };
+    if (isOpen !== open) {
+      folds.current = { ...folds.current, [key]: open };
     }
   };
 </script>
 
-<details class="fl-fold" class:headings open={folds.current[id] ?? false} ontoggle={onToggle} data-fold={id}>
+<details class="fl-fold" class:headings open={isOpen} ontoggle={onToggle} data-fold={id}>
   <summary>
     {label}
     <Icon icon={mdiChevronDown} size="16" aria-hidden />
   </summary>
-  {@render children()}
+  {#if !lazy || isOpen}
+    {@render children()}
+  {:else}
+    <!-- Something for the rule that hides an empty fold. -->
+    <span hidden></span>
+  {/if}
 </details>
 
 <style>

@@ -33,6 +33,7 @@
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
   import { AssetAction } from '$lib/constants';
   import { canSendCopies, sendCopyPermitted } from '$lib/frameleaf/send-copy';
+  import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { isJpegName } from '$lib/frameleaf/library-care';
   import { orderPrints } from '$lib/frameleaf/prints/entry';
   import { folderOf } from '$lib/frameleaf/viewer-headline';
@@ -47,7 +48,7 @@
     type ViewerMenuGroup,
     type ViewerMenuSectionId,
   } from '$lib/frameleaf/viewer-menu';
-  import { imageViewingPreference, showFilmstrip } from '$lib/frameleaf/viewer-preferences';
+  import { imageViewingPreference } from '$lib/frameleaf/viewer-preferences';
   import type { FullscreenControl } from '$lib/frameleaf/viewer/viewer-session.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -113,6 +114,8 @@
     fullscreen?: boolean;
     /** What the control does: real full screen, or Hide controls where the page cannot go full screen. */
     fullscreenControl?: FullscreenControl;
+    /** The bar is the short one (2.0 Everyday), so what it leaves out is here at every width. */
+    allTools?: boolean;
   };
 
   let {
@@ -126,6 +129,7 @@
     onToggleFullscreen,
     fullscreen = false,
     fullscreenControl,
+    allTools = false,
   }: Props = $props();
 
   // The top bar's Full screen is left out at the viewer's phone width only (AssetViewerNavBar `.fl-roomy-only`).
@@ -222,7 +226,7 @@
     foldersEnabled: authManager.authenticated && authManager.preferences.folders.enabled,
     canNavigateCollection,
     canShowFilmstrip,
-    filmstripShown: $showFilmstrip,
+    filmstripShown: filmstrip.shown,
     slideshowPlaying: $slideshowState === SlideshowState.PlaySlideshow,
     // the server checks the file when asked; the owner's own JPEGs only (FL-1273)
     canRepair: isOwner && isImageAsset(asset) && !asset.isTrashed && isJpegName(asset.originalFileName),
@@ -273,7 +277,7 @@
   const groups: ViewerMenuGroup[] = $derived(viewerMenuGroups(context));
 
   // Rows that are not actions keep their section: the still exports, Full screen on a phone, the display choice.
-  const fullscreenInMenu = $derived(!!onToggleFullscreen && phone.current);
+  const fullscreenInMenu = $derived(!!onToggleFullscreen && (allTools || phone.current));
   const imageDisplayInMenu = $derived(isImageAsset(asset) && !asset.duration);
   const menu = $derived(
     viewerMenuSections(groups, [
@@ -469,7 +473,7 @@
     <MenuOption
       icon={Actions.ToggleFilmstrip.icon}
       text={label('toggle-filmstrip')}
-      onClick={() => showFilmstrip.update((value) => !value)}
+      onClick={() => filmstrip.toggle()}
     />
   {:else if id === 'play-slideshow'}
     <MenuOption

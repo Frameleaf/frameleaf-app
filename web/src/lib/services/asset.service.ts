@@ -52,6 +52,7 @@ import { goto } from '$app/navigation';
 import ShareSheetModal from '$lib/components/frameleaf/ShareSheetModal.svelte';
 import { ProjectionType } from '$lib/constants';
 import { askDownloadFormat, convertedFileName } from '$lib/frameleaf/download-format';
+import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
 import { currentDevelopPlaybackRevision } from '$lib/frameleaf/playback-revision.svelte';
 import { canSendCopies, isSendable, sendCopiesWithFeedback, sendCopyPermitted } from '$lib/frameleaf/send-copy';
 import { actsAsRegular } from '$lib/frameleaf/session-access.svelte';
@@ -59,7 +60,6 @@ import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { toastAction } from '$lib/frameleaf/toast';
 import { folderOf } from '$lib/frameleaf/viewer-headline';
 import { isPanorama, isStitchedVideoProjection } from '$lib/frameleaf/viewer-media';
-import { showFilmstrip } from '$lib/frameleaf/viewer-preferences';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -436,9 +436,9 @@ export const getAssetActions = (
   };
 
   const ToggleFilmstrip: ActionItem = {
-    title: get(showFilmstrip) ? $t('frameleaf_viewer_hide_filmstrip') : $t('frameleaf_viewer_show_filmstrip'),
+    title: filmstrip.shown ? $t('frameleaf_viewer_hide_filmstrip') : $t('frameleaf_viewer_show_filmstrip'),
     icon: mdiFilmstrip,
-    onAction: () => showFilmstrip.update((visible) => !visible),
+    onAction: () => filmstrip.toggle(),
     shortcuts: [{ key: 'f', shift: true }],
   };
 

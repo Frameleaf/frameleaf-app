@@ -3,6 +3,10 @@
    * Asset viewer Information panel (FL-36, FL-1811, VIEWER-P7).
    * Renders open primary bands (Captured, Rating, People, Pets, Albums, Tags, Description)
    * followed by persistent collapsible folds (File & Camera, Credits, Scan, Text).
+   *
+   * Frameleaf 2.0 (FL-2490) shows the same facts in its own order, with People and Pets as one section:
+   * Everyday starts with the description and folds the title, rating, tags and technical details away;
+   * Advanced keeps them open. The Library's Work layout shows this panel too.
    */
   import { goto } from '$app/navigation';
   import OnEvents from '$lib/components/OnEvents.svelte';
@@ -13,9 +17,11 @@
   import VideoUnderstandingInfo from '$lib/components/frameleaf/video-understanding/VideoUnderstandingInfo.svelte';
   import { timeToLoadTheMap } from '$lib/constants';
   import { coordinatesOf, ownerLine, type DescriptionReview } from '$lib/frameleaf/info-panel';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { originOwnerName, originSpaceName } from '$lib/frameleaf/partner-sharing';
   import { canEditAssetDetails, spaceDetails } from '$lib/frameleaf/space-details.svelte';
   import { isRead, videoUnderstanding } from '$lib/frameleaf/video-understanding.svelte';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
@@ -36,6 +42,7 @@
   } from '@frameleaf/sdk';
   import { Icon, Link, LoadingSpinner, Text } from '@frameleaf/ui';
   import { mdiAccountArrowLeftOutline, mdiAccountOutline, mdiChevronRight, mdiImageAlbum } from '@mdi/js';
+  import { untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import AlbumListItemDetails from './AlbumListItemDetails.svelte';
   import DetailPanelAllMetadata from './DetailPanelAllMetadata.svelte';
@@ -45,7 +52,7 @@
   import DetailPanelCreditField from './DetailPanelCreditField.svelte';
   import DetailPanelDate from './DetailPanelDate.svelte';
   import DetailPanelDescription from './DetailPanelDescription.svelte';
-  import DetailPanelFold from './DetailPanelFold.svelte';
+  import DetailPanelFold, { openFold } from './DetailPanelFold.svelte';
   import DetailPanelImageEnrichment from './DetailPanelImageEnrichment.svelte';
   import DetailPanelLocation from './DetailPanelLocation.svelte';
   import DetailPanelPeople from './DetailPanelPeople.svelte';
@@ -61,9 +68,33 @@
     currentAlbum?: AlbumResponseDto | null;
     onAssetSuppressed?: (asset: AssetResponseDto) => void | Promise<void>;
     onAssetUpdate?: (asset: AssetResponseDto) => void;
+    /** Only the people and pets, for the Work panel's People tab. */
+    part?: 'all' | 'people';
+    /** What the Work panel puts above the photo's own facts. */
+    lead?: Snippet;
+    /** Tagging a person needs the photo on screen; a panel beside the grid opens it first. */
+    onAddPerson?: () => void;
   };
 
-  const { asset, currentAlbum = null, onAssetSuppressed, onAssetUpdate }: DetailPanelProps = $props();
+  const {
+    asset,
+    currentAlbum = null,
+    onAssetSuppressed,
+    onAssetUpdate,
+    part = 'all',
+    lead,
+    onAddPerson,
+  }: DetailPanelProps = $props();
+
+  const everyday = $derived(look.isV2 && !look.isAdvanced);
+  let peopleCount = $state(0);
+
+  // The key for tags goes to a field that Everyday keeps in a fold.
+  $effect.pre(() => {
+    if (everyday && assetViewerManager.focusRequest === 'tags') {
+      untrack(() => openFold('keywords'));
+    }
+  });
 
   const isOwner = $derived(authManager.authenticated && authManager.user.id === asset.ownerId);
   // FL-794: owner or authorized shared-space collaborator may edit date, location, and description.
@@ -125,6 +156,8 @@
 
   const videoInsights = $derived(canReadVideo ? videoUnderstanding.entry(asset.id)?.data : undefined);
 
+  const videoRead = $derived(videoInsights && isRead(videoInsights) ? videoInsights : undefined);
+
   const hasBoardSources = $derived(
     asset.libraryScope === LibraryScope.Design || asset.libraryScope === LibraryScope.Both,
   );
@@ -177,7 +210,8 @@
 
 <OnEvents onAlbumAddAssets={() => (albumsPromise = loadAssetAlbums(asset.id))} />
 
-<div class="fl-info">
+<!-- The parts of the panel, each once; the classic look and the two 2.0 views put them in a different order. -->
+{#snippet captured()}
   <section>
     <div class="fl-info-heading-row">
       <h3 class="fl-info-heading">{$t('frameleaf_info_captured')}</h3>
@@ -233,7 +267,9 @@
       </div>
     {/if}
   </section>
+{/snippet}
 
+{#snippet spaceChanges()}
   {#if spaceDetails.spaceId}
     {#await import('$lib/components/frameleaf/SharedSpaceChanges.svelte') then { default: SharedSpaceChanges }}
       <SharedSpaceChanges
@@ -245,13 +281,17 @@
       />
     {/await}
   {/if}
+{/snippet}
 
+{#snippet rating()}
   <DetailPanelStarRating {asset} {isOwner} onAssetRefresh={(updated) => onAssetUpdate?.(updated)} />
+{/snippet}
 
-  {#if hasBoardSources}
-    <AssetSources assetId={asset.id} canRead={isOwner} added={asset.createdAt} headingClass="fl-info-heading" />
-  {/if}
+{#snippet source()}
+  <AssetSources assetId={asset.id} canRead={isOwner} added={asset.createdAt} headingClass="fl-info-heading" />
+{/snippet}
 
+{#snippet people()}
   {#if videoInsights && isRead(videoInsights)}
     <DetailPanelPeople
       {asset}
@@ -267,14 +307,41 @@
       <VideoUnderstandingInfo assetId={asset.id} data={videoInsights} canEdit={isOwner} />
     {/if}
   {/if}
+{/snippet}
 
-  <DetailPanelPets {asset} {isOwner} />
+{#snippet peopleAndPets()}
+  <DetailPanelPets
+    {asset}
+    {isOwner}
+    peopleCount={peopleCount + (videoRead?.people.length ?? 0)}
+    onAddPerson={() => (onAddPerson ? onAddPerson() : assetViewerManager.toggleFaceEditMode())}
+  >
+    {#snippet people()}
+      {#if videoRead}
+        <VideoUnderstandingInfo assetId={asset.id} data={videoRead} canEdit={isOwner} part="people" />
+      {/if}
+      <DetailPanelPeople
+        {asset}
+        {isOwner}
+        previousRoute={returnRoute}
+        onFacesChanged={refreshPeopleAndFaces}
+        foundPersonIds={videoRead?.people.flatMap((person) => (person.personId ? [person.personId] : []))}
+        bare
+        bind:count={peopleCount}
+      />
+    {/snippet}
+  </DetailPanelPets>
+  {#if videoInsights}
+    <VideoUnderstandingInfo assetId={asset.id} data={videoInsights} canEdit={isOwner} part="rest" />
+  {/if}
+{/snippet}
 
+{#snippet albums()}
   {#await albumsPromise then albumList}
     {#if albumList.length > 0}
       <section>
         <div class="fl-info-heading-row">
-          <h3 class="fl-info-heading">{$t('appears_in')}</h3>
+          <h3 class="fl-info-heading">{$t(look.isV2 ? 'albums' : 'appears_in')}</h3>
         </div>
         <div class="fl-info-albums">
           {#each albumList as album (album.id)}
@@ -299,15 +366,21 @@
       </section>
     {/if}
   {/await}
+{/snippet}
 
+{#snippet smartAlbums()}
   {#if authManager.authenticated}
     <DetailPanelClassification {asset} {isOwner} />
   {/if}
+{/snippet}
 
+{#snippet tags()}
   {#if authManager.authenticated && authManager.preferences.tags.enabled}
     <DetailPanelTags {asset} {isOwner} onAssetRefresh={(updated) => onAssetUpdate?.(updated)} />
   {/if}
+{/snippet}
 
+{#snippet title()}
   {#if asset.hasMetadata && (isOwner || asset.exifInfo?.title)}
     <section>
       <h2>{$t('frameleaf_metadata_title')}</h2>
@@ -322,12 +395,62 @@
       {/key}
     </section>
   {/if}
+{/snippet}
 
+{#snippet technical()}
+  <DetailPanelFold
+    id="details"
+    label={$t(look.isV2 ? 'frameleaf_info2_file_camera' : 'frameleaf_info_fold_file_camera')}
+  >
+    <ViewerDetailRows {asset} {isOwner} />
+    <DetailPanelCameraIdentification {asset} {isOwner} />
+    {#if isOwner && !authManager.isSharedLink && asset.type === AssetTypeEnum.Image && !asset.isOffline && asset.visibility !== AssetVisibility.Locked}
+      {#key asset.id}<DetailPanelReplaceSidecar {asset} />{/key}
+    {/if}
+    {#if !asset.isOffline && (!authManager.isSharedLink || asset.hasMetadata)}
+      {#key asset.id}<DetailPanelAllMetadata {asset} />{/key}
+    {/if}
+  </DetailPanelFold>
+{/snippet}
+
+{#snippet credits()}
+  {#if showCreditsFold}
+    <DetailPanelFold id="credits" label={$t('frameleaf_metadata_credits')}>
+      <section>
+        {#key asset.id}
+          {#if !authManager.isSharedLink && (isOwner || asset.exifInfo?.artist)}
+            <h3>{$t('frameleaf_metadata_artist')}</h3>
+            <DetailPanelCreditField
+              {asset}
+              field="artist"
+              label={$t('frameleaf_metadata_artist')}
+              {isOwner}
+              onAssetRefresh={onAssetUpdate}
+            />
+          {/if}
+          {#if isOwner || asset.exifInfo?.copyright}
+            <h3>{$t('frameleaf_metadata_copyright')}</h3>
+            <DetailPanelCreditField
+              {asset}
+              field="copyright"
+              label={$t('frameleaf_metadata_copyright')}
+              isOwner={isOwner && !authManager.isSharedLink}
+              onAssetRefresh={onAssetUpdate}
+            />
+          {/if}
+        {/key}
+      </section>
+    </DetailPanelFold>
+  {/if}
+{/snippet}
+
+{#snippet description()}
   <DetailPanelImageEnrichment
     {asset}
     {isOwner}
     onAssetRefresh={(updated) => onAssetUpdate?.(updated)}
     {onAssetSuppressed}
+    localDraft={!everyday}
     onDescriptionReview={(review) => (descriptionReview = review)}
   >
     {#snippet descriptionEditor(evidence)}
@@ -341,81 +464,97 @@
     {/snippet}
 
     {#snippet beforeSensitivity()}
+      {#if everyday}
+        {@render peopleAndPets()}
+      {/if}
       <VideoMomentsPanel {asset} {isOwner} />
-
-      <DetailPanelFold id="details" label={$t('frameleaf_info_fold_file_camera')}>
-        <ViewerDetailRows {asset} {isOwner} />
-        <DetailPanelCameraIdentification {asset} {isOwner} />
-        {#if isOwner && !authManager.isSharedLink && asset.type === AssetTypeEnum.Image && !asset.isOffline && asset.visibility !== AssetVisibility.Locked}
-          {#key asset.id}<DetailPanelReplaceSidecar {asset} />{/key}
-        {/if}
-        {#if !asset.isOffline && (!authManager.isSharedLink || asset.hasMetadata)}
-          {#key asset.id}<DetailPanelAllMetadata {asset} />{/key}
-        {/if}
-      </DetailPanelFold>
-
-      <DetailPanelContentCredentials {asset} />
-
-      {#if showCreditsFold}
-        <DetailPanelFold id="credits" label={$t('frameleaf_metadata_credits')}>
-          <section>
-            {#key asset.id}
-              {#if !authManager.isSharedLink && (isOwner || asset.exifInfo?.artist)}
-                <h3>{$t('frameleaf_metadata_artist')}</h3>
-                <DetailPanelCreditField
-                  {asset}
-                  field="artist"
-                  label={$t('frameleaf_metadata_artist')}
-                  {isOwner}
-                  onAssetRefresh={onAssetUpdate}
-                />
-              {/if}
-              {#if isOwner || asset.exifInfo?.copyright}
-                <h3>{$t('frameleaf_metadata_copyright')}</h3>
-                <DetailPanelCreditField
-                  {asset}
-                  field="copyright"
-                  label={$t('frameleaf_metadata_copyright')}
-                  isOwner={isOwner && !authManager.isSharedLink}
-                  onAssetRefresh={onAssetUpdate}
-                />
-              {/if}
-            {/key}
-          </section>
+      {#if everyday}
+        {@render albums()}
+        {@render smartAlbums()}
+        {@render spaceChanges()}
+        <DetailPanelFold id="keywords" label={$t('frameleaf_info2_title_rating_tags')} headings>
+          {@render title()}
+          {@render rating()}
+          {@render tags()}
         </DetailPanelFold>
+      {/if}
+
+      {@render technical()}
+      {#if look.isV2}
+        {#if !authManager.isSharedLink && (isOwner || hasBoardSources)}
+          <DetailPanelFold id="source" label={$t('frameleaf_boards_source')} lazy>
+            {@render source()}
+          </DetailPanelFold>
+        {/if}
+        {@render credits()}
+        <DetailPanelFold id="credentials" label={$t('frameleaf_info2_content_credentials')}>
+          <DetailPanelContentCredentials {asset} />
+        </DetailPanelFold>
+      {:else}
+        <DetailPanelContentCredentials {asset} />
+        {@render credits()}
       {/if}
     {/snippet}
   </DetailPanelImageEnrichment>
+{/snippet}
 
-  <DetailPanelFold id="scan" label={$t('frameleaf_info_fold_scan')} headings>
-    {#if isOwner && !authManager.isSharedLink && asset.type === AssetTypeEnum.Image}
-      <DetailPanelScanSplit {asset} />
+<div class="fl-info">
+  {#if part === 'people'}
+    {@render peopleAndPets()}
+  {:else}
+    {@render lead?.()}
+    {@render captured()}
+    {#if everyday}
+      {@render description()}
+    {:else}
+      {@render spaceChanges()}
+      {@render rating()}
+      {#if look.isV2}
+        {@render peopleAndPets()}
+      {:else}
+        {#if hasBoardSources}
+          {@render source()}
+        {/if}
+        {@render people()}
+        <DetailPanelPets {asset} {isOwner} />
+      {/if}
+      {@render albums()}
+      {@render smartAlbums()}
+      {@render tags()}
+      {@render title()}
+      {@render description()}
     {/if}
-    {#if !authManager.isSharedLink && asset.type === AssetTypeEnum.Image}
-      <DetailPanelPrintBack {asset} {isOwner} />
+
+    <DetailPanelFold id="scan" label={$t(look.isV2 ? 'frameleaf_info2_scan' : 'frameleaf_info_fold_scan')} headings>
+      {#if isOwner && !authManager.isSharedLink && asset.type === AssetTypeEnum.Image}
+        <DetailPanelScanSplit {asset} />
+      {/if}
+      {#if !authManager.isSharedLink && asset.type === AssetTypeEnum.Image}
+        <DetailPanelPrintBack {asset} {isOwner} />
+      {/if}
+    </DetailPanelFold>
+
+    <DetailPanelFold id="text" label={$t(look.isV2 ? 'frameleaf_info2_text' : 'frameleaf_documents_text_in_photo')}>
+      <DocumentTextSection {asset} />
+    </DetailPanelFold>
+
+    {#if ownerSummary}
+      <p class="fl-owner" data-testid="detail-panel-owner">
+        <Icon icon={mdiAccountOutline} size="16" aria-hidden />
+        {ownerSummary.kind === 'shared'
+          ? $t('frameleaf_info_shared_by', { values: { name: ownerSummary.name } })
+          : $t('frameleaf_info_owned_by', { values: { name: ownerSummary.name } })}
+      </p>
     {/if}
-  </DetailPanelFold>
 
-  <DetailPanelFold id="text" label={$t('frameleaf_documents_text_in_photo')}>
-    <DocumentTextSection {asset} />
-  </DetailPanelFold>
-
-  {#if ownerSummary}
-    <p class="fl-owner" data-testid="detail-panel-owner">
-      <Icon icon={mdiAccountOutline} size="16" aria-hidden />
-      {ownerSummary.kind === 'shared'
-        ? $t('frameleaf_info_shared_by', { values: { name: ownerSummary.name } })
-        : $t('frameleaf_info_owned_by', { values: { name: ownerSummary.name } })}
-    </p>
-  {/if}
-
-  {#if spaceOriginName || partnerOriginName}
-    <p class="fl-owner" data-testid="detail-panel-origin">
-      <Icon icon={mdiAccountArrowLeftOutline} size="16" aria-hidden />
-      {spaceOriginName
-        ? $t('frameleaf_space_origin', { values: { name: spaceOriginName } })
-        : $t('frameleaf_partner_origin', { values: { name: partnerOriginName ?? '' } })}
-    </p>
+    {#if spaceOriginName || partnerOriginName}
+      <p class="fl-owner" data-testid="detail-panel-origin">
+        <Icon icon={mdiAccountArrowLeftOutline} size="16" aria-hidden />
+        {spaceOriginName
+          ? $t('frameleaf_space_origin', { values: { name: spaceOriginName } })
+          : $t('frameleaf_partner_origin', { values: { name: partnerOriginName ?? '' } })}
+      </p>
+    {/if}
   {/if}
 </div>
 

@@ -2,20 +2,27 @@ import {
   AssetAnnotationKind,
   AssetTypeEnum,
   LibraryScope,
+  LookDesign,
+  LookView,
   PaletteAlgorithmVersion,
   PaletteRepresentative,
   PaletteStatus,
   ColorTolerance,
   type AssetResponseDto,
+  type LookResponse,
+  type ServerFeaturesDto,
 } from '@frameleaf/sdk';
 import { modalManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import type { Mock } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import LibraryWorkInspector from '$lib/components/frameleaf/LibraryWorkInspector.svelte';
 import { acquireAnnotations, resetAnnotationsRegistry } from '$lib/frameleaf/boards-annotations-store.svelte';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
+import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
 import AssetAddToAlbumModal from '$lib/modals/AssetAddToAlbumModal.svelte';
 import { albumFactory, railOf } from '@test-data/factories/album-factory';
 import { timelineAssetFactory } from '@test-data/factories/asset-factory';
@@ -615,6 +622,53 @@ describe('LibraryWorkInspector', () => {
       expect(screen.queryByRole('group', { name: 'rating' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'add_to' })).not.toBeInTheDocument();
       expect(sdkMock.getAssetSources).not.toHaveBeenCalled();
+    });
+  });
+
+  // FL-2490: in 2.0 the panel is the viewer's own Info.
+  describe('in Frameleaf 2.0', () => {
+    beforeEach(() => {
+      // Whatever a section reads that is not given below has not answered yet.
+      for (const call of Object.values(sdkMock) as unknown[]) {
+        if (vi.isMockFunction(call)) {
+          (call as Mock).mockReturnValue(new Promise(() => {}));
+        }
+      }
+      sdkMock.getBaseUrl.mockReturnValue('/api');
+      authManager.setUser(userAdminFactory.build({ id: 'owner' }));
+      authManager.setPreferences({
+        ...preferencesFactory.build(),
+        look: { design: LookDesign.V2, view: LookView.Everyday, used: [] } as unknown as LookResponse,
+      });
+      vi.spyOn(featureFlagsManager, 'value', 'get').mockReturnValue({ map: true } as ServerFeaturesDto);
+      sdkMock.getAllPets.mockResolvedValue([]);
+      sdkMock.getAssetPetObservations.mockResolvedValue([]);
+    });
+    afterEach(() => {
+      authManager.reset();
+      assetViewerManager.closeFaceEditMode();
+    });
+
+    it('shows the Info of the viewer, and People and Pets alone in the other tab', async () => {
+      const asset = timelineAssetFactory.build({ ownerId: 'owner' });
+      sdkMock.getAssetInfo.mockResolvedValue(detailOf(asset.id, { ownerId: 'owner' }));
+      render(LibraryWorkInspector, { asset, onOpen: vi.fn(), onClose: vi.fn() });
+      expect(await screen.findByText('frameleaf_info2_file_camera')).toBeInTheDocument();
+      expect(sdkMock.getFaces).toHaveBeenCalledWith({ id: asset.id });
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_look_name_people_pets' }));
+      expect(screen.queryByText('frameleaf_info2_file_camera')).toBeNull();
+      expect(screen.getByRole('heading', { name: 'frameleaf_look_name_people_pets' })).toBeInTheDocument();
+    });
+
+    it('opens the item with the face tagger to add a person', async () => {
+      const asset = timelineAssetFactory.build({ ownerId: 'owner' });
+      sdkMock.getAssetInfo.mockResolvedValue(detailOf(asset.id, { ownerId: 'owner' }));
+      const onOpen = vi.fn();
+      render(LibraryWorkInspector, { asset, onOpen, onClose: vi.fn() });
+      await userEvent.click(await screen.findByRole('button', { name: 'frameleaf_info2_add_person_or_pet' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'frameleaf_info2_add_person' }));
+      expect(onOpen).toHaveBeenCalledWith(asset);
+      expect(assetViewerManager.isFaceEditMode).toBe(true);
     });
   });
 });

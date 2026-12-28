@@ -33,6 +33,10 @@
     onFacesChanged: () => void | Promise<void>;
     /** FL-1054: person IDs already listed by video understanding, omitted from this list. */
     foundPersonIds?: string[];
+    /** Only the chips, for the 2.0 People and Pets section, which has the heading and the Add menu. */
+    bare?: boolean;
+    /** How many chips are shown, for that section's empty message. */
+    count?: number;
   };
 
   type PersonChipEntry = PersonResponseDto & {
@@ -40,7 +44,15 @@
     formattedAge: string | undefined;
   };
 
-  const { asset, isOwner, previousRoute, onFacesChanged, foundPersonIds }: DetailPanelPeopleProps = $props();
+  let {
+    asset,
+    isOwner,
+    previousRoute,
+    onFacesChanged,
+    foundPersonIds,
+    bare = false,
+    count = $bindable(0),
+  }: DetailPanelPeopleProps = $props();
 
   let recognizedPeople = $derived.by(() => {
     const excluded = foundPersonIds ? new Set(foundPersonIds) : null;
@@ -151,6 +163,10 @@
   const highlightedFaceIds = $derived(new Set(assetViewerManager.highlightedFaces.map((face) => face.id)));
 
   const hasHeader = $derived(isOwner || visiblePersonChips.length > 0 || unassignedFaces.length > 0);
+  $effect(() => {
+    count = visiblePersonChips.length + unassignedFaces.length + revealedHiddenFaces.length;
+  });
+
   const showEmptyNotice = $derived(
     !foundPersonIds &&
       visiblePersonChips.length === 0 &&
@@ -165,9 +181,28 @@
   onPersonThumbnailReady={handlePersonThumbnailReady}
 />
 
+{#snippet hiddenToggle()}
+  {#if isOwner && hiddenEntriesCount > 0}
+    <Button
+      size="small"
+      color="secondary"
+      variant="ghost"
+      leadingIcon={assetViewerManager.isShowingHiddenPeople ? mdiEyeOff : mdiEye}
+      aria-pressed={assetViewerManager.isShowingHiddenPeople}
+      onclick={() => assetViewerManager.toggleHiddenPeople()}
+    >
+      {assetViewerManager.isShowingHiddenPeople
+        ? $t('frameleaf_viewer_hide_hidden_people')
+        : $t('frameleaf_viewer_show_hidden_people', { values: { count: hiddenEntriesCount } })}
+    </Button>
+  {/if}
+{/snippet}
+
 {#if !authManager.isSharedLink}
-  <section class="text-sm">
-    {#if hasHeader}
+  <svelte:element this={bare ? 'div' : 'section'} class="text-sm">
+    {#if bare}
+      {@render hiddenToggle()}
+    {:else if hasHeader}
       <div class="fl-info-heading-row">
         {#if foundPersonIds}
           <span></span>
@@ -177,20 +212,7 @@
 
         <div class="flex items-center gap-2">
           {#if isOwner}
-            {#if hiddenEntriesCount > 0}
-              <Button
-                size="small"
-                color="secondary"
-                variant="ghost"
-                leadingIcon={assetViewerManager.isShowingHiddenPeople ? mdiEyeOff : mdiEye}
-                aria-pressed={assetViewerManager.isShowingHiddenPeople}
-                onclick={() => assetViewerManager.toggleHiddenPeople()}
-              >
-                {assetViewerManager.isShowingHiddenPeople
-                  ? $t('frameleaf_viewer_hide_hidden_people')
-                  : $t('frameleaf_viewer_show_hidden_people', { values: { count: hiddenEntriesCount } })}
-              </Button>
-            {/if}
+            {@render hiddenToggle()}
             <Button
               size="small"
               color="secondary"
@@ -286,7 +308,7 @@
         </div>
       {/each}
     </div>
-  </section>
+  </svelte:element>
 {/if}
 
 <style>

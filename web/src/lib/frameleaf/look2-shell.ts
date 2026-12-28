@@ -3,6 +3,7 @@
  * The classic components read it through `look.shell`, which is undefined in the classic look.
  */
 import '$lib/frameleaf/look2-shell.css';
+import '$lib/frameleaf/look2-viewer.css';
 
 export { default as Look2Logo } from '$lib/components/frameleaf/look2/Look2Logo.svelte';
 export { default as RailPageMenu } from '$lib/components/frameleaf/look2/RailPageMenu.svelte';

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   /**
    * Information panel inline star rating editor (FL-36, FL-83, audit V-20).
    * Shown for owned, non-trashed items when ratings are enabled in user preferences.
@@ -124,7 +125,7 @@
       <h3 class="fl-info-heading">{$t('frameleaf_info_rating')}</h3>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class={['flex items-center gap-2', look.isAdvanced && 'flex-wrap']}>
       {#if currentRating === -1}
         <Text color="muted">{$t('frameleaf_library_rating_rejected')}</Text>
       {/if}
@@ -139,6 +140,17 @@
       >
         {$t('clear')}
       </button>
+      {#if look.isAdvanced}
+        <button
+          type="button"
+          class="fl-stars-clear"
+          aria-pressed={currentRating === -1}
+          disabled={saving}
+          onclick={() => handlePromiseError(saveRating(currentRating === -1 ? null : -1))}
+        >
+          {$t('frameleaf_photography_reject')}
+        </button>
+      {/if}
     </div>
 
     {#if editError}
