@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery, readSearchLocation, type DiscoveryQuery } from '$lib/components/discovery/query';
+import type { CommandItem } from '$lib/frameleaf/command-palette';
 import { buildSearch, foundInOf, searchWords } from '$lib/frameleaf/search-picks';
 import SearchBox from './SearchBox.svelte';
 
@@ -26,12 +27,12 @@ const answer = (over: Partial<EverywhereSearchResponseDto> = {}) =>
     nextCursor: null,
     ...over,
   }) as EverywhereSearchResponseDto;
-const open = (query: DiscoveryQuery = emptyDiscoveryQuery(), results = false) => {
+const open = (query: DiscoveryQuery = emptyDiscoveryQuery(), results = false, commandIndex: CommandItem[] = []) => {
   const props = {
     open: true,
     query,
     results,
-    commandIndex: [],
+    commandIndex,
     onOpen: vi.fn(),
     onClose: vi.fn(),
     onCommand: vi.fn(),
@@ -127,21 +128,33 @@ describe('SearchBox (FL-2484)', () => {
   it('keeps the chosen row chosen while the photos arrive', async () => {
     let arrive!: (value: EverywhereSearchResponseDto) => void;
     sdkMock.searchEverywhere.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
-    open();
+    open(emptyDiscoveryQuery(), false, [
+      {
+        id: 'pages:beaches',
+        group: 'pages',
+        title: 'Beaches',
+        subtitle: '',
+        icon: '',
+        shortcut: '',
+        keywords: '',
+        haystack: '',
+        folded: 'beaches',
+        href: '/beaches',
+      },
+    ]);
     const input = screen.getByRole('combobox');
     await fireEvent.input(input, { target: { value: 'beach' } });
     await waitFor(() => expect(sdkMock.searchEverywhere).toHaveBeenCalled());
     await fireEvent.keyDown(input, { key: 'ArrowUp' });
     const chosen = () => screen.getAllByRole('option').find((row) => row.getAttribute('aria-selected') === 'true')!;
-    const before = chosen().textContent.trim();
+    expect(chosen()).toHaveTextContent('Beaches');
     arrive(
       answer({
         items: [{ asset: { id: 'photo', originalFileName: 'beach.jpg', type: 'IMAGE' }, matches: [] }] as never,
       }),
     );
     await waitFor(() => expect(document.querySelector('.fl2-hits img')).not.toBeNull());
-    // The row gains its count once the answer is in.
-    expect(chosen().textContent).toContain(before);
+    expect(chosen()).toHaveTextContent('Beaches');
   });
 
   it('drops the count of the words before when a search fails', async () => {

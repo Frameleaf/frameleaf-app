@@ -41,7 +41,8 @@ const catalog = {
   ],
   places: [{ value: 'Lake Louise' }, { value: 'Banff' }],
   namedPlaces: [{ id: id(4), name: 'Home' }],
-  makes: [{ value: 'Sony' }],
+  makes: [{ value: 'Sony' }, { value: 'Canon' }],
+  models: [],
 } as unknown as PaletteCatalog;
 const now = new Date('2026-12-28T12:00:00Z');
 const read = (text: string, foundIn?: Parameters<typeof understand>[3]) =>
