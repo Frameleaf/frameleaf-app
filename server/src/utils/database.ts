@@ -2155,13 +2155,14 @@ const generatedDescriptionBlock = (enrichment: RawBuilder<unknown>) =>
   sql`case when ${enrichment} #>> '{description,status}' = 'success' and ${enrichment} #>> '{description,appliedDescriptionHash}' is not null
       then ${`${GENERATED_DESCRIPTION_MARK} `}::text || ${trimmedText(sql`${enrichment} #>> '{description,result,description}'`)} end`;
 
-/** FL-2484: whether an item's description is in one state. `asset_exif` has to be in the query. */
+/** FL-2484: whether an item's description is in one state. By default `asset_exif` has to be in the query. */
 export const descriptionStatusIs = (
   status: SearchDescriptionStatus,
   assetAlias = 'asset',
   enrichment: RawBuilder<unknown> = mlEnrichmentOf(assetAlias),
+  description: RawBuilder<unknown> = sql.ref('asset_exif.description'),
 ): RawBuilder<boolean> => {
-  const words = sql`nullif(${trimmedText(sql.ref('asset_exif.description'))}, '')`;
+  const words = sql`nullif(${trimmedText(description)}, '')`;
   switch (status) {
     case SearchDescriptionStatus.Generated: {
       return sql`coalesce(strpos(${words}, ${generatedDescriptionBlock(enrichment)}) > 0, false)`;
@@ -2191,10 +2192,8 @@ function statePredicates<T extends string>(
   if (!viewerId) {
     return [eb.lit(false)];
   }
-  return [
-    ...(filter.any ? [eb.or(filter.any.map((state) => is(state)))] : []),
-    ...(filter.none ? [eb.not(eb.or(filter.none.map((state) => is(state))))] : []),
-  ];
+  const anyOf = (states: T[]) => eb.or([...new Set(states)].map((state) => is(state)));
+  return [...(filter.any ? [anyOf(filter.any)] : []), ...(filter.none ? [eb.not(anyOf(filter.none))] : [])];
 }
 
 export function withImageEnrichmentFilter<O>(

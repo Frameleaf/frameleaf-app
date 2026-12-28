@@ -32,6 +32,9 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 
 export const searchWords = (text: string) => foldText(text).match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** Quotes ask for the words together, as they are; the marks themselves are in no name. */
+export const withoutQuotes = (text: string) => text.replaceAll(/"([^"]*)"/g, '$1').trim();
+
 const hasWord = (words: readonly string[], term: string) =>
   words.some((word) => word.startsWith(term) || (UNSPACED.test(term) && word.includes(term)));
 

@@ -126389,6 +126389,7 @@
             "items": {
               "$ref": "#/components/schemas/SearchDescriptionStatus"
             },
+            "maxItems": 4,
             "minItems": 1,
             "type": "array"
           },
@@ -126396,6 +126397,7 @@
             "items": {
               "$ref": "#/components/schemas/SearchDescriptionStatus"
             },
+            "maxItems": 4,
             "minItems": 1,
             "type": "array"
           }
@@ -196625,6 +196627,10 @@
             ],
             "x-frameleaf-state": "Deprecated"
           },
+          "collapseStacks": {
+            "description": "Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts",
+            "type": "boolean"
+          },
           "country": {
             "deprecated": true,
             "description": "Filter by country name",
@@ -196729,7 +196735,7 @@
             "type": "integer"
           },
           "facets": {
-            "description": "Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds",
+            "description": "Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds. For an API key, facets it may not read are left out of the answer: people and personCategories need person.read, tags tag.read, albums and albumSubtrees album.read, namedPlaces user.read",
             "items": {
               "$ref": "#/components/schemas/SearchFacetField"
             },
@@ -197263,6 +197269,10 @@
               }
             ],
             "x-frameleaf-state": "Deprecated"
+          },
+          "withPartners": {
+            "description": "Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -197741,6 +197751,10 @@
               }
             ],
             "x-frameleaf-state": "Deprecated"
+          },
+          "collapseStacks": {
+            "description": "Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts",
+            "type": "boolean"
           },
           "country": {
             "deprecated": true,
@@ -198360,6 +198374,10 @@
               }
             ],
             "x-frameleaf-state": "Deprecated"
+          },
+          "withPartners": {
+            "description": "Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -198768,6 +198786,7 @@
             "items": {
               "$ref": "#/components/schemas/SearchSensitivity"
             },
+            "maxItems": 6,
             "minItems": 1,
             "type": "array"
           },
@@ -198775,6 +198794,7 @@
             "items": {
               "$ref": "#/components/schemas/SearchSensitivity"
             },
+            "maxItems": 6,
             "minItems": 1,
             "type": "array"
           }

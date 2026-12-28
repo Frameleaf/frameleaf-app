@@ -293,13 +293,17 @@ export enum SearchSensitivity {
   NotChecked = 'not-checked',
 }
 
-const descriptionStatusList = nonEmptyList(z.enum(SearchDescriptionStatus).meta({ id: 'SearchDescriptionStatus' }));
+const descriptionStatusList = nonEmptyList(z.enum(SearchDescriptionStatus).meta({ id: 'SearchDescriptionStatus' })).max(
+  Object.values(SearchDescriptionStatus).length,
+);
 const DescriptionStatusFilterSchema = nonEmptyPartial({
   any: descriptionStatusList,
   none: descriptionStatusList,
 }).meta({ id: 'DescriptionStatusFilter' });
 
-const sensitivityList = nonEmptyList(z.enum(SearchSensitivity).meta({ id: 'SearchSensitivity' }));
+const sensitivityList = nonEmptyList(z.enum(SearchSensitivity).meta({ id: 'SearchSensitivity' })).max(
+  Object.values(SearchSensitivity).length,
+);
 const SensitivityFilterSchema = nonEmptyPartial({
   any: sensitivityList,
   none: sensitivityList,
@@ -881,13 +885,30 @@ export const SearchFacetFieldSchema = z.enum(SearchFacetField).meta({ id: 'Searc
 export const SEARCH_FACET_DEFAULT_LIMIT = 10;
 export const SEARCH_FACET_MAX_LIMIT = 1000;
 
+/** What a Library page leaves out of its photos besides the filter (`GET /timeline/buckets`), so counts match it. */
+const libraryCountingShape = {
+  collapseStacks: z
+    .boolean()
+    .optional()
+    .describe(
+      'Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts',
+    ),
+  withPartners: z
+    .boolean()
+    .optional()
+    .describe('Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides'),
+};
+
 const facetRequestShape = {
+  ...libraryCountingShape,
   facets: z
     .array(SearchFacetFieldSchema)
     .min(1)
     .max(Object.values(SearchFacetField).length)
     .optional()
-    .describe(`Facets to count, each once (repeats are ignored); when omitted: ${SEARCH_FACET_DEFAULTS.join(', ')}`),
+    .describe(
+      `Facets to count, each once (repeats are ignored); when omitted: ${SEARCH_FACET_DEFAULTS.join(', ')}. For an API key, facets it may not read are left out of the answer: people and personCategories need person.read, tags tag.read, albums and albumSubtrees album.read, namedPlaces user.read`,
+    ),
   facetLimit: z
     .int()
     .min(1)
@@ -927,6 +948,7 @@ const SearchHistogramGranularitySchema = z.enum(SearchHistogramGranularity).meta
 const SearchHistogramSchema = withShapeExclusivity(
   StatisticsSearchBaseSchema.extend({
     granularity: SearchHistogramGranularitySchema.default(SearchHistogramGranularity.Month).describe('Bucket size'),
+    ...libraryCountingShape,
   }),
 ).meta({ id: 'SearchHistogramDto' });
 
