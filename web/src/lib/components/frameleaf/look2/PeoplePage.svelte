@@ -844,7 +844,7 @@
       />
     {/if}
 
-    {#if onPage.length === 0 && !(page?.hasNextPage && show !== 'pets') && !(everyday && apart && questions > 0)}
+    {#if onPage.length === 0 && (!page?.hasNextPage || show === 'pets') && !(everyday && apart && questions > 0)}
       {#if search.trim()}
         <EmptyState icon={mdiMagnify} message={$t(page ? 'frameleaf_people_no_match' : 'frameleaf_pets_no_matches')} />
       {:else if show === 'pets' && !pets.loaded}
