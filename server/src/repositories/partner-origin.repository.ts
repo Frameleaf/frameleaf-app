@@ -1078,6 +1078,16 @@ export class PartnerOriginRepository {
         AND NOT (origin."overriddenFields" @> ${fields}::text[])
     `.execute(this.db);
   }
+  /** FL-2506: whether this copy was never compared with the other photos of its own library. */
+  async needsDuplicateCheck(copyId: string): Promise<boolean> {
+    const status = await this.db
+      .selectFrom('asset_job_status')
+      .select('duplicatesDetectedAt')
+      .where('assetId', '=', copyId)
+      .executeTakeFirst();
+    return !status?.duplicatesDetectedAt;
+  }
+
   /**
    * The one-copy rule (spec §4.3): whether `ownerId`'s library already holds this content, live or in
    * their trash.
@@ -1428,7 +1438,8 @@ export class PartnerOriginRepository {
         .executeTakeFirst();
       await trx
         .insertInto('asset_job_status')
-        .values({ ...jobStatus, assetId: copy.id })
+        // FL-2506: the source was compared with its own library only, so the copy has yet to be compared with this one
+        .values({ ...jobStatus, assetId: copy.id, duplicatesDetectedAt: null })
         .onConflict((oc) => oc.column('assetId').doNothing())
         .execute();
       // the stored checksum evidence names the same file, so the copy carries it too
