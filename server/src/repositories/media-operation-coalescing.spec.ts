@@ -260,4 +260,59 @@ describe('MediaOperationRepository idle coalescing and notifications', () => {
     expect(queries.filter(({ sql }) => sql.startsWith('update "media_operation"'))).toHaveLength(2);
     expect(queries.some(({ sql }) => sql === 'rollback')).toBe(true);
   });
+
+  it('extends idle snapshot backoff up to 30 seconds while PostgreSQL LISTEN is subscribed and reuses it for canSkipIdlePoll/hasClaimable', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T00:00:00Z'));
+    const { db, queries } = scriptedKysely(() => ({ rows: [] }));
+    const sut = new MediaOperationRepository(db);
+    sut.enableIdleCoalescing();
+    sut.setListenerSubscribed(true);
+
+    try {
+      await expect(sut.canSkipIdlePoll([MediaOperationKind.Restoration])).resolves.toBe(true);
+      await expect(sut.hasClaimable([MediaOperationKind.LibraryScan])).resolves.toBe(false);
+      expect(queries).toHaveLength(1);
+
+      // Step through exponential backoff: 1 s -> 2 s -> 4 s -> 8 s -> 16 s -> 30 s.
+      for (const stepMs of [1100, 2100, 4100, 8100, 16_100]) {
+        await vi.advanceTimersByTimeAsync(stepMs);
+        await expect(sut.canSkipIdlePoll([MediaOperationKind.Restoration])).resolves.toBe(true);
+      }
+      expect(queries).toHaveLength(6);
+
+      // Now capped at 30 s: 25 s later still served from cache without hitting Postgres.
+      await vi.advanceTimersByTimeAsync(25_000);
+      await expect(sut.canSkipIdlePoll([MediaOperationKind.Restoration])).resolves.toBe(true);
+      expect(queries).toHaveLength(6);
+
+      // LISTEN invalidation wakes the next probe immediately.
+      sut.invalidateIdleCache();
+      await expect(sut.canSkipIdlePoll([MediaOperationKind.Restoration])).resolves.toBe(true);
+      expect(queries).toHaveLength(7);
+    } finally {
+      sut.disableIdleCoalescing();
+      await db.destroy();
+    }
+  });
+
+  it('skips all recovery write transactions when no expired claims exist', async () => {
+    const { db, queries } = scriptedKysely(() => ({ rows: [] }));
+    const sut = new MediaOperationRepository(db);
+
+    try {
+      await expect(sut.recoverExpiredClaims({ errorCode: 'lease_expired', error: 'Worker stopped' })).resolves.toEqual({
+        requeued: 0,
+        retried: 0,
+        failed: 0,
+        abandonedCancels: 0,
+        paused: 0,
+      });
+      expect(queries).toHaveLength(1);
+      expect(queries[0].sql).toContain('select "id" from "media_operation"');
+      expect(queries.some(({ sql }) => sql.startsWith('update'))).toBe(false);
+    } finally {
+      await db.destroy();
+    }
+  });
 });

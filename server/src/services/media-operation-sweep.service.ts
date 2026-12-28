@@ -18,16 +18,22 @@ import { MEDIA_OPERATION_LEASE_EXPIRED } from 'src/utils/media-operation.js';
 export const MEDIA_OPERATION_SWEEP_MS = 30_000;
 
 type OperationListener = {
+  isSubscribed: () => boolean;
   connect: () => void;
   close: () => Promise<void>;
 };
 
-const createOperationListener = (client: ReturnType<typeof createQueueClient>, wake: () => void): OperationListener => {
+const createOperationListener = (
+  client: ReturnType<typeof createQueueClient>,
+  wake: () => void,
+  onSubscribed?: (subscribed: boolean) => void,
+): OperationListener => {
   let subscribed = false;
   let pending = false;
   let closed = false;
   let nextConnect = 0;
   return {
+    isSubscribed: () => subscribed,
     connect() {
       if (closed || subscribed || pending || performance.now() < nextConnect) return;
       pending = true;
@@ -36,6 +42,7 @@ const createOperationListener = (client: ReturnType<typeof createQueueClient>, w
         .listen(MEDIA_OPERATION_CHANNEL, wake, wake)
         .then(() => {
           subscribed = true;
+          onSubscribed?.(true);
         })
         .catch(() => {
           // Idle backoff still re-checks queued operations even while LISTEN is unavailable.
@@ -46,6 +53,8 @@ const createOperationListener = (client: ReturnType<typeof createQueueClient>, w
     },
     async close() {
       closed = true;
+      subscribed = false;
+      onSubscribed?.(false);
       await client.end({ timeout: 1 }).catch(() => {});
     },
   };
@@ -70,6 +79,7 @@ export class MediaOperationSweepService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<MediaOperationRecovery | undefined>;
   private listener?: OperationListener;
+  private skipNextIdleTick = false;
 
   private edits: EditOperationTracker;
 
@@ -98,12 +108,23 @@ export class MediaOperationSweepService {
       const { database } = this.configRepository.getEnv();
       if (database?.config) {
         const client = createQueueClient(database.config, 1);
-        this.listener = createOperationListener(client, () => this.operations.invalidateIdleCache?.());
+        this.listener = createOperationListener(
+          client,
+          () => {
+            this.skipNextIdleTick = false;
+            this.operations.invalidateIdleCache?.();
+          },
+          (subscribed) => this.operations.setListenerSubscribed?.(subscribed),
+        );
         this.listener.connect();
       }
     }
     this.timer ??= setInterval(() => {
       this.listener?.connect();
+      if (this.listener?.isSubscribed() && this.skipNextIdleTick) {
+        this.skipNextIdleTick = false;
+        return;
+      }
       void this.tick();
     }, MEDIA_OPERATION_SWEEP_MS);
     void this.tick();
@@ -153,6 +174,8 @@ export class MediaOperationSweepService {
     if (dispatched > 0) {
       this.logger.log(`Dispatched ${dispatched} edit render(s) to the job queue`);
     }
+    const hadActivity = !!(requeued || retried || failed || abandonedCancels || paused || dispatched);
+    this.skipNextIdleTick = !hadActivity;
     return recovered;
   }
 }

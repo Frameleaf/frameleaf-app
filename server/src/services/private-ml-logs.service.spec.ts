@@ -32,4 +32,44 @@ describe(PrivateMlLogsService.name, () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('backs off empty ML log polls up to 60 seconds and resets when fresh logs arrive', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const root = await mkdtemp(join(tmpdir(), 'frameleaf-ml-logs-backoff-'));
+    const config = { getEnv: () => ({ logRetentionDays: 7, storage: { mediaLocation: root } }) };
+    const readBundledWorkerLogs = vi.fn().mockResolvedValue('');
+    const service = new PrivateMlLogsService(config as never, { readBundledWorkerLogs } as never);
+    const waitIdle = async () => {
+      await vi.waitFor(() => expect((service as unknown as { busy: boolean }).busy).toBe(false));
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    try {
+      service.start();
+      await (service as unknown as { initialized?: Promise<void> }).initialized;
+      // First poll at 5 s returns empty -> next delay doubles to 10 s.
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitIdle();
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(1);
+
+      // 5 s later (10 s total): still waiting for the 10 s backoff.
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(1);
+
+      // At 15 s total: second poll fires and receives a fresh log -> resets to 5 s.
+      const row = { id: randomUUID(), at: new Date().toISOString(), level: 'warn', message: 'active log' };
+      readBundledWorkerLogs.mockResolvedValueOnce(JSON.stringify(row));
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitIdle();
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(2);
+
+      // 5 s later: polls immediately again because fresh logs reset the backoff.
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitIdle();
+      expect(readBundledWorkerLogs).toHaveBeenCalledTimes(3);
+    } finally {
+      service.stop();
+      vi.useRealTimers();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -268,6 +268,8 @@ export async function main(signal, report = () => {}) {
     signal.throwIfAborted();
     const client = anonymous.withSession(session.sessionToken);
     const renewAt = claimDeadline(session.expiresAt);
+    const maxIdlePollMs = Math.max(config.pollMs, Math.min(30_000, config.pollMs * 6));
+    let idlePollMs = config.pollMs;
     while (!signal.aborted && Date.now() < renewAt) {
       let claim;
       try {
@@ -276,13 +278,19 @@ export async function main(signal, report = () => {}) {
         signal.throwIfAborted();
         if (error instanceof WorkerHttpError && (error.status === 401 || error.status === 403)) break;
         log(`Claim request failed (${error.message})`);
-        await pause(config.pollMs);
+        await pause(idlePollMs);
+        idlePollMs = Math.min(maxIdlePollMs, idlePollMs * 2);
         continue;
       }
       if (!claim) {
-        await pause(config.pollMs);
+        const remaining = renewAt - Date.now();
+        if (remaining > 0) {
+          await pause(Math.min(idlePollMs, remaining));
+        }
+        idlePollMs = Math.min(maxIdlePollMs, idlePollMs * 2);
         continue;
       }
+      idlePollMs = config.pollMs;
       log(`Claimed export ${claim.operationId} (attempt ${claim.attempt})`);
       const result = await executeBundledClaim(claim, {
         client,

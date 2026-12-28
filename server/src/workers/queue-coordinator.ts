@@ -38,6 +38,14 @@ const VIDEO_STAGE_QUEUES = new Set<string>([QueueName.VideoConversion]);
 
 /** How many earlier-stage jobs are claimed before one video or ML backlog job is let in ahead of them. */
 const LATER_STAGE_TURN = 8;
+/** Max consecutive zero-prune retention pages per sweep so open-run/retained rows cannot pin Postgres for 5s. */
+const MAX_EMPTY_PRUNE_PAGES = 8;
+/** Max consecutive zero-fold pages per sweep when an open run has recently finished photos not yet old enough to fold. */
+const MAX_EMPTY_FOLD_PAGES = 4;
+/** Max multiplier of `QUEUE_TIMING.scan` between idle fallback ticks when PostgreSQL LISTEN is active (6 * 5s = 30s). */
+const MAX_IDLE_SCAN_MULTIPLIER = 6;
+/** Idle sweep interval (120s) when the coordinator has no active work and the previous sweep had no maintenance work. */
+const IDLE_SWEEP_MS = 120_000;
 
 type CoordinatorData = {
   workerId: string;
@@ -77,6 +85,7 @@ export async function coordinate({
   let ready = false;
   let lastHeartbeat = performance.now();
   let lastSweep = 0;
+  let idleSweep = false;
   let maintenance: Promise<void> | undefined;
   let progressBusy = false;
   let nextQueue = 0;
@@ -89,6 +98,10 @@ export async function coordinate({
   // passes find nothing to run, and the first claim brings it back. Wakes still check for work each scan.
   let idleReconciliations = 0;
   let scansBeforeReconciliation = 0;
+  // When PostgreSQL LISTEN is connected and no queue has unfinished work, back off fallback scans up to 30 s.
+  // Any notification, settled job, or capacity change wakes immediately and resets the backoff.
+  let idleScanStep = 0;
+  let scansBeforeTick = 0;
   const progress = new Map<string, number>();
 
   parentPort!.on('message', (message: QueueWorkerMessage) => {
@@ -96,6 +109,9 @@ export async function coordinate({
       case 'settled': {
         active.delete(message.id);
         watchdog.remove(message.id);
+        idleScanStep = 0;
+        scansBeforeTick = 0;
+        idleSweep = false;
         void tick();
         break;
       }
@@ -106,6 +122,8 @@ export async function coordinate({
       }
       case 'capacity': {
         executionCapacity = message.value;
+        idleScanStep = 0;
+        scansBeforeTick = 0;
         void tick();
         break;
       }
@@ -139,18 +157,22 @@ export async function coordinate({
 
   // A recovery backlog must neither hold dispatch nor reserve one of its database sessions.
   const sweep = () => {
-    if (stopping || maintenance || performance.now() - lastSweep < QUEUE_TIMING.sweep) return;
+    const interval =
+      idleSweep && active.size === 0 && notifications.isSubscribed?.() ? IDLE_SWEEP_MS : QUEUE_TIMING.sweep;
+    if (stopping || maintenance || performance.now() - lastSweep < interval) return;
     maintenance = (async () => {
       // Each step on its own: a step that keeps failing (a run too big to finish in time) must not stop lease
       // recovery, pruning or the other steps behind it.
       let failed = false;
-      const step = async (work: () => Promise<unknown>) => {
-        if (stopping) return;
+      let hadWork = false;
+      const step = async <T>(work: () => Promise<T>): Promise<T | undefined> => {
+        if (stopping) return undefined;
         try {
-          await work();
+          return await work();
         } catch {
           if (!failed && !stopping) parentPort!.postMessage({ type: 'unavailable' });
           failed = true;
+          return undefined;
         }
       };
       try {
@@ -158,32 +180,57 @@ export async function coordinate({
         // FL-1213: one page per sweep cannot keep up after a big library scan (millions of jobs at 250
         // per 30 seconds), so keep going for a few seconds while pages are full and still deleting. A full
         // page that deleted nothing waits for the next sweep once its history is not yet due; one kept whole for
-        // an open run goes on to the history behind it.
+        // an open run goes on to the history behind it (capped per sweep so unprunable rows cannot spin for 5 s).
         await step(async () => {
           const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
           let first = true;
+          let emptyPages = 0;
           while (!stopping) {
             const page = await pruneQueueHistoryPage(maintenanceDb, { housekeeping: first });
             first = false;
-            if (!page?.fullPage || (page.pruned === 0 && !page.due) || performance.now() >= deadline) break;
+            if ((page?.pruned ?? 0) > 0) {
+              hadWork = true;
+              emptyPages = 0;
+            } else {
+              emptyPages++;
+            }
+            if (
+              !page?.fullPage ||
+              (page.pruned === 0 && !page.due) ||
+              emptyPages >= MAX_EMPTY_PRUNE_PAGES ||
+              performance.now() >= deadline
+            ) {
+              break;
+            }
           }
         });
         // FL-1826: an open run's photos whose every task finished over an hour ago leave `job` for the run's totals.
         // Its own few seconds: a long import finishes jobs faster than one page a sweep can fold them.
         await step(async () => {
           const deadline = performance.now() + QUEUE_TIMING.pruneBudget;
+          let emptyPages = 0;
           while (!stopping) {
             const page = await foldOpenRunsPage(maintenanceDb);
-            if (!page?.more || performance.now() >= deadline) break;
+            if ((page?.folded ?? 0) > 0) {
+              hadWork = true;
+              emptyPages = 0;
+            } else {
+              emptyPages++;
+            }
+            if (!page?.more || emptyPages >= MAX_EMPTY_FOLD_PAGES || performance.now() >= deadline) break;
           }
         });
         // FL-1265: runs whose work has ended are finished, their counts written once.
-        await step(() => finishRuns(maintenanceDb, 10));
+        const finished = await step(() => finishRuns(maintenanceDb, 10));
+        if ((finished ?? 0) > 0) hadWork = true;
         // FL-1656: large runs still open keep a stored tally, so reading Activity never counts their jobs.
-        await step(() => refreshRunCounts(maintenanceDb));
-        await step(() => maintenanceStore.settleTerminalLibrarySources());
+        const refreshed = await step(() => refreshRunCounts(maintenanceDb));
+        if ((refreshed?.length ?? 0) > 0) hadWork = true;
+        const settled = await step(() => maintenanceStore.settleTerminalLibrarySources());
+        if ((settled ?? 0) > 0) hadWork = true;
       } finally {
         lastSweep = performance.now();
+        idleSweep = !failed && !hadWork && active.size === 0;
         maintenance = undefined;
       }
     })();
@@ -239,84 +286,113 @@ export async function coordinate({
           progressBusy = false;
         }
       }
-      for (const deadline of await store.deadlines(workerId)) {
-        watchdog.cancel(deadline.id, performance.now());
-        parentPort!.postMessage({ type: 'cancel', id: deadline.id });
+      if (active.size > 0) {
+        for (const deadline of await store.deadlines(workerId)) {
+          watchdog.cancel(deadline.id, performance.now());
+          parentPort!.postMessage({ type: 'cancel', id: deadline.id });
+        }
       }
+      let hadUnfinished = false;
       if (!stopping) {
         // Ordinary wakes discover claimable work once, rather than running an idle claim per queue.
         const outstanding = reconcile ? undefined : new Set(await store.queuesWithUnfinishedWork(queues, false));
-        // FL-1479: queues holding work from the front of the line (started by hand, or photos that just came in) are
-        // visited first, each up to how many it may run at once; the rest take turns as before.
-        const front = new Set(await store.queuesWithFrontWork(queues));
-        const order = (start: number) =>
-          Array.from({ length: queues.length }, (_, offset) => (start + offset) % queues.length);
-        const frontIndices = order(nextFront).filter((i) => front.has(queues[i]));
-        const backlogIndices = order(nextQueue).filter((i) => !front.has(queues[i]));
-        const primaryBacklog = backlogIndices.filter(
-          (i) => !VIDEO_STAGE_QUEUES.has(queues[i]) && !ML_STAGE_RANK.has(queues[i]),
-        );
-        const videoBacklog = backlogIndices.filter((i) => VIDEO_STAGE_QUEUES.has(queues[i]));
-        const mlBacklog = backlogIndices
-          .filter((i) => ML_STAGE_RANK.has(queues[i]))
-          .sort((a, b) => ML_STAGE_RANK.get(queues[a])! - ML_STAGE_RANK.get(queues[b])!);
-        // FL-2212: with few slots the fixed order would hold video conversion and ML back until every earlier
-        // queue is empty, which on a small server is days. After LATER_STAGE_TURN earlier jobs, one later job goes first.
-        const laterTurn =
-          earlierClaims >= LATER_STAGE_TURN
-            ? laterVideoFirst
-              ? [...videoBacklog, ...mlBacklog]
-              : [...mlBacklog, ...videoBacklog]
-            : [];
-        let laterTurnOpen = laterTurn.length > 0;
-        for (const index of [...laterTurn, ...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog]) {
-          const free = executionCapacity - active.size;
-          if (stopping || free <= 0) break;
-          const queue = queues[index];
-          if (outstanding && !outstanding.has(queue)) continue;
-          const isLater = ML_STAGE_RANK.has(queue) || VIDEO_STAGE_QUEUES.has(queue);
-          const ownTurn = laterTurnOpen && isLater;
-          const capacity = ownTurn ? 1 : free;
-          // Resume at the next queue after filling the shared budget, so a deep queue cannot starve others.
-          // ML backlog queues intentionally drain in fixed stage order to avoid model-cache thrashing.
-          if (front.has(queue)) nextFront = (index + 1) % queues.length;
-          else if (!ML_STAGE_RANK.has(queue) && !VIDEO_STAGE_QUEUES.has(queue)) nextQueue = (index + 1) % queues.length;
-          const claims = await store.claim(queue, workerId, capacity);
-          claimed += claims.length;
-          if (ownTurn && claims.length > 0) {
-            laterTurnOpen = false;
-            earlierClaims = 0;
-            laterVideoFirst = !laterVideoFirst;
-          } else if (!isLater) {
-            laterTurnOpen = false;
-            earlierClaims += claims.length;
-          }
-          for (const claim of claims) {
-            active.set(claim.id, claim);
-            watchdog.add(claim.id, performance.now(), claim.deadlineMs);
-            parentPort!.postMessage({ type: 'execute', claim });
+        hadUnfinished = !outstanding || outstanding.size > 0;
+        if (hadUnfinished) {
+          // FL-1479: queues holding work from the front of the line (started by hand, or photos that just came in) are
+          // visited first, each up to how many it may run at once; the rest take turns as before.
+          const front = new Set(await store.queuesWithFrontWork(queues));
+          const order = (start: number) =>
+            Array.from({ length: queues.length }, (_, offset) => (start + offset) % queues.length);
+          const frontIndices = order(nextFront).filter((i) => front.has(queues[i]));
+          const backlogIndices = order(nextQueue).filter((i) => !front.has(queues[i]));
+          const primaryBacklog = backlogIndices.filter(
+            (i) => !VIDEO_STAGE_QUEUES.has(queues[i]) && !ML_STAGE_RANK.has(queues[i]),
+          );
+          const videoBacklog = backlogIndices.filter((i) => VIDEO_STAGE_QUEUES.has(queues[i]));
+          const mlBacklog = backlogIndices
+            .filter((i) => ML_STAGE_RANK.has(queues[i]))
+            .sort((a, b) => ML_STAGE_RANK.get(queues[a])! - ML_STAGE_RANK.get(queues[b])!);
+          // FL-2212: with few slots the fixed order would hold video conversion and ML back until every earlier
+          // queue is empty, which on a small server is days. After LATER_STAGE_TURN earlier jobs, one later job goes first.
+          const laterTurn =
+            earlierClaims >= LATER_STAGE_TURN
+              ? laterVideoFirst
+                ? [...videoBacklog, ...mlBacklog]
+                : [...mlBacklog, ...videoBacklog]
+              : [];
+          let laterTurnOpen = laterTurn.length > 0;
+          for (const index of [...laterTurn, ...frontIndices, ...primaryBacklog, ...videoBacklog, ...mlBacklog]) {
+            const free = executionCapacity - active.size;
+            if (stopping || free <= 0) break;
+            const queue = queues[index];
+            if (outstanding && !outstanding.has(queue)) continue;
+            const isLater = ML_STAGE_RANK.has(queue) || VIDEO_STAGE_QUEUES.has(queue);
+            const ownTurn = laterTurnOpen && isLater;
+            const capacity = ownTurn ? 1 : free;
+            // Resume at the next queue after filling the shared budget, so a deep queue cannot starve others.
+            // ML backlog queues intentionally drain in fixed stage order to avoid model-cache thrashing.
+            if (front.has(queue)) nextFront = (index + 1) % queues.length;
+            else if (!ML_STAGE_RANK.has(queue) && !VIDEO_STAGE_QUEUES.has(queue))
+              nextQueue = (index + 1) % queues.length;
+            const claims = await store.claim(queue, workerId, capacity);
+            claimed += claims.length;
+            if (ownTurn && claims.length > 0) {
+              laterTurnOpen = false;
+              earlierClaims = 0;
+              laterVideoFirst = !laterVideoFirst;
+            } else if (!isLater) {
+              laterTurnOpen = false;
+              earlierClaims += claims.length;
+            }
+            for (const claim of claims) {
+              active.set(claim.id, claim);
+              watchdog.add(claim.id, performance.now(), claim.deadlineMs);
+              parentPort!.postMessage({ type: 'execute', claim });
+            }
           }
         }
       }
       if (claimed > 0 || active.size > 0) {
         idleReconciliations = 0;
         scansBeforeReconciliation = 0;
-      } else if (reconcile) {
-        idleReconciliations = Math.min(idleReconciliations + 1, 3);
-        // 2, 4, then 6 scans: 10 s, 20 s, then 30 s apart
-        scansBeforeReconciliation = Math.min(2 ** idleReconciliations, 6) - 1;
+        idleScanStep = 0;
+        scansBeforeTick = 0;
+        idleSweep = false;
+      } else {
+        if (reconcile) {
+          idleReconciliations = Math.min(idleReconciliations + 1, 3);
+          // 2, 4, then 6 scans: 10 s, 20 s, then 30 s apart (or 30 s..180 s when idle LISTEN backoff is active)
+          scansBeforeReconciliation = Math.min(2 ** idleReconciliations, 6) - 1;
+        }
+        if (notifications.isSubscribed?.() && (!reconcile ? !hadUnfinished : true) && holdsFailures === 0) {
+          idleScanStep = Math.min(idleScanStep + 1, 3);
+          scansBeforeTick = Math.min(2 ** idleScanStep, MAX_IDLE_SCAN_MULTIPLIER) - 1;
+        } else {
+          idleScanStep = 0;
+          scansBeforeTick = 0;
+        }
       }
     } catch {
       if (reconcile) reconciliationDue = true;
+      idleScanStep = 0;
+      scansBeforeTick = 0;
       // The watchdog owns the outage decision. Do not leak connection strings or job payloads.
       parentPort!.postMessage({ type: 'unavailable' });
     }
   });
-  const notifications = queueNotifications(listener, () => void tick());
+  const notifications = queueNotifications(listener, () => {
+    idleScanStep = 0;
+    scansBeforeTick = 0;
+    void tick();
+  });
   notifications.connect();
   const scan = setInterval(() => {
-    if (scansBeforeReconciliation-- <= 0) reconciliationDue = true;
     notifications.connect();
+    if (notifications.isSubscribed?.() && scansBeforeTick > 0) {
+      scansBeforeTick--;
+      return;
+    }
+    if (scansBeforeReconciliation-- <= 0) reconciliationDue = true;
     void tick();
   }, QUEUE_TIMING.scan);
   parentPort!.on('close', () => {

@@ -658,8 +658,15 @@ export class RenderWorkerService {
     }
 
     if (touch) {
-      await this.repository.touchSession(session.id);
-      await this.repository.markSeen(worker.id);
+      const nowMs = Date.now();
+      const sessionTouchedAt = session.lastUsedAt ? new Date(session.lastUsedAt).getTime() : 0;
+      const workerSeenAt = worker.lastSeenAt ? new Date(worker.lastSeenAt).getTime() : 0;
+      if (nowMs - sessionTouchedAt >= 30_000) {
+        await this.repository.touchSession(session.id);
+      }
+      if (nowMs - workerSeenAt >= 30_000) {
+        await this.repository.markSeen(worker.id);
+      }
     }
     return authenticated;
   }
@@ -703,6 +710,19 @@ export class RenderWorkerService {
       throw new ForbiddenException('Requested kinds are outside this session’s scopes');
     }
 
+    const destinations = renderDestinationsOf(worker);
+    const desktopDeviceId = pairedDesktopDeviceOf(worker);
+    const initialCandidates = await this.repository.peekQueued({
+      destinations,
+      kinds,
+      excludeIds: [],
+      take: 5,
+      desktopDeviceId,
+    });
+    if (initialCandidates.length === 0) {
+      return undefined;
+    }
+
     const sessionCapabilities = await this.repository.getSessionCapabilities(session.id);
     const memory = GpuMemoryBytesSchema.safeParse(session.gpuMemoryBytes);
     const precheckedMemory =
@@ -718,15 +738,19 @@ export class RenderWorkerService {
     const skipped: string[] = [];
     const ownerCounts = new Map<string, number>();
     const ownerLimits = new Map<string, RenderLimits>();
+    let pendingCandidates: typeof initialCandidates | undefined = initialCandidates;
 
     while (skipped.length < CLAIM_CANDIDATES) {
-      const candidates = await this.repository.peekQueued({
-        destinations: renderDestinationsOf(worker),
-        kinds,
-        excludeIds: skipped,
-        take: 5,
-        desktopDeviceId: pairedDesktopDeviceOf(worker),
-      });
+      const candidates =
+        pendingCandidates ??
+        (await this.repository.peekQueued({
+          destinations,
+          kinds,
+          excludeIds: skipped,
+          take: 5,
+          desktopDeviceId,
+        }));
+      pendingCandidates = undefined;
       if (candidates.length === 0) {
         return undefined;
       }

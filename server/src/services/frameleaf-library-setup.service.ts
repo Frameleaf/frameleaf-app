@@ -147,6 +147,7 @@ const fullScan = (table: string) =>
 export class FrameleafLibrarySetupService {
   private timer?: ReturnType<typeof setInterval>;
   private active?: Promise<unknown>;
+  private idleSkipsRemaining = 0;
   constructor(
     @InjectKysely() private db: Kysely<DB>,
     private libraries: LibraryRepository,
@@ -737,13 +738,30 @@ export class FrameleafLibrarySetupService {
       return;
     }
     this.timer ??= setInterval(() => {
-      if (!this.active) {
-        this.active = this.status()
-          .catch(() => {})
-          .finally(() => {
-            this.active = undefined;
-          });
+      if (this.active) {
+        return;
       }
+      if (this.idleSkipsRemaining > 0) {
+        this.idleSkipsRemaining--;
+        return;
+      }
+      this.active = this.status()
+        .then((result) => {
+          // Once Manager setup is complete (or dismissed) and any imported regeneration has settled,
+          // back off from 10 s to 5 min so an idle NAS stops locking and polling setup state.
+          const regenerationSettled =
+            !result.regeneration ||
+            ['completed', 'cancelled', 'completed_with_errors', 'needs_attention', 'unavailable'].includes(
+              result.regeneration.state,
+            );
+          this.idleSkipsRemaining = result.dismissed || (result.phase === 'complete' && regenerationSettled) ? 29 : 0;
+        })
+        .catch(() => {
+          this.idleSkipsRemaining = 0;
+        })
+        .finally(() => {
+          this.active = undefined;
+        });
     }, 10_000);
   }
 

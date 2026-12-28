@@ -78,6 +78,8 @@ export class PhotoLocationsService {
   private active?: Promise<void>;
   private stopping = false;
   private lastSweepAt = 0;
+  private idleStep = 0;
+  private skipsRemaining = 0;
 
   constructor(
     private repository: PhotoLocationsRepository,
@@ -319,7 +321,13 @@ export class PhotoLocationsService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
     this.stopping = false;
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
     this.interval ??= setInterval(() => {
+      if (this.skipsRemaining > 0) {
+        this.skipsRemaining--;
+        return;
+      }
       void this.tick();
     }, 15_000);
     void this.tick();
@@ -335,8 +343,12 @@ export class PhotoLocationsService {
 
   tick(): Promise<void> {
     if (this.stopping) return Promise.resolve();
+    this.skipsRemaining = 0;
     return (this.active ??= this.step()
-      .catch(() => this.logger.warn('Photo location scan worker unavailable'))
+      .catch(() => {
+        this.idleStep = 0;
+        this.logger.warn('Photo location scan worker unavailable');
+      })
       .finally(() => {
         this.active = undefined;
       }));
@@ -352,7 +364,14 @@ export class PhotoLocationsService {
       this.lastSweepAt = Date.now();
     }
     const scan = await this.repository.claim();
-    if (!scan?.leaseToken) return;
+    if (!scan?.leaseToken) {
+      this.idleStep = Math.min(this.idleStep + 1, 2);
+      // Back off from 15 s up to 60 s (4 * 15 s) while no location scan is queued.
+      this.skipsRemaining = Math.min(2 ** this.idleStep, 4) - 1;
+      return;
+    }
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
     const token = scan.leaseToken;
     const heartbeat = setInterval(() => {
       void this.repository.renew(scan.id, token).catch(() => {});

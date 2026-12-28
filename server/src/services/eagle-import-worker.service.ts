@@ -104,6 +104,8 @@ export class EagleImportWorkerService {
   private active?: Promise<void>;
   private running?: AbortController;
   private stopping = false;
+  private idleStep = 0;
+  private skipsRemaining = 0;
   private readonly workerId = `eagle-${randomUUID()}`;
   /** Stands in for a session on the worker's auth; nothing on these paths reads it back. */
   private readonly sessionId = randomUUID();
@@ -129,7 +131,15 @@ export class EagleImportWorkerService {
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   onBootstrap() {
     this.stopping = false;
-    this.tickHandle ??= setInterval(() => this.tick(), EAGLE_IMPORT_TICK_MS);
+    this.idleStep = 0;
+    this.skipsRemaining = 0;
+    this.tickHandle ??= setInterval(() => {
+      if (this.skipsRemaining > 0) {
+        this.skipsRemaining--;
+        return;
+      }
+      this.tick();
+    }, EAGLE_IMPORT_TICK_MS);
     this.tick();
   }
 
@@ -150,19 +160,33 @@ export class EagleImportWorkerService {
     if (this.active || this.stopping) {
       return;
     }
+    this.skipsRemaining = 0;
     this.active = this.drain()
-      .catch((error) => this.logger.warn(`Eagle import worker failed: ${String(error)}`))
+      .catch((error) => {
+        this.idleStep = 0;
+        this.logger.warn(`Eagle import worker failed: ${String(error)}`);
+      })
       .finally(() => {
         this.active = undefined;
       });
   }
 
   async drain(): Promise<void> {
+    let claimedAny = false;
     while (!this.stopping) {
       const row = await this.repository.claim(this.workerId, EAGLE_IMPORT_LEASE_MS);
       if (!row) {
+        if (claimedAny) {
+          this.idleStep = 0;
+          this.skipsRemaining = 0;
+        } else {
+          this.idleStep = Math.min(this.idleStep + 1, 4);
+          // Back off from 5 s up to 60 s (12 * 5 s) while no Eagle imports are queued.
+          this.skipsRemaining = Math.min(2 ** this.idleStep, 12) - 1;
+        }
         return;
       }
+      claimedAny = true;
       await this.run(row);
     }
   }

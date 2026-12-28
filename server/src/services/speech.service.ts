@@ -47,6 +47,8 @@ import {
 } from 'src/utils/speech.js';
 
 const LEASE_MS = 120_000;
+const SPEECH_DUE_INTERVAL_MS = 30_000;
+const SPEECH_CLEANUP_INTERVAL_MS = 5 * 60_000;
 /** At most one index wake and change notice per owner in this long (see `ownerChanged`). */
 export const SPEECH_WAKE_INTERVAL_MS = 1000;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -61,6 +63,8 @@ export class SpeechService {
   private abort?: AbortController;
   private stopping = false;
   private cleanupCursor?: string;
+  private lastDueCheckAt = 0;
+  private lastCleanupAt = 0;
   private wakes = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
   constructor(
     private repository: SpeechRepository,
@@ -378,20 +382,28 @@ export class SpeechService {
   }
 
   async drain() {
-    await this.cleanupFolders();
-    const due = await this.repository.due();
-    const speechModel = due.length > 0 ? await this.speechModelName() : SPEECH_AUTO_MODEL;
-    for (const settings of due) {
-      try {
-        const identity = await this.indexIdentity(settings.destinationId!, speechModel);
-        if (settings.modelFingerprint !== identity.fingerprint) {
-          await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
-          this.changed(settings.ownerId);
+    const now = Date.now();
+    const runCleanup = this.lastCleanupAt === 0 || now - this.lastCleanupAt >= SPEECH_CLEANUP_INTERVAL_MS;
+    if (runCleanup) {
+      this.lastCleanupAt = now;
+      await this.cleanupFolders();
+    }
+    if (this.lastDueCheckAt === 0 || now - this.lastDueCheckAt >= SPEECH_DUE_INTERVAL_MS) {
+      const due = await this.repository.due();
+      this.lastDueCheckAt = due.length > 0 ? 0 : now;
+      const speechModel = due.length > 0 ? await this.speechModelName() : SPEECH_AUTO_MODEL;
+      for (const settings of due) {
+        try {
+          const identity = await this.indexIdentity(settings.destinationId!, speechModel);
+          if (settings.modelFingerprint !== identity.fingerprint) {
+            await this.repository.setModel(settings.ownerId, settings.generation, identity.fingerprint);
+            this.changed(settings.ownerId);
+          }
+          await this.repository.reconcile(settings.ownerId);
+        } catch {
+          // Let other accounts enter the bounded scheduler page while this worker is unavailable.
+          await this.repository.defer(settings.ownerId, settings.generation);
         }
-        await this.repository.reconcile(settings.ownerId);
-      } catch {
-        // Let other accounts enter the bounded scheduler page while this worker is unavailable.
-        await this.repository.defer(settings.ownerId, settings.generation);
       }
     }
     const job = await this.operations.claimNext({
@@ -399,8 +411,13 @@ export class SpeechService {
       workerId: this.workerId,
       leaseMs: LEASE_MS,
     });
-    if (job) await this.run(job.operation, job.claimToken);
-    await this.repository.cleanup();
+    if (job) {
+      this.lastDueCheckAt = 0;
+      await this.run(job.operation, job.claimToken);
+    }
+    if (runCleanup || job) {
+      await this.repository.cleanup();
+    }
   }
 
   private async cleanupFolders() {

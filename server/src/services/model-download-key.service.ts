@@ -15,7 +15,7 @@ import {
 } from 'src/utils/model-download-key.js';
 
 /** How often each server process reads the saved key again, so a change reaches every worker soon. */
-const RELOAD_MS = 10_000;
+const RELOAD_MS = 60_000;
 
 /**
  * Settings → Computers → Advanced → Connections → Faster model downloads (FL-1825). Keeps the optional
@@ -92,7 +92,15 @@ export class ModelDownloadKeyService extends BaseService {
     try {
       const generation = this.generation;
       const before = await this.stored();
-      await this.refresh();
+      if (!before) {
+        if (generation === this.generation) {
+          this.machineLearningRepository.setModelDownloadKey(null);
+        }
+        return;
+      }
+      if (Date.now() - Date.parse(before.checkedAt) >= MODEL_DOWNLOAD_KEY_RECHECK_MS) {
+        await this.refresh();
+      }
       const hash = await this.keyedHash();
       // The key is decided from the record as it is now, after any check: a Save, Remove or "refused"
       // written here or in another server process while this read ran wins, and nothing is applied when

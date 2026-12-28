@@ -137,6 +137,7 @@ export class BuddyBackupRestoreService {
   private active?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private stopped = false;
+  private lastRestoreJobsSweepAt = 0;
 
   constructor(
     private backup: BuddyBackupService,
@@ -598,7 +599,11 @@ export class BuddyBackupRestoreService {
       });
   }
   private async drain() {
-    await this.drainRestoreJobs().catch(() => this.logger.warn('Buddy restore metadata jobs are waiting for retry.'));
+    const now = Date.now();
+    if (this.lastRestoreJobsSweepAt === 0 || now - this.lastRestoreJobsSweepAt >= 60_000) {
+      this.lastRestoreJobsSweepAt = now;
+      await this.drainRestoreJobs().catch(() => this.logger.warn('Buddy restore metadata jobs are waiting for retry.'));
+    }
     const claim = await this.operations.claimNext({
       kinds: [MediaOperationKind.BuddyRestore],
       workerId: `buddy-restore-${process.pid}`,

@@ -10,6 +10,7 @@ import { coordinate } from 'src/workers/queue-coordinator.js';
 const fixture = vi.hoisted(() => ({
   port: undefined as (EventEmitter & { postMessage: (message: QueueDispatch) => void }) | undefined,
   wake: undefined as (() => void) | undefined,
+  subscribed: false,
   store: {
     initialize: vi.fn(),
     heartbeat: vi.fn(),
@@ -51,7 +52,11 @@ vi.mock('src/queue/run-summary.js', () => ({
 vi.mock('src/queue/notifications.js', () => ({
   queueNotifications: (_client: unknown, wake: () => void) => {
     fixture.wake = wake;
-    return { connect: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
+    return {
+      isSubscribed: () => fixture.subscribed,
+      connect: vi.fn(),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
   },
 }));
 
@@ -67,6 +72,7 @@ const visits = () => fixture.store.claim.mock.calls.map(([queue]) => queue as st
 describe('coordinator capacity admission', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    fixture.subscribed = false;
     fixture.store.deadlines.mockResolvedValue([]);
     fixture.store.claim.mockResolvedValue([]);
     fixture.store.queuesWithUnfinishedWork.mockResolvedValue(coordinatorData.queues);
@@ -625,5 +631,48 @@ describe('coordinator capacity admission', () => {
     fixture.store.queuesWithFrontWork.mockResolvedValue([QueueName.ImageDescription]);
     fixture.port!.emit('message', { type: 'settled', id: QueueName.FaceDetection });
     await vi.waitFor(() => expect(fixture.store.claim).toHaveBeenCalledWith(QueueName.ImageDescription, 'worker', 1));
+  });
+
+  it('skips deadlines and front-work probes and backs off idle scans when LISTEN is active', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    fixture.subscribed = true;
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValue([]);
+    await coordinate(coordinatorData);
+    // Idle startup has no active jobs, so deadlines is never queried.
+    expect(fixture.store.deadlines).not.toHaveBeenCalled();
+
+    fixture.store.queuesWithUnfinishedWork.mockClear();
+    fixture.store.queuesWithFrontWork.mockClear();
+    fixture.store.claim.mockClear();
+
+    // First idle tick backs off to 2 * scan (10 s); at 5 s no tick runs.
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.scan);
+    expect(fixture.store.queuesWithUnfinishedWork).not.toHaveBeenCalled();
+
+    // At 10 s the tick runs once, sees zero unfinished queues, and skips queuesWithFrontWork.
+    await vi.advanceTimersByTimeAsync(QUEUE_TIMING.scan);
+    expect(fixture.store.queuesWithUnfinishedWork).toHaveBeenCalledOnce();
+    expect(fixture.store.queuesWithFrontWork).not.toHaveBeenCalled();
+    expect(fixture.store.deadlines).not.toHaveBeenCalled();
+
+    // A LISTEN wake bypasses the idle backoff immediately and dispatches work.
+    fixture.store.queuesWithUnfinishedWork.mockResolvedValueOnce(['deep']);
+    fixture.store.claim.mockResolvedValueOnce([{ id: 'woken', queue: 'deep', deadlineMs: 60_000 }]);
+    fixture.wake!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.port!.postMessage).toHaveBeenCalledWith({
+      type: 'execute',
+      claim: { id: 'woken', queue: 'deep', deadlineMs: 60_000 },
+    });
+  });
+
+  it('caps consecutive zero-prune retention pages per sweep so unprunable history cannot spin', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    vi.mocked(pruneQueueHistoryPage).mockResolvedValue({ pruned: 0, fullPage: true, due: true });
+    await coordinate(coordinatorData);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pruneQueueHistoryPage).toHaveBeenCalledTimes(8);
   });
 });

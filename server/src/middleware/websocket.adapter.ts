@@ -9,7 +9,11 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { closeSharedServicePool, createSharedServicePool, trackPoolClients } from 'src/utils/shared-service-pool.js';
 
 const SOCKET_CHANNEL_PREFIX = 'frameleaf-socket.io';
-const WORKER_HEARTBEAT_MS = 1000;
+const WORKER_HEARTBEAT_MS = 10_000;
+const WORKER_LEASE_SECONDS = 30;
+const WORKER_CLEANUP_MS = 60_000;
+const ADAPTER_CLEANUP_MS = 60_000;
+const ADAPTER_HEARTBEAT_TIMEOUT_MS = 25_000;
 const WORKER_DISCOVERY_TIMEOUT_MS = 5000;
 const POLL_INTERVAL_MS = 50;
 
@@ -52,6 +56,7 @@ export class PostgresSocketTransport {
 
   private heartbeatTimer?: NodeJS.Timeout;
   private inflightHeartbeat?: Promise<void>;
+  private lastCleanupAt = 0;
   private closed = false;
   private attachedServer?: Server;
   private startupPromise?: Promise<void>;
@@ -73,11 +78,11 @@ export class PostgresSocketTransport {
       createAdapter(this.pool, {
         channelPrefix: SOCKET_CHANNEL_PREFIX,
         tableName: 'public.socket_io_attachments',
-        cleanupInterval: 30_000,
+        cleanupInterval: ADAPTER_CLEANUP_MS,
         // PostgreSQL refuses a NOTIFY of 8000 bytes or more; the adapter's default still sends exactly 8000
         payloadThreshold: 7999,
         heartbeatInterval: WORKER_HEARTBEAT_MS,
-        heartbeatTimeout: 5000,
+        heartbeatTimeout: ADAPTER_HEARTBEAT_TIMEOUT_MS,
         errorHandler: (error) => console.error('PostgreSQL websocket transport failed:', error.message),
       }),
     );
@@ -257,10 +262,16 @@ export class PostgresSocketTransport {
 
     await this.pool.query(
       `INSERT INTO public.frameleaf_websocket_worker (id, expires_at)
-      VALUES ($1, clock_timestamp() + interval '5 seconds')
+      VALUES ($1, clock_timestamp() + interval '${WORKER_LEASE_SECONDS} seconds')
       ON CONFLICT (id) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
       [this.workerId],
     );
+
+    const now = Date.now();
+    if (now - this.lastCleanupAt < WORKER_CLEANUP_MS) {
+      return;
+    }
+    this.lastCleanupAt = now;
 
     await this.pool.query(`DELETE FROM public.frameleaf_websocket_worker WHERE id IN (
       SELECT id FROM public.frameleaf_websocket_worker WHERE expires_at <= clock_timestamp()

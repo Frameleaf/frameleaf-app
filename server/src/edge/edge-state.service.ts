@@ -145,7 +145,8 @@ const PROPAGATION_WAIT_MS = 30 * 1000;
 const WAN_RETRY_MS = 60 * 60 * 1000;
 const WAN_RECHECK_MS = 12 * 60 * 60 * 1000;
 /** Without a change, the state is written again this often, so the API sees the edge worker is alive. */
-const STATE_REFRESH_MS = 20 * 1000;
+/** Rewrite unchanged remote-access state at most this often (still below `EDGE_STATE_STALE_MS = 60 s`). */
+const STATE_REFRESH_MS = 40 * 1000;
 /** The notice administrators get when a certificate cannot be issued or renewed. */
 const CERTIFICATE_NOTICE_KEY = 'frameleaf-remote:certificate';
 /** The notice administrators get when the relay tunnel is down for 15 minutes (FL-166). */
@@ -255,6 +256,7 @@ export const carrierGradeNat = (routerIp: string | null, observedIp: string | nu
 export class EdgeStateService {
   private timer?: NodeJS.Timeout;
   private running: Promise<void> | null = null;
+  private idleSkipNext = false;
   private stopped = false;
   private lock: HeldLock | null = null;
   private readonly bootId = randomUUID();
@@ -297,10 +299,16 @@ export class EdgeStateService {
     this.logger.setContext(EdgeStateService.name);
   }
 
-  /** Start the loop: once now, then every 10 seconds. */
+  /** Start the loop: once now, then every 10 seconds (backing off to 20 s while remote access is steady-state off). */
   start() {
     void this.tick();
-    this.timer = setInterval(() => void this.tick(), EDGE_POLL_MS);
+    this.timer = setInterval(() => {
+      if (this.idleSkipNext) {
+        this.idleSkipNext = false;
+        return;
+      }
+      void this.tick();
+    }, EDGE_POLL_MS);
   }
 
   /** `AppShutdown`: stop the loop and close the listener and every connection within 5 seconds. */
@@ -489,8 +497,10 @@ export class EdgeStateService {
     }
     if (!desired.serve) {
       await this.idle(desired, previous, now);
+      this.idleSkipNext = true;
       return;
     }
+    this.idleSkipNext = false;
     await this.serve(desired, previous, now);
   }
 

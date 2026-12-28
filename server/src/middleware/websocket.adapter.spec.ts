@@ -157,6 +157,45 @@ describe(PostgresSocketTransport.name, () => {
     expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.payloadThreshold).toBeLessThan(8000);
   });
 
+  it('heartbeats every 10 seconds and throttles expired-worker cleanup to once a minute', async () => {
+    const transport = new PostgresSocketTransport({} as ConfigRepository);
+    const io = server();
+    const ready = transport.attach(io);
+    const client = {
+      once: vi.fn(),
+      query: vi.fn().mockResolvedValue(undefined),
+    };
+    fixture.connect!(client);
+    await client.query('LISTEN "frameleaf-socket.io#/"');
+    await ready;
+
+    expect(vi.mocked(createAdapter).mock.lastCall?.[1]?.heartbeatInterval).toBe(10_000);
+    fixture.query.mockClear();
+
+    // No heartbeat at 5 s.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fixture.query).not.toHaveBeenCalled();
+
+    // At 10 s: renews the lease with INSERT only; expired-row DELETE stays throttled for 60 s.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fixture.query).toHaveBeenCalledTimes(1);
+    expect(fixture.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO public.frameleaf_websocket_worker'),
+      [expect.any(String)],
+    );
+
+    // At 60 s after startup: expired-row DELETE runs again.
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(
+      fixture.query.mock.calls.filter(
+        ([text]) =>
+          typeof text === 'string' && text.includes('DELETE FROM public.frameleaf_websocket_worker WHERE id IN'),
+      ),
+    ).toHaveLength(1);
+
+    await transport.close();
+  });
+
   describe('teardown of the real adapter', () => {
     const NOTIFY = 'SELECT pg_notify($1, $2)';
     beforeEach(async () => {

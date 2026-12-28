@@ -15,6 +15,7 @@ export function queueNotifications(
   let closed = false;
   let nextConnect = 0;
   return {
+    isSubscribed: () => subscribed,
     connect() {
       if (closed || subscribed || pending || performance.now() < nextConnect) return;
       pending = true;

@@ -718,6 +718,9 @@ export class SqlQueueStore {
       // Ephemeral lease renewals recover automatically on restart; skip WAL fsync stall per heartbeat.
       await sql`set local synchronous_commit = off`.execute(tx);
       await sql`update job_worker set "heartbeatAt" = now() where id = ${workerId}::uuid`.execute(tx);
+      if (claims.length === 0) {
+        return;
+      }
       // A publication fence must not delay other leases; retry its locked claim on the next heartbeat.
       await sql`with renewable as materialized (
         select j.id from job j
