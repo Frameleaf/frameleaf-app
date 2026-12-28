@@ -964,6 +964,7 @@
    * editor on the same draft (see `discarded-draft.ts`).
    */
   const cancel = () => {
+    keepFollowing();
     // FL-1771: edits a save already on its way holds are not discarded: that version is still made
     const discarded = dirty && !(saving && savingRecipe && sameRecipe(recipe, savingRecipe));
     const record =
@@ -990,6 +991,7 @@
     if (dirty) {
       toastManager.primary($t('frameleaf_editor_studio_edits_waiting'));
     }
+    keepFollowing();
     onClose(saveChangedCurrent);
     void goto(Route.studio({ assetIds: [asset.id], returnTo: asset.id }));
   };
@@ -1086,6 +1088,7 @@
       if (look.isAdvanced) {
         // Advanced goes on from the version just saved; its render is followed here.
         draftReady = true;
+        sourceRevisionId = revision.id;
         if (!saveOnly) {
           follow();
         }
@@ -1235,6 +1238,14 @@
           nativePublicationState(next, revisionId).awaitingPublication && renderedBeforeCurrent < 10,
       },
     );
+  };
+  /** Advanced saves and stays, so it can close while a saved version is still being made: the viewer waits for it. */
+  const keepFollowing = () => {
+    const pending =
+      look.isAdvanced && revisions.find(({ id, status }) => ownRevisionIds.has(id) && isRevisionBusy(status));
+    if (pending) {
+      followAfterClose(pending.id, asset.id);
+    }
   };
   const cancelRender = async (revision: AssetDevelopRevisionResponseDto) => {
     try {

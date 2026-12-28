@@ -63,12 +63,13 @@ const open = async (view: LookView) => {
     look: { design: LookDesign.V2, view, used: [] } as unknown as LookResponse,
   });
   const onClose = vi.fn();
-  render(QuickEditor, { asset: photo, onClose });
+  render(QuickEditor, { asset: photo, onClose, onRendered });
   await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 0));
   return onClose;
 };
 const button = (name: string) => screen.getByRole('button', { name });
+const onRendered = vi.fn();
 const tools = () => screen.getAllByRole('tab').map((tab) => tab.dataset.tool);
 const saved = () => vi.mocked(saveAssetDevelop).mock.calls[0][0].assetDevelopSaveDto.recipe;
 
@@ -77,7 +78,11 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     sessionStorage.clear();
     vi.mocked(getAssetDevelop).mockResolvedValue({ assetId: photo.id, currentRevisionId: null, revisions: [] });
     vi.mocked(previewAssetDevelop).mockResolvedValue(new Blob(['jpeg']));
-    vi.mocked(saveAssetDevelop).mockResolvedValue(revision);
+    vi.mocked(saveAssetDevelop).mockImplementation(({ assetDevelopSaveDto }) => {
+      const made = { ...revision, recipe: assetDevelopSaveDto.recipe };
+      vi.mocked(getAssetDevelop).mockResolvedValue({ assetId: photo.id, currentRevisionId: null, revisions: [made] });
+      return Promise.resolve(made);
+    });
     URL.createObjectURL = vi.fn(() => 'blob:preview');
     URL.revokeObjectURL = vi.fn();
   });
@@ -137,7 +142,17 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     expect(saved().imported).toEqual(imported);
     await waitFor(() => expect(button('frameleaf_editor_save_version')).toBeDisabled());
     expect(onClose).not.toHaveBeenCalled();
-  });
+
+    // closed before the version is made: the photo still changes in the viewer when it is
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: revision.id,
+      revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true }],
+    });
+    await fireEvent.click(button('done'));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(onRendered).toHaveBeenCalledWith(photo.id), { timeout: 5000 });
+  }, 10_000);
 
   it('resets the curve and color mix with the sliders', async () => {
     await open(LookView.Advanced);
