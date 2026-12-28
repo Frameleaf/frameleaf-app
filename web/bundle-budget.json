@@ -107,7 +107,7 @@
     "/photography/invoice/[token]": 489952,
     "/photography/pay/[slug]": 489686,
     "/photography/sign/[token]": 490464,
-    "/studio/[id]": 497331,
+    "/studio/[id]": 507351,
     "messages/automations": 16734,
     "messages/boards": 5449,
     "messages/clients": 30324,
@@ -1190,6 +1190,17 @@
         "/photography/invoice/[token]": 9346,
         "/photography/pay/[slug]": 9378,
         "/photography/sign/[token]": 9280
+      }
+    },
+    {
+      "date": "2026-12-28",
+      "reason": "FL-2491: the shared start-up code carries the new calls for the bell, Spoken Words and pausing all work; the Studio editor had none of its limit left",
+      "raised": 1,
+      "bytes": 10020,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/studio/[id]": 10020
       }
     }
   ]
