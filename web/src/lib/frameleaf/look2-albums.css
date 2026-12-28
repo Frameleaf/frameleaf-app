@@ -3,7 +3,7 @@
  * look2/AlbumsPage.svelte, so the classic look never downloads it.
  */
 .fl2-albums {
-  padding: var(--fl-space-3h) var(--fl-gutter) calc(var(--fl-space-16) * 2);
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) calc(var(--fl-space-16) * 2);
   color: var(--fl-text);
   font-size: var(--fl-font-size);
 
@@ -425,6 +425,10 @@
   .fl2-al-line > a {
     align-items: flex-start;
     padding-top: var(--fl-space-1);
+  }
+  /* The button is taller than a name of one line: the count keeps its place under the name. */
+  .fl2-al-more {
+    margin-bottom: calc(-1 * var(--fl-space-2));
   }
   .fl2-al-line strong {
     display: -webkit-box;

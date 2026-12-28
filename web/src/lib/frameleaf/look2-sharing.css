@@ -232,7 +232,8 @@
   .sl-grid {
     gap: var(--fl-space-5) var(--fl-space-4h);
   }
-  .sl-card {
+  /* Twice, to win over the classic light card's outline. */
+  .sl-card.sl-card {
     border: 0;
     border-radius: var(--fl-shape-card);
   }
