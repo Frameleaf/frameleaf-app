@@ -95,10 +95,16 @@ describe('Activity in 2.0 (FL-2491)', () => {
     );
   });
 
-  it('never asks about or shows server work to a member, in either view', async () => {
+  it('shows a member no server work, nor any way to pause it, in Advanced either', async () => {
+    // the server answers a member with their own exports only
+    sdkMock.getRunningJobs.mockResolvedValue({
+      ...running,
+      canManageQueues: false,
+      queues: [],
+      spokenWords: undefined,
+    });
     await mount(LookView.Advanced, false);
     await waitFor(() => expect(sdkMock.getSpeechStatus).toHaveBeenCalled());
-    expect(sdkMock.getRunningJobs).not.toHaveBeenCalled();
     expect(sdkMock.getCloudBackupStatus).not.toHaveBeenCalled();
     expect(screen.queryByText('Ready to browse')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pause all' })).toBeNull();
