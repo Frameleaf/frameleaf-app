@@ -104,6 +104,8 @@ const ANALYSIS_FIELDS: Partial<Record<keyof WorkflowSource['filter'], WorkflowAn
   landmarkIds: 'landmarks',
   color: 'colors',
   hasTransparency: 'colors',
+  descriptionStatus: 'description',
+  sensitivity: 'sensitive',
 };
 
 /** The analyses the conditions of these sources wait for, "any of" branches included. */

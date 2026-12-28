@@ -31,8 +31,10 @@ import {
   LandmarkIdsFilter,
   MediaKindsFilter,
   NumberFilter,
+  SearchDescriptionStatus,
   SearchFilter,
   SearchFilterBranch,
+  SearchSensitivity,
   SearchOrder,
   StringFilter,
   StringPatternFilter,
@@ -79,6 +81,7 @@ import {
   visibilityIn,
   visibilityIs,
 } from 'src/utils/locked.js';
+import { GENERATED_DESCRIPTION_MARK } from 'src/utils/preservation.js';
 import { fromChecksum } from 'src/utils/request.js';
 import { DATABASE_CLOSE_TIMEOUT_SECONDS } from 'src/utils/shutdown.js';
 
@@ -1374,6 +1377,13 @@ function branchPredicates(
     ...stringPatternPredicates(eb, 'asset_exif.model', branch.model),
     ...stringPatternPredicates(eb, 'asset_exif.lensModel', branch.lensModel),
     ...stringPatternPredicates(eb, 'asset_exif.description', branch.description),
+    ...statePredicates(eb, branch.descriptionStatus, privateViewerId, (status) => descriptionStatusIs(status)),
+    ...statePredicates(
+      eb,
+      branch.sensitivity,
+      privateViewerId,
+      (state) => sql<SqlBool>`(asset.type = ${sql.lit(AssetType.Image)} and ${sensitivityIs(state)})`,
+    ),
     ...stringPatternPredicates(eb, 'asset_exif.title', branch.title),
     ...stringPatternPredicates(eb, 'asset_exif.artist', branch.artist),
     ...stringPatternPredicates(eb, 'asset.originalFileName', branch.originalFileName),
@@ -2098,6 +2108,94 @@ const hasTagValue = (assetAlias: string, tagValue: string) => sql<boolean>`exist
       where tag_asset."assetId" = ${sql.ref(`${assetAlias}.id`)}
         and tag.value = ${tagValue}
     )`;
+
+const mlEnrichmentOf = (assetAlias: string) => sql`(
+      select asset_metadata.value
+      from asset_metadata
+      where asset_metadata."assetId" = ${sql.ref(`${assetAlias}.id`)}
+        and asset_metadata.key = ${AssetMetadataKey.MlEnrichment}
+    )`;
+
+/**
+ * FL-2484: whether an item is in one state of the sensitivity review. `enrichment` is its `ml-enrichment` metadata
+ * value (null without one): a filter looks it up per item, a count has it joined.
+ */
+export const sensitivityIs = (
+  state: SearchSensitivity,
+  assetAlias = 'asset',
+  enrichment: RawBuilder<unknown> = mlEnrichmentOf(assetAlias),
+): RawBuilder<boolean> => {
+  switch (state) {
+    case SearchSensitivity.Flagged: {
+      return nsfwFlagged(assetAlias);
+    }
+    case SearchSensitivity.NeedsReview: {
+      return sql`((${nsfwFlagged(assetAlias)} and ${enrichment} is not null and ${enrichment} #> '{nsfwDetection,review}' is null)
+        or ${hasTagValue(assetAlias, 'nsfw_review')})`;
+    }
+    case SearchSensitivity.Reviewed: {
+      return sql`(${enrichment} #> '{nsfwDetection,review}' is not null)`;
+    }
+    case SearchSensitivity.Overridden: {
+      return sql`coalesce(${enrichment} #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'), false)`;
+    }
+    case SearchSensitivity.Failed: {
+      return sql`(${enrichment} #>> '{nsfwDetection,status}' is not distinct from 'failed')`;
+    }
+    case SearchSensitivity.NotChecked: {
+      return sql`(${enrichment} #>> '{nsfwDetection,status}' is distinct from 'success')`;
+    }
+  }
+};
+
+const trimmedText = (text: Expression<unknown>) => sql`btrim(${text}, E' \\t\\r\\n')`;
+
+/** A generated description is stored as this block; anything around it, or a changed one, somebody wrote. */
+const generatedDescriptionBlock = (enrichment: RawBuilder<unknown>) =>
+  sql`case when ${enrichment} #>> '{description,status}' = 'success' and ${enrichment} #>> '{description,appliedDescriptionHash}' is not null
+      then ${`${GENERATED_DESCRIPTION_MARK} `}::text || ${trimmedText(sql`${enrichment} #>> '{description,result,description}'`)} end`;
+
+/** FL-2484: whether an item's description is in one state. `asset_exif` has to be in the query. */
+export const descriptionStatusIs = (
+  status: SearchDescriptionStatus,
+  assetAlias = 'asset',
+  enrichment: RawBuilder<unknown> = mlEnrichmentOf(assetAlias),
+): RawBuilder<boolean> => {
+  const words = sql`nullif(${trimmedText(sql.ref('asset_exif.description'))}, '')`;
+  switch (status) {
+    case SearchDescriptionStatus.Generated: {
+      return sql`coalesce(strpos(${words}, ${generatedDescriptionBlock(enrichment)}) > 0, false)`;
+    }
+    case SearchDescriptionStatus.Written: {
+      return sql`(${words} is not null and ${words} is distinct from ${generatedDescriptionBlock(enrichment)})`;
+    }
+    case SearchDescriptionStatus.Missing: {
+      return sql`(${words} is null)`;
+    }
+    case SearchDescriptionStatus.Failed: {
+      return sql`(${enrichment} #>> '{description,status}' is not distinct from 'failed')`;
+    }
+  }
+};
+
+/** Any of these states, and none of those. A shared link has no viewer, and learns neither. */
+function statePredicates<T extends string>(
+  eb: AssetExpressionBuilder,
+  filter: { any?: T[]; none?: T[] } | undefined,
+  viewerId: string | null | undefined,
+  is: (state: T) => Expression<SqlBool>,
+): Expression<SqlBool>[] {
+  if (filter === undefined) {
+    return [];
+  }
+  if (!viewerId) {
+    return [eb.lit(false)];
+  }
+  return [
+    ...(filter.any ? [eb.or(filter.any.map((state) => is(state)))] : []),
+    ...(filter.none ? [eb.not(eb.or(filter.none.map((state) => is(state))))] : []),
+  ];
+}
 
 export function withImageEnrichmentFilter<O>(
   qb: SelectQueryBuilder<DB, any, O>,

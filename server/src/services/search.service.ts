@@ -26,6 +26,7 @@ import {
   PlacesResponseDto,
   RandomSearchDto,
   SEARCH_FACET_DEFAULT_LIMIT,
+  SEARCH_FACET_DEFAULTS,
   SMART_SEARCH_COPY_PAGE,
   SearchCityCountResponseDto,
   SearchFacetField,
@@ -151,6 +152,17 @@ const NONSENSE_CACHE_CAPACITY = 1000;
 const DEFAULT_METADATA_PAGE_SIZE = 250;
 const DEFAULT_SMART_PAGE_SIZE = 100;
 const PLACE_RESULTS_LIMIT = 20;
+/** Facets whose values are ids, so each count comes with a name. */
+const LABELLED_FACETS = new Set([
+  SearchFacetField.People,
+  SearchFacetField.Tags,
+  SearchFacetField.Pets,
+  SearchFacetField.NamedPlaces,
+  SearchFacetField.Landmarks,
+  SearchFacetField.PersonCategories,
+  SearchFacetField.Albums,
+  SearchFacetField.AlbumSubtrees,
+]);
 const COMMUNITY_RESULTS_LIMIT = 5;
 
 @Injectable()
@@ -396,7 +408,7 @@ export class SearchService extends BaseService {
     const facetOptions: SearchFacetOptions = {
       viewerId: auth.user.id,
       // each facet once, in the order asked
-      facets: [...new Set(requested ?? Object.values(SearchFacetField))],
+      facets: [...new Set(requested ?? SEARCH_FACET_DEFAULTS)],
       limit: facetLimit ?? SEARCH_FACET_DEFAULT_LIMIT,
       suppressedPersonIds: auth.hiddenContent?.personIds ?? [],
       suppressedTagIds: auth.hiddenContent?.tagIds ?? [],
@@ -425,9 +437,7 @@ export class SearchService extends BaseService {
         counts: rows
           .filter((row) => row.field === fieldName)
           .map(({ value, label, count, coverAssetId }) => ({
-            ...([SearchFacetField.People, SearchFacetField.Tags, SearchFacetField.Pets].includes(fieldName)
-              ? { value, label, count }
-              : { value, count }),
+            ...(LABELLED_FACETS.has(fieldName) ? { value, label, count } : { value, count }),
             // only when asked for (Explore's cards): the newest match, inside the same scope as the count
             ...(facetOptions.covers && { coverAssetId }),
           })),

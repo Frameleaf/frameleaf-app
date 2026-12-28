@@ -125853,6 +125853,25 @@
         ],
         "type": "string"
       },
+      "DescriptionStatusFilter": {
+        "properties": {
+          "any": {
+            "items": {
+              "$ref": "#/components/schemas/SearchDescriptionStatus"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "none": {
+            "items": {
+              "$ref": "#/components/schemas/SearchDescriptionStatus"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "DesignPermission": {
         "description": "Design workspace permission",
         "enum": [
@@ -194893,6 +194912,15 @@
         ],
         "type": "object"
       },
+      "SearchDescriptionStatus": {
+        "enum": [
+          "generated",
+          "written",
+          "missing",
+          "failed"
+        ],
+        "type": "string"
+      },
       "SearchExploreItem": {
         "properties": {
           "data": {
@@ -194982,7 +195010,17 @@
           "isFavorite",
           "tags",
           "pets",
-          "mediaKinds"
+          "mediaKinds",
+          "state",
+          "community",
+          "namedPlaces",
+          "landmarks",
+          "personCategories",
+          "albums",
+          "albumSubtrees",
+          "visibility",
+          "descriptionStatus",
+          "sensitivity"
         ],
         "type": "string"
       },
@@ -195152,16 +195190,16 @@
           },
           "facetLimit": {
             "description": "Most frequent values per facet (default 10)",
-            "maximum": 100,
+            "maximum": 1000,
             "minimum": 1,
             "type": "integer"
           },
           "facets": {
-            "description": "Facets to count, each once (repeats are ignored); every facet when omitted",
+            "description": "Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds",
             "items": {
               "$ref": "#/components/schemas/SearchFacetField"
             },
-            "maxItems": 12,
+            "maxItems": 22,
             "minItems": 1,
             "type": "array"
           },
@@ -195698,7 +195736,7 @@
       "SearchFacetsResponseDto": {
         "properties": {
           "facets": {
-            "description": "Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses and tags count assets that have a value",
+            "description": "Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses, tags and the other facets count assets that have a value, and an asset with several counts in each",
             "items": {
               "$ref": "#/components/schemas/SearchFacetResponseDto"
             },
@@ -195757,6 +195795,10 @@
           },
           "description": {
             "$ref": "#/components/schemas/StringPatternFilter"
+          },
+          "descriptionStatus": {
+            "$ref": "#/components/schemas/DescriptionStatusFilter",
+            "description": "By its description: generated, written by someone, missing, or one that could not be generated"
           },
           "durationMs": {
             "$ref": "#/components/schemas/NumberFilterNullable",
@@ -195862,6 +195904,10 @@
           "rating": {
             "$ref": "#/components/schemas/NumberFilterNullable"
           },
+          "sensitivity": {
+            "$ref": "#/components/schemas/SensitivityFilter",
+            "description": "Photos by where they are in the sensitivity review"
+          },
           "source": {
             "$ref": "#/components/schemas/SourceFilter"
           },
@@ -195947,6 +195993,10 @@
           },
           "description": {
             "$ref": "#/components/schemas/StringPatternFilter"
+          },
+          "descriptionStatus": {
+            "$ref": "#/components/schemas/DescriptionStatusFilter",
+            "description": "By its description: generated, written by someone, missing, or one that could not be generated"
           },
           "durationMs": {
             "$ref": "#/components/schemas/NumberFilterNullable",
@@ -196041,6 +196091,10 @@
           },
           "rating": {
             "$ref": "#/components/schemas/NumberFilterNullable"
+          },
+          "sensitivity": {
+            "$ref": "#/components/schemas/SensitivityFilter",
+            "description": "Photos by where they are in the sensitivity review"
           },
           "source": {
             "$ref": "#/components/schemas/SourceFilter"
@@ -197086,6 +197140,17 @@
         ],
         "type": "object"
       },
+      "SearchSensitivity": {
+        "enum": [
+          "flagged",
+          "needs-review",
+          "reviewed",
+          "overridden",
+          "failed",
+          "not-checked"
+        ],
+        "type": "string"
+      },
       "SearchStatisticsResponseDto": {
         "properties": {
           "total": {
@@ -197162,6 +197227,25 @@
           "camera-lens-model"
         ],
         "type": "string"
+      },
+      "SensitivityFilter": {
+        "properties": {
+          "any": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSensitivity"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "none": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSensitivity"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
       },
       "ServerAboutResponseDto": {
         "properties": {

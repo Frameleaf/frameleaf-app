@@ -275,6 +275,36 @@ const MediaKindsFilterSchema = z
   })
   .meta({ id: 'MediaKindsFilter' });
 
+/** FL-2484: what is known about a description. One item can be in several: words added to a generated one are both. */
+export enum SearchDescriptionStatus {
+  Generated = 'generated',
+  Written = 'written',
+  Missing = 'missing',
+  Failed = 'failed',
+}
+
+/** FL-2484: where a photo is in the sensitivity review. Several can apply; videos are never checked, so none does. */
+export enum SearchSensitivity {
+  Flagged = 'flagged',
+  NeedsReview = 'needs-review',
+  Reviewed = 'reviewed',
+  Overridden = 'overridden',
+  Failed = 'failed',
+  NotChecked = 'not-checked',
+}
+
+const descriptionStatusList = nonEmptyList(z.enum(SearchDescriptionStatus).meta({ id: 'SearchDescriptionStatus' }));
+const DescriptionStatusFilterSchema = nonEmptyPartial({
+  any: descriptionStatusList,
+  none: descriptionStatusList,
+}).meta({ id: 'DescriptionStatusFilter' });
+
+const sensitivityList = nonEmptyList(z.enum(SearchSensitivity).meta({ id: 'SearchSensitivity' }));
+const SensitivityFilterSchema = nonEmptyPartial({
+  any: sensitivityList,
+  none: sensitivityList,
+}).meta({ id: 'SensitivityFilter' });
+
 const stringMembershipShape = {
   in: nonEmptyList(z.string()),
   notIn: nonEmptyList(z.string()),
@@ -423,6 +453,10 @@ const searchFilterBranchShape = {
   model: StringPatternFilterSchema,
   lensModel: StringPatternFilterSchema,
   description: StringPatternFilterSchema,
+  descriptionStatus: DescriptionStatusFilterSchema.describe(
+    'By its description: generated, written by someone, missing, or one that could not be generated',
+  ),
+  sensitivity: SensitivityFilterSchema.describe('Photos by where they are in the sensitivity review'),
   title: StringPatternFilterSchema,
   artist: StringPatternFilterSchema,
   originalFileName: StringPatternFilterSchema,
@@ -491,6 +525,8 @@ export type IdFilterNullable = z.infer<typeof IdFilterNullableSchema>;
 export type IdsFilter = z.infer<typeof IdsFilterSchema>;
 export type LandmarkIdsFilter = z.infer<typeof LandmarkIdsFilterSchema>;
 export type MediaKindsFilter = z.infer<typeof MediaKindsFilterSchema>;
+export type DescriptionStatusFilter = z.infer<typeof DescriptionStatusFilterSchema>;
+export type SensitivityFilter = z.infer<typeof SensitivityFilterSchema>;
 export type StringFilter = z.infer<typeof StringFilterSchema>;
 export type StringFilterNullable = z.infer<typeof StringFilterNullableSchema>;
 export type StringPatternFilter = z.infer<typeof StringPatternFilterSchema>;
@@ -810,12 +846,40 @@ export enum SearchFacetField {
   Pets = 'pets',
   /** FL-1284: capture kinds (slow-motion, panorama, burst, etc.); counts assets carrying the kind. */
   MediaKinds = 'mediaKinds',
+  State = 'state',
+  Community = 'community',
+  NamedPlaces = 'namedPlaces',
+  Landmarks = 'landmarks',
+  PersonCategories = 'personCategories',
+  /** The viewer's albums, by what each holds itself. */
+  Albums = 'albums',
+  /** The same albums, by what each holds with the albums inside it. */
+  AlbumSubtrees = 'albumSubtrees',
+  Visibility = 'visibility',
+  DescriptionStatus = 'descriptionStatus',
+  Sensitivity = 'sensitivity',
 }
+
+/** Counted when a request names no facets. The later ones cost more and are counted when asked for. */
+export const SEARCH_FACET_DEFAULTS: readonly SearchFacetField[] = [
+  SearchFacetField.People,
+  SearchFacetField.Type,
+  SearchFacetField.City,
+  SearchFacetField.Country,
+  SearchFacetField.Make,
+  SearchFacetField.Model,
+  SearchFacetField.LensModel,
+  SearchFacetField.Rating,
+  SearchFacetField.IsFavorite,
+  SearchFacetField.Tags,
+  SearchFacetField.Pets,
+  SearchFacetField.MediaKinds,
+];
 
 export const SearchFacetFieldSchema = z.enum(SearchFacetField).meta({ id: 'SearchFacetField' });
 
 export const SEARCH_FACET_DEFAULT_LIMIT = 10;
-export const SEARCH_FACET_MAX_LIMIT = 100;
+export const SEARCH_FACET_MAX_LIMIT = 1000;
 
 const facetRequestShape = {
   facets: z
@@ -823,7 +887,7 @@ const facetRequestShape = {
     .min(1)
     .max(Object.values(SearchFacetField).length)
     .optional()
-    .describe('Facets to count, each once (repeats are ignored); every facet when omitted'),
+    .describe(`Facets to count, each once (repeats are ignored); when omitted: ${SEARCH_FACET_DEFAULTS.join(', ')}`),
   facetLimit: z
     .int()
     .min(1)
@@ -847,7 +911,7 @@ const SearchFacetsResponseSchema = z
     facets: z
       .array(SearchFacetResponseSchema)
       .describe(
-        'Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses and tags count assets that have a value',
+        'Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses, tags and the other facets count assets that have a value, and an asset with several counts in each',
       ),
   })
   .meta({ id: 'SearchFacetsResponseDto' });

@@ -665,11 +665,13 @@ import type {
   SdrToneMapper3,
   SdrToneMapper4,
   SearchAskMode,
+  SearchDescriptionStatus,
   SearchFacetField,
   SearchHistogramGranularity,
   SearchMatchKind,
   SearchMatchStatus,
   SearchOrderField,
+  SearchSensitivity,
   SearchSuggestionType,
   Selection,
   ServerRole,
@@ -12200,6 +12202,8 @@ export type SearchFilter = {
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
+  /** By its description: generated, written by someone, missing, or one that could not be generated */
+  descriptionStatus?: DescriptionStatusFilter;
   /** Video/GIF duration in milliseconds; null for static images */
   durationMs?: NumberFilterNullable;
   encodedVideoPath?: StringFilter;
@@ -12236,6 +12240,8 @@ export type SearchFilter = {
   personIds?: IdsFilter;
   petIds?: IdsFilter;
   rating?: NumberFilterNullable;
+  /** Photos by where they are in the sensitivity review */
+  sensitivity?: SensitivityFilter;
   source?: SourceFilter;
   state?: StringFilterNullable;
   tagIds?: IdsFilter;
@@ -12324,6 +12330,11 @@ export type DateFilter = {
   ne?: string;
 };
 
+export type DescriptionStatusFilter = {
+  any?: SearchDescriptionStatus[];
+  none?: SearchDescriptionStatus[];
+};
+
 export type BoolFilter = {
   eq: boolean;
 };
@@ -12368,6 +12379,8 @@ export type SearchFilterBranch = {
   country?: StringFilterNullable;
   createdAt?: DateFilter;
   description?: StringPatternFilter;
+  /** By its description: generated, written by someone, missing, or one that could not be generated */
+  descriptionStatus?: DescriptionStatusFilter;
   /** Video/GIF duration in milliseconds; null for static images */
   durationMs?: NumberFilterNullable;
   encodedVideoPath?: StringFilter;
@@ -12402,6 +12415,8 @@ export type SearchFilterBranch = {
   personIds?: IdsFilter;
   petIds?: IdsFilter;
   rating?: NumberFilterNullable;
+  /** Photos by where they are in the sensitivity review */
+  sensitivity?: SensitivityFilter;
   source?: SourceFilter;
   state?: StringFilterNullable;
   tagIds?: IdsFilter;
@@ -12418,6 +12433,11 @@ export type SearchFilterBranch = {
   visibility?: EnumFilterAssetVisibility;
   /** Source pixel width from metadata */
   width?: NumberFilterNullable;
+};
+
+export type SensitivityFilter = {
+  any?: SearchSensitivity[];
+  none?: SearchSensitivity[];
 };
 
 export type SourceFilter = {
@@ -25224,7 +25244,7 @@ export type SearchFacetsDto = {
   facetCovers?: boolean;
   /** Most frequent values per facet (default 10) */
   facetLimit?: number;
-  /** Facets to count, each once (repeats are ignored); every facet when omitted */
+  /** Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds */
   facets?: SearchFacetField[];
   filter?: SearchFilter;
   imageEnrichment?: ImageEnrichmentFilter;
@@ -25278,7 +25298,7 @@ export type SearchFacetsDto = {
 };
 
 export type SearchFacetsResponseDto = {
-  /** Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses and tags count assets that have a value */
+  /** Per facet, the most frequent values, busiest first. type, rating and isFavorite always add up to total; people, places, cameras, lenses, tags and the other facets count assets that have a value, and an asset with several counts in each */
   facets: SearchFacetResponseDto[];
   /** Number of assets the search body matches, as POST /search/statistics reports */
   total: number;
