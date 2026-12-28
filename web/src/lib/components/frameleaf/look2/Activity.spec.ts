@@ -102,7 +102,9 @@ describe('Activity in 2.0 (FL-2491)', () => {
       label: 'Pixel 8',
       itemCount: 10,
       createdAt: new Date().toISOString(),
-      status: 'running',
+      state: 'running',
+      reasons: [],
+      stageTotals: counts,
       steps: [{ queue: QueueName.ThumbnailGeneration, ...counts }],
     };
     sdkMock.getRunningJobs.mockResolvedValue({
