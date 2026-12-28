@@ -7,6 +7,7 @@ import {
   THUMBNAIL_SIZE_MIN,
 } from '$lib/frameleaf/library-grid';
 import type { LibraryWorkspace } from '$lib/frameleaf/library-session';
+import { look } from '$lib/frameleaf/look.svelte';
 
 /**
  * Per-device library grid preferences (FL-33): the Thumbnail size, and whether Boards' Work grid
@@ -53,7 +54,8 @@ const phone = new MediaQuery('max-width: 700px');
 export class LibraryGridPreferences {
   #thumbnailSize = $state(THUMBNAIL_SIZE_DEFAULT);
   #showFileNames = $state(false);
-  #comfortable = $state(false);
+  /** Null until the person chooses. */
+  #comfortable = $state<boolean | null>(null);
 
   #sizeKey: string;
   #namesKey: string;
@@ -76,7 +78,8 @@ export class LibraryGridPreferences {
     this.#thumbnailSize = size === null ? THUMBNAIL_SIZE_DEFAULT : clampThumbnailSize(size);
     const names = read(this.#namesKey);
     this.#showFileNames = names === null ? this.#defaultNames : names === 'true';
-    this.#comfortable = read(this.#comfortableKey) === 'true';
+    const comfortable = read(this.#comfortableKey);
+    this.#comfortable = comfortable === null ? null : comfortable === 'true';
   }
 
   get thumbnailSize() {
@@ -121,12 +124,27 @@ export class LibraryGridPreferences {
 
   /** Browse and Work lay photos out in justified rows at their own aspect ratio (the Timeline's rows). */
   get comfortable() {
-    return this.#comfortable;
+    return this.#comfortable ?? false;
+  }
+
+  /** The same, for a layout: until the person chooses, 2.0 opens Browse in Comfortable (FL-2482). */
+  comfortableIn(layout: string) {
+    return this.#comfortable ?? (look.isV2 && layout === 'browse');
   }
 
   set comfortable(value: boolean) {
     this.#comfortable = value;
     write(this.#comfortableKey, String(value));
+  }
+
+  /** "Reset view": as if it had never been chosen. */
+  resetComfortable() {
+    this.#comfortable = null;
+    try {
+      storage()?.removeItem(this.#comfortableKey);
+    } catch {
+      // Private mode: nothing was kept.
+    }
   }
 
   /** A phone-sized viewport, where the grids use fixed column counts. */

@@ -41,6 +41,8 @@
     onfocusout?: (event: FocusEvent) => void;
     view?: LibraryViewStore;
     preferences?: LibraryGridPreferences;
+    /** 2.0: the row's own choices, first in the menu (FL-2482). */
+    lead?: import('svelte').Snippet;
   };
 
   let {
@@ -53,6 +55,7 @@
     onfocusout,
     view = libraryView,
     preferences = libraryGridPreferences,
+    lead,
   }: Props = $props();
 
   type Page = 'group' | 'stacks' | 'also';
@@ -70,6 +73,7 @@
 
   let page = $state<Page | null>(null);
   const choices = $derived(view.value);
+  const comfortable = $derived(options ? preferences.comfortableIn(options.layout) : false);
   const captions = $derived(options ? captionsFor(choices, options.layout) : { time: false, names: false });
   const size = $derived(nearestViewSize(preferences.thumbnailSize));
   const alsoShown = $derived(
@@ -106,7 +110,7 @@
   const reset = () => {
     view.reset();
     preferences.thumbnailSize = THUMBNAIL_SIZE_DEFAULT;
-    preferences.comfortable = false;
+    preferences.resetComfortable();
   };
 
   /** Phones: the sheet is drawn at the library root, outside the toolbar that would trap it. */
@@ -206,6 +210,7 @@
       {/if}
     </div>
   {:else}
+    {#if lead}<section class="fl-view-section">{@render lead()}</section>{/if}
     {#if (inspectorOpen !== undefined && onToggleInspector) || options?.scrubber}
       <section class="fl-view-section" aria-label={$t('frameleaf_library_view_panels')}>
         {#if options}<h3>{$t('frameleaf_library_view_panels')}</h3>{/if}
@@ -218,9 +223,8 @@
           )}
         {/if}
         {#if options?.scrubber}
-          {@render switchRow($t('frameleaf_library_view_scrubber'), choices.scrubber, (scrubber) =>
-            view.set({ scrubber }),
-          )}
+          {@const key = options.look2 === 'everyday' ? 'everydayScrubber' : 'scrubber'}
+          {@render switchRow($t('frameleaf_library_view_scrubber'), choices[key], (on) => view.set({ [key]: on }))}
         {/if}
       </section>
     {/if}
@@ -244,14 +248,19 @@
         {#if options.grid}
           {@render switchRow(
             $t('frameleaf_library_view_comfortable'),
-            preferences.comfortable,
+            comfortable,
             (comfortable) => (preferences.comfortable = comfortable),
           )}
           <!-- Comfortable rows show every photo whole and run on without sections. -->
-          {#if !preferences.comfortable}
+          {#if !comfortable}
             {@render switchRow($t('frameleaf_library_view_crop'), choices.crop, (crop) => view.set({ crop }))}
             {@render chevronRow('group', $t(GROUP_LABELS[choices.groupBy]))}
           {/if}
+        {/if}
+        {#if options.look2 && options.layout === 'work' && options.grid && !comfortable}
+          {@render switchRow($t('frameleaf_library_view_star_cards'), choices.starCards, (starCards) =>
+            view.set({ starCards }),
+          )}
         {/if}
         {#if options.stacks}
           {@render chevronRow(
@@ -283,12 +292,16 @@
       {#if options.libraryRoot}
         <section class="fl-view-section" aria-label={$t('library')}>
           <h3>{$t('library')}</h3>
-          {@render switchRow($t('frameleaf_library_view_quick_filters'), choices.quickFilters, (quickFilters) =>
-            view.set({ quickFilters }),
-          )}
-          {@render switchRow($t('frameleaf_library_view_highlights'), choices.highlights, (highlights) =>
-            view.set({ highlights }),
-          )}
+          {#if !options.look2}
+            {@render switchRow($t('frameleaf_library_view_quick_filters'), choices.quickFilters, (quickFilters) =>
+              view.set({ quickFilters }),
+            )}
+          {/if}
+          {#if options.look2 !== 'advanced'}
+            {@render switchRow($t('frameleaf_library_view_highlights'), choices.highlights, (highlights) =>
+              view.set({ highlights }),
+            )}
+          {/if}
           {@render chevronRow('also', alsoShown || $t('frameleaf_library_view_also_nothing'))}
         </section>
       {/if}

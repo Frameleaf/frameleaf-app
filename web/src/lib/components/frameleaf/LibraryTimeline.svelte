@@ -26,6 +26,8 @@
     THUMBNAIL_SIZE_DEFAULT,
     timelineRowHeight,
     type TileLayout,
+    LOOK2_GAP,
+    STAR_CARD_HEIGHT,
     WORK_CAPTION_HEIGHT,
   } from '$lib/frameleaf/library-grid';
   import type { TileQuickActions } from '$lib/frameleaf/tile-actions';
@@ -113,6 +115,8 @@
      * Picking mode: a plain click selects instead of opening the viewer. The album "add photos"
      * step, the person feature-photo picker and the geolocation utility all work this way.
      */
+    /** Frameleaf 2.0's grids (FL-2482): photos 2px apart in every layout, and Work's Star Cards. */
+    look2?: { starCards: boolean };
     selectionMode?: boolean;
     /** With `selectionMode`, a pick replaces the selection instead of adding to it. */
     singleSelect?: boolean;
@@ -175,6 +179,7 @@
     onGroupingChange,
     enableRouting = false,
     onOpen,
+    look2,
     selectionMode = false,
     singleSelect = false,
     onSelect,
@@ -232,9 +237,15 @@
       return null;
     }
     const grid = cellGridOptions(tileLayout, thumbnailSize, libraryGridPreferences.phone);
-    return tileLayout === 'list'
-      ? grid
-      : { ...grid, captionHeight: showTimes || showFileNames ? WORK_CAPTION_HEIGHT : 0 };
+    if (tileLayout === 'list') {
+      return grid;
+    }
+    const captionHeight = showTimes || showFileNames ? WORK_CAPTION_HEIGHT : 0;
+    if (look2) {
+      const cards = look2.starCards && tileLayout === 'work';
+      return { ...grid, gap: cards ? 8 : LOOK2_GAP, captionHeight: cards ? STAR_CARD_HEIGHT : captionHeight };
+    }
+    return { ...grid, captionHeight };
   });
   /**
    * Timeline captions sit under each justified row (template timeline-library.css: the photo keeps
@@ -248,9 +259,11 @@
 
   /** Comfortable rows keep the gutter of the Browse or Work grid they stand in for. */
   const comfortableGap = $derived(
-    comfortable && tileLayout !== 'timeline' && tileLayout !== 'list'
-      ? cellGridOptions(tileLayout, thumbnailSize, libraryGridPreferences.phone).gap
-      : null,
+    look2
+      ? LOOK2_GAP
+      : comfortable && tileLayout !== 'timeline' && tileLayout !== 'list'
+        ? cellGridOptions(tileLayout, thumbnailSize, libraryGridPreferences.phone).gap
+        : null,
   );
   const groupHeaderLead = $derived(maxMd ? 8 : 16);
   /**
@@ -313,7 +326,7 @@
    * have been laid out again, which happens synchronously: the width does not change, so nothing has
    * to be measured.
    */
-  const reflowKey = $derived(`${thumbnailSize}:${comfortable}`);
+  const reflowKey = $derived(`${thumbnailSize}:${comfortable}:${look2?.starCards ?? false}`);
   let lastReflowKey = untrack(() => reflowKey);
   let sizeAnchor: LibraryAnchor | undefined;
   $effect.pre(() => {

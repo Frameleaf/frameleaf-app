@@ -77,6 +77,7 @@
     writeAlbumViewSort,
   } from '$lib/frameleaf/album-view-sort';
   import type { TileLayout } from '$lib/frameleaf/library-grid';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import {
     captionsFor,
@@ -392,7 +393,35 @@
   // FL-34: the Locked view also lists what the owner's Locked rules hide; those carry no lock, and the
   // prototype badges them Sensitive (`AssetTile.jsx`)
   const isLockedRuleMatch = (asset: TimelineAsset) => asset.visibility !== AssetVisibility.Locked;
-  const gridLayout = $derived(publicView ? 'browse' : lockedView ? 'timeline' : session.layout);
+  /**
+   * Frameleaf 2.0 (FL-2482), once its pieces are loaded: Everyday is the photos by day, or their list, under a
+   * cover and one quiet row; Advanced has every layout, with everything about them in one row. A public page
+   * and a picking step keep the classic row. The layout kept on this device is Advanced's and the classic
+   * look's, so Everyday never changes it.
+   */
+  const look2 = $derived(publicView || selectionMode ? undefined : look.shell);
+  const everyday = $derived(!!look2 && !look.isAdvanced);
+  const gridLayout = $derived(
+    publicView
+      ? 'browse'
+      : lockedView
+        ? 'timeline'
+        : everyday
+          ? session.state.view === 'list'
+            ? 'browse'
+            : 'timeline'
+          : session.layout,
+  );
+  /** Everyday's days, unless months or years were asked for: the undivided "All" is Advanced's. */
+  const timelineGrouping = $derived(
+    everyday && session.state.grouping === 'all' ? ('days' as const) : session.state.grouping,
+  );
+  /** Everyday's Select: each press on a photo picks it, until Done. */
+  let picking = $state(false);
+  const stopPicking = () => {
+    picking = false;
+    session.clearSelection();
+  };
   /**
    * The information panel (prototype `inspector`): the results toolbar's toggle and I show or hide it
    * in every layout, and a layout switch opens it for Work and closes it for the others, as the
@@ -537,7 +566,7 @@
   const tileLayout = $derived<TileLayout>(listView ? 'list' : gridLayout);
   /** Browse and Work as justified rows of whole photos (View menu "Comfortable", per device). */
   const comfortable = $derived(
-    !publicView && !listView && gridLayout !== 'timeline' && libraryGridPreferences.comfortable,
+    !publicView && !listView && gridLayout !== 'timeline' && libraryGridPreferences.comfortableIn(gridLayout),
   );
 
   /**
@@ -752,6 +781,24 @@
         ),
       );
     }
+  });
+
+  // 2.0's Advanced opens in Work the first time on this device, and after that wherever it was left (FL-2482).
+  $effect(() => {
+    if (!look2 || !look.isAdvanced || lockedView) {
+      return;
+    }
+    untrack(() => {
+      try {
+        if (localStorage.getItem(ADVANCED_OPENED_KEY)) {
+          return;
+        }
+        localStorage.setItem(ADVANCED_OPENED_KEY, 'true');
+        session.setLayout('work');
+      } catch {
+        // Storage blocked: it opens as the classic look does.
+      }
+    });
   });
 
   /** Whether this device kept the view; the status bar warns when it could not. */
@@ -1279,9 +1326,13 @@
    */
   const TABS_IN_TOOLBAR = 960;
   const GROUPING_IN_TOOLBAR = 1180;
+  const LOOK2_GROUPING_IN_ROW = 960;
+  const ADVANCED_OPENED_KEY = 'frameleaf-advanced-opened';
   let mainWidth = $state(0);
   const tabsInToolbar = $derived(mainWidth >= TABS_IN_TOOLBAR);
-  const gutter = $derived(pageLevel ? (mediaQueryManager.maxMd ? 8 : 24) : 0);
+  // 2.0's photos run from edge to edge; only a list, and the Timeline with its scrubber, keep the gutter.
+  const edgeToEdge = $derived(!!look2 && !listView && (everyday || gridLayout !== 'timeline'));
+  const gutter = $derived(pageLevel && !edgeToEdge ? (mediaQueryManager.maxMd ? 8 : 24) : 0);
 
   /**
    * The capsules centre over the photos, between the rail and the inspector (apple-style.css
@@ -1309,7 +1360,7 @@
       }
       // As in the template only the results toolbar stays (`.media-scroll > .results-toolbar`); the
       // header above it and the Timeline grouping row below it scroll away.
-      host.style.setProperty('--fl-sticky-offset', `${Math.round(strip.offsetHeight)}px`);
+      host.style.setProperty('--fl-sticky-offset', `${everyday ? 0 : Math.round(strip.offsetHeight)}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(area);
@@ -1606,7 +1657,7 @@
       !authManager.isSharedLink &&
       authManager.preferences.memories.enabled &&
       view.highlights &&
-      gridLayout !== 'work' &&
+      (look2 ? everyday && ownTimeline : gridLayout !== 'work') &&
       appliedFilterCount === 0 &&
       !session.query.text.trim(),
   );
@@ -1647,7 +1698,11 @@
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);
 
   const showTimeline = (grouping: LibraryGrouping) => {
-    session.setLayout('timeline');
+    if (everyday) {
+      session.patchView({ view: 'grid' });
+    } else {
+      session.setLayout('timeline');
+    }
     if (session.state.grouping !== grouping) {
       session.patchView({ grouping });
     }
@@ -1923,11 +1978,22 @@
    * Timeline shows the photos as a list in Browse, the default layout, and the switch above says so.
    */
   const changeView = (view: 'grid' | 'list') => {
-    if (view === 'list' && gridLayout === 'timeline') {
+    if (view === 'list' && gridLayout === 'timeline' && !everyday) {
       showLibraryLayout(session, 'browse');
     }
     session.patchView({ view });
   };
+
+  /** 2.0's layout icons, List among them. */
+  const chooseLayout = (choice: LibraryLayout | 'list') => {
+    if (choice === 'list') {
+      changeView('list');
+      return;
+    }
+    session.patchView({ view: 'grid' });
+    showLibraryLayout(session, choice);
+  };
+  const groupingInRow = $derived(!everyday && mainWidth >= LOOK2_GROUPING_IN_ROW);
 
   /** The tile that holds keyboard focus, if any. The scroll anchor is not a focus. */
   const focusedTileAsset = () => {
@@ -2094,9 +2160,9 @@
           // The viewer closes itself; the item stays open so reopening it resumes it.
           return;
         }
-        if (selecting) {
+        if (selecting || picking) {
           event.preventDefault();
-          session.clearSelection();
+          stopPicking();
           return;
         }
         break;
@@ -2127,7 +2193,8 @@
       case 'layout-work': {
         // LIB-01: the tabs scroll away with the header, so the keys switch from anywhere in the
         // library and keep the place as the tabs do. Locked offers the Timeline only.
-        if (surface !== 'timeline' || publicView || bare || lockedView) {
+        // Everyday has no layouts to switch between.
+        if (surface !== 'timeline' || publicView || bare || lockedView || everyday) {
           break;
         }
         event.preventDefault();
@@ -2142,6 +2209,10 @@
         // the arrow, Page and Home/End keys move through the months.
         event.preventDefault();
         showTimeline(session.state.grouping === 'all' ? 'days' : session.state.grouping);
+        // Everyday leaves the scrubber off until it is wanted; it is what this key moves.
+        if (everyday) {
+          libraryView.set({ everydayScrubber: true });
+        }
         void tick().then(() => root?.querySelector<HTMLElement>('[role="slider"]')?.focus());
         return;
       }
@@ -2176,6 +2247,9 @@
   data-layout={gridLayout}
   data-view-hide={hiddenParts(view, captionLayout) || undefined}
   data-view-fit={view.crop ? undefined : 'whole'}
+  data-look2={look2 ? (everyday ? 'everyday' : 'advanced') : undefined}
+  data-page-level={pageLevel ? '' : undefined}
+  data-star-cards={look2 && gridLayout === 'work' && view.starCards ? '' : undefined}
   bind:this={root}
 >
   {@render shell?.()}
@@ -2198,19 +2272,20 @@
           thumbnailSize={libraryGridPreferences.thumbnailSize}
           showFileNames={captions.names}
           showTimes={captions.time}
-          hideScrubber={gridLayout === 'timeline' && !view.scrubber}
+          hideScrubber={gridLayout === 'timeline' && !(everyday ? view.everydayScrubber : view.scrubber)}
+          look2={look2 && { starCards: view.starCards }}
           keepThinScrubber={publicView}
           sections={comfortable
             ? null
             : sectionGrouping(view, { layout: tileLayout, ordered: !!sortedOptions?.orderedBy })}
           onThumbnailSizeChange={publicView ? undefined : (size) => (libraryGridPreferences.thumbnailSize = size)}
           showDayHeaders={gridLayout === 'timeline'}
-          grouping={gridLayout === 'timeline' ? session.state.grouping : 'days'}
+          grouping={gridLayout === 'timeline' ? timelineGrouping : 'days'}
           onGroupingChange={gridLayout === 'timeline' && !bare
             ? (grouping) => session.patchView({ grouping })
             : undefined}
           {enableRouting}
-          {selectionMode}
+          selectionMode={selectionMode || picking}
           {singleSelect}
           {onSelect}
           onTileClick={handleTileClick}
@@ -2222,28 +2297,49 @@
           {footer}
           onFixDates={canFixDates ? () => void fixDates() : undefined}
           {gutter}
-          groupingInHeader={!publicView && !bare && mainWidth >= GROUPING_IN_TOOLBAR}
+          groupingInHeader={!publicView && !bare && (!!look2 || mainWidth >= GROUPING_IN_TOOLBAR)}
         >
           {#snippet header(groupingControl: Snippet | undefined)}
-            <!-- Prototype `.collection-header`: the page's own header and the layout switch beside it. -->
-            <div class="fl-library-header" class:has-title={!!title} class:has-toolbar={!publicView && !bare}>
-              <div class="fl-library-header-content">
-                {#if title}
-                  <h1 class="fl-library-title">{title}</h1>
-                {/if}
-                {@render children?.()}
+            {#if look2}
+              {@render look2Top()}
+            {:else}
+              <!-- Prototype `.collection-header`: the page's own header and the layout switch beside it. -->
+              <div class="fl-library-header" class:has-title={!!title} class:has-toolbar={!publicView && !bare}>
+                <div class="fl-library-header-content">
+                  {#if title}
+                    <h1 class="fl-library-title">{title}</h1>
+                  {/if}
+                  {@render children?.()}
+                </div>
               </div>
-            </div>
-            {#if subheader}
-              <div class="fl-library-subheader">{@render subheader()}</div>
+              {#if subheader}
+                <div class="fl-library-subheader">{@render subheader()}</div>
+              {/if}
             {/if}
             <!-- FL-1391 B1: a photo area with room has the tabs, and the timeline grouping, in the
                  toolbar, where each tab's tooltip says what it is for. -->
+            {#snippet look2Start()}
+              {#if !everyday}
+                <div class="fl2-bar-title">
+                  {#if title}<h1>{title}</h1>{/if}
+                  {@render look2Count()}
+                </div>
+                {#if look2 && !lockedView}
+                  <look2.LayoutIcons
+                    current={comparing ? undefined : listView ? 'list' : gridLayout}
+                    onChoose={chooseLayout}
+                  />
+                {/if}
+                {#if groupingInRow}{@render groupingControl?.()}{/if}
+              {:else if !title}
+                {@render look2Count()}
+              {/if}
+            {/snippet}
             {#snippet toolbarTabs()}
               <LibraryLayoutSwitch {session} layouts={lockedView ? ['timeline'] : undefined} />
               {@render groupingControl?.()}
             {/snippet}
-            {#if !publicView && !bare && !tabsInToolbar}
+            {#if !look2 && !publicView && !bare && !tabsInToolbar}
               <!-- FL-707 P2/12, kept where the photo area is narrow (phones, the Work panel open): the
                    layout tabs get their own row under the header and any notice, directly above the
                    toolbar, with a line saying what the current one is for. -->
@@ -2266,13 +2362,13 @@
                 </MenuItem>
               {/if}
               <!-- Phones (UI review 2026-10-30 #7): the one-line toolbar drops Slideshow and Grid / List, so they live here. -->
-              {#if phoneToolbar.current && canSlideshow}
+              {#if (look2 ? !everyday || phoneToolbar.current : phoneToolbar.current) && canSlideshow}
                 <MenuItem disabled={resultCount === 0} onSelect={() => void startSlideshow()}>
                   <Icon icon={mdiPlayBoxOutline} size="18" aria-hidden />
                   {$t('slideshow')}
                 </MenuItem>
               {/if}
-              {#if phoneToolbar.current && toolbarView}
+              {#if phoneToolbar.current && toolbarView && !look2}
                 <MenuItem onSelect={() => changeView(toolbarView === 'grid' ? 'list' : 'grid')}>
                   <Icon
                     icon={toolbarView === 'grid' ? mdiFormatListBulleted : mdiViewGridOutline}
@@ -2282,7 +2378,7 @@
                   {$t(toolbarView === 'grid' ? 'frameleaf_library_list_view' : 'frameleaf_library_grid_view')}
                 </MenuItem>
               {/if}
-              {#if canShowInfoPanel}
+              {#if canShowInfoPanel && !look2}
                 <MenuItem onSelect={() => (inspectorOpen = !inspectorOpen)}>
                   <Icon icon={mdiInformationOutline} size="18" aria-hidden />
                   {$t(inspectorOpen ? 'frameleaf_work_inspector_hide' : 'frameleaf_work_inspector_show')}
@@ -2290,7 +2386,7 @@
               {/if}
             {/snippet}
             {#if !publicView && !bare}
-              {#if libraryChrome && !comparing && view.quickFilters}
+              {#if !look2 && libraryChrome && !comparing && view.quickFilters}
                 <QuickFilters
                   query={session.query}
                   {destination}
@@ -2319,6 +2415,7 @@
                     stacks: !!pageOptions?.withStacked && !selectionMode,
                     libraryRoot: libraryRoot && !selectionMode,
                     marks: gridLayout !== 'work',
+                    look2: look2 && (everyday ? 'everyday' : 'advanced'),
                   }}
                   {sorts}
                   sort={shownSort}
@@ -2328,8 +2425,16 @@
                   onViewChange={changeView}
                   moreMenu={libraryChrome ? moreActions : undefined}
                   leading={toolbarStart}
-                  start={tabsInToolbar ? toolbarTabs : undefined}
+                  start={look2 ? look2Start : tabsInToolbar ? toolbarTabs : undefined}
                   countElsewhere={tabsInToolbar && showStatusBar}
+                  look2={look2 && {
+                    view: everyday ? 'everyday' : 'advanced',
+                    quickFilters: look2QuickFilters,
+                    selecting: picking,
+                    onSelectingChange: noSelectionBar ? undefined : (on) => (on ? (picking = true) : stopPicking()),
+                    grouping: gridLayout === 'timeline' && !groupingInRow ? timelineGrouping : undefined,
+                    onGroupingChange: (grouping) => session.patchView({ grouping }),
+                  }}
                 >
                   {@render toolbar?.()}
                 </ResultsToolbar>
@@ -2338,6 +2443,7 @@
                 <LibraryHighlightsRail memories={loadedMemoryManager.memories} onMakeMovie={makeHighlightMovie} />
               {/if}
             {/if}
+            {#if look2 && title}{@render look2Notes()}{/if}
           {/snippet}
         </LibraryTimeline>
 
@@ -2414,7 +2520,7 @@
         undoLabel={bulk.undo?.label}
         onAction={runBulk}
         onUndo={() => void bulk.undo?.run()}
-        onClear={() => session.clearSelection()}
+        onClear={stopPicking}
         onSelectAllMatching={() => void selectEverything()}
         onCancelOperation={(requestId) => bulk.cancel(requestId)}
         onRetryOperation={(operation) => void bulk.retry(operation)}
@@ -2428,7 +2534,8 @@
       {/if}
     {/if}
   {/if}
-  {#if showStatusBar && resultCount !== 0}
+  <!-- 2.0 has the count in its row and the size in View, so the capsule only says when a view could not be kept. -->
+  {#if showStatusBar && resultCount !== 0 && (!look2 || !savedOnDevice)}
     <!-- App.jsx footer (LIB-P6): the count, any selection, a view that could not be kept, and Thumbnail size. -->
     {#if thumbnailControl}
       <LibraryStatusBar
@@ -2458,6 +2565,47 @@
   <!-- The viewer decides for itself when it is open; it is the owner of that surface (FL-35). -->
   {@render viewer?.()}
 </div>
+
+<!-- 2.0 (FL-2482): the page's name first, then its row, then whatever the page has to say. -->
+{#snippet look2Top()}
+  {#if title && look2 && everyday}
+    <look2.LibraryCover
+      {title}
+      {manager}
+      {root}
+      count={bare ? null : resultCount}
+      named={ownTimeline}
+      picture={!bare && !lockedView && !(options && revealsLocks(options))}
+    />
+  {:else if title && bare}
+    <h1 class="fl2-page-title">{title}</h1>
+  {:else if !title}
+    {@render look2Notes()}
+  {/if}
+{/snippet}
+{#snippet look2Notes()}
+  <div class="fl2-notes">{@render children?.()}</div>
+  {#if subheader}<div class="fl2-notes">{@render subheader()}</div>{/if}
+{/snippet}
+{#snippet look2Count()}
+  {#if resultCount !== null}
+    <span class="fl2-bar-count" aria-live="polite" data-testid="frameleaf-result-count">
+      {appliedFilterCount > 0 && statusTotal !== null && statusTotal !== resultCount
+        ? $t('frameleaf_status_items_of', { values: { count: resultCount, total: statusTotal } })
+        : $t('items_count', { values: { count: resultCount } })}
+    </span>
+  {/if}
+{/snippet}
+{#snippet look2QuickFilters()}
+  <QuickFilters
+    panel
+    query={session.query}
+    {destination}
+    months={[]}
+    onApply={applyFilterPanelQuery}
+    onOpenSearch={openPinnedSearch}
+  />
+{/snippet}
 
 {#if archiveConfirm}
   <ConfirmDialog
