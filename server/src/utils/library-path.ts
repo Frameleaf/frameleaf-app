@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import { DateTime } from 'luxon';
 import { extname, join } from 'node:path';
+import { StorageFolder } from 'src/enum.js';
 
 /**
  * FL-417: a photo that shares a stored file shows its own path, never the folder the file is kept in.
@@ -22,6 +23,32 @@ export const displayPathSql = (table = 'asset') =>
 /** SQL for the folder a photo shows, up to its last slash. Searched through `idx_asset_folder_trigram`: keep the two the same. */
 export const displayFolderSql = (table = 'asset') =>
   sql<string>`regexp_replace(${displayPathSql(table)}, '[^/]*$', '')`;
+
+/**
+ * SQL for the part of `displayFolderSql` that people named, from its leading slash. Cut off are:
+ * - the import path of an external library;
+ * - the media location and the server's own folders in it: `/library/<label>`, `/upload/<owner>/<aa>/<bb>` and
+ *   the like. A path built for a shared copy of an external file has no media location (see `ownLibraryPath`).
+ *
+ * It runs for every photo a broad word finds, and a pattern costs several times what these cuts do.
+ */
+export const namedFolderSql = (mediaLocation: string) => {
+  const path = displayPathSql();
+  const inMedia = sql`case when starts_with(${path}, ${mediaLocation}::text || '/')
+    then substr(${path}, length(${mediaLocation}::text) + 1) else ${path} end`;
+  const top = sql`split_part(${inMedia}, '/', 2)`;
+  const owned = sql`substr(${inMedia}, length(${top}) + length(split_part(${inMedia}, '/', 3)) + 3)`;
+  const named = sql`coalesce(
+    case when asset."libraryId" is not null then substr(${path}, (
+      select max(length(rtrim(root, '/'))) + 1 from library, unnest(library."importPaths") as root
+      where library.id = asset."libraryId" and starts_with(${path}, rtrim(root, '/') || '/'))) end,
+    case when ${top} = ${StorageFolder.Upload} then regexp_replace(${owned}, '^/[0-9a-f]{2}/[0-9a-f]{2}/', '/')
+      when ${top} = any(${Object.values(StorageFolder)}::text[]) then ${owned}
+      else ${inMedia} end)`;
+  // offset 0 keeps the cut path worked out once
+  return sql<string>`(select left(named, length(named) - length(split_part(named, '/', -1)))
+    from (select ${named} as named offset 0) as cut)`;
+};
 
 /**
  * The `libraryPath` an `UPDATE asset SET "originalPath" = newPath` sets in the same statement (SET reads

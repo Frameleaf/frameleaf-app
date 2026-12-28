@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vi } from 'vitest';
 import type { SyncRepository } from 'src/repositories/sync.repository.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import {
   SearchFacetField,
@@ -1867,6 +1868,7 @@ function suiteBlock_1() {
       Object.fromEntries(result.kinds.map((item) => [item.kind, item.status]));
 
     beforeEach(() => {
+      StorageCore.setMediaLocation('/data');
       mocks.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
       mocks.machineLearning.clipIndexStale.mockResolvedValue(false);
       mocks.machineLearning.captureClipRead.mockResolvedValue({

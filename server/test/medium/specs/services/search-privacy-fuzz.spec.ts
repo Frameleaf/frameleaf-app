@@ -3,6 +3,7 @@ import { Kysely } from 'kysely';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ZodError } from 'zod';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import {
   EverywhereSearchDto,
   LargeAssetSearchDto,
@@ -72,6 +73,7 @@ const mulberry32 = (seed: number) => () => {
 
 let db: Kysely<DB>;
 beforeAll(async () => {
+  StorageCore.setMediaLocation('/data');
   db = await getKyselyDB();
 });
 afterAll(async () => {
