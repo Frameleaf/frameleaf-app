@@ -51,6 +51,8 @@
     onFacesChanged,
     foundPersonIds,
     bare = false,
+    // read by the parent, which binds it
+    // eslint-disable-next-line no-useless-assignment
     count = $bindable(0),
   }: DetailPanelPeopleProps = $props();
 

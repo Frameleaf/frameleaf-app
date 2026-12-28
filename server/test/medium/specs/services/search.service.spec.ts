@@ -1,5 +1,4 @@
 import { Kysely } from 'kysely';
-import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { SearchFacetField, SearchSuggestionType } from 'src/dtos/search.dto.js';
 import {
   AlbumUserRole,
@@ -25,6 +24,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { DB } from 'src/schema/index.js';
 import { SearchService } from 'src/services/search.service.js';
+import { type HiddenContentFilter, emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { upsertTags } from 'src/utils/tag.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
@@ -903,6 +903,67 @@ describe(SearchService.name, () => {
         },
       ]);
     });
+
+    it('drops a kept or shared answer once a photo in it is locked, hidden, trashed or deleted (FL-2501)', async () => {
+      const { sut, ctx } = createSearchHarness();
+      const { user } = await ctx.newUser();
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Secret' });
+      const kept = await createAssetWithExif(ctx, { ownerId: user.id }, anaheimSpot);
+      const search = ctx.get(SearchRepository);
+      const read = search.getVisitedLandmarks.bind(search);
+      // slow enough to be kept, as on a large library
+      const reads = vi.spyOn(search, 'getVisitedLandmarks').mockImplementation(async (...args) => {
+        const rows = await read(...args);
+        await new Promise((resolve) => setTimeout(resolve, 1050));
+        return rows;
+      });
+
+      const locked = {
+        ...factory.auth({ user }),
+        hiddenContent: { ...emptyHiddenContentFilter(user.id), personIds: [person.personGroupId] },
+      };
+      const unlocked = factory.auth({ user, session: { hasElevatedPermission: true } });
+      const count = async (auth: SearchAuth) =>
+        (await sut.getVisitedLandmarks(auth)).find(({ id }) => id === disneyland.id)?.assetCount;
+
+      const hide: Record<string, (assetId: string) => Promise<unknown>> = {
+        lock: (assetId) =>
+          sharedDb.insertInto('asset_lock').values({ assetId, reason: AssetLockReason.Marked }).execute(),
+        hide: (assetId) => ctx.newAssetFace({ assetId, personGroupId: person.personGroupId }),
+        trash: (id) => sharedDb.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', id).execute(),
+        delete: (id) => sharedDb.deleteFrom('asset').where('id', '=', id).execute(),
+      };
+      for (const [how, apply] of Object.entries(hide)) {
+        const photo = await createAssetWithExif(ctx, { ownerId: user.id }, anaheimSpot);
+        expect(await count(locked), how).toBe(2);
+        reads.mockClear();
+        expect(await count(locked), how).toBe(2);
+        expect(reads, 'nothing changed, so the kept answer is used').not.toHaveBeenCalled();
+
+        await apply(photo.id);
+        const landmarks = await sut.getVisitedLandmarks(locked);
+        expect(landmarks.length).toBeGreaterThan(0);
+        expect(
+          landmarks.map(({ assetCount, coverAssetId }) => ({ assetCount, coverAssetId })),
+          how,
+        ).toEqual(landmarks.map(() => ({ assetCount: 1, coverAssetId: kept.id })));
+
+        if (how === 'lock') {
+          expect(await count(unlocked)).toBe(2);
+          expect(await count(locked)).toBe(1);
+        }
+        await sharedDb.deleteFrom('asset').where('id', '=', photo.id).execute();
+      }
+
+      // locked while the answer is still being read
+      const photo = await createAssetWithExif(ctx, { ownerId: user.id }, anaheimSpot);
+      const early = count(locked);
+      await vi.waitFor(() => expect(reads.mock.results.length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await hide.lock(photo.id);
+      expect(await count(locked)).toBe(1);
+      await early;
+    }, 60_000);
 
     describe('cover photo selection (FL-395)', () => {
       const fetchCoverId = async (service: SearchService, ownerId: string, landmarkId: string) =>

@@ -8,7 +8,7 @@ import { userAdminFactory } from '@test-data/factories/user-factory';
 
 // The screen is wide: read once, when the module loads.
 vi.hoisted(() => {
-  window.matchMedia = (() => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} })) as never;
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
 });
 
 const wear = (design: LookDesign, view: LookView) =>

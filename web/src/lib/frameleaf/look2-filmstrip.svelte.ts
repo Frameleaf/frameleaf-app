@@ -19,7 +19,7 @@ export const filmstrip = {
   },
   toggle() {
     if (look.isV2) {
-      byView.current = { ...byView.current, [look.view]: !this.shown };
+      byView.current = { ...byView.current, [look.view]: !filmstrip.shown };
     } else {
       classic.current = !classic.current;
     }

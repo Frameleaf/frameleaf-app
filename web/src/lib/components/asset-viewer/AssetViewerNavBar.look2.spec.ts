@@ -63,7 +63,7 @@ describe('the viewer bar in Frameleaf 2.0', () => {
     classic.unmount();
     wear(LookDesign.V2, LookView.Advanced);
     renderWithTooltips(AssetViewerNavBar, { asset, ...props });
-    expect([...named()].toSorted()).toEqual([...before].toSorted());
+    expect(new Set(named())).toEqual(new Set(before));
   });
 
   it('keeps favorite, share, trash and More on the Everyday bar and puts full screen in More', async () => {
@@ -89,7 +89,7 @@ describe('the viewer bar in Frameleaf 2.0', () => {
     classic.unmount();
     wear(LookDesign.V2, LookView.Everyday);
     renderWithTooltips(AssetViewerNavBar, { asset, ...props });
-    expect([...named()].toSorted()).toEqual([...before].toSorted());
+    expect(new Set(named())).toEqual(new Set(before));
   });
 
   it.each([LookDesign.Classic, LookDesign.V2])('never offers casting for a Locked item (%s)', (design) => {
