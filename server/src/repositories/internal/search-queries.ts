@@ -1,9 +1,22 @@
 import { type Kysely, type RawBuilder, type SelectQueryBuilder, sql } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import { LANDMARK_WIDE_RADIUS_M } from 'src/constants.js';
-import { SearchFacetField, SearchHistogramGranularity } from 'src/dtos/search.dto.js';
-import { PetObservationState } from 'src/enum.js';
-import { anyUuid, tagIsSuppressed, tokenizeForSearch } from 'src/utils/database.js';
+import {
+  SearchDescriptionStatus,
+  SearchFacetField,
+  SearchHistogramGranularity,
+  SearchSensitivity,
+} from 'src/dtos/search.dto.js';
+import { AssetMetadataKey, AssetType, PetObservationState } from 'src/enum.js';
+import {
+  anyUuid,
+  descriptionStatusIs,
+  insideUserPlace,
+  sensitivityIs,
+  tagIsSuppressed,
+  tokenizeForSearch,
+  validLandmarkMatch,
+} from 'src/utils/database.js';
 import { hasGoodDate } from 'src/utils/date-sanity.js';
 import { favoriteFor } from 'src/utils/favorite.js';
 import { CLOSE_MATCH_SHARE, type SearchLine } from 'src/utils/search-relevance.js';
@@ -137,6 +150,7 @@ const EXIF_FACET_COLUMNS: ReadonlyArray<{
 }> = [
   { field: SearchFacetField.Rating, column: 'rating', trim: false },
   { field: SearchFacetField.City, column: 'city', trim: true },
+  { field: SearchFacetField.State, column: 'state', trim: true },
   { field: SearchFacetField.Country, column: 'country', trim: true },
   { field: SearchFacetField.Make, column: 'make', trim: true },
   { field: SearchFacetField.Model, column: 'model', trim: true },
@@ -199,6 +213,21 @@ export const executeFacetsQuery = async (
           where ${trimmedColumn(`e.${column}`)} is not null
           group by 2`;
 
+  // An album the viewer owns or is a member of. A Locked one is never counted: its name would come with the count.
+  const viewersAlbum = (alias: string) => sql`${sql.ref(`${alias}.deletedAt`)} is null
+            and not ${sql.ref(`${alias}.isLocked`)}
+            and exists (select from album_user where album_user."albumId" = ${sql.ref(`${alias}.id`)} and album_user."userId" = ${viewer})`;
+
+  const enrichment = sql`metadata.value`;
+  const stateFacet = (field: SearchFacetField, states: Array<[string, RawBuilder<boolean>]>, imagesOnly = false) =>
+    sql`select ${field}::text as field, state.value, null::text as label, count(*) as count, ${cover} as cover
+          from matched m
+          left join asset_exif on asset_exif."assetId" = m.id
+          left join asset_metadata metadata on metadata."assetId" = m.id and metadata.key = ${AssetMetadataKey.MlEnrichment}
+          cross join lateral (values ${sql.join(states.map(([state, is]) => sql`(${state}::text, ${is})`))}) as state(value, "isIn")
+          where state."isIn" ${imagesOnly ? sql`and m.type = ${sql.lit(AssetType.Image)}` : sql``}
+          group by 2`;
+
   const branches: Array<[SearchFacetField, RawBuilder<unknown>]> = [
     [
       SearchFacetField.Type,
@@ -226,6 +255,7 @@ export const executeFacetsQuery = async (
             from matched m left join asset_exif e on e."assetId" = m.id group by 2`,
     ],
     [SearchFacetField.City, buildExifTextFacet(SearchFacetField.City, 'city')],
+    [SearchFacetField.State, buildExifTextFacet(SearchFacetField.State, 'state')],
     [SearchFacetField.Country, buildExifTextFacet(SearchFacetField.Country, 'country')],
     [SearchFacetField.Make, buildExifTextFacet(SearchFacetField.Make, 'make')],
     [SearchFacetField.Model, buildExifTextFacet(SearchFacetField.Model, 'model')],
@@ -288,6 +318,84 @@ export const executeFacetsQuery = async (
           where ${options.suppressedPetIds.length > 0 ? sql`not (pet.id = ${anyUuid(options.suppressedPetIds)})` : sql`true`}
           group by pet.id`,
     ],
+    [
+      SearchFacetField.Visibility,
+      sql`select ${SearchFacetField.Visibility}::text as field, m.visibility::text as value, null::text as label,
+            count(*) as count, ${cover} as cover
+          from matched m group by 2`,
+    ],
+    [
+      SearchFacetField.Community,
+      sql`select ${SearchFacetField.Community}::text as field, c.name as value, null::text as label, count(*) as count,
+            ${cover} as cover
+          from matched m
+          inner join asset_community c on c."assetId" = m.id
+          group by 2`,
+    ],
+    [
+      SearchFacetField.NamedPlaces,
+      sql`select ${SearchFacetField.NamedPlaces}::text as field, user_place.id::text as value,
+            max(user_place.name) as label, count(*) as count, ${cover} as cover
+          from matched m
+          inner join asset_exif on asset_exif."assetId" = m.id
+          inner join user_place on user_place."ownerId" = ${viewer} and ${insideUserPlace}
+          group by user_place.id`,
+    ],
+    [
+      SearchFacetField.Landmarks,
+      sql`select ${SearchFacetField.Landmarks}::text as field, landmark.id as value, max(landmark.name) as label,
+            count(*) as count, ${cover} as cover
+          from matched m
+          inner join asset on asset.id = m.id
+          inner join asset_landmark on asset_landmark."assetId" = m.id and ${validLandmarkMatch()}
+          inner join landmark on landmark.id = asset_landmark."landmarkId"
+          group by landmark.id`,
+    ],
+    [
+      SearchFacetField.PersonCategories,
+      sql`select ${SearchFacetField.PersonCategories}::text as field, category.id::text as value,
+            max(category.name) as label, count(distinct m.id) as count, ${cover} as cover
+          from matched m
+          inner join asset_face f on f."assetId" = m.id and f."deletedAt" is null and f."isVisible" is true
+          inner join person_category_member member on member."personId" = f."personGroupId" and member."ownerId" = ${viewer}
+          inner join person_category category on category.id = member."categoryId" and category."ownerId" = ${viewer}
+          group by category.id`,
+    ],
+    [
+      SearchFacetField.Albums,
+      sql`select ${SearchFacetField.Albums}::text as field, album.id::text as value, max(album."albumName") as label,
+            count(distinct m.id) as count, ${cover} as cover
+          from matched m
+          inner join album_asset on album_asset."assetId" = m.id
+          inner join album on album.id = album_asset."albumId" and ${viewersAlbum('album')}
+          group by album.id`,
+    ],
+    [
+      SearchFacetField.AlbumSubtrees,
+      sql`select ${SearchFacetField.AlbumSubtrees}::text as field, root.id::text as value, max(root."albumName") as label,
+            count(distinct m.id) as count, ${cover} as cover
+          from matched m
+          inner join album_asset on album_asset."assetId" = m.id
+          inner join album on album.id = album_asset."albumId" and ${viewersAlbum('album')}
+          inner join album_closure on album_closure.id_descendant = album.id
+          inner join album as root on root.id = album_closure.id_ancestor and ${viewersAlbum('root')}
+          group by root.id`,
+    ],
+    [
+      SearchFacetField.DescriptionStatus,
+      stateFacet(
+        SearchFacetField.DescriptionStatus,
+        Object.values(SearchDescriptionStatus).map((status) => [status, descriptionStatusIs(status, 'm', enrichment)]),
+      ),
+    ],
+    [
+      SearchFacetField.Sensitivity,
+      stateFacet(
+        SearchFacetField.Sensitivity,
+        Object.values(SearchSensitivity).map((state) => [state, sensitivityIs(state, 'm', enrichment)]),
+        true,
+      ),
+    ],
   ];
 
   const selectedBranches = branches.filter(([field]) => wanted.has(field)).map(([, query]) => query);
@@ -296,7 +404,7 @@ export const executeFacetsQuery = async (
       from matched`;
 
   const matchedSelection = matched
-    .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isFavorite'])
+    .select(['asset.id', 'asset.ownerId', 'asset.type', 'asset.isFavorite', 'asset.visibility', 'asset.is_nsfw'])
     .$if(Boolean(options.covers), (qb) => qb.select(coverKeyExpr.as('coverKey')));
 
   const { rows } = await sql<{

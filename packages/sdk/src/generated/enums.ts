@@ -3073,6 +3073,13 @@ export enum ColorTolerance {
   Broad = "broad",
 }
 
+export enum SearchDescriptionStatus {
+  Generated = "generated",
+  Written = "written",
+  Missing = "missing",
+  Failed = "failed",
+}
+
 export enum MediaKind {
   SlowMotion = "slow-motion",
   TimeLapse = "time-lapse",
@@ -3084,6 +3091,15 @@ export enum MediaKind {
   Screenshot = "screenshot",
   ScreenRecording = "screen-recording",
   LongExposure = "long-exposure",
+}
+
+export enum SearchSensitivity {
+  Flagged = "flagged",
+  NeedsReview = "needs-review",
+  Reviewed = "reviewed",
+  Overridden = "overridden",
+  Failed = "failed",
+  NotChecked = "not-checked",
 }
 
 /** Which media a classification rule considers */
@@ -6006,6 +6022,16 @@ export enum SearchFacetField {
   Tags = "tags",
   Pets = "pets",
   MediaKinds = "mediaKinds",
+  State = "state",
+  Community = "community",
+  NamedPlaces = "namedPlaces",
+  Landmarks = "landmarks",
+  PersonCategories = "personCategories",
+  Albums = "albums",
+  AlbumSubtrees = "albumSubtrees",
+  Visibility = "visibility",
+  DescriptionStatus = "descriptionStatus",
+  Sensitivity = "sensitivity",
 }
 
 export enum SearchHistogramGranularity {
