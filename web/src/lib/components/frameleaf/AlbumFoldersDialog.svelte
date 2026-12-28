@@ -124,9 +124,13 @@
   };
 
   /** The choices from before the save, the album's own and, when it was changed too, the library's (FL-2485). */
-  const putBack = async (undo: AlbumFoldersUndoDto) => {
+  const putBack = async (id: string, undo: AlbumFoldersUndoDto) => {
     try {
-      onSaved(await undoAlbumFolders({ id: albumId, albumFoldersUndoDto: undo }));
+      const restored = await undoAlbumFolders({ id, albumFoldersUndoDto: undo });
+      // Undo can be pressed from another album's page, which these folders are not for.
+      if (id === albumId) {
+        onSaved(restored);
+      }
     } catch (error) {
       handleError(error, $t('frameleaf_album_folders_save_error'));
     }
@@ -134,9 +138,10 @@
 
   const save = async () => {
     saving = true;
+    const id = albumId;
     try {
       const saved = await updateAlbumFolders({
-        id: albumId,
+        id,
         albumFoldersUpdateDto: { folders: display, versions, prefer, applyToLibrary },
       });
       onSaved(saved);
@@ -145,7 +150,7 @@
         : $t('frameleaf_album_folders_saved');
       const { undo } = saved;
       if (look.isV2 && undo) {
-        toastUndo(message, () => putBack(undo));
+        toastUndo(message, () => putBack(id, undo));
       } else {
         toastManager.primary(message);
       }

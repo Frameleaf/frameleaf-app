@@ -10,6 +10,11 @@ import { renderWithTooltips } from '$tests/helpers';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
+const downloadArchive = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('$lib/utils/asset-utils', async (original) => ({
+  ...(await original<typeof import('$lib/utils/asset-utils')>()),
+  downloadArchive,
+}));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/albums'), state: {} } }));
 vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
@@ -93,5 +98,13 @@ describe('the Albums page in Frameleaf 2.0 (FL-2485)', () => {
     // Only the person's own album will go in.
     expect(bar.getByRole('button', { name: 'Share' })).toBeEnabled();
     expect(bar.getByRole('button', { name: 'Delete' })).toBeDisabled();
+  });
+
+  it('downloads the chosen albums as one', async () => {
+    await show();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Snow”' }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Jamies photos”' }));
+    await fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Download' }));
+    expect(downloadArchive).toHaveBeenCalledExactlyOnceWith(expect.any(String), { albumIds: ['snow', 'jamies'] });
   });
 });
