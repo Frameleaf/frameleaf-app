@@ -60,6 +60,7 @@
   const popupId = `context-menu-${uid}`;
 
   let open = $state(false);
+  let atPoint = $state(false);
   let anchorCoords = $state({ x: 0, y: 0 });
   let listEl = $state<HTMLUListElement | undefined>();
   let triggerWrap = $state<HTMLDivElement | undefined>();
@@ -93,7 +94,15 @@
   const { selectedId: activeItemId } = createContextMenu(closeMenu);
 
   const openMenu = (event: KeyboardEvent | MouseEvent) => {
+    atPoint = false;
     anchorCoords = getContextMenuPositionFromEvent(event, resolvedAlign);
+    open = true;
+  };
+
+  /** Opens the same menu at a point, as a right-click does, instead of beside its button. */
+  export const openAt = (x: number, y: number) => {
+    anchorCoords = { x, y };
+    atPoint = true;
     open = true;
   };
 
@@ -114,6 +123,10 @@
 
   const repositionMenu = () => {
     if (!open || !triggerWrap) {
+      return;
+    }
+    if (atPoint) {
+      closeMenu();
       return;
     }
     anchorCoords = getContextMenuPositionFromBoundingRect(triggerWrap.getBoundingClientRect(), resolvedAlign);
@@ -181,15 +194,15 @@
     >
       <ContextMenu
         id={popupId}
-        {direction}
+        direction={atPoint ? 'right' : direction}
         ariaActiveDescendant={$activeItemId}
         ariaLabelledBy={triggerId}
         bind:menuElement={listEl}
         isVisible={open}
         maxHeightInset={menuMaxHeightInset}
         bottomInset={menuBottomInset}
-        x={anchorCoords.x - (offset?.x ?? 0)}
-        y={anchorCoords.y + (offset?.y ?? 0)}
+        x={anchorCoords.x - (atPoint ? 0 : (offset?.x ?? 0))}
+        y={anchorCoords.y + (atPoint ? 0 : (offset?.y ?? 0))}
       >
         {@render children?.()}
       </ContextMenu>

@@ -127,7 +127,7 @@ describe(PetService.name, () => {
       replaceFeaturedAsset: vi.fn(),
       releaseTrashedCovers: vi.fn().mockResolvedValue(undefined),
       fillCovers: vi.fn().mockResolvedValue(undefined),
-      delete: vi.fn(),
+      delete: vi.fn().mockResolvedValue('done'),
       isOwnedAsset: vi.fn().mockResolvedValue(true),
       isOwnLockedAsset: vi.fn().mockResolvedValue(false),
       getObservations: vi.fn().mockResolvedValue([]),
@@ -135,10 +135,9 @@ describe(PetService.name, () => {
       upsertObservation: vi.fn().mockImplementation((value) => Promise.resolve(observation(value))),
       deleteObservation: vi.fn().mockResolvedValue(true),
       getDecisions: vi.fn().mockResolvedValue([]),
-      mergeInto: vi.fn(),
+      mergeInto: vi.fn().mockResolvedValue('done'),
       getChanges: vi.fn().mockResolvedValue([]),
       undoChange: vi.fn(),
-      deleteChanges: vi.fn(),
       pruneChanges: vi.fn(),
       getCandidates: vi.fn().mockResolvedValue([]),
       getCandidateById: vi.fn().mockResolvedValue(reviewCandidate()),
@@ -341,9 +340,9 @@ describe(PetService.name, () => {
       await sut.merge(authStub.user1, petId, { ids: [otherPetId] });
 
       expect(petRepository.mergeInto).toHaveBeenCalledWith(ownerId, {
-        sourceId: otherPetId,
+        sourceIds: [otherPetId],
         targetId: petId,
-        changeId: expect.any(String),
+        changeId: undefined,
       });
       expect(petRepository.getObservations).toHaveBeenCalledWith(ownerId, [petId, otherPetId], { withLocked: true });
     });
@@ -417,7 +416,7 @@ describe(PetService.name, () => {
     it('lets the unlocked session change it', async () => {
       await sut.remove(unlockedAuth(), petId);
 
-      expect(petRepository.delete).toHaveBeenCalledWith(ownerId, petId);
+      expect(petRepository.delete).toHaveBeenCalledWith(ownerId, petId, undefined);
     });
 
     it('looks again at the photos it was confirmed in once it is deleted (FL-712)', async () => {
@@ -814,9 +813,9 @@ describe(PetService.name, () => {
       await sut.merge(authStub.user1, petId, { ids: [otherPetId] });
 
       expect(petRepository.mergeInto).toHaveBeenCalledWith(ownerId, {
-        sourceId: otherPetId,
+        sourceIds: [otherPetId],
         targetId: petId,
-        changeId: expect.any(String),
+        changeId: undefined,
       });
       expect(petRepository.getObservations).toHaveBeenCalledWith(ownerId, [petId, otherPetId], { withLocked: true });
     });
@@ -849,8 +848,10 @@ describe(PetService.name, () => {
       (petRepository.getChanges as AnyMock).mockResolvedValue([change]);
 
       await expect(sut.getChanges(lockedAuth())).resolves.toEqual([]);
+      (petRepository.undoChange as AnyMock).mockResolvedValue({ status: 'missing' });
       await expect(sut.undoChange(lockedAuth(), changeId)).rejects.toBeInstanceOf(NotFoundException);
-      expect(petRepository.undoChange).not.toHaveBeenCalled();
+      // the repository decides, from the record it would restore
+      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId, [petId]);
       await expect(sut.getChanges(unlockedAuth())).resolves.toHaveLength(1);
     });
 
@@ -859,7 +860,7 @@ describe(PetService.name, () => {
 
       await sut.undoChange(authStub.user1, changeId);
 
-      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId);
+      expect(petRepository.undoChange).toHaveBeenCalledWith(ownerId, changeId, undefined);
       expect(mocks.event.emit).toHaveBeenCalledWith('AssetsChanged', { assetIds: [assetId] });
     });
 
@@ -871,9 +872,37 @@ describe(PetService.name, () => {
       expect(mocks.event.emit).not.toHaveBeenCalled();
     });
 
-    it('forgets what could be undone with the account', async () => {
-      await sut.onUserDelete({ id: ownerId } as never);
-      expect(petRepository.deleteChanges).toHaveBeenCalledWith(ownerId);
+    it('keeps a merge and a delete under the id the client chose', async () => {
+      (petRepository.getByIds as AnyMock).mockResolvedValue([pet({ id: otherPetId })]);
+      await sut.merge(authStub.user1, petId, { ids: [otherPetId], changeId });
+      expect(petRepository.mergeInto).toHaveBeenCalledWith(ownerId, {
+        sourceIds: [otherPetId],
+        targetId: petId,
+        changeId,
+      });
+      await sut.remove(authStub.user1, petId, { changeId });
+      expect(petRepository.delete).toHaveBeenCalledWith(ownerId, petId, changeId);
+
+      (petRepository.mergeInto as AnyMock).mockResolvedValue('conflict');
+      (petRepository.delete as AnyMock).mockResolvedValue('conflict');
+      await expect(sut.merge(authStub.user1, petId, { ids: [otherPetId], changeId })).rejects.toThrow(
+        ConflictException,
+      );
+      await expect(sut.remove(authStub.user1, petId, { changeId })).rejects.toThrow(ConflictException);
+    });
+
+    it('says so when the pet went away before the change could be made', async () => {
+      (petRepository.getByIds as AnyMock).mockResolvedValue([pet({ id: otherPetId })]);
+      (petRepository.mergeInto as AnyMock).mockResolvedValue('missing');
+      (petRepository.delete as AnyMock).mockResolvedValue('missing');
+      await expect(sut.merge(authStub.user1, petId, { ids: [otherPetId] })).rejects.toThrow(BadRequestException);
+      await expect(sut.remove(authStub.user1, petId)).rejects.toThrow(NotFoundException);
+      expect(mocks.event.emit).not.toHaveBeenCalled();
+    });
+
+    it('erases what is older than 30 days every night', async () => {
+      await sut.onNightlyDatabaseCleanup();
+      expect(petRepository.pruneChanges).toHaveBeenCalledOnce();
     });
   });
 

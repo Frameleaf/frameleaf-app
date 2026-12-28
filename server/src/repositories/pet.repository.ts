@@ -16,8 +16,9 @@ import {
 import { publicationDatabase } from 'src/queue/transaction.js';
 import {
   type PetChange,
+  type PetChangeResult,
+  type PetChangeStep,
   type PetChangeUndo,
-  deletePetChanges,
   getPetChanges,
   pruneExpiredPetChanges,
   recordPetChange,
@@ -352,9 +353,9 @@ export class PetRepository {
     return fillPetCovers(this.db, assetIds);
   }
 
-  /** Deletes a pet and its observations, and keeps both for `undoChange`. */
-  async delete(ownerId: string, id: string): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+  /** Deletes a pet and its observations, and keeps both for `undoChange` as the change `changeId`. */
+  async delete(ownerId: string, id: string, changeId: string = randomUUID()): Promise<PetChangeResult> {
+    return this.db.transaction().execute(async (tx) => {
       const pet = await tx
         .selectFrom('pet')
         .selectAll()
@@ -363,22 +364,21 @@ export class PetRepository {
         .forUpdate()
         .executeTakeFirst();
       if (!pet) {
-        return;
+        return 'missing';
       }
       const observations = await tx.selectFrom('pet_observation').selectAll().where('petId', '=', id).execute();
-      await recordPetChange(tx, {
-        id: randomUUID(),
-        ownerId,
-        targetId: null,
-        step: {
-          pet: storePet(pet),
-          moved: [],
-          dropped: observations.map((observation) => storeObservation(observation)),
-          promoted: [],
-          at: new Date().toISOString(),
-        },
-      });
+      const step = {
+        pet: storePet(pet),
+        moved: [],
+        dropped: observations.map((observation) => storeObservation(observation)),
+        promoted: [],
+        at: new Date().toISOString(),
+      };
+      if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId: null, steps: [step] }))) {
+        return 'conflict';
+      }
       await tx.deleteFrom('pet').where('id', '=', id).where('ownerId', '=', ownerId).execute();
+      return 'done';
     });
   }
 
@@ -387,16 +387,12 @@ export class PetRepository {
     return getPetChanges(this.db, ownerId);
   }
 
-  undoChange(ownerId: string, changeId: string): Promise<PetChangeUndo> {
-    return this.db.transaction().execute((tx) => undoPetChange(tx, ownerId, changeId));
+  undoChange(ownerId: string, changeId: string, suppressedPetIds: string[] = []): Promise<PetChangeUndo> {
+    return this.db.transaction().execute((tx) => undoPetChange(tx, ownerId, changeId, suppressedPetIds));
   }
 
   pruneChanges(): Promise<void> {
     return pruneExpiredPetChanges(this.db);
-  }
-
-  deleteChanges(ownerId: string): Promise<void> {
-    return deletePetChanges(this.db, ownerId);
   }
   /** Whether an asset is one this owner may be shown as a pet's featured photo. */
   async isOwnedAsset(ownerId: string, assetId: string): Promise<boolean> {
@@ -609,62 +605,70 @@ export class PetRepository {
   }
   // ------------------------------------------------------------------- merge (durable)
   /**
-   * Move the whole durable side of one pet onto another, inside one transaction.
+   * Move the whole durable side of these pets onto another, inside one transaction: one request is one
+   * change, undone as a whole, and nothing is merged unless every pet is still there.
    *
    * Plan from current decisions under row locks; the conflict rule stays in `planObservationMerge`.
    */
   async mergeInto(
     ownerId: string,
-    {
-      sourceId,
-      targetId,
-      changeId = randomUUID(),
-    }: {
-      sourceId: string;
-      targetId: string;
-      /** The merges of one request share it, so they are undone together. */
-      changeId?: string;
-    },
-  ): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+    { sourceIds, targetId, changeId = randomUUID() }: { sourceIds: string[]; targetId: string; changeId?: string },
+  ): Promise<PetChangeResult> {
+    return this.db.transaction().execute(async (tx) => {
+      const petIds = [targetId, ...sourceIds];
       const owned = await tx
         .selectFrom('pet')
         .selectAll()
-        .where('id', 'in', [sourceId, targetId])
+        .where('id', 'in', petIds)
         .where('ownerId', '=', ownerId)
         .orderBy('id')
         .forUpdate()
         .execute();
-      if (owned.length !== 2) {
+      if (owned.length !== petIds.length) {
         // Re-checked inside the transaction so a concurrent delete or owner change
         // cannot let a merge land on a pet the caller no longer owns.
-        return;
+        return 'missing';
       }
       const observations = await tx
         .selectFrom('pet_observation')
         .selectAll()
-        .where('petId', 'in', [sourceId, targetId])
+        .where('petId', 'in', petIds)
         .orderBy('id')
         .forUpdate()
         .execute();
-      const { reassign, promote, discard } = planObservationMerge(
-        observations.filter(({ petId }) => petId === sourceId),
-        observations.filter(({ petId }) => petId === targetId),
-      );
+
       const now = new Date();
-      const discarded = new Set(discard);
-      await recordPetChange(tx, {
-        id: changeId,
-        ownerId,
-        targetId,
-        step: {
+      let answers = observations.filter(({ petId }) => petId === targetId);
+      const plans = sourceIds.map((sourceId) => {
+        const own = observations.filter(({ petId }) => petId === sourceId);
+        const plan = planObservationMerge(own, answers);
+        const [reassign, promote, discard] = [plan.reassign, plan.promote, plan.discard].map((ids) => new Set(ids));
+        const moved = own.filter(({ id }) => reassign.has(id));
+        const step: PetChangeStep = {
           pet: storePet(owned.find(({ id }) => id === sourceId)!),
-          moved: reassign,
-          dropped: observations.filter(({ id }) => discarded.has(id)).map((item) => storeObservation(item)),
-          promoted: promote,
+          moved: moved.map((observation) => storeObservation(observation)),
+          dropped: own.filter(({ id }) => discard.has(id)).map((observation) => storeObservation(observation)),
+          promoted: answers
+            .filter(({ id }) => promote.has(id))
+            .map(({ assetId, updatedAt }) => ({ assetId, updatedAt })),
           at: now.toISOString(),
-        },
+        };
+        // The next pet meets what this one left behind.
+        answers = [
+          ...answers.map((answer) =>
+            promote.has(answer.id) ? { ...answer, state: PetObservationState.Confirmed, updatedAt: now } : answer,
+          ),
+          ...moved.map((answer) => ({ ...answer, petId: targetId, updatedAt: now })),
+        ];
+        return { plan, step };
       });
+      if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId, steps: plans.map(({ step }) => step) }))) {
+        return 'conflict';
+      }
+
+      const discard = plans.flatMap(({ plan }) => plan.discard);
+      const promote = plans.flatMap(({ plan }) => plan.promote);
+      const reassign = plans.flatMap(({ plan }) => plan.reassign);
       if (discard.length > 0) {
         await tx.deleteFrom('pet_observation').where('id', 'in', discard).execute();
       }
@@ -682,8 +686,9 @@ export class PetRepository {
           .where('id', 'in', reassign)
           .execute();
       }
-      // The candidates of the disappearing pet are replaceable; they go with it.
-      await tx.deleteFrom('pet').where('id', '=', sourceId).where('ownerId', '=', ownerId).execute();
+      // The candidates of the disappearing pets are replaceable; they go with them.
+      await tx.deleteFrom('pet').where('id', 'in', sourceIds).where('ownerId', '=', ownerId).execute();
+      return 'done';
     });
   }
   // ----------------------------------------------------------- replaceable: model side

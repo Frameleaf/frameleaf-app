@@ -65,9 +65,16 @@ const PetSearchSchema = z
   })
   .meta({ id: 'PetSearchDto' });
 
+const changeId = z
+  .uuidv4()
+  .optional()
+  .describe('ID to keep this change under, for undoing it: a new one, chosen by the client');
+const PetDeleteSchema = z.object({ changeId }).meta({ id: 'PetDeleteDto' });
+
 const PetMergeSchema = z
   .object({
     ids: z.array(z.uuidv4()).min(1).describe('Pet IDs to merge into this pet'),
+    changeId,
   })
   .meta({ id: 'PetMergeDto' });
 
@@ -251,6 +258,7 @@ export const PetCandidateListResponseSchema = z
 export class PetCreateDto extends createZodDto(PetCreateSchema) {}
 export class PetUpdateDto extends createZodDto(PetUpdateSchema) {}
 export class PetSearchDto extends createZodDto(PetSearchSchema) {}
+export class PetDeleteDto extends createZodDto(PetDeleteSchema) {}
 export class PetMergeDto extends createZodDto(PetMergeSchema) {}
 export class PetObservationCreateDto extends createZodDto(PetObservationCreateSchema) {}
 export class PetCandidateReviewDto extends createZodDto(PetCandidateReviewSchema) {}

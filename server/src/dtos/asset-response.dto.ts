@@ -11,7 +11,7 @@ import {
   AssetContentCredentialsSummarySchema,
 } from 'src/dtos/content-credentials.dto.js';
 import { AssetEditActionItem } from 'src/dtos/editing.dto.js';
-import { ExifResponseSchema, mapExif } from 'src/dtos/exif.dto.js';
+import { ExifResponseSchema, hasGpsCoordinates, mapExif } from 'src/dtos/exif.dto.js';
 import { ImageEncodingSchema, unknownImageEncoding } from 'src/dtos/image-encoding.dto.js';
 import { LandmarkSummarySchema } from 'src/dtos/landmark.dto.js';
 import { PartnerLockedEncryptionSchema, PartnerOriginSchema } from 'src/dtos/partner-origin.dto.js';
@@ -328,12 +328,6 @@ const mapStackSummary = (stack?: Stack | null) => {
     assetCount: stack.assetCount ?? stack.assets.length + 1,
   };
 };
-
-const hasGpsCoordinates = (exifInfo?: MaybeDehydrated<MapAsset>['exifInfo']): boolean =>
-  exifInfo?.latitude !== null &&
-  exifInfo?.latitude !== undefined &&
-  exifInfo?.longitude !== null &&
-  exifInfo?.longitude !== undefined;
 
 export function mapAsset(entity: MaybeDehydrated<MapAsset>, options: AssetMapOptions = {}): AssetResponseDto {
   const { stripMetadata = false, withStack = false } = options;

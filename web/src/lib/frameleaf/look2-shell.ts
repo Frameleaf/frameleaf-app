@@ -6,6 +6,7 @@ import '$lib/frameleaf/look2-library.css';
 import '$lib/frameleaf/look2-people.css';
 import '$lib/frameleaf/look2-sharing.css';
 import '$lib/frameleaf/look2-shell.css';
+import '$lib/frameleaf/look2-viewer.css';
 
 export { default as BarPopover } from '$lib/components/frameleaf/look2/BarPopover.svelte';
 export { default as LayoutIcons } from '$lib/components/frameleaf/look2/LayoutIcons.svelte';

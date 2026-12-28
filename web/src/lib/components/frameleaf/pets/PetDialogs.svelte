@@ -16,43 +16,46 @@
   }
   let { page, onSaved, onMerged }: Props = $props();
 
-  let name = $state('');
-  let species = $state<PetSpecies>(PetSpecies.Dog);
-  let birthDate = $state('');
+  const blank = () => ({ name: '', species: PetSpecies.Dog, birthDate: '' });
 
   // The details start from the pet each time; a new pet keeps what was typed until it is made.
+  let newPet = $state(blank());
+  let edited = $state(blank());
   $effect(() => {
     if (page.dialog?.type === 'details') {
-      species = page.dialog.pet.species;
-      birthDate = page.dialog.pet.birthDate ?? '';
+      const { species, birthDate } = page.dialog.pet;
+      edited = { ...blank(), species, birthDate: birthDate ?? '' };
     }
   });
-
-  const clear = () => {
-    name = '';
-    birthDate = '';
-    species = PetSpecies.Dog;
-  };
 
   const save = async (event: Event) => {
     event.preventDefault();
     const { dialog } = page;
+    const { name, species, birthDate } = dialog?.type === 'details' ? edited : newPet;
+    const values = { species, birthDate: birthDate || null };
     const saved =
       dialog?.type === 'details'
-        ? await page.update(dialog.pet, { species, birthDate: birthDate || null })
-        : await page.create({ name: name.trim(), species, birthDate: birthDate || null });
-    if (saved) {
-      page.dialogOpen = false;
-      clear();
-      onSaved?.();
+        ? await page.update(dialog.pet, values)
+        : await page.create({ name: name.trim(), ...values });
+    if (!saved) {
+      return;
     }
+    // Another dialog may have been opened meanwhile: it stays, with what was typed in it.
+    const replaced = page.dialogOpen && page.dialog !== dialog;
+    if (!replaced) {
+      page.dialogOpen = false;
+    }
+    if (dialog?.type === 'create' && !(replaced && page.dialog?.type === 'create')) {
+      newPet = blank();
+    }
+    onSaved?.();
   };
 </script>
 
-{#snippet fields()}
+{#snippet fields(draft: typeof newPet)}
   <label>
     {$t('frameleaf_pets_species')}
-    <select bind:value={species}>
+    <select bind:value={draft.species}>
       {#each petSpeciesOptions() as option (option)}
         <option value={option}>{$t(speciesLabelKey(option))}</option>
       {/each}
@@ -60,7 +63,7 @@
   </label>
   <label>
     {$t('frameleaf_pets_birthday')}
-    <input type="date" bind:value={birthDate} />
+    <input type="date" bind:value={draft.birthDate} />
   </label>
 {/snippet}
 
@@ -71,11 +74,13 @@
     candidates={page.pets}
     bind:open={page.dialogOpen}
     onMerge={async (target) => {
+      const { dialog } = page;
       const merged = await page.merge(source, target);
       if (merged) {
         onMerged?.(target.id);
       }
-      return merged;
+      // `true` closes the dialog: only the one that asked.
+      return merged && page.dialog === dialog;
     }}
   />
 {:else if page.dialog}
@@ -89,10 +94,10 @@
       {#if !details}
         <label>
           {$t('frameleaf_pets_name')}
-          <input type="text" bind:value={name} maxlength="100" placeholder={$t('frameleaf_pets_add_a_name')} />
+          <input type="text" bind:value={newPet.name} maxlength="100" placeholder={$t('frameleaf_pets_add_a_name')} />
         </label>
       {/if}
-      {@render fields()}
+      {@render fields(details ? edited : newPet)}
       {#if details}
         <p class="hint">{$t('frameleaf_pets_confirmed_photos', { values: { count: details.assetCount } })}</p>
       {/if}

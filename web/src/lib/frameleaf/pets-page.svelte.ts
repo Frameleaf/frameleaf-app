@@ -6,7 +6,6 @@ import {
   deletePetObservation,
   getAllPets,
   getPetCandidates,
-  getPetChanges,
   getPetRecognition,
   mergePets,
   rejectPetCandidate,
@@ -27,6 +26,7 @@ import { get } from 'svelte/store';
 import { confirmFrameleaf } from '$lib/frameleaf/confirm';
 import { toastPetDecision } from '$lib/frameleaf/pet-undo';
 import { findPet, isRecognitionRunActive, isSourceConflict } from '$lib/frameleaf/pets';
+import { newRequestId } from '$lib/frameleaf/request-id';
 import { toastUndo } from '$lib/frameleaf/toast';
 import { handleError } from '$lib/utils/handle-error';
 
@@ -200,18 +200,16 @@ export class PetsPage {
     }
   };
 
-  /** Says a pet was merged or deleted, with Undo while the server still has what it needs for it. */
-  async #sayRemoved(pet: PetResponseDto, message: string) {
-    const changes = await getPetChanges().catch(() => []);
-    const change = changes.find(({ pets }) => pets.some(({ id }) => id === pet.id));
-    if (!change) {
+  /** Says a pet was merged or deleted, with Undo for the change this request made; `changeId` names it. */
+  #sayRemoved(message: string, changeId: string | undefined) {
+    if (!changeId) {
       toastManager.primary(message);
       return;
     }
     toastUndo(message, async () => {
       const translate = get(t);
       try {
-        await undoPetChange({ id: change.id });
+        await undoPetChange({ id: changeId });
         await Promise.all([this.refreshPets(), this.refreshCandidates()]);
         toastManager.primary(translate('frameleaf_pets_undone'));
       } catch (error) {
@@ -231,13 +229,14 @@ export class PetsPage {
     if (!confirmed) {
       return;
     }
+    const changeId = newRequestId();
     try {
-      await deletePet({ id: pet.id });
+      await deletePet({ id: pet.id, changeId });
       this.pets = this.pets.filter((entry) => entry.id !== pet.id);
       // Deleting an identity takes its proposals with it on the server, so the queue is
       // reloaded rather than filtered client side.
       await this.refreshCandidates();
-      await this.#sayRemoved(pet, translate('frameleaf_pets_deleted'));
+      this.#sayRemoved(translate('frameleaf_pets_deleted'), changeId);
     } catch (error) {
       handleError(error, translate('frameleaf_pets_error_delete'));
     }
@@ -249,14 +248,15 @@ export class PetsPage {
    */
   merge = async (source: PetResponseDto, target: PetResponseDto) => {
     const translate = get(t);
+    const changeId = newRequestId();
     try {
-      await mergePets({ id: target.id, petMergeDto: { ids: [source.id] } });
+      await mergePets({ id: target.id, petMergeDto: { ids: [source.id], changeId } });
       await Promise.all([this.refreshPets(), this.refreshCandidates()]);
-      await this.#sayRemoved(
-        source,
+      this.#sayRemoved(
         translate('frameleaf_people_merged_status', {
           values: { from: this.nameOf(source), into: this.nameOf(target) },
         }),
+        changeId,
       );
       return true;
     } catch (error) {

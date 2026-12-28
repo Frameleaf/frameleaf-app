@@ -223,11 +223,14 @@ export function updatePet({
 
 /** Delete a pet */
 export function deletePet({
-  id,
+  changeId, id,
 }: {
+  changeId?: string;
   id: string;
 }, opts?: RequestOpts) {
-  return unwrap(fetchText(`/pets/${encodeURIComponent(id)}`, {
+  return unwrap(fetchText(`/pets/${encodeURIComponent(id)}${encodeQuery({
+      changeId,
+    })}`, {
     ...opts,
     method: "DELETE",
   }));
