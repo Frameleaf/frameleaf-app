@@ -159,6 +159,8 @@ With `shadows: true` the server first tries **ObjectClear** (`objectclear`), whi
 
 Renderer v5 imports external XMP tone curves and HSL adjustments as inactive versions (FL-956). A recipe without imported colour controls keeps the v4 pixel path and renders to the same bytes.
 
+The Tone Curve and Color Mixer in the Frameleaf 2.0 photo editor write the same two fields for any photo (FL-2490): `imported.curve` (17 points, joined by straight lines) and `imported.hsl` (the eight bands, red to magenta). A straight curve and a neutral mix are left out, so clearing both gives back the recipe there was before. HDR versions keep the two fields but are rendered without them.
+
 ## Renderer v7 (`frameleaf-develop/7`)
 
 Renderer v7 draws a negative `clarity`, which earlier renderers left out. Only a recipe with `clarity` below 0 renders as v7 (with or without Redact); every other recipe keeps v5 or v6 and the same bytes. After noise reduction, with `a = -clarity / 100`, `L` the pixel's display-referred luminance and `B` that of the image blurred with sigma `clamp(shorter side / 160, 2, 10)`, every channel is multiplied by `(L - (L - B) * a * 4L(1 - L)) / L`. Black and white do not move. Video still leaves negative clarity out.
