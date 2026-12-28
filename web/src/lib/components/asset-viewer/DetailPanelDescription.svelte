@@ -26,9 +26,18 @@
     onAssetRefresh?: (asset: AssetResponseDto) => void;
     /** FL-707 item 13: AI evidence controls rendered below the description editor. */
     evidence?: Snippet;
+    /** A control at the end of the heading row (2.0: write the description again). */
+    headingAction?: Snippet;
   };
 
-  const { asset, isOwner, review = null, onAssetRefresh, evidence }: DetailPanelDescriptionProps = $props();
+  const {
+    asset,
+    isOwner,
+    review = null,
+    onAssetRefresh,
+    evidence,
+    headingAction,
+  }: DetailPanelDescriptionProps = $props();
 
   const fieldId = $props.id();
 
@@ -165,6 +174,7 @@
           {$t('frameleaf_info_description_yours')}
         </span>
       {/if}
+      {@render headingAction?.()}
     </div>
 
     <Textarea

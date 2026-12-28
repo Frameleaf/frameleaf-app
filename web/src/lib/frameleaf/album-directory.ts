@@ -15,13 +15,17 @@ import type { AnyAlbum } from '$lib/frameleaf/album-tree';
  * asked for.
  */
 export const albumDirectoryFilters = ['all', 'owned', 'shared', 'smart', 'folders'] as const;
-export type AlbumDirectoryFilter = (typeof albumDirectoryFilters)[number];
+/** Frameleaf 2.0 (FL-2485) adds Collections: each collection's name with its albums under it. */
+export const look2AlbumFilters = ['all', 'collections', 'owned', 'shared', 'smart', 'folders'] as const;
+export type AlbumDirectoryFilter = (typeof look2AlbumFilters)[number];
 
 export const albumDirectorySorts = ['date', 'title', 'opened', 'modified', 'items', 'custom'] as const;
 export type AlbumDirectorySort = (typeof albumDirectorySorts)[number];
 
 export const albumDirectoryGroups = ['kind', 'source', 'year', 'month', 'owner', 'none'] as const;
-export type AlbumDirectoryGroup = (typeof albumDirectoryGroups)[number];
+/** Frameleaf 2.0 (FL-2485) adds Automatic: collections, your albums, shared, then the ones made from folders. */
+export const look2AlbumGroups = ['auto', ...albumDirectoryGroups] as const;
+export type AlbumDirectoryGroup = (typeof look2AlbumGroups)[number];
 
 export const albumDirectoryOrders = ['asc', 'desc'] as const;
 export type AlbumDirectoryOrder = (typeof albumDirectoryOrders)[number];
@@ -52,6 +56,14 @@ export const defaultAlbumDirectoryView: AlbumDirectoryView = {
   collapsed: [],
 };
 
+/** How the 2.0 Albums page starts; it keeps its own choices, so the classic page's stay as they were. */
+export const defaultLook2AlbumView: AlbumDirectoryView = {
+  ...defaultAlbumDirectoryView,
+  sort: 'opened',
+  group: 'auto',
+  view: 'list',
+};
+
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T => list.includes(value as T);
 
 /** Sorts saved before FL-1836, and the order each one meant. */
@@ -62,20 +74,22 @@ const legacySorts: Record<string, [AlbumDirectorySort, AlbumDirectoryOrder]> = {
 };
 
 /** Repair a persisted view (per-device convenience only) so a stale or edited value never breaks the page. */
-export const normalizeAlbumDirectoryView = (value: unknown): AlbumDirectoryView => {
+export const normalizeAlbumDirectoryView = (value: unknown, look2 = false): AlbumDirectoryView => {
+  const start = look2 ? defaultLook2AlbumView : defaultAlbumDirectoryView;
+  const filters: readonly AlbumDirectoryFilter[] = look2 ? look2AlbumFilters : albumDirectoryFilters;
+  const groups: readonly AlbumDirectoryGroup[] = look2 ? look2AlbumGroups : albumDirectoryGroups;
   const raw = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const legacy = typeof raw.sort === 'string' ? legacySorts[raw.sort] : undefined;
-  const sort = oneOf(albumDirectorySorts, raw.sort) ? raw.sort : (legacy?.[0] ?? defaultAlbumDirectoryView.sort);
-  const fallbackOrder = legacy?.[1] ?? (sort === 'title' ? 'asc' : defaultAlbumDirectoryView.order);
+  const sort = oneOf(albumDirectorySorts, raw.sort) ? raw.sort : (legacy?.[0] ?? start.sort);
+  const fallbackOrder = legacy?.[1] ?? (sort === 'title' ? 'asc' : start.order);
   return {
-    filter: oneOf(albumDirectoryFilters, raw.filter) ? raw.filter : defaultAlbumDirectoryView.filter,
+    filter: oneOf(filters, raw.filter) ? raw.filter : start.filter,
     sort,
     order: oneOf(albumDirectoryOrders, raw.order) ? raw.order : fallbackOrder,
-    group: oneOf(albumDirectoryGroups, raw.group) ? raw.group : defaultAlbumDirectoryView.group,
-    view: oneOf(albumDirectoryViews, raw.view) ? raw.view : defaultAlbumDirectoryView.view,
-    hideEmpty: typeof raw.hideEmpty === 'boolean' ? raw.hideEmpty : defaultAlbumDirectoryView.hideEmpty,
-    collectionsFirst:
-      typeof raw.collectionsFirst === 'boolean' ? raw.collectionsFirst : defaultAlbumDirectoryView.collectionsFirst,
+    group: oneOf(groups, raw.group) ? raw.group : start.group,
+    view: oneOf(albumDirectoryViews, raw.view) ? raw.view : start.view,
+    hideEmpty: typeof raw.hideEmpty === 'boolean' ? raw.hideEmpty : start.hideEmpty,
+    collectionsFirst: typeof raw.collectionsFirst === 'boolean' ? raw.collectionsFirst : start.collectionsFirst,
     collapsed: Array.isArray(raw.collapsed)
       ? // The newest 200: folds are kept per level, so the oldest give way rather than new ones being refused.
         raw.collapsed.filter((id): id is string => typeof id === 'string').slice(-200)
@@ -113,6 +127,10 @@ export const canTransfer = (album: AlbumResponseDto, userId: string) =>
   !album.isLocked &&
   isOwner(album, userId);
 
+/** Sharing several albums at once puts them in a new shared space: only your own, never Locked ones or a space. */
+export const canJoinSpace = (album: AlbumResponseDto, userId: string) =>
+  album.kind !== AlbumKind.Space && !album.isLocked && isOwner(album, userId);
+
 /** The same name once spaces and case are set aside, which is what makes two albums look like duplicates. */
 export const sameAlbumName = (a: string, b: string) => {
   const normal = (name: string) => name.trim().replaceAll(/\s+/g, ' ').toLowerCase();
@@ -134,7 +152,9 @@ export const isSharedWithPeople = (album: AlbumResponseDto) => album.albumUsers.
 
 export const matchesFilter = (album: AlbumResponseDto, filter: AlbumDirectoryFilter, userId: string): boolean => {
   switch (filter) {
-    case 'all': {
+    case 'all':
+    case 'collections': {
+      // Which albums hold others is the directory's to know (`browseAlbumDirectory`).
       return true;
     }
     case 'owned': {
@@ -287,6 +307,8 @@ export interface AlbumBrowse {
   /** This level holds an album whose parent cycle the page broke; the server can't arrange such a group. */
   cycleHere: boolean;
   searching: boolean;
+  /** The albums directly inside one, in the page's order, empty ones left out while hidden. */
+  childrenOf: (id: string) => AlbumResponseDto[];
   /** Nothing to show here (after filter, search and hiding empty albums). */
   empty: boolean;
 }
@@ -315,6 +337,17 @@ const kindKey = (album: AlbumResponseDto) =>
       : album.kind === AlbumKind.Collection
         ? 'kind:collections'
         : 'kind:albums';
+/** Frameleaf 2.0's Automatic grouping. `holds` is whether other albums sit in this one. */
+const autoKey = (album: AlbumResponseDto, userId: string, holds: boolean) => {
+  if (album.folderAlbum) {
+    return 'auto:folders';
+  }
+  if (album.kind === AlbumKind.Space || !isOwner(album, userId)) {
+    return 'auto:shared';
+  }
+  return holds ? 'auto:collections' : 'auto:yours';
+};
+const autoOrder = ['auto:collections', 'auto:yours', 'auto:shared', 'auto:folders'];
 const kindOrder = ['kind:collections', 'kind:albums', 'kind:smart', 'kind:spaces'];
 const sourceOrder = ['source:made', 'source:folders', 'source:shared', 'source:smart', 'source:spaces'];
 
@@ -323,8 +356,12 @@ export const groupKeyOf = (
   group: AlbumDirectoryGroup,
   userId: string,
   facts: (album: AlbumResponseDto) => AlbumFacts = ownFacts,
+  holds: (album: AlbumResponseDto) => boolean = ({ kind }) => kind === AlbumKind.Collection,
 ): string => {
   switch (group) {
+    case 'auto': {
+      return autoKey(album, userId, holds(album));
+    }
     case 'kind': {
       return kindKey(album);
     }
@@ -372,6 +409,9 @@ const orderGroups = (groups: AlbumGroup[], group: AlbumDirectoryGroup, order: Al
     return order === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id);
   };
   switch (group) {
+    case 'auto': {
+      return groups.sort((a, b) => at(autoOrder, a.id) - at(autoOrder, b.id));
+    }
     case 'kind': {
       return groups.sort((a, b) => at(kindOrder, a.id) - at(kindOrder, b.id));
     }
@@ -403,7 +443,7 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
     filter,
     sort,
     order,
-    group,
+    group: chosenGroup,
     hideEmpty,
     collectionsFirst,
     search,
@@ -492,8 +532,10 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
   };
   const shown = (album: AlbumResponseDto) => !hideEmpty || hasContent(album);
   /** A tile passes the filter when it, or anything inside it, does: a collection of smart albums shows under Smart. */
+  const holdsAlbums = (album: AlbumResponseDto) => album.kind === AlbumKind.Collection || children.has(album.id);
   const passes = (album: AlbumResponseDto) =>
-    matchesFilter(album, filter, userId) || descendants(album).some((child) => matchesFilter(child, filter, userId));
+    (filter !== 'collections' || !!here || holdsAlbums(album)) &&
+    (matchesFilter(album, filter, userId) || descendants(album).some((child) => matchesFilter(child, filter, userId)));
 
   const here = inside ? byId.get(inside) : undefined;
   const path = here ? [...albumAncestorsIn(byId, here), here] : [];
@@ -505,17 +547,25 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
       )
     : everything.filter((album) => (parentOf.get(album.id) ?? null) === (here?.id ?? null));
 
-  const holds = (album: AlbumResponseDto) => (album.kind === AlbumKind.Collection || children.has(album.id) ? 0 : 1);
+  const holds = (album: AlbumResponseDto) => (holdsAlbums(album) ? 0 : 1);
+  // Inside a collection, and in a list of results, Automatic has nothing to sort apart.
+  const group = chosenGroup === 'auto' && (here || searching) ? 'none' : chosenGroup;
   const compare = compareAlbums(sort, order, opened, factsOf, locale);
   const filtered = level.filter((album) => (searching ? matchesFilter(album, filter, userId) : passes(album)));
+  const inOrder = (a: AlbumResponseDto, b: AlbumResponseDto) =>
+    (collectionsFirst ? holds(a) - holds(b) : 0) || compare(a, b);
   const listed = filtered
     // a search finds an album by name, an empty one too: "no albums match" for one just made would be wrong
     .filter((album) => searching || shown(album))
-    .sort((a, b) => (collectionsFirst ? holds(a) - holds(b) : 0) || compare(a, b));
+    .sort(inOrder);
 
+  const childrenOf = (id: string) =>
+    (children.get(id) ?? []).filter((child) => child.kind !== AlbumKind.Space && shown(child)).sort(inOrder);
+  // Collections: a section for each, named after it, with its albums under it. Yours come before imported folders.
+  const byCollection = filter === 'collections' && !here && !searching;
   const sections = new Map<string, AlbumResponseDto[]>();
-  for (const album of listed) {
-    const key = groupKeyOf(album, group, userId, factsOf);
+  for (const album of byCollection ? [] : listed) {
+    const key = groupKeyOf(album, group, userId, factsOf, holdsAlbums);
     const list = sections.get(key);
     if (list) {
       list.push(album);
@@ -523,11 +573,15 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
       sections.set(key, [album]);
     }
   }
-  const groups = orderGroups(
-    [...sections].map(([id, albums]) => ({ id, albums })),
-    group,
-    order,
-  );
+  const groups = byCollection
+    ? [...listed]
+        .sort((a, b) => Number(!!a.folderAlbum) - Number(!!b.folderAlbum))
+        .map((album) => ({ id: `collection:${album.id}`, albums: childrenOf(album.id) }))
+    : orderGroups(
+        [...sections].map(([id, albums]) => ({ id, albums })),
+        group,
+        order,
+      );
 
   const insideCounts = new Map<string, number>();
   for (const [id, list] of children) {
@@ -549,7 +603,9 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
     here,
     path,
     groups,
-    listed: groups.flatMap(({ albums }) => albums),
+    listed: byCollection
+      ? [...new Set([...listed, ...groups.flatMap(({ albums }) => albums)])]
+      : groups.flatMap(({ albums }) => albums),
     inside: insideCounts,
     items: itemTotals,
     totals: {
@@ -560,6 +616,7 @@ export const browseAlbumDirectory = (tree: AlbumTreeResponseDto, options: Browse
     },
     hiddenHere: filtered.length - listed.length,
     parents: parentOf,
+    childrenOf,
     cycleHere: level.some((album) => parentOf.get(album.id) !== rawParentOf.get(album.id)),
     searching,
     empty: listed.length === 0,
@@ -720,7 +777,12 @@ export const directoryFromRail = (records: AlbumRailItemDto[]): AlbumTreeRespons
 
 /** Whether the page can be laid out from the slim list, which can't tell sources, owners or the custom order. */
 export const laysOutFromRail = ({ sort, group, filter }: AlbumDirectoryView): boolean =>
-  sort !== 'custom' && group !== 'source' && group !== 'owner' && filter !== 'folders';
+  sort !== 'custom' &&
+  group !== 'source' &&
+  group !== 'owner' &&
+  group !== 'auto' &&
+  filter !== 'folders' &&
+  filter !== 'collections';
 
 /** The legacy directory is a flat projection; parent IDs retain the full hierarchy. */
 export const directoryAlbums = (tree: AlbumTreeResponseDto): AlbumResponseDto[] => [

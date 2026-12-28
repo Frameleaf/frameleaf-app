@@ -38,6 +38,8 @@
   import { formatDuration, cameraLabel, dimensionsLabel } from '$lib/frameleaf/viewer-headline';
   import { locationLabel } from '$lib/frameleaf/info-panel';
   import { largeFileFormat } from '$lib/frameleaf/large-files';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { drawHistogram, histogramBins, type HistogramBins } from '$lib/frameleaf/develop';
@@ -269,6 +271,16 @@
   };
 </script>
 
+{#snippet brightness()}
+  {#if histBins}
+    <section class="part">
+      <div class="fl-histogram" role="img" aria-label={$t('frameleaf_editor_histogram_label')}>
+        <canvas bind:this={histCanvas}></canvas>
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
 {#snippet boardsActions(item: AssetResponseDto)}
   <!-- Prototype `.pro-inspector-actions`: Download original, and the owner's Move to trash. -->
   <div class="actions">
@@ -441,7 +453,9 @@
   <div class="heading">
     <!-- Boards' inspector is "Details" (prototype ProWorkspace.jsx `Inspector`); Work's is "Information". -->
     <span id="fl-work-inspector-title"
-      >{boardsMode ? $t('frameleaf_boards_details') : $t('frameleaf_work_inspector_title')}</span
+      >{boardsMode
+        ? $t('frameleaf_boards_details')
+        : $t(look.isV2 ? 'frameleaf_work_inspector_tab_info' : 'frameleaf_work_inspector_title')}</span
     >
     {#if fontMode}
       <!-- The font viewer's bar closes it. -->
@@ -588,7 +602,7 @@
           tabindex={tab === 'people' ? 0 : -1}
           class:current={tab === 'people'}
           onkeydown={(event) => onTabKey(event, 'people')}
-          onclick={() => (tab = 'people')}>{$t('people')}</button
+          onclick={() => (tab = 'people')}>{$t(look.isV2 ? 'frameleaf_look_name_people_pets' : 'people')}</button
         >
       </div>
 
@@ -604,6 +618,33 @@
               <Skeleton variant="block" height="7rem" /><Skeleton variant="text" lines={7} />
             </div>
           {/if}
+        {:else if look.isV2}
+          <!-- 2.0: the viewer's own Info. It steps aside while the viewer is open, which reads the same faces. -->
+          {#if !assetViewerManager.isViewing}
+            {@const item = detail}
+            {#await import('$lib/components/frameleaf/look2/WorkInfo.svelte') then { default: WorkInfo }}
+              <WorkInfo
+                asset={item}
+                part={tab === 'people' ? 'people' : 'all'}
+                onAssetUpdate={(updated) => {
+                  if (detail?.id === updated.id) {
+                    detail = updated;
+                  }
+                }}
+                onAddPerson={() => {
+                  onOpen(asset);
+                  assetViewerManager.openFaceEditMode();
+                }}
+              >
+                {#snippet lead()}
+                  {@render brightness()}
+                  <section class="part">
+                    <AssetPalette assetId={asset.id} canRetry={isOwner} onChoose={onChooseColor} />
+                  </section>
+                {/snippet}
+              </WorkInfo>
+            {/await}
+          {/if}
         {:else if tab === 'info'}
           {@const descText = detail.exifInfo?.description?.trim() ?? ''}
           {#if descText}
@@ -617,13 +658,7 @@
               <p class="fl-desc-text">{descText}</p>
             </section>
           {/if}
-          {#if histBins}
-            <section class="part">
-              <div class="fl-histogram" role="img" aria-label={$t('frameleaf_editor_histogram_label')}>
-                <canvas bind:this={histCanvas}></canvas>
-              </div>
-            </section>
-          {/if}
+          {@render brightness()}
           <section class="part">
             <AssetPalette assetId={asset.id} canRetry={isOwner} onChoose={onChooseColor} />
           </section>

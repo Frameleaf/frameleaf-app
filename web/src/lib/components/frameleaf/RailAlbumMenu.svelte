@@ -45,6 +45,7 @@
     mdiPin,
     mdiPinOff,
     mdiPlus,
+    mdiRefresh,
     mdiRenameOutline,
     mdiSortVariant,
     mdiUpload,
@@ -349,8 +350,13 @@
         {@render upload()}
         <div class="menu-separator" role="separator"></div>
       {/if}
+      {#if album.isSmart && (album.smartRuleId || authManager.user.isAdmin)}
+        <MenuItem onSelect={() => runFor(album.id, (loaded, album) => loaded.openReevaluate(album))}>
+          <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_albums_smart_reevaluate')}
+        </MenuItem>
+      {/if}
       {@render pin()}
-      {#if canRename && !space}
+      {#if !space}
         {#each [-1, 1] as const as by (by)}
           {@const go = step?.(album.id, by)}
           <MenuItem disabled={!go} onSelect={() => go?.()}>

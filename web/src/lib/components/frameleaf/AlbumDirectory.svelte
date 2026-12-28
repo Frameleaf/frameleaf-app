@@ -6,6 +6,9 @@
 <script lang="ts">
   import { afterNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
+  import type { AlbumsPageTools } from '$lib/components/frameleaf/look2/AlbumsPage.svelte';
+  import { treeWithoutDeleted } from '$lib/frameleaf/album-delete.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import AlbumActions from '$lib/components/frameleaf/AlbumActions.svelte';
   import AlbumCleanupBanner from '$lib/components/frameleaf/album-cleanup/AlbumCleanupBanner.svelte';
   import AlbumTile from '$lib/components/frameleaf/AlbumTile.svelte';
@@ -26,7 +29,10 @@
     ownerOf,
     canDropOnCollection,
     canEdit,
+    canJoinSpace,
     canMerge,
+    look2AlbumFilters,
+    type AlbumGroup,
     canTakeOut,
     isOwner,
     arrangeInGroup,
@@ -51,7 +57,7 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
   import { handleDownloadAlbum, handleSetAlbumOrder } from '$lib/services/album.service';
-  import { albumDirectoryView } from '$lib/stores/preferences.store';
+  import { albumDirectoryView, look2AlbumsView } from '$lib/stores/preferences.store';
   import { handleError } from '$lib/utils/handle-error';
   import { getAlbumDragData, isAlbumDrag } from '$lib/utils/album-drag';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
@@ -146,10 +152,14 @@
     onRefresh: () => Promise<void> | void;
   }
 
-  let { tree, partial = false, spaceInvitations = 0, onRefresh }: Props = $props();
+  let { tree: wholeTree, partial = false, spaceInvitations = 0, onRefresh }: Props = $props();
+  /** Without the albums being deleted, which 2.0 keeps until their Undo has gone. */
+  const tree = $derived(treeWithoutDeleted(wholeTree));
 
   const currentUserId = $derived(authManager.user.id);
-  const view = $derived(normalizeAlbumDirectoryView($albumDirectoryView));
+  /** Frameleaf 2.0 (FL-2485) keeps its own choices, so the classic page's stay as they were. */
+  const v2 = $derived(look.isV2);
+  const view = $derived(normalizeAlbumDirectoryView(v2 ? $look2AlbumsView : $albumDirectoryView, v2));
   /**
    * At 700px and under the tools fill the page's width and sort is at their start edge, so its menu opens
    * from that edge; hung from the end of a 48px trigger it would open off the screen.
@@ -201,9 +211,11 @@
   /** Group by chosen while inside this collection: it wins over the automatic None below. */
   let groupChosenHere = $state(false);
   /** Inside a small collection the albums are few enough to show without sections, unless asked. */
-  const group = $derived<AlbumDirectoryGroup>(insideKnown && insideSize < 24 && !groupChosenHere ? 'none' : view.group);
+  const group = $derived<AlbumDirectoryGroup>(
+    !v2 && insideKnown && insideSize < 24 && !groupChosenHere ? 'none' : view.group,
+  );
   /** Inside a small collection the Show pills are left out, so no filter from elsewhere may hide its albums. */
-  const pillsHidden = $derived(insideKnown && insideSize < 13);
+  const pillsHidden = $derived(insideKnown && (v2 || insideSize < 13));
   const browse = $derived(
     browseAlbumDirectory(tree, {
       inside: insideId,
@@ -221,11 +233,13 @@
   );
   const here = $derived(browse.here);
   /** How many tiles a section shows before "Show all": two rows at a desktop width. */
-  const PREVIEW = 12;
+  const PREVIEW = $derived(v2 ? (look.isAdvanced ? 20 : 10) : 12);
+  /** A few over the preview are shown rather than hidden behind a button. */
+  const SLACK = $derived(v2 ? 4 : 2);
   const expanded = new SvelteSet<string>();
   /** Folding and "Show all" belong to the level they were chosen on. */
   const foldKey = (sectionId: string) => `${insideId ?? ''}|${sectionId}`;
-  const shownAll = (sectionId: string, count: number) => expanded.has(foldKey(sectionId)) || count <= PREVIEW + 2;
+  const shownAll = (sectionId: string, count: number) => expanded.has(foldKey(sectionId)) || count <= PREVIEW + SLACK;
   const insideCount = (album: AlbumResponseDto) => browse.inside.get(album.id) ?? 0;
   const holdsAlbums = (album: AlbumResponseDto) => album.kind === AlbumKind.Collection || insideCount(album) > 0;
   const browseHref = (id: string | null) => (id ? `${Route.albums()}?in=${encodeURIComponent(id)}` : Route.albums());
@@ -236,6 +250,7 @@
       search = '';
       expanded.clear();
       groupChosenHere = false;
+      everyCollection = false;
       // a selection acts on what is on screen: albums chosen on another level are not
       selected.clear();
     });
@@ -243,9 +258,14 @@
   // A selection is of albums on screen: one that left the list (a search cleared, an empty album hidden again) leaves it.
   $effect(() => {
     const listed = new Set(browse.listed.map(({ id }) => id));
+    // 2.0's table opens in place, so an album inside a listed one can be chosen too.
+    const onPage = (id: string): boolean => {
+      const parent = v2 ? browse.parents.get(id) : null;
+      return listed.has(id) || (!!parent && onPage(parent));
+    };
     untrack(() => {
       for (const id of selected) {
-        if (!listed.has(id)) {
+        if (!onPage(id)) {
           selected.delete(id);
         }
       }
@@ -254,7 +274,9 @@
   // While a pin is still being saved the menu already says what it will be.
   const pinned = $derived(new Set($pendingPins ?? authManager.preferences.albums.pinned));
   const showFolders = $derived(everything.some((album) => !!album.folderAlbum));
-  const filters = $derived(albumDirectoryFilters.filter((filter) => filter !== 'folders' || showFolders));
+  const filters = $derived(
+    (v2 ? look2AlbumFilters : albumDirectoryFilters).filter((filter) => filter !== 'folders' || showFolders),
+  );
   /**
    * FL-1412 (M13): with no album, collection or space at all there is nothing to search, sort, filter or
    * select, so the page shows its empty state and only the New menu (the way to every kind of album).
@@ -279,12 +301,14 @@
 
   const filterLabels: Record<AlbumDirectoryFilter, () => string> = {
     all: () => $t('all'),
-    owned: () => $t('frameleaf_albums_filter_owned'),
+    collections: () => $t('frameleaf_albums_section_collections'),
+    owned: () => $t(v2 ? 'frameleaf_albums_tab_mine' : 'frameleaf_albums_filter_owned'),
     shared: () => $t('shared'),
     smart: () => $t('frameleaf_albums_filter_smart'),
-    folders: () => $t('frameleaf_albums_filter_folders'),
+    folders: () => $t(v2 ? 'frameleaf_albums_tab_folders' : 'frameleaf_albums_filter_folders'),
   };
   const groupLabels: Record<AlbumDirectoryGroup, () => string> = {
+    auto: () => $t('frameleaf_albums_group_auto'),
     kind: () => $t('frameleaf_albums_group_kind'),
     source: () => $t('frameleaf_albums_group_source'),
     year: () => $t('frameleaf_albums_group_year'),
@@ -305,6 +329,14 @@
       return $t('frameleaf_albums_section_no_photos');
     }
     switch (key) {
+      case 'auto': {
+        return {
+          collections: $t('frameleaf_albums_section_collections'),
+          yours: $t('frameleaf_albums_group_yours'),
+          shared: $t('shared'),
+          folders: $t('frameleaf_albums_tab_folders'),
+        }[value];
+      }
       case 'kind': {
         return {
           collections: $t('frameleaf_albums_section_collections'),
@@ -381,7 +413,11 @@
   );
 
   const setView = (patch: Partial<typeof view>) => {
-    $albumDirectoryView = { ...view, ...patch };
+    if (v2) {
+      $look2AlbumsView = { ...view, ...patch };
+    } else {
+      $albumDirectoryView = { ...view, ...patch };
+    }
   };
   const setFilter = (filter: AlbumDirectoryFilter) => setView({ filter });
   // Name runs A to Z by default; every other sort, newest or most first.
@@ -486,7 +522,7 @@
       !view.collectionsFirst &&
       browse.hiddenHere === 0 &&
       !browse.cycleHere &&
-      (browse.listed.length <= PREVIEW + 2 || expanded.has(foldKey('none'))),
+      (browse.listed.length <= PREVIEW + SLACK || expanded.has(foldKey('none'))),
   );
 
   const saveOrder = async (album: AlbumResponseDto, parentId: string | null, ids: string[], previousIds?: string[]) => {
@@ -570,11 +606,27 @@
       status = '';
     }
   };
+  /** Dragging one of several chosen albums moves them all in 2.0, those that may go there. */
+  const moveDragged = async (album: AlbumResponseDto, target: AlbumResponseDto | null) => {
+    const chosen = v2 && selecting && selected.has(album.id) ? selectedAlbums : [album];
+    const moving = chosen.filter((item) =>
+      target
+        ? item.id !== target.id &&
+          canDropOnCollection(item, target, currentUserId) &&
+          albumAncestorsIn(byId, target).every(({ id }) => id !== item.id)
+        : canTakeOut(item, currentUserId),
+    );
+    if (moving.length > 1) {
+      await actions?.moveMany(moving, target?.id ?? null);
+    } else if (moving.length > 0) {
+      await move(moving[0], target?.id ?? null);
+    }
+  };
   const dropOnCollection = async (albumId: string, collection: AlbumResponseDto) => {
     const album = find(albumId);
     endDrag();
     if (canDropOnCollection(album, collection, currentUserId) && album) {
-      await move(album, collection.id);
+      await moveDragged(album, collection);
     }
   };
   /**
@@ -604,7 +656,7 @@
     overPath = undefined;
     if (album && ok) {
       event.preventDefault();
-      await move(album, target?.id ?? null);
+      await moveDragged(album, target);
     }
   };
   const onRootDragOver = (event: DragEvent) => {
@@ -621,7 +673,7 @@
     endDrag();
     if (album && canTakeOut(album, currentUserId)) {
       event.preventDefault();
-      await move(album, null);
+      await moveDragged(album, null);
     }
   };
   /**
@@ -631,7 +683,8 @@
   let contextMenu = $state<{ id: string; x: number; y: number } | null>(null);
   let section: HTMLElement | undefined = $state();
   const contextHolder = (target: EventTarget | null) => {
-    if (partial) {
+    // In 2.0 a right-click opens the sidebar's own menu (`data-album-menu`, LibraryRail).
+    if (partial || v2) {
       return null;
     }
     const holder =
@@ -656,7 +709,13 @@
   };
   /** Ctrl- or Cmd-click on an album tile starts choosing with it, or adds or removes it. */
   const onClickCapture = (event: MouseEvent) => {
-    if (partial || !(event.metaKey || event.ctrlKey) || event.button !== 0 || !(event.target instanceof Element)) {
+    if (
+      partial ||
+      v2 ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.button !== 0 ||
+      !(event.target instanceof Element)
+    ) {
       return;
     }
     if (event.target.closest('[role="menu"], .menu-root > button')) {
@@ -727,11 +786,142 @@
   const selectedAlbums = $derived(
     [...selected].map((id) => byId.get(id)).filter((album): album is AlbumResponseDto => !!album),
   );
+  /* ---- Frameleaf 2.0's layout (look2/AlbumsPage.svelte) ---- */
+  /** The Collections tab starts with this many. */
+  const FIRST_COLLECTIONS = 12;
+  let everyCollection = $state(false);
+  /** The table's rows opened to show the albums inside. */
+  const openRows = new SvelteSet<string>();
+  const shownGroups = $derived(
+    v2 && view.filter === 'collections' && !here && !browse.searching && !everyCollection
+      ? browse.groups.slice(0, FIRST_COLLECTIONS)
+      : browse.groups,
+  );
+  const shownOf = ({ id, albums }: AlbumGroup) => (shownAll(id, albums.length) ? albums : albums.slice(0, PREVIEW));
+  const withOpenRows = (list: AlbumResponseDto[]): AlbumResponseDto[] =>
+    v2 && look.isAdvanced && view.view === 'list'
+      ? list.flatMap((album) => [album, ...(openRows.has(album.id) ? withOpenRows(browse.childrenOf(album.id)) : [])])
+      : list;
+  let lastToggled: string | undefined;
+  /** Chooses an album or lets it go; with Shift, everything from the last one to it. */
+  const toggleOnPage = (album: AlbumResponseDto, range = false) => {
+    if (!selectable(album)) {
+      return;
+    }
+    selecting = true;
+    const ids = visibleSelectable.map(({ id }) => id);
+    const [from, to] = [ids.indexOf(lastToggled ?? ''), ids.indexOf(album.id)].sort((a, b) => a - b);
+    lastToggled = album.id;
+    if (range && from !== -1) {
+      for (const id of ids.slice(from, to + 1)) {
+        selected.add(id);
+      }
+    } else {
+      toggleSelected(album);
+    }
+  };
+  const canShareChosen = $derived(selectedAlbums.some((album) => canJoinSpace(album, currentUserId)));
+  const shareChosen = () => {
+    const [only, ...others] = selectedAlbums;
+    if (only && others.length === 0) {
+      actions?.share(only);
+    } else {
+      actions?.shareMany(selectedAlbums);
+    }
+  };
+  const hasItems = $derived(
+    selectedAlbums.some(
+      (album) => album.statsPending || (browse.items.get(album.id) ?? album.assetCount) > 0 || isSpace(album),
+    ),
+  );
+  const page2: AlbumsPageTools = {
+    headingId,
+    get browse() {
+      return browse;
+    },
+    get view() {
+      return view;
+    },
+    setView,
+    get filters() {
+      return filters;
+    },
+    filterLabel: (filter) => filterLabels[filter](),
+    onFilterKeydown,
+    groupLabel: ({ id, albums }) => groupLabel(id, albums) ?? '',
+    get summary() {
+      return summary;
+    },
+    get groups() {
+      return shownGroups;
+    },
+    get everyCollection() {
+      return everyCollection;
+    },
+    set everyCollection(value) {
+      everyCollection = value;
+    },
+    shownOf,
+    isOpened: ({ id }) => expanded.has(foldKey(id)),
+    toggleOpened: ({ id }) => {
+      const key = foldKey(id);
+      if (!expanded.delete(key)) {
+        expanded.add(key);
+      }
+    },
+    isFolded: ({ id }) => isCollapsed(foldKey(id)),
+    toggleFolded: ({ id }) => toggleCollapsed(foldKey(id)),
+    openRows,
+    find,
+    href: openRoute,
+    levelHref: browseHref,
+    get selecting() {
+      return selecting;
+    },
+    set selecting(value) {
+      selecting = value;
+    },
+    selected,
+    selectable,
+    toggle: toggleOnPage,
+    get allSelected() {
+      return allVisibleSelected;
+    },
+    toggleAll: () => {
+      selecting = true;
+      toggleAll();
+    },
+    openBulkMenu: (id, at) => {
+      if (!(selecting && selected.size > 1 && selected.has(id))) {
+        return false;
+      }
+      bulkMenuAt = at;
+      return true;
+    },
+    canDrag,
+    get draggedId() {
+      return dragged?.id;
+    },
+    startDrag,
+    endDrag,
+    accepts: (album) => (acceptsReorder(album) ? 'before' : acceptsNest(album) ? 'into' : null),
+    drop: (albumId, album) =>
+      acceptsReorder(album) ? dropBefore(albumId, album) : void dropOnCollection(albumId, album),
+    acceptsPath: acceptsPathDrop,
+    dropOnPath: (event, album) => void onPathDrop(event, album),
+    get movedId() {
+      return movedId;
+    },
+    get invitations() {
+      return spaceInvitations;
+    },
+  };
+
   /** What "Select all" takes: the albums on screen, never those in a folded section or past "Show more". */
   const visibleSelectable = $derived(
-    browse.groups
-      .filter(({ id }) => group === 'none' || !isCollapsed(foldKey(id)))
-      .flatMap(({ id, albums }) => (shownAll(id, albums.length) ? albums : albums.slice(0, PREVIEW)))
+    shownGroups
+      .filter(({ id }) => (group === 'none' && !id.startsWith('collection:')) || !isCollapsed(foldKey(id)))
+      .flatMap((entry) => withOpenRows(shownOf(entry)))
       .filter((album) => selectable(album)),
   );
   const allVisibleSelected = $derived(
@@ -973,10 +1163,146 @@
   {/if}
 {/snippet}
 
-<svelte:document onkeydown={onKeydown} oncontextmenu={onContextMenu} />
+{#snippet createItems()}
+  <MenuItem onSelect={() => openCreate(AlbumKind.Album, here && !isSpace(here) ? here.id : null)}>
+    <Icon icon={mdiImageAlbum} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_album')}
+  </MenuItem>
+  <MenuItem onSelect={() => openCreate(AlbumKind.Album, here && !isSpace(here) ? here.id : null, true)}>
+    <Icon icon={mdiAutoFix} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_smart')}
+  </MenuItem>
+  <div class="menu-separator" role="separator"></div>
+  <MenuItem onSelect={() => openCreate(AlbumKind.Collection)}>
+    <Icon icon={mdiFolderMultipleOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_collection')}
+  </MenuItem>
+  <MenuItem onSelect={() => openCreate(AlbumKind.Space)}>
+    <Icon icon={mdiAccountMultipleOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_space')}
+  </MenuItem>
+{/snippet}
 
-<section class="albums" aria-labelledby={headingId} bind:this={section} onclickcapture={onClickCapture}>
-  <AlbumCleanupBanner />
+{#snippet emptyNotice()}
+  <!-- FL-1412 (M13): the one empty-page pattern. Only a first album leads somewhere, and its button is
+         the quiet one: the header's New is this page's one filled button (BRAND.md). With nothing at all
+         the controls are gone, so a search or filter left on from before never speaks for the page. -->
+  {#if browse.searching && !nothingYet}
+    <EmptyState
+      icon={mdiImageAlbum}
+      title={$t('frameleaf_albums_empty_search_title')}
+      message={$t('frameleaf_albums_empty_search_text')}
+    />
+  {:else if here || browse.hiddenHere > 0}
+    <!-- Only empty albums here, and they are hidden: "No albums yet" would be wrong, so say so and offer them. -->
+    <EmptyState
+      icon={mdiImageAlbum}
+      title={$t('frameleaf_albums_empty_here_title')}
+      message={$t('frameleaf_albums_empty_here_text')}
+      secondaryAction={browse.hiddenHere > 0
+        ? { label: $t('frameleaf_albums_show_empty'), onClick: () => setView({ hideEmpty: false }) }
+        : undefined}
+    />
+  {:else if view.filter === 'shared' && !nothingYet}
+    <EmptyState
+      icon={mdiImageAlbum}
+      title={$t('frameleaf_albums_empty_shared_title')}
+      message={$t('frameleaf_albums_empty_shared_text')}
+    />
+  {:else if view.filter === 'smart' && !nothingYet}
+    <EmptyState
+      icon={mdiImageAlbum}
+      title={$t('frameleaf_albums_empty_smart_title')}
+      message={$t('frameleaf_albums_empty_smart_text')}
+    />
+  {:else}
+    <EmptyState
+      icon={mdiImageAlbum}
+      title={$t('frameleaf_albums_empty_title')}
+      message={$t('frameleaf_albums_empty_text')}
+      secondaryAction={{ label: $t('frameleaf_albums_create_album'), onClick: () => openCreate(AlbumKind.Album) }}
+    />
+  {/if}
+{/snippet}
+
+{#snippet bulkMenu()}
+  <div class="bulk-menu">
+    <Menu
+      label={$t('frameleaf_albums_bulk_actions')}
+      hideTrigger
+      bind:at={() => bulkMenuAt, (point) => (bulkMenuAt = point)}
+    >
+      <MenuItem disabled={!allOwned} onSelect={() => actions?.openMoveMany(selectedAlbums)}>
+        <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_to')}
+      </MenuItem>
+      <MenuItem disabled={!allMergeable} onSelect={() => actions?.openMergeInto(selectedAlbums)}>
+        <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_albums_merge_into')}
+      </MenuItem>
+      {#if v2}
+        {#if anyInside}
+          <MenuItem onSelect={() => void moveSelectedToTop()}>
+            <Icon icon={mdiArrowCollapseUp} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_top')}
+          </MenuItem>
+        {/if}
+        <MenuItem disabled={!canShareChosen} onSelect={shareChosen}>
+          <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />{$t('frameleaf_boards_share_menu')}
+        </MenuItem>
+        <MenuItem disabled={!hasItems} onSelect={() => actions?.downloadMany(selectedAlbums)}>
+          <Icon icon={mdiDownloadOutline} size="18" aria-hidden={true} />{$t('download')}
+        </MenuItem>
+      {/if}
+      {#if !allLockable || selectedAlbums.some((album) => !album.isLocked)}
+        <MenuItem disabled={!allLockable} onSelect={() => actions?.lockMany(selectedAlbums, true)}>
+          <Icon icon={mdiLockOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_lock')}
+        </MenuItem>
+      {/if}
+      {#if allLockable && selectedAlbums.some((album) => album.isLocked)}
+        <MenuItem onSelect={() => actions?.lockMany(selectedAlbums, false)}>
+          <Icon icon={mdiLockOpenVariantOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_unlock')}
+        </MenuItem>
+      {/if}
+      <div class="menu-separator" role="separator"></div>
+      <MenuItem disabled={!allOwned} onSelect={() => actions?.removeMany(selectedAlbums)}>
+        <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />{$t('delete')}
+      </MenuItem>
+    </Menu>
+  </div>
+{/snippet}
+
+{#snippet bulkBar2()}
+  {@render bulkMenu()}
+  <div class="fl2-al-picked" role="toolbar" aria-label={$t('frameleaf_albums_bulk_actions')}>
+    <strong role="status">{$t('frameleaf_albums_selected_count', { values: { count: selectedAlbums.length } })}</strong>
+    <button type="button" onclick={toggleAll} disabled={visibleSelectable.length === 0}>
+      {allVisibleSelected ? $t('frameleaf_albums_select_none') : $t('select_all')}
+    </button>
+    <button type="button" disabled={!allOwned} onclick={() => actions?.openMoveMany(selectedAlbums)}>
+      <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_to')}
+    </button>
+    <button type="button" disabled={!allMergeable} onclick={() => actions?.openMergeInto(selectedAlbums)}>
+      <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_albums_merge_into')}
+    </button>
+    <button type="button" disabled={!canShareChosen} onclick={shareChosen}>
+      <Icon icon={mdiAccountPlusOutline} size="18" aria-hidden={true} />{$t('share')}
+    </button>
+    <button type="button" disabled={!hasItems} onclick={() => actions?.downloadMany(selectedAlbums)}>
+      <Icon icon={mdiDownloadOutline} size="18" aria-hidden={true} />{$t('download')}
+    </button>
+    {#if allLockable && selectedAlbums.every((album) => album.isLocked)}
+      <button type="button" onclick={() => actions?.lockMany(selectedAlbums, false)}>
+        <Icon icon={mdiLockOpenVariantOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_unlock')}
+      </button>
+    {:else}
+      <button type="button" disabled={!allLockable} onclick={() => actions?.lockMany(selectedAlbums, true)}>
+        <Icon icon={mdiLockOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_lock')}
+      </button>
+    {/if}
+    <button type="button" disabled={!allOwned} onclick={() => actions?.removeMany(selectedAlbums)}>
+      <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />{$t('delete')}
+    </button>
+    <button type="button" aria-label={$t('done')} title={$t('done')} onclick={stopSelecting}>
+      <Icon icon={mdiClose} size="18" aria-hidden={true} />
+    </button>
+  </div>
+{/snippet}
+
+{#snippet classicPage()}
   <header class="head">
     {#if here}
       <!-- FL-1836: inside a collection the path stands where the title was; every step takes a dragged album. -->
@@ -1048,19 +1374,7 @@
             <Icon icon={mdiPlus} size="18" aria-hidden={true} />
             <span>{$t('frameleaf_albums_new')}</span>
           {/snippet}
-          <MenuItem onSelect={() => openCreate(AlbumKind.Album, here && !isSpace(here) ? here.id : null)}>
-            <Icon icon={mdiImageAlbum} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_album')}
-          </MenuItem>
-          <MenuItem onSelect={() => openCreate(AlbumKind.Album, here && !isSpace(here) ? here.id : null, true)}>
-            <Icon icon={mdiAutoFix} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_smart')}
-          </MenuItem>
-          <div class="menu-separator" role="separator"></div>
-          <MenuItem onSelect={() => openCreate(AlbumKind.Collection)}>
-            <Icon icon={mdiFolderMultipleOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_collection')}
-          </MenuItem>
-          <MenuItem onSelect={() => openCreate(AlbumKind.Space)}>
-            <Icon icon={mdiAccountMultipleOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_new_space')}
-          </MenuItem>
+          {@render createItems()}
         </Menu>
       </div>
     </div>
@@ -1268,7 +1582,7 @@
               <span class="count">{section.albums.length}</span>
             </button>
           </h2>
-          {#if !folded && section.albums.length > PREVIEW + 2}
+          {#if !folded && section.albums.length > PREVIEW + SLACK}
             <button
               type="button"
               class="link"
@@ -1294,77 +1608,10 @@
     </section>
   {/each}
 
-  {#if browse.empty}
-    <!-- FL-1412 (M13): the one empty-page pattern. Only a first album leads somewhere, and its button is
-         the quiet one: the header's New is this page's one filled button (BRAND.md). With nothing at all
-         the controls are gone, so a search or filter left on from before never speaks for the page. -->
-    {#if browse.searching && !nothingYet}
-      <EmptyState
-        icon={mdiImageAlbum}
-        title={$t('frameleaf_albums_empty_search_title')}
-        message={$t('frameleaf_albums_empty_search_text')}
-      />
-    {:else if here || browse.hiddenHere > 0}
-      <!-- Only empty albums here, and they are hidden: "No albums yet" would be wrong, so say so and offer them. -->
-      <EmptyState
-        icon={mdiImageAlbum}
-        title={$t('frameleaf_albums_empty_here_title')}
-        message={$t('frameleaf_albums_empty_here_text')}
-        secondaryAction={browse.hiddenHere > 0
-          ? { label: $t('frameleaf_albums_show_empty'), onClick: () => setView({ hideEmpty: false }) }
-          : undefined}
-      />
-    {:else if view.filter === 'shared' && !nothingYet}
-      <EmptyState
-        icon={mdiImageAlbum}
-        title={$t('frameleaf_albums_empty_shared_title')}
-        message={$t('frameleaf_albums_empty_shared_text')}
-      />
-    {:else if view.filter === 'smart' && !nothingYet}
-      <EmptyState
-        icon={mdiImageAlbum}
-        title={$t('frameleaf_albums_empty_smart_title')}
-        message={$t('frameleaf_albums_empty_smart_text')}
-      />
-    {:else}
-      <EmptyState
-        icon={mdiImageAlbum}
-        title={$t('frameleaf_albums_empty_title')}
-        message={$t('frameleaf_albums_empty_text')}
-        secondaryAction={{ label: $t('frameleaf_albums_create_album'), onClick: () => openCreate(AlbumKind.Album) }}
-      />
-    {/if}
-  {/if}
+  {#if browse.empty}{@render emptyNotice()}{/if}
 
   {#if selecting}
-    <div class="bulk-menu">
-      <Menu
-        label={$t('frameleaf_albums_bulk_actions')}
-        hideTrigger
-        bind:at={() => bulkMenuAt, (point) => (bulkMenuAt = point)}
-      >
-        <MenuItem disabled={!allOwned} onSelect={() => actions?.openMoveMany(selectedAlbums)}>
-          <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_move_to')}
-        </MenuItem>
-        <MenuItem disabled={!allMergeable} onSelect={() => actions?.openMergeInto(selectedAlbums)}>
-          <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_albums_merge_into')}
-        </MenuItem>
-        {#if !allLockable || selectedAlbums.some((album) => !album.isLocked)}
-          <MenuItem disabled={!allLockable} onSelect={() => actions?.lockMany(selectedAlbums, true)}>
-            <Icon icon={mdiLockOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_lock')}
-          </MenuItem>
-        {/if}
-        {#if allLockable && selectedAlbums.some((album) => album.isLocked)}
-          <MenuItem onSelect={() => actions?.lockMany(selectedAlbums, false)}>
-            <Icon icon={mdiLockOpenVariantOutline} size="18" aria-hidden={true} />{$t('frameleaf_albums_unlock')}
-          </MenuItem>
-        {/if}
-        <div class="menu-separator" role="separator"></div>
-        <MenuItem disabled={!allOwned} onSelect={() => actions?.removeMany(selectedAlbums)}>
-          <Icon icon={mdiDeleteOutline} size="18" aria-hidden={true} />{$t('delete')}
-        </MenuItem>
-      </Menu>
-    </div>
+    {@render bulkMenu()}
     <div
       class="bulk-bar fl-material fl-material-capsule"
       role="toolbar"
@@ -1400,6 +1647,24 @@
       </button>
       <button type="button" class="bulk-done" onclick={stopSelecting}>{$t('done')}</button>
     </div>
+  {/if}
+{/snippet}
+
+<svelte:document onkeydown={onKeydown} oncontextmenu={onContextMenu} />
+
+<section class="albums" class:v2 aria-labelledby={headingId} bind:this={section} onclickcapture={onClickCapture}>
+  <AlbumCleanupBanner />
+  {#if v2}
+    <!-- Loaded only in 2.0. If the file can't be had (offline, or an update replaced it), the classic page works. -->
+    {#await import('$lib/components/frameleaf/look2/AlbumsPage.svelte') then { default: AlbumsPage }}
+      <div class="notice-2" hidden={!!here}><FolderAlbumsNotice onChanged={refresh} /></div>
+      <div class="status status-2" class:has-message={!!status}><Status message={status} {busy} /></div>
+      <AlbumsPage page={page2} bind:search {createItems} empty={emptyNotice} bulk={bulkBar2} />
+    {:catch}
+      {@render classicPage()}
+    {/await}
+  {:else}
+    {@render classicPage()}
   {/if}
 
   <!--
@@ -1458,6 +1723,29 @@
   .status {
     margin-block: calc(-1 * var(--fl-space-2)) var(--fl-space-4);
     font-size: var(--fl-font-small);
+  }
+  /* 2.0's layout brings its own gutter. */
+  .albums.v2 {
+    padding: 0;
+  }
+  .v2 .notice-2 {
+    margin-inline: var(--fl-gutter);
+  }
+  /* Floats, so the hint a drag starts with does not move the page under the pointer. */
+  .status-2.has-message {
+    position: fixed;
+    bottom: calc(var(--fl-tabbar-space, 0px) + var(--fl-space-16) + var(--fl-space-6));
+    left: 50%;
+    z-index: 6;
+    max-width: calc(100vw - var(--fl-space-8));
+    margin: 0;
+    padding: var(--fl-space-2) var(--fl-space-4);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-overlay);
+    box-shadow: var(--fl-shadow-2);
+    pointer-events: none;
+    transform: translateX(-50%);
   }
   .status:not(.has-message) {
     height: 0;

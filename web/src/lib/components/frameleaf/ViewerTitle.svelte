@@ -13,12 +13,14 @@
    * then the kind (Video, Live, Panorama). Phones leave the position to the footer
    * (media-viewer.css:2039-2041).
    */
+  import { look } from '$lib/frameleaf/look.svelte';
   import { knownMediaKinds, mediaKindInfo } from '$lib/frameleaf/media-kinds';
-  import { viewerHeadline, viewerWhenWhere } from '$lib/frameleaf/viewer-headline';
+  import { viewerHeadline, viewerTitleParts, viewerWhenWhere } from '$lib/frameleaf/viewer-headline';
   import { isLivePhoto, isPanorama, isVideoAsset } from '$lib/frameleaf/viewer-media';
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
+  import { placeNames } from '$lib/utils/place-names';
   import type { AssetResponseDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
@@ -30,8 +32,23 @@
   let { asset, position = null }: Props = $props();
 
   // FL-1019: the server sends a name only to its owner; a shared link never shows one either way
-  const whenWhere = $derived(viewerWhenWhere(asset, $locale, authManager.isSharedLink ? null : asset.namedPlace?.name));
-  const headline = $derived([whenWhere.time, ...viewerHeadline(asset)].filter(Boolean).join(' · '));
+  const namedPlace = $derived(authManager.isSharedLink ? null : asset.namedPlace?.name);
+  /** 2.0 Everyday: when, then where. The camera and the file are in Info. */
+  const everyday = $derived(look.isV2 && !look.isAdvanced);
+  const whenWhere = $derived.by(() => {
+    if (!everyday) {
+      return viewerWhenWhere(asset, $locale, namedPlace);
+    }
+    const { date, time } = viewerTitleParts(asset, $locale, namedPlace);
+    return { title: [date, time].filter(Boolean).join(', ') || asset.originalFileName, time };
+  });
+  const headline = $derived(
+    everyday
+      ? [...viewerTitleParts(asset, $locale, namedPlace).places, placeNames(asset.exifInfo).country]
+          .filter(Boolean)
+          .join(', ')
+      : [whenWhere.time, ...viewerHeadline(asset)].filter(Boolean).join(' · '),
+  );
   const kind = $derived.by(() => {
     // FL-1284: the kind of shot the file records (Slo-mo, Portrait, Burst …) says the most
     const [mediaKind] = knownMediaKinds(asset);
@@ -51,7 +68,7 @@
   });
 </script>
 
-<div class="dark flex min-w-0 flex-col justify-center ps-1 text-white" data-testid="viewer-title">
+<div class="dark fl-viewer-title flex min-w-0 flex-col justify-center ps-1 text-white" data-testid="viewer-title">
   <div class="flex min-w-0 items-baseline gap-2">
     <strong class="truncate text-sm font-semibold" title={asset.originalFileName} data-testid="viewer-title-heading">
       {whenWhere.title}
