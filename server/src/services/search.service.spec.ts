@@ -4,6 +4,7 @@ import type { SyncRepository } from 'src/repositories/sync.repository.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import {
+  SEARCH_FACET_DEFAULTS,
   SearchFacetField,
   SearchHistogramGranularity,
   SearchMatchKind,
@@ -1788,7 +1789,7 @@ function suiteBlock_1() {
     it('uses the structured scope for a filter body', async () => {
       mocks.search.searchFacetsV3.mockResolvedValue({ total: 0, rows: [] });
       const result = await sut.searchFacets(authStub.user1, { filter: { isFavorite: { eq: true } } });
-      expect(result.facets.map(({ fieldName }) => fieldName)).toEqual(Object.values(SearchFacetField));
+      expect(result.facets.map(({ fieldName }) => fieldName)).toEqual([...SEARCH_FACET_DEFAULTS]);
       expect(mocks.search.searchFacetsV3).toHaveBeenCalledWith(
         expect.objectContaining({ filter: expect.objectContaining({ isFavorite: { eq: true } }) }),
         expect.objectContaining({ userIds: [authStub.user1.user.id], lockedOwnerId: authStub.user1.user.id }),
