@@ -1917,6 +1917,12 @@ export enum AlbumFolderVersions {
   Each = "each",
 }
 
+export enum FolderAlbumSubfolderRule {
+  Join = "join",
+  Own = "own",
+  Skip = "skip",
+}
+
 export enum LibraryItemKind {
   Asset = "asset",
   Bookmark = "bookmark",
@@ -3973,12 +3979,6 @@ export enum FolderAlbumShape {
   Events = "events",
   Every = "every",
   Level = "level",
-}
-
-export enum FolderAlbumSubfolderRule {
-  Join = "join",
-  Own = "own",
-  Skip = "skip",
 }
 
 /** Scan phase */

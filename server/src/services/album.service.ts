@@ -85,6 +85,7 @@ import {
 } from 'src/services/partner-copy.service.js';
 import { SPACE_CONTENT_OPTIONS } from 'src/services/shared-space.service.js';
 import {
+  type AlbumFolderChoices,
   type VersionViewer,
   albumFolderView,
   folderDisplay,
