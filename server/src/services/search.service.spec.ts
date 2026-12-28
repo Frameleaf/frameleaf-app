@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vi } from 'vitest';
 import type { SyncRepository } from 'src/repositories/sync.repository.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import * as assetResponseMod from 'src/dtos/asset-response.dto.js';
 import {
   SearchFacetField,
@@ -11,6 +12,7 @@ import {
 import { AssetVisibility, LibraryScope, Permission, PhoneModelFileName, UserMetadataKey } from 'src/enum.js';
 import { SearchService as SearchSvc } from 'src/services/search.service.js';
 import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { MATCH_KIND_BIT } from 'src/utils/search-everywhere.js';
 import { NONSENSE_SEARCH_TEXTS } from 'src/utils/search-relevance.js';
 import * as assetFactoryMod from 'test/factories/asset.factory.js';
 import * as authFactoryMod from 'test/factories/auth.factory.js';
@@ -1848,7 +1850,16 @@ function suiteBlock_1() {
   describe('searchEverywhere', () => {
     const page = (ids: string[], extra = {}) => ({
       total: ids.length,
-      counts: { shows: ids.length, names: 0, places: 0, text: 0, spoken: 0, fileName: 0, description: 0, camera: 0 },
+      counts: {
+        shows: ids.length,
+        names: 0,
+        places: 0,
+        text: 0,
+        spoken: 0,
+        fileName: 0,
+        description: 0,
+        camera: 0,
+      },
       rows: ids.map((id, index) => ({ id, kinds: 1, tier: 0, position: index })),
       hasNextPage: false,
       ...extra,
@@ -1857,6 +1868,7 @@ function suiteBlock_1() {
       Object.fromEntries(result.kinds.map((item) => [item.kind, item.status]));
 
     beforeEach(() => {
+      StorageCore.setMediaLocation('/data');
       mocks.machineLearning.encodeText.mockResolvedValue('[1, 2, 3]');
       mocks.machineLearning.clipIndexStale.mockResolvedValue(false);
       mocks.machineLearning.captureClipRead.mockResolvedValue({
@@ -1919,6 +1931,25 @@ function suiteBlock_1() {
         description: 'ready',
         camera: 'unavailable',
       });
+    });
+
+    it('names the file, and the folder when the words were only in the folder', async () => {
+      const [inFolder, inName] = [AssetFactory.create(), AssetFactory.create()].map((asset) => getForAsset(asset));
+      const kinds = MATCH_KIND_BIT[SearchMatchKind.FileName];
+      const rows = [inFolder, inName].map(({ id }, position) => ({ id, kinds, tier: 3, position }));
+      mocks.search.searchEverywhere.mockResolvedValue(page([inFolder.id, inName.id], { rows }));
+      mocks.search.getSearchAssets.mockResolvedValue([inFolder, inName] as never);
+      mocks.search.getMatchEvidence.mockResolvedValue(
+        new Map([
+          [inFolder.id, { id: inFolder.id, folder: '/2019/Beach/' }],
+          [inName.id, { id: inName.id, folder: null }],
+        ]) as never,
+      );
+      const { items } = await sut.searchEverywhere(AuthFactory.create(), { query: 'beach', size: 10 });
+      expect(items.map(({ matches }) => matches)).toEqual([
+        [{ kind: 'fileName', text: inFolder.originalFileName, folder: '2019/Beach' }],
+        [{ kind: 'fileName', text: inName.originalFileName }],
+      ]);
     });
 
     it('says the search index is being prepared', async () => {
