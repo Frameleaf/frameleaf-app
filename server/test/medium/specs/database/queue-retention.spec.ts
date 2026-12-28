@@ -322,6 +322,69 @@ describe('bounded PostgreSQL queue history', () => {
     ).toBe(6);
   });
 
+  describe('a pass that read far more than it deleted (FL-2474)', () => {
+    const cursor = sql`'frameleaf-queue-retention-cursor'`;
+    const kept = (count: number) =>
+      sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+        select gen_random_uuid(), ${queue}, 'kept', '{}', 'cancelled', true, 1,
+          now() - interval '10 days' + (n * interval '1 second') from generate_series(1, ${count}) n`.execute(db);
+    const due = () =>
+      sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+        values (gen_random_uuid(), ${queue}, 'due', '{}', 'completed', true, 1, now() - interval '2 hours')`.execute(
+        db,
+      );
+    const rest = async () => {
+      const { rows } = await sql<{ minutes: number | null; walking: boolean }>`
+        select round(extract(epoch from (value->>'restUntil')::timestamptz - now()) / 60)::int minutes,
+          value ? 'throughAt' walking from system_metadata where key = ${cursor}`.execute(db);
+      return rows[0];
+    };
+
+    it('rests for twenty times as long as the pass took, and reads nothing meanwhile', async () => {
+      await kept(QUEUE_PRUNE_BATCH + 50);
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: true, due: true });
+      // as if the pass had been reading for ten minutes
+      await sql`update system_metadata set value = value || jsonb_build_object('startedAt', now() - interval '10 minutes')
+        where key = ${cursor}`.execute(db);
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: false, due: true });
+      expect(await rest()).toEqual({ minutes: 200, walking: false });
+
+      await due();
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: false, due: false });
+      expect((await sql`select 1 from job where queue = ${queue} and name = 'due'`.execute(db)).rows).toHaveLength(1);
+    });
+
+    it('rests for six hours at most', async () => {
+      await kept(QUEUE_PRUNE_BATCH + 50);
+      await pruneQueueHistoryPage(db);
+      await sql`update system_metadata set value = value || jsonb_build_object('startedAt', now() - interval '2 days')
+        where key = ${cursor}`.execute(db);
+      await pruneQueueHistoryPage(db);
+      expect(await rest()).toEqual({ minutes: 360, walking: false });
+    });
+
+    it('reads from the oldest job again once the rest is over', async () => {
+      await kept(QUEUE_PRUNE_BATCH + 50);
+      await pruneQueueHistoryPage(db);
+      await pruneQueueHistoryPage(db);
+      await sql`update system_metadata set value = jsonb_build_object('restUntil', now() - interval '1 second')
+        where key = ${cursor}`.execute(db);
+      await due();
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: true, due: true });
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 1, fullPage: false, due: true });
+    });
+
+    it('does not rest after a pass that deleted one job in twenty or more', async () => {
+      await kept(QUEUE_PRUNE_BATCH);
+      await sql`insert into job(id, queue, name, data, state, "safeToRetry", "deadlineMs", "finishedAt")
+        select gen_random_uuid(), ${queue}, 'due', '{}', 'completed', true, 1, now() - interval '2 hours'
+        from generate_series(1, 20) n`.execute(db);
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 0, fullPage: true, due: true });
+      expect(await pruneQueueHistoryPage(db)).toEqual({ pruned: 20, fullPage: false, due: true });
+      expect(await rest()).toEqual({ minutes: null, walking: false });
+    });
+  });
+
   it('advances past an ineligible prefix with microsecond timestamps and revisits it after children disappear', async () => {
     const parents = QUEUE_PRUNE_BATCH * 3;
     await sql`insert into job(id,queue,name,data,state,"safeToRetry","deadlineMs","finishedAt")
@@ -346,6 +409,8 @@ describe('bounded PostgreSQL queue history', () => {
     expect(positions.size).toBe(3);
     expect(await pruneQueueHistory(db)).toBe(10);
     await sql`delete from job where queue=${queue} and name='child'`.execute(db);
+    // FL-2474: 10 deleted of 760 read, so the next pass waits; here the wait is over
+    await sql`update system_metadata set value = '{}' where key='frameleaf-queue-retention-cursor'`.execute(db);
     for (let page = 0; page < 3; page++) expect(await pruneQueueHistory(db)).toBe(QUEUE_PRUNE_BATCH);
     expect(await pruneQueueHistory(db)).toBe(0);
     expect((await sql`select id from job where queue=${queue}`.execute(db)).rows).toEqual([]);
