@@ -1,4 +1,5 @@
 import { Kysely } from 'kysely';
+import { randomUUID } from 'node:crypto';
 import { AssetLockReason, SyncEntityType, SyncRequestType } from 'src/enum.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ItemShareRepository } from 'src/repositories/item-share.repository.js';
@@ -91,7 +92,7 @@ it.each(['suppression', 'deletion'] as const)(
     await ctx.syncAckAll(auth, first);
     const target = await pets.create({ ownerId: auth.user.id, name: 'Merged' });
     // the target has no observations, so the merge plan reassigns the source's observation
-    await pets.mergeInto(auth.user.id, { sourceId: pet.id, targetId: target.id });
+    await pets.mergeInto(auth.user.id, { sourceIds: [pet.id], targetId: target.id });
     const merged = await ctx.syncStream(auth, types);
     expect(events(merged)).toContainEqual(
       expect.objectContaining({
@@ -115,11 +116,33 @@ it.each(['suppression', 'deletion'] as const)(
   },
 );
 
+it('sends a deleted pet and its answers again after an undo, with the time they were given (FL-2486)', async () => {
+  const { ctx, auth, pet, observation, pets } = await setup();
+  await ctx.syncAckAll(auth, await ctx.syncStream(auth, types));
+  const changeId = randomUUID();
+  await pets.delete(auth.user.id, pet.id, changeId);
+  await ctx.syncAckAll(auth, await ctx.syncStream(auth, types));
+
+  await pets.undoChange(auth.user.id, changeId);
+  const restored = await ctx.syncStream(auth, types);
+  expect(events(restored)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: SyncEntityType.PetV1, data: expect.objectContaining({ id: pet.id }) }),
+      expect.objectContaining({
+        type: SyncEntityType.PetObservationV1,
+        data: expect.objectContaining({ id: observation.id, petId: pet.id }),
+      }),
+    ]),
+  );
+  await ctx.syncAckAll(auth, restored);
+  await ctx.assertSyncIsComplete(auth, types);
+});
+
 it('retries a merge between reconciliation and preparation under a fresh generation', async () => {
   const { ctx, auth, pet, observation, pets, repo } = await setup();
   const [queued] = await repo.reconcile(auth, 'petObservation');
   const target = await pets.create({ ownerId: auth.user.id, name: 'Merge during delivery' });
-  await pets.mergeInto(auth.user.id, { sourceId: pet.id, targetId: target.id });
+  await pets.mergeInto(auth.user.id, { sourceIds: [pet.id], targetId: target.id });
   expect(await repo.prepare(auth, 'petObservation', queued.eventId)).toBeUndefined();
   const [fresh] = await repo.reconcile(auth, 'petObservation');
   expect(fresh.eventId).not.toBe(queued.eventId);

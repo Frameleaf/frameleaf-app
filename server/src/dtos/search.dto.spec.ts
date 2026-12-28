@@ -1,5 +1,12 @@
 import z from 'zod';
-import { LargeAssetSearchDto, MetadataSearchDto, SmartSearchDto, StatisticsSearchDto } from 'src/dtos/search.dto.js';
+import {
+  LargeAssetSearchDto,
+  MetadataSearchDto,
+  SearchDescriptionStatus,
+  SearchSensitivity,
+  SmartSearchDto,
+  StatisticsSearchDto,
+} from 'src/dtos/search.dto.js';
 import { AssetOrder, AssetType, ImageEnrichmentFilter, SearchOrderField } from 'src/enum.js';
 
 describe('search request shapes', () => {
@@ -18,6 +25,18 @@ describe('search request shapes', () => {
       filter: request.filter,
       query: 'video',
     });
+  });
+
+  it('takes each description and sensitivity state at most once over (FL-2484)', () => {
+    const accepts = (filter: object) => StatisticsSearchDto.schema.safeParse({ filter }).success;
+    for (const [field, states] of [
+      ['descriptionStatus', Object.values(SearchDescriptionStatus)],
+      ['sensitivity', Object.values(SearchSensitivity)],
+    ] as const) {
+      expect(accepts({ [field]: { any: states, none: states } })).toBe(true);
+      expect(accepts({ [field]: { any: [...states, states[0]] } })).toBe(false);
+      expect(accepts({ [field]: { none: [...states, states[0]] } })).toBe(false);
+    }
   });
 
   it('accepts pet ids as a structured filter condition and as the flat field, like person ids', () => {

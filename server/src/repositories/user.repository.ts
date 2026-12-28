@@ -12,6 +12,7 @@ import { AssetFileType, AssetStatus, AssetType, AssetVisibility, UserMetadataKey
 import { canRedeemImportedAccountClaim } from 'src/library-import/account-claim-policy.js';
 import { retryLockContention } from 'src/queue/catalogue.js';
 import { publicationDatabase, publicationTransaction } from 'src/queue/transaction.js';
+import { deletePetChanges, sweepOrphanedPetChanges } from 'src/repositories/internal/pet-changes.js';
 import { UTILITY_ACTIVITY_RETENTION_DAYS } from 'src/repositories/trash.repository.js';
 import { DB } from 'src/schema/index.js';
 import { UserGuardianTables } from 'src/schema/tables/user-guardian.table.js';
@@ -286,11 +287,12 @@ export class UserRepository {
     });
   }
 
-  /** Deletes preference history and utility activity rows belonging to `userId`. */
+  /** Deletes preference history, utility activity and pet changes (FL-2486) belonging to `userId`: none has a foreign key. */
   async deletePreferenceHistory(userId: string): Promise<boolean> {
     return this.db.transaction().execute(async (tx) => {
       await sql`DELETE FROM public.user_preference_history WHERE "userId" = ${userId}::uuid`.execute(tx);
       await sql`DELETE FROM public.utility_activity WHERE "userId" = ${userId}::uuid`.execute(tx);
+      await deletePetChanges(tx, userId);
       return true;
     });
   }
@@ -353,7 +355,7 @@ export class UserRepository {
         WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE "user".id = curation."ownerId")
       `.execute(tx);
 
-      let peopleAndPets = 0;
+      let peopleAndPets = await sweepOrphanedPetChanges(tx);
       const ownedAuxiliaryTables = [
         sql`public.face_correction`,
         sql`public.person_merge_verdict`,

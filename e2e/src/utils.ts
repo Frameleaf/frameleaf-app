@@ -500,7 +500,8 @@ const drainQueues = async (
   try {
     await ownedWait(
       'Resetting test database',
-      24_000,
+      // Under the 60 s hook limit. A cold CI machine still importing places needed more than 24 s.
+      45_000,
       async (outer) => {
         const { workContext, cleanupBudget } = createWorkBudgetContext(outer);
         const resetDb = new pg.Client({
@@ -935,7 +936,7 @@ export const utils = {
     await utils.drainQueues(
       (db, ctx) =>
         retryResetTransaction(ctx, async () => {
-          const lockTimeoutMs = Math.min(5000, ctx.remaining());
+          const lockTimeoutMs = Math.min(20_000, ctx.remaining());
           await db.query('BEGIN');
           try {
             const lockQuery = resetLockSettings(lockTimeoutMs);

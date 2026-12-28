@@ -1,5 +1,5 @@
 import { AlbumKind, AlbumUserRole, type AlbumTreeResponseDto } from '@frameleaf/sdk';
-import { fireEvent, screen, within } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import AlbumDirectory from '$lib/components/frameleaf/AlbumDirectory.svelte';
@@ -106,5 +106,13 @@ describe('the Albums page in Frameleaf 2.0 (FL-2485)', () => {
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Jamies photos”' }));
     await fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Download' }));
     expect(downloadArchive).toHaveBeenCalledExactlyOnceWith(expect.any(String), { albumIds: ['snow', 'jamies'] });
+  });
+
+  it('puts the bar away when the last chosen album leaves the page', async () => {
+    await show();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Select “Snow”' }));
+    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'Lake' } });
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
   });
 });
