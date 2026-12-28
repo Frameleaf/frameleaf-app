@@ -51,7 +51,9 @@ describe('notificationKind', () => {
     ['null', 'photos'],
     ['not json', 'photos'],
   ])('tells a comment in an album from new photos: %s is %s', (data, kind) => {
-    expect(notificationKind({ ...notice(NotificationType.AlbumUpdate), data })).toBe(kind);
+    // the API types `data` as an object, but it arrives as JSON text
+    const update = { ...notice(NotificationType.AlbumUpdate), data: data as unknown as object };
+    expect(notificationKind(update)).toBe(kind);
   });
 
   it('falls back to the level: finished work, something to look at, or plain information', () => {
