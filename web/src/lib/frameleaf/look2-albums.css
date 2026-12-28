@@ -598,6 +598,10 @@ button.fl2-al-twist {
   min-width: 0;
   height: 54px;
 
+  /* The cell clips, so the ring is drawn inside it. */
+  &:focus-visible {
+    outline-offset: -2px;
+  }
   > span:last-child {
     display: grid;
     min-width: 0;
@@ -683,6 +687,17 @@ button.fl2-al-twist {
   }
 }
 @media (max-width: 700px) {
+  .fl2-al-wide .fl2-al-line > a {
+    flex-wrap: wrap;
+    column-gap: var(--fl-space-2);
+    row-gap: 0;
+  }
+  .fl2-al-wide .fl2-al-line strong {
+    flex: 1;
+  }
+  .fl2-al-wide .fl2-al-line > a > span:not(.album-mark) {
+    flex-basis: 100%;
+  }
   .fl2-albums {
     padding-block: var(--fl-space-2) calc(var(--fl-space-16) * 2);
   }

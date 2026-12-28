@@ -395,3 +395,21 @@
     justify-content: center;
   }
 }
+
+/* The same logo as the app's top bar (look2-shell.css); on phones its mark alone. */
+:root[data-look='2'] .public-viewer .fl2-logo {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: 'Instrument Sans', var(--fl-family-ui);
+
+  path {
+    fill: var(--fl-brand-leaf);
+  }
+  text {
+    fill: var(--fl-text);
+  }
+}
+:root[data-look='2'] .public-viewer .pv-brand-mark .fl2-logo {
+  width: var(--fl-space-8);
+}

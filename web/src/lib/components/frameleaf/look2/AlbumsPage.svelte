@@ -295,7 +295,7 @@
       event.key.toLowerCase() === 'a' &&
       (event.metaKey || event.ctrlKey) &&
       !target?.closest('input:not([type=checkbox]), textarea, select, [contenteditable=true]') &&
-      !document.querySelector('dialog[open], [role="menu"]')
+      !document.querySelector('dialog[open], [role="menu"]:not([inert])')
     ) {
       event.preventDefault();
       page.toggleAll();

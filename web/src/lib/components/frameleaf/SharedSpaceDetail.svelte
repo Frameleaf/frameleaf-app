@@ -724,7 +724,7 @@
         <button
           type="button"
           class="action fl-control"
-          aria-pressed={panel === 'activity' || panel === 'comments'}
+          aria-pressed={panel === (look.isV2 ? 'comments' : 'activity')}
           aria-label={$t('frameleaf_spaces_activity_button', { values: { count: activityCount } })}
           onclick={() => choosePanel(look.isV2 ? 'comments' : 'activity')}
         >
@@ -762,7 +762,7 @@
             {$t('download')}
           </MenuItem>
           <MenuItem
-            checked={panel === 'activity' || panel === 'comments'}
+            checked={panel === (look.isV2 ? 'comments' : 'activity')}
             onSelect={() => choosePanel(look.isV2 ? 'comments' : 'activity')}
           >
             <Icon icon={mdiCommentTextOutline} size="18" />
