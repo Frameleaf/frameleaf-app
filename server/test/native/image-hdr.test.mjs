@@ -459,6 +459,17 @@ for (const [fixture, maximum] of [
   });
 }
 
+test('a real iPhone photo whose Display P3 reds sit just outside BT.2020 encodes at its full size', () => {
+  // Display P3 red is a hair outside BT.2020 (its blue is about -0.0012), so the linear conversion goes below zero
+  // for deep reds. The encoders refuse a negative pixel, which left such a photo with no HDR copies at all.
+  const input = readFileSync(new URL('./fixtures/apple-gain-map-iphone-ios17.heic', import.meta.url));
+  const image = codec.decodePaired(input, ...limits);
+  const values = new Float32Array(image.data.buffer, image.data.byteOffset, image.data.length / 4);
+  assert.ok(values.every((value) => value >= 0));
+  codec.encodePaired(image.data, image.width, image.height, image.gamut, ...limits, image.sdr, image.sdrGamut);
+  codec.encodeHeic(image.data, image.width, image.height, image.gamut, ...limits);
+});
+
 test('Apple primary container rotations and mirrors keep the gain map and SDR baseline aligned', () => {
   const original = readFileSync(new URL('./fixtures/apple-gain-map-p3.heic', import.meta.url));
   const base = codec.decodePaired(original, ...limits);
