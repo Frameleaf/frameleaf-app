@@ -1,5 +1,5 @@
 import type { PersonResponseDto } from '@frameleaf/sdk';
-import { render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { personRow } from '$lib/frameleaf/people-rows';
 import { deferredPromise } from '@test-data/deferred';
@@ -42,4 +42,17 @@ it('keeps the newest answer and the newest edit when an older answer arrives lat
   third.resolve(answer('Third'));
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(hero.props?.person.name).toBe('Edited');
+});
+
+it('says that somebody could not be read, and tries again', async () => {
+  const ada = peopleListItemFactory.build({ id: 'ada', name: 'Ada' });
+  hero.props = undefined;
+  sdkMock.getPerson.mockResolvedValue(personFactory.build({ id: 'ada', name: 'Ada' }));
+  sdkMock.getPersonStatistics.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ assets: 1 } as never);
+  render(PeopleInfo, { row: personRow(ada), pets: {} as never, onPersonChange: vi.fn(), onMergedAway: vi.fn() });
+
+  const error = await screen.findByTestId('frameleaf-inline-error');
+  await fireEvent.click(within(error).getByRole('button'));
+  await waitFor(() => expect(hero.props?.person.name).toBe('Ada'));
+  expect(screen.queryByTestId('frameleaf-inline-error')).toBeNull();
 });

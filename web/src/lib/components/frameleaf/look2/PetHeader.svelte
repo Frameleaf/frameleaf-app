@@ -72,6 +72,7 @@
         <PersonNameField
           person={pet}
           suggest={false}
+          maxLength={100}
           placeholder={$t('frameleaf_pets_add_a_name')}
           onCommit={(next) => {
             editing = false;

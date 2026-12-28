@@ -30,7 +30,6 @@ vi.mock('$lib/components/timeline/TimelineAssetViewer.svelte', async () => ({
   default: (await import('@test-data/frameleaf/EmptyStub.svelte')).default,
 }));
 vi.mock('$app/navigation', async (original) => ({ ...(await original<object>()), invalidateAll: vi.fn() }));
-vi.mock('$lib/frameleaf/filter-entity-names', () => ({ resolveEntityName: vi.fn().mockResolvedValue('Rex') }));
 
 const pet = {
   id: 'pet-1',
@@ -82,4 +81,13 @@ it('stays on the answers in 2.0 when the same pet is read again, as after an Und
   await view.rerender({ data: data({ id: 'pet-2' }) });
   await waitFor(async () => expect(await tab(en.photos)).toHaveAttribute('aria-selected', 'true'));
   isV2.mockRestore();
+});
+
+it('leaves the name of a pet out of a download once the pet is hidden', async () => {
+  const data = (change: object = {}) => ({ pet: { ...pet, ...change }, meta: { title: 'Rex' } }) as unknown as PageData;
+  const view = render(PetPage, { data: data() });
+  expect(screen.getByTestId('library-options').dataset.downloadName).toContain('Rex');
+
+  await view.rerender({ data: data({ isHidden: true }) });
+  expect(screen.getByTestId('library-options').dataset.downloadName).not.toContain('Rex');
 });

@@ -20,7 +20,8 @@
    */
   interface Props {
     person: Pick<PersonResponseDto, 'id' | 'name'>;
-    onAdded: (family: PersonRelationshipsResponseDto, message: string) => void;
+    /** `id` is who the family is of: the page may have moved on to somebody else. */
+    onAdded: (family: PersonRelationshipsResponseDto, message: string, id: string) => void;
     onClosed: () => void;
   }
 
@@ -41,11 +42,12 @@
     if (!chosen) {
       return;
     }
+    const { id, name } = person;
     busy = true;
     refusal = '';
     try {
       const family = await createPersonRelationship({
-        id: person.id,
+        id,
         personRelationshipCreateDto: {
           relatedPersonId: chosen.id,
           relation: relation as PersonRelationshipCreateDto['relation'],
@@ -56,10 +58,11 @@
         $t('frameleaf_people_family_added', {
           values: {
             name: chosen.name,
-            person: person.name,
+            person: name,
             relation: $t(`frameleaf_people_family_relation_inline_${relation}`),
           },
         }),
+        id,
       );
       open = false;
     } catch (error) {

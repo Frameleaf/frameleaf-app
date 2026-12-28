@@ -6,6 +6,7 @@
    * it as a whole-photo decision or removes it. Composed from the prototype's grouped list rows
    * (apple-style.css `.grouped`) with squircle photos, as the People correction history lists do.
    */
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
   import PetThumbnail from '$lib/components/frameleaf/pets/PetThumbnail.svelte';
   import { toastPetDecision } from '$lib/frameleaf/pet-undo';
@@ -125,6 +126,9 @@
     }
   };
 </script>
+
+<!-- An Undo gave a pet its photos back, or took them away: the answers changed with them. -->
+<OnEvents onPetsChange={({ photos }) => photos && void load(petId)} />
 
 <details class="decisions fl-continuous-corners" open={expanded || staleCount > 0} data-testid="pet-decisions">
   <summary>

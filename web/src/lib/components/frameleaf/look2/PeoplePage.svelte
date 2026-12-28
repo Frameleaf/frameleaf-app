@@ -457,7 +457,8 @@
           id: person.id,
           personCategoriesSetDto: { categoryIds: categoriesOf(person) },
         });
-        page?.changed({ ...person, categoryIds });
+        // Renamed or made a favorite while this was being saved: only the categories are from here.
+        page?.changed({ ...(byId.get(person.id)?.person ?? person), categoryIds });
       }
       toastManager.primary($t('frameleaf_person_categories_saved'));
       unpick(people.map(({ id }) => id));
@@ -529,6 +530,7 @@
     <PersonNameField
       person={row.pet}
       suggest={false}
+      maxLength={100}
       placeholder={$t('frameleaf_pets_add_a_name')}
       onCommit={(name) => rename(row, name)}
       onCancel={() => (editingId = undefined)}

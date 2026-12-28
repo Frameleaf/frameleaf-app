@@ -219,10 +219,13 @@
     {#if adding}
       <AddRelationshipDialog
         {person}
-        onAdded={(next, message) => {
+        onAdded={(next, message, id) => {
+          onFamilyRead?.(id, next);
+          if (id !== person.id) {
+            return;
+          }
           request++;
-          fetched = { id: person.id, family: next };
-          onFamilyRead?.(person.id, next);
+          fetched = { id, family: next };
           status = message;
         }}
         onClosed={() => (adding = false)}

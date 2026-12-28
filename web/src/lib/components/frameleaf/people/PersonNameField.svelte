@@ -25,11 +25,13 @@
     label?: string;
     /** Offer names already in use; a pet's name is not looked up among people. */
     suggest?: boolean;
+    /** The longest name the server takes; a pet's is shorter. */
+    maxLength?: number;
     onCommit: (name: string) => void;
     onCancel: () => void;
   }
 
-  let { person, placeholder, label, suggest = true, onCommit, onCancel }: Props = $props();
+  let { person, placeholder, label, suggest = true, maxLength = 120, onCommit, onCancel }: Props = $props();
 
   const SEARCH_DELAY = 200;
   const MAX_SUGGESTIONS = 6;
@@ -144,7 +146,7 @@
     aria-label={label ??
       $t('frameleaf_people_name_editor_label', { values: { name: person.name || $t('add_a_name') } })}
     placeholder={placeholder ?? $t('name')}
-    maxlength={120}
+    maxlength={maxLength}
     bind:value
     oninput={() => {
       active = -1;

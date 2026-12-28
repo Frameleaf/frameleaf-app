@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import PetHeader from '$lib/components/frameleaf/look2/PetHeader.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
   import FamilySection from '$lib/components/frameleaf/people/FamilySection.svelte';
   import PersonAbout from '$lib/components/frameleaf/people/PersonAbout.svelte';
@@ -32,11 +33,13 @@
 
   let person = $state.raw<PersonResponseDto>();
   let statistics = $state.raw<PersonStatisticsResponseDto>();
+  let failed = $state(false);
 
   // An answer from before the last question, or before a change made here, is old.
   let asked = 0;
   const load = async (id: string) => {
     const mine = ++asked;
+    failed = false;
     try {
       const answers = await Promise.all([getPerson({ id }), getPersonStatistics({ id })]);
       if (mine === asked) {
@@ -44,7 +47,10 @@
       }
     } catch (error) {
       if (mine === asked) {
-        handleError(error, $t('errors.something_went_wrong'));
+        failed = !person;
+        if (person) {
+          handleError(error, $t('errors.something_went_wrong'));
+        }
       }
     }
   };
@@ -84,6 +90,8 @@
     {/await}
   {/if}
   <FamilySection {person} />
+{:else if failed}
+  <InlineError message={$t('frameleaf_state_load_failed_body')} onRetry={() => load(row.id)} />
 {:else}
   <ListSkeleton rows={3} />
 {/if}

@@ -4,6 +4,7 @@
   import { isUnnamedPerson } from '$lib/frameleaf/people';
   import { categoryColour, personCategories } from '$lib/frameleaf/person-categories.svelte';
   import type { PeopleListItemDto } from '@frameleaf/sdk';
+  import { onDestroy } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { t } from 'svelte-i18n';
 
@@ -22,6 +23,9 @@
 
   const changes = new SvelteMap<string, boolean>();
   let busy = $state(false);
+  // `open` is shared with the dialog that came after this one.
+  let gone = false;
+  onDestroy(() => (gone = true));
 
   const having = (id: string) => people.filter(({ categoryIds }) => categoryIds?.includes(id)).length;
   const title = $derived(
@@ -43,7 +47,7 @@
       const saved = await onSave((person) =>
         ids.filter((id) => chosen.get(id) ?? person.categoryIds?.includes(id) ?? false),
       );
-      if (saved) {
+      if (saved && !gone) {
         open = false;
       }
     } finally {

@@ -10,7 +10,6 @@
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
-  import { resolveEntityName } from '$lib/frameleaf/filter-entity-names';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { petAgeInYears, speciesLabelKey } from '$lib/frameleaf/pets';
@@ -21,7 +20,6 @@
   import { AssetVisibility } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiEyeOffOutline } from '@mdi/js';
-  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 
@@ -35,9 +33,8 @@
    * accepted on the Pets page. Selection, the bulk actions, the filters and the viewer are the
    * Library's.
    *
-   * A download is named after the pet through the FL-45 `pet` name lookup, which returns nothing for
-   * a hidden or unnamed pet, so such a download falls back to the generic "Pet" rather than leaking a
-   * hidden name into a filename.
+   * A download is named after the pet; one of a hidden or unnamed pet falls back to the generic "Pet"
+   * rather than leaking a hidden name into a filename.
    */
   interface Props {
     data: PageData;
@@ -64,23 +61,7 @@
     tab = 'photos';
   });
 
-  let downloadName = $state<string | null>(null);
-  let namedFor = '';
-  $effect(() => {
-    const petId = pet.id;
-    untrack(() => {
-      if (petId === namedFor) {
-        return;
-      }
-      namedFor = petId;
-      downloadName = null;
-      void resolveEntityName('pet', petId).then((resolved) => {
-        if (petId === pet.id) {
-          downloadName = resolved;
-        }
-      });
-    });
-  });
+  const downloadName = $derived(pet.isHidden ? null : pet.name);
 
   const handleEscape = async () => {
     if (librarySession.selection.length > 0) {

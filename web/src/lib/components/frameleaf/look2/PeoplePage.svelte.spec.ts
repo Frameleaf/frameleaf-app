@@ -92,6 +92,7 @@ beforeEach(() => {
   view.isAdvanced = false;
   turnTo('/people');
   personCategories.list = [];
+  personCategories.loaded = false;
   authManager.setUser(userAdminFactory.build());
   sdkMock.getAllPets.mockResolvedValue([rex]);
   sdkMock.getPetCandidates.mockResolvedValue({ candidates: [], recognitionAvailable: false } as never);
@@ -265,5 +266,39 @@ describe('People and Pets in Frameleaf 2.0', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'close' }), { detail: 2 });
     expect(goto).toHaveBeenCalledWith(expect.stringContaining('/people/Ada'));
     expect(screen.getByRole('button', { name: 'close' })).toBeInTheDocument();
+  });
+
+  it('keeps what changed while categories were saved, and the dialog opened since', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    personCategories.list = [{ id: 'family', name: 'Family' }] as never;
+    personCategories.loaded = true;
+    const saved = deferredPromise<{ categoryIds: string[] }>();
+    sdkMock.setPersonCategories.mockReturnValue(saved.promise as never);
+    const page = tools([person('Ada'), person('Bo')]);
+    render(PeoplePage, { page });
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    const openFor = async (id: string) => {
+      await fireEvent.contextMenu(card(id), { clientX: 20, clientY: 20 });
+      await fireEvent.click(await screen.findByRole('menuitem', { name: /categor/i }));
+    };
+    const button = (name: string) => screen.getByRole('button', { name, hidden: true });
+    await openFor('Ada');
+    await fireEvent.click(await screen.findByRole('checkbox', { name: 'Family', hidden: true }));
+    await fireEvent.click(button('save'));
+    await fireEvent.click(button('cancel'));
+    await openFor('Bo');
+    await waitFor(() => expect(button('save')).toBeDisabled());
+
+    page.people = page.people.map((item) => (item.id === 'Ada' ? { ...item, isFavorite: true } : item));
+    saved.resolve({ categoryIds: ['family'] });
+    await waitFor(() =>
+      expect(page.changed).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'Ada', isFavorite: true, categoryIds: ['family'] }),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(button('save')).toBeInTheDocument();
   });
 });
