@@ -7,7 +7,6 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
-  import CorrectionHistoryPanel from '$lib/components/frameleaf/people/CorrectionHistoryPanel.svelte';
   import FeaturedPhotoDialog from '$lib/components/frameleaf/people/FeaturedPhotoDialog.svelte';
   import FixMatchPanel from '$lib/components/frameleaf/people/FixMatchPanel.svelte';
   import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
@@ -446,15 +445,17 @@
     footerLink={groupsLink}
   />
 {:else if recognition === 'history'}
-  <CorrectionHistoryPanel
-    {person}
-    {onOpenAsset}
-    onChanged={announceFaceChanges}
-    close={() => (recognition = undefined)}
-    title={$t('frameleaf_people_fix_recognition')}
-    tabs={recognitionTabs}
-    footerLink={groupsLink}
-  />
+  {#await import('$lib/components/frameleaf/people/CorrectionHistoryPanel.svelte') then { default: CorrectionHistoryPanel }}
+    <CorrectionHistoryPanel
+      {person}
+      {onOpenAsset}
+      onChanged={announceFaceChanges}
+      close={() => (recognition = undefined)}
+      title={$t('frameleaf_people_fix_recognition')}
+      tabs={recognitionTabs}
+      footerLink={groupsLink}
+    />
+  {/await}
 {/if}
 
 <style>
