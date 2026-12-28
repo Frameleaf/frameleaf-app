@@ -8,11 +8,44 @@ import {
   type RequestOpts,
 } from '../../runtime.js';
 import type {
+  MapAttractionResponseDto,
   MapClusterListResponseDto,
+  MapHighlightsResponseDto,
   MapMarkerResponseDto,
+  MapOutlineListResponseDto,
+  MapPlaceResponseDto,
   MapReverseGeocodeResponseDto,
   MapStatisticsResponseDto,
+  MapThenAndNowResponseDto,
 } from '../types.js';
+
+/** Retrieve attractions close by */
+export function getMapAttractions({
+  city, country, landmarkId, name, namedPlaceId, state, take,
+}: {
+  city?: string;
+  country?: string;
+  landmarkId?: string;
+  name?: string;
+  namedPlaceId?: string;
+  state?: string;
+  take?: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MapAttractionResponseDto[];
+  }>(`/map/attractions${encodeQuery({
+      city,
+      country,
+      landmarkId,
+      name,
+      namedPlaceId,
+      state,
+      take,
+    })}`, {
+    ...opts,
+  }));
+}
 
 /** Retrieve map clusters */
 export function getMapClusters({
@@ -48,6 +81,16 @@ export function getMapClusters({
   }));
 }
 
+/** Retrieve place highlights */
+export function getMapHighlights(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MapHighlightsResponseDto;
+  }>("/map/highlights", {
+    ...opts,
+  }));
+}
+
 /** Retrieve map markers */
 export function getMapMarkers({
   east, fileCreatedAfter, fileCreatedBefore, isArchived, isFavorite, north, skip, south, take, west, withSharedAlbums,
@@ -79,6 +122,54 @@ export function getMapMarkers({
       take,
       west,
       withSharedAlbums,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Retrieve park and attraction outlines */
+export function getMapOutlines({
+  east, north, south, west, zoom,
+}: {
+  east: number;
+  north: number;
+  south: number;
+  west: number;
+  zoom: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MapOutlineListResponseDto;
+  }>(`/map/outlines${encodeQuery({
+      east,
+      north,
+      south,
+      west,
+      zoom,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Retrieve one place */
+export function getMapPlace({
+  city, country, landmarkId, namedPlaceId, state,
+}: {
+  city?: string;
+  country?: string;
+  landmarkId?: string;
+  namedPlaceId?: string;
+  state?: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MapPlaceResponseDto;
+  }>(`/map/place${encodeQuery({
+      city,
+      country,
+      landmarkId,
+      namedPlaceId,
+      state,
     })}`, {
     ...opts,
   }));
@@ -121,6 +212,32 @@ export function getMapStatistics({
       isArchived,
       isFavorite,
       withSharedAlbums,
+    })}`, {
+    ...opts,
+  }));
+}
+
+/** Retrieve photos of the same spot years apart */
+export function getMapThenAndNow({
+  city, country, landmarkId, namedPlaceId, state, take,
+}: {
+  city?: string;
+  country?: string;
+  landmarkId?: string;
+  namedPlaceId?: string;
+  state?: string;
+  take?: number;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MapThenAndNowResponseDto[];
+  }>(`/map/then-and-now${encodeQuery({
+      city,
+      country,
+      landmarkId,
+      namedPlaceId,
+      state,
+      take,
     })}`, {
     ...opts,
   }));
