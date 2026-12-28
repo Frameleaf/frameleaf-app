@@ -30,7 +30,7 @@ import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { AssetDevelopService, developImportStagingFolder } from 'src/services/asset-develop.service.js';
-import { checkAccess, requireAccess } from 'src/utils/access.js';
+import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
 import { batchExportName, matchBatchReturns } from 'src/utils/develop-batch.js';
 import { lockedViewerOf } from 'src/utils/file.js';
 import {
@@ -112,7 +112,24 @@ export class DevelopBatchService {
     return this.getItem(auth, id, itemId);
   }
   async list(auth: AuthDto, cursor?: string) {
-    return this.repository.list(auth.user.id, cursor);
+    const page = await this.repository.list(auth.user.id, cursor);
+    const names = await this.albumNames(
+      auth,
+      page.items.map(({ id }) => id),
+    );
+    return {
+      ...page,
+      items: page.items.map((item) => {
+        const albumName = names.get(item.id);
+        return albumName ? { ...item, albumName } : item;
+      }),
+    };
+  }
+
+  /** An album's name is only for those who may read albums. */
+  private albumNames(auth: AuthDto, ids: string[]) {
+    const allowed = !auth.apiKey || isGranted({ requested: [Permission.AlbumRead], current: auth.apiKey.permissions });
+    return allowed ? this.repository.albumNames(auth.user.id, ids) : Promise.resolve(new Map<string, string>());
   }
   async get(auth: AuthDto, id: string): Promise<DevelopBatchResponseDto & { includeSidecars: boolean }> {
     const batch = await this.repository.get(auth.user.id, id);
@@ -151,7 +168,8 @@ export class DevelopBatchService {
             returns: [],
           },
     );
-    return { ...batch, items };
+    const albumName = (await this.albumNames(auth, [id])).get(id);
+    return { ...batch, ...(albumName && { albumName }), items };
   }
   private async getItem(auth: AuthDto, id: string, itemId: string) {
     const batch = await this.repository.get(auth.user.id, id, itemId);

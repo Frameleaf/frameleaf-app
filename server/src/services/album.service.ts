@@ -1335,6 +1335,7 @@ export class AlbumService extends BaseService {
       await this.eventRepository.emit('AlbumInvite', {
         id: created.id,
         userId: member.userId,
+        senderId: auth.user.id,
         senderName: auth.user.name,
       });
     }
@@ -2181,6 +2182,7 @@ export class AlbumService extends BaseService {
         await this.eventRepository.emit('AlbumInvite', {
           id,
           userId: candidate.userId,
+          senderId: auth.user.id,
           senderName: auth.user.name,
         });
       }
@@ -2378,7 +2380,7 @@ export class AlbumService extends BaseService {
     }
     const userIds = album.albumUsers.map(({ user }) => user.id);
     const recipientIds = userIds.filter((userId) => userId !== auth.user.id);
-    return { id: album.id, userIds, recipientIds, senderName: auth.user.name };
+    return { id: album.id, userIds, recipientIds, senderId: auth.user.id, senderName: auth.user.name };
   }
 
   async recordSpaceAssets(

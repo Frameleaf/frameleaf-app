@@ -1,10 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { validate as isUUID } from 'uuid';
 import type { MapAlbumDto } from 'src/dtos/album.dto.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { SystemConfigSmtpDto } from 'src/dtos/config.dto.js';
 import type {
   NotificationDeleteAllDto,
   NotificationDto,
+  NotificationRestoreDto,
   NotificationSearchDto,
   NotificationUpdateAllDto,
   NotificationUpdateDto,
@@ -18,6 +20,7 @@ import { JOBS_WITH_SENSITIVE_DATA } from 'src/constants.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { mapNotification, mapNotificationSummary } from 'src/dtos/notification.dto.js';
+import { mapMember } from 'src/dtos/user.dto.js';
 import { emailLocale, emailText } from 'src/emails/components/email-locale.js';
 import {
   AlbumKind,
@@ -32,6 +35,7 @@ import {
 } from 'src/enum.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { isGranted } from 'src/utils/access.js';
 import { getFilenameExtension } from 'src/utils/file.js';
 import { hasHiddenContentFilter } from 'src/utils/hidden-content.js';
 import {
@@ -50,13 +54,41 @@ import { isSharedSpace } from 'src/utils/shared-space.js';
 /** The notice, and its dedupe key, for a library data snapshot that didn't finish (FL-657). */
 const LIBRARY_SNAPSHOT_FAILED = 'library-snapshot-failed';
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** FL-2491: a notification shows this many photos, chosen from the newest candidates the receiver may see. */
+const PHOTOS_SHOWN = 4;
+const PHOTO_CANDIDATES = 24;
+const DETAILED_NOTIFICATIONS = 200;
 const SESSION_DELETE_NOTIFY_DELAY_MS = 500;
 const SESSION_DELETE_DISCONNECT_DELAY_MS = 1500;
 const ALBUM_THUMBNAIL_CID = 'album-thumbnail';
 
 /** FL-1972: when each automation last emailed its owner, by `<userId>:<workflowId>`. */
 const automationEmailSentAt = new Map<string, number>();
+
+/** FL-2491: what a notification is about, from its stored data (an object, or JSON text in older handlers). */
+const notificationFacts = ({ data }: NotificationDto) => {
+  let value: unknown = data;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = undefined;
+    }
+  }
+  const facts = (value ?? {}) as Record<string, unknown>;
+  const id = (key: string) => {
+    const found = facts[key];
+    return typeof found === 'string' && isUUID(found) ? found : undefined;
+  };
+  return {
+    albumId: id('albumId'),
+    activityId: id('activityId'),
+    senderId: id('senderId') ?? id('ownerId'),
+    count: typeof facts.count === 'number' ? facts.count : undefined,
+  };
+};
 
 const isLegacyUnboundAlbumEmail = (payload: JobOf<JobName.SendMail>): boolean =>
   !payload.albumMailContext &&
@@ -120,7 +152,10 @@ export class NotificationService extends BaseService {
 
   async search(auth: AuthDto, query: NotificationSearchDto): Promise<NotificationDto[]> {
     const records = await this.notificationRepository.search(auth.user.id, query);
-    return records.map((record) => mapNotificationSummary(record));
+    return this.withDetails(
+      auth,
+      records.map((record) => mapNotificationSummary(record)),
+    );
   }
 
   async updateAll(auth: AuthDto, payload: NotificationUpdateAllDto): Promise<void> {
@@ -133,19 +168,124 @@ export class NotificationService extends BaseService {
     await this.notificationRepository.deleteAll(payload.ids);
   }
 
+  /** FL-2491: Undo after dismissing. */
+  async restore(auth: AuthDto, payload: NotificationRestoreDto): Promise<void> {
+    await this.requireAccess({ auth, ids: payload.ids, permission: Permission.NotificationUpdate });
+    await this.notificationRepository.restoreAll(payload.ids);
+  }
+
   async get(auth: AuthDto, notificationId: string) {
     await this.requireAccess({ auth, ids: [notificationId], permission: Permission.NotificationRead });
     const record = await this.notificationRepository.get(notificationId);
     if (!record) {
       throw new BadRequestException('Notification not found');
     }
-    return mapNotification(record);
+    const [detailed] = await this.withDetails(auth, [mapNotification(record)]);
+    return detailed;
   }
 
   async update(auth: AuthDto, notificationId: string, payload: NotificationUpdateDto) {
     await this.requireAccess({ auth, ids: [notificationId], permission: Permission.NotificationUpdate });
     const updated = await this.notificationRepository.update(notificationId, { readAt: payload.readAt });
-    return mapNotificationSummary(updated);
+    const [detailed] = await this.withDetails(auth, [mapNotificationSummary(updated)]);
+    return detailed;
+  }
+
+  /**
+   * FL-2491: who a notification is from, a few photos and the words of a mention. Worked out each time it is read, so a
+   * photo locked, hidden or taken out of the album since, or a comment since deleted, is never shown. Locked and hidden
+   * photos are left out in an unlocked session too: a notification is read over somebody's shoulder.
+   */
+  private async withDetails(auth: AuthDto, notifications: NotificationDto[]): Promise<NotificationDto[]> {
+    const may = (permission: Permission) =>
+      !auth.apiKey || isGranted({ requested: [permission], current: auth.apiKey.permissions });
+    // ponytail: the newest ones only; older read notifications keep their plain words
+    const facts = new Map(
+      notifications.slice(0, DETAILED_NOTIFICATIONS).map((item) => [item.id, notificationFacts(item)]),
+    );
+    const all = [...facts.values()];
+    const albumIds = new Set(all.flatMap(({ albumId }) => albumId ?? []));
+    if (all.every((fact) => !fact.albumId && !fact.senderId)) {
+      return notifications;
+    }
+
+    const receiver: AuthDto = { user: auth.user };
+    const albums = await this.checkAccess({ auth: receiver, permission: Permission.AlbumRead, ids: albumIds });
+    const activityIds = all.flatMap(({ activityId }) => activityId ?? []);
+    const comments = new Map(
+      (activityIds.length > 0 ? await this.notificationRepository.getComments(activityIds) : [])
+        .filter(({ albumId }) => albums.has(albumId))
+        .map((comment) => [comment.id, comment]),
+    );
+    const candidates = await this.notificationRepository.getPhotoCandidates(
+      auth.user.id,
+      notifications.flatMap(({ id, type, createdAt }) => {
+        const fact = facts.get(id);
+        if (!fact || fact.activityId || (fact.albumId && !albums.has(fact.albumId))) {
+          return [];
+        }
+        const until = new Date(createdAt);
+        const window = { until, limit: PHOTO_CANDIDATES };
+        if (type === NotificationType.ItemShare) {
+          const since = new Date(until.getTime() - MINUTE_MS);
+          const limit = Math.min(PHOTO_CANDIDATES, fact.count ?? PHOTO_CANDIDATES);
+          return fact.senderId ? [{ ...window, id, ownerId: fact.senderId, since, limit }] : [];
+        }
+        if (!fact.albumId) {
+          return [];
+        }
+        // an invitation shows the album; "new photos" only what is new
+        const since = type === NotificationType.AlbumInvite ? new Date(0) : new Date(until.getTime() - HOUR_MS);
+        return [{ ...window, id, albumId: fact.albumId, since }];
+      }),
+    );
+    const visible = await this.visiblePhotos(receiver, [
+      ...[...candidates.values()].flat(),
+      ...[...comments.values()].flatMap(({ assetId }) => assetId ?? []),
+    ]);
+    const senderIds = new Set([
+      ...all.flatMap(({ senderId }) => senderId ?? []),
+      ...[...comments.values()].flatMap(({ userId }) => userId ?? []),
+    ]);
+    const senders = new Map(
+      (may(Permission.UserRead) && senderIds.size > 0
+        ? await this.notificationRepository.getSenders([...senderIds])
+        : []
+      ).map((user) => [user.id, mapMember(user)]),
+    );
+
+    return notifications.map((item) => {
+      const fact = facts.get(item.id);
+      if (!fact) {
+        return item;
+      }
+      const found = fact.activityId ? comments.get(fact.activityId) : undefined;
+      // what is said about a photo the receiver may not see is not shown either
+      const comment = found && (!found.assetId || visible.has(found.assetId)) ? found : undefined;
+      const from = senders.get(found?.userId ?? fact.senderId ?? '');
+      const photos = comment?.assetId ? [comment.assetId] : (candidates.get(item.id) ?? []);
+      const assetIds = photos.filter((id) => visible.has(id)).slice(0, PHOTOS_SHOWN);
+      return {
+        ...item,
+        ...(from && { from }),
+        ...(assetIds.length > 0 && may(Permission.AssetRead) && { assetIds }),
+        ...(comment?.comment && may(Permission.ActivityRead) && { comment: comment.comment }),
+      };
+    });
+  }
+
+  private async visiblePhotos(receiver: AuthDto, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const viewable = await this.checkAccess({ auth: receiver, permission: Permission.AssetView, ids });
+    const metadata = await this.userRepository.getMetadata(receiver.user.id);
+    const hiddenContent = await this.getEmailHiddenContentFilter({ id: receiver.user.id, metadata });
+    const hidden = await this.assetRepository.getHiddenContentAssetIds([...viewable], {
+      hiddenContent,
+      othersRulesViewerId: receiver.user.id,
+    });
+    return viewable.difference(hidden);
   }
 
   async delete(auth: AuthDto, notificationId: string): Promise<void> {
@@ -367,7 +507,7 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'AlbumUpdate' })
-  async onAlbumUpdate({ id, userIds, recipientIds, senderName }: ArgOf<'AlbumUpdate'>): Promise<void> {
+  async onAlbumUpdate({ id, userIds, recipientIds, senderId, senderName }: ArgOf<'AlbumUpdate'>): Promise<void> {
     for (const memberId of userIds) {
       this.websocketRepository.clientSend('on_album_update', memberId, id);
     }
@@ -379,6 +519,7 @@ export class NotificationService extends BaseService {
         data: {
           id,
           recipientId,
+          senderId,
           senderName,
           delay: NotificationService.albumUpdateEmailDelayMs,
         },
@@ -448,10 +589,10 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'AlbumInvite' })
-  async onAlbumInvite({ id, userId, senderName }: ArgOf<'AlbumInvite'>): Promise<void> {
+  async onAlbumInvite({ id, userId, senderId, senderName }: ArgOf<'AlbumInvite'>): Promise<void> {
     await this.jobRepository.queue({
       name: JobName.NotifyAlbumInvite,
-      data: { id, recipientId: userId, senderName },
+      data: { id, recipientId: userId, senderId, senderName },
     });
   }
 
@@ -531,7 +672,12 @@ export class NotificationService extends BaseService {
   }
 
   @OnEvent({ name: 'ClusterGroupRequest' })
-  async onClusterGroupRequest({ clusterGroupId, userId, senderName }: ArgOf<'ClusterGroupRequest'>): Promise<void> {
+  async onClusterGroupRequest({
+    clusterGroupId,
+    userId,
+    senderId,
+    senderName,
+  }: ArgOf<'ClusterGroupRequest'>): Promise<void> {
     const copy = await this.localText(
       userId,
       { version: 1, key: 'cluster-request', args: { senderName } },
@@ -542,7 +688,7 @@ export class NotificationService extends BaseService {
       type: NotificationType.ClusterGroupRequest,
       level: NotificationLevel.Info,
       ...copy,
-      data: JSON.stringify({ clusterGroupId }),
+      data: JSON.stringify({ clusterGroupId, senderId }),
     });
 
     this.websocketRepository.clientSend('on_notification', userId, mapNotification(created));
@@ -830,34 +976,43 @@ export class NotificationService extends BaseService {
   }
 
   @OnJob({ name: JobName.NotifyAlbumInvite, queue: QueueName.Notification })
-  async handleAlbumInvite({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumInvite>): Promise<JobStatus> {
+  async handleAlbumInvite({
+    id,
+    recipientId,
+    senderId,
+    senderName,
+  }: JobOf<JobName.NotifyAlbumInvite>): Promise<JobStatus> {
     return this.deliverAlbumNotification(
       { albumId: id, recipientId, senderName, kind: 'invite' },
       NotificationType.AlbumInvite,
-      senderName,
+      { senderId, senderName },
     );
   }
 
   @OnJob({ name: JobName.NotifyAlbumUpdate, queue: QueueName.Notification })
-  async handleAlbumUpdate({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumUpdate>): Promise<JobStatus> {
-    return this.deliverAlbumNotification(
-      { albumId: id, recipientId, kind: 'update' },
-      NotificationType.AlbumUpdate,
+  async handleAlbumUpdate({
+    id,
+    recipientId,
+    senderId,
+    senderName,
+  }: JobOf<JobName.NotifyAlbumUpdate>): Promise<JobStatus> {
+    return this.deliverAlbumNotification({ albumId: id, recipientId, kind: 'update' }, NotificationType.AlbumUpdate, {
+      senderId,
       senderName,
-    );
+    });
   }
 
   private async deliverAlbumNotification(
     context: NonNullable<IEmailJob['albumMailContext']>,
     type: NotificationType.AlbumInvite | NotificationType.AlbumUpdate,
-    senderName?: string,
+    sender: { senderId?: string; senderName?: string },
   ): Promise<JobStatus> {
     const resolved = await this.getCurrentAlbumNotification(context);
     if (!resolved) {
       return JobStatus.Skipped;
     }
 
-    await this.sendAlbumLocalNotification(resolved.album, context.recipientId, type, senderName);
+    await this.sendAlbumLocalNotification(resolved.album, context.recipientId, type, sender);
     const emailPayload = await this.prepareAlbumNotificationEmail(context);
     if (!emailPayload || !(await this.isAlbumEmailCurrent(emailPayload))) {
       return JobStatus.Skipped;
@@ -1104,7 +1259,7 @@ export class NotificationService extends BaseService {
     album: MapAlbumDto,
     recipientId: string,
     notificationType: NotificationType.AlbumInvite | NotificationType.AlbumUpdate,
-    senderName?: string,
+    { senderId, senderName }: { senderId?: string; senderName?: string },
   ): Promise<void> {
     const isInvite = notificationType === NotificationType.AlbumInvite;
     const isSpace = album.kind === AlbumKind.Space;
@@ -1117,7 +1272,7 @@ export class NotificationService extends BaseService {
       level: isInvite ? NotificationLevel.Success : NotificationLevel.Info,
       ...localized,
       // FL-2320: `space` sends a click to the space (and its invitation), not to the album page it cannot open yet
-      data: JSON.stringify(isSpace ? { albumId: album.id, space: true } : { albumId: album.id }),
+      data: JSON.stringify({ albumId: album.id, ...(isSpace && { space: true }), senderId }),
     });
 
     this.websocketRepository.clientSend('on_notification', recipientId, mapNotification(created));

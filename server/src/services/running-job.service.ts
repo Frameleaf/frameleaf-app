@@ -2,19 +2,20 @@ import { Injectable } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { JobRunResponseDto, mapJobRun } from 'src/dtos/job-run.dto.js';
 import { mapMemoryExport } from 'src/dtos/memory.dto.js';
-import { QueueRunDto, RunningJobsResponseDto } from 'src/dtos/running-job.dto.js';
+import { QueueRunDto, RunningJobsResponseDto, SpokenWordsWorkDto } from 'src/dtos/running-job.dto.js';
 import { MemoryExportStatus, Permission, QueueName, SystemMetadataKey } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MemoryRepository } from 'src/repositories/memory.repository.js';
+import { SpeechRepository, SpokenWordsCounts } from 'src/repositories/speech.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { MediaOperationService } from 'src/services/media-operation.service.js';
 import { QUEUE_FEATURES } from 'src/services/queue.service.js';
 import { isGranted } from 'src/utils/access.js';
 import { UNPAUSABLE_QUEUES, isAllWorkPaused } from 'src/utils/attention.js';
 import { getConfig } from 'src/utils/config.js';
-import { quietHoursHolds } from 'src/utils/overnight.js';
+import { PausableWork, SPOKEN_WORDS_WORK, quietHoursHolds } from 'src/utils/overnight.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 
 /** The panel shows what is happening now; a longer backlog is on the Activity page. */
@@ -45,7 +46,10 @@ const unavailableQueue = (name: QueueName): QueueRunDto => ({
   noDispatchBacklog: false,
 });
 
-type QueueRuns = { queues: QueueRunDto[]; allPaused: boolean };
+type QueueRuns = { queues: QueueRunDto[]; allPaused: boolean; spokenWords?: SpokenWordsWorkDto };
+
+/** The spoken words counts look through every account's videos, so a summary polled every few seconds reuses them. */
+const SPOKEN_WORDS_COUNTS_MS = 15_000;
 
 /**
  * The one summary the notifications panel polls (FL-104, owner request September 23, 2026; FL-72).
@@ -63,6 +67,7 @@ type QueueRuns = { queues: QueueRunDto[]; allPaused: boolean };
 @Injectable()
 export class RunningJobService {
   private queueRunsInFlight?: Promise<QueueRuns>;
+  private spokenWordsCounts?: { at: number; counts: SpokenWordsCounts | null };
 
   constructor(
     private logger: LoggingRepository,
@@ -71,6 +76,7 @@ export class RunningJobService {
     private memoryRepository: MemoryRepository,
     private configRepository: ConfigRepository,
     private systemMetadataRepository: SystemMetadataRepository,
+    private speechRepository: SpeechRepository,
   ) {
     this.logger.setContext(RunningJobService.name);
   }
@@ -94,6 +100,7 @@ export class RunningJobService {
       memoryExports: memoryExports.map((run) => mapMemoryExport(run)),
       queues: work?.queues ?? [],
       ...(work && { allPaused: work.allPaused }),
+      ...(work?.spokenWords && { spokenWords: work.spokenWords }),
       canManageQueues,
       canReadJobRuns,
       durableRuns: durable.runs,
@@ -146,13 +153,38 @@ export class RunningJobService {
     return {
       queues: runs.filter((run): run is QueueRunDto => run !== null),
       allPaused: !!paused && isAllWorkPaused(paused),
+      spokenWords: await this.getSpokenWords(paused, holds),
     };
+  }
+
+  /** FL-2491: finding spoken words for everybody on this server, as counts. Absent while nobody uses it. */
+  private async getSpokenWords(
+    paused: Set<string> | undefined,
+    holds: Map<PausableWork, string | null>,
+  ): Promise<SpokenWordsWorkDto | undefined> {
+    try {
+      if (!this.spokenWordsCounts || Date.now() - this.spokenWordsCounts.at >= SPOKEN_WORDS_COUNTS_MS) {
+        this.spokenWordsCounts = { at: Date.now(), counts: await this.speechRepository.serverCounts() };
+      }
+      const { counts } = this.spokenWordsCounts;
+      if (!counts) {
+        return;
+      }
+      const held = holds.has(SPOKEN_WORDS_WORK) && !!(await this.jobRepository.getQueueSchedule(SPOKEN_WORDS_WORK));
+      return {
+        ...counts,
+        isPaused: paused?.has(SPOKEN_WORDS_WORK) ?? false,
+        ...(held && { heldForNight: true, resumesAt: holds.get(SPOKEN_WORDS_WORK) ?? null }),
+      };
+    } catch {
+      this.logger.warn('Unable to read spoken words for the running-jobs summary');
+    }
   }
 
   private async getQueueRun(
     name: QueueName,
     paused: Set<string> | undefined,
-    holds: Map<QueueName, string | null>,
+    holds: Map<PausableWork, string | null>,
     featureOff: (name: string) => boolean,
   ): Promise<QueueRunDto | null> {
     if (!paused) {
@@ -210,7 +242,7 @@ export class RunningJobService {
    * FL-711: the queues quiet hours saved for the overnight window. Activity says these as waiting
    * for tonight, not as paused until someone starts them again. A failed read only loses the wording.
    */
-  private async getQuietHoursHolds(): Promise<Map<QueueName, string | null>> {
+  private async getQuietHoursHolds(): Promise<Map<PausableWork, string | null>> {
     try {
       const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
       if (!overnight?.quiet?.holding?.length) {

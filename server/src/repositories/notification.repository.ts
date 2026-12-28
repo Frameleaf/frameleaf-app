@@ -7,6 +7,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { NotificationSearchDto } from 'src/dtos/notification.dto.js';
 import { DB } from 'src/schema/index.js';
 import { NotificationTable } from 'src/schema/tables/notification.table.js';
+import { anyUuid } from 'src/utils/database.js';
 
 const SOFT_DELETE_RETENTION_DAYS = 3;
 const READ_AFTER_GRACE_DAYS = 2;
@@ -128,5 +129,58 @@ export class NotificationRepository {
       .set({ deletedAt: DateTime.now().toJSDate() })
       .where('id', 'in', ids)
       .execute();
+  }
+
+  /** Brings deleted notifications back, until `cleanup` removes them for good. */
+  async restoreAll(ids: string[]) {
+    await this.db.updateTable('notification').set({ deletedAt: null }).where('id', 'in', ids).execute();
+  }
+
+  /** FL-2491: the people notifications are from. Deleted accounts are left out. */
+  getSenders(ids: string[]) {
+    return this.db
+      .selectFrom('user')
+      .select(columns.user)
+      .where('id', '=', anyUuid(ids))
+      .where('deletedAt', 'is', null)
+      .execute();
+  }
+
+  /** FL-2491: the comments mentions and replies are about, as they read now. */
+  getComments(ids: string[]) {
+    return this.db
+      .selectFrom('activity')
+      .select(['id', 'albumId', 'assetId', 'userId', 'comment'])
+      .where('id', '=', anyUuid(ids))
+      .where('comment', 'is not', null)
+      .execute();
+  }
+
+  /**
+   * FL-2491: the newest photos of an album, or shared by a person, when each notification was made. Candidates only:
+   * the caller still checks which of them the receiver may see. The receiver's own photos are not news to them.
+   */
+  async getPhotoCandidates(
+    userId: string,
+    sources: { id: string; albumId?: string; ownerId?: string; since: Date; until: Date; limit: number }[],
+  ): Promise<Map<string, string[]>> {
+    if (sources.length === 0) {
+      return new Map();
+    }
+    const { rows } = await sql<{ id: string; assetIds: string[] }>`
+      select n.id, array(
+        select p."assetId" from (
+          select aa."assetId", aa."createdAt" from album_asset aa where aa."albumId" = n."albumId"
+          union all
+          select s."assetId", s."createdAt" from asset_user_share s
+            where s."ownerId" = n."ownerId" and s."sharedWithId" = ${userId}::uuid
+        ) p join asset a on a.id = p."assetId"
+        where p."createdAt" between n.since and n.until and a."ownerId" <> ${userId}::uuid and a."deletedAt" is null
+        order by p."createdAt" desc, p."assetId" limit n."limit") as "assetIds"
+      from jsonb_to_recordset(${JSON.stringify(sources)}::jsonb)
+        as n(id uuid, "albumId" uuid, "ownerId" uuid, since timestamptz, until timestamptz, "limit" int)`.execute(
+      this.db,
+    );
+    return new Map(rows.map((row) => [row.id, row.assetIds]));
   }
 }

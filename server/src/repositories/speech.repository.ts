@@ -38,6 +38,7 @@ import {
 } from 'src/utils/speech.js';
 
 export type SpeechSettings = Selectable<SpeechSettingsTable>;
+export type SpokenWordsCounts = { done: number; waiting: number; failed: number; perHour: number };
 const occurrenceCursorSchema = z
   .object({
     assetId: z.uuid(),
@@ -680,6 +681,69 @@ export class SpeechRepository {
         )
         .reduce((a, r) => a + r.count, 0),
     };
+  }
+
+  /** FL-2491: the counts of `status` for everybody who uses spoken words, and the pace; null while nobody does. */
+  async serverCounts(): Promise<SpokenWordsCounts | null> {
+    const owners = await this.db
+      .selectFrom('speech_settings')
+      .innerJoin('user', 'user.id', 'speech_settings.ownerId')
+      .select('ownerId')
+      .where('enabled', '=', true)
+      .where('user.deletedAt', 'is', null)
+      .execute();
+    if (owners.length === 0) {
+      return null;
+    }
+    const total = { done: 0, waiting: 0, failed: 0 };
+    // ponytail: one small read per account; one grouped read if a server ever has hundreds of them
+    for (const { ownerId } of owners) {
+      const { indexed, pending, failed } = await this.status(ownerId);
+      total.done += indexed;
+      total.waiting += pending;
+      total.failed += failed;
+    }
+    const { count } = await this.db
+      .selectFrom('speech_transcript')
+      .select(sql<number>`count(*)::integer`.as('count'))
+      .where('completedAt', '>', sql<Date>`now() - interval '1 hour'`)
+      .executeTakeFirstOrThrow();
+    return { ...total, perHour: count };
+  }
+
+  /** FL-2491: whether a video is being listened to now, on any computer. */
+  async isWorking(): Promise<boolean> {
+    const held = await this.db
+      .selectFrom('media_operation')
+      .select('id')
+      .where('kind', '=', MediaOperationKind.SpeechTranscription)
+      .where('claimExpiresAt', '>', sql<Date>`now()`)
+      .limit(1)
+      .executeTakeFirst();
+    return !!held;
+  }
+
+  /** FL-2491: the viewer's own videos that could not be listened to, newest try first. Never Locked or hidden ones. */
+  failed(auth: AuthDto) {
+    return this.current(auth.user.id, {}, this.db, auth)
+      .leftJoin('media_operation', 'media_operation.id', 'speech_transcript.operationId')
+      .select([
+        'asset.id as assetId',
+        'asset.originalFileName as fileName',
+        'media_operation.errorCode',
+        'media_operation.finishedAt',
+      ])
+      .where('speech_transcript.completedAt', 'is', null)
+      .where((eb) =>
+        eb.or([
+          eb('media_operation.status', 'is', null),
+          eb('media_operation.status', 'in', [MediaOperationStatus.Failed, MediaOperationStatus.Cancelled]),
+        ]),
+      )
+      .orderBy('media_operation.finishedAt', (ob) => ob.desc().nullsLast())
+      .orderBy('asset.id')
+      .limit(100)
+      .execute();
   }
 
   async search(auth: AuthDto, dto: SpeechSearchDto, clauses: string[][]) {

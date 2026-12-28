@@ -536,3 +536,47 @@ describe('cross-process wake and snapshot invalidation', () => {
     expect(operations.claimNext).toHaveBeenCalled();
   });
 });
+
+it.each([
+  { label: 'paused', isPaused: true, closedUntil: null },
+  { label: 'held for the night', isPaused: false, closedUntil: new Date('2026-12-29T00:00:00.000Z') },
+])('starts no video while $label, and tells its owner why (FL-2491)', async ({ isPaused, closedUntil }) => {
+  const f = await setup();
+  const settings = { enabled: true, scope: 'library', albumIds: [], destinationId: null, generation: randomUUID() };
+  const repository = Object.assign(f.repository, {
+    due: vi.fn().mockResolvedValue([]),
+    owners: vi.fn().mockResolvedValue([]),
+    cleanup: vi.fn(),
+    settings: vi.fn().mockResolvedValue(settings),
+    status: vi.fn().mockResolvedValue({ indexed: 1, pending: 2, failed: 0 }),
+  });
+  const claimNext = vi.fn().mockResolvedValue(null);
+  const jobs = {
+    isPaused: vi.fn().mockResolvedValue(isPaused),
+    getQueueSchedule: vi.fn().mockResolvedValue(closedUntil),
+  };
+  const service = new SpeechService(
+    repository as never,
+    { ...f.operations, claimNext } as never,
+    f.media as never,
+    {} as never,
+    f.extractor as never,
+    f.ml as never,
+    f.destinations as never,
+    { setContext: vi.fn() } as never,
+    f.websocket as never,
+    undefined,
+    undefined,
+    jobs as never,
+  );
+  await service.drain();
+  expect(claimNext).not.toHaveBeenCalled();
+  const status = await service.status(factory.auth());
+  expect(status).toMatchObject(isPaused ? { isPaused: true } : { resumesAt: closedUntil!.toISOString() });
+
+  jobs.isPaused.mockResolvedValue(false);
+  jobs.getQueueSchedule.mockResolvedValue(null);
+  await service.drain();
+  expect(claimNext).toHaveBeenCalledTimes(1);
+  expect(await service.status(factory.auth())).not.toHaveProperty('isPaused');
+});

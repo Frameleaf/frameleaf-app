@@ -131,7 +131,43 @@ describe(RunningJobService.name, () => {
       mocks.memory as never,
       mocks.config as never,
       mocks.systemMetadata as never,
+      mocks.speech as never,
     );
+  });
+
+  describe('spoken words (FL-2491)', () => {
+    const counts = { done: 40, waiting: 6, failed: 1, perHour: 4 };
+
+    it('shows an administrator the counts, paused or held for the night', async () => {
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(['spokenWords']));
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({
+        spokenWords: { ...counts, isPaused: true },
+      });
+
+      mocks.job.getPausedQueues.mockResolvedValue(new Set());
+      mocks.job.getQueueSchedule.mockResolvedValue(new Date(Date.now() + 60_000));
+      mocks.systemMetadata.get.mockImplementation((key: SystemMetadataKey) =>
+        Promise.resolve(
+          key === SystemMetadataKey.OvernightSequence
+            ? { run: null, nights: [], quiet: { holding: ['spokenWords'] } }
+            : null,
+        ),
+      );
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({
+        spokenWords: { isPaused: false, heldForNight: true, resumesAt: expect.any(String) },
+      });
+      // the counts look through every library: one read serves the next few seconds
+      expect(mocks.speech.serverCounts).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells nobody else, and says nothing while nobody uses it', async () => {
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      expect(await sut.getRunning(authStub.user1)).not.toHaveProperty('spokenWords');
+      expect(mocks.speech.serverCounts).not.toHaveBeenCalled();
+      mocks.speech.serverCounts.mockResolvedValue(null);
+      expect(await sut.getRunning(authStub.admin)).not.toHaveProperty('spokenWords');
+    });
   });
 
   describe('the viewer’s own work', () => {

@@ -49,6 +49,19 @@ const QueueRunSchema = z
   })
   .meta({ id: 'QueueRunDto' });
 
+/** FL-2491: finding spoken words for everybody on this server. Counts only, never whose videos or what was said. */
+const SpokenWordsWorkSchema = z
+  .object({
+    done: z.int().min(0).describe('Videos whose words can be searched'),
+    waiting: z.int().min(0).describe('Videos being listened to or waiting for it'),
+    failed: z.int().min(0).describe('Videos that could not be listened to; their owners see which ones'),
+    perHour: z.int().min(0).describe('Videos finished in the last hour'),
+    isPaused: z.boolean(),
+    heldForNight: z.boolean().optional().describe('Waiting for the overnight window; it starts again by itself'),
+    resumesAt: z.iso.datetime().nullable().optional().describe('When quiet hours let it start again'),
+  })
+  .meta({ id: 'SpokenWordsWorkDto' });
+
 /**
  * Everything running in the background that the signed-in account may see, in one answer, so the
  * notifications panel polls one route instead of one per source (FL-104, FL-72).
@@ -64,6 +77,9 @@ const RunningJobsResponseSchema = z
     memoryExports: z.array(MemoryExportResponseSchema),
     queues: z.array(QueueRunSchema).describe('Server job queues with work; always empty for non-administrators'),
     allPaused: z.boolean().optional().describe('Every job queue that can be paused is; administrators only'),
+    spokenWords: SpokenWordsWorkSchema.optional().describe(
+      'Finding spoken words, for everybody on this server; administrators only, absent while nobody uses it',
+    ),
     durableRuns: z
       .array(JobRunResponseSchema)
       .optional()
@@ -75,4 +91,5 @@ const RunningJobsResponseSchema = z
   .meta({ id: 'RunningJobsResponseDto' });
 
 export class QueueRunDto extends createZodDto(QueueRunSchema) {}
+export class SpokenWordsWorkDto extends createZodDto(SpokenWordsWorkSchema) {}
 export class RunningJobsResponseDto extends createZodDto(RunningJobsResponseSchema) {}

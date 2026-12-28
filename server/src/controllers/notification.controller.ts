@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
@@ -6,6 +6,7 @@ import {
   NotificationDeleteAllDto,
   NotificationDto,
   NotificationIdParamDto,
+  NotificationRestoreDto,
   NotificationSearchDto,
   NotificationUpdateAllDto,
   NotificationUpdateDto,
@@ -56,6 +57,18 @@ export class NotificationController {
   })
   deleteNotifications(@Auth() auth: AuthDto, @Body() body: NotificationDeleteAllDto): Promise<void> {
     return this.notificationService.deleteAll(auth, body);
+  }
+
+  @Post('restore')
+  @Authenticated({ permission: Permission.NotificationUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Bring back deleted notifications',
+    description: 'Undo a delete. Deleted notifications can be brought back for three days.',
+    history: new HistoryBuilder().added('v3.2.0').alpha('v3.2.0'),
+  })
+  restoreNotifications(@Auth() auth: AuthDto, @Body() body: NotificationRestoreDto): Promise<void> {
+    return this.notificationService.restore(auth, body);
   }
 
   // ---------------------------------------------------------------------------

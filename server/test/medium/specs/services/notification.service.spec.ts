@@ -1,4 +1,4 @@
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import {
   AlbumUserRole,
   AssetFileType,
@@ -6,6 +6,7 @@ import {
   AssetMetadataKey,
   JobName,
   JobStatus,
+  Permission,
   UserMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -403,4 +404,175 @@ describe('notification detail and retention contracts', () => {
       expect(row !== undefined).toBe(retained);
     },
   );
+});
+
+describe('who a notification is from, its photos and words (FL-2491)', () => {
+  const sharedAlbum = async (count = 1) => {
+    const { sut, ctx } = setup();
+    const { user: owner } = await ctx.newUser({ name: 'Maria' });
+    const { user: recipient } = await ctx.newUser();
+    const assets = [];
+    for (let index = 0; index < count; index++) {
+      assets.push((await ctx.newAsset({ ownerId: owner.id })).asset);
+    }
+    const { album } = await ctx.newAlbum(
+      { ownerId: owner.id },
+      assets.map(({ id }) => id),
+    );
+    await ctx.newAlbumUser({ albumId: album.id, userId: recipient.id });
+    const auth = AuthFactory.create({ id: recipient.id });
+    const only = async (as = auth) => {
+      const items = await sut.search(as, {});
+      expect(items).toHaveLength(1);
+      return items[0];
+    };
+    const lock = (id: string) => ctx.get(AssetRepository).lock([id], AssetLockReason.Marked, owner.id);
+    const comment = (assetId: string | null) =>
+      defaultDatabase
+        .insertInto('activity')
+        .values({ albumId: album.id, assetId, userId: owner.id, comment: 'Look at the light here' })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+    const mention = async (assetId: string | null) => {
+      const { id: activityId } = await comment(assetId);
+      await sut.onSharedSpaceMention({
+        id: album.id,
+        assetId,
+        activityId,
+        userIds: [recipient.id],
+        senderName: owner.name,
+      });
+      return activityId;
+    };
+    const update = () => sut.handleAlbumUpdate({ id: album.id, recipientId: recipient.id, senderId: owner.id });
+    return { sut, ctx, owner, recipient, assets, album, auth, only, lock, mention, update };
+  };
+
+  it('shows the sender without their email, and up to four new photos of an album', async () => {
+    const f = await sharedAlbum(6);
+    await f.update();
+    const item = await f.only();
+    expect(item.from).toMatchObject({ id: f.owner.id, name: 'Maria', email: '' });
+    expect(item.assetIds).toHaveLength(4);
+    expect(f.assets.map(({ id }) => id)).toEqual(expect.arrayContaining(item.assetIds!));
+  });
+
+  it('leaves out photos added long before, the receiver’s own, and all of them once the album is not theirs', async () => {
+    const f = await sharedAlbum(2);
+    await defaultDatabase
+      .updateTable('album_asset')
+      .set({ createdAt: new Date(Date.now() - 86_400_000) })
+      .where('assetId', '=', f.assets[0].id)
+      .execute();
+    const { asset: own } = await f.ctx.newAsset({ ownerId: f.recipient.id });
+    await f.ctx.newAlbumAsset({ albumId: f.album.id, assetId: own.id });
+    await f.update();
+    expect((await f.only()).assetIds).toEqual([f.assets[1].id]);
+
+    await defaultDatabase.deleteFrom('album_user').where('userId', '=', f.recipient.id).execute();
+    expect(await f.only()).not.toHaveProperty('assetIds');
+  });
+
+  it('never shows a photo locked since, one marked sensitive, or one the receiver hides', async () => {
+    const f = await sharedAlbum(4);
+    await enableNsfwHiding(f.ctx);
+    await f.update();
+    await f.lock(f.assets[0].id);
+    await f.ctx.newMetadata({
+      assetId: f.assets[1].id,
+      key: AssetMetadataKey.MlEnrichment,
+      value: nsfwMetadata(true),
+    });
+    const { tag } = await f.ctx.newTag({ userId: f.owner.id, value: 'private' });
+    await f.ctx.newTagAsset({ tagIds: [tag.id], assetIds: [f.assets[2].id] });
+    await defaultDatabase
+      .insertInto('user_metadata')
+      .values({
+        userId: f.recipient.id,
+        key: UserMetadataKey.Preferences,
+        value: { privacy: { suppression: { tagIds: [tag.id], scope: 'visible' } } },
+      } as never)
+      .execute();
+    expect((await f.only()).assetIds).toEqual([f.assets[3].id]);
+  });
+
+  it('shows the words and the photo of a mention, until either is gone', async () => {
+    const f = await sharedAlbum();
+    const activityId = await f.mention(f.assets[0].id);
+    expect(await f.only()).toMatchObject({
+      from: { id: f.owner.id },
+      comment: 'Look at the light here',
+      assetIds: [f.assets[0].id],
+    });
+
+    await defaultDatabase.deleteFrom('activity').where('id', '=', activityId).execute();
+    const gone = await f.only();
+    expect(gone).not.toHaveProperty('comment');
+    expect(gone).not.toHaveProperty('assetIds');
+  });
+
+  it('hides what was said about a photo the receiver may no longer see', async () => {
+    const f = await sharedAlbum();
+    await f.mention(f.assets[0].id);
+    await f.lock(f.assets[0].id);
+    const item = await f.only();
+    expect(item).not.toHaveProperty('comment');
+    expect(item).not.toHaveProperty('assetIds');
+  });
+
+  it('leaves the receiver’s own Locked photo out in an unlocked session too', async () => {
+    const f = await sharedAlbum();
+    const { asset: own } = await f.ctx.newAsset({ ownerId: f.recipient.id });
+    await f.ctx.newAlbumAsset({ albumId: f.album.id, assetId: own.id });
+    await f.mention(own.id);
+    await f.ctx.get(AssetRepository).lock([own.id], AssetLockReason.Marked, f.recipient.id);
+    const unlocked = AuthFactory.from({ id: f.recipient.id }).session({ hasElevatedPermission: true }).build();
+    const item = await f.only(unlocked);
+    expect(item).not.toHaveProperty('comment');
+    expect(item).not.toHaveProperty('assetIds');
+  });
+
+  it('gives an API key only what its permissions allow', async () => {
+    const f = await sharedAlbum();
+    await f.mention(f.assets[0].id);
+    const key = (permissions: Permission[]) => AuthFactory.from({ id: f.recipient.id }).apiKey({ permissions }).build();
+    const bare = await f.only(key([Permission.NotificationRead]));
+    for (const field of ['from', 'assetIds', 'comment']) {
+      expect(bare).not.toHaveProperty(field);
+    }
+    expect(
+      await f.only(
+        key([Permission.NotificationRead, Permission.UserRead, Permission.AssetRead, Permission.ActivityRead]),
+      ),
+    ).toMatchObject({ from: { id: f.owner.id }, assetIds: [f.assets[0].id], comment: 'Look at the light here' });
+  });
+
+  it('shows the photos somebody shared directly, while they are still shared', async () => {
+    const { sut, ctx } = setup();
+    const { user: owner } = await ctx.newUser();
+    const { user: recipient } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: owner.id });
+    await ctx.newAsset({ ownerId: owner.id });
+    await sql`insert into asset_user_share("assetId", "ownerId", "sharedWithId")
+      values (${asset.id}, ${owner.id}, ${recipient.id})`.execute(defaultDatabase);
+    await sut.onItemShare({ ownerId: owner.id, userId: recipient.id, senderName: owner.name, count: 1, link: null });
+    const auth = AuthFactory.create({ id: recipient.id });
+    expect(await sut.search(auth, {})).toEqual([
+      expect.objectContaining({ from: expect.objectContaining({ id: owner.id }), assetIds: [asset.id] }),
+    ]);
+    await sql`delete from asset_user_share where "assetId" = ${asset.id}`.execute(defaultDatabase);
+    expect((await sut.search(auth, {}))[0]).not.toHaveProperty('assetIds');
+  });
+
+  it('brings a dismissed notification back, for its owner only', async () => {
+    const f = await sharedAlbum();
+    await f.update();
+    const { id } = await f.only();
+    await f.sut.delete(f.auth, id);
+    await expect(f.sut.search(f.auth, {})).resolves.toEqual([]);
+    await expect(f.sut.restore(AuthFactory.create({ id: f.owner.id }), { ids: [id] })).rejects.toThrow();
+    await expect(f.sut.search(f.auth, {})).resolves.toEqual([]);
+    await f.sut.restore(f.auth, { ids: [id] });
+    expect((await f.only()).id).toBe(id);
+  });
 });

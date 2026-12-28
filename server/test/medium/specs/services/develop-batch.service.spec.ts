@@ -1521,3 +1521,29 @@ it('does not mark a newer pending generation failed when an older preflight is r
     ).pendingMasterPath,
   ).toBe(target);
 });
+
+it('names the smallest album that holds every photo sent out, and nothing for a key that may not read albums (FL-2491)', async () => {
+  const { ctx, sut } = setup(),
+    { user } = await ctx.newUser(),
+    { user: other } = await ctx.newUser(),
+    auth = factory.auth({ user });
+  const a = await photo(ctx, user.id, 'a.jpg'),
+    b = await photo(ctx, user.id, 'b.jpg'),
+    c = await photo(ctx, user.id, 'c.jpg');
+  await ctx.newAlbum({ ownerId: user.id, albumName: 'Everything' }, [a.id, b.id, c.id]);
+  await ctx.newAlbum({ ownerId: user.id, albumName: 'Wedding' }, [a.id, b.id]);
+  await ctx.newAlbum({ ownerId: user.id, albumName: 'Only one' }, [a.id]);
+  await ctx.newAlbum({ ownerId: other.id, albumName: 'Not mine' }, [c.id]);
+  const { album: secret } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Secret' }, [c.id]);
+  await db.updateTable('album').set({ isLocked: true }).where('id', '=', secret.id).execute();
+
+  const wedding = await sut.create(auth, { assetIds: [a.id, b.id], includeSidecars: false });
+  const single = await sut.create(auth, { assetIds: [c.id], includeSidecars: false });
+  expect(wedding.albumName).toBe('Wedding');
+  const names = new Map((await sut.list(auth)).items.map((item) => [item.id, item]));
+  expect(names.get(wedding.id)).toMatchObject({ albumName: 'Wedding', itemCount: 2, returnedCount: 0 });
+  expect(names.get(single.id)).toMatchObject({ albumName: 'Everything' });
+
+  const key = factory.auth({ user, apiKey: { permissions: [Permission.AssetEditGet] } });
+  for (const item of (await sut.list(key)).items) expect(item).not.toHaveProperty('albumName');
+});

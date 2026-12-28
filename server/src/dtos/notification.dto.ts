@@ -1,6 +1,7 @@
 import { omit } from 'lodash-es';
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { UserResponseSchema } from 'src/dtos/user.dto.js';
 import { NotificationLevel, NotificationLevelSchema, NotificationType, NotificationTypeSchema } from 'src/enum.js';
 import { isoDatetimeToDate, stringToBool } from 'src/validation.js';
 
@@ -56,6 +57,19 @@ const NotificationSchema = z
     description: z.string().optional().describe('Notification description'),
     data: notificationDataField(),
     readAt: isoDatetimeToDate.optional().describe('Date when notification was read'),
+    from: UserResponseSchema.optional().describe(
+      'The person it is from. Absent when nobody in particular sent it, the account is gone, or the API key may not read users',
+    ),
+    assetIds: z
+      .array(z.uuid())
+      .optional()
+      .describe(
+        'Up to four of the photos it is about, only ones the receiver may see now. Never Locked or hidden ones, even in an unlocked session',
+      ),
+    comment: z
+      .string()
+      .optional()
+      .describe('The words of the mention or reply it is about, while the comment and its photo can still be seen'),
   })
   .meta({ id: 'NotificationDto' });
 
@@ -99,6 +113,12 @@ const NotificationDeleteAllSchema = z
   })
   .meta({ id: 'NotificationDeleteAllDto' });
 
+const NotificationRestoreSchema = z
+  .object({
+    ids: z.array(NotificationIdSchema).min(1).max(1000).describe('Notification IDs to bring back'),
+  })
+  .meta({ id: 'NotificationRestoreDto' });
+
 // ============================================================================
 // DTO Classes
 // ============================================================================
@@ -113,6 +133,7 @@ export class NotificationCreateDto extends createZodDto(NotificationCreateSchema
 export class NotificationUpdateDto extends createZodDto(NotificationUpdateSchema) {}
 export class NotificationUpdateAllDto extends createZodDto(NotificationUpdateAllSchema) {}
 export class NotificationDeleteAllDto extends createZodDto(NotificationDeleteAllSchema) {}
+export class NotificationRestoreDto extends createZodDto(NotificationRestoreSchema) {}
 
 // ============================================================================
 // Mappers

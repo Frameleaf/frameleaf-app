@@ -33,7 +33,30 @@ export class SpeechStatusDto extends createZodDto(
     failed: z.number().int().nonnegative(),
     workerAvailable: z.boolean(),
     error: SpeechIndexErrorSchema.nullable(),
+    isPaused: z.boolean().optional().describe('An administrator paused finding spoken words on this server'),
+    resumesAt: z.iso.datetime().optional().describe('Waiting for the overnight window, which opens then'),
   }).meta({ id: 'SpeechStatusDto' }),
+) {}
+export class SpeechFailedResponseDto extends createZodDto(
+  z
+    .object({
+      items: z.array(
+        z
+          .object({
+            assetId: z.uuid(),
+            fileName: z.string(),
+            reason: SpeechIndexErrorSchema.nullable().describe(
+              'unavailable: no computer that can listen answered. failed: the video could not be listened to. null: it was stopped',
+            ),
+            failedAt: z.iso.datetime().nullable(),
+          })
+          .meta({ id: 'SpeechFailedItem' }),
+      ),
+    })
+    .meta({ id: 'SpeechFailedResponseDto' }),
+) {}
+export class SpeechWorkUpdateDto extends createZodDto(
+  z.object({ isPaused: z.boolean() }).meta({ id: 'SpeechWorkUpdateDto' }),
 ) {}
 export class SpeechSearchDto extends createZodDto(
   z

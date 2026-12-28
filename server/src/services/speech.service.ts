@@ -12,7 +12,13 @@ import { join } from 'node:path';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { OnEvent } from 'src/decorators.js';
-import { SpeechRevisionDto, SpeechSearchDto, SpeechSettingsUpdateDto, SpeechStatusDto } from 'src/dtos/speech.dto.js';
+import {
+  SpeechFailedResponseDto,
+  SpeechRevisionDto,
+  SpeechSearchDto,
+  SpeechSettingsUpdateDto,
+  SpeechStatusDto,
+} from 'src/dtos/speech.dto.js';
 import {
   FrameleafWorker,
   MediaOperationKind,
@@ -22,6 +28,7 @@ import {
   StorageFolder,
 } from 'src/enum.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import {
   MachineLearningRepository,
@@ -37,6 +44,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { readConfig } from 'src/utils/config.js';
 import { selectMlDestination } from 'src/utils/ml-destination.js';
+import { SPOKEN_WORDS_WORK } from 'src/utils/overnight.js';
 import {
   SPEECH_AUTO_MODEL,
   SPEECH_LANGUAGE_CONFIDENCE,
@@ -79,6 +87,7 @@ export class SpeechService {
     private websocket: WebsocketRepository,
     @Optional() private configRepository?: ConfigRepository,
     @Optional() private systemMetadataRepository?: SystemMetadataRepository,
+    @Optional() private jobRepository?: JobRepository,
   ) {
     this.logger.setContext(SpeechService.name);
   }
@@ -323,6 +332,7 @@ export class SpeechService {
     const settings = refreshed ?? current;
     const counts = await this.repository.status(ownerId);
     const config = settings ?? speechDefaults;
+    const held = config.enabled && counts.pending > 0 ? await this.heldBack() : null;
     return {
       enabled: config.enabled,
       scope: config.scope,
@@ -332,7 +342,30 @@ export class SpeechService {
       ...counts,
       workerAvailable,
       error: settings?.enabled && !workerAvailable ? 'unavailable' : counts.failed ? 'failed' : null,
+      ...(held?.isPaused && { isPaused: true }),
+      ...(held?.closedUntil && { resumesAt: held.closedUntil.toISOString() }),
     };
+  }
+
+  /** FL-2491: which of your videos could not be listened to, and in short why. */
+  async failed(auth: AuthDto): Promise<SpeechFailedResponseDto> {
+    this.owner(auth);
+    const rows = await this.repository.failed(auth);
+    return {
+      items: rows.map(({ assetId, fileName, errorCode, finishedAt }) => ({
+        assetId,
+        fileName,
+        reason: errorCode ? (errorCode === 'speech_unavailable' ? 'unavailable' : 'failed') : null,
+        failedAt: finishedAt ? new Date(finishedAt).toISOString() : null,
+      })),
+    };
+  }
+
+  /** FL-2491: paused by an administrator, or waiting for the overnight window. */
+  private async heldBack() {
+    const isPaused = (await this.jobRepository?.isPaused(SPOKEN_WORDS_WORK)) ?? false;
+    const closedUntil = (await this.jobRepository?.getQueueSchedule(SPOKEN_WORDS_WORK)) ?? null;
+    return isPaused || closedUntil ? { isPaused, closedUntil } : null;
   }
 
   async configure(auth: AuthDto, dto: SpeechSettingsUpdateDto) {
@@ -432,11 +465,13 @@ export class SpeechService {
         }
       }
     }
-    const job = await this.operations.claimNext({
-      kinds: [MediaOperationKind.SpeechTranscription],
-      workerId: this.workerId,
-      leaseMs: LEASE_MS,
-    });
+    const job = (await this.heldBack())
+      ? null
+      : await this.operations.claimNext({
+          kinds: [MediaOperationKind.SpeechTranscription],
+          workerId: this.workerId,
+          leaseMs: LEASE_MS,
+        });
     if (job) {
       this.lastDueCheckAt = 0;
       await this.run(job.operation, job.claimToken);

@@ -414,6 +414,26 @@ function suiteBlock_1() {
       });
     });
 
+    it('pauses and resumes finding spoken words like a queue (FL-2491)', async () => {
+      mocks.systemMetadata.get.mockResolvedValue({
+        run: null,
+        nights: [],
+        quiet: { holding: ['spokenWords', QueueName.SmartSearch] },
+      });
+      await sut.updateSpokenWords(true);
+      expect(mocks.job.pause).toHaveBeenCalledWith('spokenWords');
+
+      await sut.updateSpokenWords(false);
+      expect(mocks.job.resume).toHaveBeenCalledWith('spokenWords');
+      expect(mocks.job.setQueueSchedule).toHaveBeenCalledWith('spokenWords', null);
+      expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.OvernightSequence, {
+        run: null,
+        nights: [],
+        quiet: { holding: [QueueName.SmartSearch] },
+      });
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('QueueResumed', expect.anything());
+    });
+
     it('resumes a held queue under the quiet hours lock, before the hold is released (FL-711)', async () => {
       mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
       mocks.systemMetadata.get.mockResolvedValue({
