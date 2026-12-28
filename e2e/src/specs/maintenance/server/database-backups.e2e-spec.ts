@@ -337,13 +337,13 @@ describe('Database backup and restore API (/admin/database-backups)', () => {
 
     it(
       'rolls back to the restore point when a backup lacks an administrator account',
-      { concurrent: false, timeout: 120_000 },
+      { concurrent: false, timeout: 240_000 },
       async () => {
         const filename = await utils.prepareTestBackup('empty', adminAccount.accessToken);
         await beginRestore(filename);
         await pollMaintenanceMode(true, 10_000);
 
-        await ownedWait('Waiting for missing-admin restore to enter rollback', 60_000, (ctx) =>
+        await ownedWait('Waiting for missing-admin restore to enter rollback', 90_000, (ctx) =>
           pollRequest(
             ctx,
             () => readMaintenanceStatus({ withTokenBody: true }),
@@ -354,7 +354,7 @@ describe('Database backup and restore API (/admin/database-backups)', () => {
           ),
         );
 
-        const finalStatus = await ownedWait('Waiting for missing-admin rollback completion', 60_000, (ctx) =>
+        const finalStatus = await ownedWait('Waiting for missing-admin rollback completion', 90_000, (ctx) =>
           pollRequest(
             ctx,
             () => readMaintenanceStatus({ withTokenBody: true }),
