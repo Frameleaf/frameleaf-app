@@ -25491,6 +25491,8 @@ export type SearchFacetsDto = {
   albumIds?: string[];
   /** Filter by city name */
   city?: string | null;
+  /** Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts */
+  collapseStacks?: boolean;
   /** Filter by country name */
   country?: string | null;
   /** Filter by creation date (after) */
@@ -25503,7 +25505,7 @@ export type SearchFacetsDto = {
   facetCovers?: boolean;
   /** Most frequent values per facet (default 10) */
   facetLimit?: number;
-  /** Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds */
+  /** Facets to count, each once (repeats are ignored); when omitted: people, type, city, country, make, model, lensModel, rating, isFavorite, tags, pets, mediaKinds. For an API key, facets it may not read are left out of the answer: people and personCategories need person.read, tags tag.read, albums and albumSubtrees album.read, namedPlaces user.read */
   facets?: SearchFacetField[];
   filter?: SearchFilter;
   imageEnrichment?: ImageEnrichmentFilter;
@@ -25554,6 +25556,8 @@ export type SearchFacetsDto = {
   /** Filter by update date (before) */
   updatedBefore?: string;
   visibility?: AssetVisibility;
+  /** Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides */
+  withPartners?: boolean;
 };
 
 export type SearchFacetsResponseDto = {
@@ -25568,6 +25572,8 @@ export type SearchHistogramDto = {
   albumIds?: string[];
   /** Filter by city name */
   city?: string | null;
+  /** Count what a timeline with stacks together shows: items in no stack, and the cover of each stack. A stack whose cover does not match counts nothing. Defaults to false: every matching item counts */
+  collapseStacks?: boolean;
   /** Filter by country name */
   country?: string | null;
   /** Filter by creation date (after) */
@@ -25627,6 +25633,8 @@ export type SearchHistogramDto = {
   /** Filter by update date (before) */
   updatedBefore?: string;
   visibility?: AssetVisibility;
+  /** Count copies a partner shared. Defaults to true; false leaves out what the timeline then hides */
+  withPartners?: boolean;
 };
 
 export type SearchHistogramResponseDto = {

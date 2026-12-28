@@ -7309,6 +7309,9 @@ where
   )
 
 -- SearchRepository.searchFacets
+begin
+set
+  local statement_timeout = 30000
 with
   matched as materialized (
     (
@@ -7375,14 +7378,122 @@ with
       nullif(trim("e"."make"), '') as "make",
       nullif(trim("e"."model"), '') as "model",
       nullif(trim("e"."lensModel"), '') as "lensModel",
-      "e"."mediaKinds"
+      "e"."mediaKinds",
+      array_remove(
+        array[
+          case
+            when coalesce(
+              strpos(
+                nullif(btrim(enrichment.description, E' \t\r\n'), ''),
+                case
+                  when enrichment.value #>> '{description,status}' = 'success'
+                  and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $8::text || btrim(
+                    enrichment.value #>> '{description,result,description}',
+                    E' \t\r\n'
+                  )
+                end
+              ) > 0,
+              false
+            ) then 'generated'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is not null
+              and nullif(btrim(enrichment.description, E' \t\r\n'), '') is distinct from case
+                when enrichment.value #>> '{description,status}' = 'success'
+                and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $9::text || btrim(
+                  enrichment.value #>> '{description,result,description}',
+                  E' \t\r\n'
+                )
+              end
+            ) then 'written'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is null
+            ) then 'missing'
+          end,
+          case
+            when (
+              enrichment.value #>> '{description,status}' is not distinct from 'failed'
+            ) then 'failed'
+          end
+        ],
+        null
+      ) as "descriptionStates",
+      case
+        when m.type = 'IMAGE' then array_remove(
+          array[
+            case
+              when "m"."is_nsfw" is true then 'flagged'
+            end,
+            case
+              when (
+                (
+                  "m"."is_nsfw" is true
+                  and enrichment.value is not null
+                  and enrichment.value #> '{nsfwDetection,review}' is null
+                )
+                or exists (
+                  select
+                    1
+                  from
+                    tag_asset
+                    inner join tag on tag.id = tag_asset."tagId"
+                  where
+                    tag_asset."assetId" = "m"."id"
+                    and tag.value = $10
+                )
+              ) then 'needs-review'
+            end,
+            case
+              when (
+                enrichment.value #> '{nsfwDetection,review}' is not null
+              ) then 'reviewed'
+            end,
+            case
+              when coalesce(
+                enrichment.value #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'),
+                false
+              ) then 'overridden'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is not distinct from 'failed'
+              ) then 'failed'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is distinct from 'success'
+              ) then 'not-checked'
+            end
+          ],
+          null
+        )
+      end as "sensitivityStates"
     from
       matched m
       left join asset_exif e on e."assetId" = m.id
+      left join asset_metadata metadata on metadata."assetId" = m.id
+      and metadata.key = $11
+      cross join lateral (
+        select
+          case
+            when metadata.value is not null then jsonb_build_object(
+              'description',
+              metadata.value -> 'description',
+              'nsfwDetection',
+              metadata.value -> 'nsfwDetection'
+            )
+          end as value,
+          e.description
+        offset
+          0
+      ) enrichment
   ),
   facet_rows as (
     select
-      $8::text as field,
+      $12::text as field,
       m.type::text as value,
       null::text as label,
       count(*) as count,
@@ -7393,11 +7504,11 @@ with
       2
     union all
     select
-      $9::text as field,
+      $13::text as field,
       (
         (
           (
-            "m"."ownerId" = $10::uuid
+            "m"."ownerId" = $14::uuid
             AND "m"."isFavorite"
           )
           OR EXISTS (
@@ -7407,7 +7518,7 @@ with
               public.asset_favorite af
             WHERE
               af."assetId" = "m"."id"
-              AND af."userId" = $11::uuid
+              AND af."userId" = $15::uuid
           )
         )
       )::text as value,
@@ -7420,7 +7531,7 @@ with
       2
     union all
     select
-      $12::text as field,
+      $16::text as field,
       case
         when m.rating between 1 and 5 then m.rating::text
         else 'unrated'
@@ -7434,7 +7545,7 @@ with
       2
     union all
     select
-      $13::text as field,
+      $17::text as field,
       "m"."city" as value,
       null::text as label,
       count(*) as count,
@@ -7447,7 +7558,7 @@ with
       2
     union all
     select
-      $14::text as field,
+      $18::text as field,
       "m"."state" as value,
       null::text as label,
       count(*) as count,
@@ -7460,7 +7571,7 @@ with
       2
     union all
     select
-      $15::text as field,
+      $19::text as field,
       "m"."country" as value,
       null::text as label,
       count(*) as count,
@@ -7473,7 +7584,7 @@ with
       2
     union all
     select
-      $16::text as field,
+      $20::text as field,
       "m"."make" as value,
       null::text as label,
       count(*) as count,
@@ -7486,7 +7597,7 @@ with
       2
     union all
     select
-      $17::text as field,
+      $21::text as field,
       "m"."model" as value,
       null::text as label,
       count(*) as count,
@@ -7499,7 +7610,7 @@ with
       2
     union all
     select
-      $18::text as field,
+      $22::text as field,
       "m"."lensModel" as value,
       null::text as label,
       count(*) as count,
@@ -7512,7 +7623,7 @@ with
       2
     union all
     select
-      $19::text as field,
+      $23::text as field,
       k.kind::text as value,
       null::text as label,
       count(*) as count,
@@ -7526,7 +7637,7 @@ with
       2
     union all
     select
-      $20::text as field,
+      $24::text as field,
       m."personGroupId"::text as value,
       max(nullif(p.name, '')) as label,
       count(*) as count,
@@ -7544,15 +7655,15 @@ with
           and f."isVisible" is true
       ) m
       inner join person p on p."personGroupId" = m."personGroupId"
-      and p."ownerId" = $21::uuid
+      and p."ownerId" = $25::uuid
       and not p."isHidden"
     where
-      not (m."personGroupId" = any ($22::uuid[]))
+      not (m."personGroupId" = any ($26::uuid[]))
     group by
       m."personGroupId"
     union all
     select
-      $23::text as field,
+      $27::text as field,
       t.id::text as value,
       max(t.value) as label,
       count(*) as count,
@@ -7569,7 +7680,7 @@ with
           inner join tag_closure tc on tc.id_descendant = ta."tagId"
       ) m
       inner join tag t on t.id = m."tagId"
-      and t."userId" = $24::uuid
+      and t."userId" = $28::uuid
     where
       not exists (
         select
@@ -7578,13 +7689,13 @@ with
           tag_closure
         where
           tag_closure.id_descendant = "t"."id"
-          and tag_closure.id_ancestor = any ($25::uuid[])
+          and tag_closure.id_ancestor = any ($29::uuid[])
       )
     group by
       t.id
     union all
     select
-      $26::text as field,
+      $30::text as field,
       pet.id::text as value,
       max(nullif(pet.name, '')) as label,
       count(distinct m.id) as count,
@@ -7592,17 +7703,17 @@ with
     from
       matched m
       inner join pet_observation po on po."assetId" = m.id
-      and po.state = $27
+      and po.state = $31
       inner join pet on pet.id = po."petId"
-      and pet."ownerId" = $28::uuid
+      and pet."ownerId" = $32::uuid
       and not pet."isHidden"
     where
-      not (pet.id = any ($29::uuid[]))
+      not (pet.id = any ($33::uuid[]))
     group by
       pet.id
     union all
     select
-      $30::text as field,
+      $34::text as field,
       m.visibility::text as value,
       null::text as label,
       count(*) as count,
@@ -7613,7 +7724,28 @@ with
       2
     union all
     select
-      $31::text as field,
+      $35::text,
+      $36::text,
+      null::text,
+      count(*),
+      max(m."coverKey")
+    from
+      matched m
+    where
+      m.visibility != 'hidden'
+      and exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "m"."id"
+      )
+    having
+      count(*) > 0
+    union all
+    select
+      $37::text as field,
       c.name as value,
       null::text as label,
       count(*) as count,
@@ -7625,7 +7757,7 @@ with
       2
     union all
     select
-      $32::text as field,
+      $38::text as field,
       user_place.id::text as value,
       max(user_place.name) as label,
       count(*) as count,
@@ -7633,7 +7765,7 @@ with
     from
       matched m
       inner join asset_exif on asset_exif."assetId" = m.id
-      inner join user_place on user_place."ownerId" = $33::uuid
+      inner join user_place on user_place."ownerId" = $39::uuid
       and (
         earth_box (
           ll_to_earth_public (user_place.latitude, user_place.longitude),
@@ -7648,7 +7780,7 @@ with
       user_place.id
     union all
     select
-      $34::text as field,
+      $40::text as field,
       landmark.id as value,
       max(landmark.name) as label,
       count(*) as count,
@@ -7672,8 +7804,8 @@ with
                   asset_lock."assetId" = "asset"."id"
               )
             )
-            and "asset"."libraryScope" in ($35, $36)
-            and "asset"."type" = $37
+            and "asset"."libraryScope" in ($41, $42)
+            and "asset"."type" = $43
             and "asset"."deletedAt" is null
             and not (
               exists (
@@ -7923,8 +8055,8 @@ with
                       asset_lock."assetId" = "donor"."id"
                   )
                 )
-                and "donor"."libraryScope" in ($38, $39)
-                and "donor"."type" = $40
+                and "donor"."libraryScope" in ($44, $45)
+                and "donor"."type" = $46
                 and "donor"."deletedAt" is null
                 and not (
                   exists (
@@ -8166,8 +8298,8 @@ with
                             asset_lock."assetId" = "nearby"."id"
                         )
                       )
-                      and "nearby"."libraryScope" in ($41, $42)
-                      and "nearby"."type" = $43
+                      and "nearby"."libraryScope" in ($47, $48)
+                      and "nearby"."type" = $49
                       and "nearby"."deletedAt" is null
                       and not (
                         exists (
@@ -8389,10 +8521,10 @@ with
                     smart_search donor_embedding
                     join smart_search target_embedding on target_embedding."assetId" = asset.id
                     and coalesce(
-                      $44::text::jsonb ->> "donor_embedding"."producerModelKey",
+                      $50::text::jsonb ->> "donor_embedding"."producerModelKey",
                       "donor_embedding"."producerModelKey"
                     ) = coalesce(
-                      $45::text::jsonb ->> "target_embedding"."producerModelKey",
+                      $51::text::jsonb ->> "target_embedding"."producerModelKey",
                       "target_embedding"."producerModelKey"
                     )
                   where
@@ -8411,7 +8543,7 @@ with
       landmark.id
     union all
     select
-      $46::text as field,
+      $52::text as field,
       category.id::text as value,
       max(category.name) as label,
       count(distinct m.id) as count,
@@ -8422,14 +8554,14 @@ with
       and f."deletedAt" is null
       and f."isVisible" is true
       inner join person_category_member member on member."personId" = f."personGroupId"
-      and member."ownerId" = $47::uuid
+      and member."ownerId" = $53::uuid
       inner join person_category category on category.id = member."categoryId"
-      and category."ownerId" = $48::uuid
+      and category."ownerId" = $54::uuid
     group by
       category.id
     union all
     select
-      $49::text as field,
+      $55::text as field,
       album.id::text as value,
       max(album."albumName") as label,
       count(distinct m.id) as count,
@@ -8446,13 +8578,13 @@ with
           album_user
         where
           album_user."albumId" = "album"."id"
-          and album_user."userId" = $50::uuid
+          and album_user."userId" = $56::uuid
       )
     group by
       album.id
     union all
     select
-      $51::text as field,
+      $57::text as field,
       root.id::text as value,
       max(root."albumName") as label,
       count(distinct m.id) as count,
@@ -8469,7 +8601,7 @@ with
           album_user
         where
           album_user."albumId" = "album"."id"
-          and album_user."userId" = $52::uuid
+          and album_user."userId" = $58::uuid
       )
       inner join album_closure on album_closure.id_descendant = album.id
       inner join album as root on root.id = album_closure.id_ancestor
@@ -8481,134 +8613,32 @@ with
           album_user
         where
           album_user."albumId" = "root"."id"
-          and album_user."userId" = $53::uuid
+          and album_user."userId" = $59::uuid
       )
     group by
       root.id
     union all
     select
-      $54::text as field,
+      $60::text as field,
       state.value,
       null::text as label,
       count(*) as count,
       max(m."coverKey") as cover
     from
-      matched m
-      left join asset_exif on asset_exif."assetId" = m.id
-      left join asset_metadata metadata on metadata."assetId" = m.id
-      and metadata.key = $55
-      cross join lateral (
-        values
-          (
-            $56::text,
-            coalesce(
-              strpos(
-                nullif(btrim("asset_exif"."description", E' \t\r\n'), ''),
-                case
-                  when metadata.value #>> '{description,status}' = 'success'
-                  and metadata.value #>> '{description,appliedDescriptionHash}' is not null then $57::text || btrim(
-                    metadata.value #>> '{description,result,description}',
-                    E' \t\r\n'
-                  )
-                end
-              ) > 0,
-              false
-            )
-          ),
-          (
-            $58::text,
-            (
-              nullif(btrim("asset_exif"."description", E' \t\r\n'), '') is not null
-              and nullif(btrim("asset_exif"."description", E' \t\r\n'), '') is distinct from case
-                when metadata.value #>> '{description,status}' = 'success'
-                and metadata.value #>> '{description,appliedDescriptionHash}' is not null then $59::text || btrim(
-                  metadata.value #>> '{description,result,description}',
-                  E' \t\r\n'
-                )
-              end
-            )
-          ),
-          (
-            $60::text,
-            (
-              nullif(btrim("asset_exif"."description", E' \t\r\n'), '') is null
-            )
-          ),
-          (
-            $61::text,
-            (
-              metadata.value #>> '{description,status}' is not distinct from 'failed'
-            )
-          )
-      ) as state (value, "isIn")
-    where
-      state."isIn"
+      matched_exif m
+      cross join lateral unnest("m"."descriptionStates") as state (value)
     group by
       2
     union all
     select
-      $62::text as field,
+      $61::text as field,
       state.value,
       null::text as label,
       count(*) as count,
       max(m."coverKey") as cover
     from
-      matched m
-      left join asset_exif on asset_exif."assetId" = m.id
-      left join asset_metadata metadata on metadata."assetId" = m.id
-      and metadata.key = $63
-      cross join lateral (
-        values
-          ($64::text, "m"."is_nsfw" is true),
-          (
-            $65::text,
-            (
-              (
-                "m"."is_nsfw" is true
-                and metadata.value is not null
-                and metadata.value #> '{nsfwDetection,review}' is null
-              )
-              or exists (
-                select
-                  1
-                from
-                  tag_asset
-                  inner join tag on tag.id = tag_asset."tagId"
-                where
-                  tag_asset."assetId" = "m"."id"
-                  and tag.value = $66
-              )
-            )
-          ),
-          (
-            $67::text,
-            (
-              metadata.value #> '{nsfwDetection,review}' is not null
-            )
-          ),
-          (
-            $68::text,
-            coalesce(
-              metadata.value #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'),
-              false
-            )
-          ),
-          (
-            $69::text,
-            (
-              metadata.value #>> '{nsfwDetection,status}' is not distinct from 'failed'
-            )
-          ),
-          (
-            $70::text,
-            (
-              metadata.value #>> '{nsfwDetection,status}' is distinct from 'success'
-            )
-          )
-      ) as state (value, "isIn")
-    where
-      state."isIn"
-      and m.type = 'IMAGE'
+      matched_exif m
+      cross join lateral unnest("m"."sensitivityStates") as state (value)
     group by
       2
     union all
@@ -8650,12 +8680,16 @@ select
 from
   ranked
 where
-  rank <= $71
+  rank <= $62
 order by
   field,
   rank
+commit
 
 -- SearchRepository.searchFacetsV3
+begin
+set
+  local statement_timeout = 30000
 with
   matched as materialized (
     (
@@ -8741,14 +8775,122 @@ with
       nullif(trim("e"."make"), '') as "make",
       nullif(trim("e"."model"), '') as "model",
       nullif(trim("e"."lensModel"), '') as "lensModel",
-      "e"."mediaKinds"
+      "e"."mediaKinds",
+      array_remove(
+        array[
+          case
+            when coalesce(
+              strpos(
+                nullif(btrim(enrichment.description, E' \t\r\n'), ''),
+                case
+                  when enrichment.value #>> '{description,status}' = 'success'
+                  and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $10::text || btrim(
+                    enrichment.value #>> '{description,result,description}',
+                    E' \t\r\n'
+                  )
+                end
+              ) > 0,
+              false
+            ) then 'generated'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is not null
+              and nullif(btrim(enrichment.description, E' \t\r\n'), '') is distinct from case
+                when enrichment.value #>> '{description,status}' = 'success'
+                and enrichment.value #>> '{description,appliedDescriptionHash}' is not null then $11::text || btrim(
+                  enrichment.value #>> '{description,result,description}',
+                  E' \t\r\n'
+                )
+              end
+            ) then 'written'
+          end,
+          case
+            when (
+              nullif(btrim(enrichment.description, E' \t\r\n'), '') is null
+            ) then 'missing'
+          end,
+          case
+            when (
+              enrichment.value #>> '{description,status}' is not distinct from 'failed'
+            ) then 'failed'
+          end
+        ],
+        null
+      ) as "descriptionStates",
+      case
+        when m.type = 'IMAGE' then array_remove(
+          array[
+            case
+              when "m"."is_nsfw" is true then 'flagged'
+            end,
+            case
+              when (
+                (
+                  "m"."is_nsfw" is true
+                  and enrichment.value is not null
+                  and enrichment.value #> '{nsfwDetection,review}' is null
+                )
+                or exists (
+                  select
+                    1
+                  from
+                    tag_asset
+                    inner join tag on tag.id = tag_asset."tagId"
+                  where
+                    tag_asset."assetId" = "m"."id"
+                    and tag.value = $12
+                )
+              ) then 'needs-review'
+            end,
+            case
+              when (
+                enrichment.value #> '{nsfwDetection,review}' is not null
+              ) then 'reviewed'
+            end,
+            case
+              when coalesce(
+                enrichment.value #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'),
+                false
+              ) then 'overridden'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is not distinct from 'failed'
+              ) then 'failed'
+            end,
+            case
+              when (
+                enrichment.value #>> '{nsfwDetection,status}' is distinct from 'success'
+              ) then 'not-checked'
+            end
+          ],
+          null
+        )
+      end as "sensitivityStates"
     from
       matched m
       left join asset_exif e on e."assetId" = m.id
+      left join asset_metadata metadata on metadata."assetId" = m.id
+      and metadata.key = $13
+      cross join lateral (
+        select
+          case
+            when metadata.value is not null then jsonb_build_object(
+              'description',
+              metadata.value -> 'description',
+              'nsfwDetection',
+              metadata.value -> 'nsfwDetection'
+            )
+          end as value,
+          e.description
+        offset
+          0
+      ) enrichment
   ),
   facet_rows as (
     select
-      $10::text as field,
+      $14::text as field,
       m.type::text as value,
       null::text as label,
       count(*) as count,
@@ -8759,11 +8901,11 @@ with
       2
     union all
     select
-      $11::text as field,
+      $15::text as field,
       (
         (
           (
-            "m"."ownerId" = $12::uuid
+            "m"."ownerId" = $16::uuid
             AND "m"."isFavorite"
           )
           OR EXISTS (
@@ -8773,7 +8915,7 @@ with
               public.asset_favorite af
             WHERE
               af."assetId" = "m"."id"
-              AND af."userId" = $13::uuid
+              AND af."userId" = $17::uuid
           )
         )
       )::text as value,
@@ -8786,7 +8928,7 @@ with
       2
     union all
     select
-      $14::text as field,
+      $18::text as field,
       case
         when m.rating between 1 and 5 then m.rating::text
         else 'unrated'
@@ -8800,7 +8942,7 @@ with
       2
     union all
     select
-      $15::text as field,
+      $19::text as field,
       "m"."city" as value,
       null::text as label,
       count(*) as count,
@@ -8813,7 +8955,7 @@ with
       2
     union all
     select
-      $16::text as field,
+      $20::text as field,
       "m"."state" as value,
       null::text as label,
       count(*) as count,
@@ -8826,7 +8968,7 @@ with
       2
     union all
     select
-      $17::text as field,
+      $21::text as field,
       "m"."country" as value,
       null::text as label,
       count(*) as count,
@@ -8839,7 +8981,7 @@ with
       2
     union all
     select
-      $18::text as field,
+      $22::text as field,
       "m"."make" as value,
       null::text as label,
       count(*) as count,
@@ -8852,7 +8994,7 @@ with
       2
     union all
     select
-      $19::text as field,
+      $23::text as field,
       "m"."model" as value,
       null::text as label,
       count(*) as count,
@@ -8865,7 +9007,7 @@ with
       2
     union all
     select
-      $20::text as field,
+      $24::text as field,
       "m"."lensModel" as value,
       null::text as label,
       count(*) as count,
@@ -8878,7 +9020,7 @@ with
       2
     union all
     select
-      $21::text as field,
+      $25::text as field,
       k.kind::text as value,
       null::text as label,
       count(*) as count,
@@ -8892,7 +9034,7 @@ with
       2
     union all
     select
-      $22::text as field,
+      $26::text as field,
       m."personGroupId"::text as value,
       max(nullif(p.name, '')) as label,
       count(*) as count,
@@ -8910,15 +9052,15 @@ with
           and f."isVisible" is true
       ) m
       inner join person p on p."personGroupId" = m."personGroupId"
-      and p."ownerId" = $23::uuid
+      and p."ownerId" = $27::uuid
       and not p."isHidden"
     where
-      not (m."personGroupId" = any ($24::uuid[]))
+      not (m."personGroupId" = any ($28::uuid[]))
     group by
       m."personGroupId"
     union all
     select
-      $25::text as field,
+      $29::text as field,
       t.id::text as value,
       max(t.value) as label,
       count(*) as count,
@@ -8935,7 +9077,7 @@ with
           inner join tag_closure tc on tc.id_descendant = ta."tagId"
       ) m
       inner join tag t on t.id = m."tagId"
-      and t."userId" = $26::uuid
+      and t."userId" = $30::uuid
     where
       not exists (
         select
@@ -8944,13 +9086,13 @@ with
           tag_closure
         where
           tag_closure.id_descendant = "t"."id"
-          and tag_closure.id_ancestor = any ($27::uuid[])
+          and tag_closure.id_ancestor = any ($31::uuid[])
       )
     group by
       t.id
     union all
     select
-      $28::text as field,
+      $32::text as field,
       pet.id::text as value,
       max(nullif(pet.name, '')) as label,
       count(distinct m.id) as count,
@@ -8958,17 +9100,17 @@ with
     from
       matched m
       inner join pet_observation po on po."assetId" = m.id
-      and po.state = $29
+      and po.state = $33
       inner join pet on pet.id = po."petId"
-      and pet."ownerId" = $30::uuid
+      and pet."ownerId" = $34::uuid
       and not pet."isHidden"
     where
-      not (pet.id = any ($31::uuid[]))
+      not (pet.id = any ($35::uuid[]))
     group by
       pet.id
     union all
     select
-      $32::text as field,
+      $36::text as field,
       m.visibility::text as value,
       null::text as label,
       count(*) as count,
@@ -8979,7 +9121,28 @@ with
       2
     union all
     select
-      $33::text as field,
+      $37::text,
+      $38::text,
+      null::text,
+      count(*),
+      max(m."coverKey")
+    from
+      matched m
+    where
+      m.visibility != 'hidden'
+      and exists (
+        select
+          1
+        from
+          asset_lock
+        where
+          asset_lock."assetId" = "m"."id"
+      )
+    having
+      count(*) > 0
+    union all
+    select
+      $39::text as field,
       c.name as value,
       null::text as label,
       count(*) as count,
@@ -8991,7 +9154,7 @@ with
       2
     union all
     select
-      $34::text as field,
+      $40::text as field,
       user_place.id::text as value,
       max(user_place.name) as label,
       count(*) as count,
@@ -8999,7 +9162,7 @@ with
     from
       matched m
       inner join asset_exif on asset_exif."assetId" = m.id
-      inner join user_place on user_place."ownerId" = $35::uuid
+      inner join user_place on user_place."ownerId" = $41::uuid
       and (
         earth_box (
           ll_to_earth_public (user_place.latitude, user_place.longitude),
@@ -9014,7 +9177,7 @@ with
       user_place.id
     union all
     select
-      $36::text as field,
+      $42::text as field,
       landmark.id as value,
       max(landmark.name) as label,
       count(*) as count,
@@ -9038,8 +9201,8 @@ with
                   asset_lock."assetId" = "asset"."id"
               )
             )
-            and "asset"."libraryScope" in ($37, $38)
-            and "asset"."type" = $39
+            and "asset"."libraryScope" in ($43, $44)
+            and "asset"."type" = $45
             and "asset"."deletedAt" is null
             and not (
               exists (
@@ -9289,8 +9452,8 @@ with
                       asset_lock."assetId" = "donor"."id"
                   )
                 )
-                and "donor"."libraryScope" in ($40, $41)
-                and "donor"."type" = $42
+                and "donor"."libraryScope" in ($46, $47)
+                and "donor"."type" = $48
                 and "donor"."deletedAt" is null
                 and not (
                   exists (
@@ -9532,8 +9695,8 @@ with
                             asset_lock."assetId" = "nearby"."id"
                         )
                       )
-                      and "nearby"."libraryScope" in ($43, $44)
-                      and "nearby"."type" = $45
+                      and "nearby"."libraryScope" in ($49, $50)
+                      and "nearby"."type" = $51
                       and "nearby"."deletedAt" is null
                       and not (
                         exists (
@@ -9755,10 +9918,10 @@ with
                     smart_search donor_embedding
                     join smart_search target_embedding on target_embedding."assetId" = asset.id
                     and coalesce(
-                      $46::text::jsonb ->> "donor_embedding"."producerModelKey",
+                      $52::text::jsonb ->> "donor_embedding"."producerModelKey",
                       "donor_embedding"."producerModelKey"
                     ) = coalesce(
-                      $47::text::jsonb ->> "target_embedding"."producerModelKey",
+                      $53::text::jsonb ->> "target_embedding"."producerModelKey",
                       "target_embedding"."producerModelKey"
                     )
                   where
@@ -9777,7 +9940,7 @@ with
       landmark.id
     union all
     select
-      $48::text as field,
+      $54::text as field,
       category.id::text as value,
       max(category.name) as label,
       count(distinct m.id) as count,
@@ -9788,14 +9951,14 @@ with
       and f."deletedAt" is null
       and f."isVisible" is true
       inner join person_category_member member on member."personId" = f."personGroupId"
-      and member."ownerId" = $49::uuid
+      and member."ownerId" = $55::uuid
       inner join person_category category on category.id = member."categoryId"
-      and category."ownerId" = $50::uuid
+      and category."ownerId" = $56::uuid
     group by
       category.id
     union all
     select
-      $51::text as field,
+      $57::text as field,
       album.id::text as value,
       max(album."albumName") as label,
       count(distinct m.id) as count,
@@ -9812,13 +9975,13 @@ with
           album_user
         where
           album_user."albumId" = "album"."id"
-          and album_user."userId" = $52::uuid
+          and album_user."userId" = $58::uuid
       )
     group by
       album.id
     union all
     select
-      $53::text as field,
+      $59::text as field,
       root.id::text as value,
       max(root."albumName") as label,
       count(distinct m.id) as count,
@@ -9835,7 +9998,7 @@ with
           album_user
         where
           album_user."albumId" = "album"."id"
-          and album_user."userId" = $54::uuid
+          and album_user."userId" = $60::uuid
       )
       inner join album_closure on album_closure.id_descendant = album.id
       inner join album as root on root.id = album_closure.id_ancestor
@@ -9847,134 +10010,32 @@ with
           album_user
         where
           album_user."albumId" = "root"."id"
-          and album_user."userId" = $55::uuid
+          and album_user."userId" = $61::uuid
       )
     group by
       root.id
     union all
     select
-      $56::text as field,
+      $62::text as field,
       state.value,
       null::text as label,
       count(*) as count,
       max(m."coverKey") as cover
     from
-      matched m
-      left join asset_exif on asset_exif."assetId" = m.id
-      left join asset_metadata metadata on metadata."assetId" = m.id
-      and metadata.key = $57
-      cross join lateral (
-        values
-          (
-            $58::text,
-            coalesce(
-              strpos(
-                nullif(btrim("asset_exif"."description", E' \t\r\n'), ''),
-                case
-                  when metadata.value #>> '{description,status}' = 'success'
-                  and metadata.value #>> '{description,appliedDescriptionHash}' is not null then $59::text || btrim(
-                    metadata.value #>> '{description,result,description}',
-                    E' \t\r\n'
-                  )
-                end
-              ) > 0,
-              false
-            )
-          ),
-          (
-            $60::text,
-            (
-              nullif(btrim("asset_exif"."description", E' \t\r\n'), '') is not null
-              and nullif(btrim("asset_exif"."description", E' \t\r\n'), '') is distinct from case
-                when metadata.value #>> '{description,status}' = 'success'
-                and metadata.value #>> '{description,appliedDescriptionHash}' is not null then $61::text || btrim(
-                  metadata.value #>> '{description,result,description}',
-                  E' \t\r\n'
-                )
-              end
-            )
-          ),
-          (
-            $62::text,
-            (
-              nullif(btrim("asset_exif"."description", E' \t\r\n'), '') is null
-            )
-          ),
-          (
-            $63::text,
-            (
-              metadata.value #>> '{description,status}' is not distinct from 'failed'
-            )
-          )
-      ) as state (value, "isIn")
-    where
-      state."isIn"
+      matched_exif m
+      cross join lateral unnest("m"."descriptionStates") as state (value)
     group by
       2
     union all
     select
-      $64::text as field,
+      $63::text as field,
       state.value,
       null::text as label,
       count(*) as count,
       max(m."coverKey") as cover
     from
-      matched m
-      left join asset_exif on asset_exif."assetId" = m.id
-      left join asset_metadata metadata on metadata."assetId" = m.id
-      and metadata.key = $65
-      cross join lateral (
-        values
-          ($66::text, "m"."is_nsfw" is true),
-          (
-            $67::text,
-            (
-              (
-                "m"."is_nsfw" is true
-                and metadata.value is not null
-                and metadata.value #> '{nsfwDetection,review}' is null
-              )
-              or exists (
-                select
-                  1
-                from
-                  tag_asset
-                  inner join tag on tag.id = tag_asset."tagId"
-                where
-                  tag_asset."assetId" = "m"."id"
-                  and tag.value = $68
-              )
-            )
-          ),
-          (
-            $69::text,
-            (
-              metadata.value #> '{nsfwDetection,review}' is not null
-            )
-          ),
-          (
-            $70::text,
-            coalesce(
-              metadata.value #>> '{nsfwDetection,review,action}' in ('marked-safe', 'marked-nsfw'),
-              false
-            )
-          ),
-          (
-            $71::text,
-            (
-              metadata.value #>> '{nsfwDetection,status}' is not distinct from 'failed'
-            )
-          ),
-          (
-            $72::text,
-            (
-              metadata.value #>> '{nsfwDetection,status}' is distinct from 'success'
-            )
-          )
-      ) as state (value, "isIn")
-    where
-      state."isIn"
-      and m.type = 'IMAGE'
+      matched_exif m
+      cross join lateral unnest("m"."sensitivityStates") as state (value)
     group by
       2
     union all
@@ -10016,12 +10077,16 @@ select
 from
   ranked
 where
-  rank <= $73
+  rank <= $64
 order by
   field,
   rank
+commit
 
 -- SearchRepository.searchHistogram
+begin
+set
+  local statement_timeout = 30000
 with
   matched as (
     (
@@ -10083,8 +10148,12 @@ group by
   1
 order by
   1
+commit
 
 -- SearchRepository.searchHistogramV3
+begin
+set
+  local statement_timeout = 30000
 with
   matched as (
     (
@@ -10146,6 +10215,7 @@ group by
   1
 order by
   1
+commit
 
 -- SearchRepository.searchSmartCount
 begin

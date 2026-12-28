@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import request from 'supertest';
 import { SearchController } from 'src/controllers/search.controller.js';
-import { SearchFacetField } from 'src/dtos/search.dto.js';
+import { SEARCH_FACET_MAX_LIMIT, SearchFacetField } from 'src/dtos/search.dto.js';
 import { SearchService } from 'src/services/search.service.js';
 import { errorDto } from 'test/medium/responses.js';
 import { ControllerContext, controllerSetup, mockBaseService } from 'test/utils.js';
@@ -252,7 +252,7 @@ describe('SearchController', () => {
         label: 'flat field mixed with structured filter',
         payload: { city: 'Lisbon', filter: { isFavorite: { eq: true } } },
       },
-      { label: 'facetLimit above maximum', payload: { facetLimit: 101 } },
+      { label: 'facetLimit above maximum', payload: { facetLimit: SEARCH_FACET_MAX_LIMIT + 1 } },
       {
         label: 'more facet entries than defined facet fields',
         payload: { facets: Array.from({ length: Object.values(SearchFacetField).length + 1 }, () => 'city') },

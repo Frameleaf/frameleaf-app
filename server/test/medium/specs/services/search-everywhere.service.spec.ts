@@ -143,6 +143,20 @@ const say = async (ownerId: string, words: string[], count = 1) => {
 };
 
 describe('SearchService.searchEverywhere', () => {
+  it('finds words in quotes in names, file names, folders and descriptions too (FL-2484)', async () => {
+    const { user, photo, personIn, search } = await setup();
+    const file = await photo({ originalFileName: 'Lake Louise 3.jpg' });
+    const folder = await photo({ originalPath: `/data/library/${user.id}/Trips/Lake Louise/IMG_1.jpg` });
+    const described = await photo({}, { description: 'Morning at Lake Louise' });
+    const named = await photo();
+    await personIn('Lake Louise Lodge', [named]);
+    await photo({ originalFileName: 'Louise at the lake.jpg' });
+
+    const found = await search('"lake louise"');
+    expect(idsOf(found).toSorted()).toEqual([file, folder, described, named].toSorted());
+    expect(counts(found)).toEqual({ names: 1, fileName: 2, description: 1 });
+  });
+
   it('finds the words in every kind, lists each photo once and says why', async () => {
     const { user, photo, show, read, personIn, search } = await setup();
     const both = await photo({ originalFileName: 'harbour-1.jpg' }, { city: 'Harbour Grace', country: 'Canada' });
