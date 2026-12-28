@@ -874,7 +874,9 @@
    */
   const FEATURE_ID = 'id';
   const altitudeOf = ({ marker }: MapPoint) =>
-    marker?.altitude == null ? '' : altitudeWords(marker.altitude, $locale === 'default' ? undefined : $locale);
+    typeof marker?.altitude === 'number'
+      ? altitudeWords(marker.altitude, $locale === 'default' ? undefined : $locale)
+      : '';
   const features = $derived({
     type: 'FeatureCollection' as const,
     features: points.map((point): Feature<Point, PointProperties> => {
@@ -890,7 +892,7 @@
           video: detail?.video ?? false,
           count: point.count,
           videos: point.videos,
-          ...(look2 && point.marker?.imageDirection != null && { direction: point.marker.imageDirection }),
+          ...(look2 && typeof point.marker?.imageDirection === 'number' && { direction: point.marker.imageDirection }),
         },
       };
     }),
@@ -1271,7 +1273,13 @@
         });
         // The bubbles have settled for this view: the pins keep clear of where they are now.
         instance.on('idle', layoutPins);
-        instance.once('idle', () => (rested = true));
+        instance.on('idle', () => (rested = true));
+        if (look2) {
+          // As it starts too, not only as it ends: a trip on its way to the next stop would take the map back.
+          for (const event of ['dragstart', 'wheel'] as const) {
+            instance.on(event, () => look2.onMoved?.());
+          }
+        }
         // The markers source goes on at "style.load", so on a first load both events are over before
         // "load" attaches the listeners above, and nothing would lay the labels out until the view
         // crossed a zoom level. "load" itself is fired after the frame has been drawn.
@@ -1652,13 +1660,14 @@
           <fieldset>
             <legend>{$t('frameleaf_albums_show')}</legend>
             {#each look2Switches as { key, label } (key)}
+              {@const on = $mapSettings[key] !== true}
               <button
                 type="button"
                 role="switch"
                 class="switch"
-                class:on={!$mapSettings[key]}
-                aria-checked={!$mapSettings[key]}
-                onclick={() => patchSettings({ [key]: !$mapSettings[key] })}
+                class:on
+                aria-checked={on}
+                onclick={() => patchSettings({ [key]: on })}
               >
                 <span class="track" aria-hidden="true"></span>
                 <span>{label}</span>

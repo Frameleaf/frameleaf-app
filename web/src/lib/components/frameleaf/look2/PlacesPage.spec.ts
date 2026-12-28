@@ -30,6 +30,9 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
 vi.mock('$lib/components/frameleaf/MapScreen.svelte', async () => ({
   default: (await import('@test-data/frameleaf/AtlasMapStub.svelte')).default,
 }));
+vi.mock('$lib/components/frameleaf/look2/AtlasLayers.svelte', async () => ({
+  default: (await import('@test-data/frameleaf/EmptyStub.svelte')).default,
+}));
 vi.mock('$lib/components/frameleaf/PlacesRestoringNotice.svelte', async () => ({
   default: (await import('@test-data/frameleaf/EmptyStub.svelte')).default,
 }));
@@ -111,7 +114,7 @@ const place: MapPlaceResponseDto = {
   highest: 2281,
   bounds: null,
   visits: [{ startDate: '2023-07-01', endDate: '2023-07-02', assetCount: 20, assetIds: ['v1', 'v2'] }],
-  people: [{ id: 'ana', name: 'Ana', updatedAt: '2024-01-01' }],
+  people: [{ id: 'ana', name: 'Ana', updatedAt: '2024-01-01', assetCount: 3 }],
   towns: [],
   landmarks: [],
   stops: [],

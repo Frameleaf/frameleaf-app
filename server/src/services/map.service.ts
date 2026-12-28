@@ -274,9 +274,7 @@ export class MapService extends BaseService {
       const { name, latitude, longitude, radiusMeters } = place;
       return { name, scope: { circle: { latitude, longitude, radiusMeters } } };
     }
-    return city === undefined
-      ? undefined
-      : { name: community ?? city, scope: { city, state, country, community } };
+    return city === undefined ? undefined : { name: community ?? city, scope: { city, state, country, community } };
   }
 
   private async buildQueryScope(auth: AuthDto, filters: MapMarkerDto) {

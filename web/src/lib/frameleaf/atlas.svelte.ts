@@ -101,11 +101,14 @@ class Atlas {
     const generation = ++this.#generation;
     const current = () => generation === this.#generation;
     const put = <T>(request: Promise<T>, assign: (value: T) => void) =>
-      request.then(
-        (value) => current() && assign(value),
+      request
+        .then((value) => {
+          if (current()) {
+            assign(value);
+          }
+        })
         // Only an extra: the page reads well without it.
-        () => {},
-      );
+        .catch(() => {});
     void namedPlaces.load();
     const extras = [
       put(getMapAttractions({ take: NEARBY }), (found) => (this.nearby = (found ?? []).map((item) => nearItem(item)))),

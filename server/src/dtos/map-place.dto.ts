@@ -36,9 +36,7 @@ const placeFields = {
   community: text().optional().describe('With city: only this community inside it, such as Bowness in Calgary'),
 };
 
-type PlaceChoice = Partial<
-  Record<'landmarkId' | 'namedPlaceId' | 'city' | 'state' | 'country' | 'community', string>
->;
+type PlaceChoice = Partial<Record<'landmarkId' | 'namedPlaceId' | 'city' | 'state' | 'country' | 'community', string>>;
 const choices = ({ landmarkId, namedPlaceId, city }: PlaceChoice) =>
   [landmarkId, namedPlaceId, city].filter((choice) => choice !== undefined).length;
 const cityComplete = ({ city, state, country, community }: PlaceChoice) =>

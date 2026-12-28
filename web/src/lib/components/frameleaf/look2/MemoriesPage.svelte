@@ -127,7 +127,7 @@
       ? []
       : years.slice(0, 8).map((name) => {
           const inYear = rows.all.filter((row) => row.year === name && row.coverIds.length > 0);
-          const [best] = inYear.toSorted((a, b) => b.importanceScore - a.importanceScore);
+          const [best] = [...inYear].sort((a, b) => b.importanceScore - a.importanceScore);
           return { year: name, count: inYear.length, coverId: best?.coverIds[0] };
         }),
   );
@@ -190,7 +190,7 @@
       .join(' · ');
   const styleOf = (row: Row) =>
     actions.autoMovies && row.isMadeForYou ? $t(studioTemplateById(row.templateId).labelKey) : '';
-  const withOf = ({ memory }: Row) => ('name' in memory.data ? String(memory.data.name) : '');
+  const withOf = ({ memory }: Row) => ('name' in memory.data ? memory.data.name : '');
 
   /* ---- what a memory's menu does ---- */
   /** The same choices as the classic menu, in title case as every name in 2.0. */
@@ -594,18 +594,18 @@
               <!-- The columns are named once, over the first group; the other tables name them for a screen reader. -->
               <thead class:sr-only={index > 0}>
                 <tr>
-                  {#each [['name', $t('name')], ['type', $t('type')], ['with', $t('frameleaf_memories_column_with')], ['date', $t('date')], ['items', $t('frameleaf_places_column_items')], ['movie', $t('frameleaf_library_highlights_movie_badge')]] as const as [id, label] (id)}
-                    {#if id === 'type' || id === 'with' || id === 'movie'}
-                      <th scope="col" class="is-{id}">{label}</th>
+                  {#each [['name', $t('name'), 'is-name'], [undefined, $t('type'), 'is-type'], [undefined, $t('frameleaf_memories_column_with'), 'is-with'], ['date', $t('date'), 'is-date'], ['items', $t('frameleaf_places_column_items'), 'is-items'], [undefined, $t('frameleaf_library_highlights_movie_badge'), 'is-movie']] as const as [sort, label, column] (column)}
+                    {#if !sort}
+                      <th scope="col" class={column}>{label}</th>
                     {:else}
                       <th
                         scope="col"
-                        class="is-{id}"
-                        aria-sort={$view.sort === id ? ($view.ascending ? 'ascending' : 'descending') : undefined}
+                        class={column}
+                        aria-sort={$view.sort === sort ? ($view.ascending ? 'ascending' : 'descending') : undefined}
                       >
-                        <button type="button" tabindex={index > 0 ? -1 : undefined} onclick={() => sortBy(id)}>
+                        <button type="button" tabindex={index > 0 ? -1 : undefined} onclick={() => sortBy(sort)}>
                           {label}
-                          {#if $view.sort === id}
+                          {#if $view.sort === sort}
                             <Icon icon={$view.ascending ? mdiArrowUp : mdiArrowDown} size="16" />
                           {/if}
                         </button>
@@ -638,7 +638,7 @@
                     </th>
                     <td class="is-type">{$t(memoryTypeKey(memory))}</td>
                     <td class="is-with">{withOf(row)}</td>
-                    <td class="is-date">{dayWords(memoryDate(memory), lang)}</td>
+                    <td class="is-date">{dayWords(memoryDate(memory))}</td>
                     <td class="is-items fl2-al-num">{memory.slimAssets.length.toLocaleString(lang)}</td>
                     <td class="is-movie">
                       {#if styleOf(row) && !memory.isHidden}

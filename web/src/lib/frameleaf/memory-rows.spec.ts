@@ -8,6 +8,8 @@ const memory = (id: string, change: object = {}) =>
     type: 'on_this_day',
     data: { year: 2020 },
     memoryAt: '2026-09-24T00:00:00.000Z',
+    showAt: '2026-09-24T00:00:00.000Z',
+    hideAt: '2026-09-24T23:59:59.999Z',
     isSaved: false,
     title: id,
     importanceScore: 50,
@@ -26,7 +28,7 @@ const ids = (rows: { memory: { id: string } }[]) => rows.map((row) => row.memory
 describe('memory rows (FL-2489)', () => {
   const day = memory('day');
   const also = memory('also');
-  const soon = memory('soon', { memoryAt: '2026-09-27T00:00:00.000Z' });
+  const soon = memory('soon', { showAt: '2026-09-27T00:00:00.000Z', hideAt: '2026-09-27T23:59:59.999Z' });
   const banff = trip('banff', '2024-07-01', { importanceScore: 70 });
   const lima = trip('lima', '2023-02-01', { importanceScore: 90 });
   const sections = groupMemories([day, also, soon, banff, lima], { today: '2026-09-24' });

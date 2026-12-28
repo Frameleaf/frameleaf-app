@@ -77,7 +77,7 @@ export const memoryRows = <M extends MemoryLike>(
   const upcoming = sections.upcoming.map((entry) => memoryRow(entry));
   const earlier = sections.earlier.map((entry) => memoryRow(entry));
   const all = [...today, ...upcoming, ...earlier];
-  const best = earlier.toSorted((a, b) => b.importanceScore - a.importanceScore);
+  const best = [...earlier].sort((a, b) => b.importanceScore - a.importanceScore);
   const withCover = (rows: MemoryRow<M>[]) => rows.find(({ coverIds }) => coverIds.length > 0);
   const lead =
     all.find(({ memory }) => memory.id === keep) ?? withCover(today) ?? withCover(best) ?? withCover(upcoming);

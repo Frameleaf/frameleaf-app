@@ -7,7 +7,7 @@ import type {
   SearchLandmarkResponseDto,
   UserPlaceResponseDto,
 } from '@frameleaf/sdk';
-import { DateTime } from 'luxon';
+import { formatDate, formatDateRange } from '$lib/frameleaf/date-format';
 import { withoutResortMembers } from '$lib/frameleaf/landmarks';
 import { zoomForRadius } from '$lib/frameleaf/map-search';
 import { placeNameMatches } from '$lib/frameleaf/places';
@@ -330,21 +330,9 @@ export const distanceWords = (metres: number, locale?: string) =>
 
 export const altitudeWords = (metres: number, locale?: string) => unit(Math.round(metres), 'meter', 0, locale);
 
-/** "June 1 to 4, 2024", as the reader's language writes a run of days. */
-export const daysWords = (from: string, to: string, locale?: string) => {
-  const [start, end] = [from, to].map((day) => DateTime.fromISO(day.slice(0, 10), { zone: 'utc' }));
-  if (!start.isValid || !end.isValid) {
-    return '';
-  }
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).formatRange(
-    start.toJSDate(),
-    end.toJSDate(),
-  );
-};
+/** "June 1 to 4, 2024", in the reader's own date format. */
+export const daysWords = (from: string, to: string, locale?: string) =>
+  formatDateRange(from.slice(0, 10), to.slice(0, 10), { dateStyle: 'long', timeZone: 'UTC' }, locale);
 
-export const dayWords = (day: string | null, locale?: string) =>
-  day
-    ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-        new Date(`${day.slice(0, 10)}T00:00:00Z`),
-      )
-    : '';
+export const dayWords = (day: string | null) =>
+  day ? formatDate(day.slice(0, 10), { dateStyle: 'medium', timeZone: 'UTC' }) : '';

@@ -24,6 +24,8 @@ const memory = (id: string, change: object = {}) =>
     type: 'on_this_day',
     data: { year: 2020 },
     memoryAt: `${localToday()}T00:00:00.000Z`,
+    showAt: `${localToday()}T00:00:00.000Z`,
+    hideAt: `${localToday()}T23:59:59.999Z`,
     createdAt: '2026-09-24T00:00:00.000Z',
     updatedAt: '2026-09-24T00:00:00.000Z',
     isSaved: false,
@@ -37,6 +39,8 @@ const memory = (id: string, change: object = {}) =>
 const trip = (id: string, year: number, change: object = {}) =>
   memory(id, {
     type: 'event_story',
+    showAt: null,
+    hideAt: null,
     memoryAt: `${year}-07-01T00:00:00.000Z`,
     data: {
       kind: 'event_story',

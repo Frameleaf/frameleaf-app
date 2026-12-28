@@ -119,13 +119,13 @@
       item.where,
       place && place.visits.length > 1
         ? $t('frameleaf_places_visits', { values: { count: place.visits.length } })
-        : place?.visits[0] && daysWords(place.visits[0].startDate, place.visits[0].endDate, lang),
+        : place?.visits[0] && daysWords(place.visits[0].startDate, place.visits[0].endDate),
     ]
       .filter(Boolean)
       .join(' · '),
   );
   const altitude = $derived.by(() => {
-    if (place?.lowest == null || place.highest == null) {
+    if (typeof place?.lowest !== 'number' || typeof place.highest !== 'number') {
       return '';
     }
     const [from, to] = [altitudeWords(place.lowest, lang), altitudeWords(place.highest, lang)];
@@ -232,7 +232,7 @@
     {/if}
     {#if photos}{@render pair(photos)}{/if}
     {#each place.visits as visit (visit.startDate)}
-      {@const days = daysWords(visit.startDate, visit.endDate, lang)}
+      {@const days = daysWords(visit.startDate, visit.endDate)}
       <section class="fl2-pl-section" aria-label={days}>
         <h2>
           {days}

@@ -40,10 +40,10 @@
    */
   let {
     mode = 'page',
-    title,
+    title = $t('map'),
     album,
     opened,
-    onOpenAsset,
+    onOpenAsset = () => {},
     onSearchArea,
   }: {
     mode?: MapLook2['mode'];
@@ -194,7 +194,6 @@
     shown?.city ?? city ?? shown?.state ?? state ?? shown?.country ?? country ?? $t('frameleaf_places_unknown_state');
 
   const look2: MapLook2 = {
-    // svelte-ignore state_referenced_locally
     mode,
     controls,
     card,
@@ -248,7 +247,7 @@
         type="button"
         class="fl2-pl-shot"
         aria-label={$t('frameleaf_map_open_named', { values: { name } })}
-        onclick={() => ((playing = false), onOpenAsset?.(stop.assetIds[0], stop.assetIds))}
+        onclick={() => ((playing = false), onOpenAsset(stop.assetIds[0], stop.assetIds))}
       >
         {#key stop.id}
           <img src={getAssetMediaUrl({ id: stop.assetIds[0], size: AssetMediaSize.Preview })} alt="" />
@@ -257,7 +256,7 @@
       <span aria-live="polite">
         <strong>{name}</strong>
         <small>
-          {daysWords(stop.startAt, stop.endAt, lang)} · {$t('frameleaf_places_items', {
+          {daysWords(stop.startAt, stop.endAt)} · {$t('frameleaf_places_items', {
             values: { count: stop.assetIds.length },
           })}
         </small>

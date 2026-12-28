@@ -110,14 +110,15 @@
       coordinates.length > 1
         ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { kind } }]
         : [];
+    const here = trip && spots.at(trip.step);
     return collection([
       ...line('way', spots),
       ...line('done', spots.slice(0, (trip?.step ?? 0) + 1)),
-      ...(trip && spots[trip.step]
+      ...(here
         ? [
             {
               type: 'Feature' as const,
-              geometry: { type: 'Point' as const, coordinates: spots[trip.step] },
+              geometry: { type: 'Point' as const, coordinates: here },
               properties: { kind: 'stop' },
             },
           ]

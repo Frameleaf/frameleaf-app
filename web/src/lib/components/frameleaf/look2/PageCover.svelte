@@ -40,7 +40,6 @@
       element.style.opacity = String(Math.max(0, 1 - top / 420));
     };
     follow();
-    // eslint-disable-next-line unicorn/prefer-observer-apis -- the cover moves with every step of the scroll
     scroller?.addEventListener('scroll', follow, { passive: true });
     return () => scroller?.removeEventListener('scroll', follow);
   });

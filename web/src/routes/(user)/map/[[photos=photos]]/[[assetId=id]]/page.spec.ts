@@ -20,7 +20,13 @@ vi.mock('$lib/components/frameleaf/PlacesRestoringNotice.svelte', async () => ({
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: { map: true } } }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
-  authManager: { params: {}, authenticated: true, user: { id: 'user-1' }, captureSession: () => () => true },
+  authManager: {
+    params: {},
+    authenticated: true,
+    preferences: {},
+    user: { id: 'user-1' },
+    captureSession: () => () => true,
+  },
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/utils/navigation', () => ({ navigate: vi.fn() }));

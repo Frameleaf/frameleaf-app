@@ -174,7 +174,7 @@
     item.place
       ? [
           item.where,
-          $t('frameleaf_named_places_reaches', { values: { radius: formatRadius(item.place.radiusMeters, $locale) } }),
+          $t('frameleaf_named_places_reaches', { values: { radius: formatRadius(item.place.radiusMeters, lang) } }),
         ]
           .filter(Boolean)
           .join(' · ')
@@ -211,7 +211,7 @@
       newest && {
         id: newest.assetId,
         title: $t('frameleaf_places_newest'),
-        line: line(placeOf(newest), dayWords(newest.localDateTime, lang)),
+        line: line(placeOf(newest), dayWords(newest.localDateTime)),
       },
     ].filter((entry) => !!entry);
   });
@@ -394,7 +394,10 @@
   const sorted = <T extends { name: string; count: number; lastDay?: string | null }>(list: T[]) =>
     sortAtlas(list, $atlasView.sort, $atlasView.ascending);
   const last = (list: AtlasItem[]) =>
-    list.reduce<string | null>((latest, { lastDay }) => ((lastDay ?? '') > (latest ?? '') ? lastDay : latest), null);
+    list
+      .flatMap(({ lastDay }) => lastDay ?? [])
+      .sort()
+      .at(-1) ?? null;
   const rows = $derived.by((): Row[] => {
     if (everyday) {
       return [];
@@ -818,7 +821,7 @@
               </tr>
             </thead>
             <tbody>
-              {#each every.rows ? rows : rows.slice(0, FIRST_ROWS) as { depth, ...target } (`${(target.item ?? target.area)!.id}`)}
+              {#each every.rows ? rows : rows.slice(0, FIRST_ROWS) as { depth, ...target } ((target.item ?? target.area)!.id)}
                 {@const it = (target.item ?? target.area)!}
                 {@const mine = it.id === 'yours'}
                 <tr data-place={it.id} {...mine ? {} : menuOn(target as Target)}>
@@ -856,12 +859,7 @@
                       {/if}
                     </div>
                   </th>
-                  <td
-                    >{target.item
-                      ? dayWords(target.item.lastDay, lang)
-                      : mine
-                        ? ''
-                        : dayWords(last(target.area!.items), lang)}</td
+                  <td>{target.item ? dayWords(target.item.lastDay) : mine ? '' : dayWords(last(target.area!.items))}</td
                   >
                   <td class="fl2-al-num">
                     {#if it.count > 0}
