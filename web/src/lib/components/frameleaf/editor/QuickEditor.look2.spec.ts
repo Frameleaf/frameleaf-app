@@ -8,9 +8,12 @@ import {
   previewAssetDevelop,
   saveAssetDevelop,
   type AssetDevelopRevisionResponseDto,
+  type AssetDevelopRecipeDto,
   type LookResponse,
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { goto } from '$app/navigation';
+import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
@@ -63,11 +66,14 @@ const open = async (view: LookView) => {
     look: { design: LookDesign.V2, view, used: [] } as unknown as LookResponse,
   });
   const onClose = vi.fn();
-  render(QuickEditor, { asset: photo, onClose, onRendered });
+  const onReopen = vi.fn();
+  const shown = render(QuickEditor, { asset: photo, onClose, onRendered, onReopen });
+  unmount = shown.unmount;
   await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 0));
   return onClose;
 };
+let unmount: () => void;
 const button = (name: string) => screen.getByRole('button', { name });
 const onRendered = vi.fn();
 const tools = () => screen.getAllByRole('tab').map((tab) => tab.dataset.tool);
@@ -162,4 +168,197 @@ describe('QuickEditor in Frameleaf 2.0', () => {
     await fireEvent.click(button('frameleaf_editor_reset_adjustments'));
     expect(button('frameleaf_editor_save_version')).toBeDisabled();
   });
+
+  /** The server writes fields in its own order, and fills in what was left out. */
+  const asWritten = (recipe: AssetDevelopRecipeDto) =>
+    ({ ...Object.fromEntries(Object.entries(recipe).reverse()), lens: { enabled: false } }) as AssetDevelopRecipeDto;
+  const slide = (name: string, value: string) =>
+    fireEvent.input(screen.getByRole('slider', { name: `frameleaf_editor_param_${name}` }), { target: { value } });
+  const slider = (name: string) =>
+    screen.getByRole<HTMLInputElement>('slider', { name: `frameleaf_editor_param_${name}` });
+  const save = async (times = 1) => {
+    await fireEvent.click(button('frameleaf_editor_save_version'));
+    await waitFor(() => expect(saveAssetDevelop).toHaveBeenCalledTimes(times));
+    await waitFor(() => expect(button('frameleaf_editor_save_version')).toBeDisabled());
+  };
+  /** The server's own refusal, as the SDK hands it over. */
+  const conflict = async () => {
+    const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
+    const refuse = () => Promise.resolve(Response.json({ code: 'develop_current_revision_changed' }, { status: 409 }));
+    return sdk
+      .saveAssetDevelop({ id: photo.id, assetDevelopSaveDto: { recipe: { version: 1 } } }, { fetch: refuse })
+      .catch((error: unknown) => error);
+  };
+  const external = {
+    ...revision,
+    id: 'rev-made',
+    kind: AssetDevelopRevisionKind.External,
+    status: AssetDevelopRevisionStatus.Rendered,
+    isCurrent: true,
+    hasPreview: true,
+    width: 4000,
+    height: 3000,
+  } as AssetDevelopRevisionResponseDto;
+
+  it.each([
+    ['is still being made', AssetDevelopRevisionStatus.Queued, null],
+    ['is on show', AssetDevelopRevisionStatus.Rendered, 'rev-1'],
+  ])('brings back edits made after a save while that version %s', async (_, status, currentRevisionId) => {
+    vi.mocked(saveAssetDevelop).mockImplementation(({ assetDevelopSaveDto }) => {
+      const made = { ...revision, recipe: asWritten(assetDevelopSaveDto.recipe) };
+      vi.mocked(getAssetDevelop).mockResolvedValue({
+        assetId: photo.id,
+        currentRevisionId,
+        revisions: [{ ...made, status, isCurrent: !!currentRevisionId }],
+      });
+      return Promise.resolve(made);
+    });
+    await open(LookView.Advanced);
+    await slide('exposure', '1');
+    await save();
+    await slide('contrast', '25');
+    expect(readEditorContinuity(photo.id)).not.toBeNull();
+    unmount();
+
+    vi.mocked(getAssetDevelop).mockClear();
+    await open(LookView.Advanced);
+    expect(slider('exposure')).toHaveValue('1');
+    expect(slider('contrast')).toHaveValue('25');
+    // one step back is the version that was saved, not the photo before it
+    await fireEvent.click(button('undo'));
+    expect(slider('exposure')).toHaveValue('1');
+    expect(button('frameleaf_editor_save_version')).toBeDisabled();
+  });
+
+  it('turns the before and after view off again from More', async () => {
+    await open(LookView.Everyday);
+    const choose = async () => {
+      await fireEvent.click(button('frameleaf_editor_more_actions'));
+      await fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'frameleaf_editor_split_view' }));
+    };
+    await choose();
+    expect(screen.getByText('frameleaf_editor_after')).toBeInTheDocument();
+    await choose();
+    expect(screen.queryByText('frameleaf_editor_after')).not.toBeInTheDocument();
+  });
+
+  it('waits for the version just saved before opening Studio', async () => {
+    const onClose = await open(LookView.Advanced);
+    await slide('exposure', '1');
+    await save();
+    await fireEvent.click(button('frameleaf_editor_more_actions'));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'frameleaf_editor_open_in_studio' }));
+    expect(goto).not.toHaveBeenCalled();
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: revision.id,
+      revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true }],
+    });
+    await waitFor(() => expect(goto).toHaveBeenCalled(), { timeout: 5000 });
+    expect(onClose).toHaveBeenCalledWith(true);
+  }, 10_000);
+
+  it('gives the stage back when a tool is chosen, or an edit is undone or redone', async () => {
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: revision.id,
+      revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true, hasPreview: true }],
+    });
+    await open(LookView.Advanced);
+    await slide('exposure', '1');
+    const compare = async () => {
+      await fireEvent.click(button('frameleaf_editor_compare_with_original'));
+      expect(document.querySelector('.ed-restore-stage')).not.toBeNull();
+    };
+    for (const leave of [
+      () => fireEvent.click(document.querySelector('[data-tool="crop"]')!),
+      () => fireEvent.click(button('undo')),
+      () => fireEvent.click(button('frameleaf_editor_redo')),
+    ]) {
+      await compare();
+      await leave();
+      expect(document.querySelector('.ed-restore-stage')).toBeNull();
+    }
+  });
+
+  it('saves again when its own version came on show between two looks at the server', async () => {
+    await open(LookView.Advanced);
+    await slide('exposure', '1');
+    await save();
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: revision.id,
+      revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true }],
+    });
+    await slide('contrast', '25');
+    vi.mocked(saveAssetDevelop).mockRejectedValueOnce(await conflict());
+    await save(3);
+    expect(vi.mocked(saveAssetDevelop).mock.calls[2][0].assetDevelopSaveDto).toMatchObject({
+      expectedCurrentRevisionId: revision.id,
+      recipe: { contrast: 25 },
+    });
+  });
+
+  it('has nothing more to save after saving over a version made by Generate', async () => {
+    vi.mocked(getAssetDevelop).mockResolvedValue({
+      assetId: photo.id,
+      currentRevisionId: external.id,
+      revisions: [external],
+    });
+    vi.mocked(saveAssetDevelop).mockImplementation(({ assetDevelopSaveDto }) => {
+      const made = { ...revision, revision: 2, recipe: assetDevelopSaveDto.recipe };
+      vi.mocked(getAssetDevelop).mockResolvedValue({
+        assetId: photo.id,
+        currentRevisionId: external.id,
+        revisions: [made, external],
+      });
+      return Promise.resolve(made);
+    });
+    await open(LookView.Advanced);
+    await slide('exposure', '1');
+    await save();
+    await slide('exposure', '2');
+    expect(button('frameleaf_editor_save_version')).toBeEnabled();
+  });
+
+  it('says a failed preview is the one before, not an approximation', async () => {
+    await open(LookView.Advanced);
+    await fireEvent.click(button('frameleaf_edit2_tone_curve'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'frameleaf_develop_curve_soft' }));
+    await waitFor(() => expect(document.querySelector('.ed-frame.after img')).toHaveAttribute('src', 'blob:preview'), {
+      timeout: 3000,
+    });
+    vi.mocked(previewAssetDevelop).mockRejectedValue(new Error('offline'));
+    await slide('exposure', '1');
+    expect(await screen.findByText('frameleaf_editor_preview_error', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByText('frameleaf_editor_preview_approximate')).not.toBeInTheDocument();
+  });
+});
+
+it('leaves an imported curve out of the classic stage, as before', async () => {
+  sessionStorage.clear();
+  const imported = {
+    curve: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0.5 },
+    ],
+  };
+  vi.mocked(getAssetDevelop).mockResolvedValue({
+    assetId: photo.id,
+    currentRevisionId: revision.id,
+    revisions: [
+      {
+        ...revision,
+        status: AssetDevelopRevisionStatus.Rendered,
+        isCurrent: true,
+        recipe: { version: 1, imported } as unknown as AssetDevelopRecipeDto,
+      },
+    ],
+  });
+  vi.mocked(previewAssetDevelop).mockClear();
+  authManager.setUser(userAdminFactory.build());
+  authManager.setPreferences(preferencesFactory.build());
+  render(QuickEditor, { asset: photo, onClose: vi.fn() });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(previewAssetDevelop).not.toHaveBeenCalled();
 });

@@ -20,6 +20,7 @@ import {
   undoDraft,
   rebaseDraft,
 } from '$lib/frameleaf/editor-draft';
+import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 
 const revision = (overrides: Partial<AssetDevelopRevisionResponseDto> = {}): AssetDevelopRevisionResponseDto => ({
   id: 'rev-1',
@@ -144,6 +145,20 @@ describe('rebaseDraft', () => {
     expect(draft.undo).toHaveLength(1);
     expect(draft.undo[0].exposure).toBe(0);
     expect(draft.undo[0].contrast).toBe(40);
+  });
+
+  it('keeps a curve or color mix made while the recipe was loading, beside what the loaded one holds', () => {
+    const curve = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0.8 },
+    ];
+    const hsl = Array.from({ length: 8 }, (_, band) => ({ hue: band === 4 ? 20 : 0, saturation: 0, luminance: 0 }));
+    const early = changeDraft(createDraft(), withColour(undefined, { curve }));
+    const draft = rebaseDraft(early, { ...initialRecipe(), contrast: 40, imported: { hsl } });
+    expect(colourOf(draft.recipe)).toEqual({ curve, hsl });
+    expect(draft.recipe.contrast).toBe(40);
+    expect(draft.undo).toHaveLength(1);
+    expect(colourOf(draft.undo[0])).toEqual({ hsl });
   });
 });
 

@@ -26,6 +26,7 @@ import {
   type DevelopValues,
 } from '$lib/frameleaf/develop';
 import { isIdentityPerspective, type Perspective } from '$lib/frameleaf/perspective';
+import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 import { normalizeMasks, WEB_MASK_KINDS, type EditorMask } from '$lib/frameleaf/photo-tools';
 import { normalizeRedactions, redactionsToCleanup, type EditorRedaction } from '$lib/frameleaf/redact';
 
@@ -181,8 +182,10 @@ const stableRecipeKeys = (_key: string, value: unknown) =>
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
     : value;
 
-export const sameRecipe = (a: EditorRecipe, b: EditorRecipe) =>
-  JSON.stringify(toServerRecipe(a), stableRecipeKeys) === JSON.stringify(toServerRecipe(b), stableRecipeKeys);
+/** One text for one saved look, whatever order the server or this editor wrote its fields in. */
+export const recipeFingerprint = (recipe: EditorRecipe) => JSON.stringify(toServerRecipe(recipe), stableRecipeKeys);
+
+export const sameRecipe = (a: EditorRecipe, b: EditorRecipe) => recipeFingerprint(a) === recipeFingerprint(b);
 
 export const createDraft = (recipe?: unknown, fromWire = true): EditorDraft => ({
   recipe: normalizeRecipe(recipe, fromWire),
@@ -220,7 +223,13 @@ export function rebaseDraft(draft: EditorDraft, loaded: unknown, fromWire = true
       .filter((key) => JSON.stringify(draft.recipe[key]) !== JSON.stringify(defaults[key]))
       .map((key) => [key, draft.recipe[key]]),
   ) as Partial<EditorRecipe>;
-  return changeDraft(base, edits);
+  // the curve and color mix live inside the envelope, which is otherwise the loaded recipe's own
+  const colour = colourOf(draft.recipe);
+  const early = colour.curve || colour.hsl;
+  return changeDraft(base, {
+    ...edits,
+    ...(early && withColour(base.recipe.opaqueRecipe, { ...colourOf(base.recipe), ...colour })),
+  });
 }
 
 const travel = (draft: EditorDraft, source: 'undo' | 'redo'): EditorDraft => {
