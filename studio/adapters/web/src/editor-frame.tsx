@@ -24,6 +24,7 @@
  * through the host port. That is a design rule, not a sandbox: this document is same-origin with the
  * session's cookies, and its media requests use them.
  */
+import { saveHistorySteps } from './history-dirty'
 import { applyStudioMode } from './studio-mode'
 import { forgetFilmTracks } from './storyboard/story-film'
 import { applyStoryboard } from './storyboard/story-store'
@@ -1053,7 +1054,7 @@ function watchTransport(state: Session) {
   )
 }
 
-/** Tell the host what its Undo and Redo buttons can do (FL-2495). */
+/** Tell the host what its Undo and Redo buttons can do, and save what they do (FL-2495). */
 function watchHistory(state: Session) {
   let sent = ''
   const report = () => {
@@ -1064,7 +1065,7 @@ function watchHistory(state: Session) {
     post({ type: 'history', canUndo, canRedo })
   }
   report()
-  state.unsubscribe.push(useTimelineCommandStore.subscribe(report))
+  state.unsubscribe.push(useTimelineCommandStore.subscribe(report), saveHistorySteps())
 }
 
 let generatedRevoked = false
