@@ -50,11 +50,18 @@ export type OvernightRun = {
 };
 
 /**
+ * FL-2491: finding spoken words has no job queue (its work is in `media_operation`), but its pause and quiet hours are
+ * kept on a `job_queue` row with this name, like every queue's.
+ */
+export const SPOKEN_WORDS_WORK = 'spokenWords';
+export type PausableWork = QueueName | typeof SPOKEN_WORDS_WORK;
+
+/**
  * FL-577: quiet hours. `holding`: the heavy queues whose schedule this server closed; null while heavy
  * work may run. FL-1265: closing sets the queue's `closedUntil` (`until`), never a pause.
  */
 export type OvernightQuiet = {
-  holding: QueueName[] | null;
+  holding: PausableWork[] | null;
   /** When the closed queues open again by themselves: the next overnight start. */
   until?: string;
   /** With no stop time, when the heavy work last caught up; it waits again until the next start. */
@@ -151,7 +158,7 @@ export const keepNight = (nights: OvernightNight[], night: OvernightNight): Over
  * never wait, so a phone upload shows up at any time. Sensitive-content detection never waits either:
  * it keeps sensitive items hidden.
  */
-export const QUIET_HOURS_QUEUES: readonly QueueName[] = [
+export const QUIET_HOURS_QUEUES: readonly PausableWork[] = [
   QueueName.VideoConversion,
   QueueName.FaceDetection,
   QueueName.FacialRecognition,
@@ -162,6 +169,7 @@ export const QUIET_HOURS_QUEUES: readonly QueueName[] = [
   QueueName.ImageEnrichment,
   QueueName.ImageDescription,
   QueueName.PetRecognition,
+  SPOKEN_WORDS_WORK,
 ];
 
 /** The most recent scheduled start at or before `now`, in `zone`; null if none in the last week. */
@@ -246,7 +254,7 @@ export const quietHoursHolds = (
   nightly: { startTime: string; days: number[] },
   zone: string,
   now: Date = new Date(),
-): Map<QueueName, string | null> => {
+): Map<PausableWork, string | null> => {
   const holding = state?.quiet?.holding ?? [];
   if (holding.length === 0) {
     return new Map();

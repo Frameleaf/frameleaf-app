@@ -780,6 +780,8 @@ export interface INotifySignupJob extends IEntityJob {
 
 /** Album invitation email notification job payload. */
 export interface INotifyAlbumInviteJob extends IEntityJob {
+  /** FL-2491: who shared it, so the notification can show their face. Absent on jobs queued before that. */
+  senderId?: string;
   senderName: string;
   recipientId: string;
 }
@@ -787,6 +789,7 @@ export interface INotifyAlbumInviteJob extends IEntityJob {
 /** Batched album update email notification job payload. */
 export interface INotifyAlbumUpdateJob extends IEntityJob, IDelayedJob {
   recipientId: string;
+  senderId?: string;
   senderName?: string;
 }
 

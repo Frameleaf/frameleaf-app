@@ -45,6 +45,7 @@ export function newJobRepositoryMock(): Mocked<RepositoryInterface<JobRepository
     wakeDestinationDeferrals: vi.fn().mockResolvedValue(0),
     setQueueSchedule: vi.fn().mockResolvedValue(undefined),
     getQueueSchedule: vi.fn().mockResolvedValue(null),
+    getQueueHold: vi.fn().mockResolvedValue({ isPaused: false, closedUntil: null }),
     empty: vi.fn(),
     pause: vi.fn(),
     resume: vi.fn(),

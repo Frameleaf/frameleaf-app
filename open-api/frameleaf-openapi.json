@@ -52623,6 +52623,55 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/notifications/restore": {
+      "post": {
+        "description": "Undo a delete. Deleted notifications can be brought back for three days.",
+        "operationId": "restoreNotifications",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationRestoreDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Bring back deleted notifications",
+        "tags": [
+          "Notifications"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "notification.update",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/notifications/{id}": {
       "delete": {
         "description": "Delete a specific notification.",
@@ -67216,6 +67265,54 @@
         ],
         "x-frameleaf-permission": "queue.read",
         "x-frameleaf-state": "Alpha"
+      },
+      "put": {
+        "description": "Pauses every queue that can be paused and finding spoken words, or resumes everything that is paused. What is running finishes first.",
+        "operationId": "updateQueues",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueUpdateAllDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pause or resume all background work",
+        "tags": [
+          "Queues"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "queue.update",
+        "x-frameleaf-state": "Alpha"
       }
     },
     "/queues/overview": {
@@ -76561,6 +76658,51 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/speech/failed": {
+      "get": {
+        "operationId": "getSpeechFailures",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechFailedResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List your videos that could not be listened to",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/speech/retry": {
       "post": {
         "operationId": "retrySpeechIndexing",
@@ -76668,6 +76810,56 @@
           }
         ],
         "x-frameleaf-permission": "asset.read",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/speech/work": {
+      "put": {
+        "description": "A video being listened to is finished first. Resuming also lifts quiet hours until the next night.",
+        "operationId": "updateSpeechWork",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechWorkUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pause or resume finding spoken words for everybody on this server",
+        "tags": [
+          "Search"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3.2.0",
+            "state": "Added"
+          },
+          {
+            "version": "v3.2.0",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "queue.update",
         "x-frameleaf-state": "Alpha"
       }
     },
@@ -129071,6 +129263,10 @@
       },
       "DevelopBatchResponseDto": {
         "properties": {
+          "albumName": {
+            "description": "The album every photo in it is in, the smallest if there are several; absent when there is none",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -129182,6 +129378,10 @@
       },
       "DevelopBatchSummaryDto": {
         "properties": {
+          "albumName": {
+            "description": "The album every photo in it is in, the smallest if there are several; absent when there is none",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -129195,6 +129395,13 @@
             "type": "boolean"
           },
           "itemCount": {
+            "format": "int32",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "returnedCount": {
+            "description": "Photos an edited file has come back for",
             "format": "int32",
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -160650,6 +160857,19 @@
       },
       "NotificationDto": {
         "properties": {
+          "assetIds": {
+            "description": "Up to four of the photos it is about, only ones the receiver may see now. Never Locked or hidden ones, even in an unlocked session",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "comment": {
+            "description": "The words of the mention or reply it is about, while the comment and its photo can still be seen",
+            "type": "string"
+          },
           "createdAt": {
             "description": "Creation date",
             "example": "2024-01-01T00:00:00.000Z",
@@ -160665,6 +160885,10 @@
           "description": {
             "description": "Notification description",
             "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/UserResponseDto",
+            "description": "The person it is from. Absent when nobody in particular sent it, the account is gone, or the API key may not read users"
           },
           "id": {
             "description": "Notification ID",
@@ -160708,6 +160932,24 @@
           "info"
         ],
         "type": "string"
+      },
+      "NotificationRestoreDto": {
+        "properties": {
+          "ids": {
+            "description": "Notification IDs to bring back",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
       },
       "NotificationSearchDto": {
         "properties": {
@@ -191371,6 +191613,18 @@
         ],
         "type": "object"
       },
+      "QueueUpdateAllDto": {
+        "properties": {
+          "isPaused": {
+            "description": "Whether to pause all background work, or resume it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isPaused"
+        ],
+        "type": "object"
+      },
       "QueueUpdateDto": {
         "properties": {
           "isPaused": {
@@ -195921,7 +196175,7 @@
       "RunningJobsResponseDto": {
         "properties": {
           "allPaused": {
-            "description": "Every job queue that can be paused is; administrators only",
+            "description": "Every job queue that can be paused is, and finding spoken words where somebody uses it; administrators only",
             "type": "boolean"
           },
           "canManageQueues": {
@@ -195959,6 +196213,10 @@
               "$ref": "#/components/schemas/QueueRunDto"
             },
             "type": "array"
+          },
+          "spokenWords": {
+            "$ref": "#/components/schemas/SpokenWordsWorkDto",
+            "description": "Finding spoken words, for everybody on this server; administrators only, absent while nobody uses it"
           }
         },
         "required": [
@@ -203712,6 +203970,54 @@
         ],
         "type": "object"
       },
+      "SpeechFailedItem": {
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "failedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SpeechIndexError"
+              }
+            ],
+            "description": "unavailable: no computer that can listen answered. failed: the video could not be listened to. null: it was stopped",
+            "nullable": true
+          }
+        },
+        "required": [
+          "assetId",
+          "failedAt",
+          "fileName",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SpeechFailedResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SpeechFailedItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "SpeechHit": {
         "properties": {
           "endMs": {
@@ -203961,10 +204267,20 @@
             "minimum": 0,
             "type": "integer"
           },
+          "isPaused": {
+            "description": "An administrator paused finding spoken words on this server",
+            "type": "boolean"
+          },
           "pending": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "resumesAt": {
+            "description": "Waiting for the overnight window, which opens then",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
           },
           "scope": {
             "$ref": "#/components/schemas/SpeechScope"
@@ -203984,6 +204300,17 @@
           "pending",
           "scope",
           "workerAvailable"
+        ],
+        "type": "object"
+      },
+      "SpeechWorkUpdateDto": {
+        "properties": {
+          "isPaused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isPaused"
         ],
         "type": "object"
       },
@@ -204026,6 +204353,56 @@
         },
         "required": [
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "SpokenWordsWorkDto": {
+        "properties": {
+          "done": {
+            "description": "Videos whose words can be searched",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Videos that could not be listened to; their owners see which ones",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "heldForNight": {
+            "description": "Waiting for the overnight window; it starts again by itself",
+            "type": "boolean"
+          },
+          "isPaused": {
+            "type": "boolean"
+          },
+          "perHour": {
+            "description": "Videos finished in the last hour",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resumesAt": {
+            "description": "When quiet hours let it start again",
+            "format": "date-time",
+            "nullable": true,
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Videos being listened to or waiting for it",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "failed",
+          "isPaused",
+          "perHour",
+          "waiting"
         ],
         "type": "object"
       },

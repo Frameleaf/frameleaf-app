@@ -220,6 +220,7 @@ describe(UserGroupService.name, () => {
       expect(mocks.event.emit).toHaveBeenCalledWith('AlbumInvite', {
         id: album.id,
         userId: member,
+        senderId: auth.user.id,
         senderName: auth.user.name,
       });
     });
