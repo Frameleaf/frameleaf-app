@@ -1,4 +1,11 @@
-import { type BoardsChoices, type BoardsUndo, boardsCovers, chooseBoards, noteUndo, undoBoards } from 'src/utils/boards-library.js';
+import {
+  type BoardsChoices,
+  type BoardsUndo,
+  boardsCovers,
+  chooseBoards,
+  noteUndo,
+  undoBoards,
+} from 'src/utils/boards-library.js';
 
 const at = '2026-12-29T10:00:00.000Z';
 /** parent > child > grandchild */
@@ -68,10 +75,37 @@ describe('undoBoards', () => {
 
   it.each<[string, [string, boolean][]]>([
     ['showing', [['child', true]]],
-    ['hiding', [['child', true], ['child', false]]],
-    ['hiding one inside a shown one', [['child', true], ['parent', true], ['child', false]]],
-    ['showing over choices inside', [['child', true], ['grandchild', false], ['parent', true]]],
-    ['hiding with choices inside', [['parent', true], ['child', false], ['parent', false]]],
+    [
+      'hiding',
+      [
+        ['child', true],
+        ['child', false],
+      ],
+    ],
+    [
+      'hiding one inside a shown one',
+      [
+        ['child', true],
+        ['parent', true],
+        ['child', false],
+      ],
+    ],
+    [
+      'showing over choices inside',
+      [
+        ['child', true],
+        ['grandchild', false],
+        ['parent', true],
+      ],
+    ],
+    [
+      'hiding with choices inside',
+      [
+        ['parent', true],
+        ['child', false],
+        ['parent', false],
+      ],
+    ],
   ])('puts back exactly what was there, times included, after %s', (_, steps) => {
     const { choices, undo, states } = run(...steps);
     expect(undoBoards(choices, undo, steps.at(-1)![0], `t${steps.length - 1}`)).toEqual(states.at(-2));

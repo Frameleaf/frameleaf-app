@@ -37,7 +37,10 @@ const choose = (
   return {
     ...choices,
     [kind]: now,
-    undo: { ...choices.undo, [kind]: undo ? (now === was ? notes : others) : noteUndo(notes, id, at, [was, now], place) },
+    undo: {
+      ...choices.undo,
+      [kind]: undo ? (now === was ? notes : others) : noteUndo(notes, id, at, [was, now], place),
+    },
   };
 };
 

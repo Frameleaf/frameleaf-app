@@ -98,7 +98,9 @@ export const undoBoards = (
   const entry = undo[id];
   if (entry?.at !== at) return;
   return Object.fromEntries(
-    Object.entries({ ...choices, ...entry.was }).filter((choice): choice is [string, BoardsChoice] => choice[1] !== null),
+    Object.entries({ ...choices, ...entry.was }).filter(
+      (choice): choice is [string, BoardsChoice] => choice[1] !== null,
+    ),
   );
 };
 

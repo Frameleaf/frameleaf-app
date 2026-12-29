@@ -685,9 +685,11 @@ export class AlbumRepository {
       return pictures;
     }
     const rows = await this.db
-      .selectFrom(sql<{ id: string; cover: string | null }>`unnest(${albumIds}::uuid[], ${covers}::uuid[])`.as<'listed'>(
+      .selectFrom(
+        sql<{ id: string; cover: string | null }>`unnest(${albumIds}::uuid[], ${covers}::uuid[])`.as<'listed'>(
           sql`listed(id, cover)`,
-        ))
+        ),
+      )
       .innerJoinLateral(
         (eb) =>
           eb
@@ -696,9 +698,7 @@ export class AlbumRepository {
                 .selectFrom('album_asset')
                 .select(['album_asset.assetId', 'album_asset.createdAt'])
                 .whereRef('album_asset.albumId', '=', 'listed.id')
-                .unionAll(
-                  sql<{ assetId: string; createdAt: Date }>`(select listed.cover, 'infinity'::timestamptz)`,
-                )
+                .unionAll(sql<{ assetId: string; createdAt: Date }>`(select listed.cover, 'infinity'::timestamptz)`)
                 .orderBy('createdAt', 'desc')
                 .orderBy('assetId')
                 .offset(0)

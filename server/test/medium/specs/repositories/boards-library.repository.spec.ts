@@ -534,8 +534,7 @@ describe('the pictures of a cover', () => {
     expect(pictures).toEqual(new Map([[top, [newest, middle, oldest]]]));
     expect((await albums.getNewestPictureIds([top], 2)).get(top)).toEqual([newest, middle]);
     expect(await albums.getNewestPictureIds([], 4)).toEqual(new Map());
-    const coversOf = async (cover: string) =>
-      (await albums.getNewestPictureIds([top], 3, undefined, [cover])).get(top);
+    const coversOf = async (cover: string) => (await albums.getNewestPictureIds([top], 3, undefined, [cover])).get(top);
     expect(await coversOf(oldest)).toEqual([oldest, newest, middle]);
     // One from a collection inside it, and one that may not be shown.
     const deeper = await item([]);
