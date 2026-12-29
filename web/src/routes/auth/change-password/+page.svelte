@@ -36,7 +36,9 @@
     look.isV2 && tried && !passwordStrength(nextPassword).acceptable ? $t('frameleaf_setup_error_password') : '',
   );
   const confirmProblem = $derived(
-    look.isV2 && tried && !passwordProblem && nextPassword !== confirmPassword ? $t('frameleaf_setup_error_confirm') : '',
+    look.isV2 && tried && !passwordProblem && nextPassword !== confirmPassword
+      ? $t('frameleaf_setup_error_confirm')
+      : '',
   );
 
   const headingTitle = $derived(

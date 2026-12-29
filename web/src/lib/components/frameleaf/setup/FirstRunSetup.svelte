@@ -1907,12 +1907,7 @@
                 </button>
               {:else if current.id === 'desktop' && choices.desktop === 'waiting'}
                 <!-- Not a dead end, but not the easy way on either: it opens the two ways to go without Desktop. -->
-                <button
-                  type="button"
-                  class="button"
-                  onclick={goWithoutDesktop}
-                  disabled={busy}
-                >
+                <button type="button" class="button" onclick={goWithoutDesktop} disabled={busy}>
                   {$t('frameleaf_setup_desktop_continue_without')}
                 </button>
               {:else if accountForm}
