@@ -23,15 +23,15 @@ beforeEach(() => {
   vi.stubGlobal('chrome', { action });
 });
 describe('toolbar badge', () => {
-  it('shows the waiting count in blue, "!" in amber when something needs you, nothing otherwise', () => {
+  it('shows the waiting count in green, "!" in amber when something needs you, nothing otherwise', () => {
     expect(badgeFor(3, 0)).toEqual({
       text: '3',
-      color: '#2563eb',
+      color: '#23714f',
       title: 'Save to Frameleaf · 3 waiting for your server',
     });
     expect(badgeFor(3, 1)).toEqual({
       text: '!',
-      color: '#d97706',
+      color: '#9a5b00',
       title: 'Save to Frameleaf · 1 needs you',
     });
     expect(badgeFor(0, 2).title).toBe('Save to Frameleaf · 2 need you');
@@ -54,7 +54,7 @@ describe('toolbar badge', () => {
     await showBadge(binding);
     expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: '4' });
     expect(action.setBadgeBackgroundColor).toHaveBeenLastCalledWith({
-      color: '#2563eb',
+      color: '#23714f',
     });
     vi.mocked(listMediaReceipts).mockResolvedValue([
       { state: 'paused' },

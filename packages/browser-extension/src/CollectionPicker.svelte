@@ -103,6 +103,7 @@
     onclick={() => (open ? close() : void show())}
   >
     <Icon
+      size={18}
       name={chosen ? "folderOutline" : "folderPlusOutline"}
       color={collectionColour(chosen)}
     />
@@ -136,7 +137,7 @@
               <button
                 type="button"
                 aria-pressed={collection.id === value}
-                style:padding-left={`${10 + (query ? 0 : depth * 14)}px`}
+                style:padding-inline-start={`${10 + (query ? 0 : depth * 14)}px`}
                 onclick={() => choose(collection.id)}
                 ><Icon
                   name={hasChildren ? "folderMultipleOutline" : "folderOutline"}

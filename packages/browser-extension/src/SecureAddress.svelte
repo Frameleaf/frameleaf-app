@@ -46,7 +46,7 @@
 
 {#if secure}
   <div class="sign-in-notice info" role="status">
-    <Icon name="informationOutline" size={18} />
+    <Icon name="lock" size={18} />
     <span
       ><strong>Your server has a secure address</strong>Right now, what
       you save is sent without encryption. Move to the secure address: you stay

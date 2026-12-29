@@ -45,6 +45,7 @@
     type MediaReach,
   } from "./media-panel";
   import type { MediaQualityChoice, MediaSaveChoices } from "./media-queue";
+  import { pointTo } from "./point";
   import {
     requestMediaHosts,
     requestMediaWatch,
@@ -103,6 +104,11 @@
   let found = $state<FoundView | null>(null);
   let picked = $state<string[]>([]);
   let site = $state<SiteView | null>(null);
+  /** What the button was pressed without: said beside it until it is chosen. */
+  let missing = $state<"reach" | "items" | "collection" | null>(null);
+  let reachBox = $state<HTMLElement>();
+  let itemsBox = $state<HTMLElement>();
+  let collectionBox = $state<HTMLElement>();
   let disposed = false;
 
   const origin = $derived(connection.binding.origin);
@@ -252,14 +258,31 @@
       wanted = false;
     } else advance();
   }
+  $effect(() => {
+    if (
+      (missing === "reach" && history) ||
+      (missing === "items" && picked.length) ||
+      (missing === "collection" && albumId)
+    )
+      missing = null;
+  });
+  function stop(part: NonNullable<typeof missing>) {
+    missing = part;
+    void pointTo(() =>
+      part === "reach" ? reachBox : part === "items" ? itemsBox : collectionBox,
+    );
+  }
   /** The primary button. */
   function press() {
     error = "";
+    missing = null;
+    if ((choice.kind === "follow" || followToo) && !history)
+      return stop("reach");
     if (choice.kind === "other") {
       const urls = (found?.items ?? [])
         .filter((item) => item.url && picked.includes(item.id))
         .map((item) => item.url!);
-      if (urls.length === 0) return;
+      if (urls.length === 0) return stop("items");
       // Only what you ticked is sent, and only as addresses; your Library looks before it downloads.
       operation = null;
       readError = "";
@@ -508,8 +531,8 @@
         <strong>{siteName}</strong>
         <small
           >{siteStatus.connected
-            ? "Connected · your Library signs in as you"
-            : "Not connected · only public posts can be saved"}</small
+            ? "Connected. Your Library signs in as you."
+            : "Not connected. Only public posts can be saved."}</small
         >
       </span>
       <button
@@ -524,9 +547,14 @@
 {/snippet}
 
 {#snippet reachChoice()}
-  <fieldset class="media-choice" disabled={busy}>
+  <fieldset
+    class="media-choice"
+    disabled={busy}
+    bind:this={reachBox}
+    data-missing={missing === "reach"}
+  >
     <legend
-      >How far back{#if !reach}<em> · choose one</em>{/if}</legend
+      >How Far Back{#if !reach}<em>: choose one</em>{/if}</legend
     >
     {#each MEDIA_REACHES as option (option.id)}
       <label
@@ -539,6 +567,11 @@
       {/if}
     {/each}
   </fieldset>
+  {#if missing === "reach"}<p class="error" role="alert">
+      {reach === "since"
+        ? "Choose a date first."
+        : "Choose how far back first."}
+    </p>{/if}
 {/snippet}
 
 {#snippet qualityChoice()}
@@ -561,8 +594,9 @@
       >
     </div>
   {:else if reading}
-    <p class="hint" role="status">
-      Your Library is looking at this page… This can take a minute.
+    <p class="looking" role="status">
+      <Icon name="loading" size={18} />Your Library is looking at this page…
+      This can take a minute.
     </p>
   {:else if operation && (!operation.complete || operation.limitation)}
     <p class="hint warning" role="status">
@@ -573,7 +607,9 @@
 {/snippet}
 
 {#if view === "loading"}
-  <p class="hint" role="status">Checking your Library…</p>
+  <p class="looking" role="status">
+    <Icon name="loading" size={18} />Checking your Library…
+  </p>
 {:else if problem === "unreachable"}
   <CertificateHelp {origin} retrying={busy} onRetry={retry} />
 {:else if problem === "unsupported"}
@@ -607,13 +643,15 @@
   {#if error && problem !== "grant"}<p class="error" role="alert">
       {error}
     </p>{/if}
-  <button
-    class="primary wide"
-    type="button"
-    disabled={busy}
-    onclick={() => void allowMedia()}
-    >{busy ? "Waiting for your Library…" : "Allow on your Library"}</button
-  >
+  <div class="action-bar">
+    <button
+      class="primary"
+      type="button"
+      disabled={busy}
+      onclick={() => void allowMedia()}
+      >{busy ? "Waiting for your Library…" : "Allow on your Library"}</button
+    >
+  </div>
 {:else if view === "main" && !capability}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="row-actions">
@@ -643,7 +681,7 @@
     {@render looking()}
     {#if platform.saves.length > 0}
       <fieldset class="media-choice" disabled={busy}>
-        <legend>What to save</legend>
+        <legend>What to Save</legend>
         {#each platform.saves as option (option.id)}
           <label
             ><input
@@ -678,16 +716,18 @@
       change any of this there later.
     </p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button
-      class="primary wide"
-      type="submit"
-      disabled={busy || waiting || !history || !!readError}
-      ><Icon name="rss" />{busy
-        ? "Following…"
-        : waiting
-          ? "Waiting for your Library…"
-          : "Follow and download"}</button
-    >
+    <div class="action-bar">
+      <button
+        class="primary"
+        type="submit"
+        disabled={busy || waiting || !!readError}
+        ><Icon name="rss" />{busy
+          ? "Following…"
+          : waiting
+            ? "Waiting for your Library…"
+            : "Follow and download"}</button
+      >
+    </div>
   </form>
 {:else if view === "main" && choice.kind === "download" && page}
   <form
@@ -699,7 +739,10 @@
   >
     <div class="page-card">
       <span class="page-card-icon"
-        ><Icon name={video ? "playBoxOutline" : "imageOutline"} size={20} /></span
+        ><Icon
+          name={video ? "playBoxOutline" : "imageOutline"}
+          size={20}
+        /></span
       >
       <span>
         <strong>{operation?.items[0]?.title || page.title}</strong>
@@ -732,26 +775,28 @@
     {/if}
     {@render siteRow()}
     <p class="hint">
-      {creator || "Its creator"} is added under Creators in Boards so this has a
-      home. {canFollowToo
+      {creator || "Its creator"} is added under Creators in Boards so this has a home.
+      {canFollowToo
         ? "You aren’t following them unless you turn that on."
         : "You aren’t following them."}
     </p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button
-      class="primary wide"
-      type="submit"
-      disabled={busy || waiting || (followToo && !history) || !!readError}
-      ><Icon name="download" />{busy
-        ? "Starting…"
-        : waiting
-          ? "Waiting for your Library…"
-          : `Download this ${choice.what}`}</button
-    >
+    <div class="action-bar">
+      <button
+        class="primary"
+        type="submit"
+        disabled={busy || waiting || !!readError}
+        ><Icon name="download" />{busy
+          ? "Starting…"
+          : waiting
+            ? "Waiting for your Library…"
+            : `Download this ${choice.what}`}</button
+      >
+    </div>
   </form>
 {:else if view === "main" && wanted && reading}
-  <p class="lead" role="status">
-    Your Library is looking at what you chose…
+  <p class="looking" role="status">
+    <Icon name="loading" size={18} />Your Library is looking at what you chose…
   </p>
   <p class="hint">This can take a minute. Nothing is downloaded yet.</p>
   <div class="row-actions">
@@ -762,7 +807,12 @@
     <p class="error" role="alert">{NOT_A_PAGE}</p>
   {:else}
     {#if found && found.items.length > 0}
-      <fieldset class="media-list" aria-label="On this page">
+      <fieldset
+        class="media-list"
+        aria-label="On this page"
+        bind:this={itemsBox}
+        data-missing={missing === "items"}
+      >
         {#each found.items as item (item.id)}
           <label
             ><input
@@ -786,15 +836,24 @@
           >
         {/each}
       </fieldset>
+      {#if missing === "items"}<p class="error" role="alert">
+          Choose at least one thing to download.
+        </p>{/if}
     {:else if found}
       <p class="lead">
         No media seen on this page yet. Start the video, then look again.
       </p>
     {:else if busy}
-      <p class="hint" role="status">Looking at this page…</p>
+      <p class="looking" role="status">
+        <Icon name="loading" size={18} />Looking at this page…
+      </p>
     {/if}
     {#if found}
-      <div class="media-site" class:on={found.watching} role={found.watching ? "status" : undefined}>
+      <div
+        class="media-site"
+        class:on={found.watching}
+        role={found.watching ? "status" : undefined}
+      >
         <Icon name="eyeOutline" size={18} />
         <span>
           <strong
@@ -859,33 +918,41 @@
         <button type="button" onclick={() => void find()}>Try again</button>
       </div>
     {/if}
-    <button
-      class="primary wide"
-      type="button"
-      disabled={busy || count === 0}
-      onclick={press}
-      ><Icon name="download" />Download {count} to your Library</button
-    >
+    <div class="action-bar">
+      <button
+        class="primary"
+        type="button"
+        disabled={busy || !found?.items.some((item) => item.url)}
+        onclick={press}
+        ><Icon name="download" />Download {count || ""} to your Library</button
+      >
+    </div>
   {/if}
 {:else if view === "collection" && operation}
   <form
     class="stack"
     onsubmit={(event) => {
       event.preventDefault();
-      void send();
+      if (albumId) void send();
+      else stop("collection");
     }}
   >
     <p class="lead">
       Your Library couldn’t tell who made this, so there is no creator to file
       it under. Choose a collection to keep it in.
     </p>
-    <CollectionPicker
-      {collections}
-      bind:value={albumId}
-      disabled={busy}
-      canCreate={false}
-      onRefresh={async () => void (await sendRequest({ type: "refresh" }))}
-    />
+    <div bind:this={collectionBox} data-missing={missing === "collection"}>
+      <CollectionPicker
+        {collections}
+        bind:value={albumId}
+        disabled={busy}
+        canCreate={false}
+        onRefresh={async () => void (await sendRequest({ type: "refresh" }))}
+      />
+    </div>
+    {#if missing === "collection"}<p class="error" role="alert">
+        Choose a collection first.
+      </p>{/if}
     {#if collections.length === 0}
       <small class="hint"
         >You have no collections yet.
@@ -899,7 +966,7 @@
       <button type="button" disabled={busy} onclick={() => (view = "main")}
         >Back</button
       >
-      <button class="primary" type="submit" disabled={busy || !albumId}
+      <button class="primary" type="submit" disabled={busy}
         >{busy
           ? "Starting…"
           : choice.kind === "download"
@@ -921,9 +988,12 @@
     </p>
   {/if}
   {#if !origin.startsWith("https://")}
-    <p class="hint warning">
-      Site access can only be shared with a Library opened over HTTPS.
-    </p>
+    <div class="sign-in-notice warn">
+      <Icon name="lockOpenVariantOutline" size={18} />
+      <span
+        >Site access can only be shared with a Library opened over HTTPS.</span
+      >
+    </div>
     <SecureAddress {origin} disabled={busy} />
   {:else if !site.allowed}
     <p class="hint">
@@ -959,7 +1029,9 @@
   </p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="row-actions">
-    <button type="button" disabled={busy} onclick={() => void leaveSite()}>Back</button>
+    <button type="button" disabled={busy} onclick={() => void leaveSite()}
+      >Back</button
+    >
     {#if site.connection}
       <button
         type="button"

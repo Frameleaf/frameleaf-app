@@ -27,13 +27,25 @@ export function wholePageStart(key: string): unknown {
   const host = document.createElement('div');
   host.id = key;
   host.style.cssText =
-    'all:initial!important;position:fixed!important;top:12px!important;left:50%!important;transform:translateX(-50%)!important;z-index:2147483647!important;display:block!important;width:min(460px,calc(100vw - 32px))!important;';
+    'all:initial!important;direction:ltr!important;position:fixed!important;top:12px!important;left:50%!important;transform:translateX(-50%)!important;z-index:2147483647!important;display:block!important;width:min(500px,calc(100vw - 32px))!important;';
   const shadow = host.attachShadow({ mode: 'closed' });
   const card = document.createElement('div');
   card.setAttribute('role', 'status');
   card.setAttribute('aria-live', 'polite');
   card.style.cssText =
-    'box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid #2b3236;border-radius:12px;background:#101416;color:#f2f4f5;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);';
+    'box-sizing:border-box;display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:20px 20px 20px 6px;background:#111a20;color:#f2efea;font:15px/1.4 system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.35);';
+  const svg = 'http://www.w3.org/2000/svg';
+  const mark = document.createElementNS(svg, 'svg');
+  mark.setAttribute('viewBox', '16 16 96 96');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.cssText = 'flex:none;width:28px;height:28px;fill:#3da87a;';
+  const leaf = document.createElementNS(svg, 'path');
+  leaf.setAttribute('fill-rule', 'evenodd');
+  leaf.setAttribute(
+    'd',
+    'M46 16 H106 Q112 16 112 22 V82 A30 30 0 0 1 82 112 H22 Q16 112 16 106 V46 A30 30 0 0 1 46 16 Z M91 35 C62 31 35 48 35 80 C35 86 37 91 40 94 C47 79 58 67 74 58 A3.2 3.2 0 1 1 77.2 63.6 C63 72 53 82 47 95 C52 96 58 96 64 95 C88 90 98 66 95 40 Q94.5 35.5 91 35 Z',
+  );
+  mark.append(leaf);
   const text = document.createElement('div');
   text.style.cssText =
     'flex:1;display:flex;flex-direction:column;gap:6px;min-width:0;';
@@ -41,7 +53,7 @@ export function wholePageStart(key: string): unknown {
   title.style.cssText = 'font-weight:600;';
   title.textContent = 'Capturing the whole page';
   const help = document.createElement('small');
-  help.style.cssText = 'color:#a7b0b5;font-size:12px;';
+  help.style.cssText = 'color:#a6b2bc;font-size:13px;';
   help.textContent =
     'The page scrolls by itself. Keep this tab open. This bar is left out of the picture.';
   const track = document.createElement('div');
@@ -50,18 +62,18 @@ export function wholePageStart(key: string): unknown {
   track.setAttribute('aria-valuemin', '0');
   track.setAttribute('aria-valuemax', '100');
   track.style.cssText =
-    'height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden;';
+    'height:5px;border-radius:3px;background:#24323b;overflow:hidden;';
   const fill = document.createElement('div');
   fill.style.cssText =
-    'height:100%;width:0;background:#18d078;transition:width .2s;';
+    'height:100%;width:0;border-radius:3px;background:#48b888;transition:width .2s;';
   track.append(fill);
   text.append(title, help, track);
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.textContent = 'Cancel';
   cancel.style.cssText =
-    'flex:none;padding:6px 12px;border:1px solid #3a4247;border-radius:8px;background:#1b2124;color:#f2f4f5;font:600 13px system-ui,sans-serif;cursor:pointer;';
-  card.append(text, cancel);
+    'flex:none;min-height:36px;padding:0 14px;border:0;border-radius:11px 11px 11px 4px;background:#1c2830;color:#f2efea;font:500 14px system-ui,sans-serif;cursor:pointer;';
+  card.append(mark, text, cancel);
   shadow.append(card);
 
   const scrollKeys = new Set([
@@ -294,7 +306,7 @@ export function offerWholePageFallback(
     const host = document.createElement('div');
     host.id = id;
     host.style.cssText =
-      'all:initial!important;position:fixed!important;top:12px!important;left:50%!important;transform:translateX(-50%)!important;z-index:2147483647!important;display:block!important;width:min(440px,calc(100vw - 32px))!important;';
+      'all:initial!important;direction:ltr!important;position:fixed!important;top:12px!important;left:50%!important;transform:translateX(-50%)!important;z-index:2147483647!important;display:block!important;width:min(440px,calc(100vw - 32px))!important;';
     const shadow = host.attachShadow({ mode: 'closed' });
     const card = document.createElement('div');
     card.setAttribute('role', 'alertdialog');
@@ -302,14 +314,14 @@ export function offerWholePageFallback(
     card.setAttribute('aria-labelledby', id + '-title');
     card.setAttribute('aria-describedby', id + '-text');
     card.style.cssText =
-      'box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid #2b3236;border-radius:12px;background:#101416;color:#f2f4f5;font:14px/1.45 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);';
+      'box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:20px 20px 20px 6px;background:#111a20;color:#f2efea;font:15px/1.45 system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.35);';
     const heading = document.createElement('strong');
     heading.id = id + '-title';
-    heading.style.cssText = 'font-size:16px;font-weight:600;';
+    heading.style.cssText = 'font-size:18px;font-weight:600;';
     heading.textContent = 'This page can’t be captured whole';
     const text = document.createElement('p');
     text.id = id + '-text';
-    text.style.cssText = 'margin:0;color:#a7b0b5;';
+    text.style.cssText = 'margin:0;color:#a6b2bc;';
     text.textContent = message;
     const actions = document.createElement('div');
     actions.style.cssText =
@@ -318,9 +330,9 @@ export function offerWholePageFallback(
       const value = document.createElement('button');
       value.type = 'button';
       value.textContent = label;
-      value.style.cssText = `padding:8px 14px;border-radius:8px;font:600 13px system-ui,sans-serif;cursor:pointer;${primary ? 'border:1px solid #18d078;background:#18d078;color:#06140c;' : 'border:1px solid #3a4247;background:#1b2124;color:#f2f4f5;'}`;
+      value.style.cssText = `min-height:42px;padding:0 16px;border:0;border-radius:14px 14px 14px 5px;font:500 14px system-ui,sans-serif;cursor:pointer;${primary ? 'background:#48b888;color:#07130e;' : 'background:#1c2830;color:#f2efea;'}`;
       value.addEventListener('focus', () => {
-        value.style.outline = '2px solid #18d078';
+        value.style.outline = '2px solid #62cfa0';
         value.style.outlineOffset = '2px';
       });
       value.addEventListener('blur', () => (value.style.outline = 'none'));

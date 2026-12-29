@@ -27,6 +27,16 @@ export default defineConfig({
         });
         this.emitFile({
           type: 'asset',
+          fileName: 'licenses/InstrumentSans.txt',
+          source: readFileSync(
+            resolve(
+              import.meta.dirname,
+              '../../web/src/lib/assets/fonts/InstrumentSans/LICENSE',
+            ),
+          ),
+        });
+        this.emitFile({
+          type: 'asset',
           fileName: 'licenses/AGPL.txt',
           source: readFileSync(resolve(import.meta.dirname, '../../LICENSE')),
         });
@@ -41,14 +51,9 @@ export default defineConfig({
           this.emitFile({
             type: 'asset',
             fileName: `icons/icon${size}.png`,
-            // the store's 128 icon is 96 px artwork with 16 px of transparent padding
+            // the 2.0 symbol; the store's 128 is 96 px artwork with 16 px of transparent padding
             source: readFileSync(
-              resolve(
-                import.meta.dirname,
-                size === 128
-                  ? 'icons/icon128.png'
-                  : `../../web/static/favicon-${size}.png`,
-              ),
+              resolve(import.meta.dirname, `icons/icon${size}.png`),
             ),
           });
       },
