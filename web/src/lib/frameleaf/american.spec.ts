@@ -1,7 +1,8 @@
 import { LookDesign } from '@frameleaf/sdk';
 import { addMessages, locale } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { t } from '$lib/frameleaf/american';
+import en from '$i18n/en.json';
+import { appWord, t } from '$lib/frameleaf/american';
 import { look } from '$lib/frameleaf/look.svelte';
 
 /** Any key will do here: the messages below are this test's own. */
@@ -10,7 +11,7 @@ const say = (key: string, values?: Record<string, string>) => get(t)(key as neve
 describe('american spelling', () => {
   beforeAll(async () => {
     const words = {
-      spelled: 'Favourites, Colour, watercolour and Cancelled',
+      spelled: 'Favourites, Colour, watercolour, Grey and Cancelled',
       named: 'Added to {name}, your favourite',
     };
     addMessages('en', words);
@@ -25,7 +26,7 @@ describe('american spelling', () => {
   afterAll(() => locale.set('dev'));
 
   it('spells the 2.0 words the American way', () => {
-    expect(say('spelled')).toBe('Favorites, Color, watercolor and Canceled');
+    expect(say('spelled')).toBe('Favorites, Color, watercolor, Gray and Canceled');
     expect(say('named', { name: 'Trips' })).toBe('Added to Trips, your favorite');
   });
 
@@ -33,11 +34,27 @@ describe('american spelling', () => {
     expect(say('named', { name: 'Favourites 2024' })).toBe('Added to Favourites 2024, your favourite');
   });
 
+  it('keeps what somebody agrees to or confirms word for word', () => {
+    const agreed = 'I agree that my favourite colour is grey, or the order is cancelled';
+    const keys = Object.keys(en).filter((key) => /(^|_)(consent|terms|legal|confirm)/.test(key));
+    expect(keys).toContain('frameleaf_prints_consent_checkbox');
+    addMessages('en', Object.fromEntries(keys.map((key) => [key, agreed])));
+    for (const key of keys) {
+      expect(say(key), key).toBe(agreed);
+    }
+  });
+
+  it('spells the names the server gives a style, in 2.0 only', async () => {
+    expect(get(appWord)('Watercolour')).toBe('Watercolor');
+    await look.set({ design: LookDesign.Classic });
+    expect(get(appWord)('Watercolour')).toBe('Watercolour');
+  });
+
   it('leaves the classic look and other languages alone', async () => {
     await locale.set('fr');
-    expect(say('spelled')).toBe('Favourites, Colour, watercolour and Cancelled');
+    expect(say('spelled')).toBe('Favourites, Colour, watercolour, Grey and Cancelled');
     await locale.set('en');
     await look.set({ design: LookDesign.Classic });
-    expect(say('spelled')).toBe('Favourites, Colour, watercolour and Cancelled');
+    expect(say('spelled')).toBe('Favourites, Colour, watercolour, Grey and Cancelled');
   });
 });

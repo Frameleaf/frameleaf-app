@@ -8,7 +8,7 @@
   import { AssetMediaSize, getAssetCreations, type AssetCreationsDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCreationOutline, mdiLinkVariant, mdiPaletteOutline, mdiPlay } from '@mdi/js';
-  import { t } from '$lib/frameleaf/american';
+  import { appWord, t } from '$lib/frameleaf/american';
 
   let { assetId, onOpen }: { assetId: string; onOpen: (id: string) => void } = $props();
 
@@ -39,7 +39,7 @@
   <section class="crt-strip dark" aria-label={$t('frameleaf_create_made_with')} data-testid="create-made-from">
     <div class="crt-strip-head">
       <Icon icon={mdiCreationOutline} size="15" aria-hidden />
-      <span>{$t('frameleaf_create_made_with')} · {links.madeFrom.label}</span>
+      <span>{$t('frameleaf_create_made_with')} · {$appWord(links.madeFrom.label)}</span>
     </div>
     {#if links.madeFrom.sourceAssetId}
       {@const sourceId = links.madeFrom.sourceAssetId}
@@ -79,14 +79,14 @@
         <li>
           <button
             type="button"
-            aria-label={result.label}
-            title={$t('frameleaf_create_result_title_tip', { values: { label: result.label } })}
+            aria-label={$appWord(result.label)}
+            title={$t('frameleaf_create_result_title_tip', { values: { label: $appWord(result.label) } })}
             onclick={() => onOpen(result.assetId)}
           >
             <img src={thumb(result.assetId)} alt="" draggable="false" />
             <span>
               <Icon icon={result.kind === 'animate' ? mdiPlay : mdiPaletteOutline} size="12" aria-hidden />
-              {result.label}
+              {$appWord(result.label)}
             </span>
           </button>
         </li>

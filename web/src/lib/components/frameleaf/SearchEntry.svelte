@@ -101,6 +101,7 @@
 
   const context = $derived({
     isAdmin,
+    look2: look.isV2,
     map: featureFlagsManager.value.map,
     capabilities: {
       // The palette reaches every page; only the rail follows the "in navigation" choices.

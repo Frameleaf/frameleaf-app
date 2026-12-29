@@ -209,18 +209,25 @@
   text search, then the grid and the Library's empty state.
 -->
 {#snippet hint()}<p class="doc-hint">{$t('frameleaf_documents_note')}</p>{/snippet}
+{#snippet plain()}
+  <header class="doc-head">
+    <h1>{$t('frameleaf_documents_title')}</h1>
+  </header>
+  {@render hint()}
+{/snippet}
 
 <UserPageLayout scrollbar={false}>
-  <section class="frameleaf documents fl2-results">
+  <section class="frameleaf documents fl2-list-page">
     {#if everyday}
-      {#await import('$lib/components/frameleaf/look2/PageCover.svelte') then { default: PageCover }}
+      {#await import('$lib/components/frameleaf/look2/PageCover.svelte')}
+        {@render plain()}
+      {:then { default: PageCover }}
         <PageCover assetId={cover} title={$t('frameleaf_documents_title')}>{@render hint()}</PageCover>
+      {:catch}
+        {@render plain()}
       {/await}
     {:else}
-      <header class="doc-head">
-        <h1>{$t('frameleaf_documents_title')}</h1>
-      </header>
-      {@render hint()}
+      {@render plain()}
     {/if}
     <div class="doc-toolbar">
       <p class="doc-count" aria-live="polite">

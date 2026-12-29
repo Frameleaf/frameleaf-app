@@ -62,6 +62,7 @@ import {
   mdiCloudSyncOutline,
   mdiCloudUploadOutline,
   mdiEarth,
+  mdiExportVariant,
   mdiShieldAccountOutline,
   mdiCertificateOutline,
   mdiCreditCardOutline,
@@ -79,6 +80,7 @@ import { sharedSearchSuggestions } from '$lib/frameleaf/search-options';
 import { areaForPersonalSection, areaForSection, commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import type { SettingsSearchWords } from '$lib/frameleaf/settings-search-words';
 import { Route } from '$lib/route';
+import { withBase } from '$lib/utils/base-path';
 
 /**
  * The live command index for the Frameleaf palette (FL-49).
@@ -110,6 +112,8 @@ export interface CommandIndexContext {
   /** The server has the map. The rail reaches it through Places (FL-1806); the palette names it. */
   map?: boolean;
   isAdmin: boolean;
+  /** Frameleaf 2.0, whose menus also hold Edits in Another App; the classic look reaches it from Activity. */
+  look2?: boolean;
 }
 
 /**
@@ -151,6 +155,16 @@ export const buildPageCommands = ($t: MessageFormatter, context: CommandIndexCon
       : []),
     ...(context.map ? [{ id: 'map', title: $t('map'), icon: mdiMapOutline, href: Route.map() }] : []),
     { id: 'raw-support', title: $t('frameleaf_raw_support_nav'), icon: mdiCameraOutline, href: Route.rawSupport() },
+    ...(context.look2
+      ? [
+          {
+            id: 'sent-out',
+            title: $t('frameleaf_look_name_sent_out'),
+            icon: mdiExportVariant,
+            href: withBase('/develop-batches'),
+          },
+        ]
+      : []),
     { id: 'duplicates', title: $t('review_duplicates'), icon: mdiContentDuplicate, href: Route.duplicatesUtility() },
     {
       id: 'large-files',

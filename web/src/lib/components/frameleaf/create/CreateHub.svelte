@@ -48,7 +48,7 @@
     mdiWalletOutline,
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from '$lib/frameleaf/american';
+  import { appWord, t } from '$lib/frameleaf/american';
   import CreateFlow, { type CreatePhoto } from './CreateFlow.svelte';
   import CreateLooks from './CreateLooks.svelte';
   import CreateMotion from './CreateMotion.svelte';
@@ -413,13 +413,13 @@
                 <button
                   type="button"
                   class="crt-card-art"
-                  aria-label={$t('frameleaf_create_open_result', { values: { label: result.label, name } })}
+                  aria-label={$t('frameleaf_create_open_result', { values: { label: $appWord(result.label), name } })}
                   onclick={() => void goto(Route.viewAsset({ id: result.assetId }))}
                 >
                   <img src={thumb(result.assetId)} alt="" />
                   <span class="crt-badge">
                     <Icon icon={result.kind === 'animate' ? mdiPlay : mdiPaletteOutline} size="14" aria-hidden />
-                    {result.label}
+                    {$appWord(result.label)}
                   </span>
                 </button>
                 <div class="crt-card-text">

@@ -7,7 +7,10 @@ const WORDS: readonly [RegExp, string][] = [
   [/(f)avourit/gi, 'avorit'],
   [/(c)ancelled/gi, 'anceled'],
   [/\b(c)entre\b/gi, 'enter'],
+  [/\b(g)rey\b/gi, 'ray'],
 ];
+/** What somebody agrees to or confirms is recorded, so it stays word for word as it was written. */
+const AGREED = /(^|[._])(consent|terms|legal|confirm)/;
 const american = (text: string) => {
   for (const [british, word] of WORDS) {
     text = text.replace(british, (_, first: string) => first + word);
@@ -25,7 +28,8 @@ export const t = derived(
   ([$t, $locale]) =>
     ((id, options) => {
       const text = $t(id, options);
-      if (!look.isV2 || !$locale?.startsWith('en') || typeof text !== 'string') {
+      const key = typeof id === 'object' ? id.id : id;
+      if (AGREED.test(key) || !look.isV2 || !$locale?.startsWith('en') || typeof text !== 'string') {
         return text;
       }
       const values = typeof id === 'object' ? id.values : options?.values;
@@ -33,4 +37,10 @@ export const t = derived(
         ? text
         : american(text);
     }) as typeof $t,
+);
+
+/** The same for a word of the app's own that no message holds: the server names a style "Watercolour". */
+export const appWord = derived(
+  locale,
+  ($locale) => (word: string) => (look.isV2 && $locale?.startsWith('en') ? american(word) : word),
 );

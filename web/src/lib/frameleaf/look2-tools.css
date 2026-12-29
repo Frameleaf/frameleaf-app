@@ -48,16 +48,19 @@
   font-size: 23px;
 }
 
-/* Cards are filled, without a line round them. */
+/*
+ * Cards are filled, without a line round them. A class any component could have is named with its own page: other
+ * components on these pages use the same words for something else.
+ */
 :root[data-look='2']
-  .fl2-page
   :is(
-    .card,
-    .group,
-    .yours,
-    .suggestions > li,
-    .preview,
-    .batches,
+    .automations :is(.card, .group, .yours, .suggestions > li, .batches),
+    .automation-editor section.preview,
+    .develop-batches :is(.step, .empty),
+    .folders .columns,
+    .tag-table,
+    .tidy-hub :is(.freed, .rewind, .no-rewind, .queue, .foot-notes > div),
+    .fl2-page:is(.lane, .rewind) > :is(.strip, .done, .said, .after),
     .crt-start,
     .crt-rows,
     .crt-card,
@@ -70,15 +73,6 @@
     .pb-order,
     .pb-empty,
     .pb-unlinked,
-    .freed,
-    .rewind,
-    .no-rewind,
-    .queue,
-    .foot-notes > div,
-    .strip,
-    .done,
-    .said,
-    .after,
     .raw-core-note,
     .raw-job,
     .el-best,
@@ -90,20 +84,16 @@
     .el-things a,
     .el-collections a,
     .lm-suggestion,
-    .step,
-    .empty,
-    .empty-row,
     .ac-stat,
-    .ac-card,
-    .columns,
-    .tag-table
+    .ac-card
   ) {
   border-color: transparent;
   border-radius: var(--fl-shape-card);
 }
 
 /* One track for every switch and row of tabs; the chosen one is lifted. */
-:root[data-look='2'] :is(.fl2-page :is(.au-view, .crt-seg, .pb-tabs, .view, .segments), .fl2-suppressed-tabs) {
+:root[data-look='2']
+  :is(.fl2-page :is(.au-view, .crt-seg, .pb-tabs, .segments), :is(.folders, .tags) .view, .fl2-suppressed-tabs) {
   width: fit-content;
   max-width: 100%;
   padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
@@ -140,14 +130,14 @@
 }
 @media (max-width: 700px) {
   :root[data-look='2']
-    :is(.fl2-page :is(.au-view, .crt-seg, .pb-tabs, .view, .segments), .fl2-suppressed-tabs)
+    :is(.fl2-page :is(.au-view, .crt-seg, .pb-tabs, .segments), :is(.folders, .tags) .view, .fl2-suppressed-tabs)
     > button,
   :root[data-look='2'] .raw-care .raw-tabs > button:not(.fl-control) {
     min-height: 40px;
   }
 }
 /* A search field, as in the top bar. */
-:root[data-look='2'] :is(.fl2-page, .fl2-results) .search {
+:root[data-look='2'] :is(.automations, .folders, .tags, .fl2-list-page) label.search {
   min-height: 40px;
   border: 0;
   border-radius: var(--fl-shape-button);
@@ -159,7 +149,8 @@
   max-width: none;
   margin: 0;
 }
-:root[data-look='2'] .fl2-page :is(.crt-wallet, .names, .el-surprise, .el-together-pill, .chips > button) {
+:root[data-look='2'] .fl2-page :is(.crt-wallet, .el-surprise, .el-together-pill),
+:root[data-look='2'] :is(.folders .names, .automations .chips > button) {
   border-color: transparent;
 }
 :root[data-look='2'] .fl2-page .el-surprise {
@@ -217,9 +208,8 @@
 }
 
 /* ---- RAW Support ---- */
-/* The sidebar says where the page is. */
-:root[data-look='2'] .raw-eyebrow {
-  display: none;
+:root[data-look='2'] .raw-eyebrow + h1 {
+  margin-top: var(--fl-space-1);
 }
 :root[data-look='2'] .raw-care .raw-tabs {
   gap: var(--fl-space-1);
@@ -242,6 +232,13 @@
   font-size: var(--fl-font-micro);
 }
 
+@media (max-width: 700px) {
+  /* Room for "Showing the camera's preview" beside the picture. */
+  :root[data-look='2'] .raw-care .raw-list > button {
+    flex-basis: 290px;
+  }
+}
+
 /* ---- Edits in Another App: a column that stays readable ---- */
 :root[data-look='2'] .develop-batches {
   max-width: 60rem;
@@ -255,7 +252,15 @@
 :root[data-look='2'] .tidy-hub .overline {
   text-decoration: none;
 }
-:root[data-look='2'] .fl2-page :is(.icon, .thumbs > span) {
+:root[data-look='2'] .tidy-hub .freed {
+  max-width: 100%;
+}
+:root[data-look='2']
+  :is(
+    .tidy-hub :is(.queue .icon, .thumbs > span),
+    .lane > .head .icon,
+    .automations :is(.yours, .suggestions, .group, .card) .icon
+  ) {
   border-radius: var(--fl-shape-choice);
 }
 :root[data-look='2'] .fl2-page:not(:has(.fl2-head)) h1 {
@@ -263,7 +268,7 @@
 }
 
 /* ---- Documents, Wildlife ---- */
-:root[data-look='2'] .fl2-results {
+:root[data-look='2'] .fl2-list-page {
   padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
 
   > header::after,
@@ -337,6 +342,17 @@
 }
 :root[data-look='2'] .fl2-suppressed-tabs > button {
   padding: 0 var(--fl-space-4);
+}
+/* On a phone a long name has two lines at the top, since it is not said again below. */
+@media (max-width: 767px) {
+  :root[data-look='2'] .fl-page-header .fl-page-title {
+    font-size: var(--fl-font-title);
+    line-height: 1.15;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 :root[data-look='2'] .fl2-suppressed-album {
   padding-top: 0;

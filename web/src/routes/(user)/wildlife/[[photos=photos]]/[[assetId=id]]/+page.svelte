@@ -136,21 +136,28 @@
 </script>
 
 {#snippet hint()}<p class="wild-hint">{$t('wildlife_results_note')}</p>{/snippet}
+{#snippet plain()}
+  <header class="wild-head">
+    {#if chosen}<p class="wild-eyebrow">{$t('wildlife_chips_title')}</p>{/if}
+    <h1>{title}</h1>
+  </header>
+  {@render hint()}
+{/snippet}
 
 <UserPageLayout scrollbar={false}>
-  <section class="frameleaf wildlife fl2-results">
+  <section class="frameleaf wildlife fl2-list-page">
     {#if everyday}
-      {#await import('$lib/components/frameleaf/look2/PageCover.svelte') then { default: PageCover }}
-        <PageCover assetId={cover} {title} line={chosen ? $t('wildlife_chips_title') : undefined}>
+      {#await import('$lib/components/frameleaf/look2/PageCover.svelte')}
+        {@render plain()}
+      {:then { default: PageCover }}
+        <PageCover assetId={cover} {title} over={chosen ? $t('wildlife_chips_title') : undefined}>
           {@render hint()}
         </PageCover>
+      {:catch}
+        {@render plain()}
       {/await}
     {:else}
-      <header class="wild-head">
-        {#if chosen}<p class="wild-eyebrow">{$t('wildlife_chips_title')}</p>{/if}
-        <h1>{title}</h1>
-      </header>
-      {@render hint()}
+      {@render plain()}
     {/if}
     <div class="wild-toolbar">
       <p class="wild-count" aria-live="polite">

@@ -157,10 +157,7 @@
 </script>
 
 <!-- A named region rather than a header: inside the page's main area a header is no landmark. -->
-<section
-  class="tag-header fl2-tag-header"
-  aria-label={$t('frameleaf_tags_detail_label', { values: { name: node.name } })}
->
+<section class="tag-header" aria-label={$t('frameleaf_tags_detail_label', { values: { name: node.name } })}>
   <nav class="crumbs" aria-label={$t('frameleaf_tags_breadcrumb_label')}>
     <a href={Route.tags()}>{$t('tags')}</a>
     {#each crumbs as crumb (crumb.id)}

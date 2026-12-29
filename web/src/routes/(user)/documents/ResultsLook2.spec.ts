@@ -9,12 +9,14 @@ import { userAdminFactory } from '@test-data/factories/user-factory';
 import WildlifePage from '../wildlife/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 import DocumentsPage from './[[photos=photos]]/[[assetId=id]]/+page.svelte';
 
+vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({ featureFlagsManager: { value: { ocr: false } } }));
 vi.mock('$lib/components/layouts/UserPageLayout.svelte', async () => ({
   default: (await import('@test-data/components/MockText.svelte')).default,
 }));
-vi.mock('$lib/components/frameleaf/ResultsView.svelte', async () => ({
-  default: (await import('@test-data/components/MockText.svelte')).default,
-}));
+vi.mock(
+  '$lib/components/frameleaf/ResultsView.svelte',
+  async () => await import('@test-data/mocks/ResultsView.mock.svelte'),
+);
 
 /**
  * FL-2492: Documents and Wildlife are the pages whose markup differs in 2.0 (a photo leads the Everyday page), so
@@ -40,9 +42,14 @@ const words = () => {
   return [...found].sort();
 };
 const pages = {
-  documents: () => render(DocumentsPage, { data: { query: '', asset: undefined, meta: { title: '' } } as never }),
+  documents: (query = '') => render(DocumentsPage, { data: { query, asset: undefined, meta: { title: '' } } as never }),
   wildlife: () =>
     render(WildlifePage, { data: { name: 'Elk', group: undefined, asset: undefined, meta: { title: '' } } as never }),
+};
+/** What each page must have said once its list is there: what is compared is never a page still loading. */
+const SETTLED = {
+  documents: { photos: 'documents_count', empty: 'documents_empty_disabled', failed: 'documents_error_load' },
+  wildlife: { photos: 'wildlife_photo_count', empty: 'wildlife_results_empty', failed: 'wildlife_results_error' },
 };
 
 describe('Documents and Wildlife in Frameleaf 2.0', () => {
@@ -72,27 +79,32 @@ describe('Documents and Wildlife in Frameleaf 2.0', () => {
   });
 
   describe.each(Object.keys(pages) as (keyof typeof pages)[])('%s', (name) => {
-    it.each([
-      ['with photos', [locked, open]],
-      ['empty', []],
-    ])('says and offers the same in every look, %s', async (_, assets) => {
-      holds(assets);
+    it.each(['photos', 'empty', 'failed'] as const)('says and offers the same in every look: %s', async (state) => {
+      const list = name === 'documents' ? sdkMock.searchDocuments : sdkMock.getWildlifeAssets;
       const said: string[][] = [];
       for (const settings of LOOKS) {
         await look.set(settings);
         await look.loadShell();
+        // Nothing an earlier look asked for can stand in for this one.
+        list.mockReset();
+        holds(state === 'photos' ? [locked, open] : []);
+        if (state === 'failed') {
+          list.mockRejectedValue(new Error('unreachable'));
+        }
         const { unmount } = pages[name]();
-        await screen.findByRole('heading', { level: 1 }, { timeout: 20_000 });
-        await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
-        await waitFor(() =>
-          expect(sdkMock[name === 'documents' ? 'searchDocuments' : 'getWildlifeAssets']).toHaveBeenCalled(),
+        const leads = settings.design === LookDesign.V2 && settings.view === LookView.Everyday;
+        await waitFor(
+          () => {
+            expect(list).toHaveBeenCalledOnce();
+            expect(!!document.querySelector('.fl2-cover-title')).toBe(leads);
+            expect(document.querySelector('.frameleaf')?.textContent).toContain(SETTLED[name][state]);
+            expect(document.querySelectorAll('[data-testid="result"]')).toHaveLength(state === 'photos' ? 2 : 0);
+          },
+          { timeout: 20_000 },
         );
-        const leads = !!document.querySelector('.fl2-cover-title');
-        expect(leads).toBe(settings.design === LookDesign.V2 && settings.view === LookView.Everyday);
         said.push(words());
         unmount();
       }
-      expect(said[0].length).toBeGreaterThan(3);
       expect(said[1]).toEqual(said[0]);
       expect(said[2]).toEqual(said[0]);
     });

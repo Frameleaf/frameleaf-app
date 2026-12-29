@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import AlbumSummary from '$lib/components/album-page/AlbumSummary.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -51,7 +50,7 @@
   const bulkContext = $derived({ albumId: isEditor ? album.id : null });
 </script>
 
-<UserPageLayout title={$headingName(data.meta.title)} scrollbar={false}>
+<UserPageLayout title={data.meta.title} scrollbar={false}>
   {#snippet buttons()}
     <IconButton
       aria-label={$t('go_back')}
