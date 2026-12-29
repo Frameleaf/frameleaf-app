@@ -111,7 +111,7 @@
     "messages/automations": 16734,
     "messages/boards": 5449,
     "messages/clients": 30324,
-    "messages/core": 261069,
+    "messages/core": 260979,
     "messages/prints": 9985,
     "messages/rest": 45509,
     "messages/settings": 334734,
@@ -1194,6 +1194,17 @@
     },
     {
       "added": 0,
+      "bytes": 5266,
+      "date": "2026-12-29",
+      "raised": 1,
+      "reason": "FL-2489: the words of Places, the map and Memories in Frameleaf 2.0",
+      "removed": 0,
+      "routes": {
+        "messages/core": 5266
+      }
+    },
+    {
+      "added": 0,
       "bytes": 30942,
       "date": "2026-12-29",
       "raised": 2,
@@ -1235,17 +1246,6 @@
         "/admin/users/[id]/edit": 9891,
         "/link": 9985,
         "/studio/[id]": 390
-      }
-    },
-    {
-      "date": "2026-12-29",
-      "reason": "FL-2489: the words of Places, the map and Memories in Frameleaf 2.0",
-      "raised": 1,
-      "bytes": 5266,
-      "added": 0,
-      "removed": 0,
-      "routes": {
-        "messages/core": 5266
       }
     }
   ]
