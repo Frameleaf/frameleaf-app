@@ -168,6 +168,7 @@
 <PageHeading
   overline={$t('frameleaf_settings_group_server')}
   title={group?.name ?? $t('user_group_section')}
+  typed={!!group}
   description={$t('user_group_page_description')}
   back={{ href: Route.users(), label: $t('frameleaf_settings_area_users') }}
 />

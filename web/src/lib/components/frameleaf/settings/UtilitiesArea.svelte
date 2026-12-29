@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import MobileApps from '$lib/components/frameleaf/settings/utilities/MobileApps.svelte';
@@ -133,11 +134,11 @@
 {#if selected}
   <header class="heading">
     <SettingsOverline>
-      <button type="button" onclick={back}>{parentTool ? $t(parentTool.titleKey) : home.title}</button>
+      <button type="button" onclick={back}>{$headingName(parentTool ? $t(parentTool.titleKey) : home.title)}</button>
       <Icon icon={mdiChevronRight} size="0.875rem" aria-hidden={true} />
-      {$t(selected.titleKey)}
+      {$headingName($t(selected.titleKey))}
     </SettingsOverline>
-    <h1>{$t(selected.titleKey)}</h1>
+    <h1>{$headingName($t(selected.titleKey))}</h1>
     <p>{$t(selected.descriptionKey)}</p>
   </header>
 {/if}

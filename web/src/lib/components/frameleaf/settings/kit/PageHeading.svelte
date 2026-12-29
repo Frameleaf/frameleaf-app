@@ -5,12 +5,15 @@
    * prototype's "‹ Back" (`settings-v2/kit.jsx` Page) 24px above the page's first card.
    */
   import BackLink from '$lib/components/frameleaf/settings/kit/BackLink.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import SettingsOverline from '$lib/components/frameleaf/settings/SettingsOverline.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import type { Snippet } from 'svelte';
 
   let {
     overline,
     title,
+    typed = false,
     description,
     back,
     actions,
@@ -18,6 +21,8 @@
   }: {
     overline: string;
     title: string;
+    /** The title is a name somebody gave, which stays as they wrote it. */
+    typed?: boolean;
     /** A small label after the title, such as Beta (FL-1016). */
     tag?: Snippet;
     description?: string;
@@ -26,20 +31,24 @@
   } = $props();
 </script>
 
+{#snippet wayBack()}
+  {#if back}<div class="back"><BackLink href={back.href} label={back.label} /></div>{/if}
+{/snippet}
+
+<!-- 2.0 has the way back above the title. -->
+{#if look.isV2}{@render wayBack()}{/if}
 <header class="kit-page-heading">
   <div>
     <SettingsOverline>{overline}</SettingsOverline>
     <h1>
-      {title}
+      {typed ? title : $headingName(title)}
       {#if tag}<span class="tag">{@render tag()}</span>{/if}
     </h1>
     {#if description}<p>{description}</p>{/if}
   </div>
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
 </header>
-{#if back}
-  <div class="back"><BackLink href={back.href} label={back.label} /></div>
-{/if}
+{#if !look.isV2}{@render wayBack()}{/if}
 
 <style>
   /* SettingsHost `.cc-page-heading`. */

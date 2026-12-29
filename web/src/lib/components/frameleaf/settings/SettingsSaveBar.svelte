@@ -14,6 +14,7 @@
   import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
+  import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import SaveBarFrame from '$lib/components/frameleaf/settings/SaveBarFrame.svelte';
   import { presentedAreaForSection, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
   import { describeChange, settingLabel } from '$lib/frameleaf/setting-words';
@@ -118,7 +119,7 @@
     // With the draft discarded the guard above lets this navigation through.
     store.discard();
     if (destination) {
-      await goto(destination);
+      await ownPreferencesPending.discardWith(() => goto(destination));
     }
   };
 
@@ -140,7 +141,10 @@
     alert={!!pendingNavigation}
     label={$t('frameleaf_settings_draft_bar_label')}
     title={pendingNavigation
-      ? $t('frameleaf_settings_draft_leave', { values: { count } })
+      ? // the page on screen holds changes of its own, which this question covers as well
+        ownPreferencesPending.dirty
+        ? $t('frameleaf_account_prefs_own_leave_notice')
+        : $t('frameleaf_settings_draft_leave', { values: { count } })
       : $t('frameleaf_settings_draft_unsaved', { values: { count } })}
     subtitle={pendingNavigation ? $t('frameleaf_settings_draft_leave_help') : subtitle}
     tick={count}

@@ -23,6 +23,7 @@
    * - People and places are only for the owner reading their own library; otherwise the panel says
    *   so instead of showing other accounts' names.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { goto } from '$app/navigation';
@@ -275,7 +276,7 @@
   <header class="page-heading">
     <div>
       <SettingsOverline>{$t('frameleaf_settings_group_library')}</SettingsOverline>
-      <h1>{$t('frameleaf_analytics_heading')}</h1>
+      <h1>{$headingName($t('frameleaf_analytics_heading'))}</h1>
       <p>{$t('frameleaf_analytics_subheading')}</p>
     </div>
     <button type="button" class="export" disabled={loading || loadingDetails} onclick={exportCsv}>

@@ -370,6 +370,7 @@
     <PageHeading
       overline={$t('frameleaf_libraries_title')}
       title={selected.name}
+      typed
       description={selected.kind === 'external'
         ? $t('frameleaf_library_page_description_folder', { values: { name: selected.ownerName } })
         : $t('frameleaf_library_page_description_uploads', { values: { name: selected.ownerName } })}

@@ -264,8 +264,7 @@
    * app's own view switch decides, and the page has none (FL-2491).
    */
   const view = $derived(
-    page.url.searchParams.has('queue') ||
-      (look.isV2 ? look.isAdvanced : page.url.searchParams.get('view') === 'advanced')
+    page.url.searchParams.has('queue') || look.isAdvanced || page.url.searchParams.get('view') === 'advanced'
       ? 'advanced'
       : 'everyday',
   );

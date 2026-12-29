@@ -54,11 +54,12 @@
    * page together. "Change history" lists the saved settings changes the server recorded.
    */
   import { searchShortcutHintKey } from '$lib/frameleaf/search-shortcuts';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { page } from '$app/state';
   import { BACKUP_PLACE_COPY } from '$lib/components/frameleaf/backup/backup-places';
   import BackLink from '$lib/components/frameleaf/settings/kit/BackLink.svelte';
+  import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Lazy from '$lib/components/frameleaf/settings/Lazy.svelte';
@@ -68,7 +69,10 @@
   import SettingsDraftNotices from '$lib/components/frameleaf/settings/SettingsDraftNotices.svelte';
   import SettingsOverline from '$lib/components/frameleaf/settings/SettingsOverline.svelte';
   import SettingsSaveBar from '$lib/components/frameleaf/settings/SettingsSaveBar.svelte';
+  import { foldName, headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import {
+    areaForPersonalSection,
+    areaForSection,
     backupPageFor,
     commandCenterUrl,
     DIRECT_SECTION,
@@ -97,18 +101,22 @@
     type SettingsHostSection,
   } from '$lib/frameleaf/settings-areas';
   import { searchHintWords, searchSettings } from '$lib/frameleaf/settings-search';
+  import type { SettingsPage } from '$lib/frameleaf/look2-settings-pages';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { motionFade, motionScrollBehavior, motionSlide, reveal } from '$lib/frameleaf/motion';
   import { DURATION } from '$lib/frameleaf/tokens';
   import { sectionForConfigPath } from '$lib/frameleaf/system-config-draft';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { isImportTool, LIBRARY_CARE_TOOLS, utilityTool, utilityToolsFor } from '$lib/frameleaf/utilities';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale, sidebarCollapsed } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import {
     AnalyticsScopeKind,
+    LookView,
     getAdminConfigHistory,
     getMyPreferenceHistory,
     getAnalyticsScopes,
@@ -151,7 +159,7 @@
   import { t, type Translations } from 'svelte-i18n';
 
   let {
-    sections,
+    sections: given,
     disabled = false,
     areaPanel,
     sectionBody,
@@ -169,7 +177,23 @@
   let tourNotice = $state('');
   const settingsDraft = getSystemConfigDraft();
 
-  const areaCopy: Record<SettingsAreaId, { title: string; description: string; icon: string }> = $derived({
+  /** Frameleaf 2.0 (FL-2492): its own list of pages over the same addresses, pages and permissions. */
+  let parts = $state.raw<typeof import('$lib/frameleaf/look2-settings')>();
+  $effect(() => {
+    if (look.isV2 && !parts) {
+      import('$lib/frameleaf/look2-settings')
+        .then((loaded) => (parts = loaded))
+        // Offline, or an update replaced the file: the classic Settings has every page too.
+        .catch(() => {});
+    }
+  });
+  const loaded = $derived(look.isV2 ? parts : undefined);
+  const sections = $derived(
+    loaded ? given.map((section) => ({ ...section, title: $headingName(section.title) })) : given,
+  );
+
+  type AreaCopy = { title: string; description: string; icon: string };
+  const classicCopy: Record<SettingsAreaId, AreaCopy> = $derived({
     overview: {
       title: $t('frameleaf_settings_area_overview'),
       description: $t('frameleaf_settings_area_overview_description'),
@@ -288,6 +312,18 @@
       icon: mdiHistory,
     },
   });
+  /** An area is called what the page that shows it is called. */
+  const areaCopy = $derived.by(() => {
+    if (!loaded) {
+      return classicCopy;
+    }
+    const named = Object.entries(classicCopy).map(([id, copy]) => {
+      const owner = loaded.pageAt(id as SettingsAreaId);
+      const isOwn = owner?.area === id && owner.id !== 'home';
+      return [id, { ...copy, title: isOwn ? $menuName(owner.name) : $headingName(copy.title) }];
+    });
+    return Object.fromEntries(named) as typeof classicCopy;
+  });
 
   /** Backup's pages that hold settings, by their tab or the place they are for. */
   const BACKUP_PAGE_NAMES: Record<string, Translations> = {
@@ -304,7 +340,8 @@
           ? BACKUP_PAGE_NAMES[target.section ?? '']
           : undefined;
     const title = key ? $t(key) : sections.find((section) => section.key === target.section)?.title;
-    const areaTitle = areaCopy[navAreaOf(target.area, target.section)].title;
+    const owner = loaded?.pageAt(target.area, target.section);
+    const areaTitle = owner ? $menuName(owner.name) : areaCopy[navAreaOf(target.area, target.section)].title;
     return title && title !== areaTitle ? `${areaTitle} › ${title}` : areaTitle;
   };
 
@@ -377,6 +414,62 @@
   const place = $derived(isPlaceArea(area));
   /** FL-1886, FL-2069: Utilities' tools show as part of Import (iCloud Photos, the phone apps) or Library care. */
   const navArea = $derived(navAreaOf(area, page.url.searchParams.get('section')));
+  /** 2.0 has the search, the way around and the page's frame of its own; Trash is not one of its Settings pages. */
+  const two = $derived(place ? undefined : loaded);
+  const isAdvanced = $derived(look.isAdvanced);
+  /** Everyday is short enough to keep its names, and a drawer has the room: only Advanced on a wide page narrows. */
+  const canNarrow = $derived(isAdvanced && mediaQueryManager.isFullSidebar);
+  const narrow = $derived($sidebarCollapsed && (!two || canNarrow));
+  /** Settings opens on its list of pages: under the Overview, and for everyone who has no Overview. */
+  const isHome = $derived(
+    !!two &&
+      (area === 'overview' ||
+        requestedArea === 'overview' ||
+        (!isAdmin && !legacyOpen && !selectedKey && !page.url.searchParams.has('area'))),
+  );
+  // Utilities' tools are not sections, so only its address says which one it is.
+  const pagePlace = $derived(
+    two && !isHome
+      ? two.pageAt(addressArea, addressArea === 'utilities' ? page.url.searchParams.get('section') : selectedKey)
+      : undefined,
+  );
+  const here = $derived(pagePlace?.id ?? 'home');
+  const openAreas = $derived(new Set(visibleAreas.map(({ id }) => id)));
+  const openPage = (target: SettingsPage) =>
+    target.id === 'home' && !isAdmin ? navigate() : navigate(target.area, target.section);
+  /** FL-998: Linked households is a page of People & sharing, for administrators (`section=households`). */
+  const householdsPage = $derived(
+    area === 'sharing' && isAdmin && page.url.searchParams.get('section') === 'households',
+  );
+  /** FL-2021: Frames is a page of People & sharing, for everyone (`section=frames`). */
+  const framesPage = $derived(area === 'sharing' && page.url.searchParams.get('section') === 'frames');
+  /** Pages of other areas that 2.0 lists at the foot of this one, for an account that has them. */
+  const alsoHere = $derived(
+    two &&
+      !isHome &&
+      !householdsPage &&
+      !framesPage &&
+      pagePlace?.area === area &&
+      (!selectedKey || DIRECT_SECTION[area] === selectedKey)
+      ? (pagePlace.also ?? []).flatMap((also) => {
+          const section = sections.find(({ key }) => key === also.section);
+          return section && openAreas.has(also.area) ? [{ area: also.area, section }] : [];
+        })
+      : [],
+  );
+  /** `?view=advanced` opens one page with everything on it; choosing a view for the app takes its place. */
+  let viewSeen = look.view;
+  $effect(() => {
+    if (look.view === viewSeen) {
+      return;
+    }
+    viewSeen = look.view;
+    const url = untrack(() => new URL(page.url.href));
+    if (url.searchParams.has('view')) {
+      url.searchParams.delete('view');
+      void goto(url.pathname + url.search, { replace: true, reset: false });
+    }
+  });
   /** The Settings list: no row for Utilities, whose tools belong to other rows, nor for Trash. */
   const navAreas = $derived(visibleAreas.filter((item) => item.id !== 'utilities' && !isPlaceArea(item.id)));
   const sectionLanding = $derived(SECTION_LANDINGS[area]);
@@ -466,12 +559,6 @@
   // of its pages (or older addresses) is open; People & sharing is one page under its area's name.
   const titled = $derived(area === 'backups' || area === 'sharing' ? undefined : selected);
   const breadcrumb = $derived(titled !== undefined && titled.title !== areaCopy[area].title);
-  /** FL-998: Linked households is a page of People & sharing, for administrators (`section=households`). */
-  const householdsPage = $derived(
-    area === 'sharing' && isAdmin && page.url.searchParams.get('section') === 'households',
-  );
-  /** FL-2021: Frames is a page of People & sharing, for everyone (`section=frames`). */
-  const framesPage = $derived(area === 'sharing' && page.url.searchParams.get('section') === 'frames');
   /** ADMIN-P6: the prototype's description under the page heading, where the page has one. */
   const pageDescription = $derived(
     titled && Object.hasOwn(PAGE_DESCRIPTIONS, titled.key) ? PAGE_DESCRIPTIONS[titled.key] : undefined,
@@ -497,7 +584,12 @@
    * goes back to its area's landing page. The overline names the same page as the link.
    */
   const GROUP_OVERLINE_AREAS: ReadonlySet<SettingsAreaId> = new Set(['cloud', 'security', 'privacy']);
-  const backTarget = $derived.by(() => {
+  const backTarget = $derived.by((): { href: string; label: string; overline: string } => {
+    // A page 2.0 lists under another page than its area's goes back there.
+    if (pagePlace && pagePlace.area !== area) {
+      const label = $menuName(pagePlace.name);
+      return { href: commandCenterUrl(pagePlace.area, pagePlace.section), label, overline: label };
+    }
     if (selected && SECTION_REPORTS.has(selected.key) && page.url.searchParams.has('report')) {
       return { href: commandCenterUrl(area, selected.key), label: selected.title, overline: areaCopy[area].title };
     }
@@ -515,6 +607,8 @@
         }
       : { href: commandCenterUrl(area), label: areaCopy[area].title, overline };
   });
+  /** 2.0 has the way back above the title, on every page that is opened from another. */
+  const goesBack = $derived(backToArea || (!!pagePlace && pagePlace.area !== area));
   // As in the template, the Users manager carries its own heading. Background work keeps the area's
   // heading on every view, one task's screen (`?queue=`) included: the task names itself under Advanced.
   // FL-1016: a cloud drive's page names the drive, with its Beta label, in a heading of its own.
@@ -578,7 +672,7 @@
   };
   /** Runs again for each page opened, once its entry is marked. */
   const currentInView = (nav: HTMLElement) => {
-    void [navArea, activeChild];
+    void [navArea, activeChild, here, two];
     revealCurrent(nav);
   };
 
@@ -596,8 +690,14 @@
     overline: string;
     title: string;
     subtitle: string;
+    /** What the classic look calls it, which still finds it in 2.0. */
+    was?: string;
     /** The setting that matched, as its page draws it (FL-2110). */
     setting?: string;
+  };
+  const overlineOf = (owner: SettingsAreaId, key: string) => {
+    const found = loaded?.pageAt(owner, key);
+    return found && $menuName(found.name);
   };
   /** Every page this account can open from search, in the order the navigation has them. */
   const searchable = $derived.by((): SearchResult[] => {
@@ -610,9 +710,10 @@
       .map((item) => ({
         id: `area:${item.id}`,
         area: item.id,
-        overline: groupCopy[item.group],
+        overline: loaded ? $t('settings') : groupCopy[item.group],
         title: areaCopy[item.id].title,
         subtitle: areaCopy[item.id].description,
+        was: classicCopy[item.id].title,
       }));
     const sectionPages = sections.flatMap((section): SearchResult[] => {
       const owner = areaOfSection(section);
@@ -622,9 +723,10 @@
               id: `${owner}:${section.key}`,
               area: owner,
               section: section.key,
-              overline: areaCopy[presentedArea(owner, section.key)].title,
+              overline: overlineOf(owner, section.key) ?? areaCopy[presentedArea(owner, section.key)].title,
               title: section.title,
               subtitle: section.subtitle,
+              was: given.find(({ key, admin }) => key === section.key && admin === section.admin)?.title,
             },
           ]
         : [];
@@ -634,7 +736,7 @@
       area: 'utilities' as const,
       section: tool.id,
       overline: isImportTool(tool.id) ? areaCopy.backup.title : areaCopy.utilities.title,
-      title: $t(tool.titleKey),
+      title: $headingName($t(tool.titleKey)),
       subtitle: $t(tool.descriptionKey),
     }));
     return [...areaPages, ...sectionPages, ...toolPages];
@@ -683,6 +785,20 @@
       areas.add(area);
     }
     return areas;
+  });
+  const pendingPages = $derived.by(() => {
+    const pages = new Set<SettingsPage['id']>();
+    for (const key of two ? pendingSections : []) {
+      const owner = areaForSection(key) ?? areaForPersonalSection(key);
+      const found = owner && two?.pageAt(owner, key);
+      if (found) {
+        pages.add(found.id);
+      }
+    }
+    if (ownPreferencesPending.dirty) {
+      pages.add(here);
+    }
+    return pages;
   });
   const isChildPending = (child: NavPage) =>
     (child.section !== undefined && pendingSections.has(child.section)) ||
@@ -836,8 +952,15 @@
     observer.observe(main, { childList: true, subtree: true });
   };
 
+  // The question about unsaved changes is asked on the page that holds them, so the search gives way to it.
+  beforeNavigate(() => {
+    if (ownPreferencesPending.dirty) {
+      query = '';
+    }
+  });
+
   /** Opens an area, or one of its sections, keeping the "Viewing" scope. */
-  const navigate = async (next: SettingsAreaId, section?: string, params: Record<string, string> = {}) => {
+  const navigate = async (next?: SettingsAreaId, section?: string, params: Record<string, string> = {}) => {
     sidebarStore.isOpen = false;
     const currentScope = page.url.searchParams.get('scope') ?? undefined;
     try {
@@ -852,13 +975,21 @@
     await focusHeading();
   };
 
+  const seeAll = async () => {
+    void look.set({ view: LookView.Advanced });
+    if (main) {
+      main.scrollTop = 0;
+    }
+    await focusHeading();
+  };
+
   // The page scrolls inside `.cc-main`, which the router does not reset: a new page starts at its top
   // (design review finding 71). Also covers Back and Forward.
   const pageKey = $derived(
-    `${addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
+    `${isHome ? 'home' : addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
   );
   const scrollKey = $derived(
-    `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}`,
+    `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}:${two && selectedKey === 'computers' ? page.url.searchParams.get('view') : ''}`,
   );
   $effect(() => {
     void scrollKey;
@@ -872,12 +1003,14 @@
     // the page itself, not a notice above it that names the same setting
     const body = main?.querySelector('.cc-page');
     const all = (selector: string) => [...(body?.querySelectorAll<HTMLElement>(selector) ?? [])];
+    // 2.0 may write a heading or a closed group its own way
+    const written = new Set([setting, $headingName(setting), $foldName(setting)]);
     // a label may hold its field and a hint too
     const ownText = (element: HTMLElement) =>
       [...element.childNodes].map((node) => (node.nodeType === Node.TEXT_NODE ? node.textContent : '')).join('');
     return (
       all('strong, b, h2, h3, h4, label, legend, summary').find(
-        (element) => element.textContent?.trim() === setting || ownText(element).trim() === setting,
+        (element) => written.has(element.textContent?.trim() ?? '') || written.has(ownText(element).trim()),
       ) ??
       all('[aria-label]').find((element) => element.getAttribute('aria-label') === setting) ??
       all('button, a').find((element) => element.textContent?.trim() === setting)
@@ -888,9 +1021,9 @@
   let latestResult = 0;
 
   /** Opens a search result at the setting that matched, once its page has drawn it (FL-2110). */
-  const openResult = async (result: SearchResult) => {
+  const openResult = async (result: SearchResult, params: Record<string, string> = {}) => {
     const chosen = ++latestResult;
-    await navigate(result.area, result.section);
+    await navigate(result.area, result.section, params);
     const address = page.url.href;
     const focused = document.activeElement;
     // Someone who has gone on to another field by now keeps it. A page's own heading takes the focus when it arrives.
@@ -922,6 +1055,13 @@
       // A page still fetching its code or data has not had its chance to draw the setting.
       if (!main?.querySelector(':scope .cc-page [role="status"][aria-busy="true"]')) {
         tries++;
+      }
+      // Background Work and Computers keep some settings for Advanced, which Everyday opens for this one page.
+      if (tries === 5 && two && !isAdvanced && result.area === 'processing' && !params.view) {
+        if (chosen === latestResult && page.url.href === address && undisturbed()) {
+          await openResult(result, { view: 'advanced' });
+        }
+        return;
       }
     }
   };
@@ -967,87 +1107,161 @@
   };
 </script>
 
-<div class="command-center" class:cc-collapsed={$sidebarCollapsed} class:cc-nav-open={sidebarStore.isOpen}>
+{#snippet everydayPages(status: Record<string, { tone: KitTone; words: string }>)}
+  {#if two}
+    <two.SettingsPages
+      areas={openAreas}
+      {isAdmin}
+      {status}
+      onOpen={(target) => void openPage(target)}
+      onSeeAll={() => void seeAll()}
+    />
+  {/if}
+{/snippet}
+
+{#snippet viewing()}
+  <div class="fl2-set-scope">
+    {@render scopeChoice()}
+    <small>{serverName}</small>
+  </div>
+{/snippet}
+
+{#snippet scopeChoice()}
+  {#if scoped}
+    <label class="cc-account-scope">
+      <span>{$t('frameleaf_cc_viewing')}</span>
+      <select
+        aria-label={$t('frameleaf_cc_scope')}
+        value={scope}
+        onchange={(event) => changeScope(event.currentTarget.value)}
+      >
+        {#each scopeGroups as group (group.kind)}
+          <optgroup label={$t(`frameleaf_cc_scope_group_${group.kind}` as Translations)}>
+            {#each group.options as option (option.value)}
+              <option value={option.value}
+                >{option.kind === AnalyticsScopeKind.Host ? $t('frameleaf_cc_server') : option.label}</option
+              >
+            {/each}
+          </optgroup>
+        {/each}
+      </select>
+    </label>
+  {:else if !isAdmin}
+    <div class="cc-account-scope">
+      <span>{$t('frameleaf_cc_viewing')}</span>
+      <span>{$t('frameleaf_cc_own_library', { values: { name: authManager.user.name } })}</span>
+    </div>
+  {:else}
+    <!-- An administrator outside the scoped pages: say who the page applies to instead of offering a picker it ignores. -->
+    <p class="cc-account-scope cc-scope-fixed">
+      <!-- Change history lists the whole server's saves, so it says so in the words every other page uses. -->
+      {addressArea === 'history'
+        ? $t('frameleaf_cc_scope_applies_server')
+        : appliesToAccount
+          ? $t('frameleaf_cc_scope_applies_account')
+          : $t('frameleaf_cc_scope_applies_server')}
+    </p>
+  {/if}
+{/snippet}
+
+<div
+  class="command-center"
+  class:cc-collapsed={narrow}
+  class:cc-nav-open={sidebarStore.isOpen}
+  class:fl2-settings={!!two}
+>
   {#if !place}
     <aside class="cc-nav">
-      {#if look.shell && !$sidebarCollapsed}
-        <div class="fl2-settings-switch"><look.shell.ViewSwitch /></div>
-      {/if}
-      <div class="cc-nav-title">
-        <span>{$t('settings')}</span>
-        <button
-          type="button"
-          aria-label={$sidebarCollapsed ? $t('frameleaf_cc_expand') : $t('frameleaf_cc_collapse')}
-          title={$sidebarCollapsed ? $t('frameleaf_cc_expand') : $t('frameleaf_cc_collapse')}
-          onclick={() => ($sidebarCollapsed = !$sidebarCollapsed)}
+      {#if two}
+        <two.SettingsNav
+          {here}
+          areas={openAreas}
+          {isAdmin}
+          pending={pendingPages}
+          small={narrow}
+          {canNarrow}
+          onOpen={(target) => void openPage(target)}
+          {currentInView}
         >
-          <Icon icon={$sidebarCollapsed ? mdiChevronDoubleRight : mdiChevronDoubleLeft} size="1.125rem" aria-hidden />
-        </button>
-      </div>
-      <a class="cc-back" href={Route.photos()} title={$t('frameleaf_cc_back')}>
-        <Icon icon={mdiArrowLeft} size="1.125rem" aria-hidden />
-        <span>{$t('frameleaf_cc_back')}</span>
-      </a>
-      <nav id="settings-navigation" aria-label={$t('frameleaf_settings_nav_label')} {@attach currentInView}>
-        {#each SETTINGS_GROUP_ORDER.filter((group) => navAreas.some((item) => item.group === group)) as group (group)}
-          <div class="cc-nav-group">
-            <p>{groupCopy[group]}</p>
-            {#each navAreas.filter((item) => item.group === group) as item (item.id)}
-              <button
-                type="button"
-                class="area"
-                class:selected={item.id === navArea}
-                aria-label={areaCopy[item.id].title}
-                title={areaCopy[item.id].title}
-                aria-current={item.id === navArea ? 'page' : undefined}
-                onclick={() => navigate(item.id)}
-              >
-                <!-- UI review 2026-10-30 P3: a plain icon, as in the main rail (green when selected or hovered). -->
-                <span class="tile">
-                  <Icon icon={areaCopy[item.id].icon} size="16" aria-hidden />
-                </span>
-                <span>{areaCopy[item.id].title}</span>
-                {#if pendingAreas.has(item.id)}
-                  <span class="pending" title={$t('unsaved_change')}></span>
-                {/if}
-              </button>
-              <!-- FL-1870: a sub-menu with a single entry only repeats the area above it, so it is not drawn. -->
-              {#if item.id === area && !$sidebarCollapsed && children.length > 1}
-                <div
-                  class="cc-nav-children"
-                  role="group"
-                  aria-label={$t('frameleaf_settings_nav_pages', { values: { area: areaCopy[item.id].title } })}
-                  transition:motionSlide={{ duration: DURATION.base }}
-                  onintroend={(event) => revealCurrent(event.currentTarget.closest('nav')!)}
+          {#if !narrow}{@render viewing()}{/if}
+        </two.SettingsNav>
+      {:else}
+        <div class="cc-nav-title">
+          <span>{$t('settings')}</span>
+          <button
+            type="button"
+            aria-label={$sidebarCollapsed ? $t('frameleaf_cc_expand') : $t('frameleaf_cc_collapse')}
+            title={$sidebarCollapsed ? $t('frameleaf_cc_expand') : $t('frameleaf_cc_collapse')}
+            onclick={() => ($sidebarCollapsed = !$sidebarCollapsed)}
+          >
+            <Icon icon={$sidebarCollapsed ? mdiChevronDoubleRight : mdiChevronDoubleLeft} size="1.125rem" aria-hidden />
+          </button>
+        </div>
+        <a class="cc-back" href={Route.photos()} title={$t('frameleaf_cc_back')}>
+          <Icon icon={mdiArrowLeft} size="1.125rem" aria-hidden />
+          <span>{$t('frameleaf_cc_back')}</span>
+        </a>
+        <nav id="settings-navigation" aria-label={$t('frameleaf_settings_nav_label')} {@attach currentInView}>
+          {#each SETTINGS_GROUP_ORDER.filter((group) => navAreas.some((item) => item.group === group)) as group (group)}
+            <div class="cc-nav-group">
+              <p>{groupCopy[group]}</p>
+              {#each navAreas.filter((item) => item.group === group) as item (item.id)}
+                <button
+                  type="button"
+                  class="area"
+                  class:selected={item.id === navArea}
+                  aria-label={areaCopy[item.id].title}
+                  title={areaCopy[item.id].title}
+                  aria-current={item.id === navArea ? 'page' : undefined}
+                  onclick={() => navigate(item.id)}
                 >
-                  {#each children as child (child.key)}
-                    <button
-                      type="button"
-                      aria-current={activeChild === child.key ? 'page' : undefined}
-                      class:has-pending={isChildPending(child)}
-                      onclick={() => navigate(child.area, child.section)}>{child.title}</button
-                    >
-                  {/each}
-                </div>
-              {/if}
-              <!-- FL-2069: Automations is a page of its own, listed under Library care. -->
-              {#if item.id === 'care'}
-                <a class="area" href={Route.automations()} title={$t('automation_title')}>
-                  <span class="tile"><Icon icon={mdiRobotOutline} size="16" aria-hidden /></span>
-                  <span>{$t('automation_title')}</span>
-                </a>
-              {/if}
-            {/each}
-          </div>
-        {/each}
-      </nav>
-      <div class="cc-nav-foot">
-        <Icon icon={isAdmin ? mdiShieldCheckOutline : mdiAccountOutline} size="1.125rem" aria-hidden />
-        <span>
-          {isAdmin ? $t('frameleaf_cc_administrator') : authManager.user.name}
-          <small>{isAdmin ? serverName : $t('frameleaf_cc_own')}</small>
-        </span>
-      </div>
+                  <!-- UI review 2026-10-30 P3: a plain icon, as in the main rail (green when selected or hovered). -->
+                  <span class="tile">
+                    <Icon icon={areaCopy[item.id].icon} size="16" aria-hidden />
+                  </span>
+                  <span>{areaCopy[item.id].title}</span>
+                  {#if pendingAreas.has(item.id)}
+                    <span class="pending" title={$t('unsaved_change')}></span>
+                  {/if}
+                </button>
+                <!-- FL-1870: a sub-menu with a single entry only repeats the area above it, so it is not drawn. -->
+                {#if item.id === area && !$sidebarCollapsed && children.length > 1}
+                  <div
+                    class="cc-nav-children"
+                    role="group"
+                    aria-label={$t('frameleaf_settings_nav_pages', { values: { area: areaCopy[item.id].title } })}
+                    transition:motionSlide={{ duration: DURATION.base }}
+                    onintroend={(event) => revealCurrent(event.currentTarget.closest('nav')!)}
+                  >
+                    {#each children as child (child.key)}
+                      <button
+                        type="button"
+                        aria-current={activeChild === child.key ? 'page' : undefined}
+                        class:has-pending={isChildPending(child)}
+                        onclick={() => navigate(child.area, child.section)}>{child.title}</button
+                      >
+                    {/each}
+                  </div>
+                {/if}
+                <!-- FL-2069: Automations is a page of its own, listed under Library care. -->
+                {#if item.id === 'care'}
+                  <a class="area" href={Route.automations()} title={$t('automation_title')}>
+                    <span class="tile"><Icon icon={mdiRobotOutline} size="16" aria-hidden /></span>
+                    <span>{$t('automation_title')}</span>
+                  </a>
+                {/if}
+              {/each}
+            </div>
+          {/each}
+        </nav>
+        <div class="cc-nav-foot">
+          <Icon icon={isAdmin ? mdiShieldCheckOutline : mdiAccountOutline} size="1.125rem" aria-hidden />
+          <span>
+            {isAdmin ? $t('frameleaf_cc_administrator') : authManager.user.name}
+            <small>{isAdmin ? serverName : $t('frameleaf_cc_own')}</small>
+          </span>
+        </div>
+      {/if}
     </aside>
   {/if}
   {#if sidebarStore.isOpen && !place}
@@ -1062,48 +1276,16 @@
 
   <div class="cc-body">
     <div class="cc-context-bar">
-      <span class="cc-context">
-        <Icon icon={mdiServerOutline} size="1rem" aria-hidden />
-        {serverName}
-        <span class="cc-context-divider">/</span>
-        {place ? areaCopy[area].title : $t('settings')}
-      </span>
-      {#if scoped}
-        <label class="cc-account-scope">
-          <span>{$t('frameleaf_cc_viewing')}</span>
-          <select
-            aria-label={$t('frameleaf_cc_scope')}
-            value={scope}
-            onchange={(event) => changeScope(event.currentTarget.value)}
-          >
-            {#each scopeGroups as group (group.kind)}
-              <optgroup label={$t(`frameleaf_cc_scope_group_${group.kind}` as Translations)}>
-                {#each group.options as option (option.value)}
-                  <option value={option.value}
-                    >{option.kind === AnalyticsScopeKind.Host ? $t('frameleaf_cc_server') : option.label}</option
-                  >
-                {/each}
-              </optgroup>
-            {/each}
-          </select>
-        </label>
-      {:else if !isAdmin}
-        <div class="cc-account-scope">
-          <span>{$t('frameleaf_cc_viewing')}</span>
-          <span>{$t('frameleaf_cc_own_library', { values: { name: authManager.user.name } })}</span>
-        </div>
-      {:else}
-        <!-- An administrator outside the scoped pages: say who the page applies to instead of offering a picker it ignores. -->
-        <p class="cc-account-scope cc-scope-fixed">
-          <!-- Change history lists the whole server's saves, so it says so in the words every other page uses. -->
-          {addressArea === 'history'
-            ? $t('frameleaf_cc_scope_applies_server')
-            : appliesToAccount
-              ? $t('frameleaf_cc_scope_applies_account')
-              : $t('frameleaf_cc_scope_applies_server')}
-        </p>
+      {#if !two}
+        <span class="cc-context">
+          <Icon icon={mdiServerOutline} size="1rem" aria-hidden />
+          {serverName}
+          <span class="cc-context-divider">/</span>
+          {place ? areaCopy[area].title : $t('settings')}
+        </span>
+        {@render scopeChoice()}
       {/if}
-      <label class="cc-search">
+      <label class="cc-search" {@attach two?.inTopBar}>
         <Icon icon={mdiMagnify} size="1rem" aria-hidden />
         <input
           id="settings-search"
@@ -1118,10 +1300,11 @@
       </label>
     </div>
 
+    {#if two && narrow}{@render viewing()}{/if}
     <svelte:element this={mainTag} class="cc-main" bind:this={main}>
       {#if searching}
         <header class="cc-page-heading">
-          <SettingsOverline>{$t('frameleaf_cc_search_overline')}</SettingsOverline>
+          {#if !two}<SettingsOverline>{$t('frameleaf_cc_search_overline')}</SettingsOverline>{/if}
           <h1>{$t('frameleaf_cc_search_title')}</h1>
           <p>{$t('frameleaf_settings_search_results', { values: { count: results.length } })}</p>
         </header>
@@ -1163,8 +1346,12 @@
         {#if libraryScopeOwner && addressArea === 'processing' && selected?.key === 'queues'}
           <p class="cc-subtle">{$t('frameleaf_cc_library_scope_note', { values: { name: libraryScopeOwner } })}</p>
         {/if}
+      {/if}
+      <!-- A page with changes of its own stays while searching, out of sight and reach, so they are not lost. Other
+        pages go: some act on keys pressed anywhere. -->
+      {#if !searching || ownPreferencesPending.dirty}
         {#key pageKey}
-          <div class="cc-page" in:reveal>
+          <div class="cc-page" hidden={searching} inert={searching} in:reveal>
             {#if area === 'analytics'}
               <!-- As in the template, Library analytics carries its own heading instead of the area's. -->
               <Lazy load={loadAnalytics} props={{ initialScopes: scopes.length > 0 ? scopes : undefined }} />
@@ -1175,31 +1362,48 @@
                    (`section=checking`), opened from "Keeping folders up to date" (prototype folders.jsx). -->
               {@render areaPanel?.(area)}
             {:else}
+              {#if two && !isHome && !ownHeading && (householdsPage || framesPage)}
+                <div class="cc-back-to-area">
+                  <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
+                </div>
+              {:else if two && !isHome && !ownHeading && goesBack && (selected || pagePlace?.area !== area)}
+                <div class="cc-back-to-area">
+                  <BackLink href={backTarget.href} label={backTarget.label} />
+                </div>
+              {/if}
               {#if !ownHeading}
                 <header class="cc-page-heading">
-                  <SettingsOverline>
-                    {#if framesPage || (titled && breadcrumb && areaOverline)}
-                      {areaCopy[area].title}
-                    {:else if titled && breadcrumb && backToArea}
-                      <!-- The way back is the link under the heading, as in the prototype. -->
-                      {backTarget.overline}
-                    {:else if titled && breadcrumb}
-                      <button type="button" onclick={() => navigate(area)}>{areaCopy[area].title}</button>
-                      <Icon icon={mdiChevronRight} size="0.875rem" aria-hidden />
-                      {titled.title}
-                    {:else}
-                      {groupCopy[areaDefinition?.group ?? 'library']}
-                    {/if}
-                  </SettingsOverline>
+                  {#if !two}
+                    <SettingsOverline>
+                      {#if framesPage || (titled && breadcrumb && areaOverline)}
+                        {areaCopy[area].title}
+                      {:else if titled && breadcrumb && backToArea}
+                        <!-- The way back is the link under the heading, as in the prototype. -->
+                        {backTarget.overline}
+                      {:else if titled && breadcrumb}
+                        <button type="button" onclick={() => navigate(area)}>{areaCopy[area].title}</button>
+                        <Icon icon={mdiChevronRight} size="0.875rem" aria-hidden />
+                        {titled.title}
+                      {:else}
+                        {groupCopy[areaDefinition?.group ?? 'library']}
+                      {/if}
+                    </SettingsOverline>
+                  {/if}
                   <h1>
-                    {householdsPage
-                      ? $t('frameleaf_households_title')
-                      : framesPage
-                        ? $t('frameleaf_frames_title')
-                        : (reportName ?? titled?.title ?? areaCopy[area].title)}
+                    {isHome
+                      ? isAdmin && isAdvanced
+                        ? areaCopy.overview.title
+                        : $t('settings')
+                      : householdsPage
+                        ? $headingName($t('frameleaf_households_title'))
+                        : framesPage
+                          ? $t('frameleaf_frames_title')
+                          : (reportName ?? titled?.title ?? areaCopy[area].title)}
                   </h1>
                   <p>
-                    {#if householdsPage}
+                    {#if isHome && !isAdmin}
+                      {$t('frameleaf_settings2_home_description')}
+                    {:else if householdsPage}
                       {$t('frameleaf_households_description')}
                     {:else if framesPage}
                       {$t('frameleaf_frames_lead')}
@@ -1221,18 +1425,24 @@
                   </button>
                 </div>
               {/if}
-              {#if householdsPage}
-                <div class="cc-back-to-area">
-                  <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
-                </div>
+              {#if two && isHome && !isAdmin}
+                {@render everydayPages({})}
+              {:else if householdsPage}
+                {#if !two}
+                  <div class="cc-back-to-area">
+                    <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
+                  </div>
+                {/if}
                 <Lazy load={loadHouseholds} />
               {:else if framesPage}
-                <div class="cc-back-to-area">
-                  <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
-                </div>
+                {#if !two}
+                  <div class="cc-back-to-area">
+                    <BackLink href={commandCenterUrl('sharing')} label={areaCopy.sharing.title} />
+                  </div>
+                {/if}
                 <Lazy load={loadFrames} />
               {:else if area === 'overview'}
-                <Lazy load={loadOverview} />
+                <Lazy load={loadOverview} props={{ pages: two && !isAdvanced ? everydayPages : undefined }} />
               {:else if area === 'backups' && backupPage}
                 <Lazy load={loadBackupArea} props={{ page: backupPage }} />
               {:else if area === 'history'}
@@ -1251,7 +1461,7 @@
                 />
               {:else if selected}
                 <div class="cc-settings-content">
-                  {#if backToArea && !ownHeading}
+                  {#if backToArea && !ownHeading && !two}
                     <div class="cc-back-to-area">
                       <BackLink href={backTarget.href} label={backTarget.label} />
                     </div>
@@ -1279,6 +1489,7 @@
                   <SettingsDirectory rows={directoryRows} areaTitle={areaCopy[area].title} />
                 </div>
               {/if}
+              {#if two && alsoHere.length > 0}<two.SettingsAlso sections={alsoHere} />{/if}
             {/if}
           </div>
         {/key}

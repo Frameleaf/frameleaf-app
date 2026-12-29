@@ -13,6 +13,10 @@
    */
   import { beforeNavigate, goto } from '$app/navigation';
   import {
+    askedForAll,
+    ownPreferencesPending,
+  } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
+  import {
     ACCOUNT_FEATURES,
     ACCOUNT_PREFERENCES_SECTIONS,
     archiveSizeToGb,
@@ -194,8 +198,9 @@
   // discarded. Closing or reloading the tab gets the browser's own warning.
   let pendingNavigation = $state<URL | null>(null);
 
-  beforeNavigate(({ cancel: cancelNavigation, to, type }) => {
-    if (type === 'leave' || !untrack(() => store.dirty) || !to) {
+  const passes = askedForAll();
+  beforeNavigate(({ cancel: cancelNavigation, from, to, type }) => {
+    if (type === 'leave' || !untrack(() => store.dirty) || !to || passes({ from, to })) {
       return;
     }
     cancelNavigation();
@@ -224,8 +229,12 @@
     if (!dirty) {
       return;
     }
+    const release = ownPreferencesPending.hold();
     addEventListener('beforeunload', warnBeforeUnload);
-    return () => removeEventListener('beforeunload', warnBeforeUnload);
+    return () => {
+      release();
+      removeEventListener('beforeunload', warnBeforeUnload);
+    };
   });
 </script>
 

@@ -245,6 +245,7 @@
 
 <Section
   title={$t('frameleaf_drive_folders_title', { values: { name } })}
+  typed={source.id === 'webdav'}
   description={$t('frameleaf_drive_folders_description', { values: { account } })}
 >
   {#if whole}

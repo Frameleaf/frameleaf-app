@@ -278,7 +278,11 @@ const CHECK_ROWS: Record<AttentionKind, AttentionCheckRow> = {
     name: words('frameleaf_attention_check_storage_name'),
     label: words('frameleaf_attention_check_storage'),
     help: words('frameleaf_attention_check_storage_help'),
-    link: { text: words('frameleaf_attention_check_storage_link'), href: commandCenterUrl('overview') },
+    // 2.0's Everyday view keeps the storage bar in this closed group, which the address opens.
+    link: {
+      text: words('frameleaf_attention_check_storage_link'),
+      href: `${commandCenterUrl('overview')}#what-was-checked`,
+    },
   },
   [AttentionKind.Backup]: {
     kind: AttentionKind.Backup,

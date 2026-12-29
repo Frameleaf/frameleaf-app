@@ -14,7 +14,10 @@
    */
   import { beforeNavigate, goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
-  import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
+  import {
+    askedForAll,
+    ownPreferencesPending,
+  } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Field from '$lib/components/frameleaf/settings/kit/Field.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
@@ -66,8 +69,12 @@
     emailTaken = false;
   };
 
+  const passes = askedForAll();
   beforeNavigate(({ cancel, from, to, type }) => {
     if (type === 'leave' || !to || !dirty || (from && settingsPageOf(from.url) === settingsPageOf(to.url))) {
+      return;
+    }
+    if (passes({ from, to })) {
       return;
     }
     cancel();

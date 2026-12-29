@@ -1,0 +1,470 @@
+analytics.enabled | server/logging | server | link and search
+analytics.historyDays | server/logging | server | link and search
+backup.database.cronExpression | backups/schedule | backup | listed
+backup.database.enabled | backups/local | backup | listed
+backup.database.keepLastAmount | backups/local | backup | listed
+backup.schedule.cronExpression | backups/schedule | backup | listed
+connectedApps.allowMcp | security/authentication | who | link and search
+connectedApps.allowRegistration | security/authentication | who | link and search
+editing.restoration.interpolationModel | editing/restoration | editing | link and search
+editing.restoration.restorationModel | editing/restoration | editing | link and search
+editing.restoration.smoothMotionEnabled | editing/restoration | editing | link and search
+editing.restoration.style | editing/restoration | editing | link and search
+editing.restoration.upscaleModel | editing/restoration | editing | link and search
+editing.trimMode | editing/masters | editing | link and search
+ffmpeg.accel | editing/video-transcoding | editing | link and search
+ffmpeg.accelDecode | editing/video-transcoding | editing | link and search
+ffmpeg.acceptedAudioCodecs | editing/video-transcoding | editing | link and search
+ffmpeg.acceptedContainers | editing/video-transcoding | editing | link and search
+ffmpeg.acceptedVideoCodecs | editing/video-transcoding | editing | link and search
+ffmpeg.bframes | editing/video-transcoding | editing | link and search
+ffmpeg.cqMode | editing/video-transcoding | editing | link and search
+ffmpeg.crf | editing/video-transcoding | editing | link and search
+ffmpeg.gopSize | editing/video-transcoding | editing | link and search
+ffmpeg.maxBitrate | editing/video-transcoding | editing | link and search
+ffmpeg.preferredHwDevice | editing/video-transcoding | editing | link and search
+ffmpeg.preset | editing/video-transcoding | editing | link and search
+ffmpeg.realtime.enabled | editing/video-transcoding | editing | link and search
+ffmpeg.realtime.resolutions | editing/video-transcoding | editing | link and search
+ffmpeg.realtime.videoCodecs | editing/video-transcoding | editing | link and search
+ffmpeg.refs | editing/video-transcoding | editing | link and search
+ffmpeg.targetAudioCodec | editing/video-transcoding | editing | link and search
+ffmpeg.targetResolution | editing/video-transcoding | editing | link and search
+ffmpeg.targetVideoCodec | editing/video-transcoding | editing | link and search
+ffmpeg.temporalAQ | editing/video-transcoding | editing | link and search
+ffmpeg.threads | editing/video-transcoding | editing | link and search
+ffmpeg.tonemap | editing/video-transcoding | editing | link and search
+ffmpeg.transcode | editing/video-transcoding | editing | link and search
+ffmpeg.twoPass | editing/video-transcoding | editing | link and search
+frameleafCloud.cloudBackup.enabled | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.escrow | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.include.encodedVideo | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.include.thumbs | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.keyMode | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.retention.keepDaily | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.retention.keepMonthly | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.retention.keepWeekly | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.s3.accessKeyId | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.s3.bucket | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.s3.endpoint | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.s3.region | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.s3.secretAccessKey | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.schedule.cronExpression | backups/schedule | backup | listed
+frameleafCloud.cloudBackup.target | backups/cloud | backup | listed
+frameleafCloud.cloudBackup.uploadHours.enabled | backups/schedule | backup | listed
+frameleafCloud.cloudBackup.uploadHours.start | backups/schedule | backup | listed
+frameleafCloud.cloudBackup.uploadHours.stop | backups/schedule | backup | listed
+frameleafCloud.cloudBackup.uploadLimit.enabled | backups/schedule | backup | listed
+frameleafCloud.cloudBackup.uploadLimit.mbps | backups/schedule | backup | listed
+frameleafCloud.cloudBackup.verifyWeekly | backups/cloud | backup | listed
+frameleafCloud.cloudMl.autoDescribe.dailyBudgetUsd | cloud/cloud-processing | cloud | listed
+frameleafCloud.cloudMl.autoDescribe.enabled | cloud/cloud-processing | cloud | listed
+frameleafCloud.cloudMl.enabled | cloud/cloud-processing | cloud | listed
+frameleafCloud.cloudMl.faces.enabled | cloud/cloud-processing | cloud | listed
+frameleafCloud.cloudMl.routing.descriptions | processing/computers | computers | link and search
+frameleafCloud.cloudMl.routing.interpolation | processing/computers | computers | link and search
+frameleafCloud.cloudMl.routing.restoration | processing/computers | computers | link and search
+frameleafCloud.cloudMl.routing.studio | processing/computers | computers | link and search
+frameleafCloud.cloudMl.routing.upscale | processing/computers | computers | link and search
+frameleafCloud.cloudMl.spenders | cloud/cloud-processing | cloud | listed
+frameleafCloud.cloudMl.startWith | processing/computers | computers | link and search
+frameleafCloud.localHttps.enabled | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.allowOriginalsOverRelay | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.allowPasswordOverRelay | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.customHostname.checkedAt | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.customHostname.host | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.customHostname.status | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.directPort | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.enabled | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.mode | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.portMapping | cloud/cloud-remote | cloud | listed
+frameleafCloud.remoteAccess.publicUrl | cloud/cloud-remote | cloud | listed
+frameleafCloud.signIn.buttonText | security/frameleaf-signin | who | link and search
+frameleafCloud.signIn.invitedStorageQuota | users/accounts | users | link and search
+frameleafCloud.signIn.showOnLocalLogin | security/frameleaf-signin | who | link and search
+help.askEnabled | server/server | server | link and search
+icloud.enabled | server/server | server | link and search
+image.colorspace | editing/image | editing | link and search
+image.enhancedRaw.enabled | editing/image | editing | link and search
+image.extractEmbedded | editing/image | editing | link and search
+image.fullsize.enabled | editing/image | editing | link and search
+image.fullsize.format | editing/image | editing | link and search
+image.fullsize.progressive | editing/image | editing | link and search
+image.fullsize.quality | editing/image | editing | link and search
+image.preview.format | editing/image | editing | link and search
+image.preview.progressive | editing/image | editing | link and search
+image.preview.quality | editing/image | editing | link and search
+image.preview.size | editing/image | editing | link and search
+image.thumbnail.format | editing/image | editing | link and search
+image.thumbnail.progressive | editing/image | editing | link and search
+image.thumbnail.quality | editing/image | editing | link and search
+image.thumbnail.size | editing/image | editing | link and search
+integrityChecks.checksumFiles.enabled | care/integrity-checks | care | link and search
+integrityChecks.checksumFiles.percentageLimit | care/integrity-checks | care | link and search
+integrityChecks.checksumFiles.timeLimit | care/integrity-checks | care | link and search
+integrityChecks.missingFiles.enabled | care/integrity-checks | care | link and search
+integrityChecks.untrackedFiles.enabled | care/integrity-checks | care | link and search
+job.backgroundTask.concurrency | processing/queues | work | link and search
+job.capacity | processing/queues | work | link and search
+job.editor.concurrency | processing/queues | work | link and search
+job.faceDetection.concurrency | processing/queues | work | link and search
+job.imageDescription.concurrency | processing/queues | work | link and search
+job.imageEnrichment.concurrency | processing/queues | work | link and search
+job.integrityCheck.concurrency | processing/queues | work | link and search
+job.library.concurrency | processing/queues | work | link and search
+job.mediaHealth.concurrency | processing/queues | work | link and search
+job.metadataExtraction.concurrency | processing/queues | work | link and search
+job.migration.concurrency | processing/queues | work | link and search
+job.notifications.concurrency | processing/queues | work | link and search
+job.nsfwDetection.concurrency | processing/queues | work | link and search
+job.ocr.concurrency | processing/queues | work | link and search
+job.petRecognition.concurrency | processing/queues | work | link and search
+job.search.concurrency | processing/queues | work | link and search
+job.sidecar.concurrency | processing/queues | work | link and search
+job.smartSearch.concurrency | processing/queues | work | link and search
+job.thumbnailGeneration.concurrency | processing/queues | work | link and search
+job.videoConversion.concurrency | processing/queues | work | link and search
+job.videoDuplicateDetection.concurrency | processing/queues | work | link and search
+job.workflow.concurrency | processing/queues | work | link and search
+library.scan.enabled | libraries/external-library | libraries | link and search
+library.watch.enabled | libraries/external-library | libraries | link and search
+libraryCare.askPhones | care/files | care | link and search
+libraryCare.autoRepair | care/integrity-checks | care | link and search
+libraryCare.checksumScan | care/integrity-checks | care | link and search
+libraryCare.clearGonePreviews | care/found-files | care | link and search
+libraryCare.duplicateReview | care/duplicates | care | link and search
+libraryCare.healthScan | care/integrity-checks | care | link and search
+libraryCare.incrementalEnrichment | care/enrichment-care | search | listed
+libraryCare.integrityAudit | care/integrity-checks | care | link and search
+libraryCare.livePhotoRepair | care/repair | care | link and search
+libraryCare.manualMetadata | care/enrichment-care | search | listed
+libraryCare.putBackFoundFiles | care/found-files | care | link and search
+libraryCare.rawRecovery | care/repair | care | link and search
+localFeatures.askSearch.enabled | intelligence/smart-search | search | listed
+localFeatures.askSearch.maxResults | intelligence/smart-search | search | listed
+localFeatures.assistant.enabled | intelligence/smart-search | search | listed
+localFeatures.assistant.maxResults | intelligence/smart-search | search | listed
+localFeatures.assistant.planner | intelligence/smart-search | search | listed
+logging.enabled | server/logging | server | link and search
+logging.level | server/logging | server | link and search
+machineLearning.availabilityChecks.enabled | intelligence | search | listed
+machineLearning.availabilityChecks.interval | intelligence | search | listed
+machineLearning.availabilityChecks.timeout | intelligence | search | listed
+machineLearning.clip.enabled | intelligence/smart-search | search | listed
+machineLearning.clip.modelName | intelligence/smart-search | search | listed
+machineLearning.clip.wildlife.enabled | intelligence/smart-search | search | listed
+machineLearning.clip.wildlife.scope | intelligence/smart-search | search | listed
+machineLearning.clip.zeroShotTagging.enabled | intelligence/descriptions | search | listed
+machineLearning.clip.zeroShotTagging.maxTags | intelligence/descriptions | search | listed
+machineLearning.clip.zeroShotTagging.minSimilarity | intelligence/descriptions | search | listed
+machineLearning.duplicateDetection.enabled | care/duplicates | care | link and search
+machineLearning.duplicateDetection.enhancedVideo.enabled | care/duplicates | care | link and search
+machineLearning.duplicateDetection.enhancedVideo.frameCount | care/duplicates | care | link and search
+machineLearning.duplicateDetection.enhancedVideo.maxDistance | care/duplicates | care | link and search
+machineLearning.duplicateDetection.enhancedVideo.maxHashDistance | care/duplicates | care | link and search
+machineLearning.duplicateDetection.enhancedVideo.minMatchFraction | care/duplicates | care | link and search
+machineLearning.duplicateDetection.enhancedVideo.minMatchingFrames | care/duplicates | care | link and search
+machineLearning.duplicateDetection.maxDistance | care/duplicates | care | link and search
+machineLearning.duplicateDetection.preferOriginalFormat | care/duplicates | care | link and search
+machineLearning.enabled | intelligence | search | listed
+machineLearning.eyeScores.enabled | intelligence/faces | search | listed
+machineLearning.facialRecognition.enabled | intelligence/faces | search | listed
+machineLearning.facialRecognition.maxDistance | intelligence/faces | search | listed
+machineLearning.facialRecognition.minFaces | intelligence/faces | search | listed
+machineLearning.facialRecognition.minScore | intelligence/faces | search | listed
+machineLearning.facialRecognition.modelName | intelligence/faces | search | listed
+machineLearning.imageDescription.acceleration | intelligence/descriptions | search | listed
+machineLearning.imageDescription.device | intelligence/descriptions | search | listed
+machineLearning.imageDescription.enabled | intelligence/descriptions | search | listed
+machineLearning.imageDescription.fallbackModelName | intelligence/descriptions | search | listed
+machineLearning.imageDescription.modelName | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.advanced.enabled | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.advanced.placeholderValidation | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.advanced.rawPromptTemplate | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.customInstructions | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.customVocabulary | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.forbiddenInferences | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.identityInjection.enabled | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.identityInjection.maxNames | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.identityInjection.minFaceConfidence | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.lookFor | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.medicalIndicators | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.nsfwIndicators | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.sentenceCountTarget | intelligence/descriptions | search | listed
+machineLearning.imageDescription.prompt.style | intelligence/descriptions | search | listed
+machineLearning.imageDescription.videoMomentCaptions | intelligence/descriptions | search | listed
+machineLearning.nsfwDetection.device | intelligence/sensitive-detection | search | listed
+machineLearning.nsfwDetection.enabled | intelligence/sensitive-detection | search | listed
+machineLearning.nsfwDetection.hideFromLibrary | intelligence/sensitive-detection | search | listed
+machineLearning.nsfwDetection.modelName | intelligence/sensitive-detection | search | listed
+machineLearning.nsfwDetection.threshold | intelligence/sensitive-detection | search | listed
+machineLearning.ocr.documentFields | intelligence/documents | search | listed
+machineLearning.ocr.enabled | intelligence/documents | search | listed
+machineLearning.ocr.maxResolution | intelligence/documents | search | listed
+machineLearning.ocr.minDetectionScore | intelligence/documents | search | listed
+machineLearning.ocr.minRecognitionScore | intelligence/documents | search | listed
+machineLearning.ocr.modelName | intelligence/documents | search | listed
+machineLearning.petRecognition.enabled | intelligence/faces | search | listed
+machineLearning.speech.modelName | editing/studio | editing | link and search
+machineLearning.studioAudio.movieMusic | editing/studio | editing | link and search
+machineLearning.studioAudio.translateCaptions | editing/studio | editing | link and search
+machineLearning.studioAudio.voiceCleanup | editing/studio | editing | link and search
+machineLearning.urls | intelligence | search | listed
+machineLearning.videoUnderstanding.enabled | intelligence/faces | search | listed
+map.darkStyle | server/location | server | link and search
+map.enabled | server/location | server | link and search
+map.lightStyle | server/location | server | link and search
+metadata.faces.import | intelligence/faces | search | listed
+metadata.faces.write | intelligence/faces | search | listed
+newVersionCheck.channel | server/version-check | server | link and search
+newVersionCheck.enabled | server/version-check | server | link and search
+newVersionCheck.frequency | server/version-check | server | link and search
+nightlyTasks.clusterNewFaces | processing/nightly-tasks | night | link and search
+nightlyTasks.databaseCleanup | processing/nightly-tasks | night | link and search
+nightlyTasks.days | processing/nightly-tasks | night | link and search
+nightlyTasks.emptyTrash | processing/nightly-tasks | night | link and search
+nightlyTasks.generateMemories | processing/nightly-tasks | night | link and search
+nightlyTasks.missingThumbnails | processing/nightly-tasks | night | link and search
+nightlyTasks.quietHours | processing/nightly-tasks | night | link and search
+nightlyTasks.reprocessUnfinished | processing/nightly-tasks | night | link and search
+nightlyTasks.startTime | processing/nightly-tasks | night | link and search
+nightlyTasks.steps.cleanup | processing/nightly-tasks | night | link and search
+nightlyTasks.steps.fileChecks | processing/nightly-tasks | night | link and search
+nightlyTasks.steps.folders | processing/nightly-tasks | night | link and search
+nightlyTasks.steps.icloud | processing/nightly-tasks | night | link and search
+nightlyTasks.stopTime | processing/nightly-tasks | night | link and search
+nightlyTasks.syncQuotaUsage | processing/nightly-tasks | night | link and search
+nightlyTasks.weeklyDay | processing/nightly-tasks | night | link and search
+notifications.smtp.enabled | notifications/notifications | notifications | listed
+notifications.smtp.from | notifications/notifications | notifications | listed
+notifications.smtp.replyTo | notifications/notifications | notifications | listed
+notifications.smtp.transport.host | notifications/notifications | notifications | listed
+notifications.smtp.transport.ignoreCert | notifications/notifications | notifications | listed
+notifications.smtp.transport.password | notifications/notifications | notifications | listed
+notifications.smtp.transport.port | notifications/notifications | notifications | listed
+notifications.smtp.transport.secure | notifications/notifications | notifications | listed
+notifications.smtp.transport.type | notifications/notifications | notifications | listed
+notifications.smtp.transport.username | notifications/notifications | notifications | listed
+oauth.accountManagementUrl | security/authentication | who | link and search
+oauth.allowInsecureRequests | security/authentication | who | link and search
+oauth.autoLaunch | security/authentication | who | link and search
+oauth.autoRegister | security/authentication | who | link and search
+oauth.buttonText | security/authentication | who | link and search
+oauth.clientId | security/authentication | who | link and search
+oauth.clientSecret | security/authentication | who | link and search
+oauth.defaultStorageQuota | users/accounts | users | link and search
+oauth.enabled | security/authentication | who | link and search
+oauth.endSessionEndpoint | security/authentication | who | link and search
+oauth.issuerUrl | security/authentication | who | link and search
+oauth.mobileOverrideEnabled | security/authentication | who | link and search
+oauth.mobileRedirectUri | security/authentication | who | link and search
+oauth.profileSigningAlgorithm | security/authentication | who | link and search
+oauth.prompt | security/authentication | who | link and search
+oauth.roleClaim | security/authentication | who | link and search
+oauth.scope | security/authentication | who | link and search
+oauth.signingAlgorithm | security/authentication | who | link and search
+oauth.storageLabelClaim | security/authentication | who | link and search
+oauth.storageQuotaClaim | security/authentication | who | link and search
+oauth.timeout | security/authentication | who | link and search
+oauth.tokenEndpointAuthMethod | security/authentication | who | link and search
+passwordLogin.enabled | security/authentication | who | link and search
+preferences.albums.cleanupBannerDismissed | in AlbumCleanupBanner.svelte | - | -
+preferences.albums.defaultAssetOrder | preferences/app-settings | look | listed
+preferences.albums.pinned | in pinned-albums.ts | - | -
+preferences.albums.pinnedCustomOrder | in pinned-albums.ts | - | -
+preferences.albums.showPartnerAlbums | sharing/sharing | sharing | listed
+preferences.autoStack.ask | in AutoStackQuestion.svelte | - | -
+preferences.autoStack.enabled | preferences/feature | look | listed
+preferences.autoStack.filenameSuffixes | preferences/feature | look | listed
+preferences.autoStack.preferSuffixOnTop | preferences/feature | look | listed
+preferences.autoStack.rawJpeg | preferences/feature | look | listed
+preferences.autoStack.rawJpegPrimary | preferences/feature | look | listed
+preferences.avatar.color | preferences/account | look | listed
+preferences.backup.skipDeleted.enabled | utilities/phones | import | listed
+preferences.bestPhotos.enabled | preferences/feature | look | listed
+preferences.bestPhotos.sidebarWeb | preferences/feature | look | listed
+preferences.boards.showInPhotos | preferences/app-settings | look | listed
+preferences.cast.adminDisabled | in AccountPreferencesEditor.svelte | - | -
+preferences.cast.gCastEnabled | preferences/feature | look | listed
+preferences.clients.enabled | preferences/feature | look | listed
+preferences.cloudProcessing.enabled | preferences/cloud-processing | look | listed
+preferences.develop.importXmpEdits | preferences/app-settings | look | listed
+preferences.display.dateFormat | preferences/app-settings | look | listed
+preferences.display.hourCycle | preferences/app-settings | look | listed
+preferences.download.archiveSize | preferences/download-settings | look | listed
+preferences.download.defaultFormat | preferences/download-settings | look | listed
+preferences.download.includeEmbeddedVideos | preferences/download-settings | look | listed
+preferences.download.includeSidecar | preferences/download-settings | look | listed
+preferences.duplicates.keepRules | care/duplicates | care | link and search
+preferences.emailNotifications.albumInvite | notifications/email-preferences | notifications | listed
+preferences.emailNotifications.albumUpdate | notifications/email-preferences | notifications | listed
+preferences.emailNotifications.enabled | notifications/email-preferences | notifications | listed
+preferences.emailNotifications.newSignIn | notifications/email-preferences | notifications | listed
+preferences.folders.enabled | preferences/feature | look | listed
+preferences.folders.sidebarWeb | preferences/feature | look | listed
+preferences.libraryView.archived | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.badges | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.browseNames | in library-view.ts | - | -
+preferences.libraryView.browseTime | in library-view.ts | - | -
+preferences.libraryView.crop | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.favorites | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.groupBy | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.highlights | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.partnerPhotos | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.quickFilterButtons | in QuickFilters.svelte | - | -
+preferences.libraryView.quickFilters | preferences/app-settings | look | listed
+preferences.libraryView.ratings | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.scrubber | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.stacksTogether | in LibraryViewMenu.svelte | - | -
+preferences.libraryView.timelineNames | in library-view.ts | - | -
+preferences.libraryView.timelineTime | in library-view.ts | - | -
+preferences.libraryView.workNames | preferences/app-settings | look | listed
+preferences.libraryView.workTime | in library-view.ts | - | -
+preferences.lockedPin.relockMinutes | privacy/user-pin-code-settings | signIn | listed
+preferences.look.design | in AccountMenu.svelte | - | -
+preferences.look.layouts.advanced.albumsCount | preferences/feature | look | listed
+preferences.look.layouts.advanced.allAlbums | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.bar | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.explore | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.foot | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.hidden | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.main | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.shared | preferences/feature | look | listed
+preferences.look.layouts.advanced.lists.used | preferences/feature | look | listed
+preferences.look.layouts.advanced.recentAlbumsCount | preferences/feature | look | listed
+preferences.look.layouts.advanced.sectionOrder | preferences/feature | look | listed
+preferences.look.layouts.advanced.spacesCount | preferences/feature | look | listed
+preferences.look.layouts.everyday.albumsCount | preferences/feature | look | listed
+preferences.look.layouts.everyday.allAlbums | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.bar | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.explore | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.foot | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.hidden | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.main | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.shared | preferences/feature | look | listed
+preferences.look.layouts.everyday.lists.used | preferences/feature | look | listed
+preferences.look.layouts.everyday.recentAlbumsCount | preferences/feature | look | listed
+preferences.look.layouts.everyday.sectionOrder | preferences/feature | look | listed
+preferences.look.layouts.everyday.spacesCount | preferences/feature | look | listed
+preferences.look.used | in look.svelte.ts | - | -
+preferences.look.view | in AccountMenu.svelte | - | -
+preferences.memories.autoMovies | in MemorySettings.svelte | - | -
+preferences.memories.duration | preferences/feature | look | listed
+preferences.memories.enabled | preferences/feature | look | listed
+preferences.memories.occasionRegion | preferences/feature | look | listed
+preferences.memories.occasions | preferences/feature | look | listed
+preferences.memories.onThisDayPush | preferences/feature | look | listed
+preferences.memories.pushTime | preferences/feature | look | listed
+preferences.memories.pushTimeZone | preferences/feature | look | listed
+preferences.memories.sidebarWeb | preferences/feature | look | listed
+preferences.notifications.locale | preferences/app-settings | look | listed
+preferences.people.enabled | preferences/feature | look | listed
+preferences.people.includeArchived | preferences/feature | look | listed
+preferences.people.minimumFaces | preferences/feature | look | listed
+preferences.people.sidebarWeb | preferences/feature | look | listed
+preferences.people.suggestInSpaces | sharing/sharing | sharing | listed
+preferences.pets.sidebarWeb | preferences/feature | look | listed
+preferences.privacy.suppression.personIds | privacy/suppressed-content | signIn | listed
+preferences.privacy.suppression.petIds | privacy/suppressed-content | signIn | listed
+preferences.privacy.suppression.scope | privacy/suppressed-content | signIn | listed
+preferences.privacy.suppression.tagIds | privacy/suppressed-content | signIn | listed
+preferences.purchase.hideBuyButtonUntil | in AccountPreferencesEditor.svelte | - | -
+preferences.purchase.showSupportBadge | preferences/user-purchase-settings | look | listed
+preferences.ratings.enabled | preferences/feature | look | listed
+preferences.recentlyAdded.sidebarWeb | preferences/feature | look | listed
+preferences.savedSearches | in RailSavedSearches.svelte | - | -
+preferences.search.classic | preferences/app-settings | look | listed
+preferences.search.includeArchived | preferences/app-settings | look | listed
+preferences.sharedLinks.defaultExpiryDays | preferences/shared-link-defaults | sharing | listed
+preferences.sharedLinks.enabled | preferences/feature | look | listed
+preferences.sharedLinks.sidebarWeb | preferences/feature | look | listed
+preferences.sidebar.albumsCount | preferences/feature | look | listed
+preferences.sidebar.allAlbums | preferences/feature | look | listed
+preferences.sidebar.allShared | preferences/feature | look | listed
+preferences.sidebar.archive | preferences/feature | look | listed
+preferences.sidebar.automations | preferences/feature | look | listed
+preferences.sidebar.create | preferences/feature | look | listed
+preferences.sidebar.documents | preferences/feature | look | listed
+preferences.sidebar.explore | preferences/feature | look | listed
+preferences.sidebar.favorites | preferences/feature | look | listed
+preferences.sidebar.feed | preferences/feature | look | listed
+preferences.sidebar.libraryCare | preferences/feature | look | listed
+preferences.sidebar.locked | preferences/feature | look | listed
+preferences.sidebar.places | preferences/feature | look | listed
+preferences.sidebar.recentAlbums | preferences/feature | look | listed
+preferences.sidebar.recentAlbumsCount | preferences/feature | look | listed
+preferences.sidebar.sectionOrder | preferences/feature | look | listed
+preferences.sidebar.sharedSpaces | preferences/feature | look | listed
+preferences.sidebar.spacesCount | preferences/feature | look | listed
+preferences.sidebar.support | preferences/feature | look | listed
+preferences.sidebar.tidy | preferences/feature | look | listed
+preferences.sidebar.trash | preferences/feature | look | listed
+preferences.tags.enabled | preferences/feature | look | listed
+preferences.tags.sidebarWeb | preferences/feature | look | listed
+preferences.topNav.boards | preferences/feature | look | listed
+preferences.topNav.clients | preferences/feature | look | listed
+preferences.topNav.studio | preferences/feature | look | listed
+preferences.trash.reuploadUntil | preferences/app-settings | look | listed
+reverseGeocoding.enabled | server/location | server | link and search
+server.accountRequests | users/accounts | users | link and search
+server.automationsLocalNetwork | server/server | server | link and search
+server.externalDomain | server/server | server | link and search
+server.lanDiscovery | server/server | server | link and search
+server.loginPageMessage | server/server | server | link and search
+server.loginPageMessageFormat | server/server | server | link and search
+server.logo | server/server | server | link and search
+server.name | server/server | server | link and search
+server.publicUsers | users/accounts | users | link and search
+server.timeZone | server/server | server | link and search
+server.userVisibility | users/accounts | users | link and search
+sharedLinks.defaultExpiryDays | sharing/sharing | sharing | listed
+signInPolicy.applyToOlderApps | security/authentication | who | link and search
+signInPolicy.require | security/authentication | who | link and search
+smartAlbums.builtIn.documents.clipQueries | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.documents.enabled | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.documents.name | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.documents.tagTriggers | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.documents.threshold | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.food.clipQueries | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.food.enabled | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.food.name | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.food.tagTriggers | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.food.threshold | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.nature.clipQueries | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.nature.enabled | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.nature.name | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.nature.tagTriggers | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.nature.threshold | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.pets.clipQueries | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.pets.enabled | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.pets.name | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.pets.tagTriggers | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.pets.threshold | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.screenshots.clipQueries | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.screenshots.enabled | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.screenshots.name | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.screenshots.tagTriggers | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.screenshots.threshold | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.travel.clipQueries | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.travel.enabled | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.travel.name | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.travel.tagTriggers | intelligence/smart-albums | search | listed
+smartAlbums.builtIn.travel.threshold | intelligence/smart-albums | search | listed
+smartAlbums.enabled | intelligence/smart-albums | search | listed
+smartAlbums.rules.defaultAction | intelligence/smart-albums | search | listed
+smartAlbums.rules.visualCategories | intelligence/smart-albums | search | listed
+storageTemplate.enabled | storage/storage-template | storage | listed
+storageTemplate.hashVerificationEnabled | storage/storage-template | storage | listed
+storageTemplate.template | storage/storage-template | storage | listed
+storageWarning.percent | storage | storage | listed
+templates.email.albumInviteTemplate | notifications/notifications | notifications | listed
+templates.email.albumUpdateTemplate | notifications/notifications | notifications | listed
+templates.email.invitationFirstLine | notifications/notifications | notifications | listed
+templates.email.showBranding | notifications/notifications | notifications | listed
+templates.email.welcomeTemplate | notifications/notifications | notifications | listed
+theme.customCss | server/theme | server | link and search
+theme.customCssEnabled | server/theme | server | link and search
+trash.days | storage/trash | storage | listed
+trash.enabled | storage/trash | storage | listed
+user.deleteDelay | storage/trash | storage | listed
+user.newUserStorageQuota | users/accounts | users | link and search

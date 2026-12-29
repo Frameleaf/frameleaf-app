@@ -1,8 +1,12 @@
+import { LookDesign, LookView } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { addMessages } from 'svelte-i18n';
+import { createRawSnippet } from 'svelte';
+import { addMessages, locale as messages } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
 import { analyticsReportFixture } from '$lib/frameleaf/analytics.fixture';
 import { libraryMove } from '$lib/frameleaf/library-move.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 import { locale } from '$lib/stores/preferences.store';
 import en from '../../../../../../../i18n/en.json';
 import Overview from './Overview.svelte';
@@ -35,6 +39,8 @@ const cloud = vi.hoisted(() => ({
   checkIn: vi.fn(),
   refresh: vi.fn(),
 }));
+const config = vi.hoisted(() => ({ draft: undefined as unknown }));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', () => ({ getSystemConfigDraft: () => config.draft }));
 vi.mock('$lib/managers/cloud-manager.svelte', () => ({ cloudManager: cloud }));
 vi.mock('@frameleaf/sdk', async (original) => ({ ...(await original<typeof import('@frameleaf/sdk')>()), ...sdk }));
 vi.mock('$lib/components/frameleaf/analytics/AnalyticsChart.svelte', async () => ({
@@ -608,6 +614,195 @@ describe('Overview (FL-363)', () => {
       expect(screen.getByText('13 photos need a look.')).toBeInTheDocument();
       expect(screen.getByText('Frameleaf fixed 287 photos last night')).toBeInTheDocument();
     });
+  });
+});
+
+/** FL-2492: 2.0's Everyday view draws the same page with its list of pages, and Advanced as the classic look does. */
+describe('Overview in Frameleaf 2.0', () => {
+  const night = {
+    startedAt: '2026-10-20T06:00:00.000Z',
+    finishedAt: '2026-10-20T07:10:00.000Z',
+    manual: false,
+    results: { folders: 'failed' },
+  };
+  const drive = { diskUseRaw: 60e9, diskSizeRaw: 100e9, diskAvailableRaw: 40e9, diskUsagePercentage: 60 };
+  let told: Record<string, { words: string }>[] = [];
+  const pages = createRawSnippet<[Record<string, { tone: KitTone; words: string }>]>((status) => ({
+    render: () => {
+      told.push(status());
+      return '<nav>the pages</nav>';
+    },
+  }));
+  const settings = { baseline: { newVersionCheck: { enabled: true } } };
+
+  beforeAll(() => addMessages('en', en));
+  beforeEach(async () => {
+    told = [];
+    locale.set('en');
+    await messages.set('en');
+    config.draft = settings;
+    for (const mock of Object.values(sdk)) {
+      mock.mockReset().mockResolvedValue(null);
+    }
+    sdk.getAttention.mockResolvedValue(healthy);
+    sdk.getStorage.mockResolvedValue(drive);
+    sdk.getAboutInfo.mockResolvedValue({ version: '3.2.0' });
+    sdk.getVersionCheck.mockResolvedValue({ checkedAt: '2026-10-01T00:00:00.000Z', releaseVersion: 'v3.2.0' });
+    sdk.getIntegrityOverview.mockResolvedValue({ missing: 0, damaged: 0, unreadable: 0 });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: [] });
+    sdk.listMlDestinations.mockResolvedValue([]);
+    sdk.getMlWorkloadRoutes.mockResolvedValue({ routes: [] });
+    sdk.getOvernight.mockResolvedValue({
+      timezone: 'UTC',
+      nextRunAt: night.startedAt,
+      steps: [],
+      run: null,
+      nights: [night],
+    });
+    sdk.listAllBackupDevices.mockResolvedValue({ devices: [], nextOffset: null });
+    sdk.getAnalyticsReport.mockResolvedValue(analyticsReportFixture());
+  });
+  afterEach(async () => {
+    config.draft = undefined;
+    history.replaceState(null, '', '/');
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
+    await messages.set('dev');
+  });
+
+  const group = () => document.querySelector<HTMLDetailsElement>('#what-was-checked details')!;
+  const ready = () =>
+    screen.findByRole('heading', { level: 2, name: /Everything is working|Something needs|Working, with/ });
+  /** Everything the page says, whatever the capitals. */
+  const says = () => {
+    const words = new Set<string>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent!.trim().replaceAll(' & ', ' and ').toLowerCase();
+      if (text && !walker.currentNode.parentElement!.closest('style, script')) {
+        words.add(text);
+      }
+    }
+    for (const node of document.querySelectorAll('[aria-label]')) {
+      words.add(node.getAttribute('aria-label')!.replaceAll(' & ', ' and ').toLowerCase());
+    }
+    return words;
+  };
+  /** What a view of 2.0 leaves out on purpose, and why. */
+  const REVIEWED_WORDS: Record<string, string> = {};
+
+  const troubled = () => {
+    sdk.getAttention.mockResolvedValue({
+      ...healthy,
+      items: [
+        {
+          id: 'version',
+          kind: 'version',
+          reason: 'new-version',
+          level: 'soon',
+          since: null,
+          storage: null,
+          backup: null,
+          work: null,
+          version: { current: '3.2.0', available: '3.3.0' },
+        },
+      ],
+      fileProblems: { fixed: 4, needsYou: 13, since: night.startedAt, latest: night.finishedAt },
+    });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: ['studio-export'] });
+    sdk.getStorage.mockResolvedValue({ ...drive, diskUsagePercentage: 97, diskAvailableRaw: 3e9 });
+    sdk.getAnalyticsReport.mockResolvedValue({ ...analyticsReportFixture(), series: [] });
+  };
+  it.each([
+    ['all is well', () => {}],
+    ['things are wrong', troubled],
+    ['nothing looks for updates', () => (config.draft = { baseline: { newVersionCheck: { enabled: false } } })],
+    [
+      'little could be read',
+      () => {
+        for (const mock of [sdk.getVersionCheck, sdk.getAnalyticsReport, sdk.getOvernight, sdk.listAllBackupDevices]) {
+          mock.mockRejectedValue(new Error('offline'));
+        }
+      },
+    ],
+  ])('says everything the classic page says, in both views, when %s', async (_, prepare) => {
+    prepare();
+    const draw = async (choice: { design: LookDesign; view?: LookView }) => {
+      await look.set(choice);
+      const drawn = render(Overview, choice.view === LookView.Everyday ? { pages } : {});
+      await ready();
+      if (choice.view === LookView.Everyday) {
+        group().open = true;
+        group().dispatchEvent(new Event('toggle'));
+      }
+      await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+      const words = says();
+      drawn.unmount();
+      return words;
+    };
+    const classic = await draw({ design: LookDesign.Classic });
+    expect(classic.size).toBeGreaterThan(40);
+    for (const view of [LookView.Everyday, LookView.Advanced]) {
+      const words = await draw({ design: LookDesign.V2, view });
+      expect(
+        [...classic].filter((text) => !words.has(text) && REVIEWED_WORDS[text] === undefined),
+        view,
+      ).toEqual([]);
+    }
+  });
+
+  it('keeps what was checked closed in Everyday, and counts the library only once it is opened', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    render(Overview, { pages });
+    await ready();
+    expect(group().open).toBe(false);
+    expect(sdk.getAnalyticsReport).not.toHaveBeenCalled();
+    group().open = true;
+    group().dispatchEvent(new Event('toggle'));
+    await waitFor(() => expect(sdk.getAnalyticsReport).toHaveBeenCalledTimes(1));
+  });
+
+  it('counts the library at once in Advanced', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Advanced });
+    render(Overview);
+    await waitFor(() => expect(sdk.getAnalyticsReport).toHaveBeenCalledTimes(1));
+  });
+
+  it('says a night that did not finish beside the closed group', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    render(Overview, { pages });
+    await ready();
+    expect(group().open).toBe(false);
+    expect(group().querySelector('summary')).toHaveTextContent('Overnight Work · 1 step didn’t finish');
+  });
+
+  it('says nothing about any page until the answers are in', async () => {
+    sdk.getAttention.mockReturnValue(new Promise(() => {}));
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    render(Overview, { pages });
+    expect(told).toEqual([{}]);
+  });
+
+  it('opens the group for an address that asks for it', async () => {
+    history.replaceState(null, '', '/user-settings?area=overview#what-was-checked');
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    render(Overview, { pages });
+    await waitFor(() => expect(group()?.open).toBe(true));
+    expect(document.activeElement).toBe(group().querySelector('summary'));
+    expect(sdk.getAnalyticsReport).toHaveBeenCalled();
+  });
+
+  it.each([LookView.Everyday, LookView.Advanced])('leads to what was checked after a dismissal in %s', async (view) => {
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: ['studio-export'] });
+    sdk.setAttentionDismissed.mockResolvedValue({ ...healthy, dismissed: ['studio'] });
+    await look.set({ design: LookDesign.V2, view });
+    render(Overview, view === LookView.Everyday ? { pages } : {});
+    await ready();
+    await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(document.activeElement?.closest('#what-was-checked')).not.toBeNull());
+    expect(screen.getByText('Needs a computer')).toBeInTheDocument();
+    if (view === LookView.Everyday) {
+      expect(group().open).toBe(true);
+    }
   });
 });
 
