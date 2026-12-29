@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
  */
 export async function connectWithKey(page: Page, address: string, key: string) {
   await page.getByLabel('Server address').fill(address);
-  await page.getByText('Server Without HTTPS').click();
+  await page.getByText('Server Without HTTPS', { exact: true }).click();
   await page
     .getByRole('switch', { name: /Allow a local server without HTTPS/ })
     .check();

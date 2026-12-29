@@ -7,6 +7,7 @@
   import Account from "./Account.svelte";
   import Icon from "./Icon.svelte";
   import PlainServer from "./PlainServer.svelte";
+  import { pointTo } from "./point";
   import SecureAddress from "./SecureAddress.svelte";
   import { sendRequest } from "./platform";
   import { homeServerOf } from "./secure-address";
@@ -30,6 +31,7 @@
   let error = $state("");
   /** Sign out failed on the server: offer signing out of this browser only, said plainly. */
   let stuck = $state(false);
+  let problemBox = $state<HTMLElement>();
   const server = $derived(hostOf(connection.binding.origin));
   const encrypted = $derived(connection.binding.origin.startsWith("https:"));
   const signedIn = $derived(connection.method === "sign-in");
@@ -84,6 +86,8 @@
     } finally {
       working = false;
     }
+    // Sign out stays in view at the bottom; what went wrong is said above it, so go there
+    if (error) void pointTo(() => problemBox);
   }
 </script>
 
@@ -171,23 +175,26 @@
       items still waiting.
     {/if}
   </p>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if stuck}
-    <div class="sign-in-notice warn">
-      <Icon name="alertCircleOutline" size={18} />
-      <span>
-        <strong>Your server didn’t confirm signing out</strong>
-        You can sign out of this browser only. Its access then stays valid in Frameleaf
-        until you remove “Save to Frameleaf · {browser}” in Settings › API keys.
-        <button
-          type="button"
-          class="link-button"
-          disabled={working}
-          onclick={() => signOut(true)}>Sign out of this browser only</button
-        >
-      </span>
-    </div>
-  {/if}
+  <div class="stack" hidden={!error} bind:this={problemBox}>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if stuck}
+      <div class="sign-in-notice warn">
+        <Icon name="alertCircleOutline" size={18} />
+        <span>
+          <strong>Your server didn’t confirm signing out</strong>
+          You can sign out of this browser only. Its access then stays valid in Frameleaf
+          until you remove “Save to Frameleaf · {browser}” in Settings › API
+          keys.
+          <button
+            type="button"
+            class="link-button"
+            disabled={working}
+            onclick={() => signOut(true)}>Sign out of this browser only</button
+          >
+        </span>
+      </div>
+    {/if}
+  </div>
 </div>
 <footer class="sheet-foot">
   <button

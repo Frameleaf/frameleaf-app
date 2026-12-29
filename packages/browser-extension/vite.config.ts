@@ -62,6 +62,8 @@ export default defineConfig({
   build: {
     target: 'chrome116',
     sourcemap: false,
+    // the extension's pages only load files of its own: a small font turned into data: is refused
+    assetsInlineLimit: 0,
     rolldownOptions: {
       input: {
         popup: resolve(import.meta.dirname, 'popup.html'),

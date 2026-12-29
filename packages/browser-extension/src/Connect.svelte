@@ -79,6 +79,7 @@
   let serverField = $state<HTMLElement>();
   let keyField = $state<HTMLElement>();
   let noKey = $state(false);
+  let plainOpen = $state(false);
   /** The secure address is blocked: the switch, which is the way on, moves right under the reason. */
   const blocked = $derived(!!secureFor && !secureFor.origin);
   const currentProblem = $derived(met ?? problem);
@@ -203,6 +204,7 @@
 {#snippet plainServer()}
   <PlainServer
     bind:checked={allowLocalhost}
+    bind:open={plainOpen}
     disabled={working}
     needed={blocked || invalid.includes("without HTTPS")}
   />
@@ -377,8 +379,10 @@
           >{/if}
         <small class="hint" id="key-help"
           >Make one in Frameleaf: Settings › API keys › New key › For a browser
-          that can’t sign in.{#if keysLink}
-            <a href={keysLink} target="_blank" rel="noopener noreferrer"
+          that can’t sign in.{#if keysLink}{" "}<a
+              href={keysLink}
+              target="_blank"
+              rel="noopener noreferrer"
               >Open<span class="visually-hidden">
                 API keys (opens a new tab)</span
               ></a

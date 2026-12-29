@@ -9,9 +9,10 @@ export async function pointTo(find: () => HTMLElement | null | undefined) {
     block: 'center',
     behavior: still ? 'auto' : 'smooth',
   });
-  node
-    ?.querySelector<HTMLElement>(
-      'input:not(:disabled), select:not(:disabled), button:not(:disabled)',
-    )
-    ?.focus({ preventScroll: true });
+  const field =
+    'input:not(:disabled), select:not(:disabled), button:not(:disabled)';
+  (node?.matches(field)
+    ? node
+    : node?.querySelector<HTMLElement>(field)
+  )?.focus({ preventScroll: true });
 }

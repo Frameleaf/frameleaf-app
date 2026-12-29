@@ -8,8 +8,14 @@
     checked = $bindable(false),
     disabled = false,
     needed = false,
-  }: { checked?: boolean; disabled?: boolean; needed?: boolean } = $props();
-  let open = $state(false);
+    open = $bindable(false),
+  }: {
+    checked?: boolean;
+    disabled?: boolean;
+    needed?: boolean;
+    /** Kept by the page, so the fold stays open when it moves to another place in the form. */
+    open?: boolean;
+  } = $props();
   $effect(() => {
     if (checked || needed) open = true;
   });

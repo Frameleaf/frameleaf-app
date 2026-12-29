@@ -107,6 +107,7 @@
   /** What the button was pressed without: said beside it until it is chosen. */
   let missing = $state<"reach" | "items" | "collection" | null>(null);
   let reachBox = $state<HTMLElement>();
+  let dateField = $state<HTMLInputElement | null>(null);
   let itemsBox = $state<HTMLElement>();
   let collectionBox = $state<HTMLElement>();
   let disposed = false;
@@ -269,7 +270,11 @@
   function stop(part: NonNullable<typeof missing>) {
     missing = part;
     void pointTo(() =>
-      part === "reach" ? reachBox : part === "items" ? itemsBox : collectionBox,
+      part === "reach"
+        ? (dateField ?? reachBox)
+        : part === "items"
+          ? itemsBox
+          : collectionBox,
     );
   }
   /** The primary button. */
@@ -563,7 +568,13 @@
         ></label
       >
       {#if option.id === "since" && reach === "since"}
-        <input type="date" aria-label="Since" bind:value={since} required />
+        <input
+          type="date"
+          aria-label="Since"
+          bind:value={since}
+          bind:this={dateField}
+          required
+        />
       {/if}
     {/each}
   </fieldset>
@@ -662,6 +673,7 @@
 {:else if view === "main" && choice.kind === "follow" && page}
   <form
     class="stack"
+    novalidate
     onsubmit={(event) => {
       event.preventDefault();
       press();
@@ -732,6 +744,7 @@
 {:else if view === "main" && choice.kind === "download" && page}
   <form
     class="stack"
+    novalidate
     onsubmit={(event) => {
       event.preventDefault();
       press();
@@ -931,6 +944,7 @@
 {:else if view === "collection" && operation}
   <form
     class="stack"
+    novalidate
     onsubmit={(event) => {
       event.preventDefault();
       if (albumId) void send();
