@@ -700,10 +700,11 @@
           />
         </label>
         {#if look.isV2}
-          <Menu label={$t('frameleaf_studio_library_sort')} align="end">
+          {@const chosen = $t(STUDIO_LIBRARY_SORTS.find((option) => option.id === sort)!.labelKey)}
+          <Menu label={`${$t('frameleaf_studio_library_sort')}: ${chosen}`} align="end">
             {#snippet trigger()}
               <Icon icon={mdiSortVariant} size={ICON_SIZE.md} />
-              {$t(STUDIO_LIBRARY_SORTS.find((option) => option.id === sort)!.labelKey)}
+              {chosen}
             {/snippet}
             {#each STUDIO_LIBRARY_SORTS as option (option.id)}
               <MenuItem checked={option.id === sort} onSelect={() => (sort = option.id)}>{$t(option.labelKey)}</MenuItem
