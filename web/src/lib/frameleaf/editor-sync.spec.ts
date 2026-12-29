@@ -5,6 +5,7 @@ import {
   type AssetDevelopRevisionResponseDto,
 } from '@frameleaf/sdk';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { readEditorContinuity, saveEditorContinuity } from '$lib/frameleaf/editor-continuity';
 import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
@@ -38,6 +39,31 @@ describe('syncRecipe', () => {
     const other = syncRecipe(recipe({ exposure: -1 }), from, ['color', 'detail', 'crop']);
     expect(other).toMatchObject({ exposure: -1, saturation: 30, grain: 10, rotation: 90 });
     expect(colourOf(other).curve).toBeUndefined();
+  });
+});
+
+describe('a framed crop on a photo of the other orientation', () => {
+  const landscape = { w: 4000, h: 3000 };
+  const portrait = { w: 3000, h: 4000 };
+  const shape = ({ crop, rotation }: ReturnType<typeof recipe>, { w, h }: typeof landscape) =>
+    rotation % 180 === 0 ? (crop.w * w) / (crop.h * h) : (crop.w * h) / (crop.h * w);
+
+  it.each([0, 90])('stays square, as large and off to the same side (turned %i)', (rotation) => {
+    const crop = rotation ? { x: 0, y: 0.1, w: 0.5, h: 0.375 } : { x: 0, y: 0.1, w: 0.375, h: 0.5 };
+    const square = recipe({ aspect: '1:1', crop, rotation });
+    expect(shape(square, landscape)).toBeCloseTo(1, 2);
+    const next = syncRecipe(recipe({}), square, ['crop'], { from: landscape, to: portrait });
+    expect(shape(next, portrait)).toBeCloseTo(1, 2);
+    expect(Math.max(next.crop.w, next.crop.h)).toBeCloseTo(0.5, 2);
+    expect(next.crop.x).toBeLessThan(0.1);
+  });
+
+  it('is copied as it is when it was drawn free, or the photo has the same size', () => {
+    const crop = { x: 0.1, y: 0.2, w: 0.3, h: 0.4 };
+    const sizes = { from: landscape, to: portrait };
+    expect(syncRecipe(recipe({}), recipe({ aspect: 'Free', crop }), ['crop'], sizes).crop).toEqual(crop);
+    const square = recipe({ aspect: '1:1', crop: { x: 0.125, y: 0, w: 0.75, h: 1 } });
+    expect(syncRecipe(recipe({}), square, ['crop'], { from: landscape, to: landscape }).crop).toEqual(square.crop);
   });
 });
 
@@ -82,6 +108,7 @@ describe('syncEdits', () => {
     });
     expect({ skipped, failed }).toEqual({ skipped: 0, failed: [] });
 
+    sdkMock.revertAssetDevelop.mockResolvedValue({ assetId: mine.id, currentRevisionId: 'before', revisions: [] });
     expect(await undoSync(changed)).toBe(1);
     expect(sdkMock.revertAssetDevelop).toHaveBeenCalledWith({
       id: mine.id,
@@ -117,5 +144,61 @@ describe('syncEdits', () => {
     const { changed, failed } = await syncEdits(['lost', mine.id], from, ['light']);
     expect(failed).toEqual(['lost']);
     expect(changed.map(({ id }) => id)).toEqual([mine.id]);
+  });
+
+  describe('Undo', () => {
+    const synced = (changes: object = {}) => ({
+      id: 'photo',
+      revisionId: 'synced',
+      revision: 3,
+      previousId: 'before',
+      shownId: 'before',
+      draft: null,
+      ...changes,
+    });
+    const shows = (currentRevisionId: string | null, revisions: AssetDevelopRevisionResponseDto[] = []) => ({
+      assetId: 'photo',
+      currentRevisionId,
+      revisions,
+    });
+
+    it('does not count a photo that a later sync still holds, on show or on its way', async () => {
+      sdkMock.revertAssetDevelop.mockResolvedValueOnce(shows('later', [version({ id: 'later', revision: 4 })]));
+      expect(await undoSync([synced()])).toBe(0);
+      sdkMock.revertAssetDevelop.mockResolvedValueOnce(
+        shows('before', [version({ id: 'later', revision: 4, status: AssetDevelopRevisionStatus.Queued })]),
+      );
+      expect(await undoSync([synced()])).toBe(0);
+    });
+
+    it('shows what was on show when the version under it was stopped', async () => {
+      sdkMock.revertAssetDevelop
+        .mockRejectedValueOnce(Object.assign(new Error('not rendered'), { status: 400 }))
+        .mockResolvedValueOnce(shows('shown'));
+      expect(await undoSync([synced({ previousId: 'stopped', shownId: 'shown' })])).toBe(1);
+      expect(sdkMock.revertAssetDevelop).toHaveBeenLastCalledWith({
+        id: 'photo',
+        assetDevelopRevertDto: { revisionId: 'shown', onlyIfCurrent: ['synced'] },
+      });
+    });
+
+    it('puts unsaved edits back unless there are newer ones', async () => {
+      const left = (tool: string) => ({
+        version: 1 as const,
+        assetId: 'photo',
+        kind: 'photo' as const,
+        draft: {} as never,
+        base: 'b',
+        tool,
+        playhead: { num: 0, den: 1 },
+        savedAt: Date.now(),
+      });
+      sdkMock.revertAssetDevelop.mockResolvedValue(shows('before'));
+      await undoSync([synced({ draft: left('older') })]);
+      expect(readEditorContinuity('photo')?.tool).toBe('older');
+      saveEditorContinuity(left('newer'));
+      await undoSync([synced({ draft: left('older') })]);
+      expect(readEditorContinuity('photo')?.tool).toBe('newer');
+    });
   });
 });

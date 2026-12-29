@@ -13,7 +13,7 @@ import {
   revertAssetDevelop,
 } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
-import { paramsInGroup } from '$lib/frameleaf/develop';
+import { aspectRatioValue, developSourceSize, fitCropRect, normalizeRect, paramsInGroup } from '$lib/frameleaf/develop';
 import { saveDevelopVersion } from '$lib/frameleaf/develop-api';
 import {
   clearEditorContinuity,
@@ -50,8 +50,31 @@ export const SYNC_GROUPS: { id: SyncGroupId; label: Translations; keys: (keyof E
   },
 ];
 
+type Size = { w: number; h: number };
+
+/** The crop as it was framed, on a photo of another size: a square stays square, as large and as far to the side. */
+function cropFor({ crop, aspect, rotation }: EditorRecipe, from: Size, to: Size) {
+  if (aspect === 'Free') {
+    return crop;
+  }
+  const largest = ({ w, h }: Size) => {
+    const [width, height] = rotation % 180 === 0 ? [w, h] : [h, w];
+    return fitCropRect(aspectRatioValue(aspect, width, height), width, height);
+  };
+  const scale = Math.min(1, crop.w / largest(from).w);
+  const next = largest(to);
+  const w = next.w * scale;
+  const h = next.h * scale;
+  return normalizeRect({ x: crop.x + (crop.w - w) / 2, y: crop.y + (crop.h - h) / 2, w, h });
+}
+
 /** `target` with the chosen parts of `from`; everything else about it stays its own. */
-export function syncRecipe(target: EditorRecipe, from: EditorRecipe, groups: readonly SyncGroupId[]): EditorRecipe {
+export function syncRecipe(
+  target: EditorRecipe,
+  from: EditorRecipe,
+  groups: readonly SyncGroupId[],
+  sizes?: { from: Size; to: Size },
+): EditorRecipe {
   const keys = SYNC_GROUPS.filter(({ id }) => groups.includes(id)).flatMap((group) => group.keys);
   const own = colourOf(target);
   const theirs = colourOf(from);
@@ -59,6 +82,7 @@ export function syncRecipe(target: EditorRecipe, from: EditorRecipe, groups: rea
     {
       ...target,
       ...Object.fromEntries(keys.map((key) => [key, from[key]])),
+      ...(sizes && groups.includes('crop') && { crop: cropFor(from, sizes.from, sizes.to) }),
       ...withColour(target.opaqueRecipe, {
         curve: groups.includes('light') ? theirs.curve : own.curve,
         hsl: groups.includes('color') ? theirs.hsl : own.hsl,
@@ -71,15 +95,23 @@ export function syncRecipe(target: EditorRecipe, from: EditorRecipe, groups: rea
 type Synced = {
   id: string;
   revisionId: string;
-  /** What was on show before; the original when absent. */
+  revision: number;
+  /** What the edits went onto; the original when absent. It may never have been finished. */
   previousId?: string;
+  /** What was on show then; the original when absent. */
+  shownId?: string;
   draft: EditorContinuity<EditorDraft> | null;
 };
 
 /** The renderers this editor writes for: an ordinary version and the HDR ones. */
 const EDITABLE_VERSIONS = new Set([1, 3, 4, 5, 6]);
 
-async function syncOne(id: string, from: EditorRecipe, groups: readonly SyncGroupId[]): Promise<Synced | null> {
+async function syncOne(
+  id: string,
+  from: EditorRecipe,
+  groups: readonly SyncGroupId[],
+  size?: Size,
+): Promise<Synced | null> {
   const asset = await getAssetInfo({ id });
   if (
     asset.ownerId !== authManager.user.id ||
@@ -109,7 +141,12 @@ async function syncOne(id: string, from: EditorRecipe, groups: readonly SyncGrou
   // unsaved edits left on that photo go into the version, so they are not lost to it
   const kept = readEditorContinuity<EditorDraft>(id);
   const draft = kept?.base === draftBase(asset.ownerId, saved) ? kept : null;
-  const next = syncRecipe(draft ? normalizeRecipe(draft.draft.recipe, false) : saved, from, groups);
+  const next = syncRecipe(
+    draft ? normalizeRecipe(draft.draft.recipe, false) : saved,
+    from,
+    groups,
+    size && { from: size, to: developSourceSize(asset) },
+  );
   if (sameRecipe(next, saved)) {
     return null;
   }
@@ -117,11 +154,24 @@ async function syncOne(id: string, from: EditorRecipe, groups: readonly SyncGrou
   if (draft) {
     clearEditorContinuity(id);
   }
-  return { id, revisionId: revision.id, previousId: base?.id, draft };
+  return {
+    id,
+    revisionId: revision.id,
+    revision: revision.revision,
+    previousId: base?.id,
+    shownId: develop.currentRevisionId ?? undefined,
+    draft,
+  };
 }
 
 /** `failed` photos can be tried again. `skipped` photos were left as they were: not the person's own, closed in Locked, or nothing to change. */
-export async function syncEdits(ids: readonly string[], from: EditorRecipe, groups: readonly SyncGroupId[]) {
+export async function syncEdits(
+  ids: readonly string[],
+  from: EditorRecipe,
+  groups: readonly SyncGroupId[],
+  /** The size of the photo the edits come from, so a framed crop keeps its shape on the others. */
+  size?: Size,
+) {
   const isCurrent = authManager.captureSession();
   const changed: Synced[] = [];
   const failed: string[] = [];
@@ -131,7 +181,7 @@ export async function syncEdits(ids: readonly string[], from: EditorRecipe, grou
       break;
     }
     try {
-      const one = await syncOne(id, from, groups);
+      const one = await syncOne(id, from, groups, size);
       if (one) {
         changed.push(one);
       }
@@ -144,18 +194,36 @@ export async function syncEdits(ids: readonly string[], from: EditorRecipe, grou
   return { changed, failed, skipped: ids.length - changed.length - failed.length };
 }
 
-/** Puts back what was on show before. Nothing is deleted: the synced versions stay in each photo's list. */
+/**
+ * Puts back what was on show before. Nothing is deleted: the synced versions stay in each photo's list. A photo counts
+ * only when the server's answer shows it as it was, with no later version on it or on its way.
+ */
 export async function undoSync(changed: readonly Synced[]) {
   let undone = 0;
-  for (const { id, revisionId, previousId, draft } of changed) {
+  for (const { id, revisionId, revision, previousId, shownId, draft } of changed) {
+    const show = (target?: string) =>
+      revertAssetDevelop({
+        id,
+        assetDevelopRevertDto: { ...(target && { revisionId: target }), onlyIfCurrent: [revisionId] },
+      });
     try {
       // one that is not finished is stopped; one that is on show gives way
       await cancelAssetDevelopRender({ id, revisionId });
-      await revertAssetDevelop({
-        id,
-        assetDevelopRevertDto: { ...(previousId && { revisionId: previousId }), onlyIfCurrent: [revisionId] },
+      const now = await show(previousId).catch((error: unknown) => {
+        // what the edits went onto was never finished
+        if (previousId === shownId || !isHttpError(error) || ![400, 404].includes(error.status)) {
+          throw error;
+        }
+        return show(shownId);
       });
-      if (draft) {
+      const current = now.currentRevisionId ?? undefined;
+      const later = now.revisions.some(
+        (item) => item.revision > revision && (item.id === current || isRevisionBusy(item.status)),
+      );
+      if (later || ![previousId, shownId].includes(current)) {
+        continue;
+      }
+      if (draft && !readEditorContinuity(id)) {
         saveEditorContinuity(draft);
       }
       undone++;

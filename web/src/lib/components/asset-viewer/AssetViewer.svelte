@@ -387,7 +387,6 @@
   // A reload reconstructs the viewer with isShowEditor=false. If this tab has an unsaved draft,
   // reopen its editor only after the owner asset has passed the usual route and privacy checks.
   // Edits left on a photo by going on to the next one in the editor wait until it is opened there again.
-  const setAside = new Set<string>();
   let resumedEditorFor: string | undefined;
   $effect(() => {
     const editable =
@@ -400,7 +399,8 @@
       return;
     }
     resumedEditorFor = asset.id;
-    if (readEditorContinuity(asset.id) && !setAside.has(asset.id)) {
+    const left = readEditorContinuity(asset.id);
+    if (left && !left.setAside) {
       untrack(() => assetViewerManager.openEditor());
     }
   });
@@ -612,7 +612,6 @@
     if (changed) {
       bumpPlaybackRevision(asset.id);
     }
-    setAside.add(asset.id);
     handlePromiseError(goToAsset({ id }));
   };
 

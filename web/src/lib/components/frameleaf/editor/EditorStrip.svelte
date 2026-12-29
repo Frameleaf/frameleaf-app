@@ -5,11 +5,14 @@
    * handed the caller's own list and never fetches one.
    */
   import { AssetMediaSize } from '@frameleaf/sdk';
+  import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import ImageThumbnail from '$lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { pendingRender } from '$lib/components/frameleaf/editor/pending-render.svelte';
   import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
   import { isRawName } from '$lib/frameleaf/library-care';
+  import { eventManager } from '$lib/managers/event-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { getAssetMediaUrl } from '$lib/utils';
   import { getAltText } from '$lib/utils/thumbnail-util';
@@ -32,6 +35,9 @@
     onSync?: () => void;
   } = $props();
 
+  let applied = $state(0);
+  onMount(() => eventManager.on({ AssetEditsApplied: () => applied++ }));
+
   let strip = $state<HTMLElement>();
   $effect(() => {
     // the list grows as months load around the open photo
@@ -45,7 +51,16 @@
   const canPick = (photo: TimelineAsset) => !!onSync && !photo.isVideo && !isRawName(photo.originalFileName ?? '');
   const unsaved = $derived.by(() => {
     void synced;
-    return new Set(photos.filter(({ id }) => id !== current && readEditorContinuity(id)).map(({ id }) => id));
+    void applied;
+    // a save still on its way when its photo was left settles that photo's draft as it lands
+    return new Set(
+      photos
+        .filter(({ id }) => {
+          void pendingRender(id);
+          return id !== current && readEditorContinuity(id);
+        })
+        .map(({ id }) => id),
+    );
   });
   const toggle = (id: string) =>
     (picked = picked.includes(id) ? picked.filter((item) => item !== id) : [...picked, id]);

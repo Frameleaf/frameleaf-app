@@ -45,6 +45,8 @@ export interface EditorContinuity<Draft = unknown> {
   playhead: Rational;
   /** Set by Studio when the person comes back: where its playhead was. */
   studioPlayhead?: Rational | null;
+  /** The person went on to another item in the editor: the draft waits until this one is edited again. */
+  setAside?: true;
   savedAt: number;
 }
 

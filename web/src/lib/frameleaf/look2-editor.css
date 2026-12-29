@@ -347,6 +347,10 @@
     border: 0;
     border-radius: var(--fl-radius-card);
     background: #0b1115; /* fl-tokens-allow: the histogram is drawn in light, so its well is dark in every theme */
+
+    :is(.ed-histogram-source, .ed-histogram-note) {
+      color: rgb(255 255 255 / 0.8); /* fl-tokens-allow: on the well above, which is dark in every theme */
+    }
   }
 
   /* Tone Curve and Color Mixer */
@@ -623,6 +627,14 @@
     }
     .ed-tool.compact span {
       display: inline;
+    }
+    /* There is no room to read it; a screen reader still says it. */
+    .ed-title .ed-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
     .ed-stage {
       padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-3);

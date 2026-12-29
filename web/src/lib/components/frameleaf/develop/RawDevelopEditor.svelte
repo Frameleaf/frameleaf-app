@@ -284,7 +284,13 @@
     proceed();
   }
 
+  let gone = false;
+  onDestroy(() => (gone = true));
   function proceed() {
+    if (gone) {
+      // the page moved on while the last save was on its way
+      return;
+    }
     if (typeof leaving === 'function') {
       leaving();
     } else if (leaving === 'proof') {

@@ -4,6 +4,8 @@
   import type { EditorSettings } from '$lib/frameleaf/editor-draft';
   import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 
+  /** The editor was opened from its own strip. */
+  let focusStrip = false;
   /** Copy settings / Paste settings works across photos for the life of the page. */
   let settingsClipboard = $state<EditorSettings | null>(null);
   let colourClipboard = $state.raw<ReturnType<typeof colourOf>>({});
@@ -98,6 +100,7 @@
     type PreviewResult,
   } from '$lib/frameleaf/develop-api';
   import { look } from '$lib/frameleaf/look.svelte';
+  import { readingKey } from '$lib/frameleaf/reading-direction';
   import type { SyncGroupId } from '$lib/frameleaf/editor-sync';
   import { toastUndo } from '$lib/frameleaf/toast';
   import { perspectiveTransform } from '$lib/frameleaf/perspective';
@@ -237,12 +240,18 @@
   } = $props();
 
   const isVideo = isVideoAsset(asset);
+  /*
+   * `asset` follows the viewer, also after this editor has gone: code that runs later must not take the next photo
+   * for this one.
+   */
+  // svelte-ignore state_referenced_locally
+  const { id: assetId, ownerId } = asset;
   let nativeOpen = $state(isRawName(asset.originalFileName));
   const privateStateGeneration = getPrivateBrowserStateGeneration();
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const originalPreviewUrl = $derived(
     getAssetMediaUrl({
-      id: asset.id,
+      id: assetId,
       size: AssetMediaSize.Preview,
       cacheKey: asset.thumbhash,
       edited: false,
@@ -250,7 +259,7 @@
     }),
   );
   const thumbnailUrl = getAssetMediaUrl({
-    id: asset.id,
+    id: assetId,
     size: AssetMediaSize.Thumbnail,
     cacheKey: asset.thumbhash,
     edited: false,
@@ -406,7 +415,7 @@
     }
     stopFollowing?.();
     stopFollowing = followDevelop(
-      asset.id,
+      assetId,
       (next) => {
         const finished = develop?.revisions.filter(
           (before) =>
@@ -439,12 +448,14 @@
     return { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
   };
 
+  /** The base of a draft left before the versions had loaded: it goes on top of whatever they hold. */
+  const NOT_LOADED = 'not-loaded';
   onMount(async () => {
     if (isVideo) {
       return;
     }
     try {
-      const loaded = await getAssetDevelop({ id: asset.id });
+      const loaded = await getAssetDevelop({ id: assetId });
       if (destroyed) {
         return;
       }
@@ -452,14 +463,14 @@
       baseCurrentRevisionId = loaded.currentRevisionId ?? null;
       sourceRevisionId = loaded.currentRevisionId ?? undefined;
       let start = startingRecipe(loaded);
-      const kept = readEditorContinuity(asset.id);
-      if (kept?.sourceRevisionId && kept.base !== draftBase(asset.ownerId, start)) {
+      const kept = readEditorContinuity(assetId);
+      if (kept?.sourceRevisionId && kept.base !== draftBase(ownerId, start)) {
         // The draft goes on from a version this editor saved, which is not the one on show yet.
         const made = loaded.revisions.find(({ id }) => id === kept.sourceRevisionId);
         const newest = Math.max(...loaded.revisions.map(({ revision }) => revision));
         if (made && made.status !== AssetDevelopRevisionStatus.Rendered && made.revision === newest) {
           const from = startingRecipe({ currentRevisionId: made.id, revisions: [made] });
-          if (kept.base === draftBase(asset.ownerId, from)) {
+          if (kept.base === draftBase(ownerId, from)) {
             start = from;
             sourceRevisionId = made.id;
             ownRevisionIds.add(made.id);
@@ -472,14 +483,15 @@
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
       // the version the editor has now (App.jsx keeps one edit across the editor and Studio).
       // A draft kept before bases were canonical (an update while the tab was open) is still taken up.
-      const plainBase = continuityBase({ ownerId: asset.ownerId, edit: start });
+      const plainBase = continuityBase({ ownerId: ownerId, edit: start });
       const resumed = resumeEditorContinuity<EditorDraft>(
-        asset.id,
-        kept?.base === plainBase ? plainBase : draftBase(asset.ownerId, start),
+        assetId,
+        kept && [plainBase, NOT_LOADED].includes(kept.base) ? kept.base : draftBase(ownerId, start),
       );
       if (resumed.status === 'resumed') {
         // what was changed while the versions loaded goes on top of the draft, one undo away
-        draft = replayDraft(early, { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) });
+        const left = { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) };
+        draft = replayDraft(early, kept?.base === NOT_LOADED ? rebaseDraft(left, start, false) : left);
         // A draft left on the earlier Restore tool resumes on Enhance, where restoration now lives.
         const resumedTool = resumed.tool === 'restore' ? 'enhance' : resumed.tool;
         if (tools.some((item) => item.id === resumedTool) || resumedTool === 'versions' || resumedTool === 'masks') {
@@ -590,7 +602,7 @@
       () =>
         void (async () => {
           try {
-            const result = await requestDevelopPreview(asset.id, request, 1280, controller.signal, dynamicRange);
+            const result = await requestDevelopPreview(assetId, request, 1280, controller.signal, dynamicRange);
             if (!result) {
               return;
             }
@@ -648,7 +660,7 @@
     if (dirty || draft.undo.length > 0 || draft.redo.length > 0) {
       saveEditorContinuity(draftRecord());
     } else {
-      clearEditorContinuity(asset.id);
+      clearEditorContinuity(assetId);
     }
   });
   /* Restoration (FL-115) ------------------------------------------------- */
@@ -752,7 +764,7 @@
 
   /* Generate (FL-945) ------------------------------------------------------ */
   // svelte-ignore state_referenced_locally
-  const generate = new GenerateSession({ id: asset.id, width: asset.width ?? 0, height: asset.height ?? 0 }, () =>
+  const generate = new GenerateSession({ id: assetId, width: asset.width ?? 0, height: asset.height ?? 0 }, () =>
     follow(),
   );
   let generateOpen = false;
@@ -774,6 +786,9 @@
     ownRevisionIds.add(edit.revisionId);
     baseCurrentRevisionId = edit.revisionId;
     saveChangedCurrent = true;
+    if (destroyed) {
+      onRendered?.(assetId);
+    }
     if (edit.revision) {
       loadRevision(edit.revision);
     }
@@ -914,7 +929,7 @@
       return serverPreview.url;
     }
     if (externalBase) {
-      return developFileUrl(asset.id, externalBase.id, AssetDevelopFileKind.Preview, externalBase.renderedAt);
+      return developFileUrl(assetId, externalBase.id, AssetDevelopFileKind.Preview, externalBase.renderedAt);
     }
     return originalPreviewUrl;
   });
@@ -993,7 +1008,7 @@
       ? null
       : {
           before: originalPreviewUrl,
-          after: developFileUrl(asset.id, revision.id, AssetDevelopFileKind.Preview, revision.renderedAt),
+          after: developFileUrl(assetId, revision.id, AssetDevelopFileKind.Preview, revision.renderedAt),
           isVideo: false,
           beforeLabel: $t('frameleaf_editor_version_original'),
           afterLabel:
@@ -1004,7 +1019,7 @@
   const onImported = (revision: AssetDevelopRevisionResponseDto) => {
     ownRevisionIds.add(revision.id);
     develop = {
-      assetId: asset.id,
+      assetId,
       currentRevisionId: develop?.currentRevisionId ?? null,
       revisions: [revision, ...(develop?.revisions ?? []).filter((item) => item.id !== revision.id)],
     };
@@ -1046,10 +1061,10 @@
 
   /* Top bar actions ------------------------------------------------------- */
   const draftRecord = () => ({
-    assetId: asset.id,
+    assetId,
     kind: 'photo' as const,
     draft: $state.snapshot(draft),
-    base: draftBase(asset.ownerId, opened),
+    base: develop ? draftBase(ownerId, opened) : NOT_LOADED,
     ...(sourceRevisionId && { sourceRevisionId }),
     tool,
     playhead: { num: 0, den: 1 },
@@ -1059,15 +1074,18 @@
    * not lost with them: the toast that says they were discarded offers Undo, which reopens the
    * editor on the same draft (see `discarded-draft.ts`).
    */
+  let discardedRecord: ReturnType<typeof draftRecord> | undefined;
   const cancel = () => {
+    focusStrip = false;
     keepFollowing();
     // FL-1771: edits a save already on its way holds are not discarded: that version is still made
     const discarded = dirty && !(saving && savingRecipe && sameRecipe(recipe, savingRecipe));
     const record =
       discarded && onReopen && privateStateGeneration === getPrivateBrowserStateGeneration() ? draftRecord() : null;
     draftReady = false;
-    clearEditorContinuity(asset.id);
+    clearEditorContinuity(assetId);
     if (record && onReopen) {
+      discardedRecord = record;
       discardWithUndo(record, $t('frameleaf_editor_edits_discarded'), onReopen);
     } else if (discarded) {
       toastManager.primary($t('frameleaf_editor_edits_discarded'));
@@ -1096,7 +1114,7 @@
       return;
     }
     onClose(saveChangedCurrent);
-    void goto(Route.studio({ assetIds: [asset.id], returnTo: asset.id }));
+    void goto(Route.studio({ assetIds: [assetId], returnTo: assetId }));
   };
   const revertDraft = () => {
     sourceRevisionId = undefined;
@@ -1120,7 +1138,7 @@
   /** The recipe the save on its way holds. */
   let savingRecipe: EditorRecipe | undefined;
   const postVersion = (savedRecipe: EditorRecipe) =>
-    saveDevelopVersion(asset.id, savedRecipe, sourceRevisionId, baseCurrentRevisionId);
+    saveDevelopVersion(assetId, savedRecipe, sourceRevisionId, baseCurrentRevisionId);
   const isVersionConflict = (error: unknown) =>
     isHttpError(error) &&
     error.status === 409 &&
@@ -1128,7 +1146,7 @@
   /** Whether what became current is this editor's own version, finished since the last look at the server. */
   const ownVersionLanded = async () => {
     // a failed look is reported with the conflict itself
-    const latest = ownRevisionIds.size > 0 ? await getAssetDevelop({ id: asset.id }).catch(() => null) : null;
+    const latest = ownRevisionIds.size > 0 ? await getAssetDevelop({ id: assetId }).catch(() => null) : null;
     const current = latest?.currentRevisionId;
     if (!latest || !current || current === baseCurrentRevisionId || !ownRevisionIds.has(current)) {
       return false;
@@ -1146,7 +1164,7 @@
     // What this save holds: an edit made while it is on its way stays unsaved, and shows as unsaved.
     const savedRecipe = $state.snapshot(recipe) as EditorRecipe;
     savingRecipe = savedRecipe;
-    const assetId = asset.id;
+    const hdr = hdrSource;
     try {
       const { revision, saveOnly } = await postVersion(savedRecipe).catch(async (error) => {
         if (isVersionConflict(error) && (await ownVersionLanded())) {
@@ -1154,9 +1172,33 @@
         }
         throw error;
       });
+      // What the server wrote is what the next edit builds on, and what a draft is matched against later.
+      const written = {
+        ...openingRecipe({ currentRevisionId: revision.id, revisions: [revision] }, hdr),
+        aspect: savedRecipe.aspect,
+      };
+      const settle = (one: EditorRecipe) => (sameRecipe(one, savedRecipe) ? { ...written, aspect: one.aspect } : one);
+      const settled = {
+        recipe: settle(recipe),
+        undo: draft.undo.map((one) => settle(one)),
+        redo: draft.redo.map((one) => settle(one)),
+      };
       if (destroyed) {
-        // Closed while saving: the version exists, so its render is still reported, but this closed
-        // editor must not close whatever is open now or take the person to Studio.
+        // Closed while saving. Edits made after pressing Save wait on the version it made; the rest is saved.
+        const after = { draft: settled, base: draftBase(ownerId, written), sourceRevisionId: revision.id };
+        const left = readEditorContinuity<EditorDraft>(assetId);
+        if (left && left.base === draftBase(ownerId, opened)) {
+          if (sameRecipe(settled.recipe, written)) {
+            clearEditorContinuity(assetId);
+          } else if (privateStateGeneration === getPrivateBrowserStateGeneration()) {
+            saveEditorContinuity({ ...left, ...after });
+          }
+        }
+        if (discardedRecord) {
+          Object.assign(discardedRecord, after);
+        }
+        // The version exists, so its render is still reported, but this closed editor must not close
+        // whatever is open now or take the person to Studio.
         if (!saveOnly) {
           followAfterClose(revision.id, assetId);
         }
@@ -1168,20 +1210,10 @@
         currentRevisionId: develop?.currentRevisionId ?? null,
         revisions: [revision, ...(develop?.revisions ?? []).filter((item) => item.id !== revision.id)],
       };
-      // What the server wrote is what the next edit builds on, and what a draft is matched against later.
-      const written = {
-        ...openingRecipe({ currentRevisionId: revision.id, revisions: [revision] }, hdrSource),
-        aspect: savedRecipe.aspect,
-      };
-      const settle = (one: EditorRecipe) => (sameRecipe(one, savedRecipe) ? { ...written, aspect: one.aspect } : one);
-      draft = {
-        recipe: settle(recipe),
-        undo: draft.undo.map((one) => settle(one)),
-        redo: draft.redo.map((one) => settle(one)),
-      };
+      draft = settled;
       opened = written;
       draftReady = false;
-      clearEditorContinuity(asset.id);
+      clearEditorContinuity(assetId);
       announce = saveOnly
         ? $t('frameleaf_editor_version_saved_newer_renderer')
         : $t('frameleaf_editor_version_queued', { values: { revision: revision.revision } });
@@ -1208,6 +1240,10 @@
       onClose(saveChangedCurrent);
     } catch (error) {
       if (isVersionConflict(error)) {
+        if (destroyed) {
+          toastManager.warning($t('frameleaf_editor_version_conflict'));
+          return;
+        }
         await reloadAfterConflict();
         return;
       }
@@ -1220,7 +1256,7 @@
   const reloadAfterConflict = async () => {
     toastManager.warning($t('frameleaf_editor_version_conflict'));
     try {
-      develop = await getAssetDevelop({ id: asset.id });
+      develop = await getAssetDevelop({ id: assetId });
       baseCurrentRevisionId = develop.currentRevisionId ?? null;
     } catch (error) {
       handleError(error, $t('frameleaf_editor_versions_error'));
@@ -1236,7 +1272,7 @@
     let waits = 0;
     stopFollowing?.();
     stopFollowing = followDevelop(
-      asset.id,
+      assetId,
       (next) => {
         develop = next;
         const after = next.revisions.find((revision) => revision.id === revisionId);
@@ -1252,7 +1288,7 @@
         if (after?.status === AssetDevelopRevisionStatus.Rendered && next.currentRevisionId === revisionId) {
           saveChangedCurrent = true;
           onClose(true);
-          void goto(Route.studio({ assetIds: [asset.id], returnTo: asset.id }));
+          void goto(Route.studio({ assetIds: [assetId], returnTo: assetId }));
           return;
         }
         // The editor stays open: later edits are recoverable again, and other renders stay followed.
@@ -1346,15 +1382,18 @@
   /** Advanced saves and stays, so it can close while a saved version is still being made: the viewer waits for it. */
   const pendingOwn = () =>
     look.isAdvanced ? revisions.find(({ id, status }) => ownRevisionIds.has(id) && isRevisionBusy(status)) : undefined;
+  let followedId: string | undefined;
   const keepFollowing = () => {
     const pending = pendingOwn();
-    if (pending) {
-      followAfterClose(pending.id, asset.id);
+    if (pending && pending.id !== followedId) {
+      // once: a held arrow leaves more than once before the next photo is here
+      followedId = pending.id;
+      followAfterClose(pending.id, assetId);
     }
   };
   const cancelRender = async (revision: AssetDevelopRevisionResponseDto) => {
     try {
-      const updated = await cancelAssetDevelopRender({ id: asset.id, revisionId: revision.id });
+      const updated = await cancelAssetDevelopRender({ id: assetId, revisionId: revision.id });
       replaceRevision(updated);
     } catch (error) {
       handleError(error, $t('frameleaf_editor_cancel_error'));
@@ -1362,7 +1401,11 @@
   };
   const renderRevision = async (revision: AssetDevelopRevisionResponseDto) => {
     try {
-      const updated = await renderAssetDevelopRevision({ id: asset.id, revisionId: revision.id });
+      const updated = await renderAssetDevelopRevision({ id: assetId, revisionId: revision.id });
+      if (destroyed) {
+        followAfterClose(updated.id, assetId);
+        return;
+      }
       ownRevisionIds.add(updated.id);
       replaceRevision(updated);
       follow();
@@ -1372,7 +1415,7 @@
   };
   const makeCurrent = async (revision: AssetDevelopRevisionResponseDto | null) => {
     try {
-      develop = await revertAssetDevelop({ id: asset.id, assetDevelopRevertDto: { revisionId: revision?.id } });
+      develop = await revertAssetDevelop({ id: assetId, assetDevelopRevertDto: { revisionId: revision?.id } });
       baseCurrentRevisionId = develop.currentRevisionId ?? null;
       saveChangedCurrent = true;
       // FL-2285: the stage follows the version now on show, the original included. A version made by Generate or
@@ -1380,6 +1423,9 @@
       // starting point, so it is not an unsaved change (the draft before it stays one undo away).
       loadRevision(revision);
       opened = draft.recipe;
+      if (destroyed) {
+        onRendered?.(assetId);
+      }
       toastManager.primary(
         revision
           ? $t('frameleaf_editor_version_made_current', { values: { revision: revision.revision } })
@@ -1425,17 +1471,57 @@
       leaveFor(id);
     }
   };
+  /** Unsaved edits wait on this photo until it is edited again; without any, nothing is left behind. */
+  const setAside = () => {
+    if (isVideo) {
+      videoQuickEditor?.setAside();
+      return;
+    }
+    if (privateStateGeneration !== getPrivateBrowserStateGeneration()) {
+      return;
+    }
+    if (dirty) {
+      // left before the versions came: an older draft may be waiting here too, and these edits go on top of it
+      const older = develop ? null : readEditorContinuity<EditorDraft>(assetId);
+      saveEditorContinuity({
+        ...draftRecord(),
+        ...(older && {
+          ...older,
+          draft: replayDraft($state.snapshot(draft) as EditorDraft, {
+            ...older.draft,
+            recipe: normalizeRecipe(older.draft.recipe, false),
+          }),
+        }),
+        setAside: true,
+      });
+    } else if (draftReady) {
+      clearEditorContinuity(assetId);
+    }
+  };
   const leaveFor = (id: string) => {
-    // unsaved edits stay with this photo (the draft record), and a version still being made is waited for
     keepFollowing();
+    setAside();
+    focusStrip = true;
     onOpen?.(id, saveChangedCurrent);
   };
+  // Arriving from the strip, focus stays on it: on Done, a second Enter would close the editor.
+  let shell = $state<HTMLElement>();
+  $effect(() => {
+    if (stripShown && focusStrip) {
+      focusStrip = false;
+      // after the dialog has put focus on its first control
+      setTimeout(() => shell?.querySelector<HTMLElement>('.fl2-strip [aria-current="true"]')?.focus());
+    }
+  });
   /** Left and Right go through the strip, unless the control in focus uses them itself. */
   const stepPhoto = (event: KeyboardEvent) => {
-    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[readingKey(event.key)];
     const target = event.target as Element;
     if (
       !by ||
+      // a control that used the key itself, and a Generate try that leaving would throw away
+      event.defaultPrevented ||
+      (tool === 'generate' && ['working', 'result'].includes(generate.phase)) ||
       !stripShown ||
       event.metaKey ||
       event.ctrlKey ||
@@ -1448,7 +1534,7 @@
       return false;
     }
     event.preventDefault();
-    const next = photos[photos.findIndex(({ id }) => id === asset.id) + by];
+    const next = photos[photos.findIndex(({ id }) => id === assetId) + by];
     if (next) {
       openPhoto(next.id);
     }
@@ -1456,11 +1542,16 @@
   };
   const sync = async (groups: SyncGroupId[]) => {
     const ids = picked;
+    if (ids.length === 0) {
+      // the second press of a double-click
+      return;
+    }
     const translate = $t;
+    const size = originalSize;
     picked = [];
     // loaded with the strip
     const { syncEdits, undoSync } = look2!;
-    const { changed, skipped, failed } = await syncEdits(ids, $state.snapshot(recipe) as EditorRecipe, groups);
+    const { changed, skipped, failed } = await syncEdits(ids, $state.snapshot(recipe) as EditorRecipe, groups, size);
     synced++;
     // still ticked, so trying again is one press
     picked = [...new Set([...picked, ...failed])];
@@ -2142,6 +2233,7 @@
   tabindex="-1"
   aria-modal="true"
   aria-label={$t('frameleaf_editor_dialog_label', { values: { name: asset.originalFileName } })}
+  bind:this={shell}
   use:focusTrap
   onkeydown={onKeyDown}
   onkeyup={onKeyUp}
