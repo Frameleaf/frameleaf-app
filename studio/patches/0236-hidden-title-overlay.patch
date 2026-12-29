@@ -1,0 +1,39 @@
+diff --git a/src/features/preview/components/dom-text-scrub-overlay.test.tsx b/src/features/preview/components/dom-text-scrub-overlay.test.tsx
+--- a/src/features/preview/components/dom-text-scrub-overlay.test.tsx
++++ b/src/features/preview/components/dom-text-scrub-overlay.test.tsx
+@@ -99,4 +99,23 @@ describe('DomTextScrubOverlay', () => {
+     expect(seekToMock).toHaveBeenCalledOnce()
+     expect(seekToMock).toHaveBeenLastCalledWith(20)
+   })
++
++  it('hides what its tracks show of their own accord', () => {
++    const overlay = (visible: boolean) => (
++      <DomTextScrubOverlay
++        playerRef={createRef<PlayerRef>()}
++        visible={visible}
++        durationInFrames={120}
++        fps={30}
++        renderSize={{ width: 1920, height: 1080 }}
++        layoutSize={{ width: 1280, height: 720 }}
++        inputProps={{ fps: 30, width: 1920, height: 1080, tracks: [], transitions: [], keyframes: [] }}
++      />
++    )
++    const { container, rerender } = render(overlay(true))
++    const box = container.querySelector<HTMLElement>('[data-dom-text-scrub-overlay]')!
++    expect(box.style.opacity).toBe('')
++    rerender(overlay(false))
++    expect(box.style.opacity).toBe('0')
++  })
+ })
+diff --git a/src/features/preview/components/dom-text-scrub-overlay.tsx b/src/features/preview/components/dom-text-scrub-overlay.tsx
+--- a/src/features/preview/components/dom-text-scrub-overlay.tsx
++++ b/src/features/preview/components/dom-text-scrub-overlay.tsx
+@@ -98,6 +98,8 @@ export const DomTextScrubOverlay = memo(function DomTextScrubOverlay({
+       style={{
+         zIndex: 6,
+         visibility: visible ? 'visible' : 'hidden',
++        // The composition's tracks set their own visibility, so hiding this box alone leaves them on screen.
++        opacity: visible ? undefined : 0,
+         contain: 'layout paint style',
+       }}
+     >

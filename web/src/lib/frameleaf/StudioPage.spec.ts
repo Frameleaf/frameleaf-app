@@ -586,6 +586,8 @@ describe('Studio route, engine present', () => {
       'handoffAssetIds',
       // FL-113: where the quick editor's playhead was, as exact seconds.
       'handoffPlayhead',
+      // FL-2495: an Undo or Redo asked for from the bar of 2.0; a count and a word.
+      'historyRequest',
       // Basic or Advanced from the header (Studio.jsx:2626-2633).
       'mode',
       'online',
@@ -604,6 +606,8 @@ describe('Studio route, engine present', () => {
       'serverPreviewOpen',
       // FL-105: invalidates saved source grants; a numeric declaration epoch, never a credential.
       'sourceEpoch',
+      // FL-2495: whether Everyday is the storyboard of 2.0; a boolean.
+      'storyboard',
       // FL-96: the adapter's own chrome speaks the host's language; words only.
       'strings',
       'theme',
@@ -626,6 +630,7 @@ describe('Studio route, engine present', () => {
       'notify',
       'reloadProject',
       'reportFatal',
+      'reportHistory',
       'resolveAsset',
       'setDirty',
       'submitCommands',

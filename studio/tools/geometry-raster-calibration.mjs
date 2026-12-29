@@ -378,7 +378,16 @@ export function validateBaseRaster(capture, envelope, binding) {
             '57cc9b3929f7b6fdf3abb57e087f3c208b5b6da6a55a942fdec0257862338fa9' ||
           // FL-2297 the Master meter's scale labels only; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79')),
+            'e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79' ||
+          // FL-2495 a hook for another arrangement of the editor's panels only; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '6b47d714de6bd4a01aa40d351584fd9ec1607ff26c02165341904d1704cc2e9b' ||
+          // FL-2495 hides the preview's title overlay completely; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11' ||
+          // FL-2495 draws the frame again after an edit replaced the render pump; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a')),
     'SOURCE_BROWSER',
   )
   check(

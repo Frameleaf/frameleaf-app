@@ -24,8 +24,9 @@
  * - nothing on a locked track moves. An edit that cannot be made in full is refused with a reason and
  *   changes nothing: not the project, not its unsaved mark, not the undo steps.
  */
-import type { TimelineItem } from '@/types/timeline'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { emitUiSound } from '@/shared/ui/ui-sound'
+import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
 import { requestPostEditWarmForItems } from '@/features/timeline/stores/actions/edit/shared'
 import { captureSnapshot, restoreSnapshot, snapshotsEqual } from '@/features/timeline/stores/commands/snapshot'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
@@ -68,16 +69,16 @@ export type StoryResult =
   | { status: 'unchanged' }
   | { status: 'refused'; reason: StoryRefusal }
 
-const refused = (reason: StoryRefusal): StoryResult => ({ status: 'refused', reason })
+export const refused = (reason: StoryRefusal): StoryResult => ({ status: 'refused', reason })
 
-const timelineNow = (): Timeline => {
+export const timelineNow = (): Timeline => {
   const { items, tracks } = useItemsStore.getState()
   return { items, tracks, transitions: useTransitionsStore.getState().transitions }
 }
-const timelineFps = () => useTimelineSettingsStore.getState().fps
+export const timelineFps = () => useTimelineSettingsStore.getState().fps
 
 /** Everything as one undo step, or, when it is refused or goes wrong, nothing at all. */
-const oneStep = (type: string, payload: Record<string, unknown>, action: () => StoryResult): StoryResult => {
+export const oneStep = (type: string, payload: Record<string, unknown>, action: () => StoryResult): StoryResult => {
   const history = useTimelineCommandStore
   const { undoStack, redoStack, canUndo, canRedo } = history.getState()
   const { isDirty } = useTimelineSettingsStore.getState()
@@ -176,7 +177,7 @@ const applyPlan = (plan: StoryPlan) => {
 }
 
 /** A clip of the film with everything that is part of it: itself, its linked sound and its captions. */
-const clipWithParts = (clipId: string) => {
+export const clipWithParts = (clipId: string) => {
   const now = timelineNow()
   const clip = now.items.find((item) => item.id === clipId)
   if (!clip) {
@@ -191,6 +192,26 @@ const clipWithParts = (clipId: string) => {
     locked: (item: TimelineItem) => locked.has(item.trackId),
     order: filmClipsOf(now.items, clip.trackId).map((item) => item.id),
   }
+}
+
+/** Whether one of these is on a locked track, or on one in a locked group. */
+export const isLocked = (items: readonly TimelineItem[]): boolean => {
+  const locked = getEffectivelyLockedTrackIds(useItemsStore.getState().tracks)
+  return items.some((item) => locked.has(item.trackId))
+}
+
+/** Play a clip and its linked sound backwards, or forwards again. */
+export function reverseStoryClip(clipId: string): StoryResult {
+  const { itemById, linkedItemsByItemId } = useItemsStore.getState()
+  const clip = itemById[clipId]
+  if (!clip) {
+    return refused('missing')
+  }
+  if (isLocked([clip, ...(linkedItemsByItemId[clipId] ?? [])])) {
+    return refused('locked')
+  }
+  reverseItems([clipId])
+  return { status: 'done' }
 }
 
 const removeParts = (ids: string[]) => {
@@ -459,8 +480,11 @@ const stretchedCues = (item: TimelineItem, duration: number): Partial<TimelineIt
   } as Partial<TimelineItem>
 }
 
-/** Take clips out of the film with their sound and captions, and close up. */
-export function removeStoryClips(clipIds: readonly string[]): StoryResult {
+/**
+ * Take clips out of the film with their sound and captions, and close up. `others` are titles, overlays
+ * or music to remove in the same step.
+ */
+export function removeStoryClips(clipIds: readonly string[], others: readonly string[] = []): StoryResult {
   const now = timelineNow()
   const gone = new Set(clipIds)
   const clips = now.items.filter((item) => gone.has(item.id))
@@ -470,13 +494,14 @@ export function removeStoryClips(clipIds: readonly string[]): StoryResult {
   }
   const { owners } = belongingsOf(now, trackId)
   const locked = getEffectivelyLockedTrackIds(now.tracks)
-  const parts = now.items.filter((item) => gone.has(owners.get(item.id) ?? ''))
+  const extra = new Set(others)
+  const parts = now.items.filter((item) => gone.has(owners.get(item.id) ?? '') || extra.has(item.id))
   if (parts.some((part) => locked.has(part.trackId))) {
     return refused('locked')
   }
   const result = edit({
     type: 'STORY_DELETE',
-    payload: { ids: [...gone] },
+    payload: { ids: [...gone, ...extra] },
     trackId,
     order: filmClipsOf(now.items, trackId).flatMap((clip) => (gone.has(clip.id) ? [] : [clip.id])),
     gaps: 'keep',
@@ -499,9 +524,15 @@ export function removeStoryClips(clipIds: readonly string[]): StoryResult {
 
 /**
  * Put new clips into the film at `index`. `items` are what the editor builds for a library item (a
- * clip and its linked sound, on their tracks); `clipIds` names the ones that go on the film track.
+ * clip and its linked sound, on their tracks); `clipIds` names the ones that go on the film track, and
+ * `newTrack` is the track made for the sound when no other had room.
  */
-export function insertStoryClips(items: readonly TimelineItem[], clipIds: readonly string[], index: number): StoryResult {
+export function insertStoryClips(
+  items: readonly TimelineItem[],
+  clipIds: readonly string[],
+  index: number,
+  newTrack?: TimelineTrack | null,
+): StoryResult {
   const clips = clipIds.flatMap((id) => items.find((item) => item.id === id) ?? [])
   const trackId = clips[0]?.trackId
   if (!trackId || clips.length !== clipIds.length) {
@@ -515,7 +546,13 @@ export function insertStoryClips(items: readonly TimelineItem[], clipIds: readon
     trackId,
     order,
     gaps: 'keep',
-    change: () => useItemsStore.getState()._addItems([...items]),
+    change: () => {
+      const store = useItemsStore.getState()
+      if (newTrack) {
+        store.setTracks([...store.tracks, newTrack])
+      }
+      store._addItems([...items])
+    },
   })
 }
 

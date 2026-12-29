@@ -1,0 +1,63 @@
+diff --git a/src/features/editor/components/editor.tsx b/src/features/editor/components/editor.tsx
+index e5e5662..e5924c1 100644
+--- a/src/features/editor/components/editor.tsx
++++ b/src/features/editor/components/editor.tsx
+@@ -27,6 +27,7 @@ import {
+ } from '@/features/editor/deps/timeline-ui'
+ import { toast } from 'sonner'
+ import { useEditorHotkeys } from '@/features/editor/hooks/use-editor-hotkeys'
++import { useStudioLayout } from '@/features/editor/studio-layout'
+ import { useAutoSave } from '../hooks/use-auto-save'
+ import {
+   useTimelineShortcuts,
+@@ -668,6 +669,7 @@ export const LoadedEditor = memo(function LoadedEditor({
+   // Color replaces the default editor shell. Motion deliberately keeps it and
+   // swaps the preview/timeline surfaces while retaining the shared sidebars.
+   const hidesDefaultSidebars = isColorWorkspace
++  const StudioLayout = useStudioLayout()
+ 
+   return (
+     <div
+@@ -679,6 +681,7 @@ export const LoadedEditor = memo(function LoadedEditor({
+       <AutoSaveController onSave={handleSave} />
+       <TimelineShortcutsController />
+ 
++      {StudioLayout ? <StudioLayout project={project} /> : <>
+       {/* Top Toolbar */}
+       <InteractionLockRegion locked={isMaskEditingActive}>
+         <Toolbar
+@@ -811,6 +814,7 @@ export const LoadedEditor = memo(function LoadedEditor({
+           </InteractionLockRegion>
+         )}
+       </div>
++      </>}
+ 
+       <Suspense fallback={null}>
+         {/* Export Dialog */}
+diff --git a/src/features/editor/studio-layout.ts b/src/features/editor/studio-layout.ts
+new file mode 100644
+index 0000000..f52f6f6
+--- /dev/null
++++ b/src/features/editor/studio-layout.ts
+@@ -0,0 +1,21 @@
++/**
++ * Another layout for the open project (FL-2495).
++ *
++ * The editor shows its toolbar, sidebars, preview and timeline. A host build can substitute this
++ * module to show something else in their place; everything around them stays mounted: saving,
++ * shortcuts, dialogs and the render queue. On its own the engine has one layout.
++ */
++import type { ComponentType } from 'react'
++
++export interface StudioLayoutProps {
++  project: {
++    id: string
++    name: string
++    width: number
++    height: number
++    fps: number
++    backgroundColor?: string
++  }
++}
++
++export const useStudioLayout = (): ComponentType<StudioLayoutProps> | null => null

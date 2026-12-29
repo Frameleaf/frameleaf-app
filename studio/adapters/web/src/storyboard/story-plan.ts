@@ -10,9 +10,10 @@ import { planTransitions } from './story-transitions'
  * Why an edit was not made. `missing`: there is no such clip. `locked`: it, or something that would
  * have to move with it, is on a locked track. `before-start`: linked sound would start before the project does.
  * `speed`: not a speed this clip can take. `unsynchronized`: something linked to it plays at another
- * speed, so changing both would put them out of step.
+ * speed, so changing both would put them out of step. `outside`: the moment asked for is not inside the
+ * clip and its sound. `frame`: the picture there could not be read or held.
  */
-export type StoryRefusal = 'missing' | 'locked' | 'before-start' | 'speed' | 'unsynchronized'
+export type StoryRefusal = 'missing' | 'locked' | 'before-start' | 'speed' | 'unsynchronized' | 'outside' | 'frame'
 
 export type StoryPlan = {
   moves: Array<{ id: string; from: number; trackId?: string }>
@@ -147,8 +148,24 @@ export function planStory({
   // 3. What only lies over a clip goes with it, in its own order.
   const left: string[] = []
   const guests = new Map<string, TimelineItem[][]>()
-  for (const unit of units) {
-    const host = unit.every((item) => beforeById.has(item.id)) ? hostOf(unit, oldFilm) : null
+  const loose = new Set<string>()
+  const newFilm = film.filter((clip) => !beforeById.has(clip.id))
+  for (const all of units) {
+    // What was removed together with its clip is not left over.
+    const unit = all.filter((item) => nowById.has(item.id))
+    if (newFilm[0] && unit.length > 0 && unit.every((item) => !beforeById.has(item.id))) {
+      // Copied along with a clip, it lands where it lay from that clip.
+      if (unit.some((item) => lockedTracks.has(item.trackId))) {
+        return 'locked'
+      }
+      const host = hostOf(unit, newFilm) ?? newFilm[0]
+      for (const item of unit) {
+        target.set(item.id, item.from + filmFrom.get(host.id)! - host.from)
+        loose.add(item.id)
+      }
+      continue
+    }
+    const host = unit.length > 0 && unit.every((item) => beforeById.has(item.id)) ? hostOf(unit, oldFilm) : null
     if (!host) {
       continue
     }
@@ -159,7 +176,6 @@ export function planStory({
       push(guests, host.id, unit)
     }
   }
-  const loose = new Set<string>()
   for (const [hostId, hosted] of guests) {
     const clip = nowById.get(hostId)!
     const start = filmFrom.get(hostId)!
