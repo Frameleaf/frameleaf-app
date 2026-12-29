@@ -414,7 +414,10 @@
   const place = $derived(isPlaceArea(area));
   /** FL-1886, FL-2069: Utilities' tools show as part of Import (iCloud Photos, the phone apps) or Library care. */
   const navArea = $derived(navAreaOf(area, page.url.searchParams.get('section')));
-  /** 2.0 has the search, the way around and the page's frame of its own; Trash is not one of its Settings pages. */
+  /**
+   * 2.0 has the search, the way around and the page's frame of its own; Trash is not one of its Settings pages, so it
+   * takes only the frame, beside the library's own sidebar and search.
+   */
   const two = $derived(place ? undefined : loaded);
   const isAdvanced = $derived(look.isAdvanced);
   /** Everyday is short enough to keep its names, and a drawer has the room: only Advanced on a wide page narrows. */
@@ -1168,7 +1171,7 @@
   class="command-center"
   class:cc-collapsed={narrow}
   class:cc-nav-open={sidebarStore.isOpen}
-  class:fl2-settings={!!two}
+  class:fl2-settings={!!loaded}
 >
   {#if !place}
     <aside class="cc-nav">
@@ -1275,35 +1278,37 @@
   {/if}
 
   <div class="cc-body">
-    <div class="cc-context-bar">
-      {#if !two}
-        <span class="cc-context">
-          <Icon icon={mdiServerOutline} size="1rem" aria-hidden />
-          {serverName}
-          <span class="cc-context-divider">/</span>
-          {place ? areaCopy[area].title : $t('settings')}
-        </span>
-        {@render scopeChoice()}
-      {/if}
-      <label class="cc-search" {@attach two?.inTopBar}>
-        <Icon icon={mdiMagnify} size="1rem" aria-hidden />
-        <input
-          id="settings-search"
-          type="search"
-          aria-label={$t('frameleaf_settings_search_label')}
-          placeholder={$t('frameleaf_cc_search')}
-          aria-controls={searching && results.length > 0 ? 'settings-search-results' : undefined}
-          bind:value={query}
-          onkeydown={onSearchKeydown}
-        />
-        <kbd>{$t(searchShortcutHintKey())}</kbd>
-      </label>
-    </div>
+    {#if !(place && loaded)}
+      <div class="cc-context-bar">
+        {#if !two}
+          <span class="cc-context">
+            <Icon icon={mdiServerOutline} size="1rem" aria-hidden />
+            {serverName}
+            <span class="cc-context-divider">/</span>
+            {place ? areaCopy[area].title : $t('settings')}
+          </span>
+          {@render scopeChoice()}
+        {/if}
+        <label class="cc-search" {@attach two?.inTopBar}>
+          <Icon icon={mdiMagnify} size="1rem" aria-hidden />
+          <input
+            id="settings-search"
+            type="search"
+            aria-label={$t('frameleaf_settings_search_label')}
+            placeholder={$t('frameleaf_cc_search')}
+            aria-controls={searching && results.length > 0 ? 'settings-search-results' : undefined}
+            bind:value={query}
+            onkeydown={onSearchKeydown}
+          />
+          <kbd>{$t(searchShortcutHintKey())}</kbd>
+        </label>
+      </div>
+    {/if}
 
     {#if two && narrow}{@render viewing()}{/if}
     <svelte:element this={mainTag} class="cc-main" bind:this={main}>
       {#if searching}
-        <header class="cc-page-heading">
+        <header class="cc-page-heading" class:fl2-head={place}>
           {#if !two}<SettingsOverline>{$t('frameleaf_cc_search_overline')}</SettingsOverline>{/if}
           <h1>{$t('frameleaf_cc_search_title')}</h1>
           <p>{$t('frameleaf_settings_search_results', { values: { count: results.length } })}</p>
@@ -1372,8 +1377,8 @@
                 </div>
               {/if}
               {#if !ownHeading}
-                <header class="cc-page-heading">
-                  {#if !two}
+                <header class="cc-page-heading" class:fl2-head={place}>
+                  {#if !loaded}
                     <SettingsOverline>
                       {#if framesPage || (titled && breadcrumb && areaOverline)}
                         {areaCopy[area].title}
@@ -1411,6 +1416,7 @@
                       {titled ? (pageDescription ? $t(pageDescription) : titled.subtitle) : areaCopy[area].description}
                     {/if}
                   </p>
+                  {#if place && loaded}{@render scopeChoice()}{/if}
                 </header>
               {/if}
               {#if tourNotice}

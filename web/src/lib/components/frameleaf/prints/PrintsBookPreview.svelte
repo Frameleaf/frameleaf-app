@@ -8,7 +8,7 @@
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { Icon } from '@frameleaf/ui';
   import { mdiImageAlbum, mdiPencilOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * "Here's your book" (mock `BookEditor`, preview step): the cover, every spread and the blank pages left.

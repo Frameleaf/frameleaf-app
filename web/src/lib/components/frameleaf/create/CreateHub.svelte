@@ -7,6 +7,7 @@
    * Cloud ended reads as ended, as the account menu says, with a way to link again). Prices are the server's; a start card shows none until
    * one is known.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import './create.css';
   import { goto } from '$app/navigation';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
@@ -47,7 +48,7 @@
     mdiWalletOutline,
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import CreateFlow, { type CreatePhoto } from './CreateFlow.svelte';
   import CreateLooks from './CreateLooks.svelte';
   import CreateMotion from './CreateMotion.svelte';
@@ -269,11 +270,11 @@
   </article>
 {/snippet}
 
-<div class="crt-page fl-scope" data-testid="create-hub">
+<div class="crt-page fl-scope fl2-page" data-testid="create-hub">
   <div class="crt-hub">
-    <header class="crt-head">
+    <header class="crt-head fl2-head">
       <div>
-        <h1 class="fl-type-display">{$t('frameleaf_create_title')}</h1>
+        <h1 class="fl-type-display">{$headingName($t('frameleaf_create_title'))}</h1>
         <p>{$t('frameleaf_create_intro')}</p>
       </div>
       {#if hub && linked && hub.availableUsd !== null}
@@ -340,7 +341,7 @@
         {/if}
       </div>
       <section>
-        <h2>{$t('frameleaf_create_what_you_can_make')}</h2>
+        <h2>{$headingName($t('frameleaf_create_what_you_can_make'))}</h2>
         {@render examples()}
       </section>
     {:else}
@@ -355,7 +356,7 @@
 
       {#if hub.inProgress.length > 0}
         <section>
-          <h2>{$t('frameleaf_create_in_progress')}</h2>
+          <h2>{$headingName($t('frameleaf_create_in_progress'))}</h2>
           <ul class="crt-rows">
             {#each hub.inProgress as job (job.operationId)}
               {@const source = job.sourceAssetIds[0]}
@@ -395,7 +396,7 @@
       {#if hub.recent.length > 0}
         <section>
           <div class="crt-section-head">
-            <h2>{$t('frameleaf_create_recent')}</h2>
+            <h2>{$headingName($t('frameleaf_create_recent'))}</h2>
             <div class="crt-seg" role="radiogroup" aria-label={$t('frameleaf_create_show')}>
               {#each [['all', 'frameleaf_create_show_all'], ['animate', 'frameleaf_create_show_clips'], ['restyle', 'frameleaf_create_show_restyles']] as const as [id, key] (id)}
                 <button type="button" role="radio" aria-checked={filter === id} onclick={() => (filter = id)}>

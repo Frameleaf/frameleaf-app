@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import { goto } from '$app/navigation';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
@@ -26,7 +27,7 @@
   import { navigate } from '$lib/utils/navigation';
   import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import { searchDocuments, type AssetResponseDto } from '@frameleaf/sdk';
+  import { AssetVisibility, searchDocuments, type AssetResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify, mdiPlayBoxOutline, mdiRefresh, mdiTextBoxSearchOutline } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -74,7 +75,19 @@
     await navigate({ targetRoute: 'current', assetId: first.id });
     slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
   };
+  /** The 2.0 Everyday page leads with a photo of its own, never a Locked one. */
+  const everyday = $derived(!!look.shell && !look.isAdvanced);
+  let cover = $state<string>();
   const searching = $derived(query.trim().length > 0);
+  // It stays while the text is searched, so the field does not move under the typing.
+  $effect(() => {
+    const canLead = (asset: AssetResponseDto) => asset.visibility !== AssetVisibility.Locked && !asset.isTrashed;
+    const first = assets.find((asset) => canLead(asset))?.id;
+    const current = assets.find((asset) => asset.id === cover);
+    if (!cover || (current && !canLead(current)) || (!first && !isLoading && !searching)) {
+      cover = first;
+    }
+  });
 
   const load = async (reset: boolean) => {
     if (!reset && (nextPage === null || isLoading)) {
@@ -140,6 +153,9 @@
   const onRemoved = (assetIds: string[]) => {
     const removed = new Set(assetIds);
     const before = assets.length;
+    if (cover && removed.has(cover)) {
+      cover = undefined;
+    }
     assets = assets.filter((asset) => !removed.has(asset.id));
     total = Math.max(0, total - (before - assets.length));
   };
@@ -162,6 +178,7 @@
         return;
       }
       wasElevated = elevated;
+      cover = undefined;
       void restart();
     });
   });
@@ -191,12 +208,20 @@
   header and title, a line saying where the list comes from, the toolbar band with the count and the
   text search, then the grid and the Library's empty state.
 -->
+{#snippet hint()}<p class="doc-hint">{$t('frameleaf_documents_note')}</p>{/snippet}
+
 <UserPageLayout scrollbar={false}>
-  <section class="frameleaf documents">
-    <header class="doc-head">
-      <h1>{$t('frameleaf_documents_title')}</h1>
-    </header>
-    <p class="doc-hint">{$t('frameleaf_documents_note')}</p>
+  <section class="frameleaf documents fl2-results">
+    {#if everyday}
+      {#await import('$lib/components/frameleaf/look2/PageCover.svelte') then { default: PageCover }}
+        <PageCover assetId={cover} title={$t('frameleaf_documents_title')}>{@render hint()}</PageCover>
+      {/await}
+    {:else}
+      <header class="doc-head">
+        <h1>{$t('frameleaf_documents_title')}</h1>
+      </header>
+      {@render hint()}
+    {/if}
     <div class="doc-toolbar">
       <p class="doc-count" aria-live="polite">
         {#if isLoading && assets.length === 0}

@@ -5,6 +5,7 @@
    * "Only if" marker shows under Only if, every other field under Which photos. Old-style filter steps
    * show under Which photos by their title. Renders two list items for the editor's card list.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Chip from '$lib/components/frameleaf/Chip.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -39,7 +40,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCompare, mdiFilterOutline, mdiPlus } from '@mdi/js';
   import { onDestroy, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   let {
     draft,
@@ -441,7 +443,9 @@
 
 <li>
   <section class="au-card" aria-labelledby="{uid}-which">
-    <h2 id="{uid}-which"><Icon icon={mdiFilterOutline} size="18" aria-hidden />{$t('automation_which_photos')}</h2>
+    <h2 id="{uid}-which">
+      <Icon icon={mdiFilterOutline} size="18" aria-hidden />{$headingName($t('automation_which_photos'))}
+    </h2>
     <div class="au-row">
       {#each conditions as condition (condition.index)}{@render conditionStep(condition)}{/each}
       {@render conditionChips(whichFields)}
@@ -532,7 +536,9 @@
 <li>
   <section class="au-card" aria-labelledby="{uid}-only-if">
     <div class="au-row">
-      <h2 id="{uid}-only-if"><Icon icon={mdiCompare} size="18" aria-hidden />{$t('automation_only_if')}</h2>
+      <h2 id="{uid}-only-if">
+        <Icon icon={mdiCompare} size="18" aria-hidden />{$headingName($t('automation_only_if'))}
+      </h2>
       <span class="au-muted">{$t('automation_optional')}</span>
     </div>
     {#if onlyIf.length > 0}<div class="au-row">{@render conditionChips(onlyIf)}</div>{/if}

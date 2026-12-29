@@ -15,7 +15,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCreationOutline, mdiMotionPlayOutline, mdiPaletteOutline } from '@mdi/js';
   import { onMount, tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     count = 1,

@@ -3,7 +3,7 @@
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { Icon } from '@frameleaf/ui';
   import { mdiPlus } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Two facing pages (mock `Spread`): the layout's places, each [x, y, width, height] in percent of the spread.

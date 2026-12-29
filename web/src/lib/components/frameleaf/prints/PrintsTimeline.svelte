@@ -4,7 +4,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** The four steps an order goes through (mock `Timeline`), as the server reports them. */
   let { order, compact = false }: { order: PrintOrder; compact?: boolean } = $props();

@@ -2,7 +2,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { SpreadLayout } from '$lib/frameleaf/prints/api';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** "Change layout" (mock): the catalogue's layouts drawn as little spreads; the chosen one is pressed. */
   let {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -18,7 +19,7 @@
   import { AssetMediaSize } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiContentCopy, mdiRefresh, mdiStoreOutline, mdiTruckDeliveryOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** One order (mock `OrderDetail`): timeline, tracking, items, totals, Order again, receipt, Report a problem. */
   let {
@@ -233,7 +234,7 @@
         {/if}
       </section>
       <section class="pb-card" aria-labelledby="pb-items">
-        <h2 id="pb-items">{$t('frameleaf_prints_what_you_ordered')}</h2>
+        <h2 id="pb-items">{$headingName($t('frameleaf_prints_what_you_ordered'))}</h2>
         <ul class="pb-lines is-plain">
           {#each order.items as item, index (index)}
             <li class="pb-line">
@@ -256,7 +257,7 @@
     </div>
     <aside class="pb-side" aria-label={$t('frameleaf_prints_order_details')}>
       <div class="pb-card">
-        <h2>{$t('frameleaf_prints_details')}</h2>
+        <h2>{$headingName($t('frameleaf_prints_details'))}</h2>
         <dl class="pb-facts is-stack">
           {#if order.pickupStore}
             <div>

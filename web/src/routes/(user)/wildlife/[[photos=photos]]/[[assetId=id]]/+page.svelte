@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
@@ -12,7 +13,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
-  import { getAssetsInfo, getWildlifeAssets, type AssetResponseDto } from '@frameleaf/sdk';
+  import { AssetVisibility, getAssetsInfo, getWildlifeAssets, type AssetResponseDto } from '@frameleaf/sdk';
   import { mdiBird, mdiRefresh } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -37,6 +38,9 @@
   let loadFailed = $state(false);
 
   const timelineAssets = $derived(assets.map((asset) => toTimelineAsset(asset)));
+  /** The 2.0 Everyday page leads with a photo of its own, never a Locked one. */
+  const everyday = $derived(!!look.shell && !look.isAdvanced);
+  const cover = $derived(assets.find((asset) => asset.visibility !== AssetVisibility.Locked && !asset.isTrashed)?.id);
   const title = $derived(
     data.name ?? (data.group ? wildlifeGroupLabel(data.group, (key) => $t(key)) : $t('wildlife_chips_title')),
   );
@@ -131,13 +135,23 @@
   });
 </script>
 
+{#snippet hint()}<p class="wild-hint">{$t('wildlife_results_note')}</p>{/snippet}
+
 <UserPageLayout scrollbar={false}>
-  <section class="frameleaf wildlife">
-    <header class="wild-head">
-      {#if chosen}<p class="wild-eyebrow">{$t('wildlife_chips_title')}</p>{/if}
-      <h1>{title}</h1>
-    </header>
-    <p class="wild-hint">{$t('wildlife_results_note')}</p>
+  <section class="frameleaf wildlife fl2-results">
+    {#if everyday}
+      {#await import('$lib/components/frameleaf/look2/PageCover.svelte') then { default: PageCover }}
+        <PageCover assetId={cover} {title} line={chosen ? $t('wildlife_chips_title') : undefined}>
+          {@render hint()}
+        </PageCover>
+      {/await}
+    {:else}
+      <header class="wild-head">
+        {#if chosen}<p class="wild-eyebrow">{$t('wildlife_chips_title')}</p>{/if}
+        <h1>{title}</h1>
+      </header>
+      {@render hint()}
+    {/if}
     <div class="wild-toolbar">
       <p class="wild-count" aria-live="polite">
         {#if !(isLoading && assets.length === 0)}

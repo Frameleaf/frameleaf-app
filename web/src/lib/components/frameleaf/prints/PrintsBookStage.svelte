@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PrintsBookCover from '$lib/components/frameleaf/prints/PrintsBookCover.svelte';
   import PrintsSpread from '$lib/components/frameleaf/prints/PrintsSpread.svelte';
@@ -15,7 +16,7 @@
     mdiViewGridOutline,
   } from '@mdi/js';
   import { tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * "Edit pages" (mock `BookEditor`, edit step): the selected spread or the cover on a stage, its tools, and the
@@ -84,7 +85,7 @@
 >
   {#if !spread}
     <div class="pb-section-head">
-      <h2>{$t('frameleaf_prints_book_cover_label')}</h2>
+      <h2>{$headingName($t('frameleaf_prints_book_cover_label'))}</h2>
       <Button onclick={onSwap}
         ><Icon icon={mdiSwapHorizontal} size="18" aria-hidden={true} />{$t(
           'frameleaf_prints_book_change_cover_photo',

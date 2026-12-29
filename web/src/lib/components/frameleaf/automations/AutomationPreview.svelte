@@ -5,6 +5,7 @@
    * already in the library. The server only counts and checks; a preview never runs an action. A failed
    * preview says so and never stops a save.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import { automationShareUserIds, automationSummary, changesLibraryPhotos } from '$lib/frameleaf/automations';
   import { resolveWorkflowReferences } from '$lib/frameleaf/workflow-references';
@@ -18,7 +19,8 @@
     type PluginMethodResponseDto,
     type WorkflowPreviewResponseDto,
   } from '@frameleaf/sdk';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   let {
     draft,
@@ -131,7 +133,7 @@
 </script>
 
 <section class="preview" aria-label={$t('automation_preview')}>
-  <h2>{$t('automation_preview')}</h2>
+  <h2>{$headingName($t('automation_preview'))}</h2>
 
   {#if !paused}
     {#if failed}

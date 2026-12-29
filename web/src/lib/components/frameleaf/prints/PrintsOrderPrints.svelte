@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -30,7 +31,7 @@
     mdiImageOffOutline,
   } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Order prints (FL-1066, mock `OrderPrints`): product and size for the whole selection, then crop,
@@ -203,8 +204,8 @@
 
 <PrintsFlowHead
   back={() => go({ view: 'home' })}
-  backLabel={$t('frameleaf_prints_title')}
-  title={$t('frameleaf_prints_order_prints')}
+  backLabel={$headingName($t('frameleaf_prints_title'))}
+  title={$headingName($t('frameleaf_prints_order_prints'))}
   steps={[$t('frameleaf_prints_step_product'), $t('frameleaf_prints_step_crop')]}
   at={step === 'product' ? 0 : 1}
 />
@@ -295,7 +296,7 @@
           </PrintsNotice>
         {/each}
         {#if product}
-          <h3>{$t('frameleaf_prints_size')}</h3>
+          <h3>{$headingName($t('frameleaf_prints_size'))}</h3>
           <PrintsChoice
             label={$t('frameleaf_prints_size')}
             wrap
@@ -345,7 +346,7 @@
     </div>
     <aside class="pb-side" aria-label={$t('frameleaf_prints_summary')}>
       <div class="pb-card">
-        <h2>{$t('frameleaf_prints_summary')}</h2>
+        <h2>{$headingName($t('frameleaf_prints_summary'))}</h2>
         {#if selectionQuote.failed}
           <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={() => selectionQuote.retry()} />
         {/if}
@@ -427,7 +428,7 @@
     </div>
     <aside class="pb-side" aria-label={$t('frameleaf_prints_in_this_order')}>
       <div class="pb-card">
-        <h2>{$t('frameleaf_prints_in_this_order')}</h2>
+        <h2>{$headingName($t('frameleaf_prints_in_this_order'))}</h2>
         {#if linesQuote.failed}
           <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={() => linesQuote.retry()} />
         {/if}

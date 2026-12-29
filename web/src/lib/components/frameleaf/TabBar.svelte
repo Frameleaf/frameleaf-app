@@ -3,7 +3,7 @@
   import { LibraryScope, LookFeature, type AlbumResponseDto } from '@frameleaf/sdk';
   import { libraryUploadScope } from '$lib/frameleaf/search-context';
   import { page } from '$app/state';
-  import { currentTab, showsTabBar, type TabBarId } from '$lib/frameleaf/navigation';
+  import { currentTab, isTrashPage, showsTabBar, type TabBarId } from '$lib/frameleaf/navigation';
   import { look } from '$lib/frameleaf/look.svelte';
   import { SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
   import '$lib/frameleaf/tokens.css';
@@ -64,7 +64,7 @@
             LibraryScope.Design),
     ),
   );
-  const visible = $derived(showsTabBar(appPath(page.url.pathname)));
+  const visible = $derived(showsTabBar(appPath(page.url.pathname)) || (look.isV2 && isTrashPage(page.url)));
   const current = $derived(currentTab(appPath(page.url.pathname)));
 
   const openSearch = () => dispatchEvent(new CustomEvent(SEARCH_SHORTCUT_EVENT));

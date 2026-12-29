@@ -8,6 +8,7 @@
    * Nothing is drawn while "Name birds and wildlife" is off or nothing has been named yet: the server
    * answers with an empty summary then.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { wildlifeGroupLabel } from '$lib/frameleaf/wildlife';
   import { Route } from '$lib/route';
   import { getWildlifeSummary, type WildlifeSummaryDto } from '@frameleaf/sdk';
@@ -52,7 +53,7 @@
   >
     <h2 id={headingId}>
       <Icon icon={mdiBird} size="18" aria-hidden />
-      <span>{title}</span>
+      <span>{$headingName(title)}</span>
       <small>{$t('wildlife_photo_count', { values: { count: total } })}</small>
     </h2>
     <div class="wild-chips">

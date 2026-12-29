@@ -1,0 +1,363 @@
+/*
+ * The tool pages in Frameleaf 2.0 (FL-2492), over the classic components' own styles: Automations, Create, Prints and
+ * Books, Tidy, Explore, Tags, Folders, Documents, Wildlife, RAW Support, Edits in Another App, Album Cleanup, Trash,
+ * Locked and what a rule hides. Loaded with look2-shell.ts, so the classic look never downloads it. `fl2-page` is on
+ * each page, `fl2-head` on its header; its title's size is with the sharing pages' (look2-sharing.css).
+ */
+
+/* ---- What the pages share: margins, leaf-shaped cards, section headings ---- */
+:root[data-look='2'] .fl2-page {
+  /* The classic cards and round buttons, in 2.0's shapes. */
+  --fl-radius-card: var(--fl-shape-card);
+  --fl-radius-sm: 8px;
+  max-width: none;
+  margin-inline: 0;
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
+  font-size: var(--fl-font-size);
+}
+:root[data-look='2'] .fl2-head {
+  h1 {
+    margin: 0;
+    text-wrap: balance;
+  }
+  h1 + p,
+  h1 + .raw-muted {
+    max-width: 68ch;
+    margin: var(--fl-space-2) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+  }
+}
+:root[data-look='2'] :is(.automations, .crt-hub, .tidy-hub, .pb-page, .explore-library, .folders, .tag-header) h2 {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+:root[data-look='2']
+  :is(
+    .automations section > h2,
+    .automations .section-head h2,
+    .crt-hub > section h2,
+    .tidy-hub .section-head h2,
+    .pb-section-head h2,
+    .el-section-heading h2,
+    .folders .group-head h2,
+    .ac-page h2,
+    .raw-formats h2,
+    .tag-header .inside-head h2
+  ) {
+  font-size: 23px;
+}
+
+/* Cards are filled, without a line round them. */
+:root[data-look='2']
+  .fl2-page
+  :is(
+    .card,
+    .group,
+    .yours,
+    .suggestions > li,
+    .preview,
+    .batches,
+    .crt-start,
+    .crt-rows,
+    .crt-card,
+    .crt-block,
+    .crt-examples > li,
+    .pb-card,
+    .pb-start,
+    .pb-project,
+    .pb-line,
+    .pb-order,
+    .pb-empty,
+    .pb-unlinked,
+    .freed,
+    .rewind,
+    .no-rewind,
+    .queue,
+    .foot-notes > div,
+    .strip,
+    .done,
+    .said,
+    .after,
+    .raw-core-note,
+    .raw-job,
+    .el-best,
+    .el-shortcut,
+    .el-hub-card,
+    .el-theme-card,
+    .el-color-card,
+    .el-day-card,
+    .el-things a,
+    .el-collections a,
+    .lm-suggestion,
+    .step,
+    .empty,
+    .empty-row,
+    .ac-stat,
+    .ac-card,
+    .columns,
+    .tag-table
+  ) {
+  border-color: transparent;
+  border-radius: var(--fl-shape-card);
+}
+
+/* One track for every switch and row of tabs; the chosen one is lifted. */
+:root[data-look='2'] :is(.fl2-page :is(.au-view, .crt-seg, .pb-tabs, .view, .segments), .fl2-suppressed-tabs) {
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 0;
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-control-track);
+
+  > button {
+    flex: none;
+    min-height: 34px;
+    padding-block: 0;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    box-shadow: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+  }
+  > button:not(:disabled):hover {
+    color: var(--fl-text);
+  }
+  > button:is([aria-current='page'], [aria-pressed='true'], [aria-checked='true']) {
+    background: var(--fl-tab-on);
+    color: var(--fl-text);
+  }
+}
+:root[data-look='2'] .pb-page .pb-tabs > button {
+  margin: 0;
+  padding: 0 var(--fl-space-4);
+}
+@media (max-width: 700px) {
+  :root[data-look='2']
+    :is(.fl2-page :is(.au-view, .crt-seg, .pb-tabs, .view, .segments), .fl2-suppressed-tabs)
+    > button,
+  :root[data-look='2'] .raw-care .raw-tabs > button:not(.fl-control) {
+    min-height: 40px;
+  }
+}
+/* A search field, as in the top bar. */
+:root[data-look='2'] :is(.fl2-page, .fl2-results) .search {
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-raised);
+}
+
+/* ---- Create, Prints and Books ---- */
+:root[data-look='2'] :is(.crt-hub, .pb-wrap:not(.is-wide)) {
+  max-width: none;
+  margin: 0;
+}
+:root[data-look='2'] .fl2-page :is(.crt-wallet, .names, .el-surprise, .el-together-pill, .chips > button) {
+  border-color: transparent;
+}
+:root[data-look='2'] .fl2-page .el-surprise {
+  min-height: 40px;
+  border-radius: var(--fl-shape-button);
+  font-size: var(--fl-font-size);
+}
+/* One of several to choose from, a card or a row. */
+:root[data-look='2'] .pb-page :is(.pb-choice button, .pb-product, .pb-option, .pb-notice) {
+  border-color: transparent;
+  border-radius: var(--fl-shape-choice);
+}
+:root[data-look='2'] .pb-page :is(.pb-choice button, .pb-product, .pb-option):not([aria-checked='true']) {
+  background: var(--fl-raised);
+}
+:root[data-look='2']
+  .pb-page
+  :is(.pb-choice button, .pb-product, .pb-option):not([aria-checked='true'], :disabled):hover {
+  background: var(--fl-hover);
+}
+:root[data-look='2'] .pb-page :is(.pb-choice button, .pb-product, .pb-option)[aria-checked='true'] {
+  border-color: var(--fl-accent);
+}
+:root[data-look='2'] .pb-page .pb-qty {
+  border: 0;
+  border-radius: var(--fl-shape-button);
+}
+:root[data-look='2'] .pb-flow-head h1 {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+:root[data-look='2'] .pb-page :is(.pb-start, .pb-card, .pb-unlinked, .pb-empty) h2 {
+  font-size: 20px;
+}
+
+/* ---- Automations' editor and canvas ---- */
+:root[data-look='2'] .fl2-page .au-card {
+  border-color: transparent;
+  background: var(--fl-panel);
+}
+:root[data-look='2'] .fl2-page :is(.au-card h2, .au-palette h3, .au-node-text small) {
+  font-size: var(--fl-font-callout);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---- One tag, on a phone: its switch makes the library's row too long for one line ---- */
+@media (max-width: 700px) {
+  :root[data-look='2'] .fl2-library-row:has(.tag-inside) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+}
+
+/* ---- RAW Support ---- */
+/* The sidebar says where the page is. */
+:root[data-look='2'] .raw-eyebrow {
+  display: none;
+}
+:root[data-look='2'] .raw-care .raw-tabs {
+  gap: var(--fl-space-1);
+  padding: 0;
+  border: 0;
+
+  > button:not(.fl-control) {
+    min-height: 36px;
+    padding: 0 var(--fl-space-4);
+    border-radius: var(--fl-shape-button);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+  }
+  > button[aria-current] {
+    background: var(--fl-control-track);
+  }
+}
+:root[data-look='2'] .raw-care :is(.raw-status, .raw-source, .raw-formats th, .raw-formats td small),
+:root[data-look='2'] .explore-library .el-landmark-kind {
+  font-size: var(--fl-font-micro);
+}
+
+/* ---- Edits in Another App: a column that stays readable ---- */
+:root[data-look='2'] .develop-batches {
+  max-width: 60rem;
+
+  > h1 {
+    margin-bottom: var(--fl-space-3);
+  }
+}
+
+/* ---- Tidy: Rewind and a pile keep their compact heads ---- */
+:root[data-look='2'] .tidy-hub .overline {
+  text-decoration: none;
+}
+:root[data-look='2'] .fl2-page :is(.icon, .thumbs > span) {
+  border-radius: var(--fl-shape-choice);
+}
+:root[data-look='2'] .fl2-page:not(:has(.fl2-head)) h1 {
+  font-weight: 650;
+}
+
+/* ---- Documents, Wildlife ---- */
+:root[data-look='2'] .fl2-results {
+  padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
+
+  > header::after,
+  > :is(.doc-toolbar, .wild-toolbar)::before {
+    border-color: transparent;
+  }
+  :is(.doc-head, .wild-head) {
+    padding-block: var(--fl-space-3h) 0;
+  }
+  :is(.doc-hint, .wild-hint) {
+    padding-block: var(--fl-space-2) var(--fl-space-3);
+    font-size: var(--fl-font-size);
+  }
+  :is(.doc-count, .wild-count) {
+    font-size: var(--fl-font-callout);
+  }
+  .fl2-cover-title {
+    padding: var(--fl-space-3h) 0 0;
+
+    h1 {
+      line-height: 1.08;
+    }
+  }
+  .fl2-cover-title.has-picture {
+    padding-top: 190px; /* fl-tokens-allow: the cover's open space above its title */
+
+    /* Over a busy photo the quieter grey is too faint. */
+    :is(.doc-hint, .wild-hint),
+    + div p {
+      color: var(--fl-text);
+    }
+    + div::before {
+      content: none;
+    }
+  }
+}
+
+/* ---- Locked, and what a rule hides ---- */
+:root[data-look='2'] .fl-locked-gate {
+  --fl-gate-gutter: calc(var(--fl-gutter) - var(--fl-space-2));
+  margin-top: 0;
+}
+:root[data-look='2'] .fl-locked-gate-header {
+  padding-top: 0;
+  border: 0;
+}
+:root[data-look='2'] .suppressed-banner {
+  border: 0;
+  border-radius: var(--fl-shape-card);
+}
+:root[data-look='2'] .fl-locked-filter button {
+  min-height: 40px;
+  border-color: transparent;
+  border-radius: var(--fl-shape-chip);
+  background: var(--fl-raised);
+  font-size: var(--fl-font-size);
+}
+:root[data-look='2'] .fl-locked-filter button[aria-pressed='true'] {
+  background: var(--fl-control-thumb);
+  color: var(--fl-canvas);
+}
+:root[data-look='2'] .fl-page-header {
+  padding-inline: var(--fl-gutter);
+  border: 0;
+
+  .fl-page-title {
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+}
+:root[data-look='2'] .fl2-suppressed-tabs > button {
+  padding: 0 var(--fl-space-4);
+}
+:root[data-look='2'] .fl2-suppressed-album {
+  padding-top: 0;
+
+  /* The page's header above already names the album; screen readers keep the heading. */
+  h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* ---- Trash (Settings' own styles come with it, look2-settings.css) ---- */
+:root[data-look='2'] .trash-manager {
+  .tm-grid article {
+    border-color: transparent;
+    border-radius: var(--fl-shape-card);
+  }
+  .tm-grid article.selected {
+    border-color: var(--fl-accent);
+  }
+}

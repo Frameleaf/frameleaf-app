@@ -12,6 +12,7 @@
    * metadata search "Recent captures". There is no local sample array and no rating-based fallback
    * for Best Photos.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import AlbumCover from '$lib/components/album-page/AlbumCover.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -242,7 +243,7 @@
 
 {#snippet heading(id: string, title: string, href?: string)}
   <div class="el-section-heading">
-    <h2 {id}>{title}</h2>
+    <h2 {id}>{$headingName(title)}</h2>
     {#if href}
       <a {href}>
         {$t('frameleaf_explore_view_all')}
@@ -267,10 +268,10 @@
   {/if}
 {/snippet}
 
-<div class="explore-library">
-  <header class="el-header">
+<div class="explore-library fl2-page">
+  <header class="el-header fl2-head">
     <div>
-      <h1>{$t('explore')}</h1>
+      <h1>{$headingName($t('explore'))}</h1>
       <p>{$t('frameleaf_explore_intro')}</p>
     </div>
     {#if hasAnything && (memories.length > 0 || recents.length > 0 || places.length > 0)}

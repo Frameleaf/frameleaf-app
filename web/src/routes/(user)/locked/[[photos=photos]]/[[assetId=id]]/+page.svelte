@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
   import ActionButton from '$lib/components/frameleaf/Button.svelte';
@@ -80,7 +81,7 @@
           <a class="suppressed-banner" href={Route.suppressed()}>
             <Icon icon={mdiEyeOffOutline} size="20" aria-hidden />
             <span>
-              <strong>{$t('frameleaf_suppressed_gate_title')}</strong>
+              <strong>{$headingName($t('frameleaf_suppressed_gate_title'))}</strong>
               <small>{$t('frameleaf_locked_hidden_rules_body')}</small>
             </span>
             <Icon icon={mdiChevronRight} size="18" aria-hidden />

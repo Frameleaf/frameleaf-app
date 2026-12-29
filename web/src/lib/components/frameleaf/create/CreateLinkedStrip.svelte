@@ -8,7 +8,7 @@
   import { AssetMediaSize, getAssetCreations, type AssetCreationsDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiCreationOutline, mdiLinkVariant, mdiPaletteOutline, mdiPlay } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { assetId, onOpen }: { assetId: string; onOpen: (id: string) => void } = $props();
 

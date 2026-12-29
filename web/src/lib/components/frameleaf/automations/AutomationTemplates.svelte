@@ -234,7 +234,8 @@
 </script>
 
 <script lang="ts">
-  import { t } from 'svelte-i18n';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     templates,
@@ -289,7 +290,7 @@
 <section class="gallery" aria-labelledby="{id}-heading">
   <div class="gallery-head">
     <h2 id="{id}-heading">
-      {$t('automation_templates')}
+      {$headingName($t('automation_templates'))}
       <span class="count">{shown.length}</span>
     </h2>
     <label class="search">

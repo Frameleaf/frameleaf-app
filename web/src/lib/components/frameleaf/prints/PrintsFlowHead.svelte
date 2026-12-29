@@ -2,7 +2,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiCheck } from '@mdi/js';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** A flow's heading: the way back, the title and its numbered steps (mock `FlowHead`). */
   let {

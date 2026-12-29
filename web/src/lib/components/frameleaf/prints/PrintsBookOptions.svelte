@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import PrintsChoice from '$lib/components/frameleaf/prints/PrintsChoice.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
@@ -9,7 +10,7 @@
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** "Your book" (mock `BookOptions`): size, cover, pages and the live price, then the page's own buttons. */
   let {
@@ -51,7 +52,7 @@
 
 <aside class="pb-side" aria-label={$t('frameleaf_prints_book_options')}>
   <div class="pb-card">
-    <h2>{$t('frameleaf_prints_book_your_book')}</h2>
+    <h2>{$headingName($t('frameleaf_prints_book_your_book'))}</h2>
     <div class="pb-field">
       <span>{$t('frameleaf_prints_size')}</span>
       <PrintsChoice

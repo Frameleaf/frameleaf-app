@@ -12,6 +12,8 @@
     .fl2-shared-space .title-row,
     .sl-head,
     .fl2-feed .head,
+    .fl2-head,
+    .fl2-results > header,
     .album-header:not(.boards-page) .title-row
   )
   h1 {
@@ -26,6 +28,8 @@
     .fl2-shared-space .title-row,
     .sl-head,
     .fl2-feed .head,
+    .fl2-head,
+    .fl2-results > header,
     .album-header:not(.boards-page) .title-row
   )
   h1 {

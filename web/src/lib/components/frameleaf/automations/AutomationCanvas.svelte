@@ -5,6 +5,7 @@
    * a view of the draft's tree, laid out by `layoutCanvas`; every edit goes back to the draft. Start and
    * Photos belong to the editor, which passes their settings in as snippets.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import AutomationBlockInspector from './AutomationBlockInspector.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
@@ -72,7 +73,8 @@
     mdiSourceBranch,
   } from '@mdi/js';
   import { onMount, type Snippet } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   let {
     draft,
@@ -384,7 +386,7 @@
 <div class="au-canvas-layout">
   <aside class="au-palette" class:open={paletteOpen} aria-label={$t('automation_canvas_blocks')}>
     <div class="au-palette-head">
-      <h2>{$t('automation_canvas_blocks')}</h2>
+      <h2>{$headingName($t('automation_canvas_blocks'))}</h2>
       <span class="au-palette-close">
         <IconButton label={$t('automation_canvas_blocks_close')} onclick={() => (paletteOpen = false)}>
           <Icon icon={mdiClose} size="16" />
@@ -402,7 +404,7 @@
     </label>
     <p class="au-muted">{$t('automation_canvas_adds_after')}</p>
     {#if logic.length > 0}
-      <h3>{$t('automation_canvas_group_logic')}</h3>
+      <h3>{$headingName($t('automation_canvas_group_logic'))}</h3>
       {#each logic as item (item.kind)}
         <button
           type="button"
@@ -416,7 +418,7 @@
       {/each}
     {/if}
     {#if filters.length > 0}
-      <h3>{$t('automation_canvas_group_photos')}</h3>
+      <h3>{$headingName($t('automation_canvas_group_photos'))}</h3>
       {#each filters as method (method.key)}
         <button type="button" class="au-block filter" disabled={atLimit} onclick={() => add(newActionStep(method))}>
           <Icon icon={mdiFilterOutline} size="18" aria-hidden />
@@ -425,7 +427,7 @@
       {/each}
     {/if}
     {#if actions.length > 0}
-      <h3>{$t('automation_canvas_group_do')}</h3>
+      <h3>{$headingName($t('automation_canvas_group_do'))}</h3>
       {#each actions as method (method.key)}
         <button type="button" class="au-block action" disabled={atLimit} onclick={() => add(newActionStep(method))}>
           <Icon icon={mdiFlashOutline} size="18" aria-hidden />

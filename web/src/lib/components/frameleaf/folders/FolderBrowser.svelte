@@ -22,6 +22,7 @@
    * A storage folder is where originals live on disk, not an album: nothing here moves, renames or
    * deletes a folder.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { afterNavigate, beforeNavigate, goto, invalidateAll } from '$app/navigation';
   import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
@@ -475,13 +476,15 @@
         void go(node);
       }}
     >
-      <Icon icon={mdiFolderOpenOutline} size="18" aria-hidden />{$t('open')}
+      <Icon icon={mdiFolderOpenOutline} size="18" aria-hidden />{$headingName($t('open'))}
     </MenuItem>
     <MenuItem onSelect={() => showInTimeline(node)} disabled={node.count === 0}>
-      <Icon icon={mdiTimelineClockOutline} size="18" aria-hidden />{$t('frameleaf_folders_show_in_timeline')}
+      <Icon icon={mdiTimelineClockOutline} size="18" aria-hidden />{$headingName(
+        $t('frameleaf_folders_show_in_timeline'),
+      )}
     </MenuItem>
     <MenuItem onSelect={() => void copyPath(node)}>
-      <Icon icon={mdiContentCopy} size="18" aria-hidden />{$t('frameleaf_folders_copy_path')}
+      <Icon icon={mdiContentCopy} size="18" aria-hidden />{$headingName($t('frameleaf_folders_copy_path'))}
     </MenuItem>
     {#if facesOff(node)}
       <!-- Only the folder that was left out takes it back; one inside it says so on its card. -->
@@ -489,19 +492,19 @@
         onSelect={() => void lookForFacesAgain(node)}
         disabled={!exclusionOf(faceFolderExclusions.list, node.path)}
       >
-        <Icon icon={mdiFaceRecognition} size="18" aria-hidden />{$t('frameleaf_folders_faces_again')}
+        <Icon icon={mdiFaceRecognition} size="18" aria-hidden />{$headingName($t('frameleaf_folders_faces_again'))}
       </MenuItem>
     {:else}
       <MenuItem onSelect={() => void askNoFaces(node)}>
-        <Icon icon={mdiFolderCancelOutline} size="18" aria-hidden />{$t('frameleaf_folders_no_faces')}
+        <Icon icon={mdiFolderCancelOutline} size="18" aria-hidden />{$headingName($t('frameleaf_folders_no_faces'))}
       </MenuItem>
     {/if}
   </Menu>
 {/snippet}
 
 <!-- The page layout already provides the main landmark. -->
-<section class="folders" aria-labelledby={headingId} bind:this={section}>
-  <header class="head">
+<section class="folders fl2-page" aria-labelledby={headingId} bind:this={section}>
+  <header class="head fl2-head">
     <div class="heading" class:has-back={phone && !!parent}>
       {#if phone && parent}
         <a
@@ -512,7 +515,7 @@
           <Icon icon={mdiChevronLeft} size="26" aria-hidden />
         </a>
       {/if}
-      <h1 id={headingId} tabindex="-1" bind:this={heading}>{isTop ? $t('folders') : label(folder)}</h1>
+      <h1 id={headingId} tabindex="-1" bind:this={heading}>{isTop ? $headingName($t('folders')) : label(folder)}</h1>
       <!-- FoldersV2.jsx: the top has no path row; where it sits on disk stays in the subtitle's tooltip. -->
       <p title={isTop && showsDisk ? folder.path : undefined}>
         {isTop ? $t('frameleaf_folders_subtitle') : summary.join(' · ')}
@@ -543,10 +546,12 @@
           <Menu label={$t('frameleaf_folders_sort')} align={phone ? 'start' : 'end'}>
             {#snippet trigger()}
               <Icon icon={mdiSortVariant} size="17" aria-hidden />
-              <span aria-hidden="true">{sortLabels[sort]()}</span>
+              <span aria-hidden="true">{$headingName(sortLabels[sort]())}</span>
             {/snippet}
             {#each folderSorts as option (option)}
-              <MenuItem checked={sort === option} onSelect={() => (sort = option)}>{sortLabels[option]()}</MenuItem>
+              <MenuItem checked={sort === option} onSelect={() => (sort = option)}
+                >{$headingName(sortLabels[option]())}</MenuItem
+              >
             {/each}
           </Menu>
         </div>
@@ -664,7 +669,7 @@
       <section class="group" aria-label={$t('folders')}>
         <div class="group-head">
           <h2>
-            {$t('folders')}
+            {$headingName($t('folders'))}
             <small>{$t('frameleaf_folders_folder_count', { values: { count: folders.length } })}</small>
           </h2>
         </div>
@@ -683,7 +688,7 @@
       <section class="group" aria-label={$t('frameleaf_folders_in_this_folder')}>
         <div class="group-head">
           <h2>
-            {$t('frameleaf_folders_in_this_folder')}
+            {$headingName($t('frameleaf_folders_in_this_folder'))}
             <small
               >{itemCount(
                 assetsFailed || assetsDeferred ? folder.directCount : complete ? files.length : fileTotal,

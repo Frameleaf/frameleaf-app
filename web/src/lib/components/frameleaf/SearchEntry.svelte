@@ -15,7 +15,7 @@
   } from '$lib/frameleaf/command-index';
   import { buildCommandIndex, type CommandInput, type CommandItem } from '$lib/frameleaf/command-palette';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
-  import { isSettingsRoute } from '$lib/frameleaf/navigation';
+  import { isSettingsRoute, isTrashPage } from '$lib/frameleaf/navigation';
   import { albumSearchContext, searchContextFor, workspaceHref } from '$lib/frameleaf/search-context';
   import { readAllText } from '$lib/frameleaf/search-palette';
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
@@ -203,7 +203,7 @@
    * page, not only server administration (`openSettings()` sets the same screen for account
    * preferences too).
    */
-  const isSettings = $derived(isSettingsRoute(appPath(page.url.pathname)));
+  const isSettings = $derived(isSettingsRoute(appPath(page.url.pathname)) && !(look.shell && isTrashPage(page.url)));
 
   /**
    * Frameleaf 2.0 (FL-2484): the box itself is in the bar, and what it finds opens under it. Boards, whose

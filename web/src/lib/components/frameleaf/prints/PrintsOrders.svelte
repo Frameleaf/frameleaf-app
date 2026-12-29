@@ -8,7 +8,7 @@
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { mdiPackageVariantClosed } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** The Orders tab (mock `Orders`). */
   let { go }: { go: (route: PrintsRoute) => void } = $props();

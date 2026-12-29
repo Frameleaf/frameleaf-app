@@ -309,7 +309,8 @@ export type RailDestinationId =
   | 'boards'
   | 'studio'
   | 'clients'
-  | 'activity';
+  | 'activity'
+  | 'sentOut';
 
 export interface RailDestination {
   id: RailDestinationId;
@@ -647,6 +648,10 @@ export type TabBarId = 'library' | 'memories' | 'albums' | 'shared' | 'search';
  * Studio, Clients and the settings screens have no tab bar (`!["studio", "admin", "review",
  * "photography", …]` in App.jsx).
  */
+/** Trash is drawn by the Settings page but stands with the library: in 2.0 it has the library's search and tab bar. */
+export const isTrashPage = (url: { pathname: string; searchParams: Pick<URLSearchParams, 'get'> }): boolean =>
+  isSettingsRoute(appPath(url.pathname)) && url.searchParams.get('area') === 'trash';
+
 export const showsTabBar = (pathname: string): boolean =>
   !isWithin(pathname, pathOf(Route.studio())) &&
   !isWithin(pathname, pathOf(Route.photography())) &&

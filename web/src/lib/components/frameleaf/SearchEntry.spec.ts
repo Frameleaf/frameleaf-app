@@ -1,8 +1,9 @@
-import { LibraryScope } from '@frameleaf/sdk';
+import { LibraryScope, LookDesign } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import { SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -96,6 +97,18 @@ describe('SearchEntry', () => {
       await fireEvent.input(await screen.findByRole('combobox'), { target: { value } });
       expect(await screen.findByRole('option', { name: /dark_theme/ })).toBeInTheDocument();
     }
+  });
+
+  it('has the library search on Trash in the 2.0 look, as beside the rest of the library', async () => {
+    app.page.url = new URL('http://localhost/user-settings?area=trash&section=contents');
+    const { unmount } = render(SearchEntry);
+    expect(document.querySelector('.fl2-search')).toBeNull();
+    unmount();
+    await look.set({ design: LookDesign.V2 });
+    await look.loadShell();
+    render(SearchEntry);
+    expect(document.querySelector('.fl2-search')).not.toBeNull();
+    await look.set({ design: LookDesign.Classic });
   });
 
   it('draws nothing on settings pages, and the shortcut still reaches the page’s own field', async () => {

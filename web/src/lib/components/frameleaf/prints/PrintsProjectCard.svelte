@@ -8,7 +8,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import { AssetMediaSize } from '@frameleaf/sdk';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** A book or calendar draft (mock `ProjectCard`). Without `onOpen` (in the trash) it is not opened. */
   let {

@@ -59,7 +59,7 @@ describe('Frameleaf 2.0 layout (FL-2481)', () => {
     expect(barOf(advanced, pages, [])).toEqual(['boards', 'studio', 'clients']);
   });
 
-  it('leaves out pages that are off, unavailable or not built, and calls the page Pets with People off', () => {
+  it('leaves out pages that are off, or unavailable, and calls the page Pets with People off', () => {
     const without = lookDestinations({
       ...available,
       prints: false,
@@ -68,7 +68,7 @@ describe('Frameleaf 2.0 layout (FL-2481)', () => {
     });
     expect(listed(everyday, without, 'main')).toEqual(['favorites', 'recentlyAdded', 'people', 'places']);
     expect(without.get(LookFeature.People)).toMatchObject({ labelKey: 'frameleaf_pets_title', href: '/pets' });
-    expect(['prints', 'support', 'sentOut'].some((id) => without.has(id as LookFeature))).toBe(false);
+    expect(['prints', 'support'].some((id) => without.has(id as LookFeature))).toBe(false);
   });
 
   it('drops a page before or after another, and steps past one that is off', () => {

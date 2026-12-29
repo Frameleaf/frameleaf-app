@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import AlbumSummary from '$lib/components/album-page/AlbumSummary.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
@@ -50,7 +51,7 @@
   const bulkContext = $derived({ albumId: isEditor ? album.id : null });
 </script>
 
-<UserPageLayout title={data.meta.title} scrollbar={false}>
+<UserPageLayout title={$headingName(data.meta.title)} scrollbar={false}>
   {#snippet buttons()}
     <IconButton
       aria-label={$t('go_back')}
@@ -72,7 +73,7 @@
     downloadFileName={namedArchiveName(album.albumName, $t('frameleaf_archive_name_album'))}
     onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
   >
-    <section class="pt-8 md:pt-24">
+    <section class="fl2-suppressed-album pt-8 md:pt-24">
       <h1 class="line-clamp-2 max-w-5xl text-4xl font-semibold text-dark">
         {album.albumName}
       </h1>
