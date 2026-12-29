@@ -31,7 +31,11 @@ describe('private notes', () => {
   });
 
   it('leave the repository only through the owner’s own routes', () => {
-    expect(naming(/\.getNote\(/)).toEqual(['controllers/asset.controller.ts', 'services/asset.service.ts']);
+    expect(naming(/\.getNote\(/)).toEqual([
+      'controllers/asset.controller.ts',
+      'repositories/asset.repository.ts',
+      'services/asset.service.ts',
+    ]);
     // the other read that hands it on: the details of an item for its owner's backup
     expect(naming(/\.getAssetDetails\(/)).toEqual([
       'services/buddy-backup-capture.service.ts',

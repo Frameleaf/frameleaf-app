@@ -573,7 +573,8 @@ describe(DuplicateDecisionService.name, () => {
       ]);
       const outcomes = await sut.applyGroup(owner, operationId, group());
       const reasonKey = 'frameleaf_bulk_reason_group_locked_note';
-      expect(outcomes).toEqual(members.map((id) => expect.objectContaining({ id, status: 'failed', reasonKey })));
+      // skipped, so it gets no automatic retry
+      expect(outcomes).toEqual(members.map((id) => ({ id, status: 'skipped', reasonKey })));
       expect(repository.markApplied).not.toHaveBeenCalled();
     });
 

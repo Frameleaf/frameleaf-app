@@ -145,12 +145,7 @@ const answer = (ids: readonly string[], status: MediaOperationItemStatus, reason
 const ok = (ids: readonly string[]) => answer(ids, MediaOperationItemStatus.Ok);
 const skipped = (ids: readonly string[], reasonKey: string) => answer(ids, MediaOperationItemStatus.Skipped, reasonKey);
 const failed = (ids: readonly string[], message: string) =>
-  answer(
-    ids,
-    MediaOperationItemStatus.Failed,
-    message === LOCKED_NOTE_MESSAGE ? DuplicateDecisionReason.LockedNote : DuplicateDecisionReason.Failed,
-    message,
-  );
+  answer(ids, MediaOperationItemStatus.Failed, DuplicateDecisionReason.Failed, message);
 const refusedAll = (ids: readonly string[], error: unknown) => {
   const { status, reasonKey } = classifyBulkError(error);
   return answer(ids, status, reasonKey, bulkErrorMessage(error));
@@ -559,6 +554,10 @@ export class DuplicateDecisionService {
 
     try {
       const outcome = await this.applyRecorded(auth, decision);
+      if (outcome === LOCKED_NOTE_MESSAGE) {
+        // another attempt gives the same answer: skipped, so there is none. Not logged, since it tells of a Locked item
+        return skipped(ids, DuplicateDecisionReason.LockedNote);
+      }
       if (outcome) {
         return failed(ids, outcome);
       }

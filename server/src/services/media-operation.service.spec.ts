@@ -558,7 +558,7 @@ describe(MediaOperationService.name, () => {
 
     it('tells only an unlocked session that a Locked copy’s private note stopped a merge (FL-2490)', async () => {
       const reasonKey = 'frameleaf_bulk_reason_group_locked_note';
-      const told = { id: visibleId, status: MediaOperationItemStatus.Failed, reasonKey, message: LOCKED_NOTE_MESSAGE };
+      const told = { id: visibleId, status: MediaOperationItemStatus.Skipped, reasonKey, message: LOCKED_NOTE_MESSAGE };
       const items = [told, { ...told, id: lockedId }];
       const operation = operationStub({ kind: MediaOperationKind.Bulk, result: { items } } as never);
       vi.mocked(repository.getForOwner).mockResolvedValue(operation);

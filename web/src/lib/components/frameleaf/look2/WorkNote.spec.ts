@@ -155,7 +155,7 @@ it.each([
 });
 
 it('warns before the page closes while text is unsaved, and sends it so that it outlives the page', async () => {
-  const closing = () => !globalThis.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  const closing = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }));
   render(WorkNote, { assetId });
   await field();
   expect(closing()).toBe(false);

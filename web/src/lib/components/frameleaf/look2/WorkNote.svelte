@@ -80,12 +80,11 @@
 
   onMount(() => {
     void read();
-    return watchNote(id, async (merged, theirs) => {
+    return watchNote(id, (merged, theirs) => {
       const caret = field?.selectionStart ?? 0;
       text = merged;
       before = theirs;
-      await tick();
-      field?.setSelectionRange(caret, caret);
+      void tick().then(() => field?.setSelectionRange(caret, caret));
     });
   });
   onDestroy(() => {
