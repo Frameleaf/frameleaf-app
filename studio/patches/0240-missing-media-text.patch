@@ -1,0 +1,12 @@
+diff --git a/src/features/media-library/components/orphaned-clips-dialog.tsx b/src/features/media-library/components/orphaned-clips-dialog.tsx
+--- a/src/features/media-library/components/orphaned-clips-dialog.tsx
++++ b/src/features/media-library/components/orphaned-clips-dialog.tsx
+@@ -186,7 +186,7 @@
+                         {orphan.fileName}
+                       </p>
+                       <p className="text-xs text-muted-foreground">
+-                        {t(`media.orphanedClips.clipMediaDeleted.${orphan.itemType}`)}
++                        {t('media.missingMedia.fileMovedOrDeleted')}
+                       </p>
+                     </div>
+ 

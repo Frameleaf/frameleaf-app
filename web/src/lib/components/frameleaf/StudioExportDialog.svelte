@@ -45,7 +45,8 @@
    * The time, size and cost rows are not shown, because nothing on the server measures them for a Studio export yet and the prototype's figures are simulated.
    */
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { look } from '$lib/frameleaf/look.svelte';
   import {
     MediaOperationDestination,
     MlDestinationKind,
@@ -1122,14 +1123,22 @@
       {/if}
     </div>
 
-    {#if unavailable.length > 0}
+    {#snippet unavailableList()}
+      <ul>
+        {#each unavailable as group (group.text)}
+          <li><strong>{group.names}</strong>: {group.text}</li>
+        {/each}
+      </ul>
+    {/snippet}
+    {#if unavailable.length > 0 && look.isV2}
+      <details class="unavailable" data-testid="studio-export-unavailable">
+        <summary class="unavailable-title">{$t('frameleaf_studio_export_unavailable_title')}</summary>
+        {@render unavailableList()}
+      </details>
+    {:else if unavailable.length > 0}
       <div class="unavailable" role="note" data-testid="studio-export-unavailable">
         <p class="unavailable-title">{$t('frameleaf_studio_export_unavailable_title')}</p>
-        <ul>
-          {#each unavailable as group (group.text)}
-            <li><strong>{group.names}</strong>: {group.text}</li>
-          {/each}
-        </ul>
+        {@render unavailableList()}
       </div>
     {/if}
 
@@ -1408,6 +1417,12 @@
     border-radius: var(--fl-radius-control);
     color: var(--fl-muted);
     font-size: var(--fl-font-small);
+  }
+  details.unavailable > ul {
+    padding-top: var(--fl-space-2);
+  }
+  summary.unavailable-title {
+    cursor: pointer;
   }
   .unavailable-title {
     margin: 0;

@@ -141,6 +141,13 @@
     .fl-topbar-search {
       min-width: 2.75rem;
     }
+    /* In use it stays wide enough to type in, or to read a label, and the destinations scroll instead. */
+    .fl-topbar-search:has(> .fl2-search.is-open) {
+      min-width: 148px;
+    }
+    .fl-topbar-search:has(> .fl2-search.has-labels) {
+      min-width: 192px;
+    }
     .upload-menu .menu-root > button {
       padding: 0 var(--fl-space-3);
     }

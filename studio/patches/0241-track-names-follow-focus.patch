@@ -1,0 +1,86 @@
+diff --git a/src/features/timeline/components/timeline.tsx b/src/features/timeline/components/timeline.tsx
+--- a/src/features/timeline/components/timeline.tsx
++++ b/src/features/timeline/components/timeline.tsx
+@@ -54,6 +54,7 @@
+ import { getDefaultActiveTrackId } from '../utils/default-active-track'
+ import { KeyframeGraphPanel } from './keyframe-graph-panel'
+ import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
++import { scrollTogether } from '../utils/scroll-together'
+ 
+ const logger = createLogger('Timeline')
+ 
+@@ -476,17 +477,7 @@
+       return pair.source !== null && pair.target !== null
+     })
+ 
+-    const cleanups = syncPairs.map(({ source, target }) => {
+-      const handleScroll = () => {
+-        if (target.scrollTop !== source.scrollTop) {
+-          target.scrollTop = source.scrollTop
+-        }
+-      }
+-
+-      handleScroll()
+-      source.addEventListener('scroll', handleScroll, { passive: true })
+-      return () => source.removeEventListener('scroll', handleScroll)
+-    })
++    const cleanups = syncPairs.map(({ source, target }) => scrollTogether(source, target))
+ 
+     return () => {
+       for (const cleanup of cleanups) {
+diff --git a/src/features/timeline/utils/scroll-together.test.ts b/src/features/timeline/utils/scroll-together.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/features/timeline/utils/scroll-together.test.ts
+@@ -0,0 +1,28 @@
++import { describe, expect, it } from 'vite-plus/test'
++import { scrollTogether } from './scroll-together'
++
++const scroll = (element: HTMLElement, top: number) => {
++  element.scrollTop = top
++  element.dispatchEvent(new Event('scroll'))
++}
++
++describe('scrollTogether', () => {
++  it('keeps the names beside their tracks, whichever side is scrolled', () => {
++    const tracks = document.createElement('div')
++    const names = document.createElement('div')
++    tracks.scrollTop = 40
++    const stop = scrollTogether(tracks, names)
++    expect(names.scrollTop).toBe(40)
++
++    scroll(tracks, 90)
++    expect(names.scrollTop).toBe(90)
++
++    // A button in the names took the focus.
++    scroll(names, 12)
++    expect(tracks.scrollTop).toBe(12)
++
++    stop()
++    scroll(names, 70)
++    expect(tracks.scrollTop).toBe(12)
++  })
++})
+diff --git a/src/features/timeline/utils/scroll-together.ts b/src/features/timeline/utils/scroll-together.ts
+new file mode 100644
+--- /dev/null
++++ b/src/features/timeline/utils/scroll-together.ts
+@@ -0,0 +1,18 @@
++/**
++ * Keep the track names and their tracks at the same height, whichever of the two is scrolled.
++ * The names have no scrollbar, but the browser scrolls them when a button in them takes the focus.
++ */
++export function scrollTogether(tracks: HTMLElement, names: HTMLElement): () => void {
++  const follow = (from: HTMLElement, to: HTMLElement) => () => {
++    if (to.scrollTop !== from.scrollTop) to.scrollTop = from.scrollTop
++  }
++  const onTracks = follow(tracks, names)
++  const onNames = follow(names, tracks)
++  onTracks()
++  tracks.addEventListener('scroll', onTracks, { passive: true })
++  names.addEventListener('scroll', onNames, { passive: true })
++  return () => {
++    tracks.removeEventListener('scroll', onTracks)
++    names.removeEventListener('scroll', onNames)
++  }
++}

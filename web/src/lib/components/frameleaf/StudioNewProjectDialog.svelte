@@ -10,7 +10,8 @@
    */
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountClockOutline, mdiChevronRight, mdiFilmstrip, mdiMovieOpenPlayOutline } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
 

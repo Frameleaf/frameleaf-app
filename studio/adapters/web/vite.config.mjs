@@ -45,6 +45,8 @@ const substitutedModules = {
   '@/features/editor/restore-service': 'restore-service.ts',
   // FL-2495: Everyday in 2.0 shows the storyboard in place of the editor's own layout.
   '@/features/editor/studio-layout': 'studio-layout.tsx',
+  // FL-2496: Advanced in 2.0 adds Split and Delete to the timeline's toolbar.
+  '@/features/timeline/studio-timeline-tools': 'studio-timeline-tools.tsx',
 }
 
 /** Feature rows this build implements and tests (FL-92's command rows); FL-85 owns the rest. */

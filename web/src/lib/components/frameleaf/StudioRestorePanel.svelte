@@ -32,7 +32,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiClose } from '@mdi/js';
   import { tick, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     assets,

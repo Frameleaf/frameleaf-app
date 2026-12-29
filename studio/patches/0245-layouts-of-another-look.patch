@@ -1,0 +1,44 @@
+diff --git a/src/shared/state/editor/store.ts b/src/shared/state/editor/store.ts
+--- a/src/shared/state/editor/store.ts
++++ b/src/shared/state/editor/store.ts
+@@ -79,12 +79,22 @@
+     activeTab: state.activeTab,
+     propertiesFullColumn: state.propertiesFullColumn,
+   }
++}
++
++/**
++ * Frameleaf (FL-2496): another layout of the editor keeps its own workspace and panels. While one is
++ * on the screen, nothing it changes is saved for this one.
++ */
++let savesWorkspaceLayouts = true
++export function setSavesWorkspaceLayouts(saves: boolean): void {
++  savesWorkspaceLayouts = saves
+ }
+ 
+ function saveEditorWorkspaceLayout(
+   workspace: EditorWorkspaceId,
+   layout: EditorWorkspaceLayout,
+ ): void {
++  if (!savesWorkspaceLayouts) return
+   try {
+     localStorage.setItem(workspaceLayoutStorageKey(workspace), JSON.stringify(layout))
+   } catch {
+@@ -200,7 +210,7 @@
+       // saved layout (or the preset on first visit).
+       saveEditorWorkspaceLayout(state.workspace, getEditorWorkspaceLayoutSnapshot(state))
+       try {
+-        localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace)
++        if (savesWorkspaceLayouts) localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace)
+       } catch {
+         /* noop */
+       }
+@@ -394,7 +404,7 @@
+     set((state) => {
+       const next = !state.propertiesFullColumn
+       try {
+-        localStorage.setItem('editor:propertiesFullColumn', String(next))
++        if (savesWorkspaceLayouts) localStorage.setItem('editor:propertiesFullColumn', String(next))
+       } catch {
+         /* noop */
+       }

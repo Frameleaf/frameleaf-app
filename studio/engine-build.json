@@ -1084,7 +1084,62 @@
       "path": "patches/0237-frame-again-after-edit.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "a28a6ae9716e74d161d2f03c74ba7be14d8da83faf8254b409f6de10a7e5a8bb"
+    },
+    {
+      "path": "patches/0238-frame-again-after-media.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "8f369536663921a9935fb3807b3837db23dabee7bc7f11995b567682b8f82a28"
+    },
+    {
+      "path": "patches/0239-advanced-hooks.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "230a4e134fa41e27016a73df7e20db1504ce0af43ecb1ad148abbf6567e645d5"
+    },
+    {
+      "path": "patches/0240-missing-media-text.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0ed03f47c25a7d1f31e88b17043a42d2c7b0706834c63b92f26898e53d66af6a"
+    },
+    {
+      "path": "patches/0241-track-names-follow-focus.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "46ee1016476c950143ac57eb230ebe0a0f68f1fc7583bbd3f7061708432609a1"
+    },
+    {
+      "path": "patches/0242-sound-review-stays.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "5fa60a0eb2ee244dca7f24938b5f24e5db39c4baa6aa2368f2ddcbe5d915139f"
+    },
+    {
+      "path": "patches/0243-timeline-tools-alone.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0c88bbac9395ad0356938e8be372d9f81e4ff674463702d56124ff6d496db537"
+    },
+    {
+      "path": "patches/0244-names-own-scroll.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "b51ee9767b2761329df5be360f0d07185066c7b86e79a0116a377240ecb8ea63"
+    },
+    {
+      "path": "patches/0245-layouts-of-another-look.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0bbf1d62719bc0093ad3397f0b63b604945959273496987724cfcd8d705c030f"
+    },
+    {
+      "path": "patches/0246-audition-stops-unseen.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "bfeb25fccb93703a04c0c7679833d8b76b928876f4a36bf97cc56a61c0e464e1"
+    },
+    {
+      "path": "patches/0247-own-section-keys.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0f573306db7cdb96c334fc510dcde88c3c30c548567d5a6a6ec0c063133346c0"
+    },
+    {
+      "path": "patches/0248-heights-of-another-look.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "97e6ab381d1e48a819af62b446388c4d9f704f7ca41165c8a79991deca12eb3e"
     }
   ],
-  "sourceSha256": "b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a"
+  "sourceSha256": "cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab"
 }
