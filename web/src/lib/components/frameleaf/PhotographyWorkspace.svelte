@@ -872,8 +872,9 @@
     const gone = !!last && untrack(() => workspace.shoots.every(({ id }) => id !== last));
     shown = here;
     untrack(() => writing++);
-    const done = () => writing--;
-    void goto(`${Route.photography()}${here && `?${here}`}`, { reset: false, replace: gone }).then(done, done);
+    void goto(`${Route.photography()}${here && `?${here}`}`, { reset: false, replace: gone })
+      .catch(() => {})
+      .finally(() => writing--);
   });
   // Back, Forward and a notification: the page follows the address. Not while this page's own is still on its way.
   $effect(() => {
