@@ -350,7 +350,12 @@ const resolveNamedJobOptions = (item: JobItem): QueueOptions | null => {
     }
     case JobName.ContentCredentialsBackfill: {
       return {
-        deduplication: { id: JobName.ContentCredentialsBackfill, keepLastIfActive: true },
+        deduplication: {
+          id: item.data?.cameraDetails
+            ? `${JobName.ContentCredentialsBackfill}:camera-details`
+            : JobName.ContentCredentialsBackfill,
+          keepLastIfActive: true,
+        },
         ...(item.data?.delay ? { delay: item.data.delay } : {}),
       };
     }

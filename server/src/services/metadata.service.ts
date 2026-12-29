@@ -11,8 +11,12 @@ import type { SystemConfig } from 'src/dtos/config.dto.js';
 import type { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import type { AssetRepository } from 'src/repositories/asset.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { CameraDetailsCandidate, CameraDetailsRead } from 'src/repositories/internal/camera-details.js';
 import type { JobOf, SystemMetadata } from 'src/types.js';
 import {
+  CAMERA_DETAILS_PAUSED_DELAY_MS,
+  CAMERA_DETAILS_PAUSE_MS,
+  CAMERA_DETAILS_SLICE,
   COMMUNITY_MATCH_SLICE,
   CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS,
   CONTENT_CREDENTIALS_BACKFILL_SLICE,
@@ -65,7 +69,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { getAssetFiles } from 'src/utils/asset.util.js';
 import { AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
 import { resolveCameraIdentification } from 'src/utils/camera-identification.js';
-import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, captureDetails } from 'src/utils/capture-details.js';
+import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, SAME_POSITION_DEGREES, captureDetails } from 'src/utils/capture-details.js';
 import {
   CONTENT_CREDENTIALS_READ_VERSION,
   contentCredentialsMimeType,
@@ -77,13 +81,14 @@ import { isFireworksPng } from 'src/utils/design-preview.js';
 import { DJI_SRT_READ_BYTES, getDjiSrtCandidates, parseDjiSrtLocation } from 'src/utils/dji-srt.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { boxIou, fractionBox, normalizedBox } from 'src/utils/face-anchor.js';
-import { rewriteThroughPlainCopy, withPlainCopy } from 'src/utils/locked-read.js';
+import { isLockedPath, rewriteThroughPlainCopy, withPlainCopy } from 'src/utils/locked-read.js';
 import { isLockedRow } from 'src/utils/locked.js';
 import { isUndecodableError } from 'src/utils/media-decode.js';
 import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { detectMediaKinds } from 'src/utils/media-kinds.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { isFaceImportEnabled } from 'src/utils/misc.js';
+import { nightWork } from 'src/utils/night-work.js';
 import { isHeavyWorkWindow, nextOvernightStart } from 'src/utils/overnight.js';
 import { photoGpsAccuracy } from 'src/utils/photo-locations.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -309,6 +314,7 @@ export class MetadataService extends BaseService {
 
       await this.queuePlaceNameBackfill();
       await this.queueContentCredentialsBackfill();
+      await this.queueCameraDetails();
 
       this.logger.log('Initialized local reverse geocoder');
     } catch (error: Error | any) {
@@ -384,7 +390,7 @@ export class MetadataService extends BaseService {
    * Returns milliseconds until the next overnight window when quiet hours hold low-priority backfill
    * work, `-1` when no schedule exists, or `null` when backfill may execute immediately.
    */
-  private async contentCredentialsQuietHoursDelayMs(): Promise<number | null> {
+  private async quietHoursDelayMs(): Promise<number | null> {
     const config = await this.getConfig({ withCache: true });
     const quietHours =
       config.nightlyTasks.quietHours && this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing;
@@ -408,7 +414,13 @@ export class MetadataService extends BaseService {
    * honouring quiet hours before every candidate and keeping unreadable/offline files for nightly retry.
    */
   @OnJob({ name: JobName.ContentCredentialsBackfill, queue: QueueName.BackgroundTask })
-  async handleContentCredentialsBackfill(): Promise<JobStatus> {
+  async handleContentCredentialsBackfill({
+    cameraDetails,
+  }: JobOf<JobName.ContentCredentialsBackfill> = {}): Promise<JobStatus> {
+    if (cameraDetails) {
+      // FL-2502: the same kind of work, so it shares the job: a job name of its own needs a schema catalog change
+      return this.fillCameraDetails();
+    }
     const repository = this.contentCredentialRepository;
     if (!repository) {
       return JobStatus.Skipped;
@@ -433,7 +445,7 @@ export class MetadataService extends BaseService {
 
     const pausedForQuietHours = async (): Promise<boolean> => {
       jobSignal()?.throwIfAborted();
-      const delay = await this.contentCredentialsQuietHoursDelayMs();
+      const delay = await this.quietHoursDelayMs();
       if (delay === null) {
         return false;
       }
@@ -532,6 +544,121 @@ export class MetadataService extends BaseService {
       }
 
       await sleep(CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS);
+    }
+  }
+
+  private async queueCameraDetails(delay?: number): Promise<void> {
+    const pass = await this.assetJobRepository.getCameraDetailsPass();
+    if (pass?.done && !(await this.assetJobRepository.hasCameraDetailsRetries(pass.since))) {
+      return;
+    }
+    await this.jobRepository.queue({
+      name: JobName.ContentCredentialsBackfill,
+      data: { cameraDetails: true, ...(delay && { delay }) },
+    });
+  }
+
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyCameraDetails(): Promise<void> {
+    // not part of the night's tidy-up, which waits for the work it started
+    await nightWork.exit(() => this.queueCameraDetails());
+  }
+
+  /** How long the pass must wait before it reads another file (-1: until it is asked for again), or null to go on. */
+  private async cameraDetailsDelayMs(): Promise<number | null> {
+    // the queue this runs in cannot be paused; reading metadata can, by itself or with everything else
+    if (await this.jobRepository.isPaused(QueueName.MetadataExtraction)) {
+      return CAMERA_DETAILS_PAUSED_DELAY_MS;
+    }
+    return this.quietHoursDelayMs();
+  }
+
+  private async deferCameraDetails(delay: number): Promise<JobStatus> {
+    if (delay > 0) {
+      await this.queueCameraDetails(delay);
+    }
+    return JobStatus.Skipped;
+  }
+
+  /**
+   * FL-2502: before 1.4.14 the scan of an uploaded photo left altitude, direction and fourteen camera details out of
+   * its row. This reads those files once more, one at a time in quiet hours, and writes only what is missing. A photo
+   * is behind the cursor once it was looked at, whether its file had details or not; only a file that could not be
+   * read is tried again, on a later night.
+   */
+  private async fillCameraDetails(): Promise<JobStatus> {
+    const { since, ...pass } =
+      (await this.assetJobRepository.getCameraDetailsPass()) ??
+      (await this.assetJobRepository.startCameraDetailsPass());
+    let retries = pass.done;
+    let afterId = pass.done ? null : pass.afterId;
+
+    for (;;) {
+      let delay = await this.cameraDetailsDelayMs();
+      if (delay !== null) {
+        return this.deferCameraDetails(delay);
+      }
+      const slice = await this.assetJobRepository.getCameraDetailsSlice({
+        since,
+        afterId,
+        retries,
+        limit: CAMERA_DETAILS_SLICE,
+      });
+      const reads: CameraDetailsRead[] = [];
+      for (const candidate of slice) {
+        jobSignal()?.throwIfAborted();
+        delay = await this.cameraDetailsDelayMs();
+        if (delay !== null) {
+          break;
+        }
+        reads.push(await this.readCameraDetails(candidate));
+        afterId = candidate.id;
+        advanceJobProgress(1);
+      }
+      // a restart before this reads the slice once more: a stopped job may not write any longer
+      const isLast = reads.length === slice.length && slice.length < CAMERA_DETAILS_SLICE;
+      await this.assetJobRepository.saveCameraDetails(reads, retries ? undefined : { afterId, done: isLast });
+
+      if (delay !== null) {
+        return this.deferCameraDetails(delay);
+      }
+      if (slice.length < CAMERA_DETAILS_SLICE) {
+        if (retries) {
+          return JobStatus.Success;
+        }
+        retries = true;
+        afterId = null;
+        continue;
+      }
+      await sleep(CAMERA_DETAILS_PAUSE_MS);
+    }
+  }
+
+  private async readCameraDetails(candidate: CameraDetailsCandidate): Promise<CameraDetailsRead> {
+    const { id, originalPath, checksum, sidecarPath, isAway } = candidate;
+    const source = { id, originalPath, checksum };
+    // an encrypted Locked file is not opened for this: it is read when it has left Locked
+    if (isAway || (await isLockedPath(originalPath))) {
+      return { ...source, result: 'away' };
+    }
+    try {
+      const fileTags = await this.metadataRepository.readTags(originalPath, { embeddedTracks: false });
+      const sidecarTags =
+        sidecarPath && !(await isLockedPath(sidecarPath))
+          ? await this.metadataRepository.readTags(sidecarPath).catch(() => null)
+          : null;
+      const details = captureDetails({ ...fileTags, ...sidecarTags } as Record<string, unknown>);
+      if (sidecarTags && this.hasGeo(sidecarTags) && !this.isSamePosition(sidecarTags, fileTags)) {
+        const { altitude, imageDirection } = captureDetails(fileTags as Record<string, unknown>);
+        Object.assign(details, { altitude, imageDirection });
+      }
+      const position = this.hasGeo(fileTags)
+        ? { latitude: Number(fileTags.GPSLatitude), longitude: Number(fileTags.GPSLongitude) }
+        : null;
+      return { ...source, result: 'read', details, position };
+    } catch {
+      const isThere = await this.storageRepository.checkFileExists(originalPath, constants.R_OK);
+      return { ...source, result: isThere ? 'unreadable' : 'away' };
     }
   }
 
@@ -2377,9 +2504,10 @@ export class MetadataService extends BaseService {
     return !Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0);
   }
 
-  /** Within about a metre: a sidecar keeps fewer decimals than the database. */
   private isSamePosition(a: ImmichTags, b: ImmichTags) {
-    return (['GPSLatitude', 'GPSLongitude'] as const).every((tag) => Math.abs(Number(a[tag]) - Number(b[tag])) < 1e-5);
+    return (['GPSLatitude', 'GPSLongitude'] as const).every(
+      (tag) => Math.abs(Number(a[tag]) - Number(b[tag])) < SAME_POSITION_DEGREES,
+    );
   }
 
   private getAutoStackId(tags: ImmichTags | null): string | null {

@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Frameleaf Cloud 백업 확인 예정 여부 점검",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Frameleaf Cloud로 사진 설명 생성",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Frameleaf Cloud로 스마트 검색 준비 및 얼굴 찾기",
+  "frameleaf_jobs_name_content_credentials_backfill": "사진 파일에서 누락된 세부 정보 읽기",
   "frameleaf_jobs_name_database_backup": "데이터베이스 백업",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "중복 정리 완료",
   "frameleaf_jobs_name_facial_recognition": "얼굴 인식",

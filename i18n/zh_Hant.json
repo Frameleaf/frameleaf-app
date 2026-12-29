@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "檢查是否該進行 Frameleaf Cloud 備份驗證",
   "frameleaf_jobs_name_cloud_ml_description_batch": "使用 Frameleaf Cloud 產生相片描述",
   "frameleaf_jobs_name_cloud_ml_library_batch": "使用 Frameleaf Cloud 準備智慧搜尋並尋找人臉",
+  "frameleaf_jobs_name_content_credentials_backfill": "從相片檔案讀取缺少的詳細資料",
   "frameleaf_jobs_name_database_backup": "備份資料庫",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "完成重複項目清理",
   "frameleaf_jobs_name_facial_recognition": "辨識人臉",

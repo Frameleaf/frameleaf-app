@@ -249,6 +249,27 @@ describe('MetadataService', () => {
     beforeEach(() => {
       mocks.map.init.mockResolvedValue(false);
       mocks.map.installLandmarkIcons.mockResolvedValue(false);
+      mocks.assetJob.getCameraDetailsPass.mockResolvedValue({ since: '2026-12-28', afterId: null, done: true });
+      mocks.assetJob.hasCameraDetailsRetries.mockResolvedValue(false);
+    });
+
+    it.each([
+      ['on the first start', undefined, false, 1],
+      ['after a stop in the middle', { since: '2026-12-28', afterId: 'asset-1', done: false }, false, 1],
+      ['for files that could not be read', { since: '2026-12-28', afterId: null, done: true }, true, 1],
+      ['not once it is done', { since: '2026-12-28', afterId: null, done: true }, false, 0],
+    ])('queues the camera details pass %s (FL-2502)', async (_name, pass, hasRetries, times) => {
+      mocks.assetJob.getCameraDetailsPass.mockResolvedValue(pass);
+      mocks.assetJob.hasCameraDetailsRetries.mockResolvedValue(hasRetries);
+
+      await sut.onBootstrap();
+
+      const queued = mocks.job.queue.mock.calls.filter(([{ name }]) => name === JobName.ContentCredentialsBackfill);
+      expect(queued).toEqual(
+        Array.from({ length: times }, () => [
+          { name: JobName.ContentCredentialsBackfill, data: { cameraDetails: true } },
+        ]),
+      );
     });
 
     it('pauses and resumes queues around map initialization and queues landmark inference', async () => {

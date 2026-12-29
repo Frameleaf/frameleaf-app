@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "چیک کریں کہ آیا Frameleaf Cloud بیک اپ کی توثیق واجب ہے",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Frameleaf Cloud کے ساتھ تصاویر کی تفصیل لکھیں",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Frameleaf Cloud کے ساتھ سمارٹ تلاش تیار کریں اور چہرے تلاش کریں",
+  "frameleaf_jobs_name_content_credentials_backfill": "تصویری فائلوں سے رہ جانے والی تفصیلات پڑھیں",
   "frameleaf_jobs_name_database_backup": "ڈیٹا بیس کا بیک اپ لیں",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "ڈپلیکیٹ کی صفائی مکمل کریں",
   "frameleaf_jobs_name_facial_recognition": "چہرہ پہچانیں",

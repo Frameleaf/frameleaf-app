@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "بررسی فرا رسیدن زمان تأیید نسخه پشتیبان Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_description_batch": "توصیف عکس‌ها با Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "آماده‌سازی جستجوی هوشمند و یافتن چهره‌ها با Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "خواندن جزئیات جاافتاده از فایل‌های عکس",
   "frameleaf_jobs_name_database_backup": "پشتیبان‌گیری از پایگاه داده",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "پایان پاک‌سازی موارد تکراری",
   "frameleaf_jobs_name_facial_recognition": "شناسایی یک چهره",

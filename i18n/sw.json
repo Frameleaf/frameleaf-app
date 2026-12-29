@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Kagua kama uthibitishaji wa nakala rudufu ya Frameleaf Cloud umefika muda",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Eleza picha kwa kutumia Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Andaa utafutaji mahiri na utafute nyuso kwa kutumia Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "Soma maelezo yanayokosekana kutoka faili za picha",
   "frameleaf_jobs_name_database_backup": "Hifadhi nakala ya hifadhidata",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "Kamilisha usafishaji wa nakala zinazojirudia",
   "frameleaf_jobs_name_facial_recognition": "Tambua uso",

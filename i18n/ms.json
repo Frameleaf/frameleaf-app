@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Semak sama ada pengesahan sandaran Frameleaf Cloud perlu dijalankan",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Huraikan foto dengan Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Sediakan carian pintar dan cari wajah dengan Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "Baca butiran yang tiada daripada fail foto",
   "frameleaf_jobs_name_database_backup": "Sandarkan pangkalan data",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "Selesaikan pembersihan pendua",
   "frameleaf_jobs_name_facial_recognition": "Cam wajah",

@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Comprobar si toca una verificación de la copia en la nube de Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Describir fotos con Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Preparar la búsqueda inteligente y buscar caras con Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "Leer los detalles que faltan en los archivos de fotos",
   "frameleaf_jobs_name_database_backup": "Hacer copia de seguridad de la base de datos",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "Terminar la limpieza de duplicados",
   "frameleaf_jobs_name_facial_recognition": "Reconocer una cara",

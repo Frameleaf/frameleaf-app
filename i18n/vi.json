@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Kiểm tra xem đã đến hạn xác minh bản sao lưu Frameleaf Cloud chưa",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Mô tả ảnh bằng Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Chuẩn bị tìm kiếm thông minh và tìm khuôn mặt bằng Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "Đọc các chi tiết còn thiếu từ tệp ảnh",
   "frameleaf_jobs_name_database_backup": "Sao lưu cơ sở dữ liệu",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "Hoàn tất dọn dẹp mục trùng lặp",
   "frameleaf_jobs_name_facial_recognition": "Nhận diện khuôn mặt",

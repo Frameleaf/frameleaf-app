@@ -13586,6 +13586,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Frameleaf Cloud காப்புப்பிரதி சரிபார்ப்பு நிலுவையில் உள்ளதா எனச் சரிபார்",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Frameleaf Cloud மூலம் புகைப்படங்களை விவரி",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Frameleaf Cloud மூலம் ஸ்மார்ட் தேடலைத் தயார் செய்து முகங்களைக் கண்டறி",
+  "frameleaf_jobs_name_content_credentials_backfill": "புகைப்படக் கோப்புகளிலிருந்து விடுபட்ட விவரங்களைப் படி",
   "frameleaf_jobs_name_database_backup": "தரவுத்தளத்தைக் காப்புப்பிரதி எடு",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "நகல் சுத்திகரிப்பை முடி",
   "frameleaf_jobs_name_facial_recognition": "முகத்தை அடையாளம் காண்",
