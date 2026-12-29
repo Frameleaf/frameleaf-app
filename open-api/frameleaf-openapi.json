@@ -24544,7 +24544,7 @@
     },
     "/assets/{id}/note": {
       "get": {
-        "description": "Only the owner of the asset can read its note. It is never part of any other answer, and never written into the file or its sidecar.",
+        "description": "Only the owner of the asset can read its note, signed in: API keys and connected apps cannot, whatever their permissions. It is never part of any other answer, and never written into the file or its sidecar.",
         "operationId": "getAssetNote",
         "parameters": [
           {
@@ -24576,9 +24576,6 @@
           },
           {
             "cookie": []
-          },
-          {
-            "api_key": []
           }
         ],
         "summary": "Read your private note on an asset",
@@ -24594,7 +24591,7 @@
         "x-frameleaf-permission": "asset.read"
       },
       "put": {
-        "description": "Only the owner of the asset can write its note. An empty note removes it.",
+        "description": "Only the owner of the asset can write its note, signed in: API keys and connected apps cannot, whatever their permissions. An empty note removes it. With `from`, a note that was changed in the meantime is left as it is and the answer is 409.",
         "operationId": "updateAssetNote",
         "parameters": [
           {
@@ -24612,7 +24609,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AssetNoteDto"
+                "$ref": "#/components/schemas/AssetNoteUpdateDto"
               }
             }
           },
@@ -24629,9 +24626,6 @@
           },
           {
             "cookie": []
-          },
-          {
-            "api_key": []
           }
         ],
         "summary": "Write your private note on an asset",
@@ -110872,8 +110866,23 @@
       "AssetNoteDto": {
         "properties": {
           "note": {
-            "description": "The note; empty when there is none, or to remove it",
-            "maxLength": 100000,
+            "description": "The note; empty when there is none",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "AssetNoteUpdateDto": {
+        "properties": {
+          "from": {
+            "description": "The note this one was made from. When the note is another by now, nothing is saved (409)",
+            "type": "string"
+          },
+          "note": {
+            "description": "The note; empty to remove it. At most 100,000 characters, or shorter than the note there is",
             "type": "string"
           }
         },

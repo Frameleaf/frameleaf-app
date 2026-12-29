@@ -79,6 +79,7 @@ import type {
   AssetMetadataResponseDto,
   AssetMetadataUpsertDto,
   AssetNoteDto,
+  AssetNoteUpdateDto,
   AssetOcrResponseDto,
   AssetPaletteDto,
   AssetResponseDto,
@@ -1669,15 +1670,15 @@ export function getAssetNote({
 
 /** Write your private note on an asset */
 export function updateAssetNote({
-  id, assetNoteDto,
+  id, assetNoteUpdateDto,
 }: {
   id: string;
-  assetNoteDto: AssetNoteDto;
+  assetNoteUpdateDto: AssetNoteUpdateDto;
 }, opts?: RequestOpts) {
   return unwrap(fetchText(`/assets/${encodeURIComponent(id)}/note`, jsonRequest({
     ...opts,
     method: "PUT",
-    body: assetNoteDto,
+    body: assetNoteUpdateDto,
   })));
 }
 
