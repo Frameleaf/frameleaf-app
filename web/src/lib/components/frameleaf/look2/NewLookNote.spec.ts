@@ -4,9 +4,11 @@ import NewLookNote from './NewLookNote.svelte';
 
 describe('NewLookNote (FL-2499)', () => {
   const set = vi.spyOn(look, 'set');
+  const dismiss = vi.spyOn(look, 'dismissNote');
 
   beforeEach(() => {
     set.mockReset().mockResolvedValue();
+    dismiss.mockReset().mockResolvedValue();
     render(NewLookNote);
   });
 
@@ -18,7 +20,6 @@ describe('NewLookNote (FL-2499)', () => {
 
   it.each([
     ['frameleaf_look_note_keep', 'v2'],
-    ['close', 'v2'],
     ['frameleaf_look_use_classic', 'classic'],
   ])('%s saves one choice', async (name, design) => {
     await fireEvent.click(screen.getByRole('button', { name }));
@@ -26,9 +27,13 @@ describe('NewLookNote (FL-2499)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('keeps the new look on Escape', async () => {
-    await fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
-    await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith({ design: 'v2' }));
+  it.each([
+    ['the close button', () => fireEvent.click(screen.getByRole('button', { name: 'close' }))],
+    ['Escape', () => fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))],
+  ])('takes %s for a dismissal, not for a choice', async (_, close) => {
+    await close();
+    await waitFor(() => expect(dismiss).toHaveBeenCalledOnce());
+    expect(set).not.toHaveBeenCalled();
   });
 });
 

@@ -22,6 +22,6 @@ The choice belongs to your account, so your other browsers follow it the next ti
 
 ## The note after the update
 
-Accounts from before the update see a short note the first time they open Frameleaf 2.0. It offers to keep the new look or to use the classic one. Each account sees it once, whichever answer it gives. Closing the note keeps the new look.
+Accounts from before the update see a short note the first time they open Frameleaf 2.0. It offers to keep the new look or to use the classic one. Each account sees it once, whichever answer it gives. Closing the note without an answer leaves the look as it is.
 
-People who open a link you shared never see the note, and neither do accounts that were made after the update.
+People who open a link you shared never see the note, and neither do accounts you add or register after the update. The exception is accounts that a library import creates: they see the note once, although they are new on this server.

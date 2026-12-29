@@ -90,6 +90,16 @@ export class LookStore {
     return this.#account() && this.isV2 && !this.#unsaved.design && authManager.preferences.look?.noteSeen === false;
   }
 
+  /**
+   * The note was closed without an answer. Another tab or device may have answered meanwhile, so read the account
+   * again and mark the note as seen only when it is still due. When that read fails the note comes once more.
+   */
+  async dismissNote() {
+    if ((await authManager.refreshPreferences()) && this.noteDue) {
+      await this.set({ design: LookDesign.V2 });
+    }
+  }
+
   /** The workspaces this account has opened; they join the Everyday menu. */
   get used(): LookWorkspace[] {
     return this.#saved().used;

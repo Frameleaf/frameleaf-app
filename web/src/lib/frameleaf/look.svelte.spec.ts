@@ -96,6 +96,31 @@ describe('LookStore (FL-2480)', () => {
       expect(new LookStore().noteDue).toBe(true);
     });
 
+    it('marks a note that was only closed as seen while it is still due', async () => {
+      sdkMock.getMyPreferences.mockResolvedValueOnce(preferences);
+      await new LookStore().dismissNote();
+      expect(sdkMock.updateMyPreferences).toHaveBeenCalledExactlyOnceWith({
+        userPreferencesUpdateDto: { look: { design: LookDesign.V2 } },
+      });
+    });
+
+    it('follows the classic look chosen elsewhere meanwhile, and saves nothing', async () => {
+      const store = new LookStore();
+      sdkMock.getMyPreferences.mockResolvedValueOnce(account({ design: LookDesign.Classic, noteSeen: true }));
+      await store.dismissNote();
+      expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
+      expect(store.isV2).toBe(false);
+      expect(store.noteDue).toBe(false);
+    });
+
+    it('saves nothing when the account cannot be read again', async () => {
+      const store = new LookStore();
+      sdkMock.getMyPreferences.mockRejectedValueOnce(new Error('offline'));
+      await store.dismissNote();
+      expect(sdkMock.updateMyPreferences).not.toHaveBeenCalled();
+      expect(store.noteDue).toBe(true);
+    });
+
     it('is never due signed out, on a shared link, in the classic look, or once seen', () => {
       const store = new LookStore();
       signedIn = false;

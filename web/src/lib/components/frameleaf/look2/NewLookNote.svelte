@@ -7,10 +7,10 @@
 
   /**
    * FL-2499 (prototype `Look2.jsx`, `NewLookNote`): told once to each account from before 2.0 became the default.
-   * Closing it any other way keeps the new look, and saving a look is what marks the note as seen.
+   * Only the two buttons are an answer; saving a look is what marks the note as seen.
    */
   let open = $state(true);
-  let design = LookDesign.V2;
+  let design: LookDesign | undefined;
 
   const choose = (choice: LookDesign) => {
     design = choice;
@@ -22,7 +22,7 @@
   bind:open
   title={$t('frameleaf_look_note_title')}
   closeLabel={$t('close')}
-  onClosed={() => look.set({ design })}
+  onClosed={() => (design ? look.set({ design }) : look.dismissNote())}
 >
   <div class="note">
     <p>{$t(look.isAdvanced ? 'frameleaf_look_note_advanced' : 'frameleaf_look_note_everyday')}</p>

@@ -51,6 +51,16 @@ describe('inactive imported-account creation', () => {
       value: { look: { noteSeen: true } },
     });
   });
+  it('still creates the account when the note cannot be marked as seen', async () => {
+    const { sut, mocks } = newTestService(BaseService);
+    const user = UserFactory.create({ isAdmin: true });
+    mocks.clusterGroup.create.mockResolvedValue(ClusterGroupFactory.create({ id: user.clusterGroupId }));
+    mocks.user.create.mockResolvedValue(user);
+    mocks.user.upsertMetadata.mockRejectedValue(new Error('connection lost'));
+    await expect(sut.createUser({ name: user.name, email: user.email, isAdmin: true })).resolves.toBe(user);
+    expect(mocks.logger.warn).toHaveBeenCalledOnce();
+    expect(mocks.event.emit).toHaveBeenCalledWith('UserCreate', user);
+  });
   it('refuses an email collision instead of adopting an existing account', async () => {
     const { sut, mocks } = newTestService(BaseService);
     const existing = UserFactory.create();
