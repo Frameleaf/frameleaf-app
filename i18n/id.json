@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Tidak diketahui",
   "frameleaf_content_credentials_valid_description": "Tanda tangannya valid, dan file ini tidak berubah sejak ditandatangani.",
   "frameleaf_content_credentials_valid_title": "Ditandatangani dan tidak berubah",
+  "frameleaf_copy_picture_unsupported": "Browser ini tidak dapat menyalin gambar",
   "frameleaf_cp_backfill_estimate_help": "Menghitung foto yang belum memiliki deskripsi dan menghitung biayanya sebelum apa pun dikirim.",
   "frameleaf_cp_backfill_estimate_row": "Foto tanpa deskripsi",
   "frameleaf_cp_change_where": "Ubah lokasi tugas dijalankan",

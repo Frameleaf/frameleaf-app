@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "未知",
   "frameleaf_content_credentials_valid_description": "签名验证通过，且自签名以来此文件未被修改。",
   "frameleaf_content_credentials_valid_title": "已签名且未更改",
+  "frameleaf_copy_picture_unsupported": "此浏览器无法复制图片",
   "frameleaf_cp_backfill_estimate_help": "统计尚无描述的照片数量，并在发送任何内容前估算费用。",
   "frameleaf_cp_backfill_estimate_row": "尚无描述的照片",
   "frameleaf_cp_change_where": "更改任务运行位置",

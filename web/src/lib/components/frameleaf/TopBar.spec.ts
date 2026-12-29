@@ -86,6 +86,25 @@ it('gives the focus back to the menu button when the menu closes', async () => {
   expect(button).toHaveFocus();
 });
 
+it('does not show the menu button’s name again once a link in the menu was followed', async () => {
+  sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
+  render(TopBarTestHarness, { hasRail: true });
+  const button = screen.getByRole('button', { name: en.main_menu });
+  for (let step = 0; step < 10 && document.activeElement !== button; step++) {
+    await userEvent.tab();
+  }
+  expect(button).toHaveFocus();
+  await waitFor(() => expect(document.querySelector('.tooltip-content')).toBeInTheDocument());
+
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(document.querySelector('.tooltip-content')).toBeNull());
+  button.blur();
+  sidebarStore.reset();
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.querySelector('.tooltip-content')).toBeNull();
+});
+
 it('loads the notifications panel when the bell is first pressed (FL-2116)', async () => {
   sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
   render(TopBarTestHarness);

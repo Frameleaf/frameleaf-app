@@ -222,6 +222,9 @@
       <div class="fw3-name">
         <strong>{name}</strong>
         <small>{$t(`frameleaf_work_feature_${row.feature.id}_does` as Translations)}</small>
+        {#if canPause && row.cannotPause && row.state !== 'idle'}
+          <small>{$t('frameleaf_jobs_pause_unavailable')}</small>
+        {/if}
         <details>
           <summary>{$t('frameleaf_activity_work_technical')}</summary>
           {#if tasks.length > 0}
@@ -265,7 +268,7 @@
         {/if}
       </div>
       {#if canPause && row.state !== 'idle' && pausable(row.feature)}
-        <span class="fw3-end" title={row.cannotPause ? $t('frameleaf_jobs_pause_unavailable') : undefined}>
+        <span class="fw3-end">
           <IconButton
             variant="default"
             disabled={busy || row.cannotPause}

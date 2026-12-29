@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "نامعلوم",
   "frameleaf_content_credentials_valid_description": "دستخط درست ہیں، اور دستخط کیے جانے کے بعد سے فائل تبدیل نہیں ہوئی ہے۔",
   "frameleaf_content_credentials_valid_title": "دستخط شدہ اور غیر تبدیل شدہ",
+  "frameleaf_copy_picture_unsupported": "یہ براؤزر تصویریں کاپی نہیں کر سکتا",
   "frameleaf_cp_backfill_estimate_help": "کوئی بھی چیز بھیجنے سے پہلے ان تصاویر کو گنتا ہے جن کی ابھی تک کوئی تفصیل نہیں ہے اور ان کی قیمت کا حساب لگاتا ہے۔",
   "frameleaf_cp_backfill_estimate_row": "تفصیل کے بغیر تصاویر",
   "frameleaf_cp_change_where": "کام چلنے کی جگہ تبدیل کریں",

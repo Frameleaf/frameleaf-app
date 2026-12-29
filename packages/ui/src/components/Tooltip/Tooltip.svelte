@@ -37,6 +37,13 @@
 
   listen();
 
+  // Without a text nothing closes it, so it would show again by itself with the next one.
+  $effect(() => {
+    if (!text) {
+      open = false;
+    }
+  });
+
   const keyboardFocusOnly = (props: Record<string, unknown>) => {
     const onfocus = props.onfocus as ((event: FocusEvent) => void) | undefined;
     return {
@@ -58,16 +65,15 @@
         {@render trigger({ props: keyboardFocusOnly(props) })}
       {/snippet}
     </Tooltip.Trigger>
-    {#if text}
-      <Tooltip.Portal>
-        <Tooltip.Content
-          sideOffset={8}
-          class="tooltip-content bg-light-800 text-light {zIndex.Tooltip} rounded-lg px-3.5 py-2 text-xs shadow-lg"
-        >
-          {text}
-        </Tooltip.Content>
-      </Tooltip.Portal>
-    {/if}
+    <Tooltip.Portal>
+      <Tooltip.Content
+        sideOffset={8}
+        hidden={!text}
+        class="tooltip-content bg-light-800 text-light {zIndex.Tooltip} rounded-lg px-3.5 py-2 text-xs shadow-lg"
+      >
+        {text}
+      </Tooltip.Content>
+    </Tooltip.Portal>
   </Tooltip.Root>
 {:else}
   {@render trigger({ props: {} })}

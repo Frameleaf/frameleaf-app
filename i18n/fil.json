@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Hindi alam",
   "frameleaf_content_credentials_valid_description": "Tugma ang lagda, at hindi nagbago ang file mula nang lagdaan ito.",
   "frameleaf_content_credentials_valid_title": "Nilagdaan at hindi nagbago",
+  "frameleaf_copy_picture_unsupported": "Hindi makakopya ng mga larawan ang browser na ito",
   "frameleaf_cp_backfill_estimate_help": "Binibilang ang mga larawang wala pang paglalarawan at kinakalkula ang presyo ng mga ito bago may ipadala.",
   "frameleaf_cp_backfill_estimate_row": "Mga larawang walang paglalarawan",
   "frameleaf_cp_change_where": "Baguhin kung saan tumatakbo ang gawain",

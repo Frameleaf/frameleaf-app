@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Nieznane",
   "frameleaf_content_credentials_valid_description": "Podpis jest prawidłowy, a plik nie zmienił się od czasu podpisania.",
   "frameleaf_content_credentials_valid_title": "Podpisano i nie zmieniono",
+  "frameleaf_copy_picture_unsupported": "Ta przeglądarka nie może kopiować obrazów",
   "frameleaf_cp_backfill_estimate_help": "Zlicza zdjęcia bez opisu i wycenia je, zanim cokolwiek zostanie wysłane.",
   "frameleaf_cp_backfill_estimate_row": "Zdjęcia bez opisu",
   "frameleaf_cp_change_where": "Zmień, gdzie działa praca",

@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Unknown",
   "frameleaf_content_credentials_valid_description": "The signature checks out, and the file hasn’t changed since it was signed.",
   "frameleaf_content_credentials_valid_title": "Signed and unchanged",
+  "frameleaf_copy_picture_unsupported": "This browser can’t copy pictures",
   "frameleaf_cp_backfill_estimate_help": "Counts the photos with no description yet and prices them before anything is sent.",
   "frameleaf_cp_backfill_estimate_row": "Photos without a description",
   "frameleaf_cp_change_where": "Change where work runs",

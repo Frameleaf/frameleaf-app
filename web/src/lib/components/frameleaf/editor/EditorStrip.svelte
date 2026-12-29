@@ -43,6 +43,12 @@
     return () => document.documentElement.classList.remove('fl2-has-strip');
   });
 
+  let height = $state(0);
+  $effect(() => {
+    document.documentElement.style.setProperty('--fl2-strip-height', `${height}px`);
+    return () => document.documentElement.style.removeProperty('--fl2-strip-height');
+  });
+
   let strip = $state<HTMLElement>();
   $effect(() => {
     // the list grows as months load around the open photo
@@ -71,7 +77,7 @@
     (picked = picked.includes(id) ? picked.filter((item) => item !== id) : [...picked, id]);
 </script>
 
-<div class="fl2-strip">
+<div class="fl2-strip" bind:offsetHeight={height}>
   {#if picked.length > 0 && onSync}
     <div class="fl2-strip-sync">
       <button type="button" class="ed-text-button" onclick={() => (picked = [])}>{$t('clear')}</button>

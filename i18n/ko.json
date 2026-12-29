@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "알 수 없음",
   "frameleaf_content_credentials_valid_description": "서명이 유효하며, 서명 이후 파일이 변경되지 않았습니다.",
   "frameleaf_content_credentials_valid_title": "서명됨 · 변경 없음",
+  "frameleaf_copy_picture_unsupported": "이 브라우저에서는 이미지를 복사할 수 없습니다",
   "frameleaf_cp_backfill_estimate_help": "아직 설명이 없는 사진 수를 세고, 데이터를 전송하기 전에 비용을 계산합니다.",
   "frameleaf_cp_backfill_estimate_row": "설명이 없는 사진",
   "frameleaf_cp_change_where": "작업 실행 위치 변경",

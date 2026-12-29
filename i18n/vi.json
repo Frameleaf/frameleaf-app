@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Không xác định",
   "frameleaf_content_credentials_valid_description": "Chữ ký hợp lệ và tệp không thay đổi kể từ khi được ký.",
   "frameleaf_content_credentials_valid_title": "Đã ký và không thay đổi",
+  "frameleaf_copy_picture_unsupported": "Trình duyệt này không thể sao chép ảnh",
   "frameleaf_cp_backfill_estimate_help": "Đếm số ảnh chưa có mô tả và tính chi phí trước khi gửi bất kỳ dữ liệu nào.",
   "frameleaf_cp_backfill_estimate_row": "Ảnh chưa có mô tả",
   "frameleaf_cp_change_where": "Thay đổi nơi chạy tác vụ",

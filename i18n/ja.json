@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "不明",
   "frameleaf_content_credentials_valid_description": "署名は有効で、署名後にファイルは変更されていません。",
   "frameleaf_content_credentials_valid_title": "署名済み・変更なし",
+  "frameleaf_copy_picture_unsupported": "このブラウザーでは画像をコピーできません",
   "frameleaf_cp_backfill_estimate_help": "まだ説明がない写真の枚数を数え、送信前に料金を見積もります。",
   "frameleaf_cp_backfill_estimate_row": "説明がない写真",
   "frameleaf_cp_change_where": "処理の実行先を変更",

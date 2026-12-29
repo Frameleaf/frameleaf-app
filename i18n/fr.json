@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Inconnu",
   "frameleaf_content_credentials_valid_description": "La signature est valide et le fichier n’a pas changé depuis sa signature.",
   "frameleaf_content_credentials_valid_title": "Signé et intact",
+  "frameleaf_copy_picture_unsupported": "Ce navigateur ne peut pas copier d’images",
   "frameleaf_cp_backfill_estimate_help": "Compte les photos sans description et calcule leur coût avant tout envoi.",
   "frameleaf_cp_backfill_estimate_row": "Photos sans description",
   "frameleaf_cp_change_where": "Changer le lieu d’exécution des tâches",

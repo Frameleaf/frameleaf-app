@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "अज्ञात",
   "frameleaf_content_credentials_valid_description": "हस्ताक्षर सही है, और हस्ताक्षरित होने के बाद से फ़ाइल नहीं बदली है।",
   "frameleaf_content_credentials_valid_title": "हस्ताक्षरित और अपरिवर्तित",
+  "frameleaf_copy_picture_unsupported": "यह ब्राउज़र तस्वीरें कॉपी नहीं कर सकता",
   "frameleaf_cp_backfill_estimate_help": "उन फ़ोटो की गिनती करता है जिनका अभी तक कोई विवरण नहीं है और कुछ भी भेजे जाने से पहले उनकी कीमत तय करता है।",
   "frameleaf_cp_backfill_estimate_row": "बिना विवरण वाली फ़ोटो",
   "frameleaf_cp_change_where": "बदलें कि काम कहाँ चलता है",

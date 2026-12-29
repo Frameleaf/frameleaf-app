@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "未知",
   "frameleaf_content_credentials_valid_description": "簽章驗證通過，且此檔案自簽署後未曾變更。",
   "frameleaf_content_credentials_valid_title": "已簽署且未經變更",
+  "frameleaf_copy_picture_unsupported": "此瀏覽器無法複製圖片",
   "frameleaf_cp_backfill_estimate_help": "在傳送任何資料前，先計算尚未有描述的相片數量並估算費用。",
   "frameleaf_cp_backfill_estimate_row": "沒有描述的相片",
   "frameleaf_cp_change_where": "變更工作執行位置",

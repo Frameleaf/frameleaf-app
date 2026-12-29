@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "نامشخص",
   "frameleaf_content_credentials_valid_description": "امضا معتبر است و فایل از زمان امضا شدن تغییر نکرده است.",
   "frameleaf_content_credentials_valid_title": "امضاشده و بدون تغییر",
+  "frameleaf_copy_picture_unsupported": "این مرورگر نمی‌تواند تصویرها را کپی کند",
   "frameleaf_cp_backfill_estimate_help": "پیش از ارسال هر چیزی، عکس‌هایی را که هنوز توصیفی ندارند می‌شمارد و هزینه آن‌ها را محاسبه می‌کند.",
   "frameleaf_cp_backfill_estimate_row": "عکس‌های بدون توصیف",
   "frameleaf_cp_change_where": "تغییر محل اجرای کار",

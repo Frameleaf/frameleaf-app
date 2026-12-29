@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "తెలియదు",
   "frameleaf_content_credentials_valid_description": "సంతకం సరైనదే, మరియు సంతకం చేసినప్పటి నుండి ఫైల్ మారలేదు.",
   "frameleaf_content_credentials_valid_title": "సంతకం చేయబడింది మరియు మార్చబడలేదు",
+  "frameleaf_copy_picture_unsupported": "ఈ బ్రౌజర్ చిత్రాలను కాపీ చేయలేదు",
   "frameleaf_cp_backfill_estimate_help": "ఇంకా వివరణ లేని ఫోటోలను లెక్కిస్తుంది మరియు ఏదైనా పంపడానికి ముందే వాటి ధరను అంచనా వేస్తుంది.",
   "frameleaf_cp_backfill_estimate_row": "వివరణ లేని ఫోటోలు",
   "frameleaf_cp_change_where": "పని ఎక్కడ అమలవుతుందో మార్చండి",

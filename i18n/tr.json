@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Bilinmiyor",
   "frameleaf_content_credentials_valid_description": "İmza geçerli ve dosya imzalandığından beri değişmemiş.",
   "frameleaf_content_credentials_valid_title": "İmzalı ve değişmemiş",
+  "frameleaf_copy_picture_unsupported": "Bu tarayıcı resimleri kopyalayamıyor",
   "frameleaf_cp_backfill_estimate_help": "Henüz açıklaması olmayan fotoğrafları sayar ve herhangi bir veri gönderilmeden önce fiyatlandırır.",
   "frameleaf_cp_backfill_estimate_row": "Açıklaması olmayan fotoğraflar",
   "frameleaf_cp_change_where": "İşin nerede çalışacağını değiştir",

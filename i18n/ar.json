@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "غير معروف",
   "frameleaf_content_credentials_valid_description": "التوقيع سليم، ولم يتغير الملف منذ توقيعه.",
   "frameleaf_content_credentials_valid_title": "موقّع ولم يتغير",
+  "frameleaf_copy_picture_unsupported": "لا يستطيع هذا المتصفح نسخ الصور",
   "frameleaf_cp_backfill_estimate_help": "يحسب الصور التي لا تحتوي على وصف بعد ويسعّرها قبل إرسال أي شيء.",
   "frameleaf_cp_backfill_estimate_row": "صور بدون وصف",
   "frameleaf_cp_change_where": "تغيير مكان تشغيل المهام",

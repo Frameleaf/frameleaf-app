@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Desconhecido",
   "frameleaf_content_credentials_valid_description": "A assinatura é válida e o ficheiro não foi alterado desde que foi assinado.",
   "frameleaf_content_credentials_valid_title": "Assinado e inalterado",
+  "frameleaf_copy_picture_unsupported": "Este navegador não consegue copiar imagens",
   "frameleaf_cp_backfill_estimate_help": "Conta as fotografias que ainda não têm descrição e calcula o preço antes de enviar seja o que for.",
   "frameleaf_cp_backfill_estimate_row": "Fotografias sem descrição",
   "frameleaf_cp_change_where": "Alterar onde o trabalho é executado",

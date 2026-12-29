@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Okänt",
   "frameleaf_content_credentials_valid_description": "Signaturen stämmer och filen har inte ändrats sedan den signerades.",
   "frameleaf_content_credentials_valid_title": "Signerad och oförändrad",
+  "frameleaf_copy_picture_unsupported": "Den här webbläsaren kan inte kopiera bilder",
   "frameleaf_cp_backfill_estimate_help": "Räknar bilderna som ännu saknar beskrivning och prissätter dem innan något skickas.",
   "frameleaf_cp_backfill_estimate_row": "Bilder utan beskrivning",
   "frameleaf_cp_change_where": "Ändra var arbetet körs",

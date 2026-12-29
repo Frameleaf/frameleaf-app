@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Onbekend",
   "frameleaf_content_credentials_valid_description": "De handtekening klopt en het bestand is sinds de ondertekening niet gewijzigd.",
   "frameleaf_content_credentials_valid_title": "Ondertekend en ongewijzigd",
+  "frameleaf_copy_picture_unsupported": "Deze browser kan geen afbeeldingen kopiëren",
   "frameleaf_cp_backfill_estimate_help": "Telt de foto’s zonder beschrijving en berekent de prijs voordat er iets wordt verzonden.",
   "frameleaf_cp_backfill_estimate_row": "Foto’s zonder beschrijving",
   "frameleaf_cp_change_where": "Wijzigen waar werk wordt uitgevoerd",

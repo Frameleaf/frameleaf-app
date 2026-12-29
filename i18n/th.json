@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "ไม่ทราบ",
   "frameleaf_content_credentials_valid_description": "ลายเซ็นถูกต้อง และไฟล์ยังไม่ถูกแก้ไขตั้งแต่ลงนาม",
   "frameleaf_content_credentials_valid_title": "ลงนามแล้วและไม่มีการแก้ไข",
+  "frameleaf_copy_picture_unsupported": "เบราว์เซอร์นี้คัดลอกรูปภาพไม่ได้",
   "frameleaf_cp_backfill_estimate_help": "นับจำนวนรูปภาพที่ยังไม่มีคำอธิบายและคำนวณราคาก่อนส่งข้อมูลใดๆ",
   "frameleaf_cp_backfill_estimate_row": "รูปภาพที่ยังไม่มีคำอธิบาย",
   "frameleaf_cp_change_where": "เปลี่ยนตำแหน่งการทำงาน",

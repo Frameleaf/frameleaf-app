@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Ukendt",
   "frameleaf_content_credentials_valid_description": "Signaturen stemmer, og filen er ikke ændret siden den blev signeret.",
   "frameleaf_content_credentials_valid_title": "Signeret og uændret",
+  "frameleaf_copy_picture_unsupported": "Denne browser kan ikke kopiere billeder",
   "frameleaf_cp_backfill_estimate_help": "Tæller de fotos, der endnu ikke har en beskrivelse, og beregner prisen, før noget sendes.",
   "frameleaf_cp_backfill_estimate_row": "Fotos uden beskrivelse",
   "frameleaf_cp_change_where": "Skift, hvor arbejdet kører",

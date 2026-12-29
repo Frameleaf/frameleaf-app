@@ -8304,6 +8304,7 @@
   "frameleaf_content_credentials_unknown_value": "Sconosciuto",
   "frameleaf_content_credentials_valid_description": "La firma è valida e il file non è stato modificato da quando è stato firmato.",
   "frameleaf_content_credentials_valid_title": "Firmato e integro",
+  "frameleaf_copy_picture_unsupported": "Questo browser non può copiare immagini",
   "frameleaf_cp_backfill_estimate_help": "Conta le foto ancora senza descrizione e ne calcola il prezzo prima di inviare qualsiasi cosa.",
   "frameleaf_cp_backfill_estimate_row": "Foto senza descrizione",
   "frameleaf_cp_change_where": "Cambia dove viene eseguito il lavoro",
