@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   /**
    * Branding: the studio's identity (name, tagline, contact, initials, logo, typography and colours).
    * The watermark is designed in one place, Watermarks; Branding shows the mark proofs carry as a small
@@ -44,6 +46,8 @@
     /** Opens Watermarks, where the mark is designed. */
     onDesignWatermark?: () => void;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let stored = $state<Branding | null>(null);
   let draft = $state<Brand | null>(null);
   let loading = $state(true);
@@ -319,7 +323,7 @@
             >{/if}
         </div>
         <div>
-          <h2>{$t('frameleaf_photography_your_watermark')}</h2>
+          <h2>{heading('frameleaf_photography_your_watermark')}</h2>
           <p>{summary}</p>
           {#if onDesignWatermark}<Button onclick={onDesignWatermark}
               ><Icon icon={mdiBrushOutline} size="1rem" aria-hidden={true} />{$t(
@@ -340,7 +344,7 @@
     </section>
     <aside class="phw-inspector phw-brand-controls">
       <div class="phw-inspector-body">
-        <h2>{$t('frameleaf_photography_studio_identity')}</h2>
+        <h2>{heading('frameleaf_photography_studio_identity')}</h2>
         <fieldset disabled={busy}>
           <label class="phw-field"
             ><span>{$t('frameleaf_photography_studio_name')}</span><input
@@ -382,7 +386,7 @@
           <p class="phw-small">
             {$t('frameleaf_photography_logo_rules')}
           </p>
-          <h3>{$t('frameleaf_photography_typography_colours')}</h3>
+          <h3>{heading('frameleaf_photography_typography_colours')}</h3>
           <label class="phw-field"
             ><span>{$t('frameleaf_photography_typography')}</span><select bind:value={draft.font}
               ><option value="editorial">{$t('frameleaf_photography_font_editorial')}</option><option value="modern"

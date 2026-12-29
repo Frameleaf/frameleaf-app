@@ -646,3 +646,12 @@
     justify-content: flex-end;
   }
 }
+
+/* ---- Forced colors ---- A page's own colors are gone, so what is current or chosen gets an outline, on every 2.0 page. */
+@media (forced-colors: active) {
+  :root[data-look='2']
+    :is([aria-current]:not([aria-current='false']), [aria-pressed='true'], [aria-selected='true']):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

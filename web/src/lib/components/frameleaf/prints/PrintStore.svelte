@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
@@ -26,6 +28,8 @@
    * the print partner is chosen) says so plainly instead of asking and calling the refusal a failed load.
    */
   let { available = true }: { available?: boolean } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   let store = $state<PrintStore | null>(null);
   let loading = $state(true);
@@ -162,7 +166,7 @@
     <section class="pb-card pb-store-switch">
       <span class="pb-empty-icon"><Icon icon={mdiPrinterOutline} size="26" aria-hidden={true} /></span>
       <div>
-        <h2>{$t('frameleaf_clients_print_sell_title')}</h2>
+        <h2>{heading('frameleaf_clients_print_sell_title')}</h2>
         <p class="pb-muted">
           {store.enabled ? $t('frameleaf_clients_print_sell_on') : $t('frameleaf_clients_print_sell_off')}
         </p>
@@ -207,7 +211,7 @@
     {:else}
       <section class="pb-section" aria-labelledby="pb-lists">
         <div class="pb-section-head">
-          <h2 id="pb-lists">{$t('frameleaf_clients_print_tab_lists')}</h2>
+          <h2 id="pb-lists">{heading('frameleaf_clients_print_tab_lists')}</h2>
           <Button disabled={busy} onclick={() => void newList()}
             ><Icon icon={mdiPlus} size="18" aria-hidden={true} />{$t('frameleaf_clients_print_new_list')}</Button
           >
@@ -253,7 +257,7 @@
       <section class="pb-section" aria-labelledby="pb-shoots">
         <div class="pb-section-head">
           <h2 id="pb-shoots">
-            {$t('frameleaf_clients_print_shoots_title')}
+            {heading('frameleaf_clients_print_shoots_title')}
             <small
               >{store.enabled
                 ? $t('frameleaf_clients_print_shoots_hint')

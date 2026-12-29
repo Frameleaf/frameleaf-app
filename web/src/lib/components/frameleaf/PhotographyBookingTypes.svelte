@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
@@ -45,6 +47,8 @@
 
   /** FL-1606: inside Bookings' tab, which already gives the page its width and padding. */
   let { embedded = false }: { embedded?: boolean } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   let types = $state<PhotographyBookingTypeDto[]>();
   let failed = $state(false);
@@ -207,7 +211,7 @@
     </div>
   {:else}
     <div class="heading">
-      <h2>{$t('frameleaf_clients_booking_sessions')}</h2>
+      <h2>{heading('frameleaf_clients_booking_sessions')}</h2>
       <Button variant="primary" onclick={() => edit(null)}
         ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_clients_booking_new')}</Button
       >
@@ -278,7 +282,7 @@
       >
     </div>
     <div class="heading">
-      <h3>{$t('frameleaf_clients_booking_add_ons')}</h3>
+      <h3>{heading('frameleaf_clients_booking_add_ons')}</h3>
       <Button onclick={() => (draft.addOns = [...draft.addOns, { id: newId(), name: '', price: '', max: '1' }])}
         ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_clients_booking_add_extra')}</Button
       >

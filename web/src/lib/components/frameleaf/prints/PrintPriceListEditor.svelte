@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PrintsChoice from '$lib/components/frameleaf/prints/PrintsChoice.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
@@ -48,6 +50,8 @@
     onDeleted: () => void;
     onBack: () => void;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   const SAVE_MS = 600;
   let draft = $state(untrack(() => listSave(list)));
@@ -349,7 +353,7 @@
   </section>
 {/each}
 <section class="pb-card">
-  <h2>{$t('frameleaf_clients_print_shoots_using')}</h2>
+  <h2>{heading('frameleaf_clients_print_shoots_using')}</h2>
   {#if shoots.length}
     <ul class="pb-store-chips">
       {#each shoots as name (name)}<li>{name}</li>{/each}

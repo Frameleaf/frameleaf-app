@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
+  import { openClientPreview } from '$lib/frameleaf/photography/client-preview';
+  import type { OrdersPart } from '$lib/frameleaf/photography/pages';
   import { publicUrl } from '$lib/utils/base-path';
-  import { withBase } from '$lib/utils/base-path';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
@@ -13,7 +16,7 @@
    * without the tabs.
    */
   import { newRequestKey } from '$lib/frameleaf/request-key';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { AssetMediaSize, getAssetDevelop } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -44,7 +47,6 @@
   import { photographyErrorKey, photographyLabelKey, type PhotographyLabel } from './PhotographyStatus.svelte';
   import { loadBrand, shootCover, type Shoot, type Branding } from '$lib/frameleaf/photography/api';
   import {
-    galleryPreviewSession,
     workflowRequest,
     studioPresetsRequest,
     type Workflow,
@@ -64,14 +66,21 @@
   let {
     shoot,
     panel = 'intake',
+    part,
+    bare = false,
     onSection,
     onGalleries,
     onWatermarks,
     onSaveBrief,
+    onProgress,
   }: {
     shoot: Shoot;
     /** `publishing` is the shoot's Gallery tab. */
     panel?: Exclude<ShootTab, 'photos' | 'galleries'> | 'publishing';
+    /** 2.0 shows Orders and Delivery in two halves, on the one page. */
+    part?: OrdersPart;
+    /** The page around it already names the shoot, opens the client preview and has the shoot's pages (2.0). */
+    bare?: boolean;
     /** Another tab under the strip; without it the tabs are not shown. */
     onSection?: (tab: ShootTab) => void;
     /** The shoot's Gallery, where invitations, passwords and expiry live. */
@@ -85,7 +94,11 @@
       defaultArtist?: string;
       defaultCopyright?: string;
     }) => Promise<boolean>;
+    /** The gallery got further here, so what the shoot needs next can be another thing. */
+    onProgress?: () => void;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let briefNotes = $state(shoot.notes ?? '');
   let briefTarget = $state(shoot.deliveryTarget ?? '');
   let defaultArtist = $state(shoot.defaultArtist ?? '');
@@ -440,6 +453,43 @@
     }
   }
 
+  let progress: string | undefined;
+  $effect(() => {
+    if (!stored) {
+      return;
+    }
+    const now = `${stored.revision} ${stored.publication?.status}`;
+    if (progress && progress !== now) {
+      untrack(() => onProgress?.());
+    }
+    progress = now;
+  });
+
+  /** 2.0 follows a gallery being prepared until it is done, or its progress and the shoot's next step stand still. */
+  const preparing = $derived(!!onProgress && ['queued', 'rendering'].includes(stored?.publication?.status ?? ''));
+  $effect(() => {
+    if (preparing) {
+      const timer = setInterval(() => void readPublication(), 5000);
+      return () => clearInterval(timer);
+    }
+  });
+  async function readPublication() {
+    const current = requestGeneration;
+    if (busy || document.hidden) {
+      return;
+    }
+    try {
+      const { publication } = await workflowRequest<Workflow>(shoot.id);
+      if (!disposed && current === requestGeneration && stored && draft) {
+        // Only this: typed settings stay. The server keeps the revision while it prepares, so they can still be saved.
+        stored.publication = publication;
+        draft.publication = structuredClone(publication);
+      }
+    } catch {
+      // The next one may answer.
+    }
+  }
+
   async function reload() {
     const current = ++requestGeneration;
     busy = true;
@@ -701,36 +751,25 @@
       message = $t('frameleaf_photography_client_preview_unpublished');
       return;
     }
-    const tab = window.open('about:blank', '_blank');
-    if (tab) {
-      tab.opener = null;
-    }
     previewing = true;
     error = '';
     try {
-      const { session, expiresAt } = await galleryPreviewSession(shoot.id);
-      const url = new URL(withBase(`/photography/gallery/${shoot.id}`), location.origin);
-      url.hash = new URLSearchParams({ preview: session, expires: expiresAt }).toString();
-      if (tab && !tab.closed) {
-        tab.location.href = url.href;
-      } else if (!disposed) {
-        location.assign(url.href);
+      if ((await openClientPreview(shoot.id, () => disposed)) === 'unpublished' && !disposed) {
+        message = $t('frameleaf_photography_client_preview_unpublished');
       }
     } catch (error_) {
-      tab?.close();
-      if (disposed) {
-        return;
-      }
-      // 409: the server has nothing published to show yet, the same as the check above.
-      if ((error_ as { status?: number })?.status === 409) {
-        message = $t('frameleaf_photography_client_preview_unpublished');
-      } else {
+      if (!disposed) {
         error = describe(error_);
       }
     } finally {
       previewing = false;
     }
   }
+  const counts = ({ captures }: Workflow) =>
+    [
+      $t('frameleaf_photography_capture_count', { values: { count: captures.length } }),
+      $t('frameleaf_photography_eligible_proof_count', { values: { count: eligible.length } }),
+    ].join(' · ');
   const recipient = (id: string) =>
     stored?.recipients.find((row) => row.id === id)?.name ?? $t('frameleaf_photography_recipient');
   const canSettle = (order: Order) => order.status === 'accepted';
@@ -746,35 +785,26 @@
 </script>
 
 <div class="phd" aria-busy={busy}>
-  <div class="phx-shoot-head">
-    <div class="phx-project-context">
-      <span class="phx-project-cover"
-        >{#if mediaUrl(shootCover(shoot))}<PhotographyThumb
-            src={mediaUrl(shootCover(shoot))}
-            loading="eager"
-          />{:else}<Icon icon={mdiCameraOutline} size="1.4rem" aria-hidden={true} />{/if}</span
-      >
-      <span class="phx-project-text"
-        ><strong>{shoot.name}</strong><small
-          >{[
-            shoot.client,
-            ...(draft
-              ? [
-                  $t('frameleaf_photography_capture_count', { values: { count: draft.captures.length } }),
-                  $t('frameleaf_photography_eligible_proof_count', { values: { count: eligible.length } }),
-                ]
-              : []),
-          ].join(' · ')}</small
-        ></span
-      >
-      <Button disabled={previewing || !stored} onclick={clientPreview}
-        ><Icon icon={mdiEyeOutline} size="1.1rem" aria-hidden={true} />{$t(
-          'frameleaf_photography_client_preview',
-        )}</Button
-      >
-    </div>
-    {#if onSection}<PhotographyShootTabs current={panel === 'publishing' ? 'galleries' : panel} {onSection} />{/if}
-  </div>
+  {#if !bare}<div class="phx-shoot-head">
+      <div class="phx-project-context">
+        <span class="phx-project-cover"
+          >{#if mediaUrl(shootCover(shoot))}<PhotographyThumb
+              src={mediaUrl(shootCover(shoot))}
+              loading="eager"
+            />{:else}<Icon icon={mdiCameraOutline} size="1.4rem" aria-hidden={true} />{/if}</span
+        >
+        <span class="phx-project-text"
+          ><strong>{shoot.name}</strong><small>{draft ? `${shoot.client} · ${counts(draft)}` : shoot.client}</small
+          ></span
+        >
+        <Button disabled={previewing || !stored} onclick={clientPreview}
+          ><Icon icon={mdiEyeOutline} size="1.1rem" aria-hidden={true} />{$t(
+            'frameleaf_photography_client_preview',
+          )}</Button
+        >
+      </div>
+      {#if onSection}<PhotographyShootTabs current={panel === 'publishing' ? 'galleries' : panel} {onSection} />{/if}
+    </div>{:else if panel === 'intake' && draft}<p class="phw-small">{counts(draft)}</p>{/if}
   {#if error && draft}<div class="phw-notice" role="alert">
       {error}<Button disabled={busy} onclick={reload}>{$t('frameleaf_photography_reload')}</Button>
     </div>{/if}
@@ -797,7 +827,7 @@
         <section class="phd-card">
           <div class="phd-row">
             <div>
-              <h3>{$t('frameleaf_photography_intake_title')}</h3>
+              <h3>{heading('frameleaf_photography_intake_title')}</h3>
               <p>
                 {$t('frameleaf_photography_intake_body')}
               </p>
@@ -864,7 +894,7 @@
                 )}</span
               >
             </div>
-            <h3>{$t('frameleaf_metadata_default_credits')}</h3>
+            <h3>{heading('frameleaf_metadata_default_credits')}</h3>
             <p>{$t('frameleaf_metadata_default_credits_help')}</p>
             <label>{$t('frameleaf_metadata_artist')}<input bind:value={defaultArtist} maxlength="500" /></label>
             <label>{$t('frameleaf_metadata_copyright')}<input bind:value={defaultCopyright} maxlength="500" /></label>
@@ -885,7 +915,7 @@
       <section class="phd-card">
         <div class="phd-row">
           <div>
-            <h3>{$t('frameleaf_photography_chapters_title')}</h3>
+            <h3>{heading('frameleaf_photography_chapters_title')}</h3>
             <p>{$t('frameleaf_photography_chapters_body')}</p>
           </div>
           <div class="phd-actions">
@@ -952,7 +982,7 @@
         ><span>{$t('frameleaf_photography_capture_count', { values: { count: filtered.length } })}</span>
       </div>
       <div class="phd-card">
-        <h3>{$t('frameleaf_photography_assemble_title')}</h3>
+        <h3>{heading('frameleaf_photography_assemble_title')}</h3>
         <p>{$t('frameleaf_photography_assemble_body')}</p>
         <div class="phd-fields">
           <label
@@ -1123,7 +1153,7 @@
       </section>
       <div class="phx-two-column">
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_package_title')}</h3>
+          <h3>{heading('frameleaf_photography_package_title')}</h3>
           <label
             >{$t('frameleaf_photography_proof_collection')}<select
               value={draft.config.proofCollection ?? 'eligible'}
@@ -1227,7 +1257,7 @@
               bind:value={draft.config.terms}></textarea></label
           >
           <div class="phd-row">
-            <h4>{$t('frameleaf_photography_bundles')}</h4>
+            <h4>{heading('frameleaf_photography_bundles')}</h4>
             <Button
               disabled={busy || draft.config.bundles.length >= 20}
               onclick={() => {
@@ -1259,7 +1289,7 @@
             </div>{/each}
         </section>
         <section class="phd-card phx-protection">
-          <h3>{$t('frameleaf_photography_protection_title')}</h3>
+          <h3>{heading('frameleaf_photography_protection_title')}</h3>
           <label
             >{$t('frameleaf_photography_gallery_expiry')}<input
               type="date"
@@ -1270,7 +1300,7 @@
             /></label
           >
           <div class="phx-protection-part">
-            <h4>{$t('frameleaf_photography_proof_protection')}</h4>
+            <h4>{heading('frameleaf_photography_proof_protection')}</h4>
             <p>{$t('frameleaf_photography_proof_protection_body')}</p>
             <details>
               <summary>{$t('frameleaf_photography_adjust_watermark')}</summary>
@@ -1278,7 +1308,7 @@
             </details>
           </div>
           <div class="phx-protection-part">
-            <h4>{$t('frameleaf_photography_web_previews')}</h4>
+            <h4>{heading('frameleaf_photography_web_previews')}</h4>
             <label
               ><input
                 type="checkbox"
@@ -1294,7 +1324,7 @@
               </details>{/if}
           </div>
           <div class="phx-protection-part">
-            <h4>{$t('frameleaf_photography_final_downloads')}</h4>
+            <h4>{heading('frameleaf_photography_final_downloads')}</h4>
             <p>
               {$t('frameleaf_photography_final_downloads_body')}
             </p>
@@ -1325,7 +1355,7 @@
         </section>
       </div>
       <section class="phd-card">
-        <h3>{$t('frameleaf_photography_outputs_title')}</h3>
+        <h3>{heading('frameleaf_photography_outputs_title')}</h3>
         <p>
           {$t('frameleaf_photography_outputs_body')}
         </p>
@@ -1399,7 +1429,7 @@
           >{/if}
       </section>
       {#if brand?.brand.watermarkPresets?.length}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_watermark_presets')}</h3>
+          <h3>{heading('frameleaf_photography_watermark_presets')}</h3>
           {#each brand.brand.watermarkPresets as preset (preset.id)}<div class="phd-row">
               <span>{preset.name} · v{preset.version}</span>
               <div class="phd-actions">
@@ -1485,7 +1515,7 @@
         >
       </div>
       <section class="phd-card">
-        <h3>{$t('frameleaf_photography_presets_title')}</h3>
+        <h3>{heading('frameleaf_photography_presets_title')}</h3>
         <p>
           {$t('frameleaf_photography_presets_body')}
         </p>
@@ -1559,7 +1589,7 @@
       </section>
       <div class="phx-two-column phx-presentation">
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_cover_pacing')}</h3>
+          <h3>{heading('frameleaf_photography_cover_pacing')}</h3>
           <label
             >{$t('frameleaf_photography_cover_photograph')}<select bind:value={draft.config.presentation.coverCaptureId}
               ><option value={null}>{$t('frameleaf_photography_cover_first')}</option
@@ -1599,7 +1629,7 @@
           >
         </section>
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_identity_finishing')}</h3>
+          <h3>{heading('frameleaf_photography_identity_finishing')}</h3>
           <label
             >{$t('frameleaf_photography_gallery_typography')}<select bind:value={draft.config.presentation.font}
               ><option value="editorial">{$t('frameleaf_photography_font_editorial')}</option><option value="modern"
@@ -1626,7 +1656,7 @@
         </section>
       </div>
       <section class="phd-card">
-        <h3>{$t('frameleaf_photography_story_blocks')}</h3>
+        <h3>{heading('frameleaf_photography_story_blocks')}</h3>
         <p>
           {$t('frameleaf_photography_story_blocks_body')}
         </p>
@@ -1755,7 +1785,7 @@
             >{/each}
         </p>
       </div>
-      {#if draft.rounds.length === 0}<section class="phd-card phx-orders-empty">
+      {#if draft.rounds.length === 0 && part !== 'deliver'}<section class="phd-card phx-orders-empty">
           <Icon icon={mdiHeartOutline} size="2.6rem" aria-hidden={true} />
           <h3>{$t('frameleaf_photography_orders_empty_title')}</h3>
           <p>{$t('frameleaf_photography_orders_empty_body')}</p>
@@ -1769,8 +1799,10 @@
               >{/if}
           </div>
         </section>{/if}
-      {#if draft.config.downloadOutputs?.length}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_next_order_versions')}</h3>
+      {#if draft.config.downloadOutputs?.length && (!part || (draft.config.mode === 'edited-delivery') === (part === 'deliver'))}<section
+          class="phd-card"
+        >
+          <h3>{heading('frameleaf_photography_next_order_versions')}</h3>
           <p>
             {$t('frameleaf_photography_next_order_versions_body')}
           </p>
@@ -1802,8 +1834,8 @@
             </details>{/each}
         </section>{/if}
 
-      {#if draft.config.mode === 'edited-delivery'}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_mode_edited')}</h3>
+      {#if draft.config.mode === 'edited-delivery' && part !== 'edit'}<section class="phd-card">
+          <h3>{heading('frameleaf_photography_mode_edited')}</h3>
           <p>
             {$t('frameleaf_photography_edited_delivery_body')}
           </p>
@@ -1827,173 +1859,173 @@
               >
             </div>{:else}<p>{$t('frameleaf_photography_invite_first')}</p>{/each}
         </section>{/if}
-      <section class="phd-card">
-        <div class="phd-row">
-          <div>
-            <h3>{$t('frameleaf_photography_selection_rounds')}</h3>
-            <p>
-              {$t('frameleaf_photography_selection_rounds_body')}
-            </p>
-          </div>
-          <Button disabled={!stored?.rounds.length} onclick={csv}>{$t('frameleaf_photography_export_csv')}</Button>
-        </div>
-        {#each draft.rounds as round (round.id)}<article class="phd-order">
-            <div class="phd-row">
-              <strong
-                >{recipient(round.recipientId)} · {formatDateTime(
-                  new Date(round.createdAt),
-                  undefined,
-                  $locale,
-                )}</strong
-              ><span
-                >{$t('frameleaf_photography_photographs_count', { values: { count: round.captureIds.length } })}</span
-              >
-            </div>
-            <p>
-              {round.captureIds
-                .map((id) => `#${draft?.captures.find((capture) => capture.id === id)?.number ?? '—'}`)
-                .join(' · ')}
-            </p>
-            {#each round.notes as note, index (index)}<p>
-                {photoLabel(draft.captures.find((capture) => capture.id === note.captureId)?.number ?? '—')}: {note.text}{#each note.annotations ?? [] as annotation, annotationIndex (annotationIndex)}<small
-                    >{$t('frameleaf_photography_area_note', {
-                      values: { number: annotationIndex + 1, text: annotation.text },
-                    })}</small
-                  >{/each}
-              </p>{/each}
-            <div class="phd-actions">
-              <Button
-                disabled={busy || draft.orders.some((order) => order.roundId === round.id)}
-                onclick={() =>
-                  mutate('/orders', 'POST', {
-                    roundId: round.id,
-                    recipientId: round.recipientId,
-                    pricing: 'package',
-                    outputs: orderOutputs(round.captureIds),
-                  })}>{$t('frameleaf_photography_confirm_package')}</Button
-              >{#if draft.config.collectionPrice !== null}<Button
-                  disabled={busy}
-                  onclick={() =>
-                    mutate('/orders', 'POST', {
-                      roundId: round.id,
-                      recipientId: round.recipientId,
-                      pricing: 'collection',
-                      outputs: orderOutputs(eligible.map((capture) => capture.id)),
-                    })}>{$t('frameleaf_photography_confirm_collection')}</Button
-                >{/if}{#each draft.config.bundles as bundle, index (index)}<Button
-                  disabled={busy || round.captureIds.length > bundle.count}
-                  onclick={() =>
-                    mutate('/orders', 'POST', {
-                      roundId: round.id,
-                      recipientId: round.recipientId,
-                      pricing: 'bundle',
-                      bundleCount: bundle.count,
-                      outputs: orderOutputs(round.captureIds),
-                    })}
-                  >{$t('frameleaf_photography_bundle_option', {
-                    values: { count: bundle.count, price: money(bundle.price) },
-                  })}</Button
-                >{/each}
-            </div>
-          </article>{:else}<EmptyState compact message={$t('frameleaf_photography_no_selections')} />{/each}
-      </section>
-      <section class="phd-card">
-        <h3>{$t('frameleaf_photography_orders_title')}</h3>
-        <label
-          >{$t('frameleaf_photography_payment_reference')}<input
-            maxlength="200"
-            bind:value={paymentReference}
-            placeholder={$t('frameleaf_photography_payment_reference_placeholder')}
-          /></label
-        >{#each draft.orders as order (order.id)}<article class="phd-order">
-            <div class="phd-row">
-              <strong>{recipient(order.recipientId)}</strong><span>{named('order', order.status)}</span>
-              <!-- The amount says what it is (approved design, 2026-11-04). -->
-              <p class="phd-order-total">
-                <small>{$t('frameleaf_photography_order_total')}</small><strong
-                  >{money(order.total, order.currency)}</strong
-                >
+      {#if part !== 'deliver'}<section class="phd-card">
+          <div class="phd-row">
+            <div>
+              <h3>{heading('frameleaf_photography_selection_rounds')}</h3>
+              <p>
+                {$t('frameleaf_photography_selection_rounds_body')}
               </p>
             </div>
-            <p>
-              {$t('frameleaf_photography_photographs_count', { values: { count: order.captureIds.length } })} · {order.paymentTiming ===
-              'before-editing'
-                ? $t('frameleaf_photography_payment_before_editing')
-                : $t('frameleaf_photography_payment_after_approval')}
-            </p>
-            <p>{order.terms}</p>
-            <div class="phd-actions">
-              {#if canSettle(order)}<Button
-                  disabled={busy || !paymentReference.trim()}
+            <Button disabled={!stored?.rounds.length} onclick={csv}>{$t('frameleaf_photography_export_csv')}</Button>
+          </div>
+          {#each draft.rounds as round (round.id)}<article class="phd-order">
+              <div class="phd-row">
+                <strong
+                  >{recipient(round.recipientId)} · {formatDateTime(
+                    new Date(round.createdAt),
+                    undefined,
+                    $locale,
+                  )}</strong
+                ><span
+                  >{$t('frameleaf_photography_photographs_count', { values: { count: round.captureIds.length } })}</span
+                >
+              </div>
+              <p>
+                {round.captureIds
+                  .map((id) => `#${draft?.captures.find((capture) => capture.id === id)?.number ?? '—'}`)
+                  .join(' · ')}
+              </p>
+              {#each round.notes as note, index (index)}<p>
+                  {photoLabel(draft.captures.find((capture) => capture.id === note.captureId)?.number ?? '—')}: {note.text}{#each note.annotations ?? [] as annotation, annotationIndex (annotationIndex)}<small
+                      >{$t('frameleaf_photography_area_note', {
+                        values: { number: annotationIndex + 1, text: annotation.text },
+                      })}</small
+                    >{/each}
+                </p>{/each}
+              <div class="phd-actions">
+                <Button
+                  disabled={busy || draft.orders.some((order) => order.roundId === round.id)}
                   onclick={() =>
-                    mutate(`/orders/${order.id}/payment`, 'POST', { action: 'settle', reference: paymentReference })}
-                  >{$t('frameleaf_photography_record_payment')}</Button
-                ><Button
-                  disabled={busy || !paymentReference.trim()}
-                  onclick={() =>
-                    mutate(`/orders/${order.id}/payment`, 'POST', { action: 'cancel', reference: paymentReference })}
-                  >{$t('frameleaf_photography_cancel_order')}</Button
-                >{:else if order.status === 'settled'}<Button
-                  disabled={busy || !paymentReference.trim()}
-                  onclick={() =>
-                    mutate(`/orders/${order.id}/payment`, 'POST', { action: 'refund', reference: paymentReference })}
-                  >{$t('frameleaf_photography_record_refund')}</Button
-                >{:else if order.status === 'quoted'}<Button
-                  disabled={busy || !paymentReference.trim()}
-                  onclick={() =>
-                    mutate(`/orders/${order.id}/payment`, 'POST', { action: 'cancel', reference: paymentReference })}
-                  >{$t('frameleaf_photography_cancel_quote')}</Button
+                    mutate('/orders', 'POST', {
+                      roundId: round.id,
+                      recipientId: round.recipientId,
+                      pricing: 'package',
+                      outputs: orderOutputs(round.captureIds),
+                    })}>{$t('frameleaf_photography_confirm_package')}</Button
+                >{#if draft.config.collectionPrice !== null}<Button
+                    disabled={busy}
+                    onclick={() =>
+                      mutate('/orders', 'POST', {
+                        roundId: round.id,
+                        recipientId: round.recipientId,
+                        pricing: 'collection',
+                        outputs: orderOutputs(eligible.map((capture) => capture.id)),
+                      })}>{$t('frameleaf_photography_confirm_collection')}</Button
+                  >{/if}{#each draft.config.bundles as bundle, index (index)}<Button
+                    disabled={busy || round.captureIds.length > bundle.count}
+                    onclick={() =>
+                      mutate('/orders', 'POST', {
+                        roundId: round.id,
+                        recipientId: round.recipientId,
+                        pricing: 'bundle',
+                        bundleCount: bundle.count,
+                        outputs: orderOutputs(round.captureIds),
+                      })}
+                    >{$t('frameleaf_photography_bundle_option', {
+                      values: { count: bundle.count, price: money(bundle.price) },
+                    })}</Button
+                  >{/each}
+              </div>
+            </article>{:else}<EmptyState compact message={$t('frameleaf_photography_no_selections')} />{/each}
+        </section>{/if}
+      {#if part !== 'edit'}<section class="phd-card">
+          <h3>{heading('frameleaf_photography_orders_title')}</h3>
+          <label
+            >{$t('frameleaf_photography_payment_reference')}<input
+              maxlength="200"
+              bind:value={paymentReference}
+              placeholder={$t('frameleaf_photography_payment_reference_placeholder')}
+            /></label
+          >{#each draft.orders as order (order.id)}<article class="phd-order">
+              <div class="phd-row">
+                <strong>{recipient(order.recipientId)}</strong><span>{named('order', order.status)}</span>
+                <!-- The amount says what it is (approved design, 2026-11-04). -->
+                <p class="phd-order-total">
+                  <small>{$t('frameleaf_photography_order_total')}</small><strong
+                    >{money(order.total, order.currency)}</strong
+                  >
+                </p>
+              </div>
+              <p>
+                {$t('frameleaf_photography_photographs_count', { values: { count: order.captureIds.length } })} · {order.paymentTiming ===
+                'before-editing'
+                  ? $t('frameleaf_photography_payment_before_editing')
+                  : $t('frameleaf_photography_payment_after_approval')}
+              </p>
+              <p>{order.terms}</p>
+              <div class="phd-actions">
+                {#if canSettle(order)}<Button
+                    disabled={busy || !paymentReference.trim()}
+                    onclick={() =>
+                      mutate(`/orders/${order.id}/payment`, 'POST', { action: 'settle', reference: paymentReference })}
+                    >{$t('frameleaf_photography_record_payment')}</Button
+                  ><Button
+                    disabled={busy || !paymentReference.trim()}
+                    onclick={() =>
+                      mutate(`/orders/${order.id}/payment`, 'POST', { action: 'cancel', reference: paymentReference })}
+                    >{$t('frameleaf_photography_cancel_order')}</Button
+                  >{:else if order.status === 'settled'}<Button
+                    disabled={busy || !paymentReference.trim()}
+                    onclick={() =>
+                      mutate(`/orders/${order.id}/payment`, 'POST', { action: 'refund', reference: paymentReference })}
+                    >{$t('frameleaf_photography_record_refund')}</Button
+                  >{:else if order.status === 'quoted'}<Button
+                    disabled={busy || !paymentReference.trim()}
+                    onclick={() =>
+                      mutate(`/orders/${order.id}/payment`, 'POST', { action: 'cancel', reference: paymentReference })}
+                    >{$t('frameleaf_photography_cancel_quote')}</Button
+                  >{/if}
+              </div>
+              {#if !paymentReference.trim() && (canSettle(order) || ['settled', 'quoted'].includes(order.status))}<small
+                  >{$t('frameleaf_photography_payment_reference_needed')}</small
                 >{/if}
-            </div>
-            {#if !paymentReference.trim() && (canSettle(order) || ['settled', 'quoted'].includes(order.status))}<small
-                >{$t('frameleaf_photography_payment_reference_needed')}</small
-              >{/if}
-          </article>{:else}<EmptyState
-            compact
-            message={$t('frameleaf_photography_no_orders')}
-          />{/each}{#each draft.receipts as receipt (receipt.id)}<small
-            >{formatDateTime(new Date(receipt.createdAt), undefined, $locale)} · {named('receipt', receipt.action)} · {receipt.reference}</small
-          >{/each}
-      </section>
-      <section class="phd-card">
-        <h3>{$t('frameleaf_photography_approve_versions')}</h3>
-        <label
-          ><input type="checkbox" bind:checked={clientApproval} />{$t(
-            'frameleaf_photography_request_client_approval',
-          )}</label
-        >{#each eligible.filter( (capture) => draft?.orders.some( (order) => order.captureIds.includes(capture.id) ) ) as capture (capture.id)}<div
-            class="phd-order"
-          >
-            <div class="phd-row">
-              <strong>{photoLabel(capture.number)} · {capture.fileName}</strong><span
-                >{named('photo', capture.state)}</span
-              >
-            </div>
-            <div class="phd-actions">
-              {#if shoot.albumId && capture.assetId}<a
-                  href={Route.viewAlbumAsset({ albumId: shoot.albumId, assetId: capture.assetId })}
-                  >{$t('frameleaf_photography_edit_photograph')}</a
-                >{/if}<Button disabled={busy} onclick={() => revisions(capture)}
-                >{$t('frameleaf_photography_load_ready_versions')}</Button
-              >{#if versionChoices[capture.id]}<label
-                  >{$t('frameleaf_photography_version')}<select bind:value={pinnedChoices[capture.id]}
-                    ><option value="">{$t('frameleaf_photography_choose_version')}</option
-                    >{#each versionChoices[capture.id] as revision (revision.id)}<option value={revision.id}
-                        >{developLabel(revision, $t)}</option
-                      >{/each}</select
-                  ></label
-                ><Button
-                  disabled={busy || (pinnedChoices[capture.id]?.length ?? 0) === 0}
-                  onclick={() =>
-                    mutate('/approvals', 'POST', {
-                      captureId: capture.id,
-                      revisionId: pinnedChoices[capture.id],
-                      requestClientApproval: clientApproval,
-                    })}>{$t('frameleaf_photography_approve_version')}</Button
-                >{/if}
-            </div>
-          </div>{:else}<p>{$t('frameleaf_photography_approve_none')}</p>{/each}
-      </section>
+            </article>{:else}<EmptyState
+              compact
+              message={$t('frameleaf_photography_no_orders')}
+            />{/each}{#each draft.receipts as receipt (receipt.id)}<small
+              >{formatDateTime(new Date(receipt.createdAt), undefined, $locale)} · {named('receipt', receipt.action)} · {receipt.reference}</small
+            >{/each}
+        </section>{/if}
+      {#if part !== 'deliver'}<section class="phd-card">
+          <h3>{heading('frameleaf_photography_approve_versions')}</h3>
+          <label
+            ><input type="checkbox" bind:checked={clientApproval} />{$t(
+              'frameleaf_photography_request_client_approval',
+            )}</label
+          >{#each eligible.filter( (capture) => draft?.orders.some( (order) => order.captureIds.includes(capture.id) ) ) as capture (capture.id)}<div
+              class="phd-order"
+            >
+              <div class="phd-row">
+                <strong>{photoLabel(capture.number)} · {capture.fileName}</strong><span
+                  >{named('photo', capture.state)}</span
+                >
+              </div>
+              <div class="phd-actions">
+                {#if shoot.albumId && capture.assetId}<a
+                    href={Route.viewAlbumAsset({ albumId: shoot.albumId, assetId: capture.assetId })}
+                    >{$t('frameleaf_photography_edit_photograph')}</a
+                  >{/if}<Button disabled={busy} onclick={() => revisions(capture)}
+                  >{$t('frameleaf_photography_load_ready_versions')}</Button
+                >{#if versionChoices[capture.id]}<label
+                    >{$t('frameleaf_photography_version')}<select bind:value={pinnedChoices[capture.id]}
+                      ><option value="">{$t('frameleaf_photography_choose_version')}</option
+                      >{#each versionChoices[capture.id] as revision (revision.id)}<option value={revision.id}
+                          >{developLabel(revision, $t)}</option
+                        >{/each}</select
+                    ></label
+                  ><Button
+                    disabled={busy || (pinnedChoices[capture.id]?.length ?? 0) === 0}
+                    onclick={() =>
+                      mutate('/approvals', 'POST', {
+                        captureId: capture.id,
+                        revisionId: pinnedChoices[capture.id],
+                        requestClientApproval: clientApproval,
+                      })}>{$t('frameleaf_photography_approve_version')}</Button
+                  >{/if}
+              </div>
+            </div>{:else}<p>{$t('frameleaf_photography_approve_none')}</p>{/each}
+        </section>{/if}
     {:else if panel === 'publishing'}
       <!-- PhotographyWorkspace.jsx Gallery (approved design, 2026-11-04): what the client sees on the
            left, the gallery's settings on the right. -->
@@ -2040,7 +2072,7 @@
           </ul>
           <div class="phw-section-heading">
             <div>
-              <h3>{$t('frameleaf_photography_client_selections')}</h3>
+              <h3>{heading('frameleaf_photography_client_selections')}</h3>
               <p>
                 {draft.config.maxSelections
                   ? $t('frameleaf_photography_selected_of', {
@@ -2076,7 +2108,7 @@
             {/each}
           </ul>
           <section class="phd-card">
-            <h3>{$t('frameleaf_photography_client_collection_title')}</h3>
+            <h3>{heading('frameleaf_photography_client_collection_title')}</h3>
             <p>
               {$t('frameleaf_photography_publish_body')}
               {#if clientReads}{$t('frameleaf_photography_publish_terms', {
@@ -2114,7 +2146,7 @@
             </div>
           </section>
           <section class="phd-card">
-            <h3>{$t('frameleaf_photography_recipient_access')}</h3>
+            <h3>{heading('frameleaf_photography_recipient_access')}</h3>
             {#each draft.recipients as row (row.id)}<div class="phd-order">
                 <div class="phd-row">
                   <strong
@@ -2166,8 +2198,8 @@
         </div>
         <aside class="phw-inspector" aria-labelledby="phx-gallery-settings">
           <div class="phw-inspector-body">
-            <h2 id="phx-gallery-settings">{$t('frameleaf_photography_gallery_settings')}</h2>
-            <h3>{$t('frameleaf_photography_invite_title')}</h3>
+            <h2 id="phx-gallery-settings">{heading('frameleaf_photography_gallery_settings')}</h2>
+            <h3>{heading('frameleaf_photography_invite_title')}</h3>
             <p>{$t('frameleaf_photography_invite_body')}</p>
             <div class="phd-fields">
               <label
@@ -2236,7 +2268,7 @@
                 >{$t('frameleaf_photography_invitation_once')}<input readonly value={invitation} /></label
               ><Button onclick={copyInvitation}>{$t('frameleaf_photography_copy_invitation')}</Button>{/if}
 
-            <h3>{$t('frameleaf_photography_gallery_wide')}</h3>
+            <h3>{heading('frameleaf_photography_gallery_wide')}</h3>
             <label
               >{$t('frameleaf_photography_gallery_expiry')}<input
                 type="date"
