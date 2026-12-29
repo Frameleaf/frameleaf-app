@@ -316,6 +316,11 @@
     const key = photographyLabelKey(kind, code);
     return key ? $t(key) : (code ?? '');
   };
+  /** The reference somebody gave. The server's own English for these two says no more than the entry does. */
+  const receiptNote = (reference: string) =>
+    ['Client accepted the immutable quote', 'Studio confirmed the included edited delivery'].includes(reference)
+      ? ''
+      : ` · ${reference}`;
   const photoLabel = (number: number | string) => $t('frameleaf_photography_photo_number', { values: { number } });
   const blockTypeLabel = (type: PresentationBlock['type']) =>
     type === 'chapter'
@@ -804,7 +809,7 @@
         >
       </div>
       {#if onSection}<PhotographyShootTabs current={panel === 'publishing' ? 'galleries' : panel} {onSection} />{/if}
-    </div>{:else if panel === 'intake' && draft}<p class="phw-small">{counts(draft)}</p>{/if}
+    </div>{:else if draft}<p class="phw-small">{counts(draft)}</p>{/if}
   {#if error && draft}<div class="phw-notice" role="alert">
       {error}<Button disabled={busy} onclick={reload}>{$t('frameleaf_photography_reload')}</Button>
     </div>{/if}
@@ -1984,7 +1989,10 @@
               compact
               message={$t('frameleaf_photography_no_orders')}
             />{/each}{#each draft.receipts as receipt (receipt.id)}<small
-              >{formatDateTime(new Date(receipt.createdAt), undefined, $locale)} · {named('receipt', receipt.action)} · {receipt.reference}</small
+              >{formatDateTime(new Date(receipt.createdAt), undefined, $locale)} · {named(
+                'receipt',
+                receipt.action,
+              )}{receiptNote(receipt.reference)}</small
             >{/each}
         </section>{/if}
       {#if part !== 'deliver'}<section class="phd-card">

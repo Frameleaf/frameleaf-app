@@ -41,7 +41,7 @@
     mdiShieldLockOutline,
     mdiTuneVariant,
   } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Frameleaf account menu (FL-30), ported from `SystemPanels.jsx`.

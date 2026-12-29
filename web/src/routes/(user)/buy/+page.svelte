@@ -8,7 +8,7 @@
   import { redeemLicenseLinkCode } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { PageData as SupportPageData } from './$types';
 
   const { data }: { data: SupportPageData } = $props();

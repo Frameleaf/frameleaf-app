@@ -184,6 +184,18 @@
       '',
       undefined,
     )}
+    {#if unfiled}
+      {@render link(
+        $t(unfiled.labelKey),
+        unfiled.icon,
+        unfiled.href,
+        here === 'unfiled',
+        false,
+        opensKind,
+        '',
+        count('unfiled'),
+      )}
+    {/if}
     {@render link(
       $t('frameleaf_creators_title'),
       mdiAccountGroupOutline,
@@ -197,18 +209,6 @@
     {#if creatorsArea}
       {@render creatorPages(true)}
       {@render people()}
-    {/if}
-    {#if unfiled}
-      {@render link(
-        $t(unfiled.labelKey),
-        unfiled.icon,
-        unfiled.href,
-        here === 'unfiled',
-        false,
-        opensKind,
-        '',
-        count('unfiled'),
-      )}
     {/if}
   {:else}
     {#each items as item (item.id)}

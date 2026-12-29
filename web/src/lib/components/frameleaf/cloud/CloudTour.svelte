@@ -41,7 +41,8 @@
   import { Icon, Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import { mdiCheckCircle, mdiChevronLeft, mdiChevronRight, mdiShimmer } from '@mdi/js';
   import { onMount, tick, untrack } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
 
   type Props = {
     facts: CloudTourFacts;

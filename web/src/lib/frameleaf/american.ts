@@ -8,6 +8,8 @@ const WORDS: readonly [RegExp, string][] = [
   [/(c)ancelled/gi, 'anceled'],
   [/\b(c)entre\b/gi, 'enter'],
   [/\b(g)rey\b/gi, 'ray'],
+  [/\b(l)icence/gi, 'icense'],
+  [/\b(e)nrol(?!l)/gi, 'nroll'],
 ];
 /** What somebody agrees to or confirms is recorded, so it stays word for word as it was written. */
 const AGREED = /(^|[._])(consent|terms|legal|confirm)/;

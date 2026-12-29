@@ -14,7 +14,7 @@
    *
    * Not on this page yet (FL-363 follow-up): the phones row, which needs a reading for all accounts.
    */
-  import { formatTime } from '$lib/frameleaf/date-format';
+  import { formatDateTime, formatTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
@@ -307,6 +307,9 @@
   const studioNeedsComputer = $derived(!!compatibility && compatibility.unavailable.length > 0);
   // FL-2030: Frameleaf Cloud has stopped hearing from this server.
   const checkin = new CloudCheckin();
+  /** "Jan 2026" for the server's "2026-01". */
+  const monthOf = (key: string) =>
+    formatDateTime(`${key.slice(0, 7)}-01T00:00:00Z`, { month: 'short', year: 'numeric', timeZone: 'UTC' }, $locale);
   const heard = $derived(lastHeard(cloudManager.status, { locale: $locale, sentence: true }));
   const heardWhen = $derived(heard ? $t(heard.key, { values: heard.values }) : '');
   const silent = $derived(!!checkin.state && checkin.state !== 'worked');
@@ -1123,7 +1126,9 @@
       : ''}
   >
     {#snippet action()}
-      <a class="fl-control button" href={commandCenterUrl('analytics')}>{$t('frameleaf_overview_open_analytics')}</a>
+      <a class="fl-control button" href={commandCenterUrl('analytics')}
+        >{$headingName($t('frameleaf_overview_open_analytics'))}</a
+      >
     {/snippet}
     {#if reportLoading && !report}
       <div class="pad" role="status" aria-busy="true">
@@ -1136,7 +1141,7 @@
           compact
           kind="line"
           title={$t('frameleaf_overview_library_title')}
-          labels={report.series.map((row) => row.key)}
+          labels={report.series.map(({ key }) => (look.isV2 ? monthOf(key) : key))}
           datasets={[{ label: $t('frameleaf_overview_items_label'), values: report.series.map((row) => row.items) }]}
           unit=""
         />

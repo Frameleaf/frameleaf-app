@@ -49,7 +49,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowRight, mdiCartOutline, mdiCheck, mdiCheckCircle, mdiClockOutline } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     feature: CloudFeature | null;

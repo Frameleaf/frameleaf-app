@@ -39,7 +39,7 @@
   } from '@frameleaf/sdk';
   import { mdiAccountOutline, mdiCloudAlertOutline, mdiCloudCheckOutline, mdiCloudOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   onMount(() => cloudManager.listen());
 

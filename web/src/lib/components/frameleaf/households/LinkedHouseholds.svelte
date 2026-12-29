@@ -52,7 +52,8 @@
   } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale, type Translations } from 'svelte-i18n';
 
   let links = $state<HouseholdLinkDto[]>([]);
   let loadState = $state<'loading' | 'ready' | 'failed'>('loading');

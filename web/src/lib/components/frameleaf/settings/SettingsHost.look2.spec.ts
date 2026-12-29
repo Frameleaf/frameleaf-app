@@ -10,6 +10,7 @@ import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
 import { sidebarCollapsed } from '$lib/stores/preferences.store';
 import en from '../../../../../../i18n/en.json';
 import MockText from '../../../../test-data/components/MockText.svelte';
+import QuietField from '../../../../test-data/components/QuietField.svelte';
 import UnsavedField from '../../../../test-data/components/UnsavedField.svelte';
 import SettingsHost from './SettingsHost.svelte';
 
@@ -379,6 +380,37 @@ describe('Settings in Frameleaf 2.0', () => {
       expect(field).toHaveValue('Ada');
     },
   );
+
+  it('keeps a form that does not report its own changes, once something was typed on it', async () => {
+    state.url = new SvelteURL('http://localhost/user-settings?area=storage&section=trash');
+    state.user = { id: 'me', name: 'Ada', isAdmin: true };
+    render(SettingsHost, {
+      sections: everySection.map((section) => ({ ...section, component: QuietField })),
+    });
+    const user = userEvent.setup();
+    const search = await screen.findByRole('searchbox', { name: /search/i });
+    await user.type(search, 'server');
+    expect(screen.queryByLabelText('Nickname')).toBeNull();
+    await user.clear(search);
+
+    await user.type(await screen.findByLabelText('Nickname'), 'Ada');
+    await user.type(search, 'server');
+    await user.clear(search);
+    expect(screen.getByLabelText('Nickname')).toHaveValue('Ada');
+  });
+
+  it('finds the keyboard shortcuts, which are no page of their own', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    state.url = new SvelteURL('http://localhost/user-settings');
+    state.user = { id: 'me', name: 'Ada', isAdmin: false };
+    render(SettingsHost, { sections: everySection });
+    const user = userEvent.setup();
+    const search = await screen.findByRole('searchbox', { name: /search/i });
+    await user.type(search, 'keyboard');
+    expect(await screen.findByRole('button', { name: /Keyboard Shortcuts/ })).toBeInTheDocument();
+    await user.type(search, '{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+  });
 
   it('narrows its sidebar only in Advanced on a wide page, with the "Viewing" choice above the page', async () => {
     const wide = vi.spyOn(mediaQueryManager, 'isFullSidebar', 'get').mockReturnValue(true);

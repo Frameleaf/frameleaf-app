@@ -327,6 +327,7 @@
             variant="ghost"
             size="medium"
             aria-label={$t('main_menu')}
+            title={sidebarStore.isOpen ? '' : undefined}
             icon={mdiMenu}
             onclick={() => sidebarStore.toggle()}
             onmousedown={(event: MouseEvent) => {

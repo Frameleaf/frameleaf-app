@@ -166,7 +166,7 @@
     mdiWhiteBalanceSunny,
   } from '@mdi/js';
   import { onMount, tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const WHATS_NEW = [
     [mdiMovieEditOutline, 'frameleaf_setup_new_studio', 'frameleaf_setup_new_studio_body'],

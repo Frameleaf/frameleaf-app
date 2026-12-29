@@ -30,6 +30,11 @@ describe('american spelling', () => {
     expect(say('named', { name: 'Trips' })).toBe('Added to Trips, your favorite');
   });
 
+  it('spells license and enroll one way, whichever way a message has them', () => {
+    addMessages('en', { licence: 'Licence, licences, license, enrol, Enrolment, enrolled' });
+    expect(say('licence')).toBe('License, licenses, license, enroll, Enrollment, enrolled');
+  });
+
   it('never respells a name somebody gave', () => {
     expect(say('named', { name: 'Favourites 2024' })).toBe('Added to Favourites 2024, your favourite');
   });
