@@ -119,6 +119,7 @@
   import {
     mdiAutoFix,
     mdiCheck,
+    mdiChevronDown,
     mdiCloudOutline,
     mdiCompare,
     mdiDeleteOutline,
@@ -131,7 +132,7 @@
     mdiServerOutline,
     mdiStop,
   } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import { locale, t } from 'svelte-i18n';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { editingDefaults } from '$lib/frameleaf/editing-defaults.svelte';
@@ -171,6 +172,8 @@
      * below is unchanged.
      */
     enhance?: boolean;
+    /** 2.0's Everyday view: each job is folded under its name, one open at a time. */
+    folded?: boolean;
   };
 
   let {
@@ -185,6 +188,7 @@
     title,
     subsection = false,
     enhance = false,
+    folded = false,
   }: Props = $props();
 
   const isVideo = isVideoAsset(asset);
@@ -1063,6 +1067,115 @@
       : '';
 </script>
 
+{#snippet job(icon: string, label: string, body: Snippet, open = false)}
+  {#if folded}
+    <details class="fl2-job" name="fl2-enhance-job" {open}>
+      <summary>
+        <Icon {icon} size="20" />
+        <span>{label}</span>
+        <Icon icon={mdiChevronDown} size="20" />
+      </summary>
+      {@render body()}
+    </details>
+  {:else}
+    {@render body()}
+  {/if}
+{/snippet}
+
+{#snippet upscaleCard()}
+  <!-- VIEWER-P6 (Editor.jsx:1872-1924): one card, one slider, one button, in household words. -->
+  <div class="ed-toggle ed-cloud" data-testid="restoration-enhance">
+    <strong>
+      <Icon icon={mdiImageSizeSelectLarge} size="16" />
+      {$t('frameleaf_enhance_title')}
+    </strong>
+    <p class="rs-lead">{$t('frameleaf_enhance_lead')}</p>
+    {#if loadError}
+      <p class="ed-empty">{loadError}</p>
+    {:else if !options}
+      <p class="rs-help" aria-busy="true">{$t('loading')}</p>
+    {:else}
+      {@const desktopMatch = enhanceLocal
+        ? (desktopFleet.find((item) => item.name === enhanceLocal.name) ?? null)
+        : null}
+      {@const proPackNeeded = !enhanceLocal && desktopFleet.some((item) => !item.proPack)}
+      <RestorationModelSlider
+        stops={enhanceSliderStops}
+        value={enhanceStopId}
+        label={$t('frameleaf_enhance_model')}
+        computer={enhanceLocal && enhanceLocal.kind !== MlDestinationKind.Local ? enhanceLocal.name : null}
+        gpu={enhanceGpu}
+        desktopSleeping={!!desktopMatch?.sleeping}
+        {proPackNeeded}
+        noLocalReason={$t('frameleaf_enhance_no_local')}
+        disabled={optionsPending}
+        onChange={chooseEnhanceStop}
+      />
+    {/if}
+    {#if isFaceModelStop(enhanceStop)}
+      <!-- Owner, 2026-11-22: on the face model only, never on SeedVR2. -->
+      <p class="rs-warning" role="status" data-testid="enhance-face-warning">
+        {$t('frameleaf_enhance_face_warning')}
+      </p>
+    {/if}
+    <div class="rs-actions">
+      <button type="button" class="ed-button primary" disabled={!canRequest} onclick={requestPreview}>
+        <Icon icon={onCloud ? mdiCloudOutline : mdiServerOutline} size="18" />
+        {#if submitting}
+          {$t('frameleaf_restoration_requesting')}
+        {:else if onCloud}
+          {$t('frameleaf_enhance_run_cloud')}
+        {:else if selected && selected.kind !== MlDestinationKind.Local}
+          {$t('frameleaf_enhance_run_on', { values: { name: selected.name } })}
+        {:else}
+          {$t('frameleaf_enhance_run_here')}
+        {/if}
+      </button>
+      {#if onCloud && cloudRefusal?.kind === 'other' && cloudRefusal.destination}
+        <p class="rs-warning" role="status">{refusalText(cloudRefusal.destination)}</p>
+        {#if cloudRefusal.destination.refusal === MlAdmissionRefusal.BudgetExceeded || cloudRefusal.destination.refusal === MlAdmissionRefusal.WorkloadNotAllowed}
+          <a class="rs-link" href={commandCenterUrl('cloud', 'cloud-processing')}
+            >{$t('frameleaf_enhance_cloud_open_settings')}</a
+          >
+        {/if}
+      {:else if onCloud && cloudRefusal?.kind === 'setup'}
+        <p class="rs-help">{$t('frameleaf_enhance_cloud_setup')}</p>
+      {:else if onCloud}
+        <p class="rs-help">{$t('frameleaf_enhance_cloud_cost')}</p>
+      {/if}
+      <p class="rs-help">{$t('frameleaf_enhance_preview_help')}</p>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet repairCard()}
+  <RepairColouriseCard
+    assetId={asset.id}
+    {items}
+    {busyId}
+    {compareId}
+    onCreated={(created) => {
+      list = {
+        assetId: asset.id,
+        currentRestorationId: list?.currentRestorationId ?? null,
+        items: [created, ...items],
+      };
+      void activitySession.refresh();
+      schedulePoll();
+    }}
+    onSave={accept}
+    onDiscard={reject}
+    onCancel={cancel}
+    onCompare={compare}
+    onCloudPreview={(request) =>
+      openCloudJob({
+        title: $t('frameleaf_cloud_job_title_restoration_preview'),
+        summary: $t('frameleaf_repair_title'),
+        request,
+      })}
+  />
+{/snippet}
+
 <div class={subsection ? 'rs-subsection' : 'ed-panel-body'} data-testid="restoration-panel">
   {#if subsection}
     <h3 class="rs-subsection-title">{title ?? $t('frameleaf_restoration_title')}</h3>
@@ -1072,96 +1185,10 @@
     </div>
   {/if}
   {#if enhance}
-    <!-- VIEWER-P6 (Editor.jsx:1872-1924): one card, one slider, one button, in household words. -->
-    <div class="ed-toggle ed-cloud" data-testid="restoration-enhance">
-      <strong>
-        <Icon icon={mdiImageSizeSelectLarge} size="16" />
-        {$t('frameleaf_enhance_title')}
-      </strong>
-      <p class="rs-lead">{$t('frameleaf_enhance_lead')}</p>
-      {#if loadError}
-        <p class="ed-empty">{loadError}</p>
-      {:else if !options}
-        <p class="rs-help" aria-busy="true">{$t('loading')}</p>
-      {:else}
-        {@const desktopMatch = enhanceLocal
-          ? (desktopFleet.find((item) => item.name === enhanceLocal.name) ?? null)
-          : null}
-        {@const proPackNeeded = !enhanceLocal && desktopFleet.some((item) => !item.proPack)}
-        <RestorationModelSlider
-          stops={enhanceSliderStops}
-          value={enhanceStopId}
-          label={$t('frameleaf_enhance_model')}
-          computer={enhanceLocal && enhanceLocal.kind !== MlDestinationKind.Local ? enhanceLocal.name : null}
-          gpu={enhanceGpu}
-          desktopSleeping={!!desktopMatch?.sleeping}
-          {proPackNeeded}
-          noLocalReason={$t('frameleaf_enhance_no_local')}
-          disabled={optionsPending}
-          onChange={chooseEnhanceStop}
-        />
-      {/if}
-      {#if isFaceModelStop(enhanceStop)}
-        <!-- Owner, 2026-11-22: on the face model only, never on SeedVR2. -->
-        <p class="rs-warning" role="status" data-testid="enhance-face-warning">
-          {$t('frameleaf_enhance_face_warning')}
-        </p>
-      {/if}
-      <div class="rs-actions">
-        <button type="button" class="ed-button primary" disabled={!canRequest} onclick={requestPreview}>
-          <Icon icon={onCloud ? mdiCloudOutline : mdiServerOutline} size="18" />
-          {#if submitting}
-            {$t('frameleaf_restoration_requesting')}
-          {:else if onCloud}
-            {$t('frameleaf_enhance_run_cloud')}
-          {:else if selected && selected.kind !== MlDestinationKind.Local}
-            {$t('frameleaf_enhance_run_on', { values: { name: selected.name } })}
-          {:else}
-            {$t('frameleaf_enhance_run_here')}
-          {/if}
-        </button>
-        {#if onCloud && cloudRefusal?.kind === 'other' && cloudRefusal.destination}
-          <p class="rs-warning" role="status">{refusalText(cloudRefusal.destination)}</p>
-          {#if cloudRefusal.destination.refusal === MlAdmissionRefusal.BudgetExceeded || cloudRefusal.destination.refusal === MlAdmissionRefusal.WorkloadNotAllowed}
-            <a class="rs-link" href={commandCenterUrl('cloud', 'cloud-processing')}
-              >{$t('frameleaf_enhance_cloud_open_settings')}</a
-            >
-          {/if}
-        {:else if onCloud && cloudRefusal?.kind === 'setup'}
-          <p class="rs-help">{$t('frameleaf_enhance_cloud_setup')}</p>
-        {:else if onCloud}
-          <p class="rs-help">{$t('frameleaf_enhance_cloud_cost')}</p>
-        {/if}
-        <p class="rs-help">{$t('frameleaf_enhance_preview_help')}</p>
-      </div>
-    </div>
+    {@render job(mdiImageSizeSelectLarge, $t('frameleaf_enhance_title'), upscaleCard, true)}
     {#if !isVideo}
       <!-- FL-955: under Enhance & upscale, photos only. -->
-      <RepairColouriseCard
-        assetId={asset.id}
-        {items}
-        {busyId}
-        {compareId}
-        onCreated={(created) => {
-          list = {
-            assetId: asset.id,
-            currentRestorationId: list?.currentRestorationId ?? null,
-            items: [created, ...items],
-          };
-          void activitySession.refresh();
-          schedulePoll();
-        }}
-        onSave={accept}
-        onDiscard={reject}
-        onCancel={cancel}
-        onCompare={compare}
-        onCloudPreview={(request) =>
-          openCloudJob({
-            title: $t('frameleaf_cloud_job_title_restoration_preview'),
-            summary: $t('frameleaf_repair_title'),
-            request,
-          })}
-      />
+      {@render job(mdiAutoFix, $t('frameleaf_repair_title'), repairCard)}
     {/if}
   {:else}
     <p class="rs-lead">{$t('frameleaf_restoration_lead')}</p>

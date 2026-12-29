@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import FamilyTree from '$lib/components/frameleaf/people/FamilyTree.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 
 const id = (digit: number) => `00000000-0000-4000-a000-00000000000${digit}`;
 const [taylor, margaret, robert, jamie, emma, alex] = [1, 2, 3, 4, 5, 6].map((digit) => id(digit));
@@ -300,5 +301,20 @@ describe('FamilyTree (FL-981)', () => {
     await waitFor(() => expect(screen.getByText('Unable to load the family tree')).toBeTruthy());
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await shown();
+  });
+
+  it('starts the tree from somebody on a right-click in 2.0, and has no such menu before (FL-2486)', async () => {
+    sdkMock.getFamilyTree.mockResolvedValue(sample());
+    const onRootChange = vi.fn();
+    render(FamilyTree, { onRootChange });
+    const card = async () => (await screen.findByText('Margaret')).closest<HTMLElement>('.ft-card')!;
+    await fireEvent.contextMenu(await card(), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole('menuitem')).toBeNull();
+
+    const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    await fireEvent.contextMenu(await card(), { clientX: 5, clientY: 5 });
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Start the Tree Here' }));
+    expect(onRootChange).toHaveBeenCalledWith(margaret);
+    isV2.mockRestore();
   });
 });

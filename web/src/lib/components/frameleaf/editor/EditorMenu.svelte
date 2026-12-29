@@ -5,6 +5,8 @@
     icon: string;
     /** Present for a radio item (the Versions list); absent for a plain command. */
     checked?: boolean;
+    /** `checked` is an on/off choice of its own rather than one of a list. */
+    toggle?: boolean;
     disabled?: boolean;
     /** Short trailing note, such as "Current". */
     note?: string;
@@ -179,7 +181,7 @@
         {/if}
         <button
           type="button"
-          role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          role={item.checked === undefined ? 'menuitem' : item.toggle ? 'menuitemcheckbox' : 'menuitemradio'}
           aria-checked={item.checked}
           aria-disabled={item.disabled || undefined}
           title={item.title}

@@ -2,9 +2,11 @@
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
   import type { EditorSettings } from '$lib/frameleaf/editor-draft';
+  import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 
   /** Copy settings / Paste settings works across photos for the life of the page. */
   let settingsClipboard = $state<EditorSettings | null>(null);
+  let colourClipboard = $state.raw<ReturnType<typeof colourOf>>({});
 </script>
 
 <script lang="ts">
@@ -30,6 +32,7 @@
   import { focusTrap } from '$lib/actions/focus-trap';
   import CropOverlay from '$lib/components/frameleaf/editor/CropOverlay.svelte';
   import DevelopGroup from '$lib/components/frameleaf/editor/DevelopGroup.svelte';
+  import EverydayAdjust from '$lib/components/frameleaf/editor/EverydayAdjust.svelte';
   import EditorMenu, { type EditorMenuItem } from '$lib/components/frameleaf/editor/EditorMenu.svelte';
   import EditorSlider from '$lib/components/frameleaf/editor/EditorSlider.svelte';
   import Histogram from '$lib/components/frameleaf/editor/Histogram.svelte';
@@ -93,11 +96,13 @@
     requestDevelopPreview,
     type PreviewResult,
   } from '$lib/frameleaf/develop-api';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { perspectiveTransform } from '$lib/frameleaf/perspective';
   import {
     anyRevisionBusy,
     changeDraft,
     rebaseDraft,
+    replayDraft,
     createDraft,
     geometryIsDefault,
     initialRecipe,
@@ -106,6 +111,7 @@
     openingRecipe,
     pickSettings,
     RECIPE_VERSION,
+    recipeFingerprint,
     redoDraft,
     resetGeometry,
     sameRecipe,
@@ -188,11 +194,12 @@
     mdiUndo,
     mdiVectorEllipse,
   } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import {
     clearEditorContinuity,
     continuityBase,
+    readEditorContinuity,
     resumeEditorContinuity,
     saveEditorContinuity,
   } from '$lib/frameleaf/editor-continuity';
@@ -253,8 +260,33 @@
     { id: 'generate', label: 'frameleaf_editor_tool_generate', icon: mdiCreation },
     { id: 'presets', label: 'frameleaf_editor_tool_presets', icon: mdiImageFilterVintage },
   ];
-  /** The rail tool a panel belongs to: Masks and Versions open from Adjust and the top bar. */
-  const railTool = (id: Tool): Tool => (id === 'masks' || id === 'versions' ? 'adjust' : id);
+  const masksTool = { id: 'masks', label: 'frameleaf_editor_tool_masks', icon: mdiVectorEllipse } as const;
+  const versionsTool = { id: 'versions', label: 'frameleaf_editor_tool_versions', icon: mdiHistory } as const;
+
+  /* Frameleaf 2.0 (FL-2490) ----------------------------------------------- */
+  /** Only 2.0 draws these, so the classic editor never downloads them. */
+  let look2 = $state.raw<typeof import('$lib/frameleaf/look2-editor')>();
+  if (look.isV2) {
+    void import('$lib/frameleaf/look2-editor').then((parts) => (look2 = parts));
+  }
+  const everyday = $derived(look.isV2 && !look.isAdvanced);
+  const WHITE_BALANCES: [Translations, number, number][] = [
+    ['frameleaf_develop_as_shot', 0, 0],
+    ['frameleaf_magic_light_day', 6, 3],
+    ['frameleaf_edit2_tungsten', -28, 4],
+  ];
+  let openColour = $state({ curve: false, mixer: false });
+  /**
+   * VIEWER-P5 (Editor.jsx:2112-2149, `.ed-wide`): on a wide window the top bar carries Copy, Paste,
+   * Revert, Versions and Open in Studio as labelled tools; below 1101px they fold into More.
+   */
+  const wideTopBar = new MediaQuery('min-width: 1101px');
+  const inlineActions = $derived(wideTopBar.current && !look.isV2);
+  /** Advanced on a wide window keeps the presets and versions open beside the photo. */
+  const leftColumn = $derived(wideTopBar.current && look.isAdvanced);
+
+  /** The rail tool a panel belongs to: Masks and Versions open from Adjust and the top bar unless they have their own. */
+  const railTool = (id: Tool): Tool => (railTools.some((item) => item.id === id) ? id : 'adjust');
   // Versions is the top-bar popover (Editor.jsx:1924-1943); its full list opens in the panel.
   const panelLabel = (id: Tool): Translations => {
     if (id === 'versions') {
@@ -275,6 +307,10 @@
   const dirty = $derived(!sameRecipe(recipe, opened));
   const hdrSource = $derived(asset.imageEncoding?.dynamicRange === 'hdr' && !isRawName(asset.originalFileName));
   const change = (patch: Partial<EditorRecipe>) => {
+    if (leftColumn) {
+      // the stage goes back to the edit being made
+      versionCompare = null;
+    }
     draft = changeDraft(draft, patch);
   };
 
@@ -296,11 +332,11 @@
       handleError(error, $t('frameleaf_editor_preview_error'));
     }
   };
-  /** An HDR render leaves the curve and single colours out; the recipe keeps them. */
-  const hdrLeavesColourOut = $derived.by(() => {
-    const imported = recipe.opaqueRecipe?.imported as { curve?: unknown; hsl?: unknown } | undefined;
-    return !!(imported?.curve || imported?.hsl);
-  });
+  /** The photo's Tone Curve and Color Mixer. An HDR render leaves both out; the recipe keeps them. */
+  const colour = $derived(colourOf(recipe));
+  const coloured = $derived(!!(colour.curve || colour.hsl));
+  /** Only 2.0's stage waits for the server's picture of them. */
+  const colourOnStage = $derived(look.isV2 && coloured);
 
   /* Server state --------------------------------------------------------- */
   let develop = $state<AssetDevelopResponseDto | null>(null);
@@ -332,7 +368,11 @@
    */
   const canSave = $derived.by(() => {
     if (currentRevision?.kind === AssetDevelopRevisionKind.External && sourceRevisionId !== currentRevision.id) {
-      return true;
+      // unless that is saved already and only waits to be made
+      const from = revisions.find(({ id }) => id === sourceRevisionId);
+      const saved =
+        from && from.status !== AssetDevelopRevisionStatus.Rendered && sameRecipe(recipe, normalizeRecipe(from.recipe));
+      return !saved;
     }
     if (dirty || draft.undo.length === 0) {
       return dirty;
@@ -383,6 +423,13 @@
     );
   };
 
+  /** What the editor opens on, with the crop shape it was framed with. */
+  const startingRecipe = (from: Parameters<typeof openingRecipe>[0]): EditorRecipe => {
+    const opening = openingRecipe(from, hdrSource);
+    return { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
+  };
+  const draftBase = (edit: EditorRecipe) => continuityBase({ ownerId: asset.ownerId, edit: recipeFingerprint(edit) });
+
   onMount(async () => {
     if (isVideo) {
       return;
@@ -395,18 +442,35 @@
       develop = loaded;
       baseCurrentRevisionId = loaded.currentRevisionId ?? null;
       sourceRevisionId = loaded.currentRevisionId ?? undefined;
-      const opening = openingRecipe(loaded, hdrSource);
-      const start = { ...opening, aspect: restoredAspect(opening, developSourceSize(asset)) };
-      draft = rebaseDraft(draft, start, false);
+      let start = startingRecipe(loaded);
+      const kept = readEditorContinuity(asset.id);
+      if (kept?.sourceRevisionId && kept.base !== draftBase(start)) {
+        // The draft goes on from a version this editor saved, which is not the one on show yet.
+        const made = loaded.revisions.find(({ id }) => id === kept.sourceRevisionId);
+        const newest = Math.max(...loaded.revisions.map(({ revision }) => revision));
+        if (made && made.status !== AssetDevelopRevisionStatus.Rendered && made.revision === newest) {
+          const from = startingRecipe({ currentRevisionId: made.id, revisions: [made] });
+          if (kept.base === draftBase(from)) {
+            start = from;
+            sourceRevisionId = made.id;
+            ownRevisionIds.add(made.id);
+          }
+        }
+      }
+      const early = draft;
+      draft = rebaseDraft(early, start, false);
       opened = start;
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
       // the version the editor has now (App.jsx keeps one edit across the editor and Studio).
+      // A draft kept before bases were canonical (an update while the tab was open) is still taken up.
+      const plainBase = continuityBase({ ownerId: asset.ownerId, edit: start });
       const resumed = resumeEditorContinuity<EditorDraft>(
         asset.id,
-        continuityBase({ ownerId: asset.ownerId, edit: start }),
+        kept?.base === plainBase ? plainBase : draftBase(start),
       );
       if (resumed.status === 'resumed') {
-        draft = { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) };
+        // what was changed while the versions loaded goes on top of the draft, one undo away
+        draft = replayDraft(early, { ...resumed.draft, recipe: normalizeRecipe(resumed.draft.recipe, false) });
         // A draft left on the earlier Restore tool resumes on Enhance, where restoration now lives.
         const resumedTool = resumed.tool === 'restore' ? 'enhance' : resumed.tool;
         if (tools.some((item) => item.id === resumedTool) || resumedTool === 'versions' || resumedTool === 'masks') {
@@ -449,13 +513,29 @@
   const identityTone = $derived(
     DEVELOP_KEYS.every((key) => recipe[key] === 0) &&
       presetFor(recipe.preset).id === AssetDevelopPreset.Original &&
+      !colourOnStage &&
       recipe.masks.every((mask) => !maskIsActive(mask)) &&
       // any Redact operation, painted here or drawn as a region elsewhere, needs the server's render
       recipe.redactions.every((item) => !item.enabled),
   );
   const hdrEditing = $derived([3, 4, 5, 6].includes(recipe.version));
   // Redact edits ordinary (version 1) recipes; HDR versions keep their pinned renderers
-  const railTools = $derived(tools.filter((item) => item.id !== 'generate' || recipe.version === RECIPE_VERSION));
+  const railTools = $derived.by(() => {
+    const offered = tools.filter((item) => item.id !== 'generate' || recipe.version === RECIPE_VERSION);
+    if (!look.isV2) {
+      return offered;
+    }
+    const presets = offered.filter((item) => item.id === 'presets');
+    const [adjust, crop, ...others] = offered.filter((item) => item.id !== 'presets');
+    return everyday
+      ? [adjust, ...presets, crop, ...others]
+      : [adjust, crop, masksTool, ...others, ...(leftColumn ? [] : [...presets, versionsTool])];
+  });
+  $effect(() => {
+    if (leftColumn && (tool === 'presets' || tool === 'versions')) {
+      tool = 'adjust';
+    }
+  });
   // a version loaded from the Versions menu can be HDR while Generate is open: go back to Adjust
   $effect(() => {
     if (tool === 'generate' && recipe.version !== RECIPE_VERSION) {
@@ -481,6 +561,11 @@
     if (identity && !hdrEditing) {
       previewPending = false;
       previewFailed = false;
+      if (look.isV2 && untrack(() => serverPreview)) {
+        // an older edit must not flash on the stage when a curve or color mix is made next
+        untrack(() => serverPreview?.revoke());
+        serverPreview = null;
+      }
       return;
     }
     if (untrack(() => serverPreview?.key) === key) {
@@ -641,7 +726,11 @@
   );
   /** FL-2111: nothing to revert while the original is on screen. */
   const isOriginal = $derived(!externalBase && sameRecipe(recipe, openingRecipe(null, hdrSource)));
-  const serverShown = $derived((!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing));
+  // A browser filter cannot draw a curve or color mix: the last server preview stays until the next one arrives.
+  const serverShown = $derived(
+    (!identityTone || hdrEditing) && !!serverPreview && (previewMatches || hdrEditing || colourOnStage),
+  );
+  const settled = $derived(previewMatches || hdrEditing || (colourOnStage && serverShown));
   // ponytail: an External base is shown as made; adjusting on top of it still renders from the original
   const baseShown = $derived(!!externalBase && !serverShown && !showingOriginal);
   // FL-2228: the recipe's crop and rotation apply to the original, never to a saved version's size.
@@ -745,7 +834,7 @@
     }
     const width = frame.rotated ? frame.fh : frame.fw;
     const height = frame.rotated ? frame.fw : frame.fh;
-    const filter = plain || previewMatches || hdrEditing ? 'none' : filterInfo.filter;
+    const filter = plain || settled ? 'none' : filterInfo.filter;
     // the keystone correction applies to the turned and mirrored frame, before the straighten
     const keystone = perspectiveTransform(recipe.perspective, frame.fw, frame.fh);
     const transform = showingOriginal
@@ -832,11 +921,18 @@
   const currentSettings = $derived(presetSettingsFrom(pickSettings(recipe)));
 
   let versionCompare = $state<RestorationCompareRequest | null>(null);
+  // Another tool, or a finished Generate result, takes the stage back.
   $effect(() => {
-    if (tool !== 'versions') {
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    [tool, generateResult?.id];
+    versionCompare = null;
+  });
+  const step = (to: typeof undoDraft) => {
+    if (leftColumn) {
       versionCompare = null;
     }
-  });
+    draft = to(draft);
+  };
   const compareVersion = (revision: AssetDevelopRevisionResponseDto) => {
     versionCompare = versionCompare?.after.includes(revision.id)
       ? null
@@ -898,7 +994,8 @@
     assetId: asset.id,
     kind: 'photo' as const,
     draft: $state.snapshot(draft),
-    base: continuityBase({ ownerId: asset.ownerId, edit: opened }),
+    base: draftBase(opened),
+    ...(sourceRevisionId && { sourceRevisionId }),
     tool,
     playhead: { num: 0, den: 1 },
   });
@@ -908,6 +1005,7 @@
    * editor on the same draft (see `discarded-draft.ts`).
    */
   const cancel = () => {
+    keepFollowing();
     // FL-1771: edits a save already on its way holds are not discarded: that version is still made
     const discarded = dirty && !(saving && savingRecipe && sameRecipe(recipe, savingRecipe));
     const record =
@@ -934,6 +1032,14 @@
     if (dirty) {
       toastManager.primary($t('frameleaf_editor_studio_edits_waiting'));
     }
+    const pending = pendingOwn();
+    if (pending) {
+      // Studio shows the saved photo, so it waits for the version just saved here.
+      announce = $t('frameleaf_editor_studio_finishing');
+      toastManager.primary(announce);
+      finishThenStudio(pending.id);
+      return;
+    }
     onClose(saveChangedCurrent);
     void goto(Route.studio({ assetIds: [asset.id], returnTo: asset.id }));
   };
@@ -944,19 +1050,68 @@
   };
   const copySettings = () => {
     settingsClipboard = pickSettings(recipe);
+    colourClipboard = $state.snapshot(colour);
     toastManager.primary($t('frameleaf_editor_settings_copied'));
   };
   const pasteSettings = () => {
     if (!settingsClipboard) {
       return;
     }
-    change(settingsClipboard);
+    change({ ...settingsClipboard, ...(look.isV2 && withColour(recipe.opaqueRecipe, colourClipboard)) });
     toastManager.primary($t('frameleaf_editor_settings_pasted'));
   };
   /** The version being finished before Studio opens on it ("Save version, then open in Studio"). */
   let studioAfter = $state<string | null>(null);
   /** The recipe the save on its way holds. */
   let savingRecipe: EditorRecipe | undefined;
+  const postVersion = async (savedRecipe: EditorRecipe) => {
+    // The editor sends its complete lossless snapshot. Replacement makes deliberate mask
+    // removal and Original reset explicit; the named source is independently owner-checked.
+    const request = {
+      id: asset.id,
+      assetDevelopSaveDto: {
+        recipe: toServerRecipe(savedRecipe),
+        render: true,
+        replaceRecipe: true,
+        ...(sourceRevisionId && { sourceRevisionId }),
+        ...(baseCurrentRevisionId !== undefined && { expectedCurrentRevisionId: baseCurrentRevisionId }),
+      },
+    };
+    try {
+      return { revision: await saveAssetDevelop(request), saveOnly: false };
+    } catch (error) {
+      if (
+        !isHttpError(error) ||
+        error.status !== 400 ||
+        (error.data as { code?: unknown } | undefined)?.code !== 'develop_renderer_unsupported'
+      ) {
+        throw error;
+      }
+      // Only this pre-write server refusal permits retry. All other failures remain failures.
+      const revision = await saveAssetDevelop({
+        ...request,
+        assetDevelopSaveDto: { ...request.assetDevelopSaveDto, render: false },
+      });
+      return { revision, saveOnly: true };
+    }
+  };
+  const isVersionConflict = (error: unknown) =>
+    isHttpError(error) &&
+    error.status === 409 &&
+    (error.data as { code?: unknown } | undefined)?.code === 'develop_current_revision_changed';
+  /** Whether what became current is this editor's own version, finished since the last look at the server. */
+  const ownVersionLanded = async () => {
+    // a failed look is reported with the conflict itself
+    const latest = ownRevisionIds.size > 0 ? await getAssetDevelop({ id: asset.id }).catch(() => null) : null;
+    const current = latest?.currentRevisionId;
+    if (!latest || !current || current === baseCurrentRevisionId || !ownRevisionIds.has(current)) {
+      return false;
+    }
+    develop = latest;
+    baseCurrentRevisionId = current;
+    saveChangedCurrent = true;
+    return true;
+  };
   const saveVersion = async (thenStudio = false) => {
     if (saving || studioAfter) {
       return;
@@ -967,37 +1122,12 @@
     savingRecipe = savedRecipe;
     const assetId = asset.id;
     try {
-      // The editor sends its complete lossless snapshot. Replacement makes deliberate mask
-      // removal and Original reset explicit; the named source is independently owner-checked.
-      const request = {
-        id: assetId,
-        assetDevelopSaveDto: {
-          recipe: toServerRecipe(savedRecipe),
-          render: true,
-          replaceRecipe: true,
-          ...(sourceRevisionId && { sourceRevisionId }),
-          ...(baseCurrentRevisionId !== undefined && { expectedCurrentRevisionId: baseCurrentRevisionId }),
-        },
-      };
-      let saveOnly = false;
-      let revision: AssetDevelopRevisionResponseDto;
-      try {
-        revision = await saveAssetDevelop(request);
-      } catch (error) {
-        if (
-          !isHttpError(error) ||
-          error.status !== 400 ||
-          (error.data as { code?: unknown } | undefined)?.code !== 'develop_renderer_unsupported'
-        ) {
-          throw error;
+      const { revision, saveOnly } = await postVersion(savedRecipe).catch(async (error) => {
+        if (isVersionConflict(error) && (await ownVersionLanded())) {
+          return postVersion(savedRecipe);
         }
-        // Only this pre-write server refusal permits retry. All other failures remain failures.
-        revision = await saveAssetDevelop({
-          ...request,
-          assetDevelopSaveDto: { ...request.assetDevelopSaveDto, render: false },
-        });
-        saveOnly = true;
-      }
+        throw error;
+      });
       if (destroyed) {
         // Closed while saving: the version exists, so its render is still reported, but this closed
         // editor must not close whatever is open now or take the person to Studio.
@@ -1012,7 +1142,18 @@
         currentRevisionId: develop?.currentRevisionId ?? null,
         revisions: [revision, ...(develop?.revisions ?? []).filter((item) => item.id !== revision.id)],
       };
-      opened = normalizeRecipe(savedRecipe, false);
+      // What the server wrote is what the next edit builds on, and what a draft is matched against later.
+      const written = {
+        ...openingRecipe({ currentRevisionId: revision.id, revisions: [revision] }, hdrSource),
+        aspect: savedRecipe.aspect,
+      };
+      const settle = (one: EditorRecipe) => (sameRecipe(one, savedRecipe) ? { ...written, aspect: one.aspect } : one);
+      draft = {
+        recipe: settle(recipe),
+        undo: draft.undo.map((one) => settle(one)),
+        redo: draft.redo.map((one) => settle(one)),
+      };
+      opened = written;
       draftReady = false;
       clearEditorContinuity(asset.id);
       announce = saveOnly
@@ -1026,16 +1167,21 @@
         return;
       }
       toastManager.primary(announce);
+      if (look.isAdvanced) {
+        // Advanced goes on from the version just saved; its render is followed here.
+        draftReady = true;
+        sourceRevisionId = revision.id;
+        if (!saveOnly) {
+          follow();
+        }
+        return;
+      }
       if (!saveOnly) {
         followAfterClose(revision.id, assetId);
       }
       onClose(saveChangedCurrent);
     } catch (error) {
-      if (
-        isHttpError(error) &&
-        error.status === 409 &&
-        (error.data as { code?: unknown } | undefined)?.code === 'develop_current_revision_changed'
-      ) {
+      if (isVersionConflict(error)) {
         await reloadAfterConflict();
         return;
       }
@@ -1107,7 +1253,7 @@
     );
   };
   /**
-   * Save version closes the editor (App.jsx `saveVersion`), so the render it queued is followed
+   * Save version closes the editor (App.jsx `saveVersion`; Advanced in 2.0 stays), so the render it queued is followed
    * outside the component: this poller is not stopped on destroy, and it only announces the
    * outcome of that one revision. The formatter is captured while still mounted.
    */
@@ -1170,6 +1316,15 @@
           nativePublicationState(next, revisionId).awaitingPublication && renderedBeforeCurrent < 10,
       },
     );
+  };
+  /** Advanced saves and stays, so it can close while a saved version is still being made: the viewer waits for it. */
+  const pendingOwn = () =>
+    look.isAdvanced ? revisions.find(({ id, status }) => ownRevisionIds.has(id) && isRevisionBusy(status)) : undefined;
+  const keepFollowing = () => {
+    const pending = pendingOwn();
+    if (pending) {
+      followAfterClose(pending.id, asset.id);
+    }
   };
   const cancelRender = async (revision: AssetDevelopRevisionResponseDto) => {
     try {
@@ -1260,10 +1415,10 @@
     const mod = event.metaKey || event.ctrlKey;
     if (key === 'z' && mod && event.shiftKey) {
       event.preventDefault();
-      draft = redoDraft(draft);
+      step(redoDraft);
     } else if (key === 'z' && mod) {
       event.preventDefault();
-      draft = undoDraft(draft);
+      step(undoDraft);
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {
@@ -1346,11 +1501,6 @@
       onSelect: () => (tool = 'versions'),
     },
   ]);
-  /**
-   * VIEWER-P5 (Editor.jsx:2112-2149, `.ed-wide`): on a wide window the top bar carries Copy, Paste,
-   * Revert, Versions and Open in Studio as labelled tools; below 1101px they fold into More.
-   */
-  const wideTopBar = new MediaQuery('min-width: 1101px');
   /** With unsaved edits, Studio asks what to open: these two choices (inline or in More). */
   const studioItems = $derived.by((): EditorMenuItem[] =>
     dirty
@@ -1390,7 +1540,7 @@
     moreEntries().map((item, index) => (index === 0 && item.separated ? { ...item, separated: false } : item)),
   );
   const moreEntries = (): EditorMenuItem[] => [
-    ...(wideTopBar.current
+    ...(inlineActions
       ? []
       : [
           { id: 'copy', label: $t('frameleaf_editor_copy_settings'), icon: mdiContentCopy, onSelect: copySettings },
@@ -1410,7 +1560,7 @@
           },
         ]),
     // The Versions popover leaves the phone's single row; its list is one step away here.
-    ...(mediaQueryManager.maxMd
+    ...((look.isV2 ? !leftColumn : mediaQueryManager.maxMd)
       ? [
           {
             id: 'versions',
@@ -1418,6 +1568,18 @@
             icon: mdiHistory,
             separated: true,
             onSelect: () => (tool = 'versions'),
+          },
+        ]
+      : []),
+    ...(everyday || (look.isV2 && mediaQueryManager.maxMd)
+      ? [
+          {
+            id: 'split',
+            label: $t('frameleaf_editor_split_view'),
+            icon: mdiCompareHorizontal,
+            checked: split,
+            toggle: true,
+            onSelect: () => (split = !split),
           },
         ]
       : []),
@@ -1452,9 +1614,7 @@
         ]
       : []),
     // With unsaved edits the person chooses what Studio opens on, since Studio does not show a draft.
-    ...(wideTopBar.current
-      ? []
-      : studioItems.map((item, index) => (index === 0 ? { ...item, separated: true } : item))),
+    ...(inlineActions ? [] : studioItems.map((item, index) => (index === 0 ? { ...item, separated: true } : item))),
   ];
   const statusLabel = (revision: AssetDevelopRevisionResponseDto) => {
     switch (revision.status) {
@@ -1480,6 +1640,381 @@
   };
 </script>
 
+{#snippet presetsPanel()}
+  <div class="ed-panel-body">
+    <div class="ed-panel-head">
+      <h2>{$t('frameleaf_editor_tool_presets')}</h2>
+    </div>
+    <PresetStrip
+      {thumbnailUrl}
+      {values}
+      preset={recipe.preset}
+      onSelect={(preset) =>
+        // A photo is offered photo looks only (`presetsFor('photo')`).
+        change({
+          preset: preset as AssetDevelopPreset,
+          presetStrength: recipe.preset === preset ? recipe.presetStrength : 100,
+        })}
+    />
+    <EditorSlider
+      id="presetStrength"
+      label={$t('frameleaf_editor_preset_strength', { values: { preset: $t(currentPreset.label) } })}
+      value={recipe.presetStrength}
+      min={0}
+      max={100}
+      step={1}
+      defaultValue={100}
+      disabled={recipe.preset === AssetDevelopPreset.Original}
+      format={(value) => `${value}%`}
+      onChange={(value) => change({ presetStrength: value })}
+    />
+    <h3>{$t('frameleaf_editor_social_formats')}</h3>
+    <div class="ed-row">
+      {#each SOCIAL_PRESETS as item (item.id)}
+        <button
+          type="button"
+          class="ed-chip"
+          aria-pressed={recipe.aspect === item.aspect}
+          onclick={() => chooseAspect(item.aspect)}
+        >
+          {$t(item.label)}
+          <small>{$t(item.note)}</small>
+        </button>
+      {/each}
+    </div>
+    <p>{$t('frameleaf_editor_social_help')}</p>
+    <UserPresets
+      current={currentSettings}
+      carried={recipe.opaqueRecipe}
+      onApply={(settings, extras) =>
+        change({
+          ...settings,
+          opaqueRecipe: { ...recipe.opaqueRecipe, ...extras } as EditorRecipe['opaqueRecipe'],
+        })}
+    />
+  </div>
+{/snippet}
+
+{#snippet versionsPanel()}
+  <div class="ed-panel-body">
+    <div class="ed-panel-head">
+      <h2>{$t('frameleaf_editor_tool_versions')}</h2>
+    </div>
+    <p>{$t('frameleaf_editor_versions_help')}</p>
+    {#if developError}
+      <p class="ed-empty">{developError}</p>
+    {:else}
+      <div class={['ed-version', !develop?.currentRevisionId && 'current']}>
+        <strong><Icon icon={mdiImageOutline} size="16" /> {$t('frameleaf_editor_version_original')}</strong>
+        {#if !develop?.currentRevisionId}
+          <span class="ed-status">{$t('frameleaf_editor_current')}</span>
+        {/if}
+        <small>{$t('frameleaf_editor_version_original_help')}</small>
+        <div class="ed-row">
+          <button type="button" class="ed-chip" onclick={() => loadRevision(null)}>
+            {$t('frameleaf_editor_load_settings')}
+          </button>
+          {#if develop?.currentRevisionId}
+            <button type="button" class="ed-chip" onclick={() => makeCurrent(null)}>
+              <Icon icon={mdiCheck} size="16" />
+              {$t('frameleaf_editor_make_current')}
+            </button>
+          {/if}
+        </div>
+      </div>
+      {#each revisions as revision (revision.id)}
+        <div class={['ed-version', revision.isCurrent && 'current']}>
+          <strong>
+            {developLabel(revision, $t) ??
+              $t('frameleaf_editor_version_number', { values: { revision: revision.revision } })}
+          </strong>
+          <span
+            class={[
+              'ed-status',
+              isRevisionBusy(revision.status) && 'busy',
+              revision.status === AssetDevelopRevisionStatus.Failed && 'failed',
+            ]}
+          >
+            {revision.isCurrent ? $t('frameleaf_editor_current') : statusLabel(revision)}
+          </span>
+          <small>
+            {formatDateTime(
+              new Date(revision.createdAt),
+              {
+                year: 'numeric',
+                month: 'numeric',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: 'numeric',
+                second: 'numeric',
+              },
+              $locale,
+            )}{revision.width && revision.height ? ` · ${revision.width} × ${revision.height}` : ''}
+          </small>
+          {#if revision.kind === AssetDevelopRevisionKind.External}
+            <small>
+              {$t('frameleaf_editor_version_external', {
+                values: { file: revision.fileName ?? '' },
+              })}{revision.software ? ` · ${revision.software}` : ''}
+            </small>
+          {/if}
+          <!-- What made the version and the file fingerprints are for support, not for choosing a version. -->
+          {#if revision.rendererVersion || revision.sourceChecksum}
+            <details class="ed-version-details">
+              <summary>{$t('frameleaf_editor_version_details')}</summary>
+              {#if revision.rendererVersion}
+                <small>
+                  {$t('frameleaf_editor_version_made_with', {
+                    values: { version: revision.rendererVersion },
+                  })}
+                </small>
+              {/if}
+              {#if revision.sourceChecksum}
+                <small>
+                  {$t('frameleaf_editor_version_lineage', {
+                    values: {
+                      original: shortChecksum(revision.sourceChecksum),
+                      master: shortChecksum(revision.renditionChecksum),
+                    },
+                  })}
+                </small>
+              {/if}
+            </details>
+          {/if}
+          {#if revision.error}
+            <small>
+              {revision.status === AssetDevelopRevisionStatus.Queued && revision.attempts > 0
+                ? $t('frameleaf_editor_version_retrying', { values: { error: revision.error } })
+                : revision.error}
+            </small>
+          {/if}
+          <div class="ed-row">
+            {#if revision.kind !== AssetDevelopRevisionKind.External}
+              <button type="button" class="ed-chip" onclick={() => loadRevision(revision)}>
+                {$t('frameleaf_editor_load_settings')}
+              </button>
+            {/if}
+            {#if revision.hasPreview}
+              <button
+                type="button"
+                class="ed-chip"
+                aria-pressed={!!versionCompare?.after.includes(revision.id)}
+                onclick={() => compareVersion(revision)}
+              >
+                <Icon icon={mdiCompareHorizontal} size="16" />
+                {$t('frameleaf_editor_compare_with_original')}
+              </button>
+            {/if}
+            {#if revision.status === AssetDevelopRevisionStatus.Rendered && !revision.isCurrent}
+              <button type="button" class="ed-chip" onclick={() => makeCurrent(revision)}>
+                <Icon icon={mdiCheck} size="16" />
+                {$t('frameleaf_editor_make_current')}
+              </button>
+            {/if}
+            {#if revision.hasMaster}
+              <a
+                class="ed-chip"
+                href={developFileUrl(
+                  asset.id,
+                  revision.id,
+                  AssetDevelopFileKind.Master,
+                  revision.renderedAt,
+                  'sdr-jpeg',
+                )}
+                download
+              >
+                {$t('frameleaf_editor_export_sdr_jpeg')}
+              </a>
+              {#if revision.hasHdrMaster}
+                <a
+                  class="ed-chip"
+                  href={developFileUrl(
+                    asset.id,
+                    revision.id,
+                    AssetDevelopFileKind.Master,
+                    revision.renderedAt,
+                    'hdr-jpeg',
+                  )}
+                  download
+                >
+                  {$t('frameleaf_editor_export_hdr_jpeg')}
+                </a>
+                {#if featureFlagsManager.value.imageCapabilities?.export.includes('hdr-heic')}
+                  <a
+                    class="ed-chip"
+                    href={developFileUrl(
+                      asset.id,
+                      revision.id,
+                      AssetDevelopFileKind.Master,
+                      revision.renderedAt,
+                      'hdr-heic',
+                    )}
+                    download
+                  >
+                    {$t('frameleaf_editor_export_hdr_heic')}
+                  </a>
+                {/if}
+              {/if}
+            {/if}
+            {#if isRevisionBusy(revision.status)}
+              <button type="button" class="ed-chip" onclick={() => cancelRender(revision)}>
+                <Icon icon={mdiCloseCircleOutline} size="16" />
+                {$t('frameleaf_editor_cancel_render')}
+              </button>
+            {:else if revision.status !== AssetDevelopRevisionStatus.Rendered}
+              <button type="button" class="ed-chip" onclick={() => renderRevision(revision)}>
+                <Icon icon={mdiPlay} size="16" />
+                {$t('frameleaf_editor_render')}
+              </button>
+            {/if}
+          </div>
+        </div>
+      {/each}
+      {#if revisions.length === 0}
+        <p class="ed-empty">{$t('frameleaf_editor_no_versions')}</p>
+      {/if}
+      <RoundTripPanel {asset} {onImported} />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet fold(id: 'curve' | 'mixer', label: string, changed: boolean, part: 'curve' | 'hsl', body: Snippet)}
+  <section class="ed-group">
+    <div class="ed-group-head">
+      {#if hdrEditing}
+        <span class="ed-group-toggle">{label}</span>
+      {:else}
+        <button
+          type="button"
+          class="ed-group-toggle"
+          aria-expanded={openColour[id]}
+          onclick={() => (openColour[id] = !openColour[id])}
+        >
+          <Icon icon={mdiChevronRight} size="18" class="ed-chevron" />
+          <span>{label}</span>
+          {#if changed}
+            <i class="ed-dot" aria-hidden="true"></i>
+          {/if}
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="ed-icon"
+        aria-label={$t('frameleaf_editor_reset_group', { values: { group: label } })}
+        title={$t('frameleaf_editor_reset_group', { values: { group: label } })}
+        disabled={!changed}
+        onclick={() => change(withColour(recipe.opaqueRecipe, { ...colour, [part]: undefined }))}
+      >
+        <Icon icon={mdiRestore} size="18" />
+      </button>
+    </div>
+    {#if openColour[id] && !hdrEditing}
+      <div class="ed-group-body">{@render body()}</div>
+    {/if}
+  </section>
+{/snippet}
+
+{#snippet curveBody()}
+  {#if look2}
+    <look2.ToneCurve
+      curve={colour.curve}
+      onChange={(curve) => change(withColour(recipe.opaqueRecipe, { ...colour, curve }))}
+    />
+  {/if}
+{/snippet}
+
+{#snippet mixerBody()}
+  {#if look2}
+    <look2.ColorMixer
+      hsl={colour.hsl}
+      onChange={(hsl) => change(withColour(recipe.opaqueRecipe, { ...colour, hsl }))}
+    />
+  {/if}
+{/snippet}
+
+{#snippet whiteBalance()}
+  <div class="ed-row" role="group" aria-label={$t('frameleaf_develop_white_balance')}>
+    {#each WHITE_BALANCES as [label, temperature, tint] (label)}
+      <button
+        type="button"
+        class="ed-chip"
+        aria-pressed={recipe.temperature === temperature && recipe.tint === tint}
+        onclick={() => change({ temperature, tint })}>{$t(label)}</button
+      >
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet groups2()}
+  {#each DEVELOP_GROUPS as group (group.id)}
+    <DevelopGroup
+      group={group.id}
+      label={$t(group.label)}
+      {values}
+      bind:open={openGroups[group.id]}
+      onChange={(patch) => change(patch)}
+      extra={group.id === 'color' ? whiteBalance : undefined}
+    />
+  {/each}
+  <!-- An HDR version is rendered without them, so they are offered only to take one away. -->
+  {#if !hdrEditing || colour.curve}
+    {@render fold('curve', $t('frameleaf_edit2_tone_curve'), !!colour.curve, 'curve', curveBody)}
+  {/if}
+  {#if !hdrEditing || colour.hsl}
+    {@render fold('mixer', $t('frameleaf_edit2_color_mixer'), !!colour.hsl, 'hsl', mixerBody)}
+  {/if}
+{/snippet}
+
+<!-- Adjust in Frameleaf 2.0: four sliders and Auto in Everyday, every group with the histogram in Advanced. -->
+{#snippet adjust2()}
+  <div class="ed-panel-body">
+    {#if !everyday}
+      <Histogram
+        source={afterImage}
+        approximation={filterInfo}
+        fromServer={settled}
+        tick={imageTick}
+        hdrMode={hdrEditing}
+        rendered={serverPreview?.histogram}
+      />
+    {/if}
+    <div class="ed-row spread fl2-auto">
+      <button type="button" class="ed-button" aria-pressed={autoToneApplied(values, auto)} onclick={applyAuto}>
+        <Icon icon={mdiAutoFix} size="20" />
+        {$t('frameleaf_editor_auto')}
+      </button>
+      <button
+        type="button"
+        class="ed-text-button"
+        aria-label={$t('frameleaf_editor_reset_adjustments')}
+        disabled={allAdjustDefault && !coloured}
+        onclick={() => change({ ...developDefaults(), ...withColour(recipe.opaqueRecipe, {}) })}>{$t('reset')}</button
+      >
+    </div>
+    {#if coloured && hdrEditing}
+      <p class="ed-note" role="note">{$t('frameleaf_editor_hdr_color_note')}</p>
+    {/if}
+    {#if everyday}
+      <EverydayAdjust
+        {values}
+        alsoChanged={(colour.curve ? 1 : 0) + (colour.hsl ? 1 : 0) + (recipe.masks.length > 0 ? 1 : 0)}
+        onChange={(patch) => change(patch)}
+      >
+        {@render groups2()}
+        <button type="button" class="ed-button ed-open-masks" onclick={() => (tool = 'masks')}>
+          <Icon icon={mdiVectorEllipse} size="18" />
+          {$t('frameleaf_edit2_one_part')}
+          {#if recipe.masks.length > 0}
+            <span class="ed-count">{recipe.masks.length}</span>
+          {/if}
+        </button>
+      </EverydayAdjust>
+    {:else}
+      {@render groups2()}
+    {/if}
+  </div>
+{/snippet}
+
 <div
   class="frameleaf fl-editor"
   data-theme={appTheme}
@@ -1495,15 +2030,23 @@
     <!-- Editor.jsx is one editor for photos and clips; the clip half lives in VideoQuickEditor (VE-1 … VE-12). -->
     <VideoQuickEditor bind:this={videoQuickEditor} {asset} {onClose} {onReopen} />
   {:else if nativeOpen}
-    <NativeRawEditor {asset} {onClose} {onRendered} onLegacy={() => (nativeOpen = false)} />
+    <NativeRawEditor
+      {asset}
+      onClose={(refresh) => {
+        keepFollowing();
+        onClose(refresh || saveChangedCurrent);
+      }}
+      {onRendered}
+      onLegacy={() => (nativeOpen = false)}
+    />
   {:else}
-    <div class="ed-shell">
+    <div class={['ed-shell', everyday && 'is-everyday', leftColumn && 'has-left']}>
       <!--
         The top bar, grouped by intent: leaving and what is open on the left, history and compare in
         the middle, versions, More and Save on the right. A phone keeps one row: Cancel, Undo, Redo,
         Compare, More, Save.
       -->
-      <header class="ed-top grouped" class:inline-actions={wideTopBar.current}>
+      <header class="ed-top grouped" class:inline-actions={inlineActions}>
         <div class="ed-top-start">
           <button
             type="button"
@@ -1512,7 +2055,7 @@
             title={$t('frameleaf_editor_cancel_title')}
           >
             <Icon icon={mdiClose} size={ICON_SIZE.xl} />
-            <span>{$t('cancel')}</span>
+            <span>{$t(look.isV2 && !dirty ? 'done' : 'cancel')}</span>
           </button>
           <div class="ed-title">
             <strong>
@@ -1541,7 +2084,7 @@
               aria-label={$t('undo')}
               title={$t('undo')}
               disabled={draft.undo.length === 0}
-              onclick={() => (draft = undoDraft(draft))}
+              onclick={() => step(undoDraft)}
             >
               <Icon icon={mdiUndo} size={ICON_SIZE.xl} />
             </button>
@@ -1551,7 +2094,7 @@
               aria-label={$t('frameleaf_editor_redo')}
               title={$t('frameleaf_editor_redo')}
               disabled={draft.redo.length === 0}
-              onclick={() => (draft = redoDraft(draft))}
+              onclick={() => step(redoDraft)}
             >
               <Icon icon={mdiRedo} size={ICON_SIZE.xl} />
             </button>
@@ -1589,16 +2132,18 @@
             >
               <Icon icon={mdiCompare} size={ICON_SIZE.xl} />
             </button>
-            <button
-              type="button"
-              class="ed-tool ed-desk"
-              aria-label={$t('frameleaf_editor_split_view')}
-              title={$t('frameleaf_editor_split_view')}
-              aria-pressed={split}
-              onclick={() => (split = !split)}
-            >
-              <Icon icon={mdiCompareHorizontal} size={ICON_SIZE.xl} />
-            </button>
+            {#if !everyday || split}
+              <button
+                type="button"
+                class="ed-tool ed-desk"
+                aria-label={$t('frameleaf_editor_split_view')}
+                title={$t('frameleaf_editor_split_view')}
+                aria-pressed={split}
+                onclick={() => (split = !split)}
+              >
+                <Icon icon={mdiCompareHorizontal} size={ICON_SIZE.xl} />
+              </button>
+            {/if}
           </div>
         </div>
         <div class="ed-top-end">
@@ -1617,7 +2162,7 @@
               </button>
             </span>
           {/if}
-          {#if wideTopBar.current}
+          {#if inlineActions}
             <!-- VIEWER-P5 (Editor.jsx:2112-2127): the settings clipboard and Revert, labelled, on a wide window. -->
             <button
               type="button"
@@ -1652,25 +2197,27 @@
               <span>{$t('frameleaf_editor_revert')}</span>
             </button>
           {/if}
-          <span class="ed-desk ed-contents">
-            <EditorMenu
-              label={$t('frameleaf_editor_tool_versions')}
-              text={$t('frameleaf_editor_tool_versions')}
-              heading={$t('frameleaf_editor_tool_versions')}
-              icon={mdiHistory}
-              items={versionItems}
-            >
-              {#if developError}
-                <p role="alert">{developError}</p>
-              {:else if develop && revisions.length === 0}
-                <p>{$t('frameleaf_editor_no_versions')}</p>
-              {/if}
-            </EditorMenu>
-          </span>
+          {#if !look.isV2}
+            <span class="ed-desk ed-contents">
+              <EditorMenu
+                label={$t('frameleaf_editor_tool_versions')}
+                text={$t('frameleaf_editor_tool_versions')}
+                heading={$t('frameleaf_editor_tool_versions')}
+                icon={mdiHistory}
+                items={versionItems}
+              >
+                {#if developError}
+                  <p role="alert">{developError}</p>
+                {:else if develop && revisions.length === 0}
+                  <p>{$t('frameleaf_editor_no_versions')}</p>
+                {/if}
+              </EditorMenu>
+            </span>
+          {/if}
           {#if moreItems.length > 0}
             <EditorMenu label={$t('frameleaf_editor_more_actions')} icon={mdiDotsVertical} items={moreItems} />
           {/if}
-          {#if wideTopBar.current}
+          {#if inlineActions}
             <!-- Editor.jsx:2147-2149: Open in Studio; with unsaved edits it asks what Studio opens on. -->
             {#if dirty}
               <EditorMenu
@@ -1697,10 +2244,25 @@
             onclick={() => (generateResult ? saveGenerated() : saveVersion())}
             title={$t('frameleaf_editor_save_version_title')}
           >
-            <span>{saving ? $t('frameleaf_editor_saving') : $t('frameleaf_editor_save_version')}</span>
+            <span>
+              {#if saving}
+                {$t('frameleaf_editor_saving')}
+              {:else if everyday || (look.isV2 && mediaQueryManager.maxMd)}
+                {$t('save')}
+              {:else}
+                {$t('frameleaf_editor_save_version')}
+              {/if}
+            </span>
           </button>
         </div>
       </header>
+
+      {#if leftColumn}
+        <aside class="ed-left" aria-label={$t('frameleaf_edit2_left')}>
+          {@render presetsPanel()}
+          {@render versionsPanel()}
+        </aside>
+      {/if}
 
       <div class="ed-stage-wrap">
         <div
@@ -1712,7 +2274,7 @@
               <div class="ed-restore-stage">
                 <RestorationCompare {...restorationCompare} alt={asset.originalFileName} loupe={restorationLoupe} />
               </div>
-            {:else if tool === 'versions' && versionCompare}
+            {:else if (tool === 'versions' || leftColumn) && versionCompare}
               <div class="ed-restore-stage" aria-label={$t('frameleaf_editor_version_compare_stage')}>
                 <RestorationCompare {...versionCompare} alt={asset.originalFileName} />
               </div>
@@ -1786,7 +2348,7 @@
                     <MaskOverlay mask={selectedMask} onPreview={(next) => (dragMask = next)} onCommit={commitMask} />
                   {/if}
                 </div>
-                {#if !before && !previewMatches && !hdrEditing}
+                {#if !before && !settled}
                   <div class="ed-window" style={windowStyle}>
                     {#each filterInfo.layers as layer (layer.id)}
                       <div class="ed-layer" style={layer.style}></div>
@@ -1841,7 +2403,7 @@
             <span class="ed-badge centre busy" role="status">{$t('frameleaf_editor_preview_rendering')}</span>
           {:else if !before && (!identityTone || hdrEditing) && previewFailed}
             <span class="ed-badge centre" role="status"
-              >{$t(hdrEditing ? 'frameleaf_editor_preview_error' : 'frameleaf_editor_preview_approximate')}</span
+              >{$t(settled ? 'frameleaf_editor_preview_error' : 'frameleaf_editor_preview_approximate')}</span
             >
           {/if}
         </div>
@@ -1853,7 +2415,7 @@
           role="tablist"
           tabindex="-1"
           aria-label={$t('frameleaf_editor_tools_label')}
-          aria-orientation="vertical"
+          aria-orientation={look.isV2 ? 'horizontal' : 'vertical'}
           onkeydown={railKey}
         >
           {#each railTools as item (item.id)}
@@ -1875,7 +2437,9 @@
         </div>
 
         <div class="ed-panel" id="fl-editor-panel" role="tabpanel" aria-label={$t(panelLabel(tool))}>
-          {#if tool === 'adjust'}
+          {#if tool === 'adjust' && look.isV2}
+            {@render adjust2()}
+          {:else if tool === 'adjust'}
             <div class="ed-panel-body">
               <div class="ed-panel-head">
                 <h2>{$t('frameleaf_editor_tool_adjust')}</h2>
@@ -1893,7 +2457,7 @@
               <Histogram
                 source={afterImage}
                 approximation={filterInfo}
-                fromServer={previewMatches || hdrEditing}
+                fromServer={settled}
                 tick={imageTick}
                 hdrMode={hdrEditing}
                 rendered={serverPreview?.histogram}
@@ -1910,7 +2474,7 @@
                 </button>
                 <span class="muted" style="font-size: 11px">{$t('frameleaf_editor_double_click_reset')}</span>
               </div>
-              {#if hdrLeavesColourOut && hdrEditing}
+              {#if coloured && hdrEditing}
                 <p class="ed-note" role="note">{$t('frameleaf_editor_hdr_color_note')}</p>
               {/if}
               {#each DEVELOP_GROUPS as group (group.id)}
@@ -2022,10 +2586,12 @@
               <p class="ed-note">{$t('frameleaf_editor_crop_help')}</p>
             </div>
           {:else if tool === 'masks'}
-            <button type="button" class="ed-back" onclick={() => (tool = 'adjust')}>
-              <Icon icon={mdiChevronLeft} size="18" />
-              {$t('frameleaf_editor_masks_back')}
-            </button>
+            {#if !look.isAdvanced}
+              <button type="button" class="ed-back" onclick={() => (tool = 'adjust')}>
+                <Icon icon={mdiChevronLeft} size="18" />
+                {$t('frameleaf_editor_masks_back')}
+              </button>
+            {/if}
             <MaskPanel
               masks={recipe.masks}
               carried={carriedMaskCount(recipe.opaqueRecipe)}
@@ -2058,6 +2624,7 @@
             <RestorationPanel
               title={$t('frameleaf_editor_tool_enhance')}
               enhance
+              folded={everyday}
               {asset}
               crop={recipe.crop}
               onCompare={(compare) => (restorationCompare = compare)}
@@ -2066,239 +2633,9 @@
               onLoupeChange={(value) => (restorationLoupe = value)}
             />
           {:else if tool === 'presets'}
-            <div class="ed-panel-body">
-              <div class="ed-panel-head">
-                <h2>{$t('frameleaf_editor_tool_presets')}</h2>
-              </div>
-              <PresetStrip
-                {thumbnailUrl}
-                {values}
-                preset={recipe.preset}
-                onSelect={(preset) =>
-                  // A photo is offered photo looks only (`presetsFor('photo')`).
-                  change({
-                    preset: preset as AssetDevelopPreset,
-                    presetStrength: recipe.preset === preset ? recipe.presetStrength : 100,
-                  })}
-              />
-              <EditorSlider
-                id="presetStrength"
-                label={$t('frameleaf_editor_preset_strength', { values: { preset: $t(currentPreset.label) } })}
-                value={recipe.presetStrength}
-                min={0}
-                max={100}
-                step={1}
-                defaultValue={100}
-                disabled={recipe.preset === AssetDevelopPreset.Original}
-                format={(value) => `${value}%`}
-                onChange={(value) => change({ presetStrength: value })}
-              />
-              <h3>{$t('frameleaf_editor_social_formats')}</h3>
-              <div class="ed-row">
-                {#each SOCIAL_PRESETS as item (item.id)}
-                  <button
-                    type="button"
-                    class="ed-chip"
-                    aria-pressed={recipe.aspect === item.aspect}
-                    onclick={() => chooseAspect(item.aspect)}
-                  >
-                    {$t(item.label)}
-                    <small>{$t(item.note)}</small>
-                  </button>
-                {/each}
-              </div>
-              <p>{$t('frameleaf_editor_social_help')}</p>
-              <UserPresets
-                current={currentSettings}
-                carried={recipe.opaqueRecipe}
-                onApply={(settings, extras) =>
-                  change({
-                    ...settings,
-                    opaqueRecipe: { ...recipe.opaqueRecipe, ...extras } as EditorRecipe['opaqueRecipe'],
-                  })}
-              />
-            </div>
+            {@render presetsPanel()}
           {:else}
-            <div class="ed-panel-body">
-              <div class="ed-panel-head">
-                <h2>{$t('frameleaf_editor_tool_versions')}</h2>
-              </div>
-              <p>{$t('frameleaf_editor_versions_help')}</p>
-              {#if developError}
-                <p class="ed-empty">{developError}</p>
-              {:else}
-                <div class={['ed-version', !develop?.currentRevisionId && 'current']}>
-                  <strong><Icon icon={mdiImageOutline} size="16" /> {$t('frameleaf_editor_version_original')}</strong>
-                  {#if !develop?.currentRevisionId}
-                    <span class="ed-status">{$t('frameleaf_editor_current')}</span>
-                  {/if}
-                  <small>{$t('frameleaf_editor_version_original_help')}</small>
-                  <div class="ed-row">
-                    <button type="button" class="ed-chip" onclick={() => loadRevision(null)}>
-                      {$t('frameleaf_editor_load_settings')}
-                    </button>
-                    {#if develop?.currentRevisionId}
-                      <button type="button" class="ed-chip" onclick={() => makeCurrent(null)}>
-                        <Icon icon={mdiCheck} size="16" />
-                        {$t('frameleaf_editor_make_current')}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                {#each revisions as revision (revision.id)}
-                  <div class={['ed-version', revision.isCurrent && 'current']}>
-                    <strong>
-                      {developLabel(revision, $t) ??
-                        $t('frameleaf_editor_version_number', { values: { revision: revision.revision } })}
-                    </strong>
-                    <span
-                      class={[
-                        'ed-status',
-                        isRevisionBusy(revision.status) && 'busy',
-                        revision.status === AssetDevelopRevisionStatus.Failed && 'failed',
-                      ]}
-                    >
-                      {revision.isCurrent ? $t('frameleaf_editor_current') : statusLabel(revision)}
-                    </span>
-                    <small>
-                      {formatDateTime(
-                        new Date(revision.createdAt),
-                        {
-                          year: 'numeric',
-                          month: 'numeric',
-                          day: 'numeric',
-                          hour: 'numeric',
-                          minute: 'numeric',
-                          second: 'numeric',
-                        },
-                        $locale,
-                      )}{revision.width && revision.height ? ` · ${revision.width} × ${revision.height}` : ''}
-                    </small>
-                    {#if revision.kind === AssetDevelopRevisionKind.External}
-                      <small>
-                        {$t('frameleaf_editor_version_external', {
-                          values: { file: revision.fileName ?? '' },
-                        })}{revision.software ? ` · ${revision.software}` : ''}
-                      </small>
-                    {/if}
-                    <!-- What made the version and the file fingerprints are for support, not for choosing a version. -->
-                    {#if revision.rendererVersion || revision.sourceChecksum}
-                      <details class="ed-version-details">
-                        <summary>{$t('frameleaf_editor_version_details')}</summary>
-                        {#if revision.rendererVersion}
-                          <small>
-                            {$t('frameleaf_editor_version_made_with', {
-                              values: { version: revision.rendererVersion },
-                            })}
-                          </small>
-                        {/if}
-                        {#if revision.sourceChecksum}
-                          <small>
-                            {$t('frameleaf_editor_version_lineage', {
-                              values: {
-                                original: shortChecksum(revision.sourceChecksum),
-                                master: shortChecksum(revision.renditionChecksum),
-                              },
-                            })}
-                          </small>
-                        {/if}
-                      </details>
-                    {/if}
-                    {#if revision.error}
-                      <small>
-                        {revision.status === AssetDevelopRevisionStatus.Queued && revision.attempts > 0
-                          ? $t('frameleaf_editor_version_retrying', { values: { error: revision.error } })
-                          : revision.error}
-                      </small>
-                    {/if}
-                    <div class="ed-row">
-                      {#if revision.kind !== AssetDevelopRevisionKind.External}
-                        <button type="button" class="ed-chip" onclick={() => loadRevision(revision)}>
-                          {$t('frameleaf_editor_load_settings')}
-                        </button>
-                      {/if}
-                      {#if revision.hasPreview}
-                        <button
-                          type="button"
-                          class="ed-chip"
-                          aria-pressed={!!versionCompare?.after.includes(revision.id)}
-                          onclick={() => compareVersion(revision)}
-                        >
-                          <Icon icon={mdiCompareHorizontal} size="16" />
-                          {$t('frameleaf_editor_compare_with_original')}
-                        </button>
-                      {/if}
-                      {#if revision.status === AssetDevelopRevisionStatus.Rendered && !revision.isCurrent}
-                        <button type="button" class="ed-chip" onclick={() => makeCurrent(revision)}>
-                          <Icon icon={mdiCheck} size="16" />
-                          {$t('frameleaf_editor_make_current')}
-                        </button>
-                      {/if}
-                      {#if revision.hasMaster}
-                        <a
-                          class="ed-chip"
-                          href={developFileUrl(
-                            asset.id,
-                            revision.id,
-                            AssetDevelopFileKind.Master,
-                            revision.renderedAt,
-                            'sdr-jpeg',
-                          )}
-                          download
-                        >
-                          {$t('frameleaf_editor_export_sdr_jpeg')}
-                        </a>
-                        {#if revision.hasHdrMaster}
-                          <a
-                            class="ed-chip"
-                            href={developFileUrl(
-                              asset.id,
-                              revision.id,
-                              AssetDevelopFileKind.Master,
-                              revision.renderedAt,
-                              'hdr-jpeg',
-                            )}
-                            download
-                          >
-                            {$t('frameleaf_editor_export_hdr_jpeg')}
-                          </a>
-                          {#if featureFlagsManager.value.imageCapabilities?.export.includes('hdr-heic')}
-                            <a
-                              class="ed-chip"
-                              href={developFileUrl(
-                                asset.id,
-                                revision.id,
-                                AssetDevelopFileKind.Master,
-                                revision.renderedAt,
-                                'hdr-heic',
-                              )}
-                              download
-                            >
-                              {$t('frameleaf_editor_export_hdr_heic')}
-                            </a>
-                          {/if}
-                        {/if}
-                      {/if}
-                      {#if isRevisionBusy(revision.status)}
-                        <button type="button" class="ed-chip" onclick={() => cancelRender(revision)}>
-                          <Icon icon={mdiCloseCircleOutline} size="16" />
-                          {$t('frameleaf_editor_cancel_render')}
-                        </button>
-                      {:else if revision.status !== AssetDevelopRevisionStatus.Rendered}
-                        <button type="button" class="ed-chip" onclick={() => renderRevision(revision)}>
-                          <Icon icon={mdiPlay} size="16" />
-                          {$t('frameleaf_editor_render')}
-                        </button>
-                      {/if}
-                    </div>
-                  </div>
-                {/each}
-                {#if revisions.length === 0}
-                  <p class="ed-empty">{$t('frameleaf_editor_no_versions')}</p>
-                {/if}
-                <RoundTripPanel {asset} {onImported} />
-              {/if}
-            </div>
+            {@render versionsPanel()}
           {/if}
         </div>
       </div>

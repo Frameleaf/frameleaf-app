@@ -3,6 +3,7 @@ import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { eventManager } from '$lib/managers/event-manager.svelte';
 import en from '../../../../../../i18n/en.json';
 import PetDecisions from './PetDecisions.svelte';
 
@@ -65,6 +66,15 @@ describe('PetDecisions', () => {
         petObservationCreateDto: { assetId: 'asset-2' },
       }),
     );
+  });
+
+  it('reads the answers again when an Undo changed which photos pets are in', async () => {
+    render(PetDecisions, { petId: 'pet-biscuit' });
+    expect(await screen.findAllByTestId('pet-decision')).toHaveLength(2);
+
+    sdkMock.getPetObservations.mockResolvedValue([observation()]);
+    eventManager.emit('PetsChange', { photos: true });
+    await waitFor(() => expect(screen.getAllByTestId('pet-decision')).toHaveLength(1));
   });
 
   it('removes a current decision naming its photo, and Undo writes it back', async () => {

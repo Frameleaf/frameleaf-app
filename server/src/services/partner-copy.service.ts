@@ -779,6 +779,7 @@ export class PartnerCopyService extends BaseService {
       );
     }
     await this.ensureCopyThumbnails(source.id, copyId);
+    await this.queueDuplicateCheck(copyId);
     return { status: 'added', copyId };
   }
 
@@ -863,6 +864,20 @@ export class PartnerCopyService extends BaseService {
       await this.albumRepository.addAssetIds(albumId, [copyId]);
     }
     await this.ensureCopyThumbnails(source.id, copyId);
+    await this.queueDuplicateCheck(copyId);
+  }
+
+  /**
+   * FL-2506: a copy is compared once with the library it joined. One made before its source was read for Visual
+   * search has nothing to compare yet: it is checked when it takes the source's embedding (`SmartInfoService`).
+   */
+  private async queueDuplicateCheck(copyId: string) {
+    if (
+      (await this.partnerOriginRepository.needsDuplicateCheck(copyId)) &&
+      (await this.searchRepository.getEmbedding(copyId))
+    ) {
+      await this.jobRepository.queue({ name: JobName.AssetDetectDuplicates, data: { id: copyId } });
+    }
   }
 
   /**

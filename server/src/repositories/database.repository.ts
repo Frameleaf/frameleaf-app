@@ -45,6 +45,9 @@ export type HeldLock = {
 export const getVectorExtension = (_runner?: Kysely<DB>): Promise<VectorExtension> =>
   Promise.resolve(DatabaseExtension.Vector);
 
+const isMissingRelation = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === '42P01';
+
 /** Rolls back `prewarm`'s transaction once its read is done. */
 const PREWARMED = new Error('prewarmed');
 
@@ -664,7 +667,13 @@ export class DatabaseRepository {
       provider: createMigrationProvider(migrationDir, moduleLoader),
     });
 
-    const { error, results } = await migrator.migrateToLatest();
+    // The migrator lists every table first. The other worker, already past its own turn, may remove the staging
+    // table of an interrupted places import at that moment, and the listing fails with "relation does not exist".
+    let outcome = await migrator.migrateToLatest();
+    for (let retry = 0; retry < 5 && !outcome.results && isMissingRelation(outcome.error); retry++) {
+      outcome = await migrator.migrateToLatest();
+    }
+    const { error, results } = outcome;
     if (error) {
       throw error;
     }

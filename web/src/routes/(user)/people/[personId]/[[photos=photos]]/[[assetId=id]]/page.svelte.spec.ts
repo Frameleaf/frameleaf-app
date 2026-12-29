@@ -1,4 +1,4 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { invalidateAll } from '$app/navigation';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -121,4 +121,25 @@ it.each(['close', 'replacement', 'session'] as const)('ignores the retired hero 
   await tick();
   expect(invalidateAll).not.toHaveBeenCalled();
   expect(hero.mounts).toBe(mounts);
+});
+
+// FL-2486: Frameleaf 2.0 shows one part of the page at a time, and another person starts at their photos.
+it('shows family and about as tabs in 2.0, and photos again for the next person', async () => {
+  const { look } = await import('$lib/frameleaf/look.svelte');
+  const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+  const view = render(PersonPage, { data: data() });
+  const tab = (name: string) => view.findByRole('tab', { name: new RegExp(name) });
+
+  await fireEvent.click(await tab('frameleaf_people_family'));
+  expect(await tab('frameleaf_people_family')).toHaveAttribute('aria-selected', 'true');
+  expect(view.container.querySelector('.fl2-person')).not.toBeNull();
+
+  // the same person read again, as after an edit
+  await view.rerender({ data: data() });
+  expect(await tab('frameleaf_people_family')).toHaveAttribute('aria-selected', 'true');
+
+  await view.rerender({ data: data('replacement') });
+  expect(await tab('photos')).toHaveAttribute('aria-selected', 'true');
+  expect(view.container.querySelector('.fl2-person')).toBeNull();
+  isV2.mockRestore();
 });

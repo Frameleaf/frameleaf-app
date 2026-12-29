@@ -221,6 +221,16 @@ describe('Info in Frameleaf 2.0', () => {
     expect(inHeading()).toBe(false);
   });
 
+  it('names the community before the city in 2.0 only', async () => {
+    const photo = items[0][1];
+    const asset = { ...photo, exifInfo: { ...photo.exifInfo, community: 'Bowness' } } as AssetResponseDto;
+    wear(LookDesign.V2, LookView.Everyday);
+    expect(await facts(asset)).toContain('bowness, calgary, alberta, canada');
+    cleanup();
+    wear(LookDesign.Classic, LookView.Everyday);
+    expect(await facts(asset)).toContain('calgary, alberta, canada');
+  });
+
   it('keeps the rating, tags and title open in Advanced', async () => {
     wear(LookDesign.V2, LookView.Advanced);
     await facts(items[0][1]);

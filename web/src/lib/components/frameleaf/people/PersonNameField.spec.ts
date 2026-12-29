@@ -27,6 +27,11 @@ describe('PersonNameField', () => {
     expect(cancel.textContent?.trim()).toBe('');
   });
 
+  it('takes no more than the longest name allowed', () => {
+    render(PersonNameField, { person, maxLength: 100, onCommit: vi.fn(), onCancel: vi.fn() });
+    expect(screen.getByRole('combobox')).toHaveAttribute('maxlength', '100');
+  });
+
   it('commits the trimmed name on submit', async () => {
     const onCommit = vi.fn();
     const { container } = render(PersonNameField, { person, onCommit, onCancel: vi.fn() });

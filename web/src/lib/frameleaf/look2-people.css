@@ -1,0 +1,1226 @@
+/*
+ * People and Pets, Manage People and the pages of one person or pet in Frameleaf 2.0 (FL-2486), after the prototype's
+ * look2.css "People and Pets". Loaded with look2-shell.ts, so the classic look never downloads it.
+ */
+.fl2-pp-split {
+  display: flex;
+  min-width: 0;
+}
+.fl2-people {
+  flex: 1;
+  min-width: 0;
+  /* The page area already leaves 8px at its sides. */
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) calc(var(--fl-space-16) * 2);
+  color: var(--fl-text);
+  font-size: var(--fl-font-size);
+
+  a:not(.button, .fl2-pp-recognition *) {
+    color: inherit;
+    text-decoration: none;
+  }
+  button {
+    font: inherit;
+  }
+  :is(a, button):focus-visible,
+  .fl2-pp-check:has(:focus-visible) {
+    outline: var(--fl-focus-ring);
+    outline-offset: var(--fl-focus-offset);
+  }
+  [data-people-id] {
+    user-select: none;
+  }
+  [data-hidden] :is(.fl2-pp-photo, .fl2-pp-thumb) {
+    opacity: 0.45;
+  }
+}
+/* ---- One picture, whatever its shape ---- */
+:is(.fl2-pp-photo, .fl2-pp-thumb, .fl2-pp-pair > span, .fl2-pp-round) {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--fl-raised);
+
+  :is(img, .fl2-pp-crop, .fl2-pp-blank) {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    color: var(--fl-subtle);
+    background-repeat: no-repeat;
+  }
+}
+
+.fl2-people > .notice {
+  margin-bottom: var(--fl-space-5);
+}
+
+/* ---- Heading, tabs and tools ---- */
+.fl2-pp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--fl-space-3) var(--fl-space-6);
+  margin-bottom: var(--fl-space-4h);
+
+  h1 {
+    margin: 0;
+    font-size: clamp(40px, 4.2vw, 56px);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+  }
+  p {
+    margin: var(--fl-space-2) 0 0;
+    color: var(--fl-muted);
+  }
+}
+.fl2-people.is-advanced .fl2-pp-head h1 {
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+.fl2-pp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+  min-height: 36px;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+}
+.fl2-pp-back:hover {
+  color: var(--fl-text);
+}
+.fl2-pp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-2);
+  margin-bottom: var(--fl-space-5);
+
+  > .fl2-pp-tools {
+    margin-inline-start: auto;
+  }
+  > [role='status'] {
+    color: var(--fl-muted);
+  }
+}
+.fl2-pp-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+
+  > :is(a, button),
+  .menu-root > button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    min-width: 40px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    color: var(--fl-text);
+    font-size: var(--fl-font-size);
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  > :is(a, button):is(:hover, [aria-pressed='true']),
+  .menu-root > button:is(:hover, [aria-expanded='true']) {
+    background: var(--fl-raised);
+  }
+}
+.fl2-pp-search {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-height: 40px;
+  padding: 0 var(--fl-space-3h);
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-raised);
+  color: var(--fl-muted);
+
+  input {
+    width: 168px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--fl-text);
+    font: inherit;
+    text-overflow: ellipsis;
+  }
+  input::placeholder {
+    color: var(--fl-muted);
+    opacity: 1;
+  }
+}
+.fl2-pp-search:focus-within {
+  outline: var(--fl-focus-ring);
+  outline-offset: var(--fl-focus-offset);
+}
+.fl2-pp-tabs {
+  display: flex;
+  max-width: 100%;
+  padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+  overflow-x: auto;
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-control-track);
+  scrollbar-width: none;
+
+  button {
+    flex: none;
+    height: 34px;
+    padding: 0 var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  button:hover {
+    color: var(--fl-text);
+  }
+  button:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: -2px;
+  }
+  [aria-selected='true'] {
+    background: var(--fl-tab-on);
+    color: var(--fl-text);
+  }
+  small {
+    margin-inline-start: var(--fl-space-1h);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-variant-numeric: tabular-nums;
+  }
+}
+.fl2-pp-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fl-radius-control-compact);
+  background: none;
+  color: var(--fl-muted);
+  cursor: pointer;
+}
+.fl2-pp-more:hover {
+  background: var(--fl-raised);
+  color: var(--fl-text);
+}
+
+/* ---- Everyday: portraits ---- */
+.fl2-pp-leads {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--fl-space-3h);
+  margin-bottom: var(--fl-space-6);
+}
+.fl2-pp-lead {
+  position: relative;
+
+  .fl2-pp-photo {
+    aspect-ratio: 15 / 16;
+  }
+  > .fl2-pp-more {
+    position: absolute;
+    top: var(--fl-space-2h);
+    inset-inline-end: var(--fl-space-2h);
+    /* On a photo in both themes. */
+    background: rgb(11 17 21 / 62%);
+    color: #f2efea; /* fl-tokens-allow: text on a photo is light in both themes */
+    opacity: 0;
+  }
+  &:is(:hover, :focus-within) > .fl2-pp-more {
+    opacity: 1;
+  }
+  > .name-field {
+    position: absolute;
+    inset: auto var(--fl-space-3h) var(--fl-space-3h);
+    width: auto;
+  }
+  > .name-field input {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+}
+.fl2-pp-photo {
+  border-radius: var(--fl-shape-card);
+}
+.fl2-pp-over {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  padding: var(--fl-space-16) var(--fl-space-4h) var(--fl-space-4);
+  background: linear-gradient(transparent, rgb(7 12 15 / 82%));
+  color: #f2efea; /* fl-tokens-allow: text on a photo is light in both themes */
+
+  strong {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-width: 0;
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+  }
+  strong > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  svg {
+    flex: none;
+  }
+}
+.fl2-pp-grid .library-grid.library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: var(--fl-space-4h) var(--fl-space-3h);
+}
+.fl2-pp-tile {
+  position: relative;
+
+  .fl2-pp-photo {
+    aspect-ratio: 5 / 6;
+  }
+  > p {
+    margin: 0;
+    overflow: hidden;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.fl2-pp-line {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  margin-top: var(--fl-space-1);
+
+  > a {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    min-width: 0;
+  }
+  strong {
+    overflow: hidden;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  a svg {
+    flex: none;
+    color: var(--fl-muted);
+  }
+}
+/* A tile is too narrow for the field's buttons: Enter saves and Escape cancels. */
+:is(.fl2-pp-line, .fl2-pp-who) .name-field > button {
+  display: none;
+}
+:is(.fl2-pp-line, .fl2-pp-who) .name-field .suggestions {
+  width: 240px;
+}
+
+/* ---- Choosing: the tick shows when you point at somebody, and stays while you choose ---- */
+.fl2-pp-check {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px; /* fl-tokens-allow: a tick box, as the prototype draws it */
+  background: var(--fl-hover);
+  color: transparent;
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    /* Room for a finger around the box. */
+    inset: -9px;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  &:has(:checked) {
+    background: var(--fl-text);
+    color: var(--fl-canvas);
+  }
+}
+:is(.fl2-pp-lead, .fl2-pp-tile, .fl2-pp-who) > .fl2-pp-check {
+  position: absolute;
+  top: var(--fl-space-2h);
+  inset-inline-start: var(--fl-space-2h);
+  opacity: 0;
+  /* What cannot be seen is not pressed: on a touch screen the tap opens the person. */
+  pointer-events: none;
+}
+:is(.fl2-pp-lead, .fl2-pp-tile, .fl2-pp-who) > .fl2-pp-check:not(:has(:checked)) {
+  /* On a photo in both themes. */
+  background: rgb(11 17 21 / 62%);
+  box-shadow: inset 0 0 0 1.5px rgb(242 239 234 / 85%);
+}
+:is(.fl2-pp-lead, .fl2-pp-tile, .fl2-pp-who):has(:focus-visible) > .fl2-pp-check,
+.fl2-people.is-selecting .fl2-pp-check {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* A tap also counts as pointing at the card, before it is a click. */
+@media (hover: hover) {
+  :is(.fl2-pp-lead, .fl2-pp-tile, .fl2-pp-who):hover > .fl2-pp-check {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+[data-picked] .fl2-pp-photo {
+  outline: 3px solid var(--fl-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Who is this? ---- */
+.fl2-pp-section {
+  margin-top: var(--fl-space-10);
+
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--fl-space-3h);
+  }
+  h2 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  > header > button {
+    min-height: 40px;
+    padding: 0 var(--fl-space-2);
+    border: 0;
+    background: none;
+    color: var(--fl-muted);
+    cursor: pointer;
+  }
+  > header > button:hover {
+    color: var(--fl-text);
+  }
+}
+.fl2-pp-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--fl-space-3h);
+}
+.fl2-pp-row.has-question {
+  grid-template-columns: minmax(0, 1.75fr) repeat(3, minmax(0, 1fr));
+}
+.fl2-pp-questions {
+  max-width: 640px;
+  margin-bottom: var(--fl-space-5);
+}
+.fl2-pp-strangers .library-grid.library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: var(--fl-space-3h);
+}
+:is(.fl2-pp-ask, .fl2-pp-who) {
+  position: relative;
+  display: flex;
+  gap: var(--fl-space-4);
+  padding: var(--fl-space-4h);
+  border-radius: var(--fl-shape-card);
+  background: var(--fl-panel);
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.fl2-pp-ask {
+  h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 650;
+  }
+  p {
+    margin: var(--fl-space-half) 0 var(--fl-space-3);
+    color: var(--fl-muted);
+  }
+}
+.fl2-pp-pair {
+  display: flex;
+  flex: none;
+  align-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+
+  > span {
+    width: 78px;
+    height: 94px;
+    border: 3px solid var(--fl-panel);
+    border-radius: 20px 20px 20px 7px;
+  }
+  > span + span {
+    margin-inline-start: calc(-1 * var(--fl-space-5));
+  }
+}
+.fl2-pp-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-1);
+
+  :is(button.fl-control, .menu-root > button) {
+    min-height: 40px;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+  }
+  > :first-child,
+  :is(button.fl-control, .menu-root > button):hover {
+    background: var(--fl-raised);
+  }
+}
+.fl2-pp-who {
+  .fl2-pp-photo {
+    flex: none;
+    width: 74px;
+    height: 90px;
+  }
+  p {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: var(--fl-space-1) 0 var(--fl-space-1h);
+    color: var(--fl-muted);
+  }
+}
+.fl2-people .fl2-pp-add {
+  width: 100%;
+  height: 38px;
+  padding: 0 var(--fl-space-3);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--fl-shape-choice);
+  background: var(--fl-raised);
+  color: var(--fl-muted);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.fl2-pp-add:hover {
+  color: var(--fl-text);
+}
+
+/* ---- Advanced and Manage People: the same people as a table ---- */
+.fl2-pp-tr {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 2.4fr) 84px 130px minmax(0, 1fr) 130px 44px;
+  align-items: center;
+  min-height: 62px;
+  border-bottom: 1px solid var(--fl-border);
+  color: var(--fl-muted);
+
+  > span {
+    min-width: 0;
+    padding-inline-end: var(--fl-space-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  > span:first-child {
+    padding-inline-start: var(--fl-space-2);
+    overflow: visible;
+  }
+  > span:last-child {
+    padding: 0;
+    overflow: visible;
+  }
+  &:has(.name-field) > .fl2-pp-td-name {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    overflow: visible;
+  }
+}
+.fl2-pp-table.is-managing .fl2-pp-tr {
+  grid-template-columns: 40px minmax(0, 2.4fr) 84px 130px 190px 130px 44px;
+}
+.fl2-pp-tr:hover:not(.fl2-pp-thead),
+.fl2-pp-tr[data-current] {
+  background: var(--fl-panel);
+}
+.fl2-pp-tr[data-picked] {
+  background: var(--fl-raised);
+}
+.fl2-pp-thead {
+  min-height: 38px;
+  font-size: var(--fl-font-callout);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  :is(button:hover, [aria-sort]) {
+    color: var(--fl-text);
+  }
+}
+:is(.fl2-pp-td-items, .fl2-pp-td-seen) {
+  font-variant-numeric: tabular-nums;
+}
+.fl2-pp-td-name > a {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+  height: 60px;
+}
+/* The cell clips, so the ring is drawn inside it. */
+.fl2-people .fl2-pp-td-name > a:focus-visible {
+  outline-offset: -2px;
+}
+.fl2-pp-thumb {
+  flex: none;
+  width: 42px;
+  height: 46px;
+  border-radius: 12px 12px 12px 4px;
+}
+.fl2-pp-who-is {
+  display: grid;
+  min-width: 0;
+
+  strong {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    min-width: 0;
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+  strong > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  strong svg {
+    flex: none;
+    color: var(--fl-muted);
+  }
+  strong.is-unnamed {
+    color: var(--fl-muted);
+    font-weight: 500;
+  }
+  small {
+    overflow: hidden;
+    color: var(--fl-subtle);
+    font-size: var(--fl-font-small);
+    text-overflow: ellipsis;
+  }
+  small:is(.is-phone, .is-narrow) {
+    display: none;
+  }
+}
+.fl2-people .is-warning {
+  color: var(--fl-warning);
+}
+.fl2-pp-td-more {
+  > :is(svg, span) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    margin-inline-end: var(--fl-space-2);
+    vertical-align: middle;
+  }
+  button {
+    min-height: 36px;
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+.fl2-pp-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.fl2-people .fl2-pp-switch {
+  position: relative;
+  width: 38px;
+  min-width: 0;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 11px;
+  background: var(--fl-hover);
+  appearance: none;
+  cursor: pointer;
+  vertical-align: middle;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    inset-inline-start: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--fl-muted);
+    transition: translate var(--fl-motion) var(--fl-ease);
+  }
+  &:checked {
+    background: var(--fl-muted);
+  }
+  &:checked::before {
+    background: var(--fl-canvas);
+    translate: 16px;
+  }
+  &:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: 2px;
+  }
+}
+[dir='rtl'] .fl2-people .fl2-pp-switch:checked::before {
+  translate: -16px;
+}
+
+/* ---- Pets ---- */
+.fl2-pp-recognition {
+  display: grid;
+  gap: var(--fl-space-4h);
+  margin-top: var(--fl-space-8);
+}
+
+/* ---- What can be done with those chosen ---- */
+.fl2-pp-picked {
+  position: fixed;
+  /* Low enough for a message with its Undo above it. */
+  bottom: calc(var(--fl-space-2) + var(--fl-tabbar-space, 0px) + env(safe-area-inset-bottom, 0px));
+  left: calc(50% + var(--fl-rail-width) / 2);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-half);
+  max-width: calc(100vw - var(--fl-rail-width) - 32px);
+  padding: var(--fl-space-1h) var(--fl-space-2) var(--fl-space-1h) var(--fl-space-4h);
+  overflow-x: auto;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-shape-card);
+  background: var(--fl-overlay);
+  box-shadow: var(--fl-shadow-2);
+  white-space: nowrap;
+  transform: translateX(-50%);
+
+  > strong {
+    margin-inline-end: var(--fl-space-2h);
+  }
+  > button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    min-height: 40px;
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    color: var(--fl-text);
+    font-weight: 550;
+    cursor: pointer;
+  }
+  > button:hover:not(:disabled) {
+    background: var(--fl-raised);
+  }
+  > button:disabled {
+    color: var(--fl-muted);
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
+/* ---- Info: everything on somebody's own page, in one narrow column ---- */
+.fl2-pp-info {
+  position: sticky;
+  top: 0;
+  flex: none;
+  width: 380px;
+  height: calc(100dvh - var(--fl-topbar-height) - var(--fl-space-4));
+  padding: var(--fl-space-3h) var(--fl-space-4h) var(--fl-space-16);
+  overflow-y: auto;
+  border-inline-start: 1px solid var(--fl-border);
+
+  > header {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1h);
+    margin-bottom: var(--fl-space-3);
+  }
+  > header h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+  }
+  > p {
+    color: var(--fl-muted);
+  }
+  > :not(header, p) {
+    margin: var(--fl-space-4h) 0 0;
+    padding-inline: 0;
+  }
+  > .pd-notice:not(:has(section)) {
+    display: none;
+  }
+  .about.about.about {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  .decisions li {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---- One person or pet: the header, laid out alike ---- */
+:root[data-look='2'] .pd-hero {
+  position: relative;
+  isolation: isolate;
+  margin-inline: calc(-1 * (var(--fl-library-gutter-start, 0px) + var(--fl2-inset, 0px)))
+    calc(-1 * (var(--fl-library-gutter-end, 0px) + var(--fl2-inset, 0px)));
+  margin-bottom: 0;
+  background: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      var(--fl-canvas),
+      color-mix(in srgb, var(--fl-canvas) 55%, transparent) 70%,
+      color-mix(in srgb, var(--fl-canvas) 78%, transparent)
+    );
+  }
+  .pd-backdrop {
+    position: absolute;
+    inset: -40px;
+    z-index: 0;
+    display: block;
+    overflow: hidden;
+    clip-path: inset(40px);
+    filter: blur(28px) saturate(0.9);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  .pd-backdrop img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .pd-hero-content {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-areas: 'back back back' 'avatar identity actions';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--fl-space-16) var(--fl-space-5);
+    padding: var(--fl-space-3) var(--fl-gutter) var(--fl-space-4h);
+  }
+  .fl2-pp-back {
+    grid-area: back;
+    justify-self: start;
+    min-height: 40px;
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: color-mix(in srgb, var(--fl-canvas) 62%, transparent);
+    color: var(--fl-text);
+    font: inherit;
+    font-size: var(--fl-font-size);
+    font-weight: 550;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .fl2-pp-back:hover {
+    background: var(--fl-hover);
+  }
+  .pd-identity {
+    display: flex;
+    flex-direction: column;
+    grid-area: identity;
+    gap: var(--fl-space-2);
+    min-width: 0;
+  }
+  .pd-name {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--fl-space-3);
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fl-text);
+    cursor: pointer;
+  }
+  .pd-name:not(:hover, :focus-visible) svg {
+    opacity: 0;
+  }
+  .pd-name h1 {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(44px, 6vw, 84px);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.045em;
+  }
+  .pd-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-2) var(--fl-space-4);
+    color: var(--fl-text);
+  }
+  .pd-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    font-size: var(--fl-font-size);
+  }
+  .pd-fact-link {
+    border: 0;
+    background: none;
+    color: var(--fl-text);
+    cursor: pointer;
+  }
+  .pd-fact-flag {
+    color: var(--fl-warning);
+  }
+  .pd-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    grid-area: actions;
+    gap: var(--fl-space-1);
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .pd-actions :is(button.fl-control, .menu-root > button) {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: color-mix(in srgb, var(--fl-canvas) 62%, transparent);
+    color: var(--fl-text);
+    font-weight: 550;
+  }
+  .pd-actions :is(button.fl-control, .menu-root > button):hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+}
+.fl2-pp-round {
+  grid-area: avatar;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+}
+:root[data-look='2'][data-view='advanced'] .pd-hero {
+  .pd-hero-content {
+    grid-template-areas: 'back avatar identity' 'back avatar actions';
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fl-space-1h) var(--fl-space-4);
+    padding-block: var(--fl-space-5) var(--fl-space-4);
+  }
+  .fl2-pp-back {
+    align-self: start;
+  }
+  :is(.pd-avatar .avatar, .fl2-pp-round) {
+    width: 96px !important;
+    height: 96px !important;
+  }
+  .pd-name h1 {
+    font-size: 34px;
+    letter-spacing: -0.03em;
+  }
+  .pd-actions {
+    flex-wrap: wrap;
+    margin-inline-start: calc(-1 * var(--fl-space-3));
+  }
+  :is(.fl2-pp-back, .pd-actions button.fl-control, .pd-actions .menu-root > button):not(:hover) {
+    background: none;
+  }
+}
+:root[data-look='2'] .fl2-pp-info .pd-hero {
+  margin: 0;
+
+  &::after,
+  .pd-backdrop {
+    display: none;
+  }
+  .pd-hero-content {
+    grid-template-areas: 'avatar' 'identity' 'actions';
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    padding: 0;
+  }
+  .pd-name h1 {
+    font-size: 24px;
+    white-space: normal;
+  }
+  .pd-facts {
+    display: grid;
+    justify-items: start;
+  }
+}
+.fl2-person {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+
+  > .fl2-pp-tabs {
+    width: fit-content;
+    margin: 0 var(--fl-gutter) var(--fl-space-5);
+  }
+  > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
+  > .fl2-pp-panel > * {
+    margin: var(--fl-space-2) var(--fl-gutter) var(--fl-space-8);
+  }
+  > :not(.pd-hero, .fl2-pp-tabs, .fl2-pp-panel),
+  > .fl2-pp-panel > .about.about,
+  > .fl2-pp-panel > :not(.decisions) {
+    padding-inline: 0;
+    padding-top: 0;
+  }
+  > .pd-notice:not(:has(section)) {
+    display: none;
+  }
+}
+/* Above the photos the tabs stand on the same line as below another tab. */
+.fl-library .fl2-pp-tabs {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 var(--fl-space-2);
+}
+
+/* ---- Family tree: faces on the page itself, no cards ---- */
+:root[data-look='2'] .ft-page {
+  padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
+
+  .ft-header {
+    margin-bottom: 0;
+    padding-top: var(--fl-space-3h);
+    border-bottom: 0;
+  }
+  .ft-title {
+    display: grid;
+    gap: 0;
+  }
+  .ft-title h1 {
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  .ft-card {
+    border-color: transparent;
+    background: none;
+  }
+  .ft-card:is(:hover, :focus-visible) {
+    background: var(--fl-panel);
+  }
+  .ft-card > :first-child {
+    outline: 6px solid var(--fl-canvas);
+  }
+  .ft-card.root > :first-child {
+    outline: 3px solid var(--fl-accent);
+    outline-offset: 3px;
+  }
+  .ft-labels span {
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .ft-controls {
+    flex-direction: row;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-1);
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-panel);
+  }
+  .ft-controls :is(a, button) {
+    border: 0;
+    background: none;
+  }
+  .ft-controls :is(a, button):hover {
+    background: var(--fl-raised);
+  }
+}
+
+@media (max-width: 1250px) {
+  .fl2-pp-info {
+    position: fixed;
+    top: var(--fl-topbar-height);
+    bottom: 0;
+    inset-inline-end: 0;
+    z-index: 7;
+    height: auto;
+    background: var(--fl-canvas);
+    box-shadow: var(--fl-shadow-2);
+  }
+  .fl2-pp-row.has-question {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+
+    .fl2-pp-ask {
+      grid-column: span 2;
+    }
+  }
+}
+@media (max-width: 1100px) {
+  .fl2-pp-leads {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fl2-pp-tr,
+  .fl2-pp-table.is-managing .fl2-pp-tr {
+    grid-template-columns: 40px minmax(0, 2fr) 72px minmax(0, 1fr) 64px 44px;
+  }
+  .fl2-pp-td-seen,
+  .fl2-pp-thead .fl2-pp-td-shown > span {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .fl2-pp-lead.fl2-pp-lead > .fl2-pp-more {
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .fl2-pp-more {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (max-width: 700px) {
+  /* Room for the pencil beside the categories. */
+  .fl2-pp-tabs:has(+ .fl2-pp-more) {
+    max-width: calc(100% - 52px);
+  }
+  .fl2-pp-word {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .fl2-pp-bar > .fl2-pp-tools {
+    flex: 1 1 100%;
+  }
+  .fl2-pp-search {
+    flex: 1;
+
+    input {
+      width: 100%;
+    }
+  }
+  .fl2-pp-leads {
+    gap: var(--fl-space-3);
+  }
+  .fl2-pp-over {
+    padding: var(--fl-space-12) var(--fl-space-3h) var(--fl-space-3);
+
+    strong {
+      font-size: 21px;
+    }
+  }
+  .fl2-pp-grid .library-grid.library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--fl-space-3h) var(--fl-space-2h);
+  }
+  .fl2-pp-row.has-question {
+    grid-template-columns: minmax(0, 1fr);
+
+    .fl2-pp-ask {
+      grid-column: auto;
+    }
+  }
+  .fl2-pp-tr,
+  .fl2-pp-table.is-managing .fl2-pp-tr {
+    grid-template-columns: 40px minmax(0, 1fr) 58px 44px;
+  }
+  :is(.fl2-pp-td-items, .fl2-pp-td-more) {
+    display: none;
+  }
+  .fl2-pp-who-is small:is(.is-phone, .is-narrow) {
+    display: block;
+  }
+  .fl2-pp-picked {
+    left: 50%;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+  }
+  .fl2-pp-info {
+    width: 100%;
+  }
+  :root[data-look='2'] .pd-hero .pd-hero-content {
+    grid-template-areas: 'back back' 'avatar actions' 'identity identity';
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--fl-space-3);
+  }
+  :root[data-look='2'] .pd-hero .pd-actions {
+    justify-self: end;
+  }
+  :root[data-look='2'] .pd-hero .pd-name h1 {
+    font-size: 48px;
+    white-space: normal;
+  }
+  :root[data-look='2'][data-view='advanced'] .pd-hero {
+    .pd-hero-content {
+      grid-template-areas: 'back back' 'avatar identity' 'actions actions';
+    }
+    :is(.pd-avatar .avatar, .fl2-pp-round) {
+      width: 72px !important;
+      height: 72px !important;
+    }
+    .pd-name h1 {
+      font-size: 26px;
+    }
+    .pd-actions {
+      justify-self: start;
+    }
+  }
+}
