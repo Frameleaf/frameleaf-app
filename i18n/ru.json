@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Удерживайте Alt и нажмите стрелку, чтобы переместить этот клип.",
   "frameleaf_story_clip_label": "{number} из {total}: {name}, {length}",
   "frameleaf_story_clips": "Клипы по порядку",
+  "frameleaf_story_color_desk": "Все настройки цвета",
   "frameleaf_story_delete_blocked": "Сначала выберите что-нибудь на шкале времени",
   "frameleaf_story_delete_close": "Удалить и закрыть пробел",
   "frameleaf_story_delete_gap": "Удалить и оставить пробел",

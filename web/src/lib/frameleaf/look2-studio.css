@@ -219,6 +219,12 @@
     display: none;
   }
 }
+/* Advanced has its tools at the right edge, in every language: Review and Restore open beside them, not over them. */
+@media (min-width: 701px) {
+  :root[data-look='2'][data-view='advanced']:dir(ltr) .fl-studio-drawer {
+    inset-inline-end: 78px;
+  }
+}
 /* A tablet held upright: the project's name keeps its room, and the buttons beside it their icons. */
 @media (max-width: 1000px) {
   :root[data-look='2'] .fl-studio-header :is(.fl-studio-label, button:not(.primary) .fl-studio-word) {

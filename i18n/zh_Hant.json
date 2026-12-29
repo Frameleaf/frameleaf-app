@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "按住 Alt 並按方向鍵即可移動此片段。",
   "frameleaf_story_clip_label": "第 {number} 個，共 {total} 個：{name}，{length}",
   "frameleaf_story_clips": "依序排列的片段",
+  "frameleaf_story_color_desk": "所有色彩控制項",
   "frameleaf_story_delete_blocked": "請先在時間軸中選擇內容",
   "frameleaf_story_delete_close": "刪除並閉合空隙",
   "frameleaf_story_delete_gap": "刪除並留下空隙",

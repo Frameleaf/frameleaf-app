@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Pindutin nang matagal ang Alt at pindutin ang arrow key para ilipat ang clip na ito.",
   "frameleaf_story_clip_label": "{number} ng {total}: {name}, {length}",
   "frameleaf_story_clips": "Mga clip, ayon sa pagkakasunod-sunod",
+  "frameleaf_story_color_desk": "Lahat ng kontrol sa kulay",
   "frameleaf_story_delete_blocked": "Pumili muna ng kahit ano sa timeline",
   "frameleaf_story_delete_close": "I-delete at isara ang puwang",
   "frameleaf_story_delete_gap": "I-delete at mag-iwan ng puwang",

@@ -156,6 +156,32 @@ body:has(.fl-pro) {
 .fl-pro-edge:hover {
   background: color-mix(in srgb, var(--primary) 50%, transparent);
 }
+.fl-pro-panel > .fl-pro-choices {
+  display: flex;
+  flex: none;
+  padding: 0 12px 10px;
+  gap: 6px;
+}
+.fl-pro-choices button {
+  flex: 1;
+  min-height: 34px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.fl-pro-choices button[aria-pressed='true'] {
+  color: var(--primary);
+}
+.fl-pro-desk {
+  height: 100%;
+  padding: 8px;
+  overflow: auto;
+}
+.fl-pro-desk > * {
+  min-width: 900px;
+}
 .fl-pro-fold {
   flex: none;
   border-bottom: 1px solid var(--border);
@@ -211,6 +237,31 @@ body:has(.fl-pro) {
 /* The film's length gives way to the controls; it is in the Duration section too. */
 @container (max-width: 430px) {
   .fl-pro-stage .\@container > div:first-child button > span ~ span {
+    display: none;
+  }
+}
+/* Beside the source viewer there is less: the controls stand in the row, and the zoom keeps its icon. */
+@container (max-width: 320px) {
+  .fl-pro-stage .\@container > .absolute {
+    position: static;
+    margin-inline: auto;
+  }
+  .fl-pro-stage .\@container > .absolute > div {
+    gap: 2px;
+  }
+  .fl-pro-stage .\@container > .absolute + div button {
+    font-size: 0;
+  }
+}
+/* The source viewer's row wraps when it is longer than the viewer. */
+@container (max-width: 480px) {
+  .fl-pro-stage .\@container.flex-col > .justify-between {
+    flex-wrap: wrap;
+    justify-content: center;
+    height: auto !important;
+    padding-block: 3px;
+  }
+  .fl-pro-stage .\@container.flex-col > .justify-between > [aria-hidden='true'] {
     display: none;
   }
 }

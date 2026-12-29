@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Halte Alt gedrückt und drücke eine Pfeiltaste, um diesen Clip zu verschieben.",
   "frameleaf_story_clip_label": "{number} von {total}: {name}, {length}",
   "frameleaf_story_clips": "Clips, der Reihe nach",
+  "frameleaf_story_color_desk": "Alle Farbregler",
   "frameleaf_story_delete_blocked": "Wähle zuerst etwas in der Timeline aus",
   "frameleaf_story_delete_close": "Löschen und Lücke schließen",
   "frameleaf_story_delete_gap": "Löschen und Lücke lassen",

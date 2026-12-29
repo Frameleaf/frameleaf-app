@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Hold Alt and press an arrow key to move this clip.",
   "frameleaf_story_clip_label": "{number} of {total}: {name}, {length}",
   "frameleaf_story_clips": "Clips, in order",
+  "frameleaf_story_color_desk": "All color controls",
   "frameleaf_story_delete_blocked": "Choose something in the timeline first",
   "frameleaf_story_delete_close": "Delete and close the gap",
   "frameleaf_story_delete_gap": "Delete and leave a gap",

@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Giữ Alt và nhấn phím mũi tên để di chuyển clip này.",
   "frameleaf_story_clip_label": "{number}/{total}: {name}, {length}",
   "frameleaf_story_clips": "Các clip theo thứ tự",
+  "frameleaf_story_color_desk": "Tất cả điều khiển màu",
   "frameleaf_story_delete_blocked": "Trước tiên hãy chọn một mục trên dòng thời gian",
   "frameleaf_story_delete_close": "Xóa và lấp khoảng trống",
   "frameleaf_story_delete_gap": "Xóa và để lại khoảng trống",

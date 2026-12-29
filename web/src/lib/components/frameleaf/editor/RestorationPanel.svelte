@@ -133,7 +133,8 @@
     mdiStop,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { editingDefaults } from '$lib/frameleaf/editing-defaults.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';

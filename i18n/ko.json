@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Alt 키를 누른 채 화살표 키를 누르면 이 클립이 이동합니다.",
   "frameleaf_story_clip_label": "{total}개 중 {number}번째: {name}, {length}",
   "frameleaf_story_clips": "순서대로 정렬된 클립",
+  "frameleaf_story_color_desk": "모든 색상 컨트롤",
   "frameleaf_story_delete_blocked": "먼저 타임라인에서 항목을 선택하세요",
   "frameleaf_story_delete_close": "삭제하고 간격 닫기",
   "frameleaf_story_delete_gap": "삭제하고 간격 남기기",

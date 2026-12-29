@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Altキーを押しながら矢印キーを押すと、このクリップを移動できます。",
   "frameleaf_story_clip_label": "{number}/{total}：{name}、{length}",
   "frameleaf_story_clips": "クリップ（順番）",
+  "frameleaf_story_color_desk": "色のすべてのコントロール",
   "frameleaf_story_delete_blocked": "先にタイムラインで何かを選択してください",
   "frameleaf_story_delete_close": "削除して隙間を詰める",
   "frameleaf_story_delete_gap": "削除して隙間を残す",

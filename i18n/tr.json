@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Bu klibi taşımak için Alt tuşunu basılı tutup bir ok tuşuna basın.",
   "frameleaf_story_clip_label": "{number}/{total}: {name}, {length}",
   "frameleaf_story_clips": "Sırayla klipler",
+  "frameleaf_story_color_desk": "Tüm renk denetimleri",
   "frameleaf_story_delete_blocked": "Önce zaman çizelgesinde bir şey seçin",
   "frameleaf_story_delete_close": "Sil ve boşluğu kapat",
   "frameleaf_story_delete_gap": "Sil ve boşluk bırak",

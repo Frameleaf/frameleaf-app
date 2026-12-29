@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Mantén pulsada Alt y pulsa una flecha para mover este clip.",
   "frameleaf_story_clip_label": "{number} de {total}: {name}, {length}",
   "frameleaf_story_clips": "Clips, en orden",
+  "frameleaf_story_color_desk": "Todos los controles de color",
   "frameleaf_story_delete_blocked": "Elige primero algo en la línea de tiempo",
   "frameleaf_story_delete_close": "Eliminar y cerrar el hueco",
   "frameleaf_story_delete_gap": "Eliminar y dejar un hueco",

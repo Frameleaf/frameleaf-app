@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Przytrzymaj Alt i naciśnij klawisz strzałki, aby przenieść ten klip.",
   "frameleaf_story_clip_label": "{number} z {total}: {name}, {length}",
   "frameleaf_story_clips": "Klipy w kolejności",
+  "frameleaf_story_color_desk": "Wszystkie ustawienia koloru",
   "frameleaf_story_delete_blocked": "Najpierw wybierz coś na osi czasu",
   "frameleaf_story_delete_close": "Usuń i zamknij lukę",
   "frameleaf_story_delete_gap": "Usuń i zostaw lukę",

@@ -107,6 +107,8 @@ export const STORYBOARD_STRINGS = {
   proMore: { host: 'frameleaf_studio_shell_more' },
   proHidePanel: { host: 'frameleaf_story_hide_panel' },
   proGraded: { host: 'frameleaf_story_graded_clips' },
+  proColorDesk: { host: 'frameleaf_story_color_desk' },
+  proScopes: { host: 'frameleaf_studio_panel_color_scopes' },
   proMotionStart: { host: 'frameleaf_story_motion_start' },
   proMotionScenes: { host: 'frameleaf_story_motion_scenes' },
   proMotionOpen: { host: 'frameleaf_story_motion_open' },

@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "اضغط مع الاستمرار على Alt ثم اضغط مفتاح سهم لنقل هذا المقطع.",
   "frameleaf_story_clip_label": "{number} من {total}: {name}، {length}",
   "frameleaf_story_clips": "المقاطع بالترتيب",
+  "frameleaf_story_color_desk": "كل عناصر التحكم في اللون",
   "frameleaf_story_delete_blocked": "اختر شيئًا في المخطط الزمني أولًا",
   "frameleaf_story_delete_close": "الحذف مع سد الفجوة",
   "frameleaf_story_delete_gap": "الحذف مع ترك فجوة",

@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Tieni premuto Alt e premi una freccia per spostare questa clip.",
   "frameleaf_story_clip_label": "{number} di {total}: {name}, {length}",
   "frameleaf_story_clips": "Clip, in ordine",
+  "frameleaf_story_color_desk": "Tutti i controlli del colore",
   "frameleaf_story_delete_blocked": "Scegli prima qualcosa nella timeline",
   "frameleaf_story_delete_close": "Elimina e chiudi lo spazio vuoto",
   "frameleaf_story_delete_gap": "Elimina e lascia uno spazio vuoto",

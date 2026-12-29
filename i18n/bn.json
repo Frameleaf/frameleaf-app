@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "এই ক্লিপটি সরাতে Alt চেপে ধরে একটি তীর কী চাপুন।",
   "frameleaf_story_clip_label": "{total}-এর মধ্যে {number}: {name}, {length}",
   "frameleaf_story_clips": "ক্লিপ, ক্রমানুসারে",
+  "frameleaf_story_color_desk": "রঙের সব নিয়ন্ত্রণ",
   "frameleaf_story_delete_blocked": "আগে টাইমলাইনে কিছু বেছে নিন",
   "frameleaf_story_delete_close": "মুছে ফাঁক বন্ধ করুন",
   "frameleaf_story_delete_gap": "মুছে ফাঁক রাখুন",

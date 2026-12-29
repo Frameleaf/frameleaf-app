@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Hold Alt og trykk på en piltast for å flytte dette klippet.",
   "frameleaf_story_clip_label": "{number} av {total}: {name}, {length}",
   "frameleaf_story_clips": "Klipp, i rekkefølge",
+  "frameleaf_story_color_desk": "Alle fargekontroller",
   "frameleaf_story_delete_blocked": "Velg noe på tidslinjen først",
   "frameleaf_story_delete_close": "Slett og lukk hullet",
   "frameleaf_story_delete_gap": "Slett og la det stå et hull",

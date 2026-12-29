@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Houd Alt ingedrukt en druk op een pijltoets om deze clip te verplaatsen.",
   "frameleaf_story_clip_label": "{number} van {total}: {name}, {length}",
   "frameleaf_story_clips": "Clips, op volgorde",
+  "frameleaf_story_color_desk": "Alle kleurinstellingen",
   "frameleaf_story_delete_blocked": "Kies eerst iets in de tijdlijn",
   "frameleaf_story_delete_close": "Verwijderen en ruimte sluiten",
   "frameleaf_story_delete_gap": "Verwijderen en ruimte leeg laten",

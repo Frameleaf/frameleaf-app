@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useDefaultLayout } from 'react-resizable-panels'
+import { create } from 'zustand'
 import { ErrorBoundary } from '@/app/error-boundary'
 import {
   DropdownMenu,
@@ -75,19 +76,34 @@ const TIMELINE = 38
 
 const useTool = (): ProTool => useEditorStore(toolOf)
 
+/** Every grading control, with the clip's keyframes, in the timeline's place. */
+const useColorDesk = create<{ open: boolean }>(() => ({ open: false }))
+
 function Color() {
   const text = useStoryText()
   const [open, setOpen] = useState(false)
+  const desk = useColorDesk((state) => state.open)
+  const scopes = useEditorStore((state) => state.colorScopesOpen)
   useColorPlayheadAutoSelect()
   return (
     <>
-      <details className="fl-pro-fold" onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>{text('proGraded')}</summary>
-        {open && <GradedClips />}
-      </details>
-      <div className="fl-pro-scroll">
-        <ColorGrade />
+      <div className="fl-pro-choices">
+        <button type="button" aria-pressed={desk} onClick={() => useColorDesk.setState({ open: !desk })}>
+          {text('proColorDesk')}
+        </button>
+        <button type="button" aria-pressed={scopes} onClick={() => useEditorStore.getState().toggleColorScopesOpen()}>
+          {text('proScopes')}
+        </button>
       </div>
+      <details className="fl-pro-fold" open={desk || open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary>{text('proGraded')}</summary>
+        {(desk || open) && <GradedClips />}
+      </details>
+      {!desk && (
+        <div className="fl-pro-scroll">
+          <ColorGrade />
+        </div>
+      )}
     </>
   )
 }
@@ -242,6 +258,8 @@ export function Advanced({ project }: StudioLayoutProps) {
   const text = useStoryText()
   const layout = getEditorLayout(useSettingsStore((state) => state.editorDensity))
   const stage = useEditorStore((state) => state.workspace === 'motion')
+  const colorTool = useTool() === 'color'
+  const desk = useColorDesk((state) => state.open) && colorTool
   const tallMedia = useEditorStore((state) => state.mediaFullColumn)
   const tallPanel = useEditorStore((state) => state.propertiesFullColumn)
   const masking = useMaskEditorStore((state) => state.isEditing)
@@ -298,6 +316,12 @@ export function Advanced({ project }: StudioLayoutProps) {
               <div className="min-w-0 flex-1">
                 {stage ? (
                   <MotionTimelineDock project={project} />
+                ) : desk ? (
+                  <section className="fl-pro-desk panel-bg" aria-label={text('proColorDesk')}>
+                    <Suspense fallback={null}>
+                      <ColorGrade layout="dock" />
+                    </Suspense>
+                  </section>
                 ) : (
                   <Suspense fallback={null}>
                     <Timeline duration={30} />

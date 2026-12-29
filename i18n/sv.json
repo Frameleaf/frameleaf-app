@@ -23336,6 +23336,7 @@
   "frameleaf_story_clip_hint": "Håll ned Alt och tryck på en piltangent för att flytta klippet.",
   "frameleaf_story_clip_label": "{number} av {total}: {name}, {length}",
   "frameleaf_story_clips": "Klipp, i ordning",
+  "frameleaf_story_color_desk": "Alla färgkontroller",
   "frameleaf_story_delete_blocked": "Välj något på tidslinjen först",
   "frameleaf_story_delete_close": "Radera och stäng mellanrummet",
   "frameleaf_story_delete_gap": "Radera och lämna ett mellanrum",
