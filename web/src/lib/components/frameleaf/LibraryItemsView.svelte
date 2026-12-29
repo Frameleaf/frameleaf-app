@@ -955,18 +955,22 @@
     if (!(await mayAddToAlbums([albumId]))) {
       return;
     }
-    await organizeLibraryItems(
-      results.items,
-      keys,
-      owner,
-      { albumId },
-      () => current() && accessVersion === version,
-      'add',
-    );
-    if (current() && accessVersion === version) {
-      toastManager.primary($t('frameleaf_creators_added_to_collection'));
-      reload();
+    const isCurrent = () => current() && accessVersion === version;
+    organizationFailed = false;
+    organizationMessage = null;
+    try {
+      await organizeLibraryItems(results.items, keys, owner, { albumId }, isCurrent);
+    } catch {
+      organizationFailed = isCurrent();
     }
+    if (!isCurrent()) {
+      return;
+    }
+    if (!organizationFailed) {
+      toastManager.primary($t('frameleaf_creators_added_to_collection'));
+    }
+    // Part of it may have gone through.
+    reload();
   };
   $effect(() => (two ? providePhotoSelection(() => session.selection, undefined, fileInto) : undefined));
   const onKeydown = (event: KeyboardEvent) => {

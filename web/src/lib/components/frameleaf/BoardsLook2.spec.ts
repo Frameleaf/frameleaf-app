@@ -17,7 +17,7 @@ import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
-import { heldPhotos } from '$lib/frameleaf/photo-drag';
+import { heldFiler, heldPhotos } from '$lib/frameleaf/photo-drag';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { renderWithTooltips } from '$tests/helpers';
@@ -332,6 +332,17 @@ describe('Boards in Frameleaf 2.0', () => {
     await waitFor(() => expect(document.querySelectorAll('.bg-check[aria-checked="true"]')).toHaveLength(2));
     await fireEvent.dragStart(photo);
     expect(await heldPhotos()).toEqual(['photo', 'bookmark:book']);
+    // Let go on a collection: links go there too, and a failure is said on the page, never as "Added".
+    const keys = ['photo', 'bookmark:book'];
+    sdkMock.getAuthStatus.mockResolvedValue({ pinCode: true } as never);
+    sdkMock.addAssetsToAlbum.mockResolvedValue([{ id: 'photo', success: true }] as never);
+    sdkMock.addBookmarksToAlbum.mockResolvedValue([{ id: 'book', success: false }] as never);
+    await heldFiler(keys)!(keys, 'brand');
+    expect(await screen.findByText('frameleaf_pro_organization_failed')).toBeInTheDocument();
+    sdkMock.addBookmarksToAlbum.mockResolvedValue([{ id: 'book', success: true }] as never);
+    await heldFiler(keys)!(keys, 'brand');
+    await waitFor(() => expect(screen.queryByText('frameleaf_pro_organization_failed')).toBeNull());
+    expect(sdkMock.addBookmarksToAlbum).toHaveBeenLastCalledWith({ id: 'brand', bookmarkIdsDto: { ids: ['book'] } });
     await fireEvent.dragEnd(photo);
     await fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(document.querySelectorAll('.bg-check[aria-checked="true"]')).toHaveLength(0));
