@@ -47,6 +47,7 @@ import {
 } from 'src/enum.js';
 import {
   PHOTO_NOT_READY,
+  ReadAgainError,
   advanceJobProgress,
   afterJobCommit,
   attemptOutputPath,
@@ -1156,10 +1157,10 @@ export class MetadataService extends BaseService {
 
       await Promise.all(tasks.map((task) => task()));
       if (isOutdated) {
-        // FL-2502: nothing of this scan was kept, so it is not recorded either; the queue tries it once more, and a
-        // photo that was changed during that scan as well is a failed one. The end of this message keeps the photo
-        // from being counted as damaged (see `recordProcessingFailure`).
-        throw new Error('The details of this photo or its source changed before publication');
+        // FL-2502: nothing of this scan was kept, so it is not recorded either. The same job reads the photo again at
+        // once; if it is changed during each of its reads, the queue's retry is next. The end of this message keeps
+        // the photo from being counted as damaged (see `recordProcessingFailure`).
+        throw new ReadAgainError('The details of this photo or its source changed before publication');
       }
 
       if (exifData.livePhotoCID && !imported) {

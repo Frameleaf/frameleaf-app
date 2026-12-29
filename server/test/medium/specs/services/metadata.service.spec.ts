@@ -11,6 +11,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { ExifResponseSchema, mapExif } from 'src/dtos/exif.dto.js';
 import { AssetFileType, AssetVisibility, JobName, JobStatus, QueueName } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { SqlQueueStore } from 'src/queue/store.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -1003,4 +1004,99 @@ describe('a date imported as an instant (FL-2092)', () => {
       );
     },
   );
+});
+
+describe('a photo edited while it is scanned (FL-2502)', () => {
+  /** Runs one scan as the queue does; `onRead` is called after each time the file is read. */
+  const scan = async (onRead: (read: number, edit: () => Promise<void>, abort: AbortController) => Promise<void>) => {
+    const { sut, ctx } = createMetadataHarness();
+    ctx.getMock(JobRepository).queue.mockResolvedValue();
+    const { filePath } = await writeTaggedPng({ Make: 'Nikon' });
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+    await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1 });
+
+    const queue = `scan_${randomUUID()}`;
+    const store = new SqlQueueStore(sharedDb);
+    const worker = randomUUID();
+    await store.initialize([queue], worker);
+    await store.enqueue([
+      {
+        queue,
+        name: JobName.AssetExtractMetadata,
+        data: { id: asset.id },
+        safeToRetry: true,
+        sensitive: false,
+        deadlineMs: 60_000,
+      },
+    ]);
+    const [claim] = await store.claim(queue, worker, 1);
+    const abort = new AbortController();
+    const runner = new JobRepository(
+      {} as never,
+      {} as never,
+      { emit: () => sut.handleMetadataExtraction({ id: asset.id }) } as never,
+      { setContext: vi.fn(), error: vi.fn(), warn: vi.fn() } as never,
+      sharedDb,
+    );
+
+    const metadata = ctx.get(MetadataRepository);
+    const readFileTags = metadata.readTags.bind(metadata);
+    let reads = 0;
+    vi.spyOn(metadata, 'readTags').mockImplementation(async (path) => {
+      const tags = await readFileTags(path);
+      reads++;
+      const edit = () => ctx.get(AssetRepository).updateAllExif([asset.id], { description: `Edit ${reads}` });
+      await onRead(reads, edit, abort);
+      return tags;
+    });
+    await runner['execute'](claim, abort);
+
+    const { rows: jobs } = await sql`select state, attempt, "availableAt" > now() + interval '20 seconds' as waits
+      from job where id = ${claim.id}::uuid`.execute(sharedDb);
+    const photo = await sharedDb
+      .selectFrom('asset_exif')
+      .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset_exif.assetId')
+      .select(['make', 'description', 'metadataExtractedAt'])
+      .where('asset_exif.assetId', '=', asset.id)
+      .executeTakeFirstOrThrow();
+    const failures = await sharedDb
+      .selectFrom('asset_processing_failure')
+      .select('step')
+      .where('assetId', '=', asset.id)
+      .execute();
+    return { reads, job: jobs[0], photo, failures };
+  };
+
+  it('is read again at once, in the same job', async () => {
+    const { reads, job, photo } = await scan(async (read, edit) => {
+      if (read === 1) {
+        await edit();
+      }
+    });
+
+    expect(reads).toBe(2);
+    expect(job).toEqual({ state: 'completed', attempt: 1, waits: expect.any(Boolean) });
+    expect(photo).toEqual({ make: 'Nikon', description: 'Edit 1', metadataExtractedAt: expect.any(Date) });
+  });
+
+  it('is left to the retry of the queue when it is edited during three reads in a row', async () => {
+    const { reads, job, photo, failures } = await scan((_read, edit) => edit());
+
+    expect(reads).toBe(3);
+    expect(job).toEqual({ state: 'pending', attempt: 1, waits: true });
+    expect(photo).toMatchObject({ make: null, description: 'Edit 3' });
+    expect(photo.metadataExtractedAt ?? null).toBeNull();
+    expect(failures).toEqual([]);
+  });
+
+  it('is not read again once the job was stopped', async () => {
+    const { reads, photo } = await scan(async (_read, edit, abort) => {
+      await edit();
+      abort.abort(new Error('Stopped'));
+    });
+
+    expect(reads).toBe(1);
+    expect(photo.make).toBeNull();
+  });
 });

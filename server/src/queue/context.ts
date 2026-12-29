@@ -109,6 +109,12 @@ export async function publishJobResult(publish: () => Promise<void>) {
   }
 }
 
+/**
+ * FL-2502: thrown while a job publishes, when what it read was changed meanwhile and only has to be read again. The
+ * same job then starts over at once, a few times, instead of waiting for the queue's retry.
+ */
+export class ReadAgainError extends Error {}
+
 /** Diagnostic metadata only: accepted with either the success or failed claim, never child intents. */
 export async function publishJobDiagnostic(publish: () => Promise<void>) {
   const context = queueExecution.getStore();
