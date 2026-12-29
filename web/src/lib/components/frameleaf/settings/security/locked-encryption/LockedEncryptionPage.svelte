@@ -37,6 +37,7 @@
   import { isCompletePin } from '$lib/frameleaf/personal-access';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { locale } from '$lib/stores/preferences.store';
+  import { writeToClipboard } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import {
     getAuthStatus,
@@ -531,7 +532,7 @@
                 <Button
                   onclick={async () => {
                     try {
-                      await navigator.clipboard.writeText(COMMAND);
+                      await writeToClipboard(COMMAND);
                       said = $t('frameleaf_le_said_command_copied');
                     } catch {
                       said = $t('frameleaf_le_key_copy_failed');

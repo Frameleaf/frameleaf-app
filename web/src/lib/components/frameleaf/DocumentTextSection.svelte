@@ -39,6 +39,7 @@
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { ocrManager, type OcrRegion } from '$lib/stores/ocr.svelte';
+  import { writeToClipboard } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AssetJobName,
@@ -379,7 +380,7 @@
 
   const copyText = async () => {
     try {
-      await navigator.clipboard.writeText(readable);
+      await writeToClipboard(readable);
       toastManager.primary($t('frameleaf_documents_copied'));
     } catch {
       selectText();

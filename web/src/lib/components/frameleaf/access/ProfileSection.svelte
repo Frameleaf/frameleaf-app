@@ -28,6 +28,7 @@
   import { isProfileImageFile, PROFILE_IMAGE_EXTENSIONS } from '$lib/frameleaf/personal-access';
   import { settingsPageOf } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { writeToClipboard } from '$lib/utils';
   import { getServerErrorMessage, handleError } from '$lib/utils/handle-error';
   import { createProfileImage, deleteProfileImage, getMyUser, updateMyUser, UserAvatarColor } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
@@ -231,7 +232,7 @@
   let copied = $state(false);
   const copyId = async () => {
     try {
-      await navigator.clipboard.writeText(user.id);
+      await writeToClipboard(user.id);
       copied = true;
     } catch (error) {
       handleError(error, $t('errors.unable_to_copy_to_clipboard'));
