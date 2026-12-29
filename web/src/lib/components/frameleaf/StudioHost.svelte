@@ -94,7 +94,7 @@
   import { bannerIn, bannerOut, drawerIn, drawerOut, overlayOut, revealOut } from '$lib/frameleaf/studio/chrome-motion';
   import StudioHistoryPanel from '$lib/components/frameleaf/StudioHistoryPanel.svelte';
   import StudioRestorePanel, { type StudioRestoreFocus } from '$lib/components/frameleaf/StudioRestorePanel.svelte';
-  import { LookView, type AssetRestorationResponseDto } from '@frameleaf/sdk';
+  import { type AssetRestorationResponseDto } from '@frameleaf/sdk';
   import { decodeRefusalMessageKey } from '$lib/frameleaf/decode-refusal';
   import {
     loadStudioEngine as defaultLoadStudioEngine,

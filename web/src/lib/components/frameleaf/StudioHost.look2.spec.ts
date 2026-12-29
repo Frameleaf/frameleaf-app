@@ -1,4 +1,4 @@
-import { LookView, StudioProjectAccess } from '@frameleaf/sdk';
+import { StudioProjectAccess } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import type { Component } from 'svelte';
 import { tick } from 'svelte';
