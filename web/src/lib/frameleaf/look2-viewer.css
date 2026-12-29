@@ -237,14 +237,15 @@
       content: '';
       width: 7px;
       height: 7px;
-      margin: 0 var(--fl-space-1) 3px;
+      margin-inline: var(--fl-space-1);
+      translate: 0 -2px;
       border: solid var(--fl-muted);
       border-width: 0 1.5px 1.5px 0;
       rotate: 45deg;
     }
   }
   [data-testid='camera-identification'] details[open] > summary::after {
-    margin-bottom: -3px;
+    translate: 0 2px;
     rotate: 225deg;
   }
   .local-description button {

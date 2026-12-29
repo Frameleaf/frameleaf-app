@@ -79,10 +79,12 @@ it('sends what was typed during a save afterwards, never at the same time', asyn
 it('keeps text that could not be saved, says so, and tries again', async () => {
   const warned = vi.spyOn(toastManager, 'danger');
   sdkMock.updateAssetNote.mockRejectedValue(new Error('offline'));
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockReturnValue(undefined);
   const view = render(WorkNote, { assetId });
   await type('Not lost');
   await fireEvent.blur(await field());
   expect(await screen.findByText('frameleaf_boards_note_failed')).toBeInTheDocument();
+  expect(scrolled.mock.contexts[0]).toHaveTextContent('frameleaf_boards_note_failed');
   view.unmount();
   await waitFor(() => expect(warned).toHaveBeenCalled());
 

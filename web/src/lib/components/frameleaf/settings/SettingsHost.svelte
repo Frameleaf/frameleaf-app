@@ -1386,7 +1386,6 @@
         Other pages go: some act on keys pressed anywhere. -->
       {#if !searching || keepsPage}
         {#key pageKey}
-          <!-- svelte-ignore a11y_no_static_element_interactions (hears what is typed in the fields inside) -->
           <div
             class="cc-page"
             hidden={searching}
