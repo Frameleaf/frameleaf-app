@@ -1,8 +1,9 @@
-import { lockAuthSession, resetPinCode, setupPinCode, unlockAuthSession } from '@frameleaf/sdk';
+import { LookDesign, LookView, lockAuthSession, resetPinCode, setupPinCode, unlockAuthSession } from '@frameleaf/sdk';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+import { look } from '$lib/frameleaf/look.svelte';
 import { sessionAccess, setSessionLockPending } from '$lib/frameleaf/session-access.svelte';
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -205,6 +206,41 @@ describe('PIN prompt', () => {
     expect(lockAuthSession).not.toHaveBeenCalled();
     expect(sessionAccess.lockPending).toBe(false);
     expect(screen.queryByRole('button', { name: 'Retry lock' })).toBeNull();
+  });
+
+  it('puts the focus back in the field after a wrong PIN in Frameleaf 2.0', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
+    vi.mocked(unlockAuthSession).mockImplementationOnce((request) =>
+      sdk.unlockAuthSession(request, {
+        fetch: async () => Response.json({ message: 'Wrong PIN code' }, { status: 400 }),
+      }),
+    );
+    render(Page, { data } as never);
+    screen.getByLabelText(/Enter your PIN/).blur();
+    await enter('123456');
+    await screen.findByRole('alert');
+    await waitFor(() => expect(screen.getByLabelText(/Enter your PIN/)).toHaveFocus());
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
+  });
+
+  it('goes back to the emptied field when the account password for a reset is wrong, in Frameleaf 2.0', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    Element.prototype.scrollIntoView = vi.fn();
+    vi.mocked(resetPinCode).mockRejectedValueOnce(new Error('Wrong password'));
+    const { container } = render(Page, { data } as never);
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_pin_reset }));
+    const password = await waitFor(() => container.querySelector<HTMLInputElement>('#pin-reset-password')!);
+    await fireEvent.submit(password.closest('form')!);
+    expect(await screen.findByText(en.frameleaf_auth_error_password_required)).toBeInTheDocument();
+    await fireEvent.input(password, { target: { value: 'made-up-words' } });
+    expect(screen.queryByText(en.frameleaf_auth_error_password_required)).toBeNull();
+    password.blur();
+    await fireEvent.submit(password.closest('form')!);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveValue('');
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('labels the keypad through translations', () => {

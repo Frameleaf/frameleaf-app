@@ -3,6 +3,7 @@
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import summit from '$lib/assets/frameleaf/auth-summit.webp';
   import cabin from '$lib/assets/frameleaf/auth-cabin.webp';
+  import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
   import '$lib/frameleaf/tokens.css';
   import '$lib/frameleaf/auth.css';
   import { mdiMoonWaningCrescent, mdiWhiteBalanceSunny } from '@mdi/js';
@@ -45,6 +46,10 @@
     return () => clearTimeout(timer);
   });
 
+  // Loaded by the route before it draws; here for a look that changes while the page is open.
+  $effect(() => void look2Pages.loadSignIn());
+  const Look2Logo = $derived(serverLogo() ? undefined : look2Pages.signIn?.Look2Logo);
+
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
   const heroImage = $derived(hero === 'summit' ? summit : cabin);
   const heroTitle = $derived(
@@ -66,15 +71,19 @@
 >
   <div class="auth-pane">
     <div class="auth-pane-top">
-      <span class="auth-brand"
-        ><Brand
-          surface={appTheme}
-          size="tiny"
-          {arrive}
-          custom={serverLogo()}
-          customName={serverLogoName() || $t('frameleaf_server_identity_logo')}
-        /></span
-      >
+      {#if Look2Logo}
+        <span class="auth-brand" role="img" aria-label="Frameleaf"><Look2Logo /></span>
+      {:else}
+        <span class="auth-brand"
+          ><Brand
+            surface={appTheme}
+            size="tiny"
+            {arrive}
+            custom={serverLogo()}
+            customName={serverLogoName() || $t('frameleaf_server_identity_logo')}
+          /></span
+        >
+      {/if}
       <button
         type="button"
         class="button auth-theme-toggle"

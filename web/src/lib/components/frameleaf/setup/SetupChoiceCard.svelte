@@ -1,6 +1,6 @@
 <script lang="ts">
   /** A large selectable card for plain two-way or three-way choices (FirstRunSetup.jsx `ChoiceCard`). */
-  import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
+  import FrameleafSymbol from '$lib/components/frameleaf/setup/FrameleafSymbol.svelte';
   import SetupRecommended from '$lib/components/frameleaf/setup/SetupRecommended.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck } from '@mdi/js';
@@ -27,7 +27,7 @@
     {#if icon}
       <span class="frs-choice-icon">
         {#if icon === 'frameleaf'}
-          <img src={symbolUrl} alt="" width="22" height="22" />
+          <FrameleafSymbol size={22} />
         {:else}
           <Icon {icon} size="22" aria-hidden={true} />
         {/if}

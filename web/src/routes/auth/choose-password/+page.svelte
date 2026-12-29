@@ -13,6 +13,8 @@
   import AuthPasswordField from '$lib/components/frameleaf/AuthPasswordField.svelte';
   import AuthPasswordQuality from '$lib/components/frameleaf/AuthPasswordQuality.svelte';
   import { passwordStrength } from '$lib/frameleaf/auth-password';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { Route } from '$lib/route';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import { checkPasswordLink, redeemPasswordLink } from '@frameleaf/sdk';
@@ -53,8 +55,22 @@
     })();
   });
 
+  /** Frameleaf 2.0: the button answers before the form is ready, and says what is missing at its field. */
+  let tried = $state(false);
+  const passwordProblem = $derived(
+    look.isV2 && tried && !passwordStrength(password).acceptable ? $t('frameleaf_setup_error_password') : '',
+  );
+  const confirmProblem = $derived(
+    look.isV2 && tried && !passwordProblem && password !== passwordConfirm ? $t('frameleaf_setup_error_confirm') : '',
+  );
+
   const onSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (look.isV2 && !ready && !loading) {
+      tried = true;
+      void pointTo(passwordProblem ? '#new-password' : '#confirm-password');
+      return;
+    }
     if (!ready || loading || !account) {
       return;
     }
@@ -108,6 +124,7 @@
         autofocus
         bind:value={password}
         describedBy="new-password-quality"
+        error={passwordProblem}
       />
       <AuthPasswordQuality id="new-password-quality" {password} />
       <AuthPasswordField
@@ -115,12 +132,13 @@
         label={$t('frameleaf_auth_confirm_new_password')}
         bind:value={passwordConfirm}
         invalid={mismatch}
-        describedBy={mismatch ? 'new-password-match' : undefined}
+        describedBy={mismatch && !confirmProblem ? 'new-password-match' : undefined}
+        error={confirmProblem}
       />
-      {#if mismatch}<span class="auth-field-hint" id="new-password-match"
+      {#if mismatch && !confirmProblem}<span class="auth-field-hint" id="new-password-match"
           >{$t('frameleaf_auth_passwords_mismatch_hint')}</span
         >{/if}
-      <button type="submit" class="button primary auth-submit" disabled={!ready || loading}
+      <button type="submit" class="button primary auth-submit" disabled={(!ready && !look.isV2) || loading}
         >{loading ? $t('frameleaf_auth_saving') : $t('frameleaf_auth_choose_password_save')}</button
       >
     </form>

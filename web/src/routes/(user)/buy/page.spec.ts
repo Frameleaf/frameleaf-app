@@ -1,9 +1,11 @@
+import { LookDesign, LookView } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { render, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import en from '../../../../../i18n/en.json';
@@ -28,6 +30,18 @@ describe('/buy (FL-544: Support Frameleaf folded into Your Frameleaf Cloud)', ()
       expect(goto).toHaveBeenCalledWith(commandCenterUrl('cloud', 'cloud-plan'), { replaceState: true }),
     );
     expect(sdkMock.redeemLicenseLinkCode).not.toHaveBeenCalled();
+  });
+
+  it('says it is turning the code on, then opens the licence in Frameleaf 2.0', async () => {
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    authManager.setUser({ id: 'u1', name: 'Taylor', isAdmin: true, license: null } as never);
+    sdkMock.redeemLicenseLinkCode.mockResolvedValue({ kind: 'server', keyHint: '9XTR' } as never);
+    const { getByRole } = render(Page, { data: data({ linkCode: 'flc_abcdefghijklmnopqrstuvwxyz' }) });
+    expect(getByRole('status')).toHaveTextContent(en.frameleaf_buy_link_activating);
+    await waitFor(() =>
+      expect(goto).toHaveBeenCalledWith(commandCenterUrl('cloud', 'cloud-license'), { replaceState: true }),
+    );
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('sends a member to their own Supporter settings', async () => {

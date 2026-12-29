@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { Route } from '$lib/route';
@@ -17,6 +18,7 @@ export const load = (async ({ parent }) => {
     redirect(307, Route.login());
   }
 
+  await look2Pages.loadSetup();
   const $t = await getFormatter();
   return {
     meta: {

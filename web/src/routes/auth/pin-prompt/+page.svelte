@@ -3,7 +3,10 @@
   import AuthPasswordField from '$lib/components/frameleaf/AuthPasswordField.svelte';
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
   import PinCells from '$lib/components/frameleaf/PinCells.svelte';
+  import { forgetMessages } from '$lib/frameleaf/forget-messages.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { reveal, sheet } from '$lib/frameleaf/motion';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import {
     SESSION_UNLOCK_TIMEOUT_MS,
     sessionAccess,
@@ -24,7 +27,7 @@
     mdiInformationOutline,
     mdiShieldLockOutline,
   } from '@mdi/js';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 
@@ -57,6 +60,11 @@
   let generation = 0;
   let activeTicket = 0;
   let unlockInFlight = false;
+
+  forgetMessages(
+    () => ({ password: [accountPassword, inResetView ? errorText : ''] }),
+    () => (errorText = ''),
+  );
 
   const isKeypadShown = $derived(keypadElement ? getComputedStyle(keypadElement).display !== 'none' : false);
 
@@ -119,6 +127,10 @@
       return;
     }
     busy = false;
+    if (look.isV2 && errorText) {
+      // the field could not take the focus while it was busy
+      void (inResetView ? pointTo('#pin-reset-password') : tick().then(focusPinInput));
+    }
     void flushDeferredIntent();
   };
 
@@ -334,6 +346,11 @@
 
   const handleResetSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (look.isV2 && mounted && !accountPassword && !busy) {
+      errorText = $t('frameleaf_auth_error_password_required');
+      void pointTo('#pin-reset-password');
+      return;
+    }
     if (!mounted || !accountPassword || busy) {
       return;
     }
@@ -413,16 +430,18 @@
           autocomplete="current-password"
           autofocus
           bind:value={accountPassword}
+          invalid={look.isV2 && !!errorText}
+          describedBy={look.isV2 && errorText ? 'pin-reset-error' : undefined}
         />
 
         {#if errorText}
-          <p class="auth-error" role="alert">
+          <p class="auth-error" id="pin-reset-error" role="alert">
             <Icon icon={mdiAlertCircleOutline} size="16" />
             <span>{errorText}</span>
           </p>
         {/if}
 
-        <button type="submit" class="button primary auth-submit" disabled={busy || !accountPassword}>
+        <button type="submit" class="button primary auth-submit" disabled={busy || (!accountPassword && !look.isV2)}>
           {busy ? $t('frameleaf_pin_resetting') : $t('frameleaf_pin_reset')}
         </button>
 

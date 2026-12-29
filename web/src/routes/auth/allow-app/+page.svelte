@@ -30,6 +30,8 @@
   import ConnectAlbumAccess from '$lib/components/frameleaf/access/ConnectAlbumAccess.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { ALLOW_REQUEST_TTL_MS, isReturnTo, neverAllowed, plainAccess } from '$lib/frameleaf/connected-apps';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { placePath } from '$lib/frameleaf/place-path';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import {
@@ -170,7 +172,11 @@
       {#if phase === 'allowed'}
         <p class="auth-info">
           <Icon icon={mdiInformationOutline} size="16" aria-hidden /><span
-            >{$t('frameleaf_apps_allow_allowed_note')}</span
+            >{look.isV2
+              ? $t('frameleaf_signin2_allowed_note', {
+                  values: { place: $placePath('settings', 'frameleaf_settings2_page_sign_in', 'frameleaf_apps_title') },
+                })
+              : $t('frameleaf_apps_allow_allowed_note')}</span
           >
         </p>
         <div class="result-actions">

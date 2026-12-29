@@ -132,6 +132,12 @@
   color: var(--fl-muted);
   font-size: var(--fl-font-small);
 }
+/* Frameleaf 2.0 says what is wrong with a field under it. */
+.auth-screen .auth-field-problem {
+  color: var(--fl-danger);
+  font-size: var(--fl-font-small);
+  font-weight: 500;
+}
 .auth-screen .auth-password {
   position: relative;
 }

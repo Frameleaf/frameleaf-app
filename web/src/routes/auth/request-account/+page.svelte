@@ -8,6 +8,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiArrowLeft, mdiEmailCheckOutline, mdiInformationOutline } from '@mdi/js';
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import FormatMessage from '$lib/elements/FormatMessage.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
@@ -54,6 +56,9 @@
     }
     errors = check();
     if (Object.keys(errors).length > 0) {
+      if (look.isV2) {
+        void pointTo('.auth-form [aria-invalid]');
+      }
       return;
     }
     phase = 'sending';
