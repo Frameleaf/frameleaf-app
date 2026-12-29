@@ -17,8 +17,14 @@
  */
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
+import { useEditorStore } from '@/shared/state/editor'
+import { removeItems } from '@/features/timeline/stores/actions/item-actions'
+import { rateStretchItemWithoutHistory } from '@/features/timeline/stores/actions/edit/rate-stretch-actions'
+import { trimItemEnd, trimItemStart } from '@/features/timeline/stores/actions/edit/trim-actions'
 import { applyTransitionRepairs, execute } from '@/features/timeline/stores/actions/shared'
+import { captureSnapshot, restoreSnapshot } from '@/features/timeline/stores/commands/snapshot'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import {
@@ -26,7 +32,10 @@ import {
   getNextClassicTrackName,
   getTrackKind,
 } from '@/features/timeline/utils/classic-tracks'
-import { resolveEffectiveTrackStates } from '@/features/timeline/utils/group-utils'
+import { getSynchronizedLinkedItems } from '@/features/timeline/utils/linked-items'
+import { getEffectivelyLockedTrackIds } from '@/features/timeline/utils/locked-track-refusal'
+import { sourceToTimelineFrames } from '@/features/timeline/utils/source-calculations'
+import { clampTrimAmount } from '@/features/timeline/utils/trim-utils'
 import { isTransitionPair } from '@/features/timeline/utils/transition-utils'
 
 /** The share of a title or overlay that has to lie over one clip for it to belong to that clip. */
@@ -165,9 +174,7 @@ export function planStory({
     return 'missing'
   }
   const tracksById = new Map(now.tracks.map((track) => [track.id, track]))
-  const lockedTracks = new Set(
-    resolveEffectiveTrackStates(now.tracks).filter((track) => track.locked).map((track) => track.id),
-  )
+  const lockedTracks = getEffectivelyLockedTrackIds(now.tracks)
   if (lockedTracks.has(trackId)) {
     return 'locked'
   }
@@ -242,14 +249,15 @@ export function planStory({
     const old = group.map((item) => beforeById.get(item.id)).filter((item) => item !== undefined)
     const lead = old.find((item) => item.type !== 'audio') ?? old[0]
     const host = lead && hostOf(lead, oldFilm)
-    const clip = host && nowById.get(host.id)
-    if (!clip || !filmFrom.has(clip.id)) {
+    if (!host) {
       continue
     }
+    // What lay over a deleted clip stays where it is.
+    const clip = filmFrom.has(host.id) ? nowById.get(host.id) : undefined
     const start = Math.min(...old.map((item) => item.from))
     const end = Math.max(...old.map(endOf))
-    let delta = deltaOf(clip)
-    if (clip.id === edited && end <= endOf(host)) {
+    let delta = clip ? deltaOf(clip) : 0
+    if (clip && clip.id === edited && end <= endOf(host)) {
       // The clip got shorter: stay over it for as long as there is room.
       delta = Math.max(Math.min(delta, filmFrom.get(clip.id)! + clip.durationInFrames - end), filmFrom.get(clip.id)! - start)
     }
@@ -394,6 +402,173 @@ export function planStory({
 const timelineNow = (): Timeline => {
   const { items, tracks } = useItemsStore.getState()
   return { items, tracks, transitions: useTransitionsStore.getState().transitions }
+}
+
+/** Several of the editor's own actions as one undo step; a refused edit leaves nothing behind. */
+const oneStep = (type: string, payload: Record<string, unknown>, action: () => StoryResult): StoryResult => {
+  const history = useTimelineCommandStore
+  const { undoStack, redoStack, canUndo, canRedo } = history.getState()
+  const before = captureSnapshot()
+  const result = action()
+  history.setState({ undoStack, redoStack, canUndo, canRedo })
+  if (result.status === 'refused') {
+    restoreSnapshot(before)
+  } else {
+    history.getState().addUndoEntry({ type, payload }, before)
+  }
+  return result
+}
+
+/** Change one clip of the film, then put everything after it where it belongs. */
+const changeFilm = (
+  type: string,
+  clipId: string,
+  change: (clip: TimelineItem) => void,
+  orderAfter: (order: string[]) => string[] = (order) => order,
+  edited: string | undefined = clipId,
+): StoryResult => {
+  const before = timelineNow()
+  const clip = before.items.find((item) => item.id === clipId)
+  if (!clip) {
+    return { status: 'refused', reason: 'missing' }
+  }
+  const locked = getEffectivelyLockedTrackIds(before.tracks)
+  const keys = groupKeys(before.items)
+  if (before.items.some((item) => keys.get(item.id) === keys.get(clipId) && locked.has(item.trackId))) {
+    return { status: 'refused', reason: 'locked' }
+  }
+  const order = orderAfter(filmClipsOf(before.items, clip.trackId).map((item) => item.id))
+  return oneStep(type, { id: clipId }, () => {
+    withLinkedSelection(() => change(clip))
+    const now = timelineNow()
+    const plan = planStory({ before, now, trackId: clip.trackId, order, gaps: 'keep', edited })
+    if (typeof plan === 'string') {
+      return { status: 'refused', reason: plan }
+    }
+    applyPlan(plan, order)
+    return { status: 'done' }
+  })
+}
+
+/** The storyboard always edits a clip with its sound, whatever Advanced's linked selection says. */
+const withLinkedSelection = (change: () => void) => {
+  const { linkedSelectionEnabled } = useEditorStore.getState()
+  if (linkedSelectionEnabled) {
+    change()
+    return
+  }
+  useEditorStore.setState({ linkedSelectionEnabled: true })
+  try {
+    change()
+  } finally {
+    useEditorStore.setState({ linkedSelectionEnabled })
+  }
+}
+
+/** How far one edge of a clip can go, in frames of the timeline; positive makes the clip longer. */
+export function clampStoryTrim(clipId: string, edge: 'start' | 'end', longer: number): number {
+  const { items } = useItemsStore.getState()
+  const { fps } = useTimelineSettingsStore.getState()
+  const sign = edge === 'start' ? -1 : 1
+  let amount = Math.round(longer) * sign
+  for (const item of getSynchronizedLinkedItems(items, clipId)) {
+    amount = clampTrimAmount(item, edge, amount, fps).clampedAmount
+  }
+  return amount === 0 ? 0 : amount * sign
+}
+
+/** Make a clip longer or shorter at one edge. What follows moves up or makes room. */
+export function trimStoryClip(clipId: string, edge: 'start' | 'end', longer: number): StoryResult {
+  const by = clampStoryTrim(clipId, edge, longer)
+  if (by === 0) {
+    return { status: 'unchanged' }
+  }
+  const amount = edge === 'start' ? -by : by
+  return changeFilm('STORY_TRIM', clipId, () => {
+    if (by < 0) {
+      // Shorter: the editor's own trim, which also cuts the clip's captions to fit.
+      const trim = edge === 'start' ? trimItemStart : trimItemEnd
+      trim(clipId, amount, { forceLinked: true, deferTransitionRepairs: true })
+      return
+    }
+    // Longer: its neighbour is in the way of the editor's trim, and moves right after this.
+    const store = useItemsStore.getState()
+    for (const item of getSynchronizedLinkedItems(store.items, clipId)) {
+      const trim = edge === 'start' ? store._trimItemStart : store._trimItemEnd
+      trim(item.id, amount, { skipAdjacentClamp: true })
+    }
+  })
+}
+
+/** Play a clip faster or slower; it gets shorter or longer with everything in it. */
+export function setStorySpeed(clipId: string, speed: number): StoryResult {
+  const clip = useItemsStore.getState().itemById[clipId]
+  if (!clip || (clip.type !== 'video' && clip.type !== 'audio')) {
+    return { status: 'refused', reason: 'missing' }
+  }
+  const current = clip.speed || 1
+  if (Math.abs(current - speed) < 0.001) {
+    return { status: 'unchanged' }
+  }
+  const { fps } = useTimelineSettingsStore.getState()
+  const length =
+    clip.sourceStart !== undefined && clip.sourceEnd !== undefined
+      ? sourceToTimelineFrames(clip.sourceEnd - clip.sourceStart, speed, clip.sourceFps ?? fps, fps)
+      : Math.round((clip.durationInFrames * current) / speed)
+  return changeFilm('STORY_SPEED', clipId, () =>
+    rateStretchItemWithoutHistory(clipId, clip.from, Math.max(1, length), speed),
+  )
+}
+
+/** Take clips out of the film with their sound and captions, and close up. */
+export function removeStoryClips(clipIds: readonly string[]): StoryResult {
+  const { items, tracks } = useItemsStore.getState()
+  const gone = new Set(clipIds)
+  const clips = items.filter((item) => gone.has(item.id))
+  const first = clips[0]
+  if (!first) {
+    return { status: 'refused', reason: 'missing' }
+  }
+  const locked = getEffectivelyLockedTrackIds(tracks)
+  const keys = groupKeys(items)
+  const groups = new Set(clips.map((clip) => keys.get(clip.id)))
+  if (items.some((item) => groups.has(keys.get(item.id)) && locked.has(item.trackId))) {
+    return { status: 'refused', reason: 'locked' }
+  }
+  return changeFilm(
+    'STORY_DELETE',
+    first.id,
+    () => removeItems([...clipIds]),
+    (order) => order.filter((id) => !gone.has(id)),
+    undefined,
+  )
+}
+
+/**
+ * Put new clips into the film at `index`. `items` are what the editor builds for a library item (a
+ * clip and its linked sound, on their tracks); `clipIds` names the ones that go on the film track.
+ */
+export function insertStoryClips(items: readonly TimelineItem[], clipIds: readonly string[], index: number): StoryResult {
+  const before = timelineNow()
+  const clips = clipIds.flatMap((id) => items.find((item) => item.id === id) ?? [])
+  const trackId = clips[0]?.trackId
+  if (!trackId || clips.length !== clipIds.length) {
+    return { status: 'refused', reason: 'missing' }
+  }
+  const film = filmClipsOf(before.items, trackId)
+  const order = film.map((item) => item.id)
+  order.splice(Math.max(0, Math.min(index, order.length)), 0, ...clipIds)
+  return oneStep('STORY_ADD', { ids: [...clipIds] }, () => {
+    for (const item of items) {
+      useItemsStore.getState()._addItem(item)
+    }
+    const plan = planStory({ before, now: timelineNow(), trackId, order, gaps: 'keep' })
+    if (typeof plan === 'string') {
+      return { status: 'refused', reason: plan }
+    }
+    applyPlan(plan, order)
+    return { status: 'done' }
+  })
 }
 
 const applyPlan = (plan: StoryPlan, order: readonly string[]) => {

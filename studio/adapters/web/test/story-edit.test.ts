@@ -9,7 +9,15 @@ import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { buildTimelineFromStores, hydrateTimelineStoresFromProject } from '@/features/timeline/stores/timeline-persistence'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
-import { filmClipsOf, filmTrackOf, reorderStoryClip } from '../src/storyboard/story-edit'
+import {
+  filmClipsOf,
+  filmTrackOf,
+  insertStoryClips,
+  removeStoryClips,
+  reorderStoryClip,
+  setStorySpeed,
+  trimStoryClip,
+} from '../src/storyboard/story-edit'
 
 /**
  * FL-2495: the storyboard reorders the timeline Advanced edits. First what the editor's own moves
@@ -243,6 +251,159 @@ describe('moving a clip in the storyboard', () => {
     } as never)
     expect(JSON.parse(JSON.stringify(getExportableSequence(null)))).toEqual(exported)
     expect(contents()).toEqual(items)
+  })
+})
+
+describe('any film, any move', () => {
+  it('keeps every item whole, sound in step, tracks clear of each other, and undoes exactly', () => {
+    let seed = 7
+    const random = (below: number) => {
+      seed = (seed * 48271) % 2147483647
+      return seed % below
+    }
+    for (let round = 0; round < 150; round++) {
+      const items: TimelineItem[] = []
+      const transitions: Transition[] = []
+      const clips = 2 + random(6)
+      let from = random(3) * 20
+      const free: Record<string, number> = { titles: 0, voice: 0 }
+      for (let i = 0; i < clips; i++) {
+        const length = 40 + random(120)
+        items.push(picture(`c${i}`, from, length), sound(`s${i}`, 'sound', from, length, { linkedGroupId: `link-c${i}` }))
+        for (const lane of ['titles', 'voice']) {
+          const start = Math.max(free[lane]!, from + random(length))
+          const duration = 5 + random(90)
+          if (random(3) > 0) {
+            items.push(lane === 'titles' ? title(`t${i}`, start, duration) : sound(`v${i}`, 'voice', start, duration))
+            free[lane] = start + duration
+          }
+        }
+        const gap = random(4) === 0 ? 1 + random(50) : 0
+        if (gap === 0 && i > 0 && random(2) === 0 && items.some((item) => item.id === `c${i - 1}` && item.from + item.durationInFrames === from)) {
+          transitions.push(join(`j${i}`, `c${i - 1}`, `c${i}`))
+        }
+        from += length + gap
+      }
+      items.push(sound('song', 'music', 0, from))
+      load(items, [...TRACKS, track('voice', 'audio', 4)], transitions)
+      const before = buildTimelineFromStores()
+      const was = contents()
+      const songAt = at('song')
+      const result = reorderStoryClip(`c${random(clips)}`, random(clips))
+      if (result.status === 'unchanged') {
+        expect(buildTimelineFromStores()).toEqual(before)
+        continue
+      }
+      expect(result).toEqual({ status: 'done' })
+      expect(contents()).toEqual(was)
+      expect(at('song')).toBe(songAt)
+      const { items: now, tracks } = useItemsStore.getState()
+      for (let i = 0; i < clips; i++) {
+        expect(at(`s${i}`)).toBe(at(`c${i}`))
+      }
+      const row = filmClipsOf(now, 'film')
+      for (let i = 1; i < row.length; i++) {
+        expect(row[i]!.from).toBe(row[i - 1]!.from + row[i - 1]!.durationInFrames)
+      }
+      for (const { id } of tracks) {
+        const lane = filmClipsOf(now, id)
+        for (let i = 1; i < lane.length; i++) {
+          expect(lane[i]!.from).toBeGreaterThanOrEqual(lane[i - 1]!.from + lane[i - 1]!.durationInFrames)
+        }
+      }
+      expect(useTransitionsStore.getState().transitions).toHaveLength(transitions.length)
+      expect(steps()).toBe(1)
+      useTimelineCommandStore.getState().undo()
+      expect(buildTimelineFromStores()).toEqual(before)
+    }
+  })
+})
+
+describe('changing a clip in the storyboard', () => {
+  const lengthOf = (id: string) => useItemsStore.getState().itemById[id]!.durationInFrames
+  const undo = () => useTimelineCommandStore.getState().undo()
+
+  it('trims with the sound, closes up, keeps the music and what lies over each clip', () => {
+    load([...film(), title('on-b', 120, 30), title('on-c', 170, 40)], TRACKS, [join('t', 'b', 'c')])
+    const before = buildTimelineFromStores()
+    expect(trimStoryClip('b', 'start', -10)).toEqual({ status: 'done' })
+    expect([at('b'), lengthOf('b'), at('b-sound'), lengthOf('b-sound'), at('c'), at('c-sound')]).toEqual([100, 50, 100, 50, 150, 150])
+    // The title stays on the picture it was on: ten frames were taken off before it.
+    expect([at('on-b'), at('on-c')]).toEqual([110, 160])
+    expect([at('song'), lengthOf('song')]).toEqual([0, 240])
+    expect(joins()).toEqual(['b>c'])
+    expect(steps()).toBe(1)
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+  })
+
+  it('makes a clip longer up to the end of its source, moving the rest along', () => {
+    expect(trimStoryClip('a', 'end', 25)).toEqual({ status: 'done' })
+    expect([lengthOf('a'), lengthOf('a-sound'), at('b'), at('b-sound'), at('c')]).toEqual([125, 125, 125, 125, 185])
+    trimStoryClip('b', 'start', 500)
+    expect([at('b'), lengthOf('b'), at('c')]).toEqual([125, 120, 245])
+    expect(trimStoryClip('b', 'start', 5)).toEqual({ status: 'unchanged' })
+  })
+
+  it('keeps a title inside a clip that gets shorter, and empty space where it was', () => {
+    load([picture('a', 0, 100), picture('b', 130, 60), title('late', 60, 40)])
+    trimStoryClip('a', 'end', -50)
+    expect([at('late'), at('b')]).toEqual([10, 80])
+  })
+
+  it('changes the speed of a clip and its sound', () => {
+    load([...film(), title('on-c', 170, 40)])
+    expect(setStorySpeed('b', 2)).toEqual({ status: 'done' })
+    expect([lengthOf('b'), lengthOf('b-sound'), at('c'), at('c-sound'), at('on-c')]).toEqual([30, 30, 130, 130, 140])
+    expect([at('song'), lengthOf('song'), steps()]).toEqual([0, 240, 1])
+    setStorySpeed('b', 1)
+    expect([lengthOf('b'), at('c')]).toEqual([60, 160])
+    expect(setStorySpeed('b', 1)).toEqual({ status: 'unchanged' })
+  })
+
+  it('deletes clips with their sound and closes up, without cutting music or titles', () => {
+    load([...film(), title('on-b', 120, 30), title('on-c', 170, 40)])
+    const before = buildTimelineFromStores()
+    expect(removeStoryClips(['a', 'c'])).toEqual({ status: 'done' })
+    expect(filmOrder()).toEqual(['b'])
+    expect(useItemsStore.getState().items.map((item) => item.id).sort()).toEqual(['b', 'b-sound', 'on-b', 'on-c', 'song'])
+    expect([at('b'), at('b-sound'), at('on-b'), at('on-c'), lengthOf('song')]).toEqual([0, 0, 20, 20, 240])
+    expect(steps()).toBe(1)
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+    expect(removeStoryClips(['a', 'b', 'c'])).toEqual({ status: 'done' })
+    expect(filmOrder()).toEqual([])
+  })
+
+  it('adds clips at a place in the film', () => {
+    load([...film(), title('on-b', 120, 30)])
+    const added = [picture('new', 0, 50), sound('new-sound', 'sound', 0, 50, { linkedGroupId: 'link-new' })]
+    expect(insertStoryClips(added, ['new'], 1)).toEqual({ status: 'done' })
+    expect(filmOrder()).toEqual(['a', 'new', 'b', 'c'])
+    expect(['new', 'new-sound', 'b', 'b-sound', 'c', 'on-b'].map(at)).toEqual([100, 100, 150, 150, 210, 170])
+    expect(steps()).toBe(1)
+    load([])
+    insertStoryClips(added, ['new'], 0)
+    expect([at('new'), at('new-sound')]).toEqual([0, 0])
+  })
+
+  it('refuses every change to a locked clip or its locked sound, and leaves no undo step', () => {
+    load(film(), TRACKS.map((t) => (t.id === 'sound' ? { ...t, locked: true } : t)))
+    const before = buildTimelineFromStores()
+    const refused = { status: 'refused', reason: 'locked' }
+    expect(trimStoryClip('b', 'end', -10)).toEqual(refused)
+    expect(setStorySpeed('b', 2)).toEqual(refused)
+    expect(removeStoryClips(['c'])).toEqual(refused)
+    expect(insertStoryClips([picture('new', 0, 50)], ['new'], 0)).toEqual(refused)
+    expect(buildTimelineFromStores()).toEqual(before)
+    expect(steps()).toBe(0)
+  })
+
+  it('edits the sound with its clip even when Advanced has linked selection off', () => {
+    useEditorStore.setState({ linkedSelectionEnabled: false })
+    removeStoryClips(['a'])
+    expect(useItemsStore.getState().itemById['a-sound']).toBeUndefined()
+    expect(useEditorStore.getState().linkedSelectionEnabled).toBe(false)
   })
 })
 
