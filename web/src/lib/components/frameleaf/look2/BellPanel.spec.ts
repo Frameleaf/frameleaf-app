@@ -12,8 +12,8 @@ import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 const view = vi.hoisted(() => ({ isV2: true, isAdvanced: false }));
-const toast = vi.hoisted(() => ({ primary: vi.fn(), undo: vi.fn() }));
-vi.mock('$lib/frameleaf/toast', () => ({ toastUndo: toast.undo }));
+const toast = vi.hoisted(() => ({ primary: vi.fn(), sticky: vi.fn(), close: vi.fn() }));
+vi.mock('$lib/frameleaf/toast', () => ({ stickyToast: toast.sticky, TOAST_ACTION_TIMEOUT_MS: 10_000 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$lib/frameleaf/look.svelte', () => ({ look: view }));
 vi.mock('$lib/frameleaf/user-notifications', () => ({ isNotificationsConfigured: () => false }));
@@ -36,6 +36,7 @@ describe('the 2.0 notification panel (FL-2491)', () => {
   });
   beforeEach(() => {
     vi.resetAllMocks();
+    toast.sticky.mockReturnValue(toast.close);
     view.isAdvanced = false;
     look2Bell.clear();
     authManager.setUser(userAdminFactory.build({ isAdmin: false }));
@@ -80,9 +81,15 @@ describe('the 2.0 notification panel (FL-2491)', () => {
     expect(sdkMock.deleteNotifications).toHaveBeenCalledWith({ notificationDeleteAllDto: { ids: ['1'] } });
     // the toast is outside the panel, where Tab does not go: the panel has the same button
     const undo = await screen.findByRole('button', { name: 'Undo' });
-    expect(toast.undo).toHaveBeenCalledWith('Notification dismissed', expect.any(Function));
+    expect(toast.sticky).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Notification dismissed' }),
+      10_000,
+    );
+    expect(toast.close).not.toHaveBeenCalled();
     expect(screen.queryByText('Title 1')).toBeNull();
     await fireEvent.click(undo);
+    // taken back here, the toast no longer offers it
+    expect(toast.close).toHaveBeenCalledOnce();
     expect(sdkMock.restoreNotifications).toHaveBeenCalledWith({ notificationRestoreDto: { ids: ['1'] } });
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(await screen.findByText('Title 1')).toBeInTheDocument();
@@ -145,7 +152,7 @@ describe('the 2.0 notification panel (FL-2491)', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(late).toHaveLength(2);
     expect(sdkMock.deleteNotifications).not.toHaveBeenCalled();
-    expect(toast.undo).not.toHaveBeenCalled();
+    expect(toast.sticky).not.toHaveBeenCalled();
     expect(toast.primary).not.toHaveBeenCalled();
     session.mockRestore();
   });

@@ -528,6 +528,70 @@ describe('the map in Frameleaf 2.0 (FL-2489)', () => {
     await waitFor(() => expect(info).toHaveBeenCalledWith(expect.stringContaining('have a location')));
   });
 
+  it('gives up a trip still on its way when a place is chosen, and says nothing of it', async () => {
+    const failed = vi.spyOn(toastManager, 'danger').mockReturnValue(undefined as never);
+    for (const end of ['arrives', 'fails'] as const) {
+      let finish!: () => void;
+      sdkMock.getMemoryStops.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () => (end === 'arrives' ? resolve(stops as never) : reject(new Error('late')));
+          }),
+      );
+      state.url = new URL('http://localhost/map');
+      const { component, unmount } = showMap();
+      void component.playTrip({ id: 'trip-1', title: 'Rockies Road Trip' });
+      const signal = sdkMock.getMemoryStops.mock.lastCall![1]!.signal!;
+      component.showPlace({ id: 'landmark:Q41858', latitude: 51.5, longitude: -116, zoom: 9 });
+      expect(signal.aborted).toBe(true);
+      finish();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument();
+      unmount();
+    }
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of a trip once its map is gone', async () => {
+    const failed = vi.spyOn(toastManager, 'danger').mockReturnValue(undefined as never);
+    let fail!: (error: Error) => void;
+    sdkMock.getMemoryStops.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+    state.url = new URL('http://localhost/map');
+    const { component, unmount } = showMap();
+    void component.playTrip({ id: 'trip-1', title: 'Rockies Road Trip' });
+    unmount();
+    fail(new Error('offline'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('plays the stops the page asked for already, but asks again when those were given up or are another trip’s', async () => {
+    state.url = new URL('http://localhost/map?trip=trip-1');
+    const early = (id = 'trip-1') => ({
+      id,
+      stops: Promise.resolve(stops as never),
+      request: new AbortController(),
+    });
+    const asked = sdkMock.getMemoryStops.mock.calls.length;
+    const first = render(AtlasMap, { title: 'Map', early: early() });
+    expect(await screen.findByText('Banff')).toBeInTheDocument();
+    expect(sdkMock.getMemoryStops).toHaveBeenCalledTimes(asked);
+    first.unmount();
+
+    const gone = early();
+    gone.request.abort();
+    const second = render(AtlasMap, { title: 'Map', early: gone });
+    expect(await screen.findByText('Banff')).toBeInTheDocument();
+    expect(sdkMock.getMemoryStops).toHaveBeenCalledTimes(asked + 1);
+    second.unmount();
+
+    // Back or Forward went on to another trip while the map's code was on its way.
+    render(AtlasMap, { title: 'Map', early: early('trip-before') });
+    expect(await screen.findByText('Banff')).toBeInTheDocument();
+    expect(sdkMock.getMemoryStops).toHaveBeenCalledTimes(asked + 2);
+    expect(sdkMock.getMemoryStops.mock.lastCall![0]).toEqual({ id: 'trip-1' });
+  });
+
   it('is only the album on an album’s map', async () => {
     render(AtlasMap, { title: 'Lake', album: { id: 'a', albumName: 'Lake' } as never, onOpenAsset: vi.fn() });
     expect(await screen.findByText('Only “Lake”')).toBeInTheDocument();

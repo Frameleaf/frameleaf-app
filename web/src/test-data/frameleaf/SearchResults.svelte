@@ -5,8 +5,9 @@
     assets: TimelineAsset[];
     sections?: { assets: TimelineAsset[]; header: Snippet }[];
     onEndReached: () => void;
+    onRemoved?: (ids: string[]) => void;
   };
-  let { assets, sections, onEndReached }: Props = $props();
+  let { assets, sections, onEndReached, onRemoved }: Props = $props();
   let draft = $state('');
 </script>
 
@@ -22,3 +23,4 @@
   {#each assets as asset (asset.id)}<span data-testid="search-result">{asset.id}</span>{/each}
 {/if}
 <button type="button" onclick={onEndReached}>Load more results</button>
+<button type="button" onclick={() => onRemoved?.([assets[0].id, 'not-loaded'])}>Trash the first result</button>

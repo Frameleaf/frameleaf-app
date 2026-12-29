@@ -321,7 +321,15 @@
       .catch(() => {});
   });
 
-  const handleAssetsRemoved = (assetIds: string[]) => session.removeAssets(assetIds);
+  /** The number for a search by filters is read once, so what leaves the results comes off it here. */
+  const handleAssetsRemoved = (assetIds: string[]) => {
+    const before = session.assets.length;
+    session.removeAssets(assetIds);
+    const removed = before - session.assets.length;
+    if (filterOnlyCount && removed > 0) {
+      filterOnlyCount = { ...filterOnlyCount, total: Math.max(0, filterOnlyCount.total - removed) };
+    }
+  };
   const selectLoadedResults = () => librarySession.selectAll(assets.map((item) => item.id));
   const timelineItems = $derived(assets.map((item) => toTimelineAsset(item)));
   const relevanceSplit = $derived(searchSplit(timelineItems, session.closeMatches));
@@ -913,7 +921,7 @@
   const handleAlbumAssetsAdded = ({ assetIds }: { assetIds: string[] }) => {
     librarySession.clearSelection();
     if (terms.isNotInAlbum || terms.filter?.hasAlbums?.eq === false) {
-      session.removeAssets(assetIds);
+      handleAssetsRemoved(assetIds);
     }
   };
 
@@ -1373,8 +1381,8 @@
   {#if hasStructuredOrLegacyQuery && discovery?.mode !== 'speech' && !isEmptyResultState}
     <div class="frameleaf search-status" data-theme={activeTheme}>
       <LibraryStatusBar
-        count={assets.length}
-        more={moreResultsAvailable}
+        count={look2Count?.total ?? assets.length}
+        more={look2Count ? look2Count.capped : moreResultsAvailable}
         selected={librarySession.selection.length}
         saved
         hidden={librarySession.selection.length > 0}

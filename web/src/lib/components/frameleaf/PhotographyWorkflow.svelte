@@ -58,7 +58,7 @@
   import { clientTerms } from '$lib/frameleaf/photography/client-terms';
   import { endOfLocalDayIso, localDateInput } from '$lib/frameleaf/photography/date-input';
   import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
-  import { getAssetMediaUrl } from '$lib/utils';
+  import { getAssetMediaUrl, writeToClipboard } from '$lib/utils';
   import { Route } from '$lib/route';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
@@ -730,7 +730,7 @@
   }
   async function copyInvitation() {
     try {
-      await navigator.clipboard.writeText(invitation);
+      await writeToClipboard(invitation);
       message = $t('frameleaf_photography_invitation_copied');
     } catch {
       error = $t('frameleaf_photography_invitation_copy_failed');

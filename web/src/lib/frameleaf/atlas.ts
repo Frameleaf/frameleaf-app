@@ -302,8 +302,8 @@ export const atlasBounds = (items: Pick<AtlasItem, 'latitude' | 'longitude'>[]) 
   return { west, east, south: Math.min(...latitudes), north: Math.max(...latitudes) };
 };
 
-/** Where the map looks to show all of these. */
-export const spotOf = (items: Pick<AtlasItem, 'latitude' | 'longitude'>[]) => {
+/** Where the map looks to show all of these, never from closer than `closest`. */
+export const spotOf = (items: Pick<AtlasItem, 'latitude' | 'longitude'>[], closest = CITY_ZOOM) => {
   const bounds = atlasBounds(items);
   if (!bounds) {
     return null;
@@ -315,7 +315,7 @@ export const spotOf = (items: Pick<AtlasItem, 'latitude' | 'longitude'>[]) => {
     ((north - south) / 2) * METRES_PER_DEGREE,
     ((east - west) / 2) * METRES_PER_DEGREE * Math.cos((latitude * Math.PI) / 180),
   );
-  return { latitude, longitude, zoom: Math.min(CITY_ZOOM, zoomForRadius(latitude, Math.max(1000, reach))) };
+  return { latitude, longitude, zoom: Math.min(closest, zoomForRadius(latitude, Math.max(1000, reach))) };
 };
 
 const METRES_PER_DEGREE = 111_320;

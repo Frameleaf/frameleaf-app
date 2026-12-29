@@ -23,6 +23,8 @@
     type LibraryViewMenuOptions,
   } from '$lib/frameleaf/library-view';
   import { libraryView, type LibraryViewStore } from '$lib/frameleaf/library-view.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { pop } from '$lib/frameleaf/motion';
   import { getPartners, PartnerDirection } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -70,6 +72,9 @@
     medium: 'frameleaf_library_view_size_medium',
     large: 'frameleaf_library_view_size_large',
   };
+
+  /** 2.0 writes the choices of a menu with capitals. */
+  const name: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   let page = $state<Page | null>(null);
   const choices = $derived(view.value);
@@ -136,7 +141,7 @@
 
 {#snippet chevronRow(id: Page, value: string)}
   <button type="button" class="fl-view-row fl-view-more" data-page={id} onclick={() => void show(id)}>
-    <span>{$t(PAGE_TITLES[id])}</span>
+    <span>{name(PAGE_TITLES[id])}</span>
     <span class="fl-view-value">
       {value}
       <Icon icon={mdiChevronRight} size="18" aria-hidden />
@@ -176,35 +181,35 @@
       <button type="button" class="fl-view-back" onclick={() => void show(null)}>
         <Icon icon={mdiChevronLeft} size="18" aria-hidden />
         <span class="fl-sr">{$t('back')}:</span>
-        {$t(PAGE_TITLES[page])}
+        {name(PAGE_TITLES[page])}
       </button>
       {#if page === 'group'}
-        <div class="fl-view-section" role="menu" aria-label={$t(PAGE_TITLES.group)}>
+        <div class="fl-view-section" role="menu" aria-label={name(PAGE_TITLES.group)}>
           {#each LIBRARY_GROUPS as value (value)}
             {@render choice($t(GROUP_LABELS[value]), choices.groupBy === value, () => view.set({ groupBy: value }))}
           {/each}
           <p>{$t('frameleaf_library_view_group_hint')}</p>
         </div>
       {:else if page === 'stacks'}
-        <div class="fl-view-section" role="menu" aria-label={$t(PAGE_TITLES.stacks)}>
-          {@render choice($t('frameleaf_library_view_stacks_together'), choices.stacksTogether, () =>
+        <div class="fl-view-section" role="menu" aria-label={name(PAGE_TITLES.stacks)}>
+          {@render choice(name('frameleaf_library_view_stacks_together'), choices.stacksTogether, () =>
             view.set({ stacksTogether: true }),
           )}
-          {@render choice($t('frameleaf_library_view_stacks_apart'), !choices.stacksTogether, () =>
+          {@render choice(name('frameleaf_library_view_stacks_apart'), !choices.stacksTogether, () =>
             view.set({ stacksTogether: false }),
           )}
           <p>{$t('frameleaf_library_view_stacks_hint')}</p>
         </div>
       {:else}
-        <section class="fl-view-section" aria-label={$t(PAGE_TITLES.also)}>
+        <section class="fl-view-section" aria-label={name(PAGE_TITLES.also)}>
           {@render switchRow(
             partnerName
-              ? $t('frameleaf_library_view_also_partner', { values: { name: partnerName } })
-              : $t('frameleaf_library_view_also_partners'),
+              ? name('frameleaf_library_view_also_partner', { values: { name: partnerName } })
+              : name('frameleaf_library_view_also_partners'),
             choices.partnerPhotos,
             (partnerPhotos) => view.set({ partnerPhotos }),
           )}
-          {@render switchRow($t('frameleaf_library_view_also_archived'), choices.archived, (archived) =>
+          {@render switchRow(name('frameleaf_library_view_also_archived'), choices.archived, (archived) =>
             view.set({ archived }),
           )}
           <p>{$t('frameleaf_library_view_also_locked')}</p>
@@ -214,11 +219,11 @@
   {:else}
     {#if lead}<section class="fl-view-section">{@render lead()}</section>{/if}
     {#if (inspectorOpen !== undefined && onToggleInspector) || options?.scrubber}
-      <section class="fl-view-section" aria-label={$t('frameleaf_library_view_panels')}>
-        {#if options}<h3>{$t('frameleaf_library_view_panels')}</h3>{/if}
+      <section class="fl-view-section" aria-label={name('frameleaf_library_view_panels')}>
+        {#if options}<h3>{name('frameleaf_library_view_panels')}</h3>{/if}
         {#if inspectorOpen !== undefined && onToggleInspector}
           {@render switchRow(
-            $t('frameleaf_library_information_panel'),
+            name('frameleaf_library_information_panel'),
             inspectorOpen,
             onToggleInspector,
             $t(inspectorOpen ? 'frameleaf_work_inspector_hide' : 'frameleaf_work_inspector_show'),
@@ -226,15 +231,15 @@
         {/if}
         {#if options?.scrubber}
           {@const key = options.look2 === 'everyday' ? 'everydayScrubber' : 'scrubber'}
-          {@render switchRow($t('frameleaf_library_view_scrubber'), choices[key], (on) => view.set({ [key]: on }))}
+          {@render switchRow(name('frameleaf_library_view_scrubber'), choices[key], (on) => view.set({ [key]: on }))}
         {/if}
       </section>
     {/if}
     {#if options}
-      <section class="fl-view-section" aria-label={$t('photos')}>
-        <h3>{$t('photos')}</h3>
+      <section class="fl-view-section" aria-label={name('photos')}>
+        <h3>{name('photos')}</h3>
         <div class="fl-view-row">
-          <span id="fl-view-size">{$t('size')}</span>
+          <span id="fl-view-size">{name('size')}</span>
           <div class="fl-view-segmented" role="group" aria-labelledby="fl-view-size">
             {#each VIEW_SIZES as entry (entry.id)}
               <button
@@ -249,18 +254,18 @@
         </div>
         {#if options.grid}
           {@render switchRow(
-            $t('frameleaf_library_view_comfortable'),
+            name('frameleaf_library_view_comfortable'),
             comfortable,
             (comfortable) => (preferences.comfortable = comfortable),
           )}
           <!-- Comfortable rows show every photo whole and run on without sections. -->
           {#if !comfortable}
-            {@render switchRow($t('frameleaf_library_view_crop'), choices.crop, (crop) => view.set({ crop }))}
+            {@render switchRow(name('frameleaf_library_view_crop'), choices.crop, (crop) => view.set({ crop }))}
             {@render chevronRow('group', $t(GROUP_LABELS[choices.groupBy]))}
           {/if}
         {/if}
         {#if options.look2 && options.layout === 'work' && options.grid && !comfortable}
-          {@render switchRow($t('frameleaf_library_view_star_cards'), choices.starCards, (starCards) =>
+          {@render switchRow(name('frameleaf_library_view_star_cards'), choices.starCards, (starCards) =>
             view.set({ starCards }),
           )}
         {/if}
@@ -275,37 +280,39 @@
           )}
         {/if}
       </section>
-      <section class="fl-view-section" aria-label={$t('frameleaf_library_view_show_on_photos')}>
-        <h3>{$t('frameleaf_library_view_show_on_photos')}</h3>
-        {@render switchRow($t('frameleaf_library_view_time'), captions.time, (time) =>
+      <section class="fl-view-section" aria-label={name('frameleaf_library_view_show_on_photos')}>
+        <h3>{name('frameleaf_library_view_show_on_photos')}</h3>
+        {@render switchRow(name('frameleaf_library_view_time'), captions.time, (time) =>
           view.set(captionPatch(options.layout, { time })),
         )}
-        {@render switchRow($t('frameleaf_library_view_file_name'), captions.names, (names) =>
+        {@render switchRow(name('frameleaf_library_view_file_name'), captions.names, (names) =>
           view.set(captionPatch(options.layout, { names })),
         )}
         {#if options.marks}
-          {@render switchRow($t('frameleaf_library_view_rating'), choices.ratings, (ratings) => view.set({ ratings }))}
-          {@render switchRow($t('frameleaf_library_view_favorite'), choices.favorites, (favorites) =>
+          {@render switchRow(name('frameleaf_library_view_rating'), choices.ratings, (ratings) =>
+            view.set({ ratings }),
+          )}
+          {@render switchRow(name('frameleaf_library_view_favorite'), choices.favorites, (favorites) =>
             view.set({ favorites }),
           )}
           <!-- 2.0 always shows a video's length. -->
           {@render switchRow(
-            $t(options.look2 ? 'frameleaf_library_view_badges_only' : 'frameleaf_library_view_badges'),
+            name(options.look2 ? 'frameleaf_library_view_badges_only' : 'frameleaf_library_view_badges'),
             choices.badges,
             (badges) => view.set({ badges }),
           )}
         {/if}
       </section>
       {#if options.libraryRoot}
-        <section class="fl-view-section" aria-label={$t('library')}>
-          <h3>{$t('library')}</h3>
+        <section class="fl-view-section" aria-label={name('library')}>
+          <h3>{name('library')}</h3>
           {#if !options.look2}
-            {@render switchRow($t('frameleaf_library_view_quick_filters'), choices.quickFilters, (quickFilters) =>
+            {@render switchRow(name('frameleaf_library_view_quick_filters'), choices.quickFilters, (quickFilters) =>
               view.set({ quickFilters }),
             )}
           {/if}
           {#if options.look2 !== 'advanced'}
-            {@render switchRow($t('frameleaf_library_view_highlights'), choices.highlights, (highlights) =>
+            {@render switchRow(name('frameleaf_library_view_highlights'), choices.highlights, (highlights) =>
               view.set({ highlights }),
             )}
           {/if}
