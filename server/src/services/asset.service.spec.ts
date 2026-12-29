@@ -2254,6 +2254,8 @@ function runOuterServiceSuite() {
         mocks.asset.getByIds.mockResolvedValue([asset]);
         mocks.asset.setLibraryScope.mockResolvedValue([asset.id]);
         mocks.assetJob.getUnfinishedIds.mockResolvedValue([]);
+        mocks.assetJob.getUncheckedIds.mockResolvedValue([]);
+        mocks.assetJob.getNewToLibraryIds.mockResolvedValue([]);
         mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([{ ...asset, faces: [] }]);
         await sut.updateAll(authStub.admin, { ids: [asset.id], libraryScope });
         expect(mocks.asset.setLibraryScope).toHaveBeenCalledWith([asset.id], asset.ownerId, libraryScope);
@@ -2289,7 +2291,8 @@ function runOuterServiceSuite() {
           name === JobName.AssetGenerateThumbnails ? [bare] : name === JobName.AssetDetectFaces ? [bare, faceless] : [],
         ),
       );
-      mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(true);
+      mocks.assetJob.getUncheckedIds.mockResolvedValue([bare]);
+      mocks.assetJob.getNewToLibraryIds.mockResolvedValue([bare, faceless]);
 
       await sut.afterLibraryScopeChange([bare, faceless, done], ownerId);
 
@@ -2298,7 +2301,7 @@ function runOuterServiceSuite() {
           [
             { name: JobName.AssetGenerateThumbnails, data: { id: bare, notify: true } },
             { name: JobName.AssetDetectFaces, data: { id: faceless } },
-            { name: JobName.PetRecognition, data: { id: faceless } },
+            { name: JobName.SmartSearchPostprocess, data: { id: faceless } },
           ],
         ],
       ]);

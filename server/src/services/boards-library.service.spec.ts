@@ -96,6 +96,7 @@ describe(BoardsLibraryService.name, () => {
     await service.check();
     expect(repository.applyBatch).toHaveBeenCalledTimes(2);
     expect(repository.getPending).toHaveBeenCalledTimes(2);
+    expect(repository.getOwners).toHaveBeenCalledTimes(1);
   });
 
   it('asks for everyone at the start and each hour, and in between only for who changed since the last check', async () => {
@@ -126,6 +127,56 @@ describe(BoardsLibraryService.name, () => {
     await service.check();
     await service.check();
     expect(repository.getPending.mock.calls.map(([ownerId]) => ownerId)).toEqual(['x', 'y', 'x']);
+  });
+
+  it('lets a small change of one account through while a very large one is shown', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-29T10:00:00Z') });
+    const { service, repository } = setup();
+    const left = new Map([['large', 100_000]]);
+    const batches: string[] = [];
+    repository.getOwners.mockImplementation((since?: Date) => {
+      if (since && !left.has('small')) left.set('small', 1);
+      return Promise.resolve(since ? ['small'] : ['large']);
+    });
+    repository.getPending.mockImplementation((ownerId: string, limit: number) =>
+      Promise.resolve(many(Math.min(limit, left.get(ownerId) ?? 0))),
+    );
+    repository.applyBatch.mockImplementation((ownerId: string, items: string[]) => {
+      batches.push(ownerId);
+      left.set(ownerId, left.get(ownerId)! - items.length);
+      vi.setSystemTime(Date.now() + 2000);
+      return Promise.resolve({ items, videos: [] });
+    });
+    await service.check();
+    expect(batches.filter((ownerId) => ownerId === 'large')).toHaveLength(100);
+    expect(batches.indexOf('small')).toBeGreaterThan(0);
+    expect(batches.indexOf('small') * 2).toBeLessThanOrEqual(60);
+    // The large list is made once for many batches, not for each turn.
+    expect(repository.getPending.mock.calls.filter(([ownerId]) => ownerId === 'large')).toHaveLength(3);
+  });
+
+  it('tries a busy account again while a large one still goes on, but not in every turn', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-29T10:00:00Z') });
+    const { service, repository } = setup();
+    let large = 50_000;
+    let busy = 0;
+    repository.getOwners.mockResolvedValueOnce(['busy', 'large']);
+    repository.getPending.mockImplementation((ownerId: string, limit: number) =>
+      Promise.resolve(ownerId === 'busy' ? ['a'] : many(Math.min(limit, large))),
+    );
+    repository.applyBatch.mockImplementation((ownerId: string, items: string[]) => {
+      if (ownerId === 'busy') {
+        busy++;
+        return Promise.resolve();
+      }
+      large -= items.length;
+      vi.setSystemTime(Date.now() + 2000);
+      return Promise.resolve({ items, videos: [] });
+    });
+    await service.check();
+    expect(large).toBe(0);
+    expect(busy).toBeGreaterThan(1);
+    expect(busy).toBeLessThanOrEqual(5);
   });
 
   it.each([undefined, { items: [], videos: [] }])(

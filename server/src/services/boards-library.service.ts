@@ -14,6 +14,10 @@ import { handlePromiseError } from 'src/utils/misc.js';
 const BATCH = 1000;
 /** How many items one list holds: making it reads everything the choices cover, so it is made once for many batches. */
 const LIST = 50_000;
+/** How many batches one account gets before the next one has its turn. */
+const TURN = 5;
+/** While work goes on, how often to look for accounts that changed, and to try a busy or failed one again. */
+const LOOK_AGAIN_MS = 30 * 1000;
 /** Every account is checked in full this often, for a change `getOwners` does not see (a creator removed). */
 const FULL_CHECK_MS = 60 * 60 * 1000;
 
@@ -28,8 +32,8 @@ export class BoardsLibraryService {
   private checking?: Promise<void>;
   private checkedAt?: Date;
   private fullCheckAt = 0;
-  /** Accounts whose items may not be right yet. One that failed, or was busy, stays here for the next minute. */
-  private due = new Set<string>();
+  /** Accounts whose items may not be right yet, with what is left of the list made for each. */
+  private due = new Map<string, string[]>();
 
   constructor(
     private repository: BoardsLibraryRepository,
@@ -73,37 +77,61 @@ export class BoardsLibraryService {
     return (this.checking ??= this.checkOwners().finally(() => (this.checking = undefined)));
   }
 
+  /** Accounts take turns, so a small change does not wait for a very large collection of somebody else. */
   private async checkOwners() {
-    const floor = await this.repository.getChangeFloor();
-    const full = Date.now() - this.fullCheckAt >= FULL_CHECK_MS;
-    for (const ownerId of await this.repository.getOwners(full ? undefined : this.checkedAt)) this.due.add(ownerId);
-    this.checkedAt = floor;
-    if (full) this.fullCheckAt = Date.now();
-    for (const ownerId of this.due) {
-      try {
-        if (await this.apply(ownerId)) this.due.delete(ownerId);
-      } catch (error) {
-        this.logger.error(`Could not update the Boards items in the Library: ${error}`);
+    // Failed, or another process has the account or some of its items: not in every turn.
+    const later = new Set<string>();
+    let lookedAt = Date.now();
+    await this.findChanged();
+    for (;;) {
+      const turn = this.due
+        .keys()
+        .filter((ownerId) => !later.has(ownerId))
+        .toArray();
+      if (turn.length === 0) return;
+      for (const ownerId of turn) {
+        try {
+          if (!(await this.takeTurn(ownerId))) later.add(ownerId);
+        } catch (error) {
+          this.logger.error(`Could not update the Boards items in the Library: ${error}`);
+          this.due.set(ownerId, []);
+          later.add(ownerId);
+        }
+      }
+      const unfinished = this.due.keys().some((ownerId) => !later.has(ownerId));
+      if (unfinished && Date.now() - lookedAt >= LOOK_AGAIN_MS) {
+        lookedAt = Date.now();
+        later.clear();
+        await this.findChanged();
       }
     }
   }
 
-  /** False when something is left for later: another process has the account, or some of its items. */
-  private async apply(ownerId: string): Promise<boolean> {
-    for (;;) {
-      const ids = await this.repository.getPending(ownerId, LIST);
-      if (ids.length === 0) return true;
-      let changed = 0;
-      for (let start = 0; start < ids.length; start += BATCH) {
-        const count = await this.applyBatch(ownerId, ids.slice(start, start + BATCH));
-        if (count === undefined) return false;
-        // The choice was taken back meanwhile: the rest of this list is out of date.
-        if (count === 0) break;
-        changed += count;
-      }
-      if (changed === 0) return false;
-      if (changed === ids.length && ids.length < LIST) return true;
+  private async findChanged() {
+    const floor = await this.repository.getChangeFloor();
+    const full = Date.now() - this.fullCheckAt >= FULL_CHECK_MS;
+    for (const ownerId of await this.repository.getOwners(full ? undefined : this.checkedAt)) {
+      if (!this.due.has(ownerId)) this.due.set(ownerId, []);
     }
+    this.checkedAt = floor;
+    if (full) this.fullCheckAt = Date.now();
+  }
+
+  /** A few batches of one account, which stays due until a new list is empty. False when it has to wait. */
+  private async takeTurn(ownerId: string): Promise<boolean> {
+    for (let batch = 0; batch < TURN; batch++) {
+      const left = this.due.get(ownerId) ?? [];
+      const ids = left.length > 0 ? left : await this.repository.getPending(ownerId, LIST);
+      if (ids.length === 0) {
+        this.due.delete(ownerId);
+        return true;
+      }
+      const count = await this.applyBatch(ownerId, ids.slice(0, BATCH));
+      // Nothing changed: the choice was taken back since the list was made, so it is made again.
+      this.due.set(ownerId, count ? ids.slice(BATCH) : []);
+      if (count === undefined || (count === 0 && left.length === 0)) return false;
+    }
+    return true;
   }
 
   /** How many items changed. What follows is the same as when somebody changes them by hand. */

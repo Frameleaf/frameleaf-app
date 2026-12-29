@@ -107,7 +107,13 @@ import { getLockedOwnerId, isLockedRow } from 'src/utils/locked.js';
 import { DecodeSupport, qualifySourceDecode } from 'src/utils/media-decode.js';
 import { EditedMasterColorPolicy, MediaPolicyError, resolveEditedMasterColorPolicy } from 'src/utils/media-policy.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
-import { batched, findOrFail, isNsfwHidingEnabled } from 'src/utils/misc.js';
+import {
+  batched,
+  findOrFail,
+  isImageDescriptionEnabled,
+  isNsfwDetectionEnabled,
+  isNsfwHidingEnabled,
+} from 'src/utils/misc.js';
 import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { OriginalLocationPolicy, getOriginalLocationPolicy } from 'src/utils/partner-location.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
@@ -1105,36 +1111,56 @@ export class AssetService extends BaseService {
       else libraryIds.push(id);
     }
     if (libraryIds.length > 0) {
-      await this.queueMissingLibraryWork(libraryIds, ownerId);
+      await this.queueMissingLibraryWork(libraryIds);
     }
   }
 
   /**
    * FL-2493: only what is missing, so an item that goes in and out of the Library is not read from disk again. The
    * jobs wait in their own queues, which quiet hours and pauses hold like any other.
+   *
+   * Everything `JobService` starts after a thumbnail job with `notify` has to be here too, for an item that has its
+   * pictures already.
    */
-  private async queueMissingLibraryWork(ids: string[], ownerId: string): Promise<void> {
-    const { selections, options } = unfinishedProcessing(await this.getConfig({ withCache: true }));
+  private async queueMissingLibraryWork(ids: string[]): Promise<void> {
+    const config = await this.getConfig({ withCache: true });
+    const { machineLearning } = config;
+    const { selections, options } = unfinishedProcessing(config);
     const missing = (name: Parameters<AssetJobRepository['getUnfinishedIds']>[0]) =>
       this.assetJobRepository.getUnfinishedIds(name, { ...options, queue: this.jobRepository.getQueueName(name) }, ids);
-    const withoutThumbnails = await missing(JobName.AssetGenerateThumbnails);
-    // `notify` queues every later step once the pictures are there.
-    const jobs: JobItem[] = withoutThumbnails.map((id) => ({
+    const withoutThumbnails = new Set(await missing(JobName.AssetGenerateThumbnails));
+    const jobs: JobItem[] = [...withoutThumbnails].map((id) => ({
       name: JobName.AssetGenerateThumbnails,
       data: { id, notify: true },
     }));
+    const add = (found: string[], job: (id: string) => JobItem) => {
+      jobs.push(...found.filter((id) => !withoutThumbnails.has(id)).map((id) => job(id)));
+    };
+
     const { video, search, faces, text } = selections;
-    const rest = new Map<JobName, string[]>();
+    const unsearched = new Set<string>();
     for (const [name, enabled] of [video, search, faces, text]) {
-      const found = (await missing(name)).filter((id) => !withoutThumbnails.includes(id));
-      rest.set(name, found);
-      if (enabled) jobs.push(...found.map((id) => ({ name, data: { id } }) as JobItem));
+      if (!enabled) continue;
+      const found = await missing(name);
+      if (name === JobName.SmartSearch) for (const id of found) unsearched.add(id);
+      add(found, (id) => ({ name, data: { id } }));
     }
-    // Pets are looked for after the search step. Without a face search yet, an item was never in the Library.
-    const unsearched = rest.get(JobName.SmartSearch) ?? [];
-    const fresh = (rest.get(JobName.AssetDetectFaces) ?? []).filter((id) => !unsearched.includes(id));
-    if (search[1] && fresh.length > 0 && (await this.assetJobRepository.hasPetRecognitionWork(ownerId, fresh[0]))) {
-      jobs.push(...fresh.map((id) => ({ name: JobName.PetRecognition as const, data: { id } })));
+
+    const describes = isImageDescriptionEnabled(machineLearning);
+    if (describes || isNsfwDetectionEnabled(machineLearning)) {
+      const name = describes ? JobName.ImageDescription : JobName.NsfwDetection;
+      add(await this.assetJobRepository.getUncheckedIds(name, ids), (id) => ({ name, data: { id } }));
+    }
+
+    // Album rules and pets leave Boards items out, so what follows a search or a description runs once more, without
+    // the model. An item that still waits for its search gets it then.
+    if (search[1] || describes) {
+      const fresh = (await this.assetJobRepository.getNewToLibraryIds(ids)).filter((id) => !unsearched.has(id));
+      add(fresh, (id) =>
+        search[1]
+          ? { name: JobName.SmartSearchPostprocess, data: { id } }
+          : { name: JobName.ImageEnrichmentPostprocess, data: { id, description: true } },
+      );
     }
     if (jobs.length > 0) {
       await this.jobRepository.queueAll(jobs);
