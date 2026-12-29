@@ -229,7 +229,9 @@ function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
         <Undo2 />
         <span>{text('storyBackwards')}</span>
       </button>
-      <SpeedRampSection itemId={clip.id} />
+      <div dir="ltr">
+        <SpeedRampSection itemId={clip.id} />
+      </div>
     </div>
   )
 }
@@ -380,7 +382,7 @@ function Inspector({ tab, tabs }: { tab?: 'video' | 'audio' | 'effects' | 'motio
     if (tab) setTab(tab)
   }, [tab, chosen, setTab])
   return (
-    <div className="fl-story-inspector" data-tabs={tabs ? '' : undefined}>
+    <div className="fl-story-inspector" data-tabs={tabs ? '' : undefined} dir="ltr">
       <ClipPanel />
     </div>
   )

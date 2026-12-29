@@ -6,7 +6,7 @@ import { useClipStartFrameUrl, useMediaPosterUrls } from '@/features/editor/comp
 import { clearMediaDragData, getMediaDragData } from '@/features/media-library/utils/drag-data-cache'
 import { usePlaybackStore } from '@/shared/state/playback'
 import type { TextItem, TimelineItem } from '@/types/timeline'
-import { secondsText, useStoryText } from './story-store'
+import { secondsText, useStory, useStoryText } from './story-store'
 import { CARD_GAP, cardWidth, dropIndex, storyX, type StoryView } from './story-view'
 
 const DRAG_AFTER_PX = 6
@@ -79,6 +79,7 @@ export const Cards = memo(function Cards(props: CardsProps) {
   const { view, fps, chosen, onPick, onChoose, onMove, onJoin, onAdd, onDropMedia, menu } = props
   const { clips, titles, overlays, sounds, joins } = view
   const text = useStoryText()
+  const dir = useStory((state) => state.dir)
   const row = useRef<HTMLDivElement>(null)
   const [drop, setDrop] = useState<{ id: string | null; before: number | null; x: number; y: number } | null>(null)
   const dragged = useRef(false)
@@ -234,7 +235,7 @@ export const Cards = memo(function Cards(props: CardsProps) {
                   {join ? <ArrowLeftRight /> : <Plus />}
                 </button>
               )}
-              <ContextMenu>
+              <ContextMenu dir={dir}>
                 <ContextMenuTrigger asChild onContextMenu={() => stopDrag.current?.()}>
                   <button
                     type="button"

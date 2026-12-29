@@ -14,7 +14,6 @@ export const STORYBOARD_STRINGS = {
   storySound: { host: 'frameleaf_studio_bin_sound' },
   storyLookOriginal: { host: 'frameleaf_develop_look_original' },
   storyLookWarm: { host: 'frameleaf_develop_look_warm' },
-  storyLookCool: { host: 'frameleaf_develop_look_cool' },
   storyLookVivid: { host: 'frameleaf_develop_look_vivid' },
   storyLookFade: { host: 'frameleaf_develop_look_fade' },
   storyLookVintage: { host: 'frameleaf_create_style_vintage' },

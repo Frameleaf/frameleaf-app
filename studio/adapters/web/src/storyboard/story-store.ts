@@ -30,9 +30,10 @@ interface StoryState {
   joinId: string | null
   strings: Partial<Record<StoryboardString, string>>
   locale: string
+  dir: 'ltr' | 'rtl'
 }
 
-export const useStory = create<StoryState>(() => ({ on: false, tool: null, joinId: null, strings: {}, locale: 'en' }))
+export const useStory = create<StoryState>(() => ({ on: false, tool: null, joinId: null, strings: {}, locale: 'en', dir: 'ltr' }))
 
 export const openTool = (tool: StoryTool | null, joinId: string | null = null): void =>
   useStory.setState({ tool, joinId })
@@ -43,6 +44,7 @@ export function applyStoryboard(context: Pick<StudioHostContext, 'mode' | 'story
     on: context.storyboard === true && context.mode !== 'advanced',
     strings: context.strings ?? {},
     locale: context.auth.numberLocale ?? context.auth.locale,
+    dir: /^(ar|fa|he|ur)\b/.test(context.auth.locale) ? 'rtl' : 'ltr',
   })
 }
 

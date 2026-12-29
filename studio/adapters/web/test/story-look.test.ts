@@ -13,7 +13,7 @@ const blur = { type: 'gpu-effect' as const, gpuEffectType: 'gpu-gaussian-blur', 
 beforeEach(() => load(film()))
 
 it('changes the look in one undo step and leaves the other effects alone', () => {
-  expect(LOOKS).toHaveLength(6)
+  expect(LOOKS).toHaveLength(5)
   addEffect('a', blur)
   setLook('a', 'noir')
   expect([lookOf(clip())?.id, effects(), steps()]).toEqual(['noir', ['gpu-gaussian-blur', 'gpu-grayscale', 'gpu-contrast'], 2])

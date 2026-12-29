@@ -983,6 +983,7 @@
         <h1 class="sr-only">{project.name}</h1>
         <input
           class="fl-studio-project-name"
+          dir={v2 ? 'auto' : undefined}
           aria-label={$t('frameleaf_studio_project_name')}
           maxlength="200"
           bind:value={nameDraft}

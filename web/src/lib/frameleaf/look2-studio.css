@@ -183,6 +183,9 @@
     clip-path: inset(50%);
   }
 }
+:root[data-look='2'] .fl-studio-banner-actions button:not(.primary) {
+  color: inherit;
+}
 @media (max-width: 1100px) {
   :root[data-look='2']
     .fl-studio-header
@@ -221,6 +224,10 @@
     }
     .fl-studio-project-name {
       max-width: 100%;
+    }
+    /* The mark alone: what is wrong is said in the line under the bar. */
+    .fl-studio-save-inner {
+      font-size: 0; /* fl-tokens-allow: hides the words on screen, not from a screen reader */
     }
     button.primary {
       padding: 0 var(--fl-space-3);

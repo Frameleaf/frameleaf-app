@@ -409,6 +409,7 @@ body:has(.fl-story) {
 }
 span.fl-story-hint {
   color: var(--muted-foreground);
+  white-space: normal;
 }
 .fl-story-rule {
   width: 1px;
@@ -422,7 +423,10 @@ span.fl-story-hint {
   gap: 8px;
 }
 .fl-story-menu {
-  max-height: min(70vh, var(--radix-dropdown-menu-content-available-height, 70vh));
+  max-height: min(
+    70vh,
+    var(--radix-dropdown-menu-content-available-height, var(--radix-context-menu-content-available-height, 70vh))
+  );
   min-width: 200px;
   padding: 6px;
   border-radius: 14px;
@@ -742,6 +746,9 @@ span.fl-story-hint {
   }
   .fl-story-tools {
     padding-inline: 8px;
+  }
+  span.fl-story-hint {
+    max-width: calc(100vw - 180px);
   }
   .fl-story-panel {
     position: absolute;

@@ -5,9 +5,9 @@ import { EFFECT_PRESETS, type ItemEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
 
+// Without Cold, which shifts every hue and turns a blue sky orange.
 const WORDS: Record<string, StoryboardString> = {
   warm: 'storyLookWarm',
-  cold: 'storyLookCool',
   dramatic: 'storyLookVivid',
   faded: 'storyLookFade',
   vintage: 'storyLookVintage',

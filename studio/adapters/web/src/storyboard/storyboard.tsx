@@ -91,6 +91,9 @@ const TITLES: Record<StoryTool, StoryboardString> = {
   shape: 'storyShape',
 }
 
+/** Drawn here, in the page's direction. The editor's own panels run left to right, as in Advanced. */
+const OWN = new Set<StoryTool>(['trim', 'look', 'speed', 'music'])
+
 /** Tools that change the chosen clip, so they close when nothing is chosen. */
 const CLIP_TOOLS = new Set<StoryTool>(['trim', 'crop', 'look', 'speed', 'sound', 'steady', 'movement', 'title', 'cutout', 'item'])
 
@@ -134,7 +137,7 @@ function Transport({ clips, fps, stage }: { clips: TimelineItem[]; fps: number; 
   }, [])
   const at = Math.min(frame, end)
   return (
-    <div className="fl-story-play">
+    <div className="fl-story-play" dir="ltr">
       <button
         type="button"
         className="fl-pill"
@@ -196,7 +199,7 @@ function Transport({ clips, fps, stage }: { clips: TimelineItem[]; fps: number; 
 
 export function Storyboard({ project }: StudioLayoutProps) {
   const text = useStoryText()
-  const { tool, joinId } = useStory()
+  const { tool, joinId, dir } = useStory()
   const items = useItemsStore((state) => state.items)
   const tracks = useItemsStore((state) => state.tracks)
   const linked = useItemsStore((state) => state.linkedItemsByItemId)
@@ -442,10 +445,10 @@ export function Storyboard({ project }: StudioLayoutProps) {
     )
 
   return (
-    <div className="fl-story" data-panel={shown ? '' : undefined} data-frameleaf-storyboard="">
+    <div className="fl-story" dir={dir} data-panel={shown ? '' : undefined} data-frameleaf-storyboard="">
       <div className="fl-story-body">
         <section ref={stage} className="fl-story-view">
-          <div className="fl-story-stage">
+          <div className="fl-story-stage" dir="ltr">
             <PreviewArea project={project} />
           </div>
           <Transport clips={clips} fps={fps} stage={stage} />
@@ -458,7 +461,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
                 <X />
               </button>
             </header>
-            <div className="fl-story-panel-body" data-tool={shown}>
+            <div className="fl-story-panel-body" data-tool={shown} dir={OWN.has(shown) ? undefined : 'ltr'}>
               <ToolPanel
                 tool={shown}
                 clip={clip}
@@ -490,7 +493,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
               <button type="button" className="fl-pill" aria-label={text('storyDelete')} data-tooltip={text('storyDelete')} onClick={removeChosen}>
                 <Trash2 />
               </button>
-              <DropdownMenu>
+              <DropdownMenu dir={dir}>
                 <DropdownMenuTrigger asChild>
                   <button type="button" className="fl-pill" aria-label={text('storyMoreClip')} data-tooltip={text('storyMoreClip')}>
                     <Ellipsis />
@@ -523,7 +526,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
           )}
           <span className="fl-story-film">
             {(sequenceIds.length > 0 || inside !== null) && (
-              <DropdownMenu>
+              <DropdownMenu dir={dir}>
                 <DropdownMenuTrigger asChild>
                   <button type="button" className="fl-pill" aria-label={text('storyFilm', { name: filmName(inside) })}>
                     <Clapperboard />
@@ -547,7 +550,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
               </DropdownMenu>
             )}
             {pill({ id: 'captions', tool: 'captions', icon: Captions, label: text('storyCaptions'), run: () => openTool('captions') })}
-            <DropdownMenu>
+            <DropdownMenu dir={dir}>
               <DropdownMenuTrigger asChild>
                 <button type="button" className="fl-pill" aria-label={text('storyMoreFilm')} data-tooltip={text('storyMoreFilm')}>
                   <SlidersHorizontal />
