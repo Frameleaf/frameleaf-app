@@ -6,6 +6,8 @@ import {
   getTagById,
   askSearch,
   searchAssets,
+  searchEverywhere,
+  SearchMatchKind,
   searchSmart,
   updateMyPreferences,
   type SearchResponseDto,
@@ -17,6 +19,7 @@ import en from '$i18n/en.json';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { resetFilterEntityNameCache } from '$lib/frameleaf/filter-entity-names';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
 import { handleError } from '$lib/utils/handle-error';
@@ -45,6 +48,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   getPet: vi.fn(),
   getTagById: vi.fn(),
   searchAssets: vi.fn(),
+  searchEverywhere: vi.fn(),
   searchSmart: vi.fn(),
   askSearch: vi.fn(),
   updateMyPreferences: vi.fn(),
@@ -893,4 +897,33 @@ it('waits for the moments before showing the empty page', async () => {
 
   moments.found = 0;
   expect(await screen.findByTestId('frameleaf-empty-state')).toBeInTheDocument();
+});
+
+describe('2.0 looking in one place (FL-2484)', () => {
+  beforeEach(() => {
+    flags.smartSearch = true;
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    vi.mocked(searchEverywhere).mockResolvedValue({
+      total: 0,
+      capped: false,
+      kinds: [],
+      items: [],
+      nextCursor: null,
+    } as never);
+    moments.found = 2;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [SearchMatchKind.Text, false],
+    [SearchMatchKind.Shows, true],
+    ['all' as const, true],
+  ])('looking in %s shows moments in videos: %s', async (foundIn, shown) => {
+    const query = { ...emptyDiscoveryQuery(), text: 'lake', mode: 'smart' as const, foundIn };
+    state.url = new URL(discoveryUrl(query), 'http://localhost');
+    render(SearchPage);
+    await waitFor(() => expect(searchEverywhere).toHaveBeenCalled());
+    await tick();
+    expect(!!screen.queryByTestId('video-moments')).toBe(shown);
+  });
 });

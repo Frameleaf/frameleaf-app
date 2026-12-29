@@ -29,7 +29,9 @@
       return;
     }
     const from = button.getBoundingClientRect();
-    const left = Math.min(Math.max(MARGIN, from.right - panel.offsetWidth), innerWidth - panel.offsetWidth - MARGIN);
+    // It opens towards the middle of the page.
+    const wanted = from.left + from.right < innerWidth ? from.left : from.right - panel.offsetWidth;
+    const left = Math.min(Math.max(MARGIN, wanted), innerWidth - panel.offsetWidth - MARGIN);
     panel.style.left = `${Math.max(MARGIN, left)}px`;
     const below = innerHeight - from.bottom - 6 - MARGIN * 2;
     const above = from.top - 6 - MARGIN * 2;
