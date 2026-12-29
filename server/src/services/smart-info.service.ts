@@ -368,9 +368,14 @@ export class SmartInfoService extends BaseService {
       ? { embedding: originEmbedding.embedding, modelKey: originEmbedding.producerModelKey }
       : originEmbedding.embedding;
     await this.searchRepository.upsert(assetId, payload);
-    await this.jobRepository.collectFollowups(() =>
-      this.jobRepository.queue({ name: JobName.SmartSearchPostprocess, data: { id: assetId } }),
-    );
+    const needsDuplicateCheck = await this.partnerOriginRepository.needsDuplicateCheck(assetId);
+    await this.jobRepository.collectFollowups(async () => {
+      await this.jobRepository.queue({ name: JobName.SmartSearchPostprocess, data: { id: assetId } });
+      // FL-2506: a copy made before its source was read could not be compared with its own library until now
+      if (needsDuplicateCheck) {
+        await this.jobRepository.queue({ name: JobName.AssetDetectDuplicates, data: { id: assetId } });
+      }
+    });
     return JobStatus.Success;
   }
 
