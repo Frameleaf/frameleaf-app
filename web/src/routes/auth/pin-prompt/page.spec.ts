@@ -1,8 +1,9 @@
-import { lockAuthSession, resetPinCode, setupPinCode, unlockAuthSession } from '@frameleaf/sdk';
+import { LookDesign, LookView, lockAuthSession, resetPinCode, setupPinCode, unlockAuthSession } from '@frameleaf/sdk';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+import { look } from '$lib/frameleaf/look.svelte';
 import { sessionAccess, setSessionLockPending } from '$lib/frameleaf/session-access.svelte';
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -205,6 +206,19 @@ describe('PIN prompt', () => {
     expect(lockAuthSession).not.toHaveBeenCalled();
     expect(sessionAccess.lockPending).toBe(false);
     expect(screen.queryByRole('button', { name: 'Retry lock' })).toBeNull();
+  });
+
+  it('puts the focus back in the field after a wrong PIN in Frameleaf 2.0', async () => {
+    look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    vi.mocked(unlockAuthSession).mockRejectedValueOnce(
+      Object.assign(new Error('Wrong PIN code'), { status: 400, data: { message: 'Wrong PIN code' } }),
+    );
+    render(Page, { data } as never);
+    screen.getByLabelText(/Enter your PIN/).blur();
+    await enter('123456');
+    await screen.findByRole('alert');
+    await waitFor(() => expect(screen.getByLabelText(/Enter your PIN/)).toHaveFocus());
+    look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('labels the keypad through translations', () => {

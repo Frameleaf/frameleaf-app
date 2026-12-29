@@ -26,7 +26,7 @@
     mdiInformationOutline,
     mdiShieldLockOutline,
   } from '@mdi/js';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 
@@ -121,6 +121,10 @@
       return;
     }
     busy = false;
+    if (look.isV2 && errorText && !inResetView) {
+      // the field could not take the focus while it was busy
+      void tick().then(focusPinInput);
+    }
     void flushDeferredIntent();
   };
 

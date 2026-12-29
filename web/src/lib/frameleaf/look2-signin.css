@@ -184,6 +184,9 @@
   .pin-card {
     justify-items: center;
   }
+  .pin-card .auth-form {
+    text-align: start;
+  }
   :is(.pin-mark, .ts-mark) {
     width: auto;
     height: auto;
