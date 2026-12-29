@@ -1114,6 +1114,7 @@ describe(WorkflowExecutionService.name, () => {
           expect(sendAutomationMessage).toHaveBeenCalledExactlyOnceWith(
             expect.anything(),
             expect.objectContaining({ channel: 'notify', workflowId }),
+            { asksFirst: true },
           );
           sendAutomationMessage.mockRestore();
         });

@@ -281,6 +281,28 @@ export const isFeatureOff = (queue: JobQueueDefinition, flags: FeatureFlags) => 
   return !(typeof flag === 'function' ? flag(flags) : flags[flag]);
 };
 
+/**
+ * A feature of Background Work is off when every task of it that depends on a setting is. Only the ones a setting can
+ * turn off as a whole (`routed`): Ready to browse and Upkeep always have tasks that run. Until the server's settings
+ * have been read, nothing is called off.
+ */
+export const isWorkOff = (
+  { routed, queues }: { routed: boolean; queues: readonly QueueName[] },
+  readFlags: () => FeatureFlags,
+) => {
+  let flags: FeatureFlags;
+  try {
+    flags = readFlags();
+  } catch {
+    return false;
+  }
+  const gated = queues.flatMap((name) => {
+    const definition = jobQueue(name);
+    return definition?.feature ? [definition] : [];
+  });
+  return routed && gated.length > 0 && gated.every((definition) => isFeatureOff(definition, flags));
+};
+
 /** The template's four metrics, for one queue or summed over several. */
 export type JobCounts = { active: number; pending: number; failed: number; completed: number; paused: number };
 

@@ -193,6 +193,21 @@ describe('RunningJobsSession', () => {
     expect(session.activeCount).toBe(1);
   });
 
+  it('asks again after a change, whatever was on its way before it (FL-2491)', async () => {
+    let before = (_: RunningJobsResponseDto) => {};
+    sdkMock.getRunningJobs
+      .mockReturnValueOnce(new Promise<RunningJobsResponseDto>((resolve) => (before = resolve)))
+      .mockResolvedValue(summary({ canManageQueues: true, allPaused: true }));
+    const session = new RunningJobsSession();
+    void session.refresh();
+    const after = session.refreshAfterChange();
+    before(summary({ canManageQueues: true, allPaused: false }));
+    await after;
+
+    expect(sdkMock.getRunningJobs).toHaveBeenCalledTimes(2);
+    expect(session.summary.allPaused).toBe(true);
+  });
+
   it('polls quickly while something runs and backs off once everything settles', async () => {
     sdkMock.getRunningJobs.mockResolvedValueOnce(summary({ operations: [operation()] }));
     const session = new RunningJobsSession();

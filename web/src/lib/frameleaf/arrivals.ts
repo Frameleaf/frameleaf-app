@@ -24,6 +24,8 @@ export type ArrivalStep = {
   done: number;
   total: number;
   failed: number;
+  /** Tasks that are in the queue for certain: a blocked one may wait there, or may have ended. */
+  queued: number;
 };
 
 export type Arrival = {
@@ -93,9 +95,16 @@ export const arrivalSteps = (steps: ReadonlyArray<DurableJobCounts & { queue: Qu
         done: counts.completed + failed + counts.cancelled,
         total: counts.total,
         failed,
+        queued: counts.active + counts.retrying + counts.waiting + counts.delayed + counts.paused,
       },
     ];
   });
+};
+
+/** How far everything that came in together has got, in percent; null while nothing of it is counted. */
+export const arrivalProgress = ({ steps }: Arrival) => {
+  const total = steps.reduce((sum, step) => sum + step.total, 0);
+  return total > 0 ? Math.floor((steps.reduce((sum, step) => sum + step.done, 0) / total) * 100) : null;
 };
 
 /** "1,240 photos from Pixel 8"; one with no name says what it was. */

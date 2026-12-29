@@ -3,7 +3,6 @@ import {
   type PluginMethodResponseDto,
   type PluginTemplateBlankDto,
   type PluginTemplateResponseDto,
-  type WorkflowApprovalResponseDto,
   type WorkflowEventTriggerResponseDto,
   type WorkflowTriggerResponseDto,
 } from '@frameleaf/sdk';
@@ -26,6 +25,8 @@ import {
   type WorkflowDraftNode,
   type WorkflowDraftStep,
 } from '$lib/frameleaf/workflows';
+
+export { approvalGroups, type ApprovalGroup } from '$lib/frameleaf/automation-approvals';
 
 /**
  * Reads a workflow draft as an automation: When (the trigger), Which photos (filter steps) and Do this
@@ -514,49 +515,6 @@ export function draftFromTemplate(
     writeBlank(draft, blank.path, ID_KINDS.has(blank.kind) ? [...(value as string[])] : (value as string).trim());
   }
   return draft;
-}
-
-/** FL-2017: one automation's photos waiting at an Ask me first block. */
-export type ApprovalGroup = {
-  id: string;
-  name: string;
-  requests: WorkflowApprovalResponseDto[];
-  /** The earliest deadline: the first photo the automation gives up on. */
-  answerBy: string;
-};
-
-/**
- * FL-2017 (prototype `approvalGroups`): requests grouped by automation, in the order "Your automations"
- * lists them and under the name it shows; one the list does not have comes last, under the server's name.
- */
-export function approvalGroups(
-  requests: WorkflowApprovalResponseDto[],
-  order: ReadonlyArray<{ id: string; name: string | null }>,
-): ApprovalGroup[] {
-  const groups = new Map<string, ApprovalGroup>();
-  for (const request of requests) {
-    const group = groups.get(request.workflowId);
-    if (!group) {
-      const listed = order.find((item) => item.id === request.workflowId);
-      groups.set(request.workflowId, {
-        id: request.workflowId,
-        name: listed ? (listed.name ?? '') : request.workflowName,
-        requests: [request],
-        answerBy: request.answerBy,
-      });
-      continue;
-    }
-    group.requests.push(request);
-    // blocks can wait for different times, so it is not always the oldest request's (ISO times sort as text)
-    if (request.answerBy < group.answerBy) {
-      group.answerBy = request.answerBy;
-    }
-  }
-  const rank = (id: string) => {
-    const index = order.findIndex((item) => item.id === id);
-    return index === -1 ? order.length : index;
-  };
-  return [...groups.values()].sort((a, b) => rank(a.id) - rank(b.id));
 }
 
 /** FL-2017 (prototype `givesUpIn`): "gives up in 3 days"; under a day counts hours, otherwise the nearest day. */

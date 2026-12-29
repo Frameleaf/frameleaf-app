@@ -2336,12 +2336,16 @@ export class WorkflowExecutionService extends BaseService {
     for (const channel of ['notify', 'email'] as const) {
       if (by !== 'both' && (channel === 'email') !== (by === 'email')) continue;
       try {
-        await notificationService.sendAutomationMessage({ user: { id: ownerId } } as AuthDto, {
-          channel,
-          workflowId: workflow.id,
-          title: `${workflow.name || 'An automation'} is asking first`,
-          message: 'Photos are waiting for your answer. Open Automations to say yes or no.',
-        });
+        await notificationService.sendAutomationMessage(
+          { user: { id: ownerId } } as AuthDto,
+          {
+            channel,
+            workflowId: workflow.id,
+            title: `${workflow.name || 'An automation'} is asking first`,
+            message: 'Photos are waiting for your answer. Open Automations to say yes or no.',
+          },
+          { asksFirst: true },
+        );
       } catch (error) {
         this.logger.warn(`Unable to ask the owner of workflow ${workflow.id} by ${channel}: ${error}`);
       }

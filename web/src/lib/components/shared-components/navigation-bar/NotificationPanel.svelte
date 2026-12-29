@@ -1,24 +1,15 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
   import { focusTrap } from '$lib/actions/focus-trap';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import HouseholdInvitation from '$lib/components/frameleaf/households/HouseholdInvitation.svelte';
   import NotificationItem from '$lib/components/shared-components/navigation-bar/NotificationItem.svelte';
-  import { OpenQueryParam } from '$lib/constants';
   import { householdInviteShareId } from '$lib/frameleaf/linked-households';
   import { motionFlip } from '$lib/frameleaf/motion';
-  import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { openNotification } from '$lib/frameleaf/notification-open';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { Route } from '$lib/route';
   import { notificationManager } from '$lib/stores/notification-manager.svelte';
-  import { withBase } from '$lib/utils/base-path';
   import { handleError } from '$lib/utils/handle-error';
-  import {
-    getHouseholdShares,
-    NotificationType,
-    type HouseholdInboundShareDto,
-    type NotificationDto,
-  } from '@frameleaf/sdk';
+  import { getHouseholdShares, type HouseholdInboundShareDto, type NotificationDto } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiBellOutline, mdiClose } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -76,95 +67,6 @@
     });
   });
 
-  const parseNotificationPayload = (raw: unknown): Record<string, unknown> | null => {
-    if (!raw) {
-      return null;
-    }
-    if (typeof raw === 'string') {
-      return JSON.parse(raw) as Record<string, unknown>;
-    }
-    return typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-  };
-
-  const navigateForNotification = async (entry: NotificationDto) => {
-    switch (entry.type) {
-      case NotificationType.AlbumInvite:
-      case NotificationType.AlbumUpdate: {
-        if (typeof entry.data !== 'string') {
-          return;
-        }
-        const payload = JSON.parse(entry.data) as { albumId?: string; space?: boolean } | null;
-        if (!payload?.albumId) {
-          break;
-        }
-        // FL-2320: an invitation to a shared space opens the space, which offers Join while it is unanswered;
-        // the album page cannot be read before joining.
-        await goto(
-          payload.space ? Route.viewSharedSpace({ id: payload.albumId }) : Route.viewAlbum({ id: payload.albumId }),
-        );
-        break;
-      }
-
-      case NotificationType.ItemShare: {
-        await goto(`${Route.sharing()}?section=shared-with-you`);
-        break;
-      }
-
-      case NotificationType.ClusterGroupRequest: {
-        await goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }));
-        break;
-      }
-
-      case NotificationType.SharedSpaceMention:
-      case NotificationType.SharedSpaceReply: {
-        if (typeof entry.data !== 'string') {
-          return;
-        }
-        const payload = JSON.parse(entry.data) as { albumId?: string; assetId?: string } | null;
-        if (!payload?.albumId) {
-          return;
-        }
-        const destination = payload.assetId
-          ? Route.viewSharedSpaceAsset({ spaceId: payload.albumId, assetId: payload.assetId })
-          : `${Route.viewSharedSpace({ id: payload.albumId })}?panel=activity`;
-        await goto(destination);
-        break;
-      }
-
-      case NotificationType.BackupFailed: {
-        const payload = entry.data && typeof entry.data === 'object' ? (entry.data as { kind?: unknown }) : undefined;
-        if (payload?.kind === 'library-snapshot-failed') {
-          await goto(backupPageUrl('local'));
-        }
-        break;
-      }
-
-      case NotificationType.SystemMessage: {
-        const payload = parseNotificationPayload(entry.data);
-        const kind = payload?.kind;
-        if (kind === 'immich-import-lost-originals') {
-          await goto(Route.missingMediaUtility());
-        } else if (typeof kind === 'string' && kind.startsWith('legacy-')) {
-          await goto(commandCenterUrl('privacy', 'legacy-contact'));
-        }
-        break;
-      }
-
-      case NotificationType.Custom: {
-        const payload = parseNotificationPayload(entry.data);
-        const link = payload?.link;
-        if (typeof link === 'string' && /^\/(?![/\\])/.test(link)) {
-          await goto(withBase(link));
-        }
-        break;
-      }
-
-      default: {
-        break;
-      }
-    }
-  };
-
   const markSingleRead = async (id: string) => {
     const stillOwned = createOwnershipGuard();
     try {
@@ -218,7 +120,7 @@
       return;
     }
     try {
-      await navigateForNotification(entry);
+      await openNotification(entry);
       onNavigate?.();
     } catch (error) {
       if (stillOwned()) {

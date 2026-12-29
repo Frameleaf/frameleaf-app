@@ -17,7 +17,7 @@
   } from '$lib/frameleaf/background-work';
   import { cloudWorkRows, type CloudWorkRow } from '$lib/frameleaf/cloud-backup';
   import { runTitleKey } from '$lib/frameleaf/durable-runs';
-  import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
+  import { isWorkOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import type { WorkFeature, WorkFeatureId } from '$lib/frameleaf/work-features';
@@ -52,6 +52,7 @@
     canPause = false,
     busy = false,
     onPause,
+    timeLeft,
   }: {
     rows?: WorkFeatureRow[];
     /** Work that is no feature's task (FL-1177: a Manager import), each on its own row. */
@@ -62,6 +63,8 @@
     /** A pause or resume is on its way to the server. */
     busy?: boolean;
     onPause?: (feature: WorkFeature, paused: boolean) => void;
+    /** 2.0: "About 2 hours left" for a feature that says so (FL-2491). */
+    timeLeft?: (row: WorkFeatureRow) => string | null;
   } = $props();
 
   const cloudRows = $derived(cloudWorkRows(cloudStatus));
@@ -74,7 +77,8 @@
       const key = jobQueue(name)?.key;
       return key ? [$t(`frameleaf_jobs_queue_${key}` as Translations)] : [];
     });
-  const pausable = (feature: WorkFeature) => feature.queues.some((name) => jobQueue(name)?.canPause);
+  const pausable = (feature: WorkFeature) =>
+    feature.id === 'spoken' || feature.queues.some((name) => jobQueue(name)?.canPause);
 
   /**
    * FL-1870 (EXP-11): the feature is turned off on this server, as Settings › Background work says: it is
@@ -82,23 +86,7 @@
    * setting is off. A row never reads "Up to date" or "Tonight" for work that will not run. Ready to
    * browse and Upkeep always have tasks that run, so they are never called off.
    */
-  const turnedOff = (feature: WorkFeature) => {
-    if (!Object.hasOwn(WORKLOADS, feature.id)) {
-      return false;
-    }
-    // Until the server's settings have been read, nothing is called off.
-    let flags;
-    try {
-      flags = featureFlagsManager.value;
-    } catch {
-      return false;
-    }
-    const gated = feature.queues.flatMap((name) => {
-      const definition = jobQueue(name);
-      return definition?.feature ? [definition] : [];
-    });
-    return gated.length > 0 && gated.every((definition) => isFeatureOff(definition, flags));
-  };
+  const turnedOff = (feature: WorkFeature) => isWorkOff(feature, () => featureFlagsManager.value);
 
   /** How far a feature has got, in the prototype's words (`stageText`). */
   const pausedTag = (count: number) => {
@@ -107,7 +95,9 @@
   };
   /** FL-2108: what a pause holds is said beside what is moving, never added to it. */
   const tagOf = (row: WorkFeatureRow) =>
-    row.state !== 'paused' && row.pausedLeft > 0 ? `${stageOf(row)} · ${pausedTag(row.pausedLeft)}` : stageOf(row);
+    [stageOf(row), timeLeft?.(row), row.state !== 'paused' && row.pausedLeft > 0 ? pausedTag(row.pausedLeft) : null]
+      .filter(Boolean)
+      .join(' · ');
   const stageOf = (row: WorkFeatureRow) => {
     const left = (state: string) =>
       row.left > 0 ? $t('frameleaf_bgwork_state_left', { values: { state, count: row.left } }) : state;

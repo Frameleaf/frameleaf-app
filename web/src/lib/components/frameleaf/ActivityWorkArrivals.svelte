@@ -7,7 +7,13 @@
    */
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
-  import { arrivalTitle, type Arrival, type ArrivalStep, type ArrivalStepState } from '$lib/frameleaf/arrivals';
+  import {
+    arrivalProgress,
+    arrivalTitle,
+    type Arrival,
+    type ArrivalStep,
+    type ArrivalStepState,
+  } from '$lib/frameleaf/arrivals';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAlertCircle,
@@ -26,7 +32,19 @@
   } from '@mdi/js';
   import { locale, t, type Translations } from 'svelte-i18n';
 
-  let { arrivals, viewerId = null }: { arrivals: Arrival[]; viewerId?: string | null } = $props();
+  let {
+    arrivals,
+    viewerId = null,
+    line,
+    simple = false,
+  }: {
+    arrivals: Arrival[];
+    viewerId?: string | null;
+    /** 2.0: when it is ready, or why it waits (FL-2491). Without it, the run's state in Recent work's words. */
+    line?: (arrival: Arrival) => string;
+    /** 2.0 Everyday: one bar for everything, instead of a step for each feature. */
+    simple?: boolean;
+  } = $props();
 
   const ORIGIN_ICONS: Record<string, string> = {
     phone: mdiCellphone,
@@ -76,7 +94,9 @@
       { values: { time } },
     );
     const owner = arrival.ownerName && arrival.ownerId !== viewerId ? arrival.ownerName : null;
-    return [owner, when, $t(arrival.headline.status)].filter(Boolean).join(' · ');
+    return [owner, simple ? null : when, line ? line(arrival) : $t(arrival.headline.status)]
+      .filter(Boolean)
+      .join(' · ');
   };
 
   /** The prototype's `stageText`. */
@@ -119,7 +139,20 @@
             <small>{detailOf(arrival)}</small>
           </div>
         </div>
-        {#if arrival.steps.length > 0}
+        {#if simple}
+          {@const progress = arrivalProgress(arrival)}
+          {#if progress !== null}
+            <span
+              class="fw3-meter"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+              aria-label={$t('frameleaf_activity_progress_for', { values: { name: title } })}
+              ><span style:width="{progress}%"></span></span
+            >
+          {/if}
+        {:else if arrival.steps.length > 0}
           <ol class="fw3-stages" aria-label={$t('frameleaf_activity_arrival_steps', { values: { name: title } })}>
             {#each arrival.steps as step (step.feature.id)}
               {@const name = nameOf(step)}

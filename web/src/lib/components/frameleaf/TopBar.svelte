@@ -398,7 +398,11 @@
       {/if}
 
       <!-- The one "work in progress" indicator, at every width; on phones it is the ring alone. -->
-      <ActivityIndicator />
+      {#if shell}
+        <shell.WorkRing />
+      {:else}
+        <ActivityIndicator />
+      {/if}
 
       <!-- FL-489: help for this screen, every help article and Ask Frameleaf (frameleaf-prototype #5). -->
       {#if !shell}
@@ -422,42 +426,46 @@
         {/await}
       {/if}
 
-      <div
-        use:clickOutside={{
-          onOutclick: () => closeNotifications(),
-          onEscape: () => closeNotifications(true),
-        }}
-      >
-        <!-- The prototype's NotificationsBell (SystemPanels.jsx): outline bell, unread count capped at 9+. -->
-        <button
-          bind:this={bellButton}
-          type="button"
-          class="fl-notif-bell"
-          aria-label={bellLabel}
-          aria-haspopup="dialog"
-          aria-expanded={showNotifications}
-          onclick={() => (showNotifications = !showNotifications)}
+      {#if shell}
+        <shell.Bell />
+      {:else}
+        <div
+          use:clickOutside={{
+            onOutclick: () => closeNotifications(),
+            onEscape: () => closeNotifications(true),
+          }}
         >
-          <Icon icon={mdiBellOutline} size="20" aria-hidden="true" />
-          {#if unreadCount > 0}
-            <span class="fl-notif-count" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</span>
-          {/if}
-        </button>
+          <!-- The prototype's NotificationsBell (SystemPanels.jsx): outline bell, unread count capped at 9+. -->
+          <button
+            bind:this={bellButton}
+            type="button"
+            class="fl-notif-bell"
+            aria-label={bellLabel}
+            aria-haspopup="dialog"
+            aria-expanded={showNotifications}
+            onclick={() => (showNotifications = !showNotifications)}
+          >
+            <Icon icon={mdiBellOutline} size="20" aria-hidden="true" />
+            {#if unreadCount > 0}
+              <span class="fl-notif-count" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</span>
+            {/if}
+          </button>
 
-        {#if showNotifications}
-          <!-- Anchored to the bar's bottom edge, whatever height the bar has at this width. Loaded on first use. -->
-          {#await import('$lib/components/shared-components/navigation-bar/NotificationPanel.svelte') then { default: NotificationPanel }}
-            <div class="fl-notifications-panel">
-              <NotificationPanel onClose={() => closeNotifications(true)} onNavigate={() => closeNotifications()} />
-            </div>
-          {:catch}
-            <!-- Offline, or an update replaced the file while this tab was open. -->
-            <div class="fl-notifications-panel">
-              <p class="fl-notifications-failed" role="alert">{$t('frameleaf_explore_section_failed')}</p>
-            </div>
-          {/await}
-        {/if}
-      </div>
+          {#if showNotifications}
+            <!-- Anchored to the bar's bottom edge, whatever height the bar has at this width. Loaded on first use. -->
+            {#await import('$lib/components/shared-components/navigation-bar/NotificationPanel.svelte') then { default: NotificationPanel }}
+              <div class="fl-notifications-panel">
+                <NotificationPanel onClose={() => closeNotifications(true)} onNavigate={() => closeNotifications()} />
+              </div>
+            {:catch}
+              <!-- Offline, or an update replaced the file while this tab was open. -->
+              <div class="fl-notifications-panel">
+                <p class="fl-notifications-failed" role="alert">{$t('frameleaf_explore_section_failed')}</p>
+              </div>
+            {/await}
+          {/if}
+        </div>
+      {/if}
 
       <!-- 2.0: Help and Locked are in the account menu, so the bar keeps to what is used every day. -->
       {#if !shell}

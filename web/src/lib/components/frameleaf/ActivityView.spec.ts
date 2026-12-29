@@ -682,15 +682,11 @@ describe('Frameleaf Activity page', () => {
       );
       expect(screen.queryByText(/stage|prerequisite|queue/i)).not.toBeInTheDocument();
 
-      // Pause all is a request to the server for every task that can pause; the rows wait for its answer.
+      // Pause all is one request to the server, the one Settings' Resume all takes back; the rows wait for its answer.
       await fireEvent.click(screen.getByRole('button', { name: 'Pause all' }));
       await vi.waitFor(() =>
-        expect(sdkMock.updateQueue).toHaveBeenCalledWith({
-          name: QueueName.ThumbnailGeneration,
-          queueUpdateDto: { isPaused: true },
-        }),
+        expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: true } }),
       );
-      expect(sdkMock.updateQueue).not.toHaveBeenCalledWith(expect.objectContaining({ name: QueueName.BackgroundTask }));
       expect(within(rows[0]).getByText('70 of 100')).toBeInTheDocument();
 
       // A feature's own control resumes just its tasks, once the page is done asking.
@@ -768,11 +764,31 @@ describe('Frameleaf Activity page', () => {
       expect(screen.queryByRole('button', { name: 'Pause all' })).not.toBeInTheDocument();
       await fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
       await vi.waitFor(() =>
-        expect(sdkMock.updateQueue).toHaveBeenCalledWith({
-          name: QueueName.FaceDetection,
-          queueUpdateDto: { isPaused: false },
-        }),
+        expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }),
       );
+    } finally {
+      runningJobsSession.summary = idle;
+    }
+  });
+
+  it('offers Resume when only spoken words are paused, and otherwise leaves them to their own panel (FL-2491)', async () => {
+    const jobs = (isPaused: boolean) => ({
+      operations: [],
+      memoryExports: [],
+      canManageQueues: true,
+      allPaused: false,
+      queues: [],
+      spokenWords: { done: 1, waiting: 4, failed: 0, perHour: 0, isPaused },
+    });
+    sdkMock.getRunningJobs.mockResolvedValue(jobs(true));
+    try {
+      await mount([]);
+      const resume = await screen.findByRole('button', { name: 'Resume' });
+      sdkMock.getRunningJobs.mockResolvedValue(jobs(false));
+      await fireEvent.click(resume);
+      expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } });
+      expect(await screen.findByText('Everything is up to date')).toBeInTheDocument();
+      expect(screen.queryByText('Spoken Words')).toBeNull();
     } finally {
       runningJobsSession.summary = idle;
     }
@@ -846,6 +862,7 @@ describe('Frameleaf Activity page', () => {
     const spies = [
       vi.spyOn(authManager, 'authenticated', 'get').mockReturnValue(true),
       vi.spyOn(authManager, 'user', 'get').mockReturnValue({ id: 'admin', isAdmin: true } as never),
+      vi.spyOn(authManager, 'preferences', 'get').mockReturnValue({} as never),
     ];
     return () => {
       for (const spy of spies) {

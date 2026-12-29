@@ -1,3 +1,37 @@
+<script lang="ts" module>
+  import type { JobQueueDefinition } from '$lib/frameleaf/job-queues';
+  import type { QueueResponseDto } from '@frameleaf/sdk';
+  import type { Snippet } from 'svelte';
+
+  type Row = { definition: JobQueueDefinition; queue: QueueResponseDto };
+
+  /** One task as the page says it: its counts, what it is doing or why not, and the one button that helps. */
+  export type AdvancedTask = {
+    row: Row;
+    name: string;
+    feature: string;
+    counts: { active: number; pending: number; failed: number; done: number };
+    /** The counts are not known. */
+    dash: boolean;
+    state: string;
+    line: string;
+    button: 'pause' | 'resume' | 'start' | undefined;
+  };
+
+  /** What 2.0's one list is laid out from (FL-2491, `look2/BackgroundWorkList.svelte`). */
+  export type AdvancedParts = {
+    tasks: AdvancedTask[];
+    /** How many items need a look; undefined until the server has said. */
+    failed: number | undefined;
+    query: string;
+    matches: (task: { name: string; feature: string }) => boolean;
+    problems: Snippet;
+    /** The search box and the buttons beside it; takes a button of the page's own. */
+    tools: Snippet<[Snippet]>;
+    task: Snippet<[AdvancedTask]>;
+  };
+</script>
+
 <script lang="ts">
   /**
    * Background work › Advanced, the list (approved design, 2026-11-12; prototype `JobsAdvancedV2.jsx`, FL-1486).
@@ -10,7 +44,7 @@
   import { formatDate, formatTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import type { JobQueueDefinition, JobTab } from '$lib/frameleaf/job-queues';
+  import type { JobTab } from '$lib/frameleaf/job-queues';
   import { jobCounts, PROBLEM_KEYS, PROBLEMS_AT_RISK } from '$lib/frameleaf/job-queues';
   import {
     actOnQueueProblem,
@@ -22,7 +56,6 @@
     type QueueName,
     type QueueOverviewResponseDto,
     type QueueProblemDto,
-    type QueueResponseDto,
     type QueueTaskDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -51,8 +84,6 @@
   import { untrack } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
 
-  type Row = { definition: JobQueueDefinition; queue: QueueResponseDto };
-
   let {
     rows,
     unknown,
@@ -67,12 +98,16 @@
     activityHref,
     onOpen,
     onCommand,
+    busy: pressed = false,
     onPauseAll,
     onResumeAll,
     onConcurrency,
     onEnrichment,
     onCreate,
     onChanged,
+    spokenPaused = false,
+    simple = false,
+    page,
   }: {
     /** Every task the server reports, with the counts the page is filtered to. */
     rows: Row[];
@@ -92,6 +127,8 @@
     onOpen: (name: QueueName, tab?: JobTab) => void;
     /** Pause or resume one task, through the Job manager's review. */
     onCommand: (command: 'pause' | 'resume', row: Row) => void;
+    /** 2.0: a pause or start is on its way to the server (FL-2491). */
+    busy?: boolean;
     onPauseAll: () => void;
     onResumeAll: () => void;
     onConcurrency: () => void;
@@ -99,6 +136,12 @@
     onCreate: () => void;
     /** After Try again or Stop trying: the queues' counts changed. */
     onChanged: () => void;
+    /** Listening to videos is paused; it has no queue, so no row, but Resume starts it too (FL-2491). */
+    spokenPaused?: boolean;
+    /** 2.0's Everyday: a problem says what it is and what to do, not which tasks or what the server said. */
+    simple?: boolean;
+    /** 2.0 lays the page out itself, from the same parts. */
+    page?: Snippet<[AdvancedParts]>;
   } = $props();
 
   let overview = $state<QueueOverviewResponseDto>();
@@ -146,7 +189,7 @@
     care: 'frameleaf_jobs_open_library_care',
   };
   /** How many reasons show before the fold: the biggest, two rows of two on a wide pane. */
-  const SHOWN = 4;
+  const SHOWN = $derived(page ? 3 : 4);
 
   const byName = $derived(new Map(rows.map((row) => [row.definition.name, row])));
   const titleOf = (name: QueueName) => {
@@ -274,7 +317,7 @@
   };
   const isUnknown = (name: QueueName) => unknown === 'all' || !!unknown?.has(name);
   const anyUnknown = $derived(rows.some(({ definition }) => isUnknown(definition.name)));
-  const tasks = $derived(
+  const tasks: AdvancedTask[] = $derived(
     rows.map((row) => {
       const why = whyOf(row);
       // how far along its batch is: what it finished since it last ran dry, of that plus what is left
@@ -333,11 +376,11 @@
       .toLocaleLowerCase($locale ?? undefined)
       .includes(query.trim().toLocaleLowerCase($locale ?? undefined));
   // a task whose counts are not known is never filed under "nothing to do"
-  const hasWork = ({ counts, dash }: (typeof tasks)[number]) =>
-    dash || counts.active + counts.pending + counts.failed > 0;
+  const hasWork = ({ counts, dash }: AdvancedTask) => dash || counts.active + counts.pending + counts.failed > 0;
   const busy = $derived(tasks.filter((task) => hasWork(task) && matches(task)));
   const idle = $derived(tasks.filter((task) => !hasWork(task) && matches(task)));
   const yours = $derived(rows.filter(({ queue, definition }) => queue.isPaused && definition.canPause));
+  const resumable = $derived(yours.length + (spokenPaused ? 1 : 0));
   const pausable = $derived(rows.filter(({ queue, definition }) => !queue.isPaused && definition.canPause));
   const sum = (key: 'active' | 'pending' | 'done') => tasks.reduce((total, task) => total + task.counts[key], 0);
 
@@ -373,9 +416,9 @@
   </span>
 {/snippet}
 
-{#snippet taskRow(task: (typeof tasks)[number])}
+{#snippet taskRow(task: AdvancedTask)}
   {@const { row, name, counts, button } = task}
-  <li class="ja-task">
+  <li class="ja-task" class:is-found={!!page && !!query && matches(task)}>
     <button type="button" class="ja-task-main" onclick={() => onOpen(row.definition.name)}>
       <span class="ja-task-icon"><Icon icon={row.definition.icon} size="17px" aria-hidden={true} /></span>
       <span class="ja-task-name">
@@ -431,6 +474,7 @@
                   : 'frameleaf_jobs_adv_start_named',
               { values: { name } },
             )}
+            disabled={pressed}
             onclick={() => onCommand(button === 'pause' ? 'pause' : 'resume', row)}
           >
             <Icon icon={button === 'pause' ? mdiPause : mdiPlay} size="1rem" aria-hidden={true} />
@@ -458,66 +502,49 @@
   </li>
 {/snippet}
 
-<div class="ja">
-  <header class="ja-head">
-    <div>
-      <p class="ja-eyebrow">{$t('frameleaf_bgwork_adv_overline')}</p>
-      <h2>{$t('frameleaf_bgwork_adv_title')}</h2>
-      <div class="ja-overall">
-        <!-- an account's counts that are not all known are not summed: a part would read as the whole -->
-        {#if !anyUnknown && left > 0}
-          {@render bar(sum('done'), left, sum('active') > 0 ? 'running' : 'held')}
-        {/if}
-        <p class="ja-sum">
-          {#if !anyUnknown}
-            {#if sum('active') > 0}
-              <span>{$t('frameleaf_jobs_adv_sum_done', { values: { percent: percent(sum('done'), left) } })}</span>
-              <span aria-hidden="true">·</span>
-              <span>{$t('frameleaf_jobs_adv_sum_left', { values: { count: left } })}</span>
-              <span aria-hidden="true">·</span>
-              <span>{$t('frameleaf_jobs_adv_sum_running_now', { values: { count: sum('active') } })}</span>
-            {:else if left > 0}
-              <span>
-                <strong>{$t('frameleaf_jobs_adv_sum_idle')}</strong>
-                {$t('frameleaf_jobs_adv_sum_idle_waiting', { values: { count: left } })}
-                {#if yours.length > 0}
-                  {$t('frameleaf_jobs_adv_sum_idle_paused', { values: { count: yours.length } })}
-                {/if}
-              </span>
-            {:else}
-              <span><strong>{$t('frameleaf_jobs_adv_sum_caught_up')}</strong></span>
-            {/if}
-            {#if failed > 0}
-              <span aria-hidden="true">·</span>
-            {/if}
-          {/if}
-          {#if failed > 0 || anyUnknown}
-            <!-- FL-2325: the same words and count as Everyday and the Overview -->
-            <span class:ja-bad={failed > 0}>{$t('frameleaf_bgwork_failed', { values: { count: failed } })}</span>
-          {/if}
-        </p>
-      </div>
-    </div>
-    <div class="ja-head-actions">
-      {#if yours.length > 0}
-        <Button onclick={onResumeAll}>
-          <Icon icon={mdiPlay} size="1rem" aria-hidden={true} />
-          {$t('frameleaf_jobs_adv_resume_yours', { values: { count: yours.length } })}
-        </Button>
+{#snippet about(problem: QueueProblemDto)}
+  {@const key = PROBLEM_KEYS[problem.cause]}
+  <p>{$t(`frameleaf_jobs_adv_cause_${key}_body` as Translations)}</p>
+  <p class="ja-safe" class:ja-risk={PROBLEMS_AT_RISK.has(problem.cause)}>
+    <Icon
+      icon={PROBLEMS_AT_RISK.has(problem.cause) ? mdiAlertOutline : mdiShieldCheckOutline}
+      size="17px"
+      aria-hidden={true}
+    />
+    <span>{$t(`frameleaf_jobs_adv_cause_${key}_safe` as Translations)}</span>
+  </p>
+  {#if !simple}
+    {#if problem.message && said.has(problem.cause)}
+      <code class="ja-said">{problem.message}</code>
+    {/if}
+    <p class="ja-where">
+      {$t('frameleaf_jobs_adv_in', {
+        values: { tasks: problem.queues.map((name) => titleOf(name)).join(', ') },
+      })}
+      {#if problem.message}
+        <button
+          type="button"
+          class="ja-link"
+          aria-expanded={said.has(problem.cause)}
+          onclick={() => toggleSaid(problem.cause)}
+        >
+          {said.has(problem.cause) ? $t('frameleaf_jobs_adv_said_hide') : $t('frameleaf_jobs_adv_said')}
+        </button>
       {/if}
-      {#if pausable.length > 0}
-        <Button onclick={onPauseAll}>
-          <Icon icon={mdiPause} size="1rem" aria-hidden={true} />
-          {$t('frameleaf_bgwork_pause_all')}
-        </Button>
+      {#if problem.cause === QueueProblemCause.Other && problem.queues[0]}
+        <button type="button" class="ja-link" onclick={() => onOpen(problem.queues[0], 'failed')}>
+          {$t('frameleaf_jobs_adv_see_jobs')}
+        </button>
       {/if}
-    </div>
-  </header>
+    </p>
+  {/if}
+{/snippet}
 
+{#snippet problemList()}
   <section class="ja-section" aria-labelledby="ja-look">
     <div class="ja-section-head">
-      <h3 id="ja-look">{$t('frameleaf_jobs_adv_look')}</h3>
-      {#if overview}
+      <h3 id="ja-look">{$t(page ? 'frameleaf_activity_needs_look' : 'frameleaf_jobs_adv_look')}</h3>
+      {#if overview && !page}
         <p>{failed > 0 ? $t('frameleaf_jobs_adv_look_help') : $t('frameleaf_jobs_adv_look_none')}</p>
       {/if}
     </div>
@@ -546,38 +573,14 @@
                   {heading}
                   <span class="ja-count">{unit(problem)}</span>
                 </h4>
-                <p>{$t(`frameleaf_jobs_adv_cause_${key}_body` as Translations)}</p>
-                <p class="ja-safe" class:ja-risk={PROBLEMS_AT_RISK.has(problem.cause)}>
-                  <Icon
-                    icon={PROBLEMS_AT_RISK.has(problem.cause) ? mdiAlertOutline : mdiShieldCheckOutline}
-                    size="17px"
-                    aria-hidden={true}
-                  />
-                  <span>{$t(`frameleaf_jobs_adv_cause_${key}_safe` as Translations)}</span>
-                </p>
-                {#if problem.message && said.has(problem.cause)}
-                  <code class="ja-said">{problem.message}</code>
+                {#if page}
+                  <details>
+                    <summary>{$t('frameleaf_bgwork_problem_more')}</summary>
+                    {@render about(problem)}
+                  </details>
+                {:else}
+                  {@render about(problem)}
                 {/if}
-                <p class="ja-where">
-                  {$t('frameleaf_jobs_adv_in', {
-                    values: { tasks: problem.queues.map((name) => titleOf(name)).join(', ') },
-                  })}
-                  {#if problem.message}
-                    <button
-                      type="button"
-                      class="ja-link"
-                      aria-expanded={said.has(problem.cause)}
-                      onclick={() => toggleSaid(problem.cause)}
-                    >
-                      {said.has(problem.cause) ? $t('frameleaf_jobs_adv_said_hide') : $t('frameleaf_jobs_adv_said')}
-                    </button>
-                  {/if}
-                  {#if problem.cause === QueueProblemCause.Other && problem.queues[0]}
-                    <button type="button" class="ja-link" onclick={() => onOpen(problem.queues[0], 'failed')}>
-                      {$t('frameleaf_jobs_adv_see_jobs')}
-                    </button>
-                  {/if}
-                </p>
                 {#if actionFailed === problem.cause}
                   <p class="ja-action-failed" role="alert">{$t('frameleaf_jobs_adv_action_failed')}</p>
                 {/if}
@@ -613,67 +616,162 @@
       {/if}
     {/if}
   </section>
+{/snippet}
 
-  <section class="ja-section" aria-labelledby="ja-tasks">
-    <div class="ja-section-head ja-with-search">
+{#snippet search()}
+  <label class="ja-search">
+    <Icon icon={mdiMagnify} size="16px" aria-hidden={true} />
+    <span class="ja-sr">{$t('frameleaf_jobs_search_queues')}</span>
+    <input type="search" maxlength="200" placeholder={$t('frameleaf_bgwork_find_task')} bind:value={query} />
+  </label>
+{/snippet}
+
+{#snippet makers()}
+  <Button onclick={onEnrichment}>
+    <Icon icon={mdiImageSearchOutline} size="1rem" aria-hidden={true} />
+    {$t('frameleaf_jobs_enrichment_tasks')}
+  </Button>
+  <Button onclick={onCreate}>
+    <Icon icon={mdiPlus} size="1rem" aria-hidden={true} />
+    {$t('frameleaf_jobs_adv_create')}
+  </Button>
+{/snippet}
+
+{#snippet problemsFor2()}
+  {#if problems.length > 0 || (failedToLoad && !overview)}
+    {@render problemList()}
+  {/if}
+{/snippet}
+
+{#snippet toolsFor2(own: Snippet)}
+  <div class="ja-tools" role="group" aria-label={$t('frameleaf_jobs_adv_tools')}>
+    {@render search()}
+    {@render own()}
+    {@render makers()}
+  </div>
+{/snippet}
+
+{#if page}
+  <div class="ja">
+    {@render page({
+      tasks,
+      failed: overview && failed,
+      query: query.trim(),
+      matches,
+      problems: problemsFor2,
+      tools: toolsFor2,
+      task: taskRow,
+    })}
+  </div>
+{:else}
+  <div class="ja">
+    <header class="ja-head">
       <div>
-        <h3 id="ja-tasks">{$t('frameleaf_jobs_adv_tasks')}</h3>
-        <p>{$t('frameleaf_jobs_adv_tasks_help')}</p>
+        <p class="ja-eyebrow">{$t('frameleaf_bgwork_adv_overline')}</p>
+        <h2>{$t('frameleaf_bgwork_adv_title')}</h2>
+        <div class="ja-overall">
+          <!-- an account's counts that are not all known are not summed: a part would read as the whole -->
+          {#if !anyUnknown && left > 0}
+            {@render bar(sum('done'), left, sum('active') > 0 ? 'running' : 'held')}
+          {/if}
+          <p class="ja-sum">
+            {#if !anyUnknown}
+              {#if sum('active') > 0}
+                <span>{$t('frameleaf_jobs_adv_sum_done', { values: { percent: percent(sum('done'), left) } })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{$t('frameleaf_jobs_adv_sum_left', { values: { count: left } })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{$t('frameleaf_jobs_adv_sum_running_now', { values: { count: sum('active') } })}</span>
+              {:else if left > 0}
+                <span>
+                  <strong>{$t('frameleaf_jobs_adv_sum_idle')}</strong>
+                  {$t('frameleaf_jobs_adv_sum_idle_waiting', { values: { count: left } })}
+                  {#if yours.length > 0}
+                    {$t('frameleaf_jobs_adv_sum_idle_paused', { values: { count: yours.length } })}
+                  {/if}
+                </span>
+              {:else}
+                <span><strong>{$t('frameleaf_jobs_adv_sum_caught_up')}</strong></span>
+              {/if}
+              {#if failed > 0}
+                <span aria-hidden="true">·</span>
+              {/if}
+            {/if}
+            {#if failed > 0 || anyUnknown}
+              <!-- FL-2325: the same words and count as Everyday and the Overview -->
+              <span class:ja-bad={failed > 0}>{$t('frameleaf_bgwork_failed', { values: { count: failed } })}</span>
+            {/if}
+          </p>
+        </div>
       </div>
-      <label class="ja-search">
-        <Icon icon={mdiMagnify} size="16px" aria-hidden={true} />
-        <span class="ja-sr">{$t('frameleaf_jobs_search_queues')}</span>
-        <input type="search" maxlength="200" placeholder={$t('frameleaf_bgwork_find_task')} bind:value={query} />
-      </label>
-    </div>
-    <ul class="ja-tasks">
-      {#each busy as task (task.row.definition.name)}
-        {@render taskRow(task)}
-      {/each}
-      {#if busy.length === 0}
-        <li class="ja-none">
-          {query.trim()
-            ? $t('frameleaf_jobs_adv_no_match', { values: { query: query.trim() } })
-            : $t('frameleaf_jobs_adv_no_work')}
-        </li>
-      {/if}
-    </ul>
-    {#if idle.length > 0}
-      <button type="button" class="ja-fold" aria-expanded={idleOpen} onclick={() => (idleOpen = !idleOpen)}>
-        <Icon icon={idleOpen ? mdiChevronDown : mdiChevronRight} size="18px" aria-hidden={true} />
-        {$t('frameleaf_jobs_adv_idle', { values: { count: idle.length } })}
-      </button>
-      {#if idleOpen}
-        <ul class="ja-tasks ja-quiet">
-          {#each idle as task (task.row.definition.name)}
-            {@render taskRow(task)}
-          {/each}
-        </ul>
-      {/if}
-    {/if}
-  </section>
+      <div class="ja-head-actions">
+        {#if resumable > 0}
+          <Button disabled={pressed} onclick={onResumeAll}>
+            <Icon icon={mdiPlay} size="1rem" aria-hidden={true} />
+            {$t('frameleaf_jobs_adv_resume_yours', { values: { count: resumable } })}
+          </Button>
+        {/if}
+        {#if pausable.length > 0}
+          <Button disabled={pressed} onclick={onPauseAll}>
+            <Icon icon={mdiPause} size="1rem" aria-hidden={true} />
+            {$t('frameleaf_bgwork_pause_all')}
+          </Button>
+        {/if}
+      </div>
+    </header>
 
-  <section class="ja-section ja-tools" aria-label={$t('frameleaf_jobs_adv_tools')}>
-    <Button disabled={!canChangeWorkers} onclick={onConcurrency}>
-      <Icon icon={mdiTuneVariant} size="1rem" aria-hidden={true} />
-      {pendingConcurrency > 0
-        ? $t('frameleaf_jobs_adv_at_once_pending', { values: { count: pendingConcurrency } })
-        : $t('frameleaf_jobs_adv_at_once_tool')}
-    </Button>
-    <Button onclick={onEnrichment}>
-      <Icon icon={mdiImageSearchOutline} size="1rem" aria-hidden={true} />
-      {$t('frameleaf_jobs_enrichment_tasks')}
-    </Button>
-    <Button onclick={onCreate}>
-      <Icon icon={mdiPlus} size="1rem" aria-hidden={true} />
-      {$t('frameleaf_jobs_adv_create')}
-    </Button>
-    <a class="ja-link ja-recent" href={activityHref}>
-      {$t('frameleaf_jobs_adv_recent')}
-      <Icon icon={mdiArrowRight} size="15px" aria-hidden={true} />
-    </a>
-  </section>
-</div>
+    {@render problemList()}
+
+    <section class="ja-section" aria-labelledby="ja-tasks">
+      <div class="ja-section-head ja-with-search">
+        <div>
+          <h3 id="ja-tasks">{$t('frameleaf_jobs_adv_tasks')}</h3>
+          <p>{$t('frameleaf_jobs_adv_tasks_help')}</p>
+        </div>
+        {@render search()}
+      </div>
+      <ul class="ja-tasks">
+        {#each busy as task (task.row.definition.name)}
+          {@render taskRow(task)}
+        {/each}
+        {#if busy.length === 0}
+          <li class="ja-none">
+            {query.trim()
+              ? $t('frameleaf_jobs_adv_no_match', { values: { query: query.trim() } })
+              : $t('frameleaf_jobs_adv_no_work')}
+          </li>
+        {/if}
+      </ul>
+      {#if idle.length > 0}
+        <button type="button" class="ja-fold" aria-expanded={idleOpen} onclick={() => (idleOpen = !idleOpen)}>
+          <Icon icon={idleOpen ? mdiChevronDown : mdiChevronRight} size="18px" aria-hidden={true} />
+          {$t('frameleaf_jobs_adv_idle', { values: { count: idle.length } })}
+        </button>
+        {#if idleOpen}
+          <ul class="ja-tasks ja-quiet">
+            {#each idle as task (task.row.definition.name)}
+              {@render taskRow(task)}
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+    </section>
+
+    <section class="ja-section ja-tools" aria-label={$t('frameleaf_jobs_adv_tools')}>
+      <Button disabled={!canChangeWorkers} onclick={onConcurrency}>
+        <Icon icon={mdiTuneVariant} size="1rem" aria-hidden={true} />
+        {pendingConcurrency > 0
+          ? $t('frameleaf_jobs_adv_at_once_pending', { values: { count: pendingConcurrency } })
+          : $t('frameleaf_jobs_adv_at_once_tool')}
+      </Button>
+      {@render makers()}
+      <a class="ja-link ja-recent" href={activityHref}>
+        {$t('frameleaf_jobs_adv_recent')}
+        <Icon icon={mdiArrowRight} size="15px" aria-hidden={true} />
+      </a>
+    </section>
+  </div>
+{/if}
 
 <style>
   /* The page sits beside the settings sidebar: the rows fold by the list's own width, not the window's. */

@@ -111,7 +111,7 @@
     "messages/automations": 16734,
     "messages/boards": 5449,
     "messages/clients": 30324,
-    "messages/core": 255803,
+    "messages/core": 260979,
     "messages/prints": 9985,
     "messages/rest": 45509,
     "messages/settings": 334734,
@@ -1235,6 +1235,51 @@
         "/admin/users/[id]/edit": 9891,
         "/link": 9985,
         "/studio/[id]": 390
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 248737,
+      "date": "2026-12-29",
+      "raised": 24,
+      "reason": "FL-2491: the start-up code every page shares carries the new calls for the bell, Spoken Words and pausing all work, and pages at their limit had no room for them",
+      "removed": 0,
+      "routes": {
+        "/": 9902,
+        "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 20373,
+        "/admin": 9893,
+        "/admin/jobs-status": 9895,
+        "/admin/library-management/(list)": 9887,
+        "/admin/library-management/(list)/new": 9891,
+        "/admin/library-management/[id]": 9894,
+        "/admin/library-management/[id]/edit": 9894,
+        "/admin/maintenance": 9906,
+        "/admin/maintenance/integrity-report/[type]": 9910,
+        "/admin/physical-deduplication": 9885,
+        "/admin/processing-destinations": 9888,
+        "/admin/queues": 9886,
+        "/admin/queues/[name]": 9888,
+        "/admin/render-workers": 9885,
+        "/admin/server-status": 9901,
+        "/admin/system-settings": 9949,
+        "/admin/user-management": 9896,
+        "/admin/users/(list)": 9885,
+        "/admin/users/(list)/new": 9886,
+        "/admin/users/[id]": 9892,
+        "/admin/users/[id]/edit": 9891,
+        "/link": 9985,
+        "/studio/[id]": 10575
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 5176,
+      "date": "2026-12-28",
+      "raised": 1,
+      "reason": "FL-2491: the words every page loads now include both the 2.0 search and the bell",
+      "removed": 0,
+      "routes": {
+        "messages/core": 5176
       }
     }
   ]
