@@ -21,7 +21,7 @@
   import { encodeQr, qrPath } from './qr.mjs';
   import { fastFolderIssue, onSuggested, type DriveReport, type Suggestion } from './drives';
   import { regenerationPresentation } from './regeneration';
-  import { operationNames, operationProgress, canCancel, freshRetryable, serviceState, readable, otherWriters, formatBytes, midSentence, checkNeedsLook, hasGpu, processorName, plural, version, newerReleases, releaseNotesText, navSection, CONTAINERS, emptyContainers, parseContainerSettings, containerSummary, containerOverrides, containerText, photoAppName, photoAppDetail, photoAppReason, untestedNotice, lossText, restrictionText, ownerEmailProblems, isPhotoAppCapture, isFolderImport, sourceVersion, type PhotoAppSource } from './presentation';
+  import { operationNames, operationProgress, canCancel, freshRetryable, serviceState, readable, otherWriters, formatBytes, midSentence, checkNeedsLook, hasGpu, processorName, plural, version, newerReleases, releaseNotesText, navSection, CONTAINERS, emptyContainers, parseContainerSettings, containerSummary, containerOverrides, containerText, photoAppName, photoAppDetail, photoAppReason, untestedNotice, lossText, restrictionText, ownerEmailProblems, isPhotoAppCapture, isFolderImport, sourceVersion, type PhotoAppSource, type Purge } from './presentation';
 
   let httpSession = '';
   let csrf = '',
@@ -286,12 +286,15 @@
     dashboard?.services?.some((service: any) => service.service === 'frameleaf-server' && service.running),
   );
   const photosState = $derived(installation ? (running ? 'Frameleaf is running' : 'Frameleaf is stopped') : 'Not set up yet');
+  // A deletion that waits in Frameleaf Cloud makes its storage read-only: nothing is backed up until it is stopped.
+  let backupPurge = $state<Purge | null | undefined>(undefined);
+  const backupStopped = $derived(serverBackup?.state === 'on' && !!backupPurge);
   const backupState = $derived(
     serverBackup?.state !== 'on'
       ? 'Off'
       : serverBackup.running
         ? ({ restore: 'Restoring now', verify: 'Checking backups' }[serverBackup.running.kind as string] ?? 'Backing up now')
-        : serverBackup.last?.state === 'failed' || serverBackup.last?.problems || checkNeedsLook(serverBackup.check)
+        : backupStopped || serverBackup.last?.state === 'failed' || serverBackup.last?.problems || checkNeedsLook(serverBackup.check)
           ? 'Needs a look'
           : 'On',
   );
@@ -397,6 +400,9 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(httpSession ? { 'X-Frameleaf-Manager-Session': httpSession } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       ...(signal ? { signal } : {}),
+    }).catch((e) => {
+      // The browser's own words for a request that never got through differ per browser.
+      throw e instanceof TypeError ? new Error('manager_unreachable') : e;
     });
     // A proxy or a restarting Manager can answer with an HTML page or nothing: say so plainly.
     // JSON `null` (or any non-object) is no Manager answer either; arrays are, for the endpoints that return one
@@ -1163,7 +1169,7 @@
       </main></div>
     </div>
     <aside class="inspector" aria-label="Context and installation details">
-      {#if workspace === 'backup' && serverBackup}<section class="inspector-section"><div class="spread"><h2>Server Backup</h2><Icon name="shield"/></div><dl class="definition"><div><dt>Server</dt><dd>{dashboard?.host?.name ?? 'This server'}</dd></div><div><dt>Status</dt><dd class:green={serverBackup.state === 'on'}>{serverBackup.state === 'on' ? 'On' : 'Off'}</dd></div>{#if serverBackup.cloud}<div><dt>Stored in</dt><dd>Frameleaf Cloud</dd></div>{/if}<div><dt>Encrypted</dt><dd>On this server</dd></div><div><dt>Key held by</dt><dd>You only</dd></div></dl></section>
+      {#if workspace === 'backup' && serverBackup}<section class="inspector-section"><div class="spread"><h2>Server Backup</h2><Icon name="shield"/></div><dl class="definition"><div><dt>Server</dt><dd>{dashboard?.host?.name ?? 'This server'}</dd></div><div><dt>Status</dt><dd class:green={serverBackup.state === 'on' && !backupStopped}>{backupStopped ? 'Backups stopped' : serverBackup.state === 'on' ? 'On' : 'Off'}</dd></div>{#if serverBackup.cloud}<div><dt>Stored in</dt><dd>Frameleaf Cloud</dd></div>{/if}<div><dt>Encrypted</dt><dd>On this server</dd></div><div><dt>Key held by</dt><dd>You only</dd></div></dl></section>
       <section class="inspector-section"><h3>Separate from Your Photos</h3><p>Server Backup protects the other folders on this server. Your photo library has its own Cloud Backup, set in Frameleaf.</p></section>
       {:else if screen === 'import' && source}<section class="inspector-section"><h2>Import Summary</h2><dl class="definition"><div><dt>Source</dt><dd>{source.project ?? 'Selected installation'}</dd></div><div><dt>Version</dt><dd>{source.product} {source.version}</dd></div><div><dt>Photos & videos</dt><dd>{source.summary.assets.toLocaleString()}</dd></div><div><dt>Users</dt><dd>{source.summary.users}</dd></div><div><dt>Albums</dt><dd>{source.summary.albums}</dd></div></dl></section><section class="inspector-section"><h3>What Stays in Place</h3><p>Your media and external libraries keep the same paths and access modes. The original database is retained separately.</p></section>
       {:else if installation}<section class="inspector-section"><h2>Your Library</h2><dl class="definition"><div><dt>Frameleaf</dt><dd>{version(installation.release)}</dd></div><div><dt>Status</dt><dd class:green={running}>{running ? 'Running' : 'Stopped'}</dd></div><div><dt>Address</dt><dd>{dashboard?.appUrl?.replace(/^https?:\/\//, '')}</dd></div></dl></section><section class="inspector-section"><div class="spread"><h3>This Server</h3><Icon name="server"/></div><dl class="definition"><div><dt>Name</dt><dd>{dashboard?.host?.name ?? location.hostname}</dd></div><div><dt>Processor</dt><dd>{dashboard?.host?.processors ? dashboard.host.processors + ' cores' : 'Unknown'}</dd></div><div><dt>Memory</dt><dd>{formatBytes(dashboard?.host?.memory)}</dd></div><div><dt>Graphics</dt><dd>{hasGpu(dashboard?.host?.acceleration) ? processorName(dashboard?.host?.acceleration) : 'None found'}</dd></div><div><dt>Docker</dt><dd>{dashboard?.host?.version ?? 'Unknown'}</dd></div></dl></section>
@@ -1195,7 +1201,7 @@
 
         {#if !loading && signedIn}
         {#if workspace === 'backup' && serverBackup}
-          <ServerBackup data={serverBackup} page={sbPage} go={sbGo} openPhotos={() => openWorkspace('photos')} {api} {run} {busy} change={(view: any) => (serverBackup = view)} refresh={loadServerBackup} photos={installation ? { name: installation.name ?? 'Your library', running } : null} photosPath={storage.find((place: any) => place.uses.includes('media'))?.path ?? null}/>
+          <ServerBackup data={serverBackup} bind:purge={backupPurge} page={sbPage} go={sbGo} openPhotos={() => openWorkspace('photos')} {api} {run} {busy} change={(view: any) => (serverBackup = view)} refresh={loadServerBackup} photos={installation ? { name: installation.name ?? 'Your library', running } : null} photosPath={storage.find((place: any) => place.uses.includes('media'))?.path ?? null}/>
         {:else if screen === 'welcome'}
           {@render heading('Choose How to Begin', 'Set up and look after Frameleaf from one place.')}
           {#if installation}{@render notice('Frameleaf is already installed', 'Manage this installation from Overview, or review a database recovery point in Recovery points.')}

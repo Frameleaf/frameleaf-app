@@ -1,5 +1,7 @@
 import { isNewerRelease } from '../../src/release-order.js';
 
+/** A deletion of Server Backup's backups that is waiting (`held`) or under way (`purging`) in Frameleaf Cloud. */
+export type Purge = { status: string; requestedBy?: string; holdUntil: string; cancellable: boolean };
 export type JournalOperation = {
   kind: string;
   state: string;
@@ -395,6 +397,28 @@ const refusals: Record<string, string> = {
   invalid_import_authority: 'This import changed or expired. Cancel it and start again from the beginning.',
   source_database_dump_failed: 'Manager couldn’t read the app’s database. Check that its database is running, then try again.',
   source_database_restore_failed: 'Manager couldn’t open its copy of the app’s database. Try again; the app’s own database is unchanged.',
+  // Signing in, and what the page itself runs into.
+  sign_in_required: 'Your session ended. Sign in again to carry on.',
+  invalid_credentials: 'That password isn’t right. Check it, then try again.',
+  rate_limited: 'Too many tries in a short time. Wait 10 minutes, then try again.',
+  already_claimed: 'This Manager already has an administrator. Load the page again, then sign in.',
+  claim_lan_only: 'The administrator can only be created from your home network. Open Manager from a device at home, then try again.',
+  invalid_csrf: 'This page is out of date. Load it again, sign in, then try again.',
+  invalid_origin: 'Manager was opened at an address it doesn’t expect. Open it at its own address, then try again.',
+  invalid_host: 'Manager was opened at an address it doesn’t expect. Open it at its own address, then try again.',
+  invalid_request: 'Manager couldn’t use what was entered. Check the fields, then try again.',
+  request_failed: 'Manager didn’t finish this request. Wait a moment, then try again.',
+  manager_unreachable: 'Manager didn’t answer. Check that it is running and that this device is on the same network, then try again.',
+  manager_operation_failed: 'Manager ran into an unexpected error. Try again. The Manager container log has the details.',
+  operation_in_progress: 'Manager is still working on something else. Wait for it to finish, then try again.',
+  no_installation: 'No library is set up in this Manager yet.',
+  invalid_recovery_key: 'That recovery key isn’t right. Check every character, then try again.',
+  recovery_key_required: 'Enter the recovery key first.',
+  restic_operation_failed: 'The backup tool could not finish. Check that the backup folder can be written to and has room.',
+  // Frameleaf Cloud's own refusals, for Server Backup.
+  cloud_backup_read_only: 'Frameleaf Cloud isn’t accepting new backups from this server right now. Restores still work.',
+  cloud_purge_not_cancellable: 'This deletion can’t be stopped from Manager. Check your Frameleaf Cloud account.',
+  cloud_rate_limited: 'Frameleaf Cloud is getting too many requests from this server. Wait a few minutes, then try again.',
   operation_failed:
     'This step stopped with an unexpected error. The Manager container log has the details. Completed steps are kept, so you can resume.',
 };
@@ -406,6 +430,8 @@ export const otherWriters = (containers: string[] | string) => ({
   title: 'Other containers can write to Frameleaf’s folders',
   detail: `${[containers].flat().join(', ')} can write to the folders that hold Frameleaf’s photos or database. That’s fine for external libraries and backups. Make sure nothing else changes or deletes Frameleaf’s own files.`,
 });
+/** A code no table above words. Steps and states are written with hyphens, so they never look like one. */
+const rawCode = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
 export const readable = (value: string, detail?: string): string => {
   if (value.startsWith('source_snapshot_') && !refusals[value])
     return `Manager couldn’t save a copy of the app’s library (${value}). The app’s own data is unchanged; cancel to start it again.${detail ? ' ' + detail : ''}`;
@@ -422,7 +448,10 @@ export const readable = (value: string, detail?: string): string => {
         return reason ? readable(reason[1], reason[2]) : line;
       })
       .join(' ');
-  const text = stepNames[value] ?? states[value] ?? moveRefusals[value] ?? refusals[value] ?? value.replaceAll(/[_-]/g, ' ');
+  const text = stepNames[value] ?? states[value] ?? moveRefusals[value] ?? refusals[value] ??
+    (rawCode.test(value)
+      ? `Something went wrong in Manager (${value}). Try again. If it keeps happening, the Manager container log has the details.`
+      : value.replaceAll(/[_-]/g, ' '));
   return detail ? `${text} ${detail}` : text;
 };
 export function operationProgress(operation: JournalOperation, backupSkipped = false) {

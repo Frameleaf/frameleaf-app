@@ -7,7 +7,7 @@
   import FolderPicker from './FolderPicker.svelte';
   import Icon from './Icon.svelte';
   import { blocked } from './point';
-  import { checkFindings, checkRow, formatBytes, midSentence, unsoundBackups } from './presentation';
+  import { checkFindings, checkRow, formatBytes, midSentence, type Purge, readable, unsoundBackups } from './presentation';
   import { when } from './OverviewPage.svelte';
 
   type Settings = {
@@ -20,8 +20,9 @@
   };
   type Entry = { name: string; type: 'folder' | 'file'; bytes: number; modified: number };
 
-  let { data, page, go, openPhotos, api, run, busy, change, refresh, photos, photosPath }: {
+  let { data, purge = $bindable(), page, go, openPhotos, api, run, busy, change, refresh, photos, photosPath }: {
     data: any;
+    purge: Purge | null | undefined;
     page: string;
     go: (page: string) => void;
     openPhotos: () => void;
@@ -280,10 +281,16 @@
     untrack(() => void api('server-backup-cloud-usage', {}).then((answer) => (usage = answer)).catch(() => undefined));
   });
   // Deleting this server's backups: Cloud holds them 30 days first, and they can be kept until then.
-  let purge = $state<{ status: string; holdUntil: string; cancellable: boolean } | null | undefined>(undefined);
+  // Asked again each time a page that shows it opens, because it can also be asked for in Frameleaf Cloud.
+  const purgeFor = $derived(cloud?.state === 'linked' && (page === 'overview' || page === 'settings' || data.state !== 'on') ? page : '');
+  let purgeAsk = 0;
   $effect(() => {
-    if ((page !== 'settings' && data.state === 'on') || cloud?.state !== 'linked' || purge !== undefined) return;
-    untrack(() => void api('server-backup-cloud-purge', {}).then((answer) => (purge = answer.purge)).catch(() => (purge = null)));
+    if (!purgeFor) return;
+    const ask = ++purgeAsk;
+    const found = (value: Purge | null) => {
+      if (ask === purgeAsk) purge = value;
+    };
+    untrack(() => void api('server-backup-cloud-purge', {}).then((answer) => found(answer.purge)).catch(() => found(null)));
   });
   let deleting = $state(false);
   let deletePassword = $state('');
@@ -292,11 +299,13 @@
       const answer = await api('server-backup-delete', { password: deletePassword });
       deletePassword = '';
       deleting = false;
+      purgeAsk++;
       purge = answer.purge;
       change(answer);
     });
   const keepBackups = () => run(async () => {
       change(await api('server-backup-keep', {}));
+      purgeAsk++;
       purge = null;
     });
   const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
@@ -438,6 +447,7 @@
     server_backup_cloud_no_location: 'No place to store backups has been chosen.',
     server_backup_cloud_not_linked: 'This server is not connected to Frameleaf Cloud.',
   };
+  const why = (error: string | null) => (error ? (problem[error] ?? (/\s/.test(error) ? error : readable(error))) : 'Something went wrong.');
   /** Refused before anything was read or sent. */
   const neverStarted = (error: string | null) => !!error && /^(cloud_|server_backup_cloud_)/.test(error) && !['cloud_lease_lost', 'cloud_record_failed'].includes(error);
   /** One line of history in plain words. */
@@ -445,7 +455,7 @@
     const what = item.kind === 'restore' ? 'Restore' : item.kind === 'verify' ? 'Check' : 'Backup';
     if (item.state === 'running') return { icon: 'update', title: `${what} running`, detail: 'Started ' + midSentence(when(item.startedAt)) + '.' };
     if (item.state === 'stopped') return { icon: 'stop', title: `${what} stopped`, detail: item.kind === 'backup' ? 'What was stored is kept. The next backup carries on from there.' : (problem[item.error] ?? 'It was stopped.') };
-    if (item.state === 'failed') return { icon: 'warning', title: `${what} didn’t finish`, detail: (problem[item.error] ?? item.error ?? 'Something went wrong.') + (item.kind === 'backup' && !neverStarted(item.error) ? ' The next backup carries on from where this one got to.' : '') };
+    if (item.state === 'failed') return { icon: 'warning', title: `${what} didn’t finish`, detail: why(item.error) + (item.kind === 'backup' && !neverStarted(item.error) ? ' The next backup carries on from where this one got to.' : '') };
     const outcome = item.outcome ?? {};
     if (item.kind === 'restore')
       return { icon: 'restore', title: `Restored ${outcome.files.toLocaleString()} ${outcome.files === 1 ? 'file' : 'files'}`, detail: formatBytes(outcome.bytes) + (outcome.movedAside ? ` · ${outcome.movedAside} already there, kept under another name` : '') };
@@ -468,6 +478,13 @@
   const keepIndex = $derived(Math.max(0, keeps.findIndex((keep) => JSON.stringify(keep.value) === JSON.stringify(draft.retention))));
 </script>
 
+<!-- Where it is off, and on Overview: a deletion can also be asked for in Frameleaf Cloud while it is on. -->
+{#snippet deletion(space: string)}
+  {#if purge}<div class="notice warning {space}"><Icon name="warning" /><div class="grow">
+    {#if purge.status === 'held'}<strong>This server’s backups will be deleted on {day(purge.holdUntil)}</strong><p>{['owner', 'instance'].includes(purge.requestedBy ?? '') ? 'You asked for them to be deleted. ' : ''}{data.state === 'on' ? 'Backups have stopped. ' : ''}Restores still work until then.</p>
+    {:else}<strong>This server’s backups are being deleted</strong><p>It can’t be stopped now.</p>{/if}
+  </div>{#if purge.status === 'held' && purge.cancellable}<button class="button" disabled={busy} onclick={keepBackups}>Keep my backups</button>{/if}</div>{/if}
+{/snippet}
 {#snippet heading(title: string, subtitle: string)}
   <div class="page-heading"><div class="spread"><h1 tabindex="-1">{title}</h1></div><p>{subtitle}</p></div>
 {/snippet}
@@ -588,7 +605,7 @@
       <button class="button primary" disabled={busy} onclick={() => begin('setup')}>Set up Server Backup</button>
     </div>
   </section>
-  {#if purge?.status === 'held'}<div class="notice warning mt16"><Icon name="warning" /><div class="grow"><strong>This server’s backups will be deleted on {day(purge.holdUntil)}</strong><p>You asked for them to be deleted. Restores still work until then.</p></div>{#if purge.cancellable}<button class="button" disabled={busy} onclick={keepBackups}>Keep my backups</button>{/if}</div>{/if}
+  {@render deletion('mt16')}
   {#if cloud?.takeover}<div class="notice warning mt16"><Icon name="clock" /><div class="grow"><strong>Waiting for your approval in Frameleaf Cloud</strong><p>This server asked to restore from another server’s backups.</p></div><button class="button" onclick={() => begin('restore', 'server')}>Continue</button></div>{/if}
   {#if cloud}
     <section class="card mt16">
@@ -728,7 +745,7 @@
   {@render heading('Schedule', 'When backups run, how fast they send and how long earlier versions are kept.')}
   <section class="card">
     <div class="card-body">{@render scheduleFields()}</div>
-    <div class="card-footer"><span>{data.next ? `Next backup ${nextText(data.next)}` : ''}</span><button class="button primary" disabled={busy || !edited} onclick={saveSettings}>Save</button></div>
+    <div class="card-footer"><span>{data.next && !purge ? `Next backup ${nextText(data.next)}` : ''}</span><button class="button primary" disabled={busy || !edited} onclick={saveSettings}>Save</button></div>
   </section>
   <section class="card mt16">
     <div class="list-row sb-first"><Icon name="shield" /><div class="grow"><strong>Backup check</strong><p>Every week, after Sunday’s backup, Manager makes sure nothing in your backups is missing, and reads back a sample. If it finds a problem, the overview says so.</p></div></div>
@@ -813,6 +830,7 @@
   </section>
 {:else}
   {@render heading('Server Backup', 'A private, encrypted copy of this server’s other folders.')}
+  {@render deletion('mb16')}
   {#if skipped.length}<div class="notice warning mb16"><Icon name="warning" /><div class="grow"><strong>Some of the old server’s folders aren’t here</strong><p>{skipped.join(', ')}. Share them with Manager, then add them in Folders.</p></div><button class="button quiet" onclick={() => ((skipped = []), go('folders'))}>Open Folders</button></div>{/if}
   {#if !data.key.saved}<div class="notice warning mb16"><Icon name="warning" /><div class="grow"><strong>Save your recovery key</strong><p>Without it nobody can open your backups if this server is lost.</p></div><button class="button" onclick={() => go('key')}>Save it now</button></div>{/if}
   <section class="card sb-status" data-tone={running ? 'running' : failed || missed ? 'warning' : 'good'} aria-labelledby="sb-status-title">
@@ -828,10 +846,10 @@
         <div><span class="sb-eyebrow">Restoring now</span><h2 id="sb-status-title">{running.files.toLocaleString()} files · {formatBytes(running.bytes)}</h2><p class="meta">Backups wait until the restore finishes.</p></div>
         <button class="button quiet" onclick={() => go('restore')}>Open Restore</button>
       {:else if failed}
-        <div><span class="sb-eyebrow">Last backup didn’t finish</span><h2 id="sb-status-title">{when(data.last.at)}</h2><p class="meta">{problem[data.last.error] ?? data.last.error ?? 'Something went wrong.'} {data.last.completeAt ? `Last complete backup: ${midSentence(when(data.last.completeAt))}.` : ''}</p></div>
+        <div><span class="sb-eyebrow">Last backup didn’t finish</span><h2 id="sb-status-title">{when(data.last.at)}</h2><p class="meta">{why(data.last.error)} {data.last.completeAt ? `Last complete backup: ${midSentence(when(data.last.completeAt))}.` : ''}</p></div>
         <button class="button primary" disabled={busy} onclick={() => act('server-backup-run')}><Icon name="refresh" />Try again now</button>
       {:else}
-        <div><span class="sb-eyebrow">Last backup</span><h2 id="sb-status-title">{data.last ? when(data.last.at) : 'None yet'}</h2><p class="meta">{missed ? `${missed.toLocaleString()} ${missed === 1 ? 'file' : 'files'} couldn’t be read and ${missed === 1 ? 'isn’t' : 'aren’t'} in this backup. ` : ''}{measured ? `${formatBytes(protectedBytes)} protected in ${data.folders.length} places. ` : ''}{data.next ? `Next backup ${nextText(data.next)}.` : ''}</p></div>
+        <div><span class="sb-eyebrow">Last backup</span><h2 id="sb-status-title">{data.last ? when(data.last.at) : 'None yet'}</h2><p class="meta">{missed ? `${missed.toLocaleString()} ${missed === 1 ? 'file' : 'files'} couldn’t be read and ${missed === 1 ? 'isn’t' : 'aren’t'} in this backup. ` : ''}{measured ? `${formatBytes(protectedBytes)} protected in ${data.folders.length} places. ` : ''}{data.next && !purge ? `Next backup ${nextText(data.next)}.` : ''}</p></div>
         <button class="button primary" disabled={busy} onclick={() => act('server-backup-run')}><Icon name="shield" />Back up now</button>
       {/if}
     </div>

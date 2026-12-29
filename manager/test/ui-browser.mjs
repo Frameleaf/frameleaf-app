@@ -186,7 +186,7 @@ await page.route('**/manager-api/**', async (route) => {
       value = await answers.get(path)(body);
     } catch (error) {
       expectedHttpErrors++;
-      return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ code: error.message }) });
+      return route.fulfill({ status: error.message === 'sign_in_required' ? 401 : 502, contentType: 'application/json', body: JSON.stringify({ code: error.message }) });
     }
   } else if (path === 'status') value = { claimed: true };
   // This Manager has nowhere to back up to, so the workspace switch stays hidden.
@@ -1055,7 +1055,7 @@ try {
     refused = [{ code: 'unsupported_source' }];
     await chooser();
     await mainButton('Find installations').click();
-    await page.getByText('unsupported source', { exact: true }).waitFor();
+    await page.getByText('(unsupported_source)').waitFor();
     assert.equal(await mainButton('Review import').count(), 0);
   });
   await check('new library native validation, configuration checks and reviewed install', async () => {
@@ -1200,6 +1200,19 @@ try {
     await mainButton('Sign in').click();
     await page.getByText('at a glance').waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Choose How to Begin' }).count(), 0);
+  });
+  await check('a session that ended says so in plain words on the sign-in page', async () => {
+    answers.set('dashboard', () => {
+      throw Error('sign_in_required');
+    });
+    await page.getByRole('banner').getByRole('button', { name: /^Refresh/ }).click();
+    await mainButton('Sign in').waitFor();
+    assert.match(await page.locator('main').getByRole('alert').innerText(), /Your session ended\. Sign in again to carry on\./);
+    answers.delete('dashboard');
+    await page.getByLabel('Password').fill('correct horse battery staple');
+    await mainButton('Sign in').click();
+    await page.getByText('at a glance').waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
   });
   await check('a captured library can approve only its current review while awaiting approval', async () => {
     dashboard.installation = null;
@@ -1615,6 +1628,41 @@ try {
     await mainButton('Keep my backups').click();
     await page.locator('main[aria-busy="false"]').waitFor();
     await mainButton('Keep my backups').waitFor();
+
+    // One asked for in Frameleaf Cloud waits while Server Backup is on: Overview, the switch and the side panel say so.
+    const held = { status: 'held', requestedBy: 'owner', holdUntil: '2027-01-20T00:00:00Z', cancellable: true };
+    const overview = async (purge) => {
+      answers.set('server-backup-cloud-purge', purge);
+      await nav('Folders');
+      const asked = page.waitForResponse((response) => response.url().endsWith('/server-backup-cloud-purge'));
+      await nav('Overview');
+      await asked;
+      await page.waitForTimeout(200);
+    };
+    const status = page.locator('.inspector dl > div', { hasText: 'Status' }).locator('dd');
+    const warning = page.locator('main .notice.warning', { hasText: 'backups will be deleted on' });
+    await overview(() => ({ purge: held }));
+    await warning.filter({ hasText: 'You asked for them to be deleted. Backups have stopped. Restores still work until then.' }).waitFor();
+    assert.equal(await status.innerText(), 'Backups stopped');
+    await page.locator('.ws-item small:not(.sr-only)', { hasText: 'Needs a look' }).waitFor();
+    assert.equal(await page.locator('main').getByText('Next backup').count(), 0);
+    // One that can't be stopped, or wasn't asked for, offers and claims neither.
+    await overview(() => ({ purge: { ...held, requestedBy: 'cancellation', cancellable: false } }));
+    await warning.waitFor();
+    assert.equal(await page.getByText('You asked for them').count(), 0);
+    assert.equal(await mainButton('Keep my backups').count(), 0);
+    await overview(() => ({ purge: { ...held, status: 'purging', cancellable: false } }));
+    await page.locator('main .notice.warning', { hasText: 'It can’t be stopped now.' }).waitFor();
+    // Not readable: nothing new is said.
+    await overview(fail);
+    assert.equal(await warning.count(), 0);
+    assert.equal(await page.getByText('It can’t be stopped now.').count(), 0);
+    assert.equal(await status.innerText(), 'On');
+    await overview(() => ({ purge: held }));
+    answers.set('server-backup-keep', () => ({ ...view, purge: null }));
+    await mainButton('Keep my backups').click();
+    await warning.waitFor({ state: 'detached' });
+    assert.equal(await status.innerText(), 'On');
 
     // A backup that can't be opened is asked for once, then on request.
     answers.set('server-backup-browse', fail);
