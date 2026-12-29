@@ -185,12 +185,13 @@ try {
     if (protocol === 'http') await page.getByText('Unencrypted connection', { exact: true }).waitFor();
     await page.getByLabel(/^Password/).fill('a new disposable password');
     await page.locator('main').getByRole('button', { name: 'Sign in', exact: true }).click();
-    // Nothing is installed yet, so sign-in lands in the setup shell; its rail reaches Manager settings.
-    await page
-      .getByRole('complementary', { name: 'Setup progress' })
-      .getByRole('button', { name: 'Manager settings', exact: true })
-      .click();
-    await page.getByRole('heading', { name: 'Manager settings', exact: true }).waitFor();
+    // Nothing is installed yet, so sign-in lands in set-up: its parts are named with one marked as current,
+    // and the bar above them reaches Manager settings.
+    const progress = page.getByRole('navigation', { name: 'Setup progress' });
+    await progress.waitFor();
+    assert.equal(await progress.locator('ol > li[aria-current="step"]').count(), 1);
+    await page.getByRole('banner').getByRole('button', { name: 'Manager settings', exact: true }).click();
+    await page.getByRole('heading', { name: 'Manager Settings', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Local administrator menu' }).waitFor();
     await page.getByRole('navigation', { name: 'Manager' }).waitFor();
     assert.ok((await page.locator('main').innerText()).includes('Changed owner'));

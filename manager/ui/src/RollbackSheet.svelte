@@ -69,7 +69,7 @@
   </div>
   <div class="modal-footer">
     <button class="button quiet" disabled={busy} onclick={cancel}>Cancel</button>
-    <button class="button primary" disabled={busy} onclick={() => { if (!blocked([!ready, '[data-need=typed]', `Type “${CONFIRM}” to continue.`])) confirm(); }}>Go back to {version(review.to)}</button>
+    <button class="button primary" disabled={busy} onclick={() => { if (!blocked(() => [[!ready, '[data-need=typed]', `Type “${CONFIRM}” to continue.`]])) confirm(); }}>Go back to {version(review.to)}</button>
   </div>
 </dialog>
 

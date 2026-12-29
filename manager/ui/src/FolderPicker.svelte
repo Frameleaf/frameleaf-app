@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { blocked, type Need } from './point';
   import { readable } from './presentation';
   let {
     title,
@@ -61,6 +62,13 @@
   const problem = $derived(listing ? issue(listing.path) : null);
   const remark = $derived(listing && !problem ? note(listing.path) : null);
   const elsewhere = $derived(!!typed.trim() && typed.trim() !== listing?.path);
+  const needs = (): Need[] => [
+    [loading, '.folder-picker .folder-list', 'Still opening this folder. Wait a moment.'],
+    [!loading && elsewhere, '.folder-picker .folder-path', error ? 'Choose a folder that exists, or make a new one here.' : 'Press Open to go to this folder first.'],
+    [!loading && !elsewhere && (error || !listing), '.folder-picker .folder-path', 'This folder couldn’t be opened. Choose another one.'],
+    [!loading && !elsewhere && !error && problem, '.folder-picker .folder-list', 'Frameleaf can’t use this folder. Choose another one.'],
+    [!loading && !elsewhere && listing?.path === '/', '.folder-picker .folder-list', 'Choose a drive, then a folder on it.'],
+  ];
   let naming = $state(false),
     name = $state(''),
     creating = $state(false);
@@ -113,6 +121,6 @@
   {#if error}<p class="field-error" role="alert">{error}</p>{:else if problem}<p class="folder-note" role="status">{problem}</p>{:else if remark}<p class="folder-note" role="status">{remark}</p>{/if}
   <div class="actions folder-actions">
     <button type="button" class="button quiet" onclick={close}>Cancel</button>
-    <button type="button" class="button primary" disabled={!listing || loading || !!error || !!problem || elsewhere || listing.path === '/'} onclick={() => use(listing!.path)}>Use this folder</button>
+    <button type="button" class="button primary" onclick={() => { if (!blocked(needs)) use(listing!.path); }}>Use this folder</button>
   </div>
 </dialog>

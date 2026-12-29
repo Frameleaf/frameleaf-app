@@ -49,7 +49,7 @@ page.on('console', (e) => {
 const requests = [];
 const source = {
   id: 'a'.repeat(64),
-  project: 'Family',
+  project: 'family',
   product: 'Noodle Gallery',
   version: '3.1.0',
   summary: { assets: 24860, users: 4, albums: 126, databaseBytes: 1024 ** 3 },
@@ -453,18 +453,22 @@ await page.route('**/manager-api/**', async (route) => {
 });
 const button = (name) => page.getByRole('button', { name, exact: true });
 const mainButton = (name) => page.locator('main').getByRole('button', { name, exact: true });
-// A step that can't go on says what is missing beside it, and nothing is sent.
-const stopped = async (control, words) => {
-  const before = requests.length;
+// A step that can't go on says everything that is missing, each beside its part, and nothing is sent.
+// Only what Manager asks for by itself every few seconds is left out of the count.
+const sent = () => requests.filter((r) => !['status', 'dashboard', 'server-backup', 'server-backup-cloud-check', 'server-backup-cloud-takeover-check'].includes(r.path)).length;
+const stopped = async (control, ...words) => {
+  await page.locator('main[aria-busy="false"]').waitFor();
+  const before = sent();
   await control.click();
-  await page.locator('[data-missed] > .missed-note', { hasText: words }).waitFor();
-  assert.equal(await page.locator('.missed-note').count(), 1);
-  assert.equal(requests.length, before);
+  for (const text of words) await page.locator('[data-missed] > .missed-note', { hasText: text }).filter({ visible: true }).first().waitFor();
+  assert.equal(await page.locator('.missed-note').count(), words.length);
+  await page.waitForTimeout(400); // a request that starts late counts too
+  assert.equal(sent(), before);
 };
 const BOX = 'Check the box to continue.';
 const nav = async (name) => {
   // A menu item may carry a count badge (Updates · 1).
-  await page.getByRole('navigation', { name: 'Manager' }).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`, 'i') }).click();
+  await page.getByRole('navigation', { name: 'Manager' }).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) }).click();
   await page.locator('main[aria-busy="false"]').waitFor();
   if (page.viewportSize().width <= 760) {
     await page.waitForFunction(() => {
@@ -479,7 +483,7 @@ const refresh = async () => {
 };
 // Before anything is installed, setup runs in its own shell; its chapters return to the chooser.
 const chooser = async () => {
-  if (!(await page.locator('.setup-chapters').count())) return nav('Set up Frameleaf');
+  if (!(await page.locator('.setup-chapters').count())) return nav('Set Up Frameleaf');
   await page.locator('.setup-chapters').getByRole('button', { name: 'Choose How to Begin', exact: true }).click();
   await page.locator('main[aria-busy="false"]').waitFor();
 };
@@ -511,6 +515,7 @@ try {
     assert.ok((await page.locator('.metric-grid').innerText()).includes('24,860'));
     await screenshot('overview-dark');
     await button('Toggle light or dark theme').click();
+    await page.waitForTimeout(300); // the buttons fade to the light theme
     await screenshot('overview-light');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     await nav('Services');
@@ -710,7 +715,7 @@ try {
     await nav('Containers');
     await mainButton('Edit as text').click();
     await page.getByLabel('Settings as text').fill('POSTGRES_DB=nope');
-    await nav('Recovery points');
+    await nav('Recovery Points');
     await page.getByText('Last recovery point', { exact: true }).waitFor();
     await mainButton('Export key').click();
     await page.getByLabel('Current Manager password').fill('fixture proof password');
@@ -730,7 +735,7 @@ try {
     await page.getByText('Thumbnails go back in the photos folder', { exact: true }).waitFor();
     // Another recovery point's missing thumbnails folder is checked again, never kept with the photos unasked.
     snapshots = [snapshot, { id: 'e'.repeat(64), time: '2026-10-06T02:00:00Z' }];
-    await nav('Recovery points');
+    await nav('Recovery Points');
     await mainButton('Restore…').first().click();
     await mainButton('Choose a recovery point').click();
     await page.getByRole('radio').last().check();
@@ -839,7 +844,7 @@ try {
     installation.release = 'frameleaf-v3.2.0-1';
   });
   await check('administrator errors clear password, editing and recovery procedure', async () => {
-    await nav('Manager settings');
+    await nav('Manager Settings');
     await mainButton('Edit account').click();
     failCredential = true;
     expectedHttpErrors = 1;
@@ -872,7 +877,7 @@ try {
     assert.equal(await page.locator('.download-qr').count(), 2);
     await screenshot('downloads');
     await mainButton('Continue to library preparation').click();
-    assert.equal(await mainButton('Finish setup').isDisabled(), true);
+    await stopped(mainButton('Finish setup'), 'Still waiting for the library: ', 'Still waiting for a phone to finish.');
     // An owner who would rather not wait can always skip; the server just runs.
     assert.equal(await mainButton('Skip and let the server run').isEnabled(), true);
     await screenshot('library-preparation');
@@ -1302,13 +1307,13 @@ try {
     await page.getByText('This account uses two-step sign-in in Lychee.', { exact: true }).waitFor();
     await page.getByLabel(/^Media location/).selectOption('/fixture/media');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
-    await stopped(reviewButton, BOX);
+    await stopped(reviewButton, BOX, 'Check the box to import this account.', 'Fix this email address to continue.');
     await page.getByRole('checkbox', { name: 'I understand these details won’t come across to Frameleaf.' }).check();
     await page.getByText('Enter an email address for this account.', { exact: true }).waitFor();
-    await stopped(reviewButton, 'Check the box to import this account.');
+    await stopped(reviewButton, 'Check the box to import this account.', 'Fix this email address to continue.');
     await page.getByLabel('Email for Bo').fill('ANN@example.test');
     await page.getByText('Each account needs its own email address.', { exact: true }).first().waitFor();
-    await stopped(reviewButton, 'Fix this email address to continue.');
+    await stopped(reviewButton, 'Fix this email address to continue.', 'Fix this email address to continue.', 'Check the box to import this account.');
     await page.getByLabel('Email for Bo').fill('not-an-email');
     await page.getByText('Enter a valid email address, like name@example.com.', { exact: true }).waitFor();
     await page.getByLabel('Email for Bo').fill('bo@example.test');
@@ -1542,6 +1547,28 @@ try {
     answers.delete('container-settings');
     await mainButton('Try again').click();
     await page.getByText('Couldn’t load the container settings').waitFor({ state: 'detached' });
+    // A mistake on another container's tab: Review and save… goes there and names it.
+    await page.getByRole('tab', { name: /^Machine learning/ }).click();
+    await mainButton('Edit as text').click();
+    await page.getByRole('textbox', { name: 'Settings as text' }).fill('MACHINE_LEARNING_WORKERS=abc');
+    await mainButton('Done').click();
+    await page.getByRole('tab', { name: /^Database/ }).click();
+    await stopped(mainButton('Review and save…'), 'Fix “Workers” in Machine learning before saving.');
+    assert.equal(await page.getByRole('tab', { name: /^Machine learning/ }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('textbox', { name: 'Workers' }).fill('2');
+    await page.locator('.missed-note').waitFor({ state: 'detached' });
+    await mainButton('Review and save…').click();
+    await page.locator('dialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await mainButton('Discard').click();
+    // A folder that was typed but not opened yet.
+    answers.set('folders', () => ({ path: '/fixture', parent: null, folders: [], truncated: false }));
+    await mainButton('Add a folder…').click();
+    await page.getByText('No folders inside this one.').waitFor();
+    await page.getByRole('textbox', { name: 'Folder path' }).fill('/fixture/other');
+    await stopped(button('Use this folder'), 'Press Open to go to this folder first.');
+    await button('Cancel').click();
+    answers.delete('folders');
     await nav('Services');
     await mainButton('Add a folder…').waitFor();
     delete dashboard.externalFolders;
@@ -1563,13 +1590,13 @@ try {
     answers.set('server-backup-cloud-usage', () => ({ bytesCurrent: 1, allowanceBytes: 10 }));
     await page.goto(origin + '/?ws=backup');
     await page.getByText('3 files couldn’t be read and aren’t in this backup.').waitFor();
-    await page.getByText('Needs a look').waitFor();
+    await page.locator('.ws-item small:not(.sr-only)', { hasText: 'Needs a look' }).waitFor();
     // One poll without an answer leaves the page, and its polling, in place.
     answers.set('server-backup', fail);
     await page.waitForResponse((response) => response.url().endsWith('/server-backup') && response.status() === 502, { timeout: 20_000 });
     answers.set('server-backup', () => view);
     await page.waitForResponse((response) => response.url().endsWith('/server-backup') && response.ok(), { timeout: 20_000 });
-    await page.getByText('Needs a look').waitFor();
+    await page.locator('.ws-item small:not(.sr-only)', { hasText: 'Needs a look' }).waitFor();
 
     // A folder Manager refuses doesn't stay in the list.
     answers.set('server-backup-settings', fail);
@@ -1610,6 +1637,111 @@ try {
     release();
     await page.getByText('old.txt').first().waitFor();
     assert.equal(await page.getByText('new.txt').count(), 0);
+    answers.clear();
+  });
+  await check('every Server Backup step that can’t go on says why, and goes on once it can', async () => {
+    const at = Date.now();
+    const settings = { folders: [], exclusions: [], schedule: { time: '02:00', stop: null }, limitMbps: null, retention: { keepLast: 3, keepDays: 90, keepMonthly: 12 } };
+    const account = { label: 'Alex', email: 'alex@example.test' };
+    const view = (more = {}) => ({
+      state: 'off', cloud: { state: 'linked', account, locationId: null }, settings, key: { saved: false, savedAt: null },
+      folders: [], running: null, last: null, check: null, next: null, runs: [], snapshots: [], ...more,
+    });
+    const fail = () => {
+      throw Error('cloud_unavailable');
+    };
+    const note = page.locator('.missed-note');
+    const show = async (value, where = '') => {
+      answers.set('server-backup', () => value);
+      await page.goto(origin + '/?ws=backup' + where);
+    };
+    answers.set('server-backup-cloud-purge', () => ({ purge: null }));
+    answers.set('server-backup-cloud-usage', () => ({ bytesCurrent: 1, allowanceBytes: 10 }));
+    answers.set('server-backup-restored-settings', () => ({ restored: null }));
+
+    // Connect: no code approved yet.
+    answers.set('server-backup-cloud-link', () => view({ cloud: { state: 'linking', account: null, code: { approveAt: 'https://frameleaf.test/link', userCode: 'ABCD-EFGH', intervalSec: 60 } } }));
+    await show(view({ cloud: { state: 'unlinked', account: null } }));
+    await mainButton('Set up Server Backup').click();
+    await page.getByText('ABCD-EFGH').waitFor();
+    await stopped(mainButton('Continue'), 'Approve the code to continue.');
+
+    // Connect: the places can't be loaded, then they can.
+    answers.set('server-backup-cloud-locations', fail);
+    await show(view());
+    await mainButton('Set up Server Backup').click();
+    await page.getByText('Couldn’t load where backups can be stored').waitFor();
+    await stopped(mainButton('Continue'), 'Manager couldn’t load where backups can be stored.');
+    await screenshot('server-backup-no-places');
+    answers.set('server-backup-cloud-locations', () => ({ locations: [{ locationId: 'one', city: 'Toronto', country: 'Canada' }, { locationId: 'two', city: 'Ashburn', country: 'United States' }] }));
+    await mainButton('Try again').click();
+    await note.waitFor({ state: 'detached' });
+    answers.set('server-backup-cloud-location', () => view({ cloud: { state: 'linked', account, locationId: 'one' } }));
+    await mainButton('Continue').click();
+
+    // Folders: the message goes when a folder is picked, not only when something is typed.
+    await stopped(mainButton('Continue'), 'Add at least one folder to protect.');
+    answers.set('folders', () => ({ path: '/fixture/docs', parent: '/fixture', folders: [], truncated: false }));
+    await mainButton('Add a folder…').click();
+    await button('Use this folder').click();
+    await note.waitFor({ state: 'detached' });
+
+    // The key has to be saved.
+    answers.set('server-backup-first-key', () => ({ code: 'FLRK-FIXTURE' }));
+    await mainButton('Continue').click();
+    await page.getByText('FLRK-FIXTURE').waitFor();
+    await stopped(mainButton('Continue'), BOX);
+    await page.getByRole('checkbox').check();
+    await note.waitFor({ state: 'detached' });
+    await mainButton('Continue').click();
+    await mainButton('Start first backup').waitFor();
+
+    // Another server's backups: which server, then its key.
+    const linked = { state: 'linked', account, locationId: 'one' };
+    answers.set('server-backup-cloud-machines', () => ({ machines: [] }));
+    await show(view({ cloud: linked }));
+    await mainButton('Restore this server from a backup you already have').click();
+    await page.getByText('No other server in this account has backups in Frameleaf Cloud.').waitFor();
+    await stopped(mainButton('Ask to restore from it'), 'Choose a server first.');
+    answers.set('server-backup-cloud-machines', () => ({ machines: [{ instanceId: 'old-server', name: 'basement-nas', lastBackupAt: at }] }));
+    await show(view({ cloud: linked }));
+    await mainButton('Restore this server from a backup you already have').click();
+    await page.getByRole('radio').check(); // the only server is already chosen
+    answers.set('server-backup-cloud-takeover', () => view({ cloud: { ...linked, takeover: true } }));
+    answers.set('server-backup-cloud-takeover-check', () => ({ ...view({ cloud: linked }), takeover: 'approved' }));
+    await mainButton('Ask to restore from it').click();
+    await mainButton('Open the backups').waitFor({ timeout: 20_000 });
+    await stopped(mainButton('Open the backups'), 'Enter the recovery key.');
+
+    // The whole server, then single files.
+    const stored = view({ cloud: linked, key: { saved: true, savedAt: at }, snapshots: [{ key: 'new', time: at }] });
+    answers.set('server-backup-adopt-key', () => stored);
+    answers.set('server-backup', () => stored);
+    answers.set('server-backup-contents', () => ({ folders: [{ kind: 'folder', path: '/fixture/docs', files: 2, bytes: 10, reachable: true }] }));
+    answers.set('server-backup-browse', () => ({ entries: [{ name: 'letter.txt', type: 'file', bytes: 1, modified: at }] }));
+    await page.getByRole('textbox', { name: 'Recovery key' }).fill('FLRK-FIXTURE');
+    await note.waitFor({ state: 'detached' });
+    await mainButton('Open the backups').click();
+    await page.getByRole('checkbox', { name: 'Restore /fixture/docs' }).uncheck();
+    await stopped(page.locator('main').getByRole('button', { name: /^Restore \d/ }), 'Choose at least one folder to restore.');
+    await page.getByRole('checkbox', { name: 'Restore /fixture/docs' }).check();
+    await note.waitFor({ state: 'detached' });
+    await mainButton('Choose individual files instead').click();
+    await page.getByText('letter.txt').waitFor();
+    await stopped(mainButton('Restore…'), 'Choose a file or folder to restore.');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Select letter.txt');
+
+    // The locked copy of the key: everything the form refuses at once, then the two that differ.
+    await show({ ...stored, state: 'on', settings: { ...settings, folders: ['/fixture/docs'] } });
+    await nav('Recovery Key');
+    await page.getByRole('checkbox', { name: 'Keep a locked copy in Frameleaf Cloud' }).click({ force: true });
+    const save = page.locator('main form').filter({ hasText: 'The same passphrase again' }).locator('button.primary');
+    await stopped(save, 'Choose a passphrase of at least 12 characters.', 'Enter the same passphrase again.', 'Enter your Manager password.');
+    const secrets = page.locator('main form').filter({ hasText: 'The same passphrase again' }).locator('input');
+    await secrets.nth(0).fill('a long passphrase');
+    await secrets.nth(1).fill('another passphrase');
+    await secrets.nth(2).fill('manager password');
+    await stopped(save, 'Fix this to continue.');
     answers.clear();
   });
   assert.deepEqual(errors, []);

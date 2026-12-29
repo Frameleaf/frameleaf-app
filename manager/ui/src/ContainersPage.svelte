@@ -1,8 +1,9 @@
 <script lang="ts">
   // FL-1476: every container's settings after install, kept through updates, restores and library moves.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import FolderPicker from './FolderPicker.svelte';
+  import { blocked } from './point';
   import {
     CATALOG,
     CONTAINERS,
@@ -99,11 +100,34 @@
   const open = $derived(dismissed.includes(tab) || text !== null ? [] : suggestions.filter((s) => valueNow(s.name) !== s.value));
   const mountIssues = $derived(current.mounts.map((m, i) => mountIssue(m, current.mounts.filter((_, j) => j !== i))));
   const textErrors = $derived(text === null ? [] : fromText(text, tab).errors);
-  const invalid = $derived(
-    CONTAINERS.some((c) => draft[c.id].environment.some(([name, value]) => valueIssue(name, value, draft[c.id].environment) || ['invalid', 'reserved'].includes(nameStatus(name, c.id).status))) ||
-      CONTAINERS.some((c) => draft[c.id].mounts.some((m, i) => mountIssue(m, draft[c.id].mounts.filter((_, j) => j !== i)))) ||
-      textErrors.length > 0,
-  );
+  // Everything a save would refuse, in every container, with the part of the page it is on.
+  const envIssue = (d: Draft, id: ContainerId, name: string, value: string) => {
+    const status = nameStatus(name, id);
+    return valueIssue(name, value, d.environment) ?? (['invalid', 'reserved'].includes(status.status) ? (status.message ?? 'Manager can’t save this name.') : null);
+  };
+  const problems = $derived([
+    ...textErrors.slice(0, 1).map((why) => ({ id: tab, part: '.cs [data-issue=text]', name: 'Settings as text', why })),
+    ...CONTAINERS.flatMap(({ id }) => [
+      ...draft[id].environment.flatMap(([name, value], i) => {
+        const why = envIssue(draft[id], id, name, value);
+        return why ? [{ id, part: `.cs [data-issue=env-${i}]`, name: catalogEntry(name)?.label ?? name, why }] : [];
+      }),
+      ...draft[id].mounts.flatMap((m, i) => {
+        const why = mountIssue(m, draft[id].mounts.filter((_, j) => j !== i));
+        return why ? [{ id, part: `.cs [data-issue=mount-${i}]`, name: m.source, why }] : [];
+      }),
+    ]),
+  ]);
+  async function reviewChanges() {
+    const at = (problems.find((p) => p.id === tab) ?? problems[0])?.id;
+    if (at && at !== tab) {
+      if (text !== null) toggleText(); // keeps what was typed; there is no mistake in it, or it would be the first problem
+      tab = at;
+      await tick();
+    }
+    const where = CONTAINERS.find((c) => c.id === at)?.label;
+    if (!blocked(() => problems.filter((p) => p.id === at).map((p) => [true, p.part, `Fix “${p.name}” in ${where} before saving.`]))) reviewing = true;
+  }
   const derivedRows = $derived(effectiveEnvironment(current).filter(([name]) => !current.environment.some(([n]) => n === name)));
   const limits = $derived(limitIssues(tab, current, host));
   const found = $derived(outside[tab]);
@@ -271,7 +295,7 @@
         <button class="button quiet" onclick={toggleText}>{text === null ? 'Edit as text' : 'Done'}</button>
       </div>
       {#if text !== null}
-        <div class="card-body">
+        <div class="card-body" data-issue="text">
           <textarea class="settings-editor" rows="8" spellcheck="false" aria-label="Settings as text" bind:value={text}></textarea>
           {#if textErrors.length}<ul class="field-error cs-errors" role="alert">{#each textErrors as message}<li>{message}</li>{/each}</ul>{/if}
           <p class="meta">One NAME=value per line. Lines starting with # are ignored.</p>
@@ -284,7 +308,7 @@
           {@const suggestion = suggestions.find((s) => s.name === name)}
           {@const joined = (Object.entries(PURPOSE_VARIABLE) as [Purpose, [string, string]][]).find(([, [v]]) => v === name)?.[0]}
           {@const fromFolders = joined ? current.mounts.filter((m) => m.purpose === joined).map((m) => m.target) : []}
-          <div class="cs-row">
+          <div class="cs-row" data-issue="env-{i}">
             <div class="cs-name">
               <strong id="cs-{tab}-{i}">{entry?.label ?? name}</strong>
               {#if entry}<code>{name}</code>{/if}
@@ -363,7 +387,7 @@
       <div class="card-header"><div><h2 id="cs-folders-title">Folders</h2><p class="meta">Folders on this server that {label} can see. It only sees the folders you add.</p></div></div>
       {#each current.mounts as mount, i (mount.source + i)}
         {@const joins = PURPOSE_VARIABLE[mount.purpose]?.[0]}
-        <div class="cs-row cs-folder">
+        <div class="cs-row cs-folder" data-issue="mount-{i}">
           <div class="cs-name">
             <strong class="cs-path"><Icon name="folder" />{mount.source}</strong>
             <label class="field"><span>Inside Frameleaf</span><input spellcheck="false" value={mount.target} aria-invalid={!!mountIssues[i]} oninput={(e) => set({ mounts: current.mounts.map((m, j) => (j === i ? { ...m, target: e.currentTarget.value } : m)) })} /></label>
@@ -433,7 +457,7 @@
         <span>{diff.list.length} {diff.list.length === 1 ? 'change' : 'changes'} · restarts {diff.restarts.map((c) => c.label).join(', ')}</span>
         <span class="actions">
           <button class="button quiet" onclick={() => { draft = structuredClone($state.snapshot(saved)); text = null; }}>Discard</button>
-          <button class="button primary" disabled={disabled || invalid} onclick={() => (reviewing = true)}>Review and save…</button>
+          <button class="button primary" {disabled} onclick={reviewChanges}>Review and save…</button>
         </span>
       </div>
     {/if}

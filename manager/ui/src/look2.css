@@ -160,6 +160,8 @@
 }
 :root[data-look="2"][data-theme="light"] {
   --accent: #23714f;
+  --amber: #7d5110;
+  --red: #a8262b;
   --accent-strong: #1b5c40;
   --accent-text: #fff;
   --canvas: #f5f2ec;
@@ -332,6 +334,35 @@
   border: 0;
   border-radius: var(--leaf);
   background: var(--panel);
+}
+/* A warning is never a plain card: a flat tint and an edge, on the page and inside a card. */
+:root[data-look="2"] :is(.notice.warning, .untested-notice) {
+  --tint: var(--amber);
+}
+/* The text's dark amber would mix to a plain beige on the light cards. */
+:root[data-look="2"][data-theme="light"]
+  :is(.notice.warning, .untested-notice) {
+  --tint: #dd9a12;
+}
+:root[data-look="2"] .notice.sb-in {
+  margin: 12px 20px 20px;
+}
+:root[data-look="2"] .notice.error {
+  --tint: var(--red);
+}
+:root[data-look="2"] :is(.notice.warning, .notice.error, .untested-notice) {
+  border: 1px solid color-mix(in srgb, var(--tint) 45%, var(--panel));
+  background: color-mix(in srgb, var(--tint) 18%, var(--panel));
+}
+/* Clipped, not hidden: a card whose part is pointed at never scrolls sideways by itself. */
+:root[data-look="2"] .card {
+  overflow: clip;
+}
+:root[data-look="2"] .own-line {
+  flex-wrap: wrap;
+}
+:root[data-look="2"] .own-line h2 {
+  flex-basis: 100%;
 }
 :root[data-look="2"] .radio-card {
   border-radius: 14px;
@@ -874,21 +905,31 @@
     margin-left: -8px;
   }
   .ws-item {
-    position: relative;
+    padding-block: 6px;
+  }
+  .ws-item strong {
+    line-height: 1.25;
+  }
+  .ws-item small {
+    color: inherit;
+    line-height: 1.3;
+    white-space: normal;
   }
   .ws-dot {
-    position: absolute;
-    top: 8px;
-    right: 6px;
-    width: 6px;
-    height: 6px;
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-inline-end: 5px;
     border-radius: 50%;
     background: var(--amber);
   }
+  .ws-item.active .ws-dot {
+    background: currentColor;
+  }
   .setup-shell {
     display: grid;
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) minmax(300px, 32vw);
-    height: 100dvh;
     background: var(--canvas);
   }
   .setup-scroll {
@@ -1149,10 +1190,23 @@
   [data-missed]:not(.field, .st-field) {
     flex-wrap: wrap;
   }
+  :is([data-need="files"], .cs-row, .folder-list)[data-missed] > .missed-note {
+    display: block;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 8px 20px 14px;
+  }
+  .cs-row[data-missed] > .missed-note {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
   :is(div, form, ul, section)[data-missed]:not(.field, .st-field) {
     border-radius: 14px;
     outline: 2px solid var(--red);
     outline-offset: -2px;
+  }
+  .folder-path[data-missed]:not(.field) {
+    outline-offset: 7px;
   }
 }
 @media (max-width: 1100px) {
@@ -1196,37 +1250,39 @@
   }
 }
 
-/* The short notice sits on the photo, or at the top without one: never over a step's buttons. */
+/* The short notice has a line of its own under the page, so it covers no button, field or save bar. */
+:root[data-look="2"] #app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+:root[data-look="2"] :is(.shell, .setup-shell) {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
 :root[data-look="2"] #toast {
+  position: static;
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 12px;
+  max-width: min(720px, calc(100% - 24px));
+  max-height: 0;
+  padding: 0 16px;
+  overflow: hidden;
   border: 0;
   border-radius: var(--leaf-s);
   background: var(--raised);
-}
-:root[data-look="2"] .setup-shell ~ #toast {
-  right: 32px;
-  bottom: 32px;
-  left: auto;
-  max-width: calc(32vw - 48px);
-  transform: translateY(15px);
-}
-:root[data-look="2"] .setup-shell ~ #toast.visible {
-  transform: none;
-}
-@media (max-width: 1100px) {
-  :root[data-look="2"] .setup-shell ~ #toast {
-    top: 12px;
-    right: 16px;
-    bottom: auto;
-    left: 16px;
-    max-width: none;
-  }
-}
-
-:root[data-look="2"] #toast.visible {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   text-align: start;
+  transform: none;
+  transition: none;
+}
+:root[data-look="2"] #toast.visible {
+  max-height: none;
+  margin: 8px 12px;
+  padding: 8px 16px;
 }
 :root[data-look="2"] .setup-stage .loading-state {
   justify-content: center;
@@ -1237,6 +1293,17 @@
 @media (forced-colors: active) {
   :root[data-look="2"] .button {
     border: 1px solid ButtonText;
+  }
+  :root[data-look="2"]
+    :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    border: 1px solid FieldText;
+  }
+  :root[data-look="2"] .ws-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  :root[data-look="2"] .ws-item.active .ws-dot {
+    background: HighlightText;
   }
   :root[data-look="2"]
     :is(

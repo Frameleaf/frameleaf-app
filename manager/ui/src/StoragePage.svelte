@@ -471,7 +471,7 @@
     {/if}
     <footer>
       <button type="button" class="button quiet" disabled={starting} onclick={close}>Cancel</button>
-      <button type="button" class="button primary" disabled={disabled || starting || !review || waitsForPause(moving.kind)} onclick={() => { if (!blocked([move.accept && !accepted, '.sp-check', 'Check the box to continue.'])) void confirm(); }}>{moving.kind === 'thumbs' && moving.fresh ? 'Start fresh' : move.confirm}</button>
+      <button type="button" class="button primary" disabled={disabled || starting || !review || waitsForPause(moving.kind)} onclick={() => { if (!blocked(() => [[move.accept && !accepted, '.sp-check', 'Check the box to continue.']])) void confirm(); }}>{moving.kind === 'thumbs' && moving.fresh ? 'Start fresh' : move.confirm}</button>
     </footer>
   </dialog>
 {/if}

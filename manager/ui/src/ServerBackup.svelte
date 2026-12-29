@@ -45,7 +45,7 @@
   });
 
   type Step = '' | 'connect' | 'folders' | 'key' | 'schedule' | 'server' | 'oldkey' | 'restore';
-  const stepNames: Record<string, string> = { connect: 'Connect Cloud', folders: 'Choose folders', key: 'Save your key', schedule: 'Schedule', server: 'Choose server', oldkey: 'Recovery key', restore: 'Choose what to restore' };
+  const stepNames: Record<string, string> = { connect: 'Connect Cloud', folders: 'Choose Folders', key: 'Save Your Key', schedule: 'Schedule', server: 'Choose Server', oldkey: 'Recovery Key', restore: 'Choose What to Restore' };
   const cloud = $derived(data.cloud);
   // Setting up, or bringing back what an older server stored. '' is neither.
   let flow = $state<'setup' | 'restore'>('setup');
@@ -162,10 +162,18 @@
     }, (cloud.code?.intervalSec ?? 5) * 1000);
     return () => clearInterval(timer);
   });
+  let placesFailed = $state(false);
+  function loadPlaces() {
+    placesFailed = false;
+    void api('server-backup-cloud-locations', {})
+      .then((answer) => ((places = answer.locations), (place = places[0]?.locationId ?? '')))
+      .catch(() => undefined)
+      .then(() => (placesFailed = !places.length));
+  }
   const needsPlace = $derived(flow === 'setup' && cloud?.state === 'linked' && !cloud.locationId);
   $effect(() => {
     if (step !== 'connect' || !needsPlace || places.length) return;
-    untrack(() => void api('server-backup-cloud-locations', {}).then((answer) => ((places = answer.locations), (place = places[0]?.locationId ?? ''))).catch(() => undefined));
+    untrack(loadPlaces);
   });
   const connected = () =>
     run(async () => {
@@ -509,6 +517,7 @@
         {#if path.length}<button class="button quiet" onclick={() => open([])}>Go to the top</button>{/if}
       </div>
       <nav class="sb-path" aria-label="Folder"><button class="text-button sb-plain" aria-current={path.length === 0 ? 'page' : undefined} onclick={() => open([])}>This server</button>{#each path as part, index}<Icon name="chevron" /><button class="text-button sb-plain" aria-current={index === path.length - 1 ? 'page' : undefined} onclick={() => open(path.slice(0, index + 1))}>{part}</button>{/each}</nav>
+      <div data-need="files">
       {#each entries ?? [] as entry (entry.name)}
         <div class="list-row sb-entry">
           <input type="checkbox" aria-label="Select {entry.name}" checked={picked.includes(entry.name)} onchange={() => toggle(entry.name)} />
@@ -519,7 +528,8 @@
       {:else}
         <div class="card-body">{#if entries === null && unread === at}<p class="muted">This backup couldn’t be opened.</p><button class="button mt16" disabled={busy} onclick={() => (unread = '')}>Try again</button>{:else}<p class="muted">{entries === null ? 'Opening this backup…' : 'This folder was empty.'}</p>{/if}</div>
       {/each}
-      <div class="card-footer"><span>{picked.length ? `${picked.length} selected${pickedBytes ? ` · ${formatBytes(pickedBytes)}` : ''}` : 'Nothing selected'}</span><button class="button primary" disabled={!!running} onclick={() => { if (!blocked([!picked.length, '.sb-toolbar', 'Choose a file or folder to restore.'])) destination = true; }}>Restore…</button></div>
+      </div>
+      <div class="card-footer"><span>{picked.length ? `${picked.length} selected${pickedBytes ? ` · ${formatBytes(pickedBytes)}` : ''}` : 'Nothing selected'}</span><button class="button primary" disabled={!!running} onclick={() => { if (!blocked(() => [[!picked.length, '[data-need=files]', 'Choose a file or folder to restore.']])) destination = true; }}>Restore…</button></div>
     </section>
     {#if destination}
       <section class="card mt16">
@@ -596,7 +606,10 @@
     <section class="card">
       <div class="card-header"><h2>Connect This Server to Frameleaf Cloud</h2></div>
       {#if cloud.state === 'linked'}
-        <div class="list-row sb-first"><Icon name="check-circle" /><div class="grow"><strong>Connected as {cloud.account.label}</strong><p>{cloud.account.email}</p></div></div>
+        <div class="list-row sb-first" data-need="cloud"><Icon name="check-circle" /><div class="grow"><strong>Connected as {cloud.account.label}</strong><p>{cloud.account.email}</p></div></div>
+        {#if placesFailed}
+          <div class="notice warning sb-in"><Icon name="warning" /><div class="grow"><strong>Couldn’t load where backups can be stored</strong><p>Check this server’s internet connection, then try again.</p></div><button class="button" onclick={loadPlaces}>Try again</button></div>
+        {/if}
         {#if needsPlace && places.length > 1}
           <div class="card-body sb-place"><label class="field sb-narrow"><span>Store backups in</span><select bind:value={place}>{#each places as item}<option value={item.locationId}>{item.city}, {item.country}</option>{/each}</select><small class="muted">Chosen once. This server’s backups stay there.</small></label></div>
         {/if}
@@ -608,7 +621,7 @@
       {:else}
         <div class="card-body stack" data-need="cloud"><p class="muted">{linkEnded === 'refused' ? 'That request was turned down on the account site.' : linkEnded === 'expired' ? 'That code ran out before it was approved.' : 'Manager asks Frameleaf Cloud for a code, and you approve it on your account.'}</p><div><button class="button" disabled={busy} onclick={getCode}>Get a {linkEnded ? 'new ' : ''}code</button></div></div>
       {/if}
-      <div class="card-footer"><span class="muted sb-lock"><Icon name="lock" />Manager never sees your Cloud password.</span><div class="actions"><button class="button quiet" onclick={() => (step = '')}>Back</button><button class="button primary" disabled={busy} onclick={() => { if (!blocked([cloud.state !== 'linked', '[data-need=cloud]', cloud.code ? 'Approve the code to continue.' : 'Get a code and approve it to continue.'], [needsPlace && !place, '.sb-place', 'Choose where to store backups.'])) void connected(); }}>Continue<Icon name="arrow" /></button></div></div>
+      <div class="card-footer"><span class="muted sb-lock"><Icon name="lock" />Manager never sees your Cloud password.</span><div class="actions"><button class="button quiet" onclick={() => (step = '')}>Back</button><button class="button primary" disabled={busy} onclick={() => { if (!blocked(() => [[cloud.state !== 'linked', '[data-need=cloud]', cloud.code ? 'Approve the code to continue.' : 'Get a code and approve it to continue.'], [needsPlace && !place, places.length > 1 ? '.sb-place' : '[data-need=cloud]', places.length ? 'Choose where to store backups.' : placesFailed ? 'Manager couldn’t load where backups can be stored. Try again below.' : 'Still loading where backups can be stored. Wait a moment.']])) void connected(); }}>Continue<Icon name="arrow" /></button></div></div>
     </section>
     <div class="notice mt16"><Icon name="server" /><div><strong>Manager gets its own connection</strong><p>Backups and restores keep working when Frameleaf is stopped, and on a new server before Frameleaf is installed.</p></div></div>
   {:else if step === 'server'}
@@ -626,7 +639,7 @@
           <div class="card-body"><p class="muted">{machines === null ? 'Looking in your account…' : 'No other server in this account has backups in Frameleaf Cloud.'}</p></div>
         {/each}
       {/if}
-      <div class="card-footer"><span class="muted">{answered ? `That request was ${answered === 'denied' ? 'turned down' : 'not answered in time'}. Choose a server to ask again.` : 'Only you can approve this, in your Frameleaf Cloud account.'}</span><div class="actions"><button class="button quiet" onclick={() => (step = '')}>Back</button>{#if !cloud.takeover}<button class="button primary" disabled={busy} onclick={() => { if (!blocked([!from, '[data-need=machine]', 'Choose a server first.'])) void askTakeover(); }}>Ask to restore from it</button>{/if}</div></div>
+      <div class="card-footer"><span class="muted">{answered ? `That request was ${answered === 'denied' ? 'turned down' : 'not answered in time'}. Choose a server to ask again.` : 'Only you can approve this, in your Frameleaf Cloud account.'}</span><div class="actions"><button class="button quiet" onclick={() => (step = '')}>Back</button>{#if !cloud.takeover}<button class="button primary" disabled={busy} onclick={() => { if (!blocked(() => [[!from, '[data-need=machine]', 'Choose a server first.']])) void askTakeover(); }}>Ask to restore from it</button>{/if}</div></div>
     </section>
     <div class="notice warning mt16"><Icon name="warning" /><div><strong>The old server stops backing up when you approve</strong><p>Its backups carry on from this server. If the old server is still running, it can no longer back up or restore.</p></div></div>
   {:else if step === 'oldkey'}
@@ -639,7 +652,7 @@
         <div class="actions"><button class="button primary" disabled={busy}>Open the backups</button><button type="button" class="text-button sb-plain" onclick={() => (useCopy = false)}>Enter the recovery key instead</button></div>
       </form>
       {:else}
-      <form class="card-body stack" onsubmit={(event) => { event.preventDefault(); if (!blocked([!oldKey.trim(), '[data-need=key]', 'Enter the recovery key.'])) void adoptKey(); }}>
+      <form class="card-body stack" onsubmit={(event) => { event.preventDefault(); if (!blocked(() => [[!oldKey.trim(), '[data-need=key]', 'Enter the recovery key.']])) void adoptKey(); }}>
         <p class="muted">The key you saved when Server Backup was set up on the old server. It opens the backups here. Frameleaf never receives it.</p>
         <div class="field" data-need="key"><textarea class="sb-keyfield" bind:value={oldKey} rows="3" spellcheck="false" autocomplete="off" aria-label="Recovery key" placeholder="FLRK-…" required data-empty="Enter the recovery key."></textarea></div>
         <div class="actions"><button class="button primary" disabled={busy}>Open the backups</button><button type="button" class="text-button sb-plain" onclick={() => (useCopy = true)}>Use the locked copy in Frameleaf Cloud</button></div>
@@ -664,7 +677,7 @@
             <span class="sb-size">{formatBytes(folder.bytes)}</span>
           </label>
         {/each}
-        <div class="card-footer"><span class="muted sb-lock"><Icon name="shield" />Files already in a folder are kept and renamed, never deleted.</span><button class="button primary" disabled={busy || !!running} onclick={() => { if (!blocked([wanted.length === 0, '[data-need=wanted]', 'Choose at least one folder to restore.'])) void restoreWhole(); }}>Restore {formatBytes(wantedBytes)}</button></div>
+        <div class="card-footer"><span class="muted sb-lock"><Icon name="shield" />Files already in a folder are kept and renamed, never deleted.</span><button class="button primary" disabled={busy || !!running} onclick={() => { if (!blocked(() => [[wanted.length === 0, '[data-need=wanted]', 'Choose at least one folder to restore.']])) void restoreWhole(); }}>Restore {formatBytes(wantedBytes)}</button></div>
       </section>
       <p class="mt16"><button class="text-button sb-plain" onclick={() => (byFile = true)}>Choose individual files instead</button></p>
     {:else}
@@ -678,7 +691,7 @@
       {@render folderRows(true)}
     </section>
     {@render leftOut()}
-    <div class="wizard-footer"><button class="button quiet" onclick={() => move(-1)}><Icon name="back" />Back</button><button class="button primary" disabled={busy} onclick={() => { if (!blocked([draft.folders.length === 0, '[data-need=folders]', 'Add at least one folder to protect.'])) void showFirstKey(); }}>Continue<Icon name="arrow" /></button></div>
+    <div class="wizard-footer"><button class="button quiet" onclick={() => move(-1)}><Icon name="back" />Back</button><button class="button primary" disabled={busy} onclick={() => { if (!blocked(() => [[draft.folders.length === 0, '[data-need=folders]', 'Add at least one folder to protect.']])) void showFirstKey(); }}>Continue<Icon name="arrow" /></button></div>
   {:else if step === 'key'}
     <section class="card">
       <div class="card-header"><h2>Save Your Recovery Key</h2></div>
@@ -690,7 +703,7 @@
         <label class="sb-confirm"><input type="checkbox" bind:checked={saved} /><span>I’ve saved the recovery key somewhere off this server</span></label>
       </div>
     </section>
-    <div class="wizard-footer"><button class="button quiet" onclick={() => (step = 'folders')}><Icon name="back" />Back</button><button class="button primary" onclick={() => { if (!blocked([!saved, '.sb-confirm', 'Check the box to continue.'])) step = 'schedule'; }}>Continue<Icon name="arrow" /></button></div>
+    <div class="wizard-footer"><button class="button quiet" onclick={() => (step = 'folders')}><Icon name="back" />Back</button><button class="button primary" onclick={() => { if (!blocked(() => [[!saved, '.sb-confirm', 'Check the box to continue.']])) step = 'schedule'; }}>Continue<Icon name="arrow" /></button></div>
   {:else}
     <section class="card">
       <div class="card-header"><h2>When to Back Up</h2></div>
@@ -748,7 +761,7 @@
     {#if cloud?.account}
       <div class="list-row"><Icon name="network" /><div class="grow"><strong>Keep a locked copy in Frameleaf Cloud</strong><p>{cloud.keyCopyAt ? `On since ${midSentence(when(cloud.keyCopyAt))}. The key is locked with your passphrase before it leaves this server; Frameleaf can’t open it.` : 'Off. If you turn it on, the key is locked with a passphrase only you know before it leaves this server.'}</p></div><label class="toggle"><input type="checkbox" checked={!!cloud.keyCopyAt} disabled={busy} onchange={(event) => { copying = event.currentTarget.checked ? 'on' : 'off'; event.currentTarget.checked = !!cloud.keyCopyAt; }} aria-label="Keep a locked copy in Frameleaf Cloud" /><span class="toggle-track"></span></label></div>
       {#if copying}
-        <form class="card-body stack sb-shown" onsubmit={(event) => { event.preventDefault(); if (!blocked([copyProblem, '[data-need=passphrases]', 'Fix this to continue.'])) void saveCopy(); }}>
+        <form class="card-body stack sb-shown" onsubmit={(event) => { event.preventDefault(); if (!blocked(() => [[copyProblem, '[data-need=passphrases]', 'Fix this to continue.']])) void saveCopy(); }}>
           {#if copying === 'on'}
             <p class="muted">Choose a passphrase you will remember. On a new server it opens the copy instead of the key. Frameleaf can’t reset it.</p>
             <label class="field sb-narrow"><span>Passphrase, at least 12 characters</span><input type="password" bind:value={passphrase} required data-empty="Choose a passphrase of at least 12 characters." minlength="12" maxlength="1024" autocomplete="new-password" /></label>
