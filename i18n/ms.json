@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Sesetengah foto tidak dapat disediakan. Semak pratonton, suntingan dan logo tera airnya, kemudian cuba lagi.",
   "frameleaf_photography_publish_retry": "Teruskan menerbitkan",
   "frameleaf_photography_publish_selected": "Terbitkan pilihan klien",
+  "frameleaf_photography_publish_terms": "Selepas diterbitkan, klien anda membaca: {terms}.",
   "frameleaf_photography_publishing": "Menerbitkan",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Sambungan terurus ke studio anda. Satu studio, satu domain, satu pelayan.",

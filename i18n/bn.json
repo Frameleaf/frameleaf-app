@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "কিছু ছবি প্রস্তুত করা যায়নি। সেগুলোর প্রিভিউ, সম্পাদনা এবং ওয়াটারমার্ক লোগো পরীক্ষা করে আবার চেষ্টা করুন।",
   "frameleaf_photography_publish_retry": "প্রকাশ করা চালিয়ে যান",
   "frameleaf_photography_publish_selected": "ক্লায়েন্টের নির্বাচন প্রকাশ করুন",
+  "frameleaf_photography_publish_terms": "প্রকাশের পর আপনার ক্লায়েন্ট পড়বেন: {terms}।",
   "frameleaf_photography_publishing": "প্রকাশনা",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "আপনার স্টুডিওর জন্য পরিচালিত সংযোগ। একটি স্টুডিও, একটি ডোমেইন, একটি সার্ভার।",

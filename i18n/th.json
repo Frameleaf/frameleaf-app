@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "ไม่สามารถเตรียมภาพถ่ายบางส่วนได้ โปรดตรวจสอบตัวอย่างภาพ การแต่งภาพ และโลโก้ลายน้ำ แล้วลองอีกครั้ง",
   "frameleaf_photography_publish_retry": "เผยแพร่ต่อ",
   "frameleaf_photography_publish_selected": "เผยแพร่ภาพที่ลูกค้าเลือก",
+  "frameleaf_photography_publish_terms": "เมื่อเผยแพร่แล้ว ลูกค้าของคุณจะอ่านว่า: {terms}",
   "frameleaf_photography_publishing": "การเผยแพร่",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "การเชื่อมต่อที่มีการจัดการไปยังสตูดิโอของคุณ หนึ่งสตูดิโอ หนึ่งโดเมน หนึ่งเซิร์ฟเวอร์",

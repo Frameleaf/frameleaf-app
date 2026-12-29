@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Vissa bilder kunde inte förberedas. Kontrollera deras förhandsvisningar, redigeringar och vattenstämpelns logotyp och försök sedan igen.",
   "frameleaf_photography_publish_retry": "Fortsätt publicera",
   "frameleaf_photography_publish_selected": "Publicera kundens val",
+  "frameleaf_photography_publish_terms": "När samlingen är publicerad läser din kund: {terms}.",
   "frameleaf_photography_publishing": "Publicerar",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Hanterade anslutningar till din studio. En studio, en domän, en server.",

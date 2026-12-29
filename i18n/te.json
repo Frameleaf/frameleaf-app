@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "కొన్ని ఫోటోలను సిద్ధం చేయలేకపోయాము. వాటి ప్రివ్యూలు, ఎడిట్‌లు మరియు వాటర్‌మార్క్ లోగోను తనిఖీ చేసి, ఆపై మళ్లీ ప్రయత్నించండి.",
   "frameleaf_photography_publish_retry": "ప్రచురణను కొనసాగించు",
   "frameleaf_photography_publish_selected": "క్లయింట్ ఎంపికలను ప్రచురించు",
+  "frameleaf_photography_publish_terms": "ప్రచురించిన తర్వాత మీ క్లయింట్ చదివేది: {terms}.",
   "frameleaf_photography_publishing": "ప్రచురణ",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "మీ స్టూడియోకు నిర్వహించబడే కనెక్షన్‌లు. ఒక స్టూడియో, ఒక డొమైన్, ఒక సర్వర్.",

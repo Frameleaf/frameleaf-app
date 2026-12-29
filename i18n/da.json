@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Nogle fotografier kunne ikke klargøres. Tjek deres forhåndsvisninger, redigeringer og vandmærkelogo, og prøv igen.",
   "frameleaf_photography_publish_retry": "Fortsæt udgivelsen",
   "frameleaf_photography_publish_selected": "Udgiv kundens valg",
+  "frameleaf_photography_publish_terms": "Når samlingen er udgivet, læser din kunde: {terms}.",
   "frameleaf_photography_publishing": "Udgiver",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Administrerede forbindelser til dit studie. Ét studie, ét domæne, én server.",

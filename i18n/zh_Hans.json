@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "部分照片无法准备。请检查其预览图、编辑内容和水印徽标，然后重试。",
   "frameleaf_photography_publish_retry": "继续发布",
   "frameleaf_photography_publish_selected": "发布客户选片",
+  "frameleaf_photography_publish_terms": "发布后，您的客户会看到：{terms}。",
   "frameleaf_photography_publishing": "发布",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "为您的工作室提供托管连接服务。一个工作室，一个域名，一台服务器。",

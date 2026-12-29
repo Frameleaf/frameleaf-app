@@ -26,6 +26,7 @@
     mdiLockOutline,
     mdiPrinterOutline,
   } from '@mdi/js';
+  import { clientTerms } from '$lib/frameleaf/photography/client-terms';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
@@ -166,13 +167,15 @@
   const money = (total: number, currency: string) => formatMoney(total, currency, $locale);
   /** The selection tray (PhotographyClient.jsx `pc-selection-tray`): what's chosen and what it adds. */
   const hasPackage = $derived(!!gallery && (gallery.pricing.includedCount > 0 || gallery.pricing.additionalPrice > 0));
-  /** What the studio offers besides the price per photograph, and when it is paid for and ready. */
+  /**
+   * What the studio offers besides the price per photograph, and when it is paid for and ready. Only in a gallery
+   * published since clients can read this: the server leaves both terms out of an older one, which stays as it was.
+   */
   const packageLines = $derived.by(() => {
-    if (!gallery || gallery.mode === 'edited-delivery' || finished) {
+    if (!gallery || gallery.mode === 'edited-delivery' || finished || !gallery.pricing.paymentTiming) {
       return [];
     }
-    const { additionalPrice, bundles, collectionPrice, currency, paymentTiming, turnaroundDays } = gallery.pricing;
-    const costs = additionalPrice > 0 || collectionPrice !== null || bundles.length > 0;
+    const { bundles, collectionPrice, currency } = gallery.pricing;
     return [
       ...bundles.map(({ count, price }) =>
         $t('frameleaf_photography_bundle_option', { values: { count, price: money(price, currency) } }),
@@ -182,14 +185,7 @@
         : [
             $t('frameleaf_photography_client_full_collection', { values: { price: money(collectionPrice, currency) } }),
           ]),
-      ...(costs && paymentTiming
-        ? [
-            paymentTiming === 'before-editing'
-              ? $t('frameleaf_photography_payment_before_editing')
-              : $t('frameleaf_photography_payment_after_approval'),
-          ]
-        : []),
-      ...(turnaroundDays ? [$t('frameleaf_photography_client_turnaround', { values: { days: turnaroundDays } })] : []),
+      ...clientTerms($t, gallery.pricing),
     ];
   });
   const includedChosen = $derived(gallery ? Math.min(choices.length, gallery.pricing.includedCount) : 0);

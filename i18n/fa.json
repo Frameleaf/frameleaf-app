@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "برخی عکس‌ها آماده نشدند. پیش‌نمایش‌ها، ویرایش‌ها و لوگوی واترمارک آن‌ها را بررسی کنید و دوباره تلاش کنید.",
   "frameleaf_photography_publish_retry": "ادامه انتشار",
   "frameleaf_photography_publish_selected": "انتشار انتخاب‌های مشتری",
+  "frameleaf_photography_publish_terms": "پس از انتشار، مشتری شما می‌خواند: {terms}.",
   "frameleaf_photography_publishing": "انتشار",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "اتصال‌های مدیریت‌شده به استودیوی شما. یک استودیو، یک دامنه، یک سرور.",

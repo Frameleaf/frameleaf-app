@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "部分相片無法完成準備。請檢查其預覽、編修內容與浮水印標誌後再試一次。",
   "frameleaf_photography_publish_retry": "繼續發布",
   "frameleaf_photography_publish_selected": "發布客戶選片",
+  "frameleaf_photography_publish_terms": "發布後，您的客戶會看到：{terms}。",
   "frameleaf_photography_publishing": "發布",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "為您的工作室提供代管連線服務。一個工作室、一個網域、一台伺服器。",

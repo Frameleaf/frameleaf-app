@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Baadhi ya picha hazikuweza kuandaliwa. Kagua hakikisho zake, uhariri na nembo ya alama ya maji, kisha jaribu tena.",
   "frameleaf_photography_publish_retry": "Endelea kuchapisha",
   "frameleaf_photography_publish_selected": "Chapisha chaguo za mteja",
+  "frameleaf_photography_publish_terms": "Baada ya kuchapishwa, mteja wako atasoma: {terms}.",
   "frameleaf_photography_publishing": "Inachapisha",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Miunganisho inayosimamiwa kwenye studio yako. Studio moja, kikoa kimoja, seva moja.",

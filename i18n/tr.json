@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Bazı fotoğraflar hazırlanamadı. Önizlemelerini, düzenlemelerini ve filigran logosunu kontrol edip tekrar deneyin.",
   "frameleaf_photography_publish_retry": "Yayınlamaya devam et",
   "frameleaf_photography_publish_selected": "Müşteri seçimlerini yayınla",
+  "frameleaf_photography_publish_terms": "Yayımlandığında müşteriniz şunu okur: {terms}.",
   "frameleaf_photography_publishing": "Yayınlama",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Stüdyonuza yönetilen bağlantılar. Tek stüdyo, tek alan adı, tek sunucu.",

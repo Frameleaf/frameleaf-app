@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Some photographs could not be prepared. Check their previews, edits and watermark logo, then try again.",
   "frameleaf_photography_publish_retry": "Carry on publishing",
   "frameleaf_photography_publish_selected": "Publish client selections",
+  "frameleaf_photography_publish_terms": "Once published, your client reads: {terms}.",
   "frameleaf_photography_publishing": "Publishing",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Managed connections to your studio. One studio, one domain, one server.",

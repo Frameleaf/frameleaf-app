@@ -214,6 +214,7 @@ it('shows the bundles, the full collection, when to pay and when the photographs
   expect(screen.getByText('Full collection · CA$400.00')).toBeInTheDocument();
   expect(screen.getByText('Payment before editing')).toBeInTheDocument();
   expect(screen.getByText('Ready within 14 days of your order')).toBeInTheDocument();
+  expect(document.querySelectorAll('.pc-package-lines li')).toHaveLength(4);
   unmount();
   // nothing to pay and no days given: neither is mentioned
   vi.mocked(galleryRequest).mockResolvedValue({
@@ -222,8 +223,18 @@ it('shows the bundles, the full collection, when to pay and when the photographs
   });
   render(PhotographyClient, { galleryId: 'shoot' });
   await screen.findByText('The wedding collection');
-  expect(screen.queryByText('Payment before editing')).toBeNull();
-  expect(screen.queryByText(/Ready within/)).toBeNull();
+  expect(document.querySelector('.pc-package-lines')).toBeNull();
+});
+it.each([
+  ['a gallery published before clients could read them', {}, 'sell-by-photo'],
+  ['finished photographs', { paymentTiming: 'after-approval', turnaroundDays: 14 }, 'edited-delivery'],
+] as const)('says nothing about bundles, payment or days for %s', async (_, terms, mode) => {
+  const pricing = { ...view.pricing, bundles: [{ count: 10, price: 15_000 }], collectionPrice: 40_000, ...terms };
+  vi.mocked(galleryRequest).mockResolvedValue({ ...structuredClone(view), mode, pricing });
+  render(PhotographyClient, { galleryId: 'shoot' });
+  await screen.findByText('The wedding collection');
+  expect(document.querySelector('.pc-package-lines')).toBeNull();
+  expect(screen.queryByText(/photo bundle|Full collection|Payment |Ready within/)).toBeNull();
 });
 it('requires acceptance of the quoted amount and terms before offering payment', async () => {
   const order = {

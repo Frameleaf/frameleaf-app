@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Nie udało się przygotować niektórych zdjęć. Sprawdź ich podglądy, edycje i logo znaku wodnego, a potem spróbuj ponownie.",
   "frameleaf_photography_publish_retry": "Kontynuuj publikowanie",
   "frameleaf_photography_publish_selected": "Opublikuj wybory klienta",
+  "frameleaf_photography_publish_terms": "Po opublikowaniu klient przeczyta: {terms}.",
   "frameleaf_photography_publishing": "Publikowanie",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Zarządzane połączenia z Twoim studiem. Jedno studio, jedna domena, jeden serwer.",

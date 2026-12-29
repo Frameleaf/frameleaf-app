@@ -53,6 +53,7 @@
     type OutputDefinition,
     type PresentationBlock,
   } from '$lib/frameleaf/photography/workflow-api';
+  import { clientTerms } from '$lib/frameleaf/photography/client-terms';
   import { endOfLocalDayIso, localDateInput } from '$lib/frameleaf/photography/date-input';
   import { fileUploadHandler, openFileUploadDialog } from '$lib/utils/file-uploader';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -262,6 +263,10 @@
     return Math.max(0, Math.round(value * 100));
   };
 
+  /** The terms a client reads once this gallery is published, as they are saved. */
+  const clientReads = $derived(
+    stored && stored.config.mode !== 'edited-delivery' ? clientTerms($t, stored.config).join(' · ') : '',
+  );
   const money = (amount: number, currency = draft?.config.currency ?? 'USD') => {
     try {
       return formatMoney(amount, currency, $locale);
@@ -2073,7 +2078,12 @@
           <section class="phd-card">
             <h3>{$t('frameleaf_photography_client_collection_title')}</h3>
             <p>
-              {$t('frameleaf_photography_publish_body')}
+              {$t('frameleaf_photography_publish_body')}{#if clientReads}{' '}{$t(
+                  'frameleaf_photography_publish_terms',
+                  {
+                    values: { terms: clientReads },
+                  },
+                )}{/if}
             </p>
             <div class="phd-row">
               <strong

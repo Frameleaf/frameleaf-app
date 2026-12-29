@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "काही फोटो तयार करता आले नाहीत. त्यांचे पूर्वावलोकन, संपादने आणि वॉटरमार्क लोगो तपासा, नंतर पुन्हा प्रयत्न करा.",
   "frameleaf_photography_publish_retry": "प्रकाशित करणे सुरू ठेवा",
   "frameleaf_photography_publish_selected": "क्लायंटच्या निवडी प्रकाशित करा",
+  "frameleaf_photography_publish_terms": "प्रकाशित झाल्यावर तुमचा क्लायंट वाचेल: {terms}.",
   "frameleaf_photography_publishing": "प्रकाशित करत आहे",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "तुमच्या स्टुडिओसाठी व्यवस्थापित कनेक्शन्स. एक स्टुडिओ, एक डोमेन, एक सर्व्हर.",

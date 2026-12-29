@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Certaines photographies n’ont pas pu être préparées. Vérifiez leurs aperçus, leurs retouches et le logo du filigrane, puis réessayez.",
   "frameleaf_photography_publish_retry": "Poursuivre la publication",
   "frameleaf_photography_publish_selected": "Publier les sélections du client",
+  "frameleaf_photography_publish_terms": "Une fois la collection publiée, votre client lit : {terms}.",
   "frameleaf_photography_publishing": "Publication",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Des connexions gérées vers votre studio. Un studio, un domaine, un serveur.",

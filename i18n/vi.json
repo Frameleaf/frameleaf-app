@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Không thể chuẩn bị một số bức ảnh. Hãy kiểm tra bản xem trước, chỉnh sửa và logo hình mờ của ảnh rồi thử lại.",
   "frameleaf_photography_publish_retry": "Tiếp tục xuất bản",
   "frameleaf_photography_publish_selected": "Xuất bản lựa chọn của khách hàng",
+  "frameleaf_photography_publish_terms": "Sau khi xuất bản, khách hàng của bạn sẽ đọc: {terms}.",
   "frameleaf_photography_publishing": "Xuất bản",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Kết nối được quản lý tới studio của bạn. Một studio, một tên miền, một máy chủ.",

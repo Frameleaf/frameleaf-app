@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Sommige foto’s konden niet worden voorbereid. Controleer hun voorbeelden, bewerkingen en het watermerklogo en probeer het opnieuw.",
   "frameleaf_photography_publish_retry": "Doorgaan met publiceren",
   "frameleaf_photography_publish_selected": "Klantselecties publiceren",
+  "frameleaf_photography_publish_terms": "Na publicatie leest je klant: {terms}.",
   "frameleaf_photography_publishing": "Publiceren",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Beheerde verbindingen met je studio. Eén studio, één domein, één server.",

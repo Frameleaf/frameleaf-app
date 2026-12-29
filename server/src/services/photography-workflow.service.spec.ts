@@ -331,8 +331,8 @@ describe('photography workflow integration boundaries', () => {
     });
     await s.published();
     const { session } = await s.invitation();
-    const { pricing } = await s.service.gallery(s.shootId, session);
-    expect(pricing).toEqual({
+    const gallery = await s.service.gallery(s.shootId, session);
+    expect(gallery.pricing).toEqual({
       currency: 'CAD',
       includedCount: 0,
       additionalPrice: 0,
@@ -344,6 +344,35 @@ describe('photography workflow integration boundaries', () => {
       paymentTiming: 'before-editing',
       turnaroundDays: 21,
     });
+    expect(PhotographyGalleryDto.schema.safeParse(gallery).success).toBe(true);
+  });
+  it('leaves both out of a gallery published before clients could read them, until the studio publishes it again', async () => {
+    const s = await setup();
+    await s.published();
+    // as a gallery published by an earlier version is stored
+    delete s.row().value.publication!.tellsTerms;
+    delete s.row().value.published!.tellsTerms;
+    const { session } = await s.invitation();
+    const told = async () => {
+      const gallery = await s.service.gallery(s.shootId, session);
+      expect(PhotographyGalleryDto.schema.safeParse(gallery).success).toBe(true);
+      return Object.keys(gallery.pricing).filter((key) => ['paymentTiming', 'turnaroundDays'].includes(key));
+    };
+    expect(await told()).toEqual([]);
+
+    // its files are prepared again, as after an approval or a payment: the studio still has not published anything
+    const before = s.row().value.published!.generationId;
+    await s.service.retry(s.auth, s.shootId, { expectedRevision: s.row().revision });
+    expect(await s.service.render({ id: s.shootId })).toBe(JobStatus.Success);
+    expect(s.row().value.published!.generationId).not.toBe(before);
+    expect(await told()).toEqual([]);
+
+    await s.published();
+    expect(await told()).toEqual(['paymentTiming', 'turnaroundDays']);
+    // and preparing that one again keeps them
+    await s.service.retry(s.auth, s.shootId, { expectedRevision: s.row().revision });
+    expect(await s.service.render({ id: s.shootId })).toBe(JobStatus.Success);
+    expect(await told()).toEqual(['paymentTiming', 'turnaroundDays']);
   });
   it("holds a client to the studio's selection limit and shows it, with the welcome, in the gallery", async () => {
     const s = await setup();

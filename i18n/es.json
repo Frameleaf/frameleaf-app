@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "No se pudieron preparar algunas fotografías. Revisa sus vistas previas, ediciones y el logotipo de la marca de agua, y vuelve a intentarlo.",
   "frameleaf_photography_publish_retry": "Continuar publicando",
   "frameleaf_photography_publish_selected": "Publicar selecciones del cliente",
+  "frameleaf_photography_publish_terms": "Una vez publicada, tu cliente lee: {terms}.",
   "frameleaf_photography_publishing": "Publicando",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Conexiones gestionadas con tu estudio. Un estudio, un dominio, un servidor.",

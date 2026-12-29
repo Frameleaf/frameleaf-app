@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Beberapa foto tidak dapat disiapkan. Periksa pratinjau, hasil edit, dan logo tanda airnya, lalu coba lagi.",
   "frameleaf_photography_publish_retry": "Lanjutkan menerbitkan",
   "frameleaf_photography_publish_selected": "Terbitkan pilihan klien",
+  "frameleaf_photography_publish_terms": "Setelah diterbitkan, klien Anda membaca: {terms}.",
   "frameleaf_photography_publishing": "Penerbitan",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Koneksi terkelola ke studio Anda. Satu studio, satu domain, satu server.",

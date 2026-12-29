@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "一部の写真を準備できませんでした。プレビュー、編集内容、透かしロゴをご確認のうえ、もう一度お試しください。",
   "frameleaf_photography_publish_retry": "公開を続行",
   "frameleaf_photography_publish_selected": "クライアントの選択を公開",
+  "frameleaf_photography_publish_terms": "公開後、クライアントには次のように表示されます：{terms}。",
   "frameleaf_photography_publishing": "公開",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "スタジオへのマネージド接続。1つのスタジオ、1つのドメイン、1台のサーバー。",

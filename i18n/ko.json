@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "일부 사진을 준비하지 못했습니다. 미리 보기, 보정 내역 및 워터마크 로고를 확인한 후 다시 시도하세요.",
   "frameleaf_photography_publish_retry": "게시 계속하기",
   "frameleaf_photography_publish_selected": "클라이언트 선택 항목 게시",
+  "frameleaf_photography_publish_terms": "게시하면 고객에게 다음과 같이 표시됩니다: {terms}.",
   "frameleaf_photography_publishing": "게시",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "스튜디오를 위한 관리형 연결입니다. 하나의 스튜디오, 하나의 도메인, 하나의 서버로 운영하세요.",

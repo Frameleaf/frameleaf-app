@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "சில புகைப்படங்களைத் தயார் செய்ய முடியவில்லை. அவற்றின் முன்னோட்டங்கள், திருத்தங்கள் மற்றும் நீர்முத்திரை இலச்சினையைச் சரிபார்த்து, மீண்டும் முயற்சிக்கவும்.",
   "frameleaf_photography_publish_retry": "தொடர்ந்து வெளியிடு",
   "frameleaf_photography_publish_selected": "வாடிக்கையாளர் தேர்வுகளை வெளியிடு",
+  "frameleaf_photography_publish_terms": "வெளியிட்ட பிறகு உங்கள் வாடிக்கையாளர் படிப்பது: {terms}.",
   "frameleaf_photography_publishing": "வெளியிடுதல்",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "உங்கள் ஸ்டுடியோவிற்கான நிர்வகிக்கப்பட்ட இணைப்புகள். ஒரு ஸ்டுடியோ, ஒரு டொமைன், ஒரு சேவையகம்.",

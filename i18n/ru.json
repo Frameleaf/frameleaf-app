@@ -18422,6 +18422,7 @@
   "frameleaf_photography_publish_failed": "Некоторые фотографии не удалось подготовить. Проверьте их превью, правки и логотип водяного знака, а затем повторите попытку.",
   "frameleaf_photography_publish_retry": "Продолжить публикацию",
   "frameleaf_photography_publish_selected": "Опубликовать выбор клиента",
+  "frameleaf_photography_publish_terms": "После публикации клиент прочитает: {terms}.",
   "frameleaf_photography_publishing": "Публикация",
   "frameleaf_photography_publishing_cloud": "Cloud Pro",
   "frameleaf_photography_publishing_cloud_body": "Управляемые подключения к вашей студии. Одна студия, один домен, один сервер.",

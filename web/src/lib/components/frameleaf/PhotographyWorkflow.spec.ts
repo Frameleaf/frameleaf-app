@@ -401,3 +401,19 @@ it('lays the Gallery out as the client sees it, with the settings beside it', as
     ),
   );
 });
+it('tells the studio what its client will read, where it publishes', async () => {
+  const { unmount } = render(PhotographyWorkflow, { shoot, panel: 'galleries' });
+  expect(
+    await screen.findByText(
+      /Once published, your client reads: Payment before editing · Ready within 7 days of your order\.$/,
+    ),
+  ).toBeInTheDocument();
+  unmount();
+  vi.mocked(workflowRequest).mockResolvedValue({
+    ...structuredClone(workflow),
+    config: { ...structuredClone(workflow.config), mode: 'edited-delivery' },
+  });
+  render(PhotographyWorkflow, { shoot, panel: 'galleries' });
+  expect(await screen.findByText(/^Publishing prepares every proof/)).toBeInTheDocument();
+  expect(screen.queryByText(/Once published, your client reads/)).toBeNull();
+});
