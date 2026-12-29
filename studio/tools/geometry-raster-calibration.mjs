@@ -387,7 +387,7 @@ export function validateBaseRaster(capture, envelope, binding) {
             'e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11' ||
           // FL-2495 draws the frame again after an edit replaced the render pump; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '93cf6f808fdf0cfec54fb0017f3dbb5dd341a4bbbf3270bfdc0d09bd51333f33')),
+            'e816f672bce3bb3e59eaf6fceebeaa543294166d7b20e0be1460744c9cfc075e')),
     'SOURCE_BROWSER',
   )
   check(

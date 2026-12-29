@@ -1083,8 +1083,8 @@
     {
       "path": "patches/0237-frame-again-after-edit.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
-      "sha256": "9698ab873f58e26322fee770f6d44a8404271810758775664f846a88269ba436"
+      "sha256": "46a076812097dec55ca3753a6ca531f0b8deaf779412669a9db2106d77a21e05"
     }
   ],
-  "sourceSha256": "93cf6f808fdf0cfec54fb0017f3dbb5dd341a4bbbf3270bfdc0d09bd51333f33"
+  "sourceSha256": "e816f672bce3bb3e59eaf6fceebeaa543294166d7b20e0be1460744c9cfc075e"
 }

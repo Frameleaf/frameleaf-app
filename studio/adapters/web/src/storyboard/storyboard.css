@@ -16,6 +16,8 @@ body:has(.fl-story) {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  /* Nothing here may slide the whole page sideways, also not a focused card. */
+  overflow: clip;
   font-size: 15px;
 }
 .fl-story :focus-visible {
@@ -749,6 +751,13 @@ span.fl-story-hint {
   }
   span.fl-story-hint {
     max-width: calc(100vw - 180px);
+  }
+  .fl-story-play {
+    gap: 2px;
+  }
+  .fl-story-play button[data-slot],
+  .fl-story-play > .fl-pill:not(.fl-story-play-main) {
+    padding: 0;
   }
   .fl-story-panel {
     position: absolute;

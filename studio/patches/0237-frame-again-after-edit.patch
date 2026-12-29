@@ -1,16 +1,28 @@
 diff --git a/src/features/preview/hooks/use-preview-render-pump-controller.ts b/src/features/preview/hooks/use-preview-render-pump-controller.ts
 --- a/src/features/preview/hooks/use-preview-render-pump-controller.ts
 +++ b/src/features/preview/hooks/use-preview-render-pump-controller.ts
-@@ -3082,6 +3082,12 @@
-     ) {
-       clearTransitionPlaybackSession()
+@@ -1406,6 +1406,11 @@
+         ) {
+           return
+         }
++        // There is one place for a request, and the frame on screen comes first.
++        if (scrubRequestedFrameRef.current !== null) {
++          initialLookaheadTimeoutIdRef.current = setTimeout(queueLookahead, 120)
++          return
++        }
+ 
+         const lookaheadFrame = pausedAtFrame + 1
+         if (
+@@ -3084,6 +3089,12 @@
        hideAllOverlays()
-+    }
-+
+     }
+ 
 +    // An edit replaces this pump, and the effects that ask for its frame again run before this one,
 +    // while the way to ask is still disconnected. What they asked for is drawn now.
 +    if (scrubRequestedFrameRef.current !== null && showFastScrubOverlayRef.current) {
 +      void pumpRenderLoop()
-     }
- 
++    }
++
      return () => {
+       effectDisposed = true
+       resetReversePlaybackWindow()
