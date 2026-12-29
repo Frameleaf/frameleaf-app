@@ -218,7 +218,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
     { name: 'frameleaf_access_pin_yours', words: 'frameleaf_cc_words_pin' },
     ...named('frameleaf_access_relock_label'),
   ],
-  'suppressed-content': named('frameleaf_locked_rules_whose', 'frameleaf_locked_rules_scope'),
+  'suppressed-content': [
+    { name: 'frameleaf_locked_rules_whose', words: 'frameleaf_cc_words_hide_people' },
+    ...named('frameleaf_locked_rules_scope'),
+  ],
   'locked-encryption': named('frameleaf_le_passphrase', 'frameleaf_le_again_label'),
   // Users, Libraries and the Trash
   accounts: [

@@ -243,7 +243,12 @@ const elsewhere = [
 
 /** The real choice, as the switch in Settings makes it; the account's save never answers here. */
 const setLook = (v2: boolean) => void look.set({ design: v2 ? LookDesign.V2 : LookDesign.Classic });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+/** A watermark's preview says that it is on its way; how long that takes is not what these pages are compared for. */
+const loading = ['frameleaf_photography_wm_rendering', 'frameleaf_photography_wm_preparing_preview'];
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await waitFor(() => expect(loading.filter((key) => shown().has(key))).toEqual([]), { timeout: 10_000 });
+};
 
 /** Walks today's rail and tabs, or 2.0's sidebar and steps, and gathers the messages of each page. */
 const walk = async (v2: boolean) => {

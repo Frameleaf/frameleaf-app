@@ -126,7 +126,7 @@
     <p id="{fieldId}-private">{$t('frameleaf_work_note_private')}</p>
   {/if}
   {#if failed}
-    <div class="fl-scope">
+    <div class="fl-scope" {@attach (node) => node.scrollIntoView?.({ block: 'nearest' })}>
       <InlineError
         compact
         message={$t(failed === 'save' ? 'frameleaf_boards_note_failed' : 'frameleaf_item_details_unavailable')}

@@ -1664,7 +1664,13 @@
   {#if iconOnly}
     <nav class="fl-section" aria-label={$t('frameleaf_creators_areas')}>
       {@render railLink($t('frameleaf_creators_items'), mdiViewGridOutline, withBase('/pro'), !creatorsArea, false)}
-      {@render railLink($t('frameleaf_creators_title'), mdiAccountGroupOutline, creatorsHref(), creatorsArea, false)}
+      {@render railLink(
+        $t('frameleaf_creators_title'),
+        mdiAccountGroupOutline,
+        creatorsHref(),
+        creatorsArea && (!two || (!creatorsWhere.creator && creatorsWhere.view === 'home')),
+        false,
+      )}
     </nav>
     <div class="fl-heading fl-heading-rule" aria-hidden="true"></div>
   {:else}
@@ -1739,24 +1745,27 @@
   {@const subscriptions = !creatorsWhere.creator && creatorsWhere.view === 'subscriptions'}
   {@const downloads = !creatorsWhere.creator && creatorsWhere.view === 'downloads'}
   <nav class="fl-section" aria-label={$t('frameleaf_creators_title')}>
-    <a
-      href={creatorsHref()}
-      class="fl-link"
-      class:fl-current={home}
-      aria-current={home ? 'page' : undefined}
-      title={iconOnly ? $t('frameleaf_creators_home') : undefined}
-      aria-label={iconOnly ? $t('frameleaf_creators_home') : undefined}
-    >
-      <Icon icon={mdiHomeOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
-      {#if !iconOnly}
-        <span class="fl-label">{$t('frameleaf_creators_home')}</span>
-        {#if creatorsStore.newCount > 0}
-          <small class="fl-count"
-            >{$t('frameleaf_creators_new_count', { values: { count: creatorsStore.newCount } })}</small
-          >
+    <!-- 2.0 has this page once: folded, it is the icon of Creators above -->
+    {#if !two}
+      <a
+        href={creatorsHref()}
+        class="fl-link"
+        class:fl-current={home}
+        aria-current={home ? 'page' : undefined}
+        title={iconOnly ? $t('frameleaf_creators_home') : undefined}
+        aria-label={iconOnly ? $t('frameleaf_creators_home') : undefined}
+      >
+        <Icon icon={mdiHomeOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
+        {#if !iconOnly}
+          <span class="fl-label">{$t('frameleaf_creators_home')}</span>
+          {#if creatorsStore.newCount > 0}
+            <small class="fl-count"
+              >{$t('frameleaf_creators_new_count', { values: { count: creatorsStore.newCount } })}</small
+            >
+          {/if}
         {/if}
-      {/if}
-    </a>
+      </a>
+    {/if}
     <a
       href={creatorsHref({ view: 'subscriptions' })}
       class="fl-link"

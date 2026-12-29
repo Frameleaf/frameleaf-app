@@ -2,12 +2,15 @@
 const WORDS: readonly [RegExp, string][] = [
   [/(c)olour/gi, 'olor'],
   [/(f)avourit/gi, 'avorit'],
-  [/(c)ancelled/gi, 'anceled'],
   [/\b(c)entred\b/gi, 'entered'],
   [/\b(c)entre\b/gi, 'enter'],
   [/\b(g)rey\b/gi, 'ray'],
-  [/(s)tabilis/gi, 'tabiliz'],
-  [/(a)nalys(?=e[ds]?\b|ing\b)/gi, 'nalyz'],
+  [/\b(l)icence/gi, 'icense'],
+  [/\b(e)nrol(?!l)/gi, 'nroll'],
+  [/(recogn|organ|personal|color|stabil|minim|optim|custom|categor|synchron)is(?=e|ing|ation)/gi, 'iz'],
+  [/(anal)ys(?=e\b|ed|ing)/gi, 'yz'],
+  [/(cance|labe|mode)ll(?=ed|ing)/gi, 'l'],
+  [/(neighb)our/gi, 'or'],
 ];
 
 export const american = (text: string) => {

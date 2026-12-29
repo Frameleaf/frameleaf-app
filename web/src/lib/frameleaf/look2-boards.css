@@ -523,9 +523,6 @@ html[data-fl-boards-rail] .fl2-bd-tree .fl-branch.fl-branch {
     flex: 0 1 auto;
   }
 }
-[data-look='2'][data-view='everyday'] .fl-creators .cr-head h1 {
-  font-size: clamp(40px, 4.2vw, 56px);
-}
 
 @media (max-width: 700px) {
   [data-look='2'] .fl-creators :is(.cr-head, .cr-channel) h1 {

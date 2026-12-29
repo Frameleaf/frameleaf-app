@@ -349,7 +349,7 @@
 
 <KitPage>
   {#if isAdmin}
-    <div class="whose">
+    <div class="whose" data-filter>
       <label>
         <span>{$t('frameleaf_ledger_whose_label')}</span>
         <Select

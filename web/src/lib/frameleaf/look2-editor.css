@@ -609,7 +609,7 @@
 /* "Synced to 3 photos" and other messages stand above the strip and its Sync button. */
 @media (min-width: 701px) {
   .fl2-has-strip .fl-toast-panel:not(.hidden) {
-    bottom: calc(var(--fl-space-16) * 2);
+    bottom: calc(var(--fl2-strip-height) + var(--fl-space-2));
   }
 }
 @media (hover: none) {

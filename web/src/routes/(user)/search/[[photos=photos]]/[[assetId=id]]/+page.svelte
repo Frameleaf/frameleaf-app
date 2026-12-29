@@ -326,8 +326,14 @@
     const before = session.assets.length;
     session.removeAssets(assetIds);
     const removed = before - session.assets.length;
-    if (filterOnlyCount && removed > 0) {
+    if (removed === 0) {
+      return;
+    }
+    if (filterOnlyCount) {
       filterOnlyCount = { ...filterOnlyCount, total: Math.max(0, filterOnlyCount.total - removed) };
+    } else {
+      // The number on its way may still count them.
+      countAgain++;
     }
   };
   const selectLoadedResults = () => librarySession.selectAll(assets.map((item) => item.id));
@@ -613,9 +619,11 @@
   let picking = $state(false);
   let filterSection = $state<DiscoveryFilterSection>();
   let filterOnlyCount = $state.raw<PaletteCount | null>(null);
+  let countAgain = $state(0);
 
   // How many match, before every page of them is loaded.
   $effect(() => {
+    void countAgain;
     filterOnlyCount = null;
     if (!look.isV2 || !discovery || everywhere || discovery.mode === 'speech') {
       return;

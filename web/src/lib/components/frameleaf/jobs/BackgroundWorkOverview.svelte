@@ -51,7 +51,8 @@
     mdiShieldCheckOutline,
     mdiTagTextOutline,
   } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   export type OverviewTask = 'descriptions' | 'smart-albums' | 'damage' | 'count' | 'more';
 

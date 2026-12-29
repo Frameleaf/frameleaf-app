@@ -22,7 +22,7 @@
   import { ocrManager } from '$lib/stores/ocr.svelte';
   import { SlideshowLook, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
   import { handlePromiseError } from '$lib/utils';
-  import { canCopyImageToClipboard, copyImageToClipboard } from '$lib/utils/asset-utils';
+  import { canCopyImageToClipboard, copyImageRefusal, copyImageToClipboard } from '$lib/utils/asset-utils';
   import { getNaturalSize, scaleToFit, type Size } from '$lib/utils/container-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { getOcrBoundingBoxes } from '$lib/utils/ocr-utils';
@@ -170,7 +170,7 @@
       return;
     }
     if (!canCopyImageToClipboard()) {
-      toastManager.info($t('errors.unable_to_copy_to_clipboard'));
+      toastManager.info($t(copyImageRefusal()));
       return;
     }
 

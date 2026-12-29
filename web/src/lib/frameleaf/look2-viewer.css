@@ -216,6 +216,46 @@
     font-size: var(--fl-font-callout);
     font-weight: 550;
   }
+
+  .fl-fold > section[data-testid='camera-identification'] {
+    padding-block-end: 0;
+  }
+  /* The camera's two parts open like the folds around them. */
+  [data-testid='camera-identification'] summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 36px;
+    color: var(--fl-text);
+    font-size: var(--fl-font-small);
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &::after {
+      content: '';
+      width: 7px;
+      height: 7px;
+      margin-inline: var(--fl-space-1);
+      translate: 0 -2px;
+      border: solid var(--fl-muted);
+      border-width: 0 1.5px 1.5px 0;
+      rotate: 45deg;
+    }
+  }
+  [data-testid='camera-identification'] details[open] > summary::after {
+    translate: 0 2px;
+    rotate: 225deg;
+  }
+  .local-description button {
+    min-height: var(--fl-control-height);
+    padding: 0 var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-raised);
+    font-size: var(--fl-font-small);
+  }
 }
 
 :root[data-look='2'][data-view='everyday'] #frameleaf-asset-viewer .fl-viewer-title strong {

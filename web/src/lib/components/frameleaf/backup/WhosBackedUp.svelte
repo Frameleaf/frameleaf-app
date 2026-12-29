@@ -24,7 +24,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAccountOutline, mdiChevronRight } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
 
   let coverage = $state<CloudBackupCoverageResponseDto | null>(null);
   let failed = $state(false);

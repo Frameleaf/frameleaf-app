@@ -466,6 +466,11 @@
     list.push(...sorted(flat).map((item) => ({ item, depth: 0 })));
     return list;
   });
+  /** A cover can be replaced, so each picture shows or hides itself anew. */
+  const showPicture = (image: HTMLImageElement, shown: boolean) => {
+    image.toggleAttribute('data-shown', shown);
+    image.style.visibility = shown ? '' : 'hidden';
+  };
   const sortBy = (sort: AtlasSort) =>
     patch({ sort, ascending: $atlasView.sort === sort ? !$atlasView.ascending : sort === 'name' });
 </script>
@@ -476,8 +481,8 @@
       src={getAssetMediaUrl({ id: item.coverId, size })}
       alt=""
       loading="lazy"
-      onload={({ currentTarget }) => ((currentTarget as HTMLImageElement).dataset.shown = '')}
-      onerror={({ currentTarget }) => ((currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+      onload={({ currentTarget }) => showPicture(currentTarget as HTMLImageElement, true)}
+      onerror={({ currentTarget }) => showPicture(currentTarget as HTMLImageElement, false)}
     />
   {:else}
     <span class="fl2-al-blank"><Icon icon={mdiMapMarkerOutline} size="28" /></span>

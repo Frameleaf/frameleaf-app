@@ -489,3 +489,8 @@
     grid-column: 2;
   }
 }
+
+/* The facts under a storage bar are not part of the bar. */
+:root[data-look='2'] .kit-meter + .kit-facts {
+  margin-top: var(--fl-space-4);
+}

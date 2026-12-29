@@ -41,7 +41,8 @@
     mdiWalletOutline,
   } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
 
   onMount(() => cloudManager.listen());
 

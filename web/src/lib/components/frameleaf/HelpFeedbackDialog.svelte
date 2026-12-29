@@ -28,7 +28,8 @@
     mdiLightbulbOnOutline,
     mdiOpenInNew,
   } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
 
   type Props = {
     onClose: () => void;

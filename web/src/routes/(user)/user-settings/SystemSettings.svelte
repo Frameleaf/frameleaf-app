@@ -79,7 +79,8 @@
     mdiWrench,
   } from '@mdi/js';
   import { onMount, type Snippet } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
   import LibrariesArea from '$lib/components/frameleaf/LibrariesArea.svelte';
   import SettingsHost from '$lib/components/frameleaf/settings/SettingsHost.svelte';
   import type { SettingsHostSection } from '$lib/frameleaf/settings-areas';

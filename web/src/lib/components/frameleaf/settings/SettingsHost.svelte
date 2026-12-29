@@ -146,6 +146,7 @@
     mdiHarddisk,
     mdiHistory,
     mdiImageSearchOutline,
+    mdiKeyboardOutline,
     mdiMagnify,
     mdiTrayArrowDown,
     mdiMovieOpenOutline,
@@ -156,7 +157,8 @@
     mdiRobotOutline,
   } from '@mdi/js';
   import { tick, untrack, type Snippet } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
 
   let {
     sections: given,
@@ -753,6 +755,17 @@
     });
   });
 
+  /** The list of keyboard shortcuts is no page of its own, so 2.0's search opens the list itself. */
+  const foundShortcuts = $derived(
+    !!two &&
+      query.trim().length > 2 &&
+      [$t('keyboard_shortcuts'), 'keyboard shortcuts'].some((words) =>
+        words.toLowerCase().includes(query.trim().toLowerCase()),
+      ),
+  );
+  let shortcutsOpen = $state(false);
+  const foundCount = $derived(results.length + (foundShortcuts ? 1 : 0));
+
   // FL-2244: "No settings found" suggests only words that find a page for this account.
   const searchHint = $derived.by(() => {
     if (!query.trim() || results.length > 0) {
@@ -991,6 +1004,27 @@
   const pageKey = $derived(
     `${isHome ? 'home' : addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
   );
+  /**
+   * The page something was typed or chosen on. Most forms keep that to themselves until it is saved, and still lose it
+   * when another page is opened.
+   */
+  let touchedPage = $state<string>();
+  $effect(() => {
+    void pageKey;
+    touchedPage = undefined;
+  });
+  /** Marks the page for what somebody could lose: not for a search or a filter, which only narrow a list. */
+  const touch = ({ target, type }: Event) => {
+    const on = target as Element;
+    if (
+      !on.closest('[type="search"],[data-filter]') &&
+      (type !== 'click' || on.closest('[role="switch"],[role="radio"],[aria-pressed]'))
+    ) {
+      touchedPage = pageKey;
+    }
+  };
+  /** Never a tool: some decide about photos on keys pressed anywhere. */
+  const keepsPage = $derived(addressArea !== 'utilities' && (ownPreferencesPending.dirty || touchedPage === pageKey));
   const scrollKey = $derived(
     `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}:${two && selectedKey === 'computers' ? page.url.searchParams.get('view') : ''}`,
   );
@@ -1074,7 +1108,7 @@
   let resultList = $state<HTMLElement>();
   const resultButtons = () => [...(resultList?.querySelectorAll<HTMLElement>('button') ?? [])];
   const onSearchKeydown = (event: KeyboardEvent) => {
-    if (!searching || results.length === 0) {
+    if (!searching || foundCount === 0) {
       return;
     }
     if (event.key === 'ArrowDown') {
@@ -1082,7 +1116,11 @@
       resultButtons()[0]?.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      void openResult(results[0]);
+      if (results.length > 0) {
+        void openResult(results[0]);
+      } else {
+        shortcutsOpen = true;
+      }
     }
   };
   const onResultsKeydown = (event: KeyboardEvent) => {
@@ -1296,7 +1334,7 @@
             type="search"
             aria-label={$t('frameleaf_settings_search_label')}
             placeholder={$t('frameleaf_cc_search')}
-            aria-controls={searching && results.length > 0 ? 'settings-search-results' : undefined}
+            aria-controls={searching && foundCount > 0 ? 'settings-search-results' : undefined}
             bind:value={query}
             onkeydown={onSearchKeydown}
           />
@@ -1311,9 +1349,9 @@
         <header class="cc-page-heading" class:fl2-head={place}>
           {#if !two}<SettingsOverline>{$t('frameleaf_cc_search_overline')}</SettingsOverline>{/if}
           <h1>{$t('frameleaf_cc_search_title')}</h1>
-          <p>{$t('frameleaf_settings_search_results', { values: { count: results.length } })}</p>
+          <p>{$t('frameleaf_settings_search_results', { values: { count: foundCount } })}</p>
         </header>
-        {#if results.length > 0}
+        {#if foundCount > 0}
           <!-- svelte-ignore a11y_no_static_element_interactions (arrow keys walk the result buttons inside) -->
           <div
             class="cc-search-results"
@@ -1332,6 +1370,16 @@
                 <Icon icon={mdiChevronRight} size="1.125rem" aria-hidden />
               </button>
             {/each}
+            {#if foundShortcuts}
+              <button type="button" aria-haspopup="dialog" onclick={() => (shortcutsOpen = true)}>
+                <Icon icon={mdiKeyboardOutline} size="1.25em" aria-hidden />
+                <span>
+                  <small>{$t('frameleaf_help_panel_open')}</small>
+                  <strong>{$headingName($t('keyboard_shortcuts'))}</strong>
+                </span>
+                <Icon icon={mdiChevronRight} size="1.125rem" aria-hidden />
+              </button>
+            {/if}
           </div>
         {:else}
           <EmptyState
@@ -1352,11 +1400,20 @@
           <p class="cc-subtle">{$t('frameleaf_cc_library_scope_note', { values: { name: libraryScopeOwner } })}</p>
         {/if}
       {/if}
-      <!-- A page with changes of its own stays while searching, out of sight and reach, so they are not lost. Other
-        pages go: some act on keys pressed anywhere. -->
-      {#if !searching || ownPreferencesPending.dirty}
+      <!-- A page somebody has changed something on stays while searching, out of sight and reach, so nothing is lost.
+        Other pages go, and so does every tool. -->
+      {#if !searching || keepsPage}
         {#key pageKey}
-          <div class="cc-page" hidden={searching} inert={searching} in:reveal>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div
+            class="cc-page"
+            hidden={searching}
+            inert={searching}
+            oninput={touch}
+            onchange={touch}
+            onclick={touch}
+            in:reveal
+          >
             {#if area === 'analytics'}
               <!-- As in the template, Library analytics carries its own heading instead of the area's. -->
               <Lazy load={loadAnalytics} props={{ initialScopes: scopes.length > 0 ? scopes : undefined }} />
@@ -1512,6 +1569,12 @@
   <!-- No placeholder: the tour draws nothing until it has something to show. -->
   {#await loadCloudTour() then { default: CloudTourHost }}
     <CloudTourHost {navigate} onNotice={(text: string) => (tourNotice = text)} />
+  {/await}
+{/if}
+
+{#if shortcutsOpen}
+  {#await import('$lib/components/frameleaf/ShortcutsHelp.svelte') then { default: ShortcutsHelp }}
+    <ShortcutsHelp onClose={() => (shortcutsOpen = false)} />
   {/await}
 {/if}
 

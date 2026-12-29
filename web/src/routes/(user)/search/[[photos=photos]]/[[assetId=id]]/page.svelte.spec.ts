@@ -961,4 +961,20 @@ describe('2.0 counting a search by filters alone (FL-2499)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Trash the first result' }));
     await waitFor(() => expect(bar).toHaveTextContent('39'));
   });
+
+  it('asks for the number again when something left the results before it arrived', async () => {
+    vi.mocked(searchAssets).mockResolvedValue(result(['a', 'b', 'c'], 'next'));
+    let first!: (count: { total: number; capped: boolean }) => void;
+    paletteCount.load = vi
+      .fn()
+      .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+      .mockResolvedValue({ total: 39, capped: false });
+    const query = { ...emptyDiscoveryQuery(), filter: { isFavorite: { eq: true } } };
+    state.url = new URL(discoveryUrl(query), 'http://localhost');
+    const { container } = render(SearchPage);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Trash the first result' }));
+    first({ total: 40, capped: false });
+    await waitFor(() => expect(container.querySelector('.search-status')).toHaveTextContent('39'));
+    expect(container.querySelector('.search-status')).not.toHaveTextContent('40');
+  });
 });

@@ -318,6 +318,7 @@ describe('settings in Frameleaf 2.0', () => {
     "LockedEncryptionPage.svelte | view === 'advanced' ?": "a step of that page, not the app's view",
     'Overview.svelte | pages && !failed && (attention || !loading)':
       'the closed group that holds what Advanced lists openly',
+    'Overview.svelte | look.isV2 ?': 'the same months, written as names in 2.0',
     'PreferencesLanding.svelte | look.isV2 ?': '"Look and Tools": Everyday is the name of a view in 2.0',
     "RenderWorkersSection.svelte | part === 'all'": 'drawn in parts by ComputersSection in every look',
     "RenderWorkersSection.svelte | part === 'all' || part === 'helpers' ?":

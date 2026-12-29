@@ -1,4 +1,12 @@
-import { copyImageToClipboard } from './asset-utils';
+import { copyImageRefusal, copyImageToClipboard } from './asset-utils';
+
+it('says that https is missing only where it is', () => {
+  vi.stubGlobal('isSecureContext', true);
+  expect(copyImageRefusal()).toBe('frameleaf_copy_picture_unsupported');
+  vi.stubGlobal('isSecureContext', false);
+  expect(copyImageRefusal()).toBe('errors.unable_to_copy_to_clipboard');
+  vi.unstubAllGlobals();
+});
 
 describe('copyImageToClipboard', () => {
   let callback: BlobCallback;

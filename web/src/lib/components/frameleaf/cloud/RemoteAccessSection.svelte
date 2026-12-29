@@ -62,7 +62,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiContentCopy, mdiSpeedometerSlow, mdiWebCheck, mdiWebClock, mdiWebOff } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   type Setting = 'allowOriginalsOverRelay' | 'allowPasswordOverRelay';
 
