@@ -19,7 +19,7 @@ const files = new Map(
 
 /** Names such a message: by its key, or by the start and the end of one put together. */
 const holds = (text: string) =>
-  [...text.matchAll(/['"`]([\w.$-]+(?:\$\{[^}]*\}[\w.-]*)*)['"`]/g)].some(([, name]) => {
+  text.matchAll(/['"`]([\w.$-]+(?:\$\{[^}]*\}[\w.-]*)*)['"`]/g).some(([, name]) => {
     if (!name.includes('${')) {
       return isBritish.has(name);
     }
@@ -36,7 +36,7 @@ const importsOf = (file: string, text: string) =>
         ? (names?.split(',') ?? [whole ?? '*'])
             .map((name) => name.trim())
             .filter((name) => name && !name.startsWith('type '))
-            .map((name) => ({ from: found, name: name.split(' as ')[0], as: name.split(' as ').at(-1)! }))
+            .map((name) => ({ from: found, name: name.split(' as ', 1)[0], as: name.split(' as ').at(-1)! }))
         : [];
     },
   );
