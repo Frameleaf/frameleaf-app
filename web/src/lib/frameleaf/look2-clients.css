@@ -1,0 +1,412 @@
+/*
+ * Clients in Frameleaf 2.0 (FL-2494), over the classic pages' own styles (photography/workspace.css): one design in
+ * Everyday and Advanced. Loaded with look2-clients.ts, and `.fl2-clients` is set by PhotographyWorkspace.svelte only in
+ * 2.0, so the classic look is never touched. What a client sees keeps its own design (photography/gallery.css).
+ */
+
+/* ---- Sidebar ---- */
+.fl2-cl-side {
+  display: flex;
+  flex: 0 0 var(--fl-rail-width);
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--fl-space-half) 0 var(--fl-space-4);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+
+  nav {
+    display: grid;
+  }
+  .phw-studio-brand {
+    gap: var(--fl-space-2h);
+    padding: var(--fl-space-3) var(--fl-space-6);
+  }
+  .phw-studio-brand strong {
+    font-size: var(--fl-font-size);
+    font-weight: 650;
+  }
+  .phw-studio-brand > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .phw-brand-mark {
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+    background: var(--fl-raised);
+  }
+}
+.fl2-cl-switch {
+  display: flex;
+  padding: 0 var(--fl-space-3) var(--fl-space-1) var(--fl-space-4);
+}
+.fl2-cl-link {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--fl-space-2h);
+  min-height: 34px;
+  margin-inline: var(--fl-space-3);
+  padding: var(--fl-space-1) var(--fl-space-3);
+  border-radius: var(--fl-shape-button);
+  color: var(--fl-text);
+  font-size: var(--fl-font-size);
+  font-weight: 500;
+  text-align: start;
+  text-decoration: none;
+
+  > svg {
+    flex: none;
+    color: var(--fl-muted);
+  }
+}
+.fl2-cl-link:not(:disabled, [aria-current='page']):hover {
+  background: var(--fl-raised);
+}
+.fl2-cl-link[aria-current='page'] {
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+  font-weight: 600;
+
+  > svg {
+    color: inherit;
+  }
+}
+.fl2-cl-group {
+  margin: var(--fl-space-2h) 0 0;
+  padding: var(--fl-space-1h) var(--fl-space-6) var(--fl-space-half);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+  font-weight: 600;
+}
+.fl2-cl-local {
+  margin: var(--fl-space-3) var(--fl-space-6) 0;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+}
+
+/* ---- The top of a page and of a shoot ---- */
+:root[data-look='2'] .fl2-clients .phw-header {
+  align-items: flex-end;
+  padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-4h);
+  border-bottom: 0;
+  background: none;
+}
+:root[data-look='2'] .fl2-clients :is(.phw-header, .fl2-cl-title) h1 {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+:root[data-look='2'] .fl2-clients :is(.phw-header, .fl2-cl-title) p {
+  margin: var(--fl-space-1h) 0 0;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-size);
+}
+.fl2-cl-shoot {
+  margin-bottom: var(--fl-space-4);
+}
+.fl2-cl-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+  min-height: 32px;
+  margin-bottom: var(--fl-space-1);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-size);
+}
+.fl2-cl-back:not(:disabled):hover {
+  color: var(--fl-text);
+}
+.fl2-cl-title {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--fl-space-3);
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1h);
+  }
+  h1 > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+/* The chevron is the picture of the real list of shoots, which lies over it. */
+.fl2-cl-pick {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--fl-shape-choice);
+  color: var(--fl-muted);
+}
+.fl2-cl-pick:hover {
+  background: var(--fl-raised);
+}
+.fl2-cl-pick:focus-within {
+  outline: var(--fl-focus-ring);
+}
+:root[data-look='2'] .fl2-cl-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  cursor: pointer;
+  font-size: 16px;
+  opacity: 0;
+}
+.fl2-cl-next {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3h);
+  width: min(100%, 460px);
+  margin: var(--fl-space-4h) 0 var(--fl-space-2);
+  padding: var(--fl-space-3) var(--fl-space-4);
+  border-radius: var(--fl-shape-card);
+  background: var(--fl-raised);
+  text-align: start;
+
+  > span {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  small {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+  strong {
+    font-weight: 600;
+  }
+  > svg {
+    flex: none;
+  }
+  > svg:first-child {
+    color: var(--fl-accent-strong);
+  }
+}
+.fl2-cl-next:not(:disabled):hover {
+  background: var(--fl-hover);
+}
+.fl2-cl-steps {
+  display: flex;
+  gap: var(--fl-space-6);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--fl-border);
+  scrollbar-width: none;
+
+  > button {
+    flex: none;
+    min-height: 44px;
+    color: var(--fl-muted);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  > button:not(:disabled):hover {
+    color: var(--fl-text);
+  }
+  > button[aria-current='page'] {
+    box-shadow: inset 0 -3px 0 var(--fl-accent);
+    color: var(--fl-text);
+  }
+}
+.fl2-cl-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fl-space-2);
+  margin-top: var(--fl-space-4);
+}
+.fl2-cl-lead {
+  margin: var(--fl-space-3) 0 0;
+  color: var(--fl-muted);
+}
+.fl2-cl-note {
+  margin: 0 0 var(--fl-space-4);
+  padding: var(--fl-space-3) var(--fl-space-4);
+  border-radius: var(--fl-shape-choice);
+  background: var(--fl-raised);
+}
+.fl2-cl-note[role='alert'] {
+  color: var(--fl-danger);
+}
+
+/* ---- The pages: filled cards without lines, leaf shapes, chips ---- */
+:root[data-look='2'] .fl2-clients {
+  --fl-radius-card: var(--fl-shape-card);
+  font-size: var(--fl-font-size);
+
+  .phw-scroll {
+    padding: var(--fl-space-2h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
+  }
+  .phw-header + .phw-scroll {
+    padding-top: 0;
+  }
+  .phd {
+    margin-inline: 0;
+  }
+  /* the pages about the business start where their heading does */
+  :is(.bookings, .inquiries, .links, .payments, .contracts, .invoices, .campaigns, .pb-store) {
+    margin: 0;
+    padding-inline: 0;
+  }
+  :is(
+    .phd-card,
+    .phw-inspector,
+    .phw-shoot-card,
+    .phw-photo,
+    .phw-brand-preview,
+    .phx-metrics,
+    .phx-action-list,
+    .phx-order-header
+  ) {
+    border-color: transparent;
+  }
+  :is(.phd-card, .phw-inspector) h3,
+  .phx-action-list h2 {
+    letter-spacing: -0.01em;
+  }
+  /* one without a heading after it is the heading */
+  .phx-eyebrow:not(:has(+ :is(h2, h3))) {
+    color: var(--fl-text);
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    text-transform: none;
+  }
+  .phw-gallery-cover-text p {
+    color: inherit;
+  }
+  .phw-tabs {
+    flex-wrap: wrap;
+    gap: var(--fl-space-2);
+    width: fit-content;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  :is(.phw-tabs, .fl2-cl-pages, .filters) > button {
+    min-height: 36px;
+    padding: 0 var(--fl-space-3h);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    box-shadow: none;
+    color: var(--fl-text);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  :is(.phw-tabs, .fl2-cl-pages, .filters) > button:not(:disabled, [aria-pressed='true']):hover {
+    background: var(--fl-hover);
+  }
+  :is(.phw-tabs, .fl2-cl-pages, .filters) > button[aria-pressed='true'] {
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+  }
+  .phw-tabs > button[aria-pressed='true'] small {
+    color: inherit;
+  }
+  .phw-search {
+    border-color: transparent;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-raised);
+  }
+  .phw-search:focus-within {
+    border-color: var(--fl-accent);
+  }
+  .fl-control:is(.default, .primary, .danger) {
+    border-radius: var(--fl-shape-chip);
+    box-shadow: none;
+  }
+  .fl-control.default {
+    border-color: transparent;
+    background: var(--fl-raised);
+  }
+  .fl-control.default:hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+}
+
+/* ---- Phones: the pages are one row that scrolls sideways, as in the classic look ---- */
+@media (max-width: 800px) {
+  :root[data-look='2'] .fl2-clients .phw-header {
+    flex-wrap: wrap;
+    gap: var(--fl-space-3);
+  }
+  .fl2-cl-title {
+    flex-wrap: wrap;
+
+    > div {
+      flex-basis: 100%;
+    }
+  }
+  :root[data-look='2'] .fl2-clients :is(.phw-header, .fl2-cl-title) h1 {
+    font-size: 30px;
+  }
+}
+@media (max-width: 600px) {
+  /* nothing in a page is wider than the phone */
+  :root[data-look='2'] .fl2-clients {
+    .sse-bar {
+      flex-wrap: wrap;
+    }
+    .phd-templates {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .bookings {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .fl2-cl-side {
+    flex: none;
+    padding: var(--fl-space-2) 0;
+    overflow: visible;
+
+    nav {
+      display: flex;
+      gap: var(--fl-space-1);
+      padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    nav > .fl2-cl-link {
+      min-height: 40px;
+      margin: 0;
+      background: var(--fl-raised);
+      white-space: nowrap;
+    }
+    nav > .fl2-cl-link[aria-current='page'] {
+      background: var(--fl-accent);
+    }
+    > .fl2-cl-link {
+      margin-inline: calc(var(--fl-gutter) - var(--fl-space-2));
+      padding-inline: 0;
+    }
+    :is(.fl2-cl-group, .phw-studio-brand, .fl2-cl-local, .fl2-cl-switch) {
+      display: none;
+    }
+  }
+  .fl2-cl-foot {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--fl-space-4);
+    padding-inline: calc(var(--fl-gutter) - var(--fl-space-2));
+
+    > .fl2-cl-link {
+      margin: 0;
+      padding-inline: 0;
+      color: var(--fl-muted);
+      font-size: var(--fl-font-small);
+    }
+  }
+}
