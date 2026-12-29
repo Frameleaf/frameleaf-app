@@ -1,0 +1,49 @@
+diff --git a/src/features/editor/components/media-sidebar.tsx b/src/features/editor/components/media-sidebar.tsx
+--- a/src/features/editor/components/media-sidebar.tsx
++++ b/src/features/editor/components/media-sidebar.tsx
+@@ -753,6 +753,7 @@
+             return (
+               <button
+                 key={id}
++                data-rail={id}
+                 onClick={() => {
+                   if (isActive) {
+                     toggleLeftSidebar()
+diff --git a/src/features/editor/studio-layout.ts b/src/features/editor/studio-layout.ts
+--- a/src/features/editor/studio-layout.ts
++++ b/src/features/editor/studio-layout.ts
+@@ -19,3 +19,6 @@
+ }
+ 
+ export const useStudioLayout = (): ComponentType<StudioLayoutProps> | null => null
++
++/** More buttons for the timeline's toolbar, after its tool menu (FL-2496). */
++export const useStudioTimelineTools = (): ComponentType | null => null
+diff --git a/src/features/timeline/components/timeline-header.tsx b/src/features/timeline/components/timeline-header.tsx
+--- a/src/features/timeline/components/timeline-header.tsx
++++ b/src/features/timeline/components/timeline-header.tsx
+@@ -44,6 +44,7 @@
+ import { ZOOM_MIN, ZOOM_MAX, SLIP_SLIDE_TOOLS_ENABLED } from '../constants'
+ import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
+ import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
++import { useStudioTimelineTools } from '@/features/editor/studio-layout'
+ import { MicRecordControl } from './mic-record-control'
+ import { useProjectStore } from '@/features/timeline/deps/projects'
+ import { formatTimecodeCompact } from '@/shared/utils/time-utils'
+@@ -649,6 +650,7 @@
+ }: TimelineHeaderProps) {
+   const { t } = useTranslation()
+   const hotkeys = useResolvedHotkeys()
++  const StudioTools = useStudioTimelineTools()
+   const snapEnabled = useTimelineStore((s) => s.snapEnabled)
+   const toggleSnap = useTimelineStore((s) => s.toggleSnap)
+   const audioSkimmingEnabled = useTimelineStore((s) => s.audioSkimmingEnabled)
+@@ -742,6 +744,8 @@
+             <SlipSlideControls mode={activeTool} />
+           ) : null}
+ 
++          {StudioTools && <StudioTools />}
++
+           <Separator orientation="vertical" className="h-5" />
+ 
+           <Button

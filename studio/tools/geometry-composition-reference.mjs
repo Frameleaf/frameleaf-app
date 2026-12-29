@@ -142,7 +142,11 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2495 draws the frame again after an edit replaced the render pump, no composition or raster producer.
     sourceSha256 === 'b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a' ||
     // FL-2496 draws the paused preview frame again after the host replaces the media, no composition or raster producer.
-    sourceSha256 === '71a91ecbc007a2a9c48d2b07594a31794ae166ef55650f83e13ab7dcb6de8b78'
+    sourceSha256 === '71a91ecbc007a2a9c48d2b07594a31794ae166ef55650f83e13ab7dcb6de8b78' ||
+    // FL-2496: a place for the 2.0 look's timeline buttons, and names on the media rail, no composition or raster producer.
+    sourceSha256 === 'bca108ff220c0197df0f84ed9fe9ebf2cc553ad3aa0933f0264ff236732a229d' ||
+    // FL-2496: the missing media dialog says what happened instead of a text key, no composition or raster producer.
+    sourceSha256 === 'cec059b3a29aac09d8746b6eafd13ee8233f75b3aff76ff9d3ba450f2d16e134'
   )
     return {
       ...COMPOSITION_SOURCES,

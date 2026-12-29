@@ -1089,7 +1089,17 @@
       "path": "patches/0238-frame-again-after-media.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "8f369536663921a9935fb3807b3837db23dabee7bc7f11995b567682b8f82a28"
+    },
+    {
+      "path": "patches/0239-advanced-hooks.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "230a4e134fa41e27016a73df7e20db1504ce0af43ecb1ad148abbf6567e645d5"
+    },
+    {
+      "path": "patches/0240-missing-media-text.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0ed03f47c25a7d1f31e88b17043a42d2c7b0706834c63b92f26898e53d66af6a"
     }
   ],
-  "sourceSha256": "71a91ecbc007a2a9c48d2b07594a31794ae166ef55650f83e13ab7dcb6de8b78"
+  "sourceSha256": "cec059b3a29aac09d8746b6eafd13ee8233f75b3aff76ff9d3ba450f2d16e134"
 }
