@@ -115,6 +115,7 @@
     "messages/prints": 9985,
     "messages/rest": 45509,
     "messages/settings": 334734,
+    "messages/setup": 6400,
     "messages/studio": 16954
   },
   "raises": [
@@ -1058,6 +1059,15 @@
         "messages/settings": 43867,
         "messages/studio": 2490
       }
+    },
+    {
+      "added": 1,
+      "bytes": 0,
+      "date": "2026-12-29",
+      "raised": 0,
+      "reason": "FL-2497: the words of first-run setup and account setup get a message group of their own, so the core messages of every page lose them",
+      "removed": 0,
+      "routes": {}
     },
     {
       "added": 0,

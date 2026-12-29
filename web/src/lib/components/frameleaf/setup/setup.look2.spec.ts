@@ -77,6 +77,10 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
   });
 
   it.each(EVERY_STEP)('says and asks in the %s flow at %s all that the classic look does', async (flow, id) => {
+    if (id === 'ready') {
+      // the last button says why it waits until the hardware check has answered
+      sdkMock.getHardwareCheck.mockRejectedValue(new Error('unavailable'));
+    }
     await wear(LookDesign.Classic);
     const before = draw(flow, id);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -90,12 +94,9 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     const two = said(after.container);
     const everything = [...two.texts].join('\n').replaceAll(' and ', ' & ');
     const lost = [...classic.texts].filter((text) => !everything.includes(text.replaceAll(' and ', ' & ')));
-    // The welcome's one line became a heading and a sentence of its own; the counter is drawn as the bars.
-    const reworded = new Set([
-      en.frameleaf_setup_tagline_new.toLowerCase(),
-      en.frameleaf_setup_tagline_existing.toLowerCase(),
-    ]);
-    expect(lost.filter((text) => !reworded.has(text))).toEqual([]);
+    // The welcome's one line became a heading and a sentence of its own, and the bars carry no numbers.
+    const reworded = [en.frameleaf_setup_tagline_new, en.frameleaf_setup_tagline_existing].join(' ').toLowerCase();
+    expect(lost.filter((text) => !/^\d$/.test(text) && !(id === 'welcome' && reworded.includes(text)))).toEqual([]);
     expect(two.controls).toEqual(expect.arrayContaining(classic.controls));
   });
 
