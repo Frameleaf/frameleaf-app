@@ -62,8 +62,8 @@ Inferred matches display as **Inferred at** or **Likely showing** in asset detai
 With **Settings → Search & intelligence → Descriptions & tags → Suggest tags automatically** on, visual search also tags each photo with what it shows. These tags sit under `auto/`, such as `auto/beach`, so they stay apart from tags you add and tags from descriptions.
 
 - **How many tags** sets how sure a match must be and the most tags on one photo. **Fewer, surer** adds only the obvious ones, so many photos get none.
-- Only the labels closest to a photo's best match are kept. A photo is tagged with an animal only when the animal beats the people and scenery in it.
-- When a photo is processed again, automatic tags that no longer match are removed. The first start after upgrading to 1.4.14 also checks the automatic tags already in your library once, and removes the ones that no longer match. This works while automatic tags are turned off, but needs visual search on.
+- Only the labels closest to a photo's best match are kept. A photo is tagged with a wild animal only when that animal is a better match than people, groups and landscapes. A pet is kept beside people, and wins when a wild animal scores about the same.
+- When a photo is processed again, automatic tags that no longer match are removed. The first start after upgrading to 1.4.14 also checks the automatic tags already in your library once, and removes the ones that no longer match. This cannot be undone. It works while automatic tags are turned off, but needs visual search on.
 - Tags you added, and tags from descriptions, are never removed by this. If you add one of the built-in `auto/` tags to a photo yourself, it is treated as an automatic tag.
 
 ## Visual search model configuration

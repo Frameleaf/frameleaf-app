@@ -14,7 +14,7 @@ import {
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { FrameleafWorker, JobName, JobStatus, QueueName, SystemMetadataKey } from 'src/enum.js';
-import { advanceJobProgress, afterJobCommit, publishJobResult, queueExecution } from 'src/queue/context.js';
+import { advanceJobProgress, afterJobCommit, jobSignal, publishJobResult, queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -93,7 +93,10 @@ export class ZeroShotTaggingService extends BaseService {
       await publishJobResult(async () => {
         const { inserted, removed } = await read.publish(async () => {
           const removed = await this.removeOtherTags(assetId, ownerId, tags);
-          return { removed, inserted: await this.applyTags(assetId, ownerId, tags) };
+          const inserted = await this.applyTags(assetId, ownerId, tags);
+          // After both writes: a file read or sidecar write takes the photo's tags from this copy.
+          if (removed) await this.assetRepository.updateTagsForAssets([assetId]);
+          return { removed, inserted };
         });
         if (removed) await afterJobCommit(() => this.eventRepository.emit('AssetUntag', { assetId }));
         if (inserted) await afterJobCommit(() => this.eventRepository.emit('AssetTag', { assetId, userId: ownerId }));
@@ -128,9 +131,9 @@ export class ZeroShotTaggingService extends BaseService {
     }
 
     const read = await this.machineLearningRepository.captureClipRead();
-    const owners = new Set<string>();
     let vocabulary: Vocabulary | undefined;
     let assets = 0;
+    let deletedTags = 0;
     let afterAssetId: string | undefined;
     for (;;) {
       const page = await this.tagRepository.getTaggedEmbeddings(ALL_TAG_VALUES, afterAssetId, CLEANUP_PAGE_SIZE);
@@ -144,29 +147,34 @@ export class ZeroShotTaggingService extends BaseService {
         return JobStatus.Failed;
       }
 
-      const changed: string[] = [];
+      const owners = new Set<string>();
       for (const { assetId, ownerId, embedding } of page) {
+        jobSignal()?.throwIfAborted();
         const vector = parseEmbedding(embedding);
         if (!vector) {
           continue;
         }
         const tags = chooseTags(vector, vocabulary, machineLearning.clip);
-        if (await read.publish(() => this.removeOtherTags(assetId, ownerId, tags))) {
-          changed.push(assetId);
+        const removed = await read.publish(async () => {
+          if (!(await this.removeOtherTags(assetId, ownerId, tags))) return false;
+          await this.assetRepository.updateTagsForAssets([assetId]);
+          return true;
+        });
+        if (removed) {
+          // The removal is already committed and a retry will not find it again, so neither this event nor the work it
+          // queues may wait for the whole job to succeed.
+          await queueExecution.exit(() => this.eventRepository.emit('AssetUntag', { assetId }));
           owners.add(ownerId);
+          assets++;
         }
       }
-      for (const assetId of changed) {
-        await afterJobCommit(() => this.eventRepository.emit('AssetUntag', { assetId }));
+      for (const ownerId of owners) {
+        deletedTags += await this.tagRepository.deleteUnusedTagValues(ownerId, ALL_TAG_VALUES);
       }
-      assets += changed.length;
       advanceJobProgress(page.length);
     }
 
-    let deletedTags = 0;
-    for (const ownerId of owners) {
-      deletedTags += await this.tagRepository.deleteUnusedTagValues(ownerId, ALL_TAG_VALUES);
-    }
+    jobSignal()?.throwIfAborted();
     await this.systemMetadataRepository.set(SystemMetadataKey.AutomaticTagCleanup, {
       completedAt: new Date().toISOString(),
       assets,
@@ -181,15 +189,11 @@ export class ZeroShotTaggingService extends BaseService {
     return !!state?.completedAt;
   }
 
-  /** Takes every automatic tag but `tags` off a photo, and out of the tags a file read would bring back. */
+  /** Takes every automatic tag but `tags` off a photo. The caller refreshes the photo's stored copy of its tags. */
   private async removeOtherTags(assetId: string, ownerId: string, tags: string[]): Promise<boolean> {
     const keep = new Set(tags);
     const others = ALL_TAG_VALUES.filter((value) => !keep.has(value));
-    if (!(await this.tagRepository.removeAssetTagValues(assetId, ownerId, others))) {
-      return false;
-    }
-    await this.assetRepository.updateTagsForAssets([assetId]);
-    return true;
+    return !!(await this.tagRepository.removeAssetTagValues(assetId, ownerId, others));
   }
 
   private async getVocabularyEmbeddings(clip: SystemConfig['machineLearning']['clip']): Promise<Vocabulary> {
@@ -218,6 +222,8 @@ export class ZeroShotTaggingService extends BaseService {
         }
       }
       const promise = this.encodeVocabulary(clip, selection).then((encoded) => {
+        // An incomplete answer is not kept, so the next photo asks again.
+        if (!isComplete(encoded)) return encoded;
         if (QUEUE_VOCABULARY.size >= 16) QUEUE_VOCABULARY.clear();
         QUEUE_VOCABULARY.set(key, encoded);
         return encoded;
@@ -235,11 +241,16 @@ export class ZeroShotTaggingService extends BaseService {
     if (cached) {
       return cached;
     }
-    const promise = this.encodeVocabulary(clip).catch((error) => {
-      // Drop the failed promise so the next call retries.
-      VOCABULARY_CACHE.delete(cacheKey);
-      throw error;
-    });
+    const promise = this.encodeVocabulary(clip)
+      .then((encoded) => {
+        if (!isComplete(encoded)) VOCABULARY_CACHE.delete(cacheKey);
+        return encoded;
+      })
+      .catch((error) => {
+        // Drop the failed promise so the next call retries.
+        VOCABULARY_CACHE.delete(cacheKey);
+        throw error;
+      });
     VOCABULARY_CACHE.set(cacheKey, promise);
     return promise;
   }
@@ -280,8 +291,9 @@ export class ZeroShotTaggingService extends BaseService {
   }
 }
 
-/** A label with no vector would look like one that does not match, and its tags would be taken away. */
-const isComplete = ({ labels }: Vocabulary) => labels.length === CLIP_ZERO_SHOT_LABELS.length;
+/** A label with no vector would look like one that does not match, and lose its tags; people prompts guard animals. */
+const isComplete = ({ labels, people }: Vocabulary) =>
+  labels.length === CLIP_ZERO_SHOT_LABELS.length && people.length === CLIP_PEOPLE_PROMPTS.length;
 
 /** The tag values a photo with this embedding gets under the saved settings. */
 const chooseTags = (
@@ -323,6 +335,7 @@ export const pickLabels = (
   const best = (labels: ReadonlySet<string>) =>
     Math.max(-1, ...scores.filter(({ label }) => labels.has(label)).map(({ score }) => score));
   const animalBar = best(ANIMALS) - ANIMAL_MARGIN;
+  // Also when the pet itself is under the bar: a wild animal that close to a pet is a guess, so neither is tagged.
   const petIsLikely = best(PETS) >= animalBar;
   const rival = Math.max(peopleScore, best(ANIMAL_RIVALS));
 

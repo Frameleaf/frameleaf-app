@@ -1,6 +1,8 @@
 import { Kysely } from 'kysely';
 import { CLIP_ZERO_SHOT_PROMPT } from 'src/constants/clip-zero-shot-labels.js';
 import { JobName, JobStatus, SystemMetadataKey } from 'src/enum.js';
+import { queueExecution } from 'src/queue/context.js';
+import { QueueExecution } from 'src/queue/types.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
@@ -107,6 +109,40 @@ describe('automatic tag clean-up (FL-2507)', () => {
     await expect(sut.handleAutomaticTagCleanup()).resolves.toBe(JobStatus.Skipped);
     await sut.onBootstrap();
     expect(ctx.getMock(JobRepository).queue).not.toHaveBeenCalled();
+  });
+
+  it('announces each removal even when the job stops part way, and finishes on the next try', async () => {
+    const { sut, ctx } = setup();
+    const { user } = await ctx.newUser();
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      await ctx.get(SearchRepository).upsert(asset.id, axis(0));
+      await tag(ctx, user.id, asset.id, ['auto/beach', 'auto/lion']);
+      ids.push(asset.id);
+    }
+    const controller = new AbortController();
+    const emit = ctx.getMock(EventRepository).emit;
+    emit.mockImplementation(() => {
+      // outside the job, so what it queues is not thrown away with a failed attempt
+      expect(queueExecution.getStore()).toBeUndefined();
+      controller.abort(new Error('stopped'));
+      return Promise.resolve();
+    });
+    const run = (signal: AbortSignal) =>
+      queueExecution.run({ signal, progress: vi.fn(), progressUnits: 0 } as unknown as QueueExecution, () =>
+        sut.handleAutomaticTagCleanup(),
+      );
+
+    await expect(run(controller.signal)).rejects.toThrow('stopped');
+    expect(emit).toHaveBeenCalledOnce();
+    await expect(new SystemMetadataRepository(database).get(SystemMetadataKey.AutomaticTagCleanup)).resolves.toBeNull();
+
+    await expect(run(new AbortController().signal)).resolves.toBe(JobStatus.Success);
+    expect(emit.mock.calls.map(([, event]) => (event as { assetId: string }).assetId).toSorted()).toEqual(
+      ids.toSorted(),
+    );
+    for (const id of ids) expect(await assetTags(id)).toEqual(['auto/beach']);
   });
 
   it('is queued at the first start after the upgrade', async () => {
