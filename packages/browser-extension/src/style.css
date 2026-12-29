@@ -832,6 +832,17 @@ input[type="radio"] {
   display: flex;
   margin-top: 4px;
 }
+/* A warning is never a plain box: a flat tint and an edge. */
+.sign-in-notice.warn,
+.cut-warning {
+  --tint: var(--fl-warning);
+  border: 1px solid color-mix(in srgb, var(--tint) 45%, var(--fl-panel));
+  background: color-mix(in srgb, var(--tint) 18%, var(--fl-panel));
+}
+/* The text's dark amber would mix to a plain beige in the light theme. */
+html:not(.dark) :is(.sign-in-notice.warn, .cut-warning) {
+  --tint: #dd9a12;
+}
 .sign-in-notice.warn > .icon,
 .cut-warning > .icon {
   color: var(--fl-warning);
