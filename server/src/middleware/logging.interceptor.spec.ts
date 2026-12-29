@@ -225,6 +225,8 @@ describe('secret request body exclusion', () => {
     '/api/connect/uploads',
     '/api/connect/albums',
     '/api/connect/assets/asset/tags',
+    '/api/assets/:id/note',
+    '/ASSETS/00000000-0000-4000-8000-000000000001/NOTE/',
     '/api/mcp/assistant',
     '/API/MCP/ASSISTANT/',
     '/api/admin/cloud/backup/check',

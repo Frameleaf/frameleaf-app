@@ -172,6 +172,136 @@ describe(AssetService.name, () => {
     });
   });
 
+  describe('the owner’s private note (FL-2490)', () => {
+    const seed = async () => {
+      const { service, ctx } = createHarness();
+      const { user: owner } = await ctx.newUser();
+      const { user: other } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id });
+      await ctx.newExif({ assetId: asset.id, description: 'Lake' });
+      const auth = factory.auth({ user: owner });
+      return { service, ctx, owner, other, asset, auth };
+    };
+
+    it('is written, changed and removed by the owner, and is in no other answer', async () => {
+      const { service, asset, auth } = await seed();
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: '' });
+      await service.updateNote(auth, asset.id, { note: 'First' });
+      await service.updateNote(auth, asset.id, { note: 'Ask Nora' });
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: 'Ask Nora' });
+      expect(JSON.stringify(await service.get(auth, asset.id))).not.toContain('Ask Nora');
+      await service.updateNote(auth, asset.id, { note: ' \n' });
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: '' });
+    });
+
+    it('is closed to partners, album editors, shared links and strangers', async () => {
+      const { service, ctx, owner, other, asset, auth } = await seed();
+      await service.updateNote(auth, asset.id, { note: 'Ask Nora' });
+      const { user: stranger } = await ctx.newUser();
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: owner.id, sharedWithId: partner.id });
+      const { album } = await ctx.newAlbum({ ownerId: owner.id }, [asset.id]);
+      await ctx.newAlbumUser({ albumId: album.id, userId: other.id, role: AlbumUserRole.Editor });
+      const link = await ctx.get(SharedLinkRepository).create({
+        key: randomBytes(50),
+        type: SharedLinkType.Individual,
+        userId: owner.id,
+        allowUpload: true,
+        assetIds: [asset.id],
+      });
+      // a partner sees copies in their own library, which nothing gives the note, never the owner's item itself
+      const mayNotOpen = [factory.auth({ user: partner }), factory.auth({ user: stranger })];
+      const mayOpen = [factory.auth({ user: other }), factory.auth({ user: { id: owner.id }, sharedLink: link })];
+      for (const reader of mayOpen) {
+        expect(JSON.stringify(await service.get(reader, asset.id))).not.toContain('Ask Nora');
+      }
+      for (const reader of [...mayOpen, ...mayNotOpen]) {
+        await expect(service.getNote(reader, asset.id)).rejects.toThrow('no asset.update access');
+        await expect(service.updateNote(reader, asset.id, { note: 'Mine' })).rejects.toThrow('no asset.update access');
+      }
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: 'Ask Nora' });
+    });
+
+    it('opens on a Locked item only after the PIN', async () => {
+      const { service, ctx, owner, auth } = await seed();
+      const { asset } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked });
+      const open = factory.auth({ user: owner, session: { hasElevatedPermission: true } });
+      await service.updateNote(open, asset.id, { note: 'Ask Nora' });
+      await expect(service.getNote(open, asset.id)).resolves.toEqual({ note: 'Ask Nora' });
+      await expect(service.getNote(auth, asset.id)).rejects.toThrow('no asset.update access');
+      await expect(service.updateNote(auth, asset.id, { note: '' })).rejects.toThrow('no asset.update access');
+    });
+
+    it('goes along when an item’s details are copied, below the note the other one has', async () => {
+      const { service, ctx, owner, asset, auth } = await seed();
+      const { asset: target } = await ctx.newAsset({ ownerId: owner.id });
+      await service.updateNote(auth, asset.id, { note: 'Ask Nora' });
+      await service.updateNote(auth, target.id, { note: 'Print this' });
+      const copy = { sourceId: asset.id, targetId: target.id };
+      await service.copy(auth, copy);
+      await service.copy(auth, copy);
+      await expect(service.getNote(auth, target.id)).resolves.toEqual({ note: 'Print this\n\nAsk Nora' });
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: 'Ask Nora' });
+    });
+
+    it('is not overwritten from an older text', async () => {
+      const { service, asset, auth } = await seed();
+      const save = (from: string, note: string) => service.updateNote(auth, asset.id, { from, note });
+      const conflict = 'changed in the meantime';
+      await save('', 'One');
+      await expect(save('', 'Other')).rejects.toThrow(conflict);
+      await save('One', 'Two');
+      await save('One', 'Two'); // sent again: its answer was lost
+      await expect(save('One', 'Mine')).rejects.toThrow(conflict);
+      await expect(save('One', '')).rejects.toThrow(conflict);
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: 'Two' });
+      await save('Two', ' ');
+      await save('Two', '');
+      await expect(save('Two', 'Mine')).rejects.toThrow(conflict);
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: '' });
+    });
+
+    it('can be shortened, and only shortened, when merged notes made it longer than the limit', async () => {
+      const { service, ctx, asset, auth } = await seed();
+      const long = 'n'.repeat(150_000);
+      await expect(service.updateNote(auth, asset.id, { note: long })).rejects.toThrow('at most 100000');
+      await ctx.get(AssetRepository).setNote(asset.id, long);
+      await expect(service.updateNote(auth, asset.id, { note: `${long}n` })).rejects.toThrow('at most 100000');
+      await service.updateNote(auth, asset.id, { note: long.slice(1), from: long });
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: long.slice(1) });
+    });
+
+    it.each(['Locked', 'hidden by a Locked tag'])(
+      'refuses to copy anything from an item that is %s to one that opens without the PIN',
+      async (kind) => {
+        const { service, ctx, owner, asset } = await seed();
+        const visibility = kind === 'Locked' ? AssetVisibility.Locked : AssetVisibility.Timeline;
+        const { asset: source } = await ctx.newAsset({ ownerId: owner.id, visibility, isFavorite: true });
+        const { tag } = await ctx.newTag({ userId: owner.id, value: 'Private' });
+        if (kind !== 'Locked') {
+          await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [source.id] });
+          await ctx.database
+            .insertInto('user_metadata')
+            .values({
+              userId: owner.id,
+              key: UserMetadataKey.Preferences,
+              value: { privacy: { suppression: { tagIds: [tag.id], personIds: [], petIds: [], scope: 'owned' } } },
+            } as never)
+            .execute();
+        }
+        const open = factory.auth({ user: owner, session: { hasElevatedPermission: true } });
+        const copy = () => service.copy(open, { sourceId: source.id, targetId: asset.id });
+        await service.updateNote(open, source.id, { note: 'Ask Nora' });
+        await expect(copy()).rejects.toThrow('A Locked copy has a private note');
+        await expect(service.getNote(open, asset.id)).resolves.toEqual({ note: '' });
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: false });
+        await service.updateNote(open, source.id, { note: '' });
+        await copy();
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: true });
+      },
+    );
+  });
+
   describe('copying asset metadata and relations (copy)', () => {
     it('copies album memberships from the source asset to the target asset', async () => {
       const { service, ctx } = createHarness();

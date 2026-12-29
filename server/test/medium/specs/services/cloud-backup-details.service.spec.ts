@@ -1,7 +1,7 @@
 import { Kysely } from 'kysely';
 import { createHash, randomUUID } from 'node:crypto';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
-import { AlbumUserRole, AssetVisibility, JobName } from 'src/enum.js';
+import { AlbumUserRole, AssetVisibility, JobName, UserMetadataKey } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -479,11 +479,13 @@ describe(CloudBackupDetailsService.name, () => {
     await ctx.newExif({ assetId: asset.id, description: 'Edited later', rating: null });
     const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Summer' }, []);
     const current = (await index.getAssetDetails([asset.id])).get(asset.id)!;
+    expect(current.details).not.toHaveProperty('note');
     const backup = {
       ...current.details,
       isFavorite: true,
       visibility: 'archive' as const,
       rating: 5,
+      note: 'Ask Nora',
       description: 'Lake morning',
       tags: ['Trips/Lake'],
       albums: [{ id: album.id, name: 'Summer' }],
@@ -505,6 +507,7 @@ describe(CloudBackupDetailsService.name, () => {
       isFavorite: true,
       visibility: 'timeline',
       rating: 5,
+      note: 'Ask Nora',
       description: 'Edited later',
       tags: ['Trips/Lake'],
       albums: [{ id: album.id, name: 'Summer' }],
@@ -533,6 +536,50 @@ describe(CloudBackupDetailsService.name, () => {
         people: {},
       }),
     ).resolves.toBe(false);
+  });
+
+  // FL-2490: a note that needed the PIN never lands on an item that opens without it
+  it.each(['fill', 'replace'] as const)('puts a Locked item’s note back only behind the PIN (%s)', async (mode) => {
+    const { ctx, sut, index } = setup();
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { tag } = await ctx.newTag({ userId: user.id, value: 'Private' });
+    const assets = ctx.get(AssetRepository);
+    const suppression = { tagIds: [tag.id], personIds: [], petIds: [], scope: 'owned' };
+    await ctx.database
+      .insertInto('user_metadata')
+      .values({ userId: user.id, key: UserMetadataKey.Preferences, value: { privacy: { suppression } } } as never)
+      .execute();
+    await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [asset.id] });
+    await assets.setNote(asset.id, 'Ask Nora');
+    const read = async () => (await index.getAssetDetails([asset.id])).get(asset.id)!;
+    const { details: backup, record } = await read();
+    expect(backup).toMatchObject({ visibility: 'timeline', note: 'Ask Nora', noteLocked: true });
+
+    const clear = async () => {
+      await assets.setNote(asset.id, '');
+      await ctx.database.deleteFrom('tag_asset').where('assetId', '=', asset.id).execute();
+    };
+    const putBack = async (details: typeof backup) =>
+      sut.putBack({
+        assetId: asset.id,
+        ownerId: user.id,
+        type: record.type,
+        current: (await read()).details,
+        backup: details,
+        mode,
+        people: {},
+      });
+    await clear();
+    await putBack({ ...backup, tags: [] });
+    await expect(assets.getNote(asset.id)).resolves.toBe('');
+    // the tag that hides it comes back with it
+    await putBack(backup);
+    await expect(assets.getNote(asset.id)).resolves.toBe('Ask Nora');
+
+    await clear();
+    await putBack({ ...backup, noteLocked: undefined, visibility: 'locked', tags: [] });
+    await expect(assets.getNote(asset.id)).resolves.toBe(mode === 'replace' ? 'Ask Nora' : '');
   });
 
   it('adds the members an album lost back to it', async () => {

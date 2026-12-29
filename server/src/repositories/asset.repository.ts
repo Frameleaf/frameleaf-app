@@ -23,6 +23,7 @@ import type { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import type { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import type { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import type { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
+import type { NoteTables } from 'src/schema/tables/asset-note.table.js';
 import type { AssetTable } from 'src/schema/tables/asset.table.js';
 import type { FontFacts } from 'src/utils/font-file.js';
 import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -116,6 +117,7 @@ import {
   hiddenContentAssetIdExists,
   hiddenContentOrOthersRules,
   lockAssetRowsForExif,
+  needsPin,
   removeUndefinedKeys,
   truncatedDate,
   unnest,
@@ -155,6 +157,12 @@ import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { savedDevelopId } from 'src/utils/saved-develop.js';
 import { resendSharedDetails } from 'src/utils/shared-details.js';
 import { escapeLikeTerm } from 'src/utils/trash-review.js';
+
+/** Recognises a private note without holding its text (FL-2490): its length in characters, and a digest. */
+export type NoteMark = { length: number; hash: string };
+
+const noteHash = (note: RawBuilder<unknown>) =>
+  sql<string>`encode(sha256(convert_to(asset_note."assetId"::text || ${note}, 'UTF8')), 'hex')`;
 
 // ============================================================================
 // Public Types & Re-Exports
@@ -1111,6 +1119,152 @@ export class AssetRepository {
   @GenerateSql()
   getFileSamples() {
     return this.db.selectFrom('asset_file').select(['assetId', 'path']).limit(sql.lit(3)).execute();
+  }
+
+  /** FL-2490: the owner's private note, or ''. The caller has checked that the reader is the owner. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getNote(id: string): Promise<string> {
+    const row = await this.db
+      .withTables<NoteTables>()
+      .selectFrom('asset_note')
+      .select('note')
+      .where('assetId', '=', asUuid(id))
+      .executeTakeFirst();
+    return row?.note ?? '';
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
+  async setNote(id: string, note: string): Promise<void> {
+    const db = this.db.withTables<NoteTables>();
+    if (!note.trim()) {
+      await db.deleteFrom('asset_note').where('assetId', '=', asUuid(id)).execute();
+      return;
+    }
+    await db
+      .insertInto('asset_note')
+      .values({ assetId: id, note })
+      .onConflict((oc) => oc.column('assetId').doUpdateSet({ note }))
+      .execute();
+  }
+
+  /** `setNote`, only while the note is still `from`. False, with nothing written, when it is another text by now. */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING, DummyValue.STRING] })
+  async replaceNote(id: string, note: string, from: string): Promise<boolean> {
+    const db = this.db.withTables<NoteTables>();
+    const isEmpty = !note.trim();
+    const written = !from.trim()
+      ? isEmpty
+        ? []
+        : await db
+            .insertInto('asset_note')
+            .values({ assetId: id, note })
+            .onConflict((oc) => oc.column('assetId').doNothing())
+            .returning('assetId')
+            .execute()
+      : isEmpty
+        ? await db
+            .deleteFrom('asset_note')
+            .where('assetId', '=', asUuid(id))
+            .where('note', '=', from)
+            .returning('assetId')
+            .execute()
+        : await db
+            .updateTable('asset_note')
+            .set({ note })
+            .where('assetId', '=', asUuid(id))
+            .where('note', '=', from)
+            .returning('assetId')
+            .execute();
+    // the same save sent again after its answer was lost is no conflict
+    return written.length > 0 || (await this.getNote(id)) === (isEmpty ? '' : note);
+  }
+
+  /** What `restoreNote` needs to know a note again, without its text. Items without a note are left out. */
+  @GenerateSql({ params: [[DummyValue.UUID]] })
+  async getNoteMarks(ids: string[]): Promise<Map<string, NoteMark>> {
+    const rows = await this.db
+      .withTables<NoteTables>()
+      .selectFrom('asset_note')
+      .select('assetId')
+      .select(sql<number>`length(note)`.as('length'))
+      .select(noteHash(sql`note`).as('hash'))
+      .where('assetId', '=', anyUuid(ids))
+      .execute();
+    return new Map(rows.map(({ assetId, length, hash }) => [assetId, { length, hash }]));
+  }
+
+  /** Takes what a merge added off a note again (`before`, null: it had none), only while the note is still `left`. */
+  @GenerateSql({
+    params: [DummyValue.UUID, { length: 1, hash: DummyValue.STRING }, { length: 2, hash: DummyValue.STRING }],
+  })
+  async restoreNote(id: string, before: NoteMark | null, left: NoteMark): Promise<void> {
+    const db = this.db.withTables<NoteTables>();
+    if (!before) {
+      await db
+        .deleteFrom('asset_note')
+        .where('assetId', '=', asUuid(id))
+        .where(noteHash(sql`note`), '=', left.hash)
+        .execute();
+      return;
+    }
+    const earlier = sql<string>`left(note, ${before.length}::int)`;
+    await db
+      .updateTable('asset_note')
+      .set({ note: earlier })
+      .where('assetId', '=', asUuid(id))
+      .where(noteHash(sql`note`), '=', left.hash)
+      .where(noteHash(earlier), '=', before.hash)
+      .execute();
+  }
+
+  /** Whether an item needs the PIN: Locked itself, or hidden by a person, pet or tag its owner marked Locked. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async needsPin(id: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('asset')
+      .select(needsPin('asset').as('needsPin'))
+      .where('asset.id', '=', asUuid(id))
+      .executeTakeFirst();
+    return row?.needsPin ?? true;
+  }
+
+  /**
+   * Adds the notes of `fromIds` below those of `toIds`, each once. All of them belong to one owner. The note of an item
+   * that needs the PIN goes only to items that need it too: false, with nothing written, when it has nowhere to go.
+   */
+  @GenerateSql({ params: [[DummyValue.UUID], [DummyValue.UUID]] })
+  async carryNotes(fromIds: string[], toIds: string[]): Promise<boolean> {
+    if (toIds.length === 0) {
+      return true;
+    }
+    const rows = await this.db
+      .withTables<NoteTables>()
+      .selectFrom('asset')
+      .leftJoin('asset_note', 'asset_note.assetId', 'asset.id')
+      .select(['asset.id', 'asset_note.note'])
+      .select(needsPin('asset').as('needsPin'))
+      .where('asset.id', '=', anyUuid([...fromIds, ...toIds]))
+      .execute();
+    const items = new Map(rows.map((row) => [row.id, row]));
+    const goesTo = (from: string, to: string) => !items.get(from)?.needsPin || !!items.get(to)?.needsPin;
+    const sources = fromIds.filter((id) => items.get(id)?.note);
+    if (sources.some((from) => !toIds.some((to) => goesTo(from, to)))) {
+      return false;
+    }
+    for (const to of toIds) {
+      const own = items.get(to)?.note ?? '';
+      let merged = own;
+      for (const from of sources) {
+        const note = items.get(from)!.note!;
+        if (goesTo(from, to) && !`\n\n${merged}\n\n`.includes(`\n\n${note}\n\n`)) {
+          merged = merged ? `${merged}\n\n${note}` : note;
+        }
+      }
+      if (merged !== own) {
+        await this.setNote(to, merged);
+      }
+    }
+    return true;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

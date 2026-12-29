@@ -10806,6 +10806,18 @@ export type AssetAllMetadataResponseDto = {
   truncated: boolean;
 };
 
+export type AssetNoteDto = {
+  /** The note; empty when there is none */
+  note: string;
+};
+
+export type AssetNoteUpdateDto = {
+  /** The note this one was made from. When the note is another by now, nothing is saved (409) */
+  from?: string;
+  /** The note; empty to remove it. At most 100,000 characters, or shorter than the note there is */
+  note: string;
+};
+
 export type AssetOcrResponseDto = {
   assetId: string;
   /** Confidence score for text detection box */

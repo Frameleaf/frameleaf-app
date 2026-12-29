@@ -25,6 +25,7 @@
  * session's cookies, and its media requests use them.
  */
 import { applyStudioMode } from './studio-mode'
+import { forgetFilmTracks } from './storyboard/story-film'
 import { setRestoreOpen } from './shims/restore-service'
 import { applyNumberLocale } from './number-locale'
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
@@ -945,6 +946,8 @@ async function remount(state: Session, context: StudioHostContext, incoming: str
   )
     notifySuperseded(state)
   state.renderedGeneration = mount.generation
+  // Its film is its own; the same project keeps the one it had.
+  if (state.stabiliseProjectId !== studioProjectUuidOf(context)) forgetFilmTracks()
   state.stabiliseProjectId = studioProjectUuidOf(context)
   reconcileVectors(state)
   state.render()
@@ -1105,6 +1108,7 @@ async function mount(context: StudioHostContext): Promise<void> {
     disposed: false,
   }
   session = state
+  forgetFilmTracks()
   reconcileVectors(state)
   // FL-636: search the whole library from the bin; results are adopted through the host.
   const libraryFinder = createLibraryFinder({

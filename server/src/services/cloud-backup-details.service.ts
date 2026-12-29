@@ -310,7 +310,8 @@ export class CloudBackupDetailsService extends BaseService {
         if (stack && stack.ownerId !== context.ownerId) throw new Error('Owner restore stack unavailable');
       }
     }
-    const { isFavorite, visibility, exif, clearLocation, tags, albums, faces, stack, edits } = changes;
+    const { isFavorite, visibility, exif, note, noteLocked, clearLocation, tags, albums, faces, stack, edits } =
+      changes;
 
     if (visibility === 'locked') {
       await repositories.asset.lock([assetId], AssetLockReason.Marked, ownerId);
@@ -394,6 +395,11 @@ export class CloudBackupDetailsService extends BaseService {
     if (edits && type === AssetType.Image) {
       await repositories.assetEdit.replaceAll(assetId, edits as unknown as AssetEditActionItem[]);
       await this.restoreJob(context, { name: JobName.AssetEditThumbnailGeneration, data: { id: assetId } });
+    }
+
+    // last: the tags and people put back above may be what hides the item
+    if (note && (!noteLocked || (await repositories.asset.needsPin(assetId)))) {
+      await repositories.asset.setNote(assetId, note);
     }
   }
 

@@ -24542,6 +24542,105 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/assets/{id}/note": {
+      "get": {
+        "description": "Only the owner of the asset can read its note, signed in: API keys and connected apps cannot, whatever their permissions. It is never part of any other answer, and never written into the file or its sidecar.",
+        "operationId": "getAssetNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetNoteDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Read your private note on an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read"
+      },
+      "put": {
+        "description": "Only the owner of the asset can write its note, signed in: API keys and connected apps cannot, whatever their permissions. An empty note removes it. With `from`, a note that was changed in the meantime is left as it is and the answer is 409.",
+        "operationId": "updateAssetNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetNoteUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Write your private note on an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "asset.update"
+      }
+    },
     "/assets/{id}/ocr": {
       "get": {
         "description": "Retrieve all OCR (Optical Character Recognition) data associated with the specified asset.",
@@ -110761,6 +110860,34 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "AssetNoteDto": {
+        "properties": {
+          "note": {
+            "description": "The note; empty when there is none",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "AssetNoteUpdateDto": {
+        "properties": {
+          "from": {
+            "description": "The note this one was made from. When the note is another by now, nothing is saved (409)",
+            "type": "string"
+          },
+          "note": {
+            "description": "The note; empty to remove it. At most 100,000 characters, or shorter than the note there is",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },

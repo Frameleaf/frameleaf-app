@@ -244,6 +244,37 @@ describe(AssetController.name, () => {
     });
   });
 
+  describe('/assets/:id/note', () => {
+    it.each([
+      ['get', Permission.AssetRead],
+      ['put', Permission.AssetUpdate],
+    ] as const)('%s asks for %s, never takes a shared link', async (method, permission) => {
+      await client()[method](`/assets/${factory.uuid()}/note`).send({ note: 'x' });
+      expect(ctx.authenticate).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ permission, sharedLinkRoute: false }) }),
+      );
+    });
+
+    it('answers a signed-in person, and keeps the answer out of every cache', async () => {
+      ctx.authenticate.mockResolvedValue(factory.auth({ session: {} }));
+      assetService.getNote.mockResolvedValue({ note: 'Ask Nora' });
+      const route = `/assets/${factory.uuid()}/note`;
+      const read = await client().get(route);
+      expect(read.status).toBe(200);
+      expect(read.body).toEqual({ note: 'Ask Nora' });
+      expect(read.headers['cache-control']).toBe('private, no-store');
+      expect((await client().put(route).send({ note: 'x' })).status).toBe(204);
+    });
+
+    it.each(['get', 'put'] as const)('refuses an API key on %s, whatever its permissions', async (method) => {
+      ctx.authenticate.mockResolvedValue(factory.auth({ apiKey: { permissions: [Permission.All] } }));
+      const response = await client()[method](`/assets/${factory.uuid()}/note`).send({ note: 'x' });
+      expect(response.status).toBe(403);
+      expect(assetService.getNote).not.toHaveBeenCalled();
+      expect(assetService.updateNote).not.toHaveBeenCalled();
+    });
+  });
+
   describe('PUT /assets/copy', () => {
     it('requires both sourceId and targetId', async () => {
       const res = await client().put('/assets/copy').send({});

@@ -53,6 +53,7 @@ import {
   parseBulkSnapshot,
 } from 'src/utils/bulk-operation.js';
 import { cloudMlJobActivity, cloudMlJobCanPause } from 'src/utils/cloud-ml-job.js';
+import { LOCKED_NOTE_REASON_KEY } from 'src/utils/duplicate.js';
 import {
   EditOperationEdit,
   JOB_QUEUE_CLAIMANT,
@@ -209,15 +210,19 @@ const bulkItems = (operation: MediaOperation) =>
     ? parseBulkResult(operation.result, Number(operation.totalUnits ?? 0)).items
     : [];
 
-/** `hidden`: the caller's Locked media, never named to a session that has not unlocked it (FL-34). */
-const mapBulkItems = (operation: MediaOperation, hidden: ReadonlySet<string> = new Set()) =>
+/**
+ * `hidden`: the caller's Locked media, never named to a session that has not unlocked it (FL-34). Nor does the reason
+ * on the other items of its group tell such a session that there is a Locked one, with a note (FL-2490).
+ */
+const mapBulkItems = (operation: MediaOperation, hidden: ReadonlySet<string>, isUnlocked: boolean) =>
   bulkItems(operation)
     .filter((item) => !hidden.has(item.id))
+    .map((item) => ({ ...item, isTold: isUnlocked || item.reasonKey !== LOCKED_NOTE_REASON_KEY }))
     .map((item) => ({
       id: item.id,
       status: item.status,
-      reasonKey: item.reasonKey ?? null,
-      message: item.message ?? null,
+      reasonKey: (item.isTold ? item.reasonKey : 'frameleaf_bulk_reason_failed') ?? null,
+      message: (item.isTold && item.message) || null,
     }));
 
 /** The items a bulk job's automatic retry pass has not reached yet. */
@@ -463,7 +468,7 @@ export class MediaOperationService {
             ? {}
             : mapSnapshot(operation),
       checkpoints: checkpoints.map((checkpoint) => mapCheckpoint(checkpoint)),
-      bulkItems: privateWeekly ? [] : mapBulkItems(operation, hidden),
+      bulkItems: privateWeekly ? [] : mapBulkItems(operation, hidden, !!getLockedOwnerId(auth)),
       bulkRetryPending: privateWeekly ? [] : mapBulkRetryPending(operation, hidden),
     };
   }

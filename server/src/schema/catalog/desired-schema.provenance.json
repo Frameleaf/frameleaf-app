@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "d837a9f02ed2db4fc5f8563e83c9e9439b618d96",
+  "sourceCommit": "094ab53b7980802d6adc208c4eef5afb98fdc4d7",
   "sourceHashes": {
     "src/enum.ts": "a9c942f06c19624abe16bbfd2bd569403bcfae58030cdd8778b4beeb0414d61d",
     "src/immich-import/state.ts": "0c553f994130d9f6a37600aab0a4a3c51a5785783dc658fa6bb638d1acb86092",
@@ -8,7 +8,7 @@
     "src/schema/enums.ts": "ff31c21517fdf8f86856d8522dfe3e702d59fe14991c3e387fafd696dc6c9d22",
     "src/schema/frameleaf-feature-schema.ts": "614f74e6db916dafd546950598de1d4e064a434b5e30982539a216890902652c",
     "src/schema/functions.ts": "c596ea6cec28ef7d74400ed6ae1687927ef73d3c841cfab9bed73c92fdad736e",
-    "src/schema/index.ts": "a25d5af4cc1c9fc4ed86ea61e74d0506072af54232f4ef3c69fa63cbb602327e",
+    "src/schema/index.ts": "dfaaf48fd6de6108c5d3c9ca056c8ffa73dab5799df2ee07ba95d23254b55a43",
     "src/schema/shared-services-schema.ts": "080b0c250c7045cfc4ab07f7e044bb8f41efe5b739663c95cea14162f3b4a8a4",
     "src/schema/tables/account-event.table.ts": "324ace449bf4c8cb73632c4f0d246cd230168de709be94b9fcb61f997c5348e0",
     "src/schema/tables/account-request.table.ts": "e9d501d74377b81b215b2d0023919056e771e1e7940e4e99f1ba221e2f3e2772",
@@ -61,6 +61,7 @@
     "src/schema/tables/asset-lock.table.ts": "04bcc7cec51324f4208a814dd923cc93d7f23d845b9f72e25cf0490a36e3cf94",
     "src/schema/tables/asset-metadata-audit.table.ts": "096eeba73da0f7bfe0cd0b19e91a2ddcebffb28b3196a3743749314fbdaa020d",
     "src/schema/tables/asset-metadata.table.ts": "3be8b96dca04c6bf491008828e0dc629c0054dad773152d5336fd87d30d5edab",
+    "src/schema/tables/asset-note.table.ts": "f16eba9e0ea822294d0d2a4b4be081a2f2cbe78d3513dcf9230c7f2c31d6f611",
     "src/schema/tables/asset-ocr-audit.table.ts": "a9390b52c566bc35e931c1ed932b483f9f07983cca4ad0c7c7f74ab9f941bf81",
     "src/schema/tables/asset-ocr.table.ts": "14c28a62d10bc033ffcc416a06e9f516f60fdaec2e83ee561b1357ab8dfe7c8d",
     "src/schema/tables/asset-original.table.ts": "09bbe4c1d3b4c63a8476692cb3f6f6d5decf1b98b765509c0eb3a33618a4a8d0",
@@ -246,6 +247,6 @@
   },
   "serverVersion": 190000,
   "baselineSha256": "b57bd944096b45f516bb29a336033410d24b145e89b708575786aa09e1a6bfbf",
-  "dumpSha256": "dd30818f09e3de0b031f7adf002bd275d28a276f8c6ef1dafd1755b96bdce468",
-  "rawMetadataSha256": "b25a8a8c1d250adc1a14ca279b17edeabad923dfcf670f01022780aca5f9d307"
+  "dumpSha256": "12c3f0edc61b945729c7be1958e6d779ce0c552768dd41093dc9083dedeac805",
+  "rawMetadataSha256": "523fddf785b0bb026df935ee54182160ffc7b113c7651978e5dd97f3c739177b"
 }

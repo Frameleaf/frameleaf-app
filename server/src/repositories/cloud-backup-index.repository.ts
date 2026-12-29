@@ -3,6 +3,7 @@ import { Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { IntegrityRepository } from 'src/repositories/integrity.repository.js';
+import type { NoteTables } from 'src/schema/tables/asset-note.table.js';
 import type { SystemMetadata } from 'src/types.js';
 import type { OwnerBackupState } from 'src/utils/cloud-backup-owner.js';
 import type {
@@ -23,7 +24,7 @@ import {
 } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { bucketRef } from 'src/utils/cloud-backup.js';
-import { isMotionOfLockedStill, withHiddenContentFilter } from 'src/utils/database.js';
+import { isMotionOfLockedStill, needsPin, withHiddenContentFilter } from 'src/utils/database.js';
 import { effectiveVisibilityOf, isLocked, isNotLocked } from 'src/utils/locked.js';
 import { backupPersonProfile } from 'src/utils/person-profile-backup.js';
 
@@ -964,8 +965,10 @@ export class CloudBackupIndexRepository {
     }
     const [assets, tags, albums, faces, edits] = await Promise.all([
       this.db
+        .withTables<NoteTables>()
         .selectFrom('asset')
         .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .leftJoin('asset_note', 'asset_note.assetId', 'asset.id')
         .leftJoin('stack', 'stack.id', 'asset.stackId')
         .select([
           'asset.id',
@@ -983,12 +986,14 @@ export class CloudBackupIndexRepository {
           'stack.primaryAssetId',
           'asset_exif.rating',
           'asset_exif.description',
+          'asset_note.note',
           'asset_exif.dateTimeOriginal',
           'asset_exif.timeZone',
           'asset_exif.latitude',
           'asset_exif.longitude',
         ])
         .select(isLocked('asset').as('isLocked'))
+        .select(sql<boolean>`asset_note.note is not null and ${needsPin('asset')}`.as('noteLocked'))
         .where('asset.id', '=', sql<string>`any(${ids}::uuid[])`)
         .execute(),
       this.db
@@ -1074,6 +1079,7 @@ export class CloudBackupIndexRepository {
             }) as CloudBackupAssetDetails['visibility'],
             rating: asset.rating ?? null,
             description: asset.description ?? '',
+            ...(asset.note && { note: asset.note, ...(asset.noteLocked && { noteLocked: true }) }),
             dateTimeOriginal: iso(asset.dateTimeOriginal),
             timeZone: asset.timeZone ?? null,
             latitude: asset.latitude ?? null,

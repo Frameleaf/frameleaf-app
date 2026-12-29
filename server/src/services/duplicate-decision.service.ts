@@ -31,7 +31,7 @@ import {
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
-import { DuplicateService } from 'src/services/duplicate.service.js';
+import { DuplicateService, LOCKED_NOTE_MESSAGE } from 'src/services/duplicate.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { TrashService } from 'src/services/trash.service.js';
@@ -45,6 +45,7 @@ import {
   parseDuplicateGroups,
   reviewKindOf,
 } from 'src/utils/duplicate-review.js';
+import { LOCKED_NOTE_REASON_KEY } from 'src/utils/duplicate.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { isActiveMediaOperation } from 'src/utils/media-operation.js';
 
@@ -117,6 +118,8 @@ export const DuplicateDecisionReason = {
   Deleted: 'frameleaf_bulk_reason_group_deleted',
   /** The decision is already undone, or another undo is working on it. */
   Undone: 'frameleaf_bulk_reason_group_undone',
+  /** A Locked copy's private note could go to no copy that stays. */
+  LockedNote: LOCKED_NOTE_REASON_KEY,
   NotOwner: 'frameleaf_bulk_reason_not_owner',
   NoPermission: 'frameleaf_bulk_reason_no_permission',
   NotFound: 'frameleaf_bulk_reason_not_found',
@@ -526,6 +529,20 @@ export class DuplicateDecisionService {
       }
     }
 
+    if (decision?.decision === DuplicateDecisionKind.Keepers) {
+      // An earlier attempt changed nothing while the whole group is still there (the merge is one transaction). What
+      // the owner wrote on a kept photo since is theirs, so an undo must not take it for something the merge added.
+      const current = (await this.repository.getGroupMembers([group.duplicateId])).map(({ id }) => id);
+      if (sameSet(current, decision.memberIds)) {
+        const state = {
+          ...readState(decision),
+          before: keeperStatesOf(await this.repository.getKeeperStates(decision.keepAssetIds)),
+        };
+        await this.repository.updateState(decision.id, state);
+        decision = { ...decision, state };
+      }
+    }
+
     if (!decision) {
       const refusal = await this.checkGroup(auth, group);
       if (refusal) {
@@ -551,6 +568,10 @@ export class DuplicateDecisionService {
 
     try {
       const outcome = await this.applyRecorded(auth, decision);
+      if (outcome === LOCKED_NOTE_MESSAGE) {
+        // another attempt gives the same answer: skipped, so there is none. Not logged, since it tells of a Locked item
+        return skipped(ids, DuplicateDecisionReason.LockedNote);
+      }
       if (outcome) {
         return failed(ids, outcome);
       }
@@ -940,6 +961,9 @@ export class DuplicateDecisionService {
       ) {
         update.latitude = was.latitude;
         update.longitude = was.longitude;
+      }
+      if (left.note && was.note?.hash !== left.note.hash) {
+        await this.repository.restoreNote(id, was.note ?? null, left.note);
       }
       if (Object.keys(update).length > 0) {
         await this.assets.updateAll(auth, { ids: [id], ...update } as AssetBulkUpdateDto);
