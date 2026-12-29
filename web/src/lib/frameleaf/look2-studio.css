@@ -1,0 +1,274 @@
+/*
+ * Studio in 2.0 (FL-2495, prototype studio2.css): the projects page, and the bar over an open project. Both are the
+ * classic components (StudioProjectLibrary.svelte, StudioHost.svelte); what is inside the editor has its own sheet
+ * (studio/adapters/web/src/storyboard/storyboard.css).
+ */
+
+/* ---- Projects ---- */
+:root[data-look='2'] .fl-studio-library {
+  gap: var(--fl-space-5);
+  padding: var(--fl-space-5) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
+
+  h1 {
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  :is(.summary, .note) {
+    font-size: var(--fl-font-size);
+  }
+  .meta {
+    font-size: var(--fl-font-callout);
+  }
+  :is(.head-actions, .filters, .more-row) button:not([role]) {
+    min-height: 42px;
+    padding: 0 var(--fl-space-4h);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    font-size: var(--fl-font-size);
+    font-weight: 600;
+  }
+  .toolbar .segments {
+    height: auto;
+    padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-control-track);
+  }
+  .toolbar .segments button {
+    min-height: 36px;
+    padding: 0 var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    box-shadow: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+  }
+  .toolbar .segments button[aria-pressed='true'] {
+    background: var(--fl-tab-on);
+    color: var(--fl-text);
+  }
+  .toolbar .search {
+    height: 42px;
+    padding: 0 var(--fl-space-4);
+    border: 0;
+    border-radius: var(--fl-shape-button);
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 28px var(--fl-space-5); /* fl-tokens-allow: between two rows of films */
+  }
+  .placeholder {
+    border: 0;
+  }
+  .poster {
+    border-radius: var(--fl-shape-choice);
+  }
+  .body {
+    padding-top: var(--fl-space-2h);
+  }
+  .card h3 {
+    font-size: 17px;
+    font-weight: 650;
+  }
+  .more button:not([role]) {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: none;
+  }
+  .more button:not([role]):is(:hover, [aria-expanded='true']) {
+    background: var(--fl-raised);
+  }
+}
+/* The film worked on last leads the page. */
+@media (min-width: 1000px) {
+  :root[data-look='2'] .fl-studio-library .grid.has-lead {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+    > li:first-child {
+      grid-area: 1 / 1 / span 2 / span 2;
+    }
+    > li:first-child h3 {
+      font-size: 22px;
+    }
+  }
+}
+@media (max-width: 700px) {
+  :root[data-look='2'] .fl-studio-library {
+    padding: var(--fl-space-3) calc(var(--fl-gutter) - var(--fl-space-2)) calc(var(--fl-space-16) + var(--fl-space-6));
+
+    h1 {
+      font-size: 34px;
+    }
+    .toolbar .segments button {
+      min-height: 40px;
+    }
+  }
+}
+
+/* ---- An open project ---- */
+:root[data-look='2'] .fl-studio {
+  /* The top bar is gone while a project is open. */
+  height: 100dvh;
+
+  /* The frame cannot know where a phone's corners and home bar are, so the page keeps clear of them. */
+  .fl-studio-stage {
+    inset: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+}
+:root[data-look='2'] .fl-studio-header {
+  display: grid;
+  /* The buttons always fit, an export's progress beside them included: the name gives way first. */
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(min-content, 1.6fr);
+  gap: var(--fl-space-2);
+  min-height: 64px;
+  padding: max(var(--fl-space-1), env(safe-area-inset-top, 0px)) max(var(--fl-space-5), env(safe-area-inset-right, 0px))
+    var(--fl-space-1) max(var(--fl-space-3h), env(safe-area-inset-left, 0px));
+  border-bottom: 0;
+  background: var(--fl-canvas);
+
+  .fl2-switch {
+    flex: none;
+    width: 210px;
+  }
+  button:not([role], .fl2-switch button, .primary) {
+    min-height: 38px;
+    border-color: transparent;
+    border-radius: var(--fl-shape-button);
+    background: none;
+    font-weight: 600;
+  }
+  button.primary {
+    min-height: 38px;
+    padding: 0 var(--fl-space-4h);
+    border-radius: var(--fl-shape-button);
+  }
+  button:not([role], .fl2-switch button, .primary):is(
+      :hover:not(:disabled),
+      [aria-expanded='true'],
+      [aria-pressed='true']
+    ) {
+    background: var(--fl-raised);
+  }
+  button:disabled {
+    opacity: 0.4;
+  }
+  .fl-studio-project {
+    gap: var(--fl-space-1);
+  }
+  .fl-studio-project-name {
+    flex: 0 1 auto;
+    min-width: 2.5rem;
+    max-width: 17.5rem;
+    field-sizing: content;
+    font-size: 17px;
+    font-weight: 650;
+  }
+  .fl-studio-save {
+    margin-inline-start: var(--fl-space-2);
+  }
+  .fl-studio-undo {
+    display: flex;
+    gap: var(--fl-space-1);
+  }
+  /* The picture says who; the words stay for whoever cannot see it. */
+  .fl-studio-editor-as {
+    padding: 0;
+  }
+  .fl-studio-editor-as .fl-studio-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+:root[data-look='2'] .fl-studio-banner-actions button:not(.primary) {
+  color: inherit;
+}
+/* While an export is under way its progress needs the room: "saved" goes first, then the buttons keep their pictures. */
+@media (max-width: 1600px) {
+  :root[data-look='2']
+    .fl-studio-header:has(.fl-studio-job)
+    .fl-studio-save:is([data-state='saved'], [data-state='unsaved']) {
+    display: none;
+  }
+}
+@media (max-width: 1300px) {
+  :root[data-look='2'] .fl-studio-header:has(.fl-studio-job) :is(.fl-studio-label, .fl-studio-word) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 1100px) {
+  :root[data-look='2']
+    .fl-studio-header
+    :is(.fl-studio-save:is([data-state='saved'], [data-state='unsaved']), .fl-studio-editor-as) {
+    display: none;
+  }
+}
+@media (max-width: 820px), (max-height: 500px) {
+  :root[data-look='2'] .fl-studio-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--fl-space-1);
+    padding-inline: var(--fl-space-2);
+
+    .fl-studio-tools {
+      display: flex;
+      gap: var(--fl-space-1);
+    }
+    .fl2-switch {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      justify-self: center;
+      width: 180px;
+    }
+    /* Beside the switch, so the project's name keeps the first row. */
+    .fl-studio-undo {
+      position: absolute;
+      bottom: var(--fl-space-1h);
+      inset-inline-start: var(--fl-space-2);
+    }
+    :is(.fl-studio-label, .fl-studio-word) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .fl-studio-project-name {
+      max-width: 100%;
+    }
+    /* The mark alone: what is wrong is said in the line under the bar. */
+    .fl-studio-save-inner {
+      font-size: 0; /* fl-tokens-allow: hides the words on screen, not from a screen reader */
+    }
+    button.primary {
+      padding: 0 var(--fl-space-3);
+    }
+  }
+}
+/* A phone on its side: one row, so the picture has the height. */
+@media (max-height: 500px) {
+  :root[data-look='2'] .fl-studio-header {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    min-height: 48px;
+
+    .fl2-switch {
+      grid-area: auto;
+      width: 180px;
+    }
+    .fl-studio-undo {
+      position: static;
+    }
+  }
+}

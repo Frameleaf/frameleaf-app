@@ -24,8 +24,10 @@
  * through the host port. That is a design rule, not a sandbox: this document is same-origin with the
  * session's cookies, and its media requests use them.
  */
+import { saveHistorySteps } from './history-dirty'
 import { applyStudioMode } from './studio-mode'
 import { forgetFilmTracks } from './storyboard/story-film'
+import { applyStoryboard } from './storyboard/story-store'
 import { setRestoreOpen } from './shims/restore-service'
 import { applyNumberLocale } from './number-locale'
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
@@ -1052,12 +1054,27 @@ function watchTransport(state: Session) {
   )
 }
 
+/** Tell the host what its Undo and Redo buttons can do, and save what they do (FL-2495). */
+function watchHistory(state: Session) {
+  let sent = ''
+  const report = () => {
+    const { canUndo, canRedo } = useTimelineCommandStore.getState()
+    const next = `${canUndo}${canRedo}`
+    if (next === sent) return
+    sent = next
+    post({ type: 'history', canUndo, canRedo })
+  }
+  report()
+  state.unsubscribe.push(useTimelineCommandStore.subscribe(report), saveHistorySteps())
+}
+
 let generatedRevoked = false
 
 async function mount(context: StudioHostContext): Promise<void> {
   applyTheme(context)
   applyNumberLocale(context)
   applyStudioMode(context)
+  applyStoryboard(context)
   setRestoreOpen(context.restoreOpen === true)
   await i18nReady
   await changeAppLanguage(context.auth.locale).catch(() => undefined)
@@ -1170,12 +1187,14 @@ async function mount(context: StudioHostContext): Promise<void> {
   watchDirty(state)
   watchPlayhead(state)
   watchTransport(state)
+  watchHistory(state)
   startAtHandoffPlayhead(state, context.handoffPlayhead ?? null)
 }
 
 async function update(context: StudioHostContext): Promise<void> {
   // The mode is the store's, not the session's: a switch made while the editor mounts still counts.
   applyStudioMode(context)
+  applyStoryboard(context)
   setRestoreOpen(context.restoreOpen === true)
   applyNumberLocale(context)
   const state = session
@@ -1193,6 +1212,9 @@ async function update(context: StudioHostContext): Promise<void> {
   applyTheme(context)
   if (context.seekRequest && context.seekRequest.id !== previous.seekRequest?.id) {
     seekTo(context.seekRequest)
+  }
+  if (context.historyRequest && context.historyRequest.id !== previous.historyRequest?.id) {
+    useTimelineCommandStore.getState()[context.historyRequest.kind]()
   }
   if ((state.relinkCommitting || state.relinkGuarded) && !changedOrigin) return
   if (changedOrigin) { state.relinkGuarded = false; state.relinkGuardStop?.(); state.relinkGuardStop = undefined }

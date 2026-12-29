@@ -56,6 +56,14 @@ describe('actual Studio route source bootstrap', () => {
     expect(data.unavailableAssetCount).toBe(0);
   });
 
+  it('counts only chosen items it could not read, not the music and recordings a project keeps', async () => {
+    const music = '00000000-0000-4000-8000-00000000000a';
+    const graph = { timeline: { items: [{ mediaId: assetId }, { type: 'audio', mediaId: music }] } };
+    sdk.getStudioProject.mockResolvedValue({ envelope: { graph } });
+    expect((await open(`project=${projectId}`)).unavailableAssetCount).toBe(0);
+    expect((await open(`project=${projectId}&assets=${assetId},${music.toUpperCase()}`)).unavailableAssetCount).toBe(1);
+  });
+
   it('keeps overlapping project loads separate when the older lookup resolves last', async () => {
     const otherProject = '019c0000-0000-7000-8000-000000000002';
     const otherAsset = '00000000-0000-4000-8000-000000000002';

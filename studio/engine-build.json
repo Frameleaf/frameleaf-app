@@ -1069,7 +1069,22 @@
       "path": "patches/0234-meter-scale-label-collisions.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "6a65570a1869708ecb251735fed279591014e7f076a83a14c52acc5e41ce1442"
+    },
+    {
+      "path": "patches/0235-other-layout.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "1f750f4d1c2ea114eae0e05f9f27aa6ae885d822d69d045eb8b93d6cafc12be0"
+    },
+    {
+      "path": "patches/0236-hidden-title-overlay.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "de2474553de0ef1d007aea11df5ad83a1bbec6afd3d29cf5e9b0e905f153150b"
+    },
+    {
+      "path": "patches/0237-frame-again-after-edit.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "a28a6ae9716e74d161d2f03c74ba7be14d8da83faf8254b409f6de10a7e5a8bb"
     }
   ],
-  "sourceSha256": "e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79"
+  "sourceSha256": "b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a"
 }

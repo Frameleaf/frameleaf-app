@@ -1,3 +1,4 @@
+import { look } from '$lib/frameleaf/look.svelte';
 import { isStudioLibraryShelf } from '$lib/frameleaf/studio/project-library';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
@@ -10,6 +11,10 @@ import type { PageLoad } from './$types';
  */
 export const load = (async ({ url }) => {
   await authenticate(url);
+  // The 2.0 page is drawn at once, never the classic one first.
+  if (look.isV2) {
+    await import('$lib/frameleaf/look2-studio.css').catch(() => {});
+  }
   const $t = await getFormatter();
   const requested = url.searchParams.get('shelf');
 

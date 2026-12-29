@@ -28,6 +28,7 @@
   import StudioSendToEditorDialog from '$lib/components/frameleaf/StudioSendToEditorDialog.svelte';
   import StudioHost from '$lib/components/frameleaf/StudioHost.svelte';
   import NavigationBar from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
@@ -95,6 +96,7 @@
   } from '$lib/frameleaf/studio/preview-stream';
   import { createStudioPreviewStreamTransport } from '$lib/frameleaf/studio/preview-stream-transport';
   import { rational } from '$lib/frameleaf/studio/rational-time';
+  import { coverAssetOf } from '$lib/frameleaf/studio/project-cover';
   import {
     createStudioProjectSession,
     isEmptyStudioExport,
@@ -143,6 +145,7 @@
     getStudioTranscription,
     listMlDestinations,
     MlDestinationKind,
+    updateStudioProject,
     type StudioRestoredVersionDto,
   } from '@frameleaf/sdk';
   import {
@@ -1444,6 +1447,24 @@
       });
   });
 
+  /*
+   * FL-2495: in 2.0 a project's cover follows the start of the film when it is saved. The server takes
+   * only media that may be shown there (nothing Locked); a refusal leaves the cover as it is.
+   */
+  let coverSet = '';
+  $effect(() => {
+    const [saved, status, access] = [sessionState?.lastSavedAt, sessionState?.status, sessionState?.access];
+    if (!look.isV2 || !saved || status !== 'saved' || access !== 'owner' || storedRevision === null) {
+      return;
+    }
+    const { id } = project;
+    const thumbnailAssetId = untrack(() => coverAssetOf(project.graph));
+    if (thumbnailAssetId && coverSet !== `${id} ${thumbnailAssetId}`) {
+      coverSet = `${id} ${thumbnailAssetId}`;
+      void updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }).catch(() => {});
+    }
+  });
+
   /* Video export (FL-106 server; `Studio.jsx` ExportDialog): the owner's saved, writable project. */
   let videoExportOpen = $state(false);
   /** FL-1566: Send to another editor, opened from the export dialog. Owner only, for a saved project. */
@@ -1967,11 +1988,14 @@
 <!--
   The Frameleaf top bar stays above the editor, as on the prototype's Studio screen, so Library,
   Studio and Activity are one click away (FL-30). Studio has no library rail. Leaving through the
-  bar goes through the same unsaved-work guard as any other navigation.
+  bar goes through the same unsaved-work guard as any other navigation. In 2.0 (FL-2495) an open
+  project has the whole window: its own bar leads back to the projects page, which keeps the top bar.
 -->
-<header>
-  <NavigationBar onUploadClick={() => openFileUploadDialog()} hasRail={false} />
-</header>
+{#if !look.isV2}
+  <header>
+    <NavigationBar onUploadClick={() => openFileUploadDialog()} hasRail={false} />
+  </header>
+{/if}
 
 <!--
   `droppedAssetCount` keeps the handoff honest: items the person selected that this session

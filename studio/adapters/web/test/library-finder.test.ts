@@ -14,6 +14,17 @@ import {
   monthLabel,
   type LibraryFinderHost,
 } from '../src/library-finder'
+import { useStory } from '../src/storyboard/story-store'
+
+const { added, success } = vi.hoisted(() => ({ added: [] as string[], success: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { success, warning: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() } }))
+vi.mock('../src/storyboard/story-add', async (original) => ({
+  ...(await original<typeof import('../src/storyboard/story-add')>()),
+  addMediaToFilm: async ({ id }: { id: string }) => {
+    added.push(id)
+    return { status: 'done' }
+  },
+}))
 
 ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -215,6 +226,31 @@ describe('FL-636 the bin Library view', () => {
     host.searchLibrary.mockRejectedValue(new Error('LIBRARY_SEARCH_UNAVAILABLE'))
     await show()
     expect(element.textContent).toContain('can’t be searched right now')
+  })
+})
+
+describe('FL-2495 adding to the storyboard', () => {
+  afterEach(() => useStory.setState({ on: false, strings: {} }))
+
+  it('adds in the order of the clicks, says where, and offers the film instead of the playhead', async () => {
+    useStory.setState({
+      on: true,
+      strings: { storyAddEnd: 'Add {{name}} at the end', storyAddedEnd: '{{name}} at the end', storyAddedAfter: '{{name}} after' },
+    })
+    let finishFirst!: () => void
+    host.addLibraryAssets.mockImplementation(async (ids: string[]) => {
+      if (ids[0] === BEACH.id) await new Promise<void>((resolve) => (finishFirst = resolve))
+      return [BEACH, LAKE].filter((item) => ids.includes(item.id))
+    })
+    await show()
+    await act(async () => button(`Add ${BEACH.name} at the end`).click())
+    await act(async () => button(`Add ${LAKE.name} at the end`).click())
+    await settle()
+    expect(added).toEqual([])
+    await act(async () => finishFirst())
+    await settle()
+    expect(added).toEqual([BEACH.id, LAKE.id])
+    expect(success.mock.calls.map(([words]) => words)).toEqual([`${BEACH.name} at the end`, `${LAKE.name} at the end`])
   })
 })
 

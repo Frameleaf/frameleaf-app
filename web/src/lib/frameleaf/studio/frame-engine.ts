@@ -588,6 +588,11 @@ export const createFrameStudioEngine = ({
           services.closeRestore?.();
           break;
         }
+        case 'history': {
+          const { canUndo, canRedo } = message as { canUndo: unknown; canRedo: unknown };
+          services.reportHistory?.({ canUndo: canUndo === true, canRedo: canRedo === true });
+          break;
+        }
         case 'playhead': {
           const { num, den } = message.time ?? {};
           if (Number.isSafeInteger(num) && Number.isSafeInteger(den) && den > 0) {

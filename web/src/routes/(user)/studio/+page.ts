@@ -4,6 +4,7 @@ import {
   getStudioRestoredVersion,
   type StudioRestoredVersionDto,
 } from '@frameleaf/sdk';
+import { look } from '$lib/frameleaf/look.svelte';
 import { libraryAssetIdsIn, resolveStudioAssets } from '$lib/frameleaf/studio/assets';
 import { parseStudioHandoff } from '$lib/frameleaf/studio/handoff';
 import { authenticate } from '$lib/utils/auth';
@@ -26,6 +27,10 @@ import type { PageLoad } from './$types';
  */
 export const load = (async ({ url }) => {
   await authenticate(url);
+  // The 2.0 page is drawn at once, never the classic one first.
+  if (look.isV2) {
+    await import('$lib/frameleaf/look2-studio.css').catch(() => {});
+  }
 
   const handoff = parseStudioHandoff(url.searchParams);
   const $t = await getFormatter();
@@ -40,6 +45,8 @@ export const load = (async ({ url }) => {
     const { assets } = await getAssetsInfo({ assetInfoBatchDto: { ids } });
     return assets;
   });
+
+  const readable = new Set(assets.map(({ id }) => id.toLowerCase()));
 
   // FL-115: restorations chosen with Use in Studio. The server decides each with the rules a clip of it
   // is resolved by; one that is not the person's is dropped like an unreadable asset, and one that was
@@ -58,8 +65,14 @@ export const load = (async ({ url }) => {
     /** FL-113: the quick editor that opened Studio, and where its playhead was. */
     returnTo: handoff.returnTo,
     at: handoff.at,
-    /** Ids the handoff asked for that this session could not read, for the honest count. */
-    unavailableAssetCount: assetIds.length - assets.length + handoff.restorationIds.length - restoredVersions.length,
+    /**
+     * Ids the handoff asked for that this session could not read, for the honest count. The project's own
+     * music and recordings are in its graph too; they are no library items, and were chosen by nobody here.
+     */
+    unavailableAssetCount:
+      new Set(handoff.assetIds.map((id) => id.toLowerCase()).filter((id) => !readable.has(id))).size +
+      handoff.restorationIds.length -
+      restoredVersions.length,
     meta: {
       title: $t('frameleaf_studio_title'),
     },
