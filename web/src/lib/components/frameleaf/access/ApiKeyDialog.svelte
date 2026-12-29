@@ -31,6 +31,7 @@
     type KeyPurpose,
   } from '$lib/frameleaf/personal-access';
   import { handleCreateApiKey, handleUpdateApiKey } from '$lib/services/api-key.service';
+  import { writeToClipboard } from '$lib/utils';
   import { Permission, type ApiKeyResponseDto } from '@frameleaf/sdk';
   import { t, type Translations } from 'svelte-i18n';
   import './access.css';
@@ -121,7 +122,7 @@
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(secret);
+      await writeToClipboard(secret);
       copyStatus = $t('frameleaf_access_key_copied');
     } catch {
       copyStatus = $t('frameleaf_access_key_copy_unavailable');

@@ -87,8 +87,12 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
 
   it('puts the focus in the first field an account request is missing', async () => {
     render(RequestAccount, { data: { meta: { title: 'Ask' } } } as never);
+    // the field takes the focus by itself when it is drawn
+    document.querySelector<HTMLElement>('button[type="submit"]')!.focus();
     await fireEvent.submit(document.querySelector('form')!);
-    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-invalid'));
+    const name = document.querySelector('#request-name');
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(name).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('says at the field what signing in is missing, and one general line for what the server refuses', async () => {

@@ -33,6 +33,7 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
+  import { writeToClipboard } from '$lib/utils';
   import { getTabbable } from '$lib/utils/focus-util';
   import { handleError } from '$lib/utils/handle-error';
   import { getAppReleases } from '@frameleaf/sdk';
@@ -177,7 +178,7 @@
 
   const copyAddress = async () => {
     try {
-      await navigator.clipboard.writeText(address);
+      await writeToClipboard(address);
       copied = true;
       clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => (copied = false), 2000);

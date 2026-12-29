@@ -15,7 +15,7 @@
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
-  import { getAssetMediaUrl } from '$lib/utils';
+  import { getAssetMediaUrl, writeToClipboard } from '$lib/utils';
   import { AssetMediaSize } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiContentCopy, mdiRefresh, mdiStoreOutline, mdiTruckDeliveryOutline } from '@mdi/js';
@@ -134,10 +134,11 @@
       return;
     }
     try {
-      await navigator.clipboard.writeText(order.tracking.number);
+      await writeToClipboard(order.tracking.number);
       say($t('frameleaf_prints_tracking_copied'));
     } catch {
-      say(order.tracking.number);
+      // the number is on the page beside the button
+      say($t('frameleaf_documents_copy_fallback'));
     }
   }
 

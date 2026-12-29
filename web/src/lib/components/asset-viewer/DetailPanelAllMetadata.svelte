@@ -2,6 +2,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
+  import { writeToClipboard } from '$lib/utils';
   import { getAssetAllMetadata, type AssetAllMetadataResponseDto, type AssetResponseDto } from '@frameleaf/sdk';
   import { Button, LoadingSpinner } from '@frameleaf/ui';
   import { t } from 'svelte-i18n';
@@ -63,7 +64,7 @@
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(
+      await writeToClipboard(
         filtered
           .map(({ name, tags }) => [name, ...tags.map(({ key, value }) => `${key}: ${value}`)].join('\n'))
           .join('\n\n'),
