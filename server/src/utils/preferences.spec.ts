@@ -813,21 +813,49 @@ describe('top navigation visibility preferences', () => {
 });
 
 describe('look preferences (Frameleaf 2.0)', () => {
-  it('starts in the classic design with the Everyday view and nothing opened', () => {
+  it('starts in Frameleaf 2.0 with the Everyday view, nothing opened, and the note still to come', () => {
     expect(mapPreferences(getPreferences([])).look).toEqual({
-      design: 'classic',
+      design: 'v2',
       view: 'everyday',
       used: [],
       layouts: USUAL_LOOK_LAYOUTS,
+      noteSeen: false,
     });
   });
 
+  it('keeps the view, layouts and other choices of an account that never chose a look', () => {
+    const value = { look: { view: 'advanced', used: ['studio'] }, sidebar: { tidy: false } };
+    const preferences = getPreferences(stored(value));
+    expect(preferences.look).toMatchObject({ design: 'v2', view: 'advanced', used: ['studio'], noteSeen: false });
+    expect(preferences.sidebar.tidy).toBe(false);
+  });
+
+  it('stores the classic look once it is chosen, so it stays after other changes', () => {
+    const chosen = mergePreferences(getPreferences([]), { look: { design: 'classic' } }, 'user');
+    const saved = getPreferencesPartial(chosen);
+    expect(saved).toEqual({ look: { design: 'classic', noteSeen: true } });
+
+    const later = mergePreferences(getPreferences(stored(saved)), { people: { minimumFaces: 5 } }, 'user');
+    expect(getPreferences(stored(getPreferencesPartial(later))).look.design).toBe('classic');
+  });
+
+  it('is done with the note once the account chooses a look, and not when an administrator does', () => {
+    const noteSeen = (look: UserPreferencesUpdateDto['look'], editor: 'user' | 'admin' = 'user') =>
+      getPreferences(stored(getPreferencesPartial(mergePreferences(getPreferences([]), { look }, editor)))).look
+        .noteSeen;
+    expect(noteSeen({ design: 'v2' })).toBe(true);
+    expect(noteSeen({ view: 'advanced', used: ['studio'] })).toBe(false);
+    expect(noteSeen({ design: 'v2' }, 'admin')).toBe(false);
+    // 2.0 chosen while the classic look was still the default
+    expect(getPreferences(stored({ look: { design: 'v2' } })).look.noteSeen).toBe(true);
+  });
+
   it('stores only what differs from the defaults, and an update leaves the other choices alone', () => {
-    const chosen = mergePreferences(getPreferences([]), { look: { design: 'v2', used: ['studio'] } }, 'user');
-    expect(getPreferencesPartial(chosen)).toEqual({ look: { design: 'v2', used: ['studio'] } });
+    const chosen = mergePreferences(getPreferences([]), { look: { design: 'classic', used: ['studio'] } }, 'user');
+    expect(getPreferencesPartial(chosen)).toEqual({ look: { design: 'classic', used: ['studio'], noteSeen: true } });
 
     const advanced = mergePreferences(chosen, { look: { view: 'advanced' } }, 'user');
-    expect(advanced.look).toMatchObject({ design: 'v2', view: 'advanced', used: ['studio'] });
+    expect(advanced.look).toMatchObject({ design: 'classic', view: 'advanced', used: ['studio'] });
   });
 
   it('does not change which workspaces the top bar shows', () => {

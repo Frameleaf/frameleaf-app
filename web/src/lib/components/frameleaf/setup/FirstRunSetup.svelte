@@ -531,8 +531,7 @@
     if (current.id === 'account' && setup.flow === 'new' && !choices.accountCreated) {
       const email = choices.adminEmail.trim();
       busyWith = 'account';
-      // The new account starts out in the classic look: setup begun in 2.0 stays in 2.0, and so does the server's
-      // first administrator afterwards.
+      // The view chosen in setup becomes the new account's own.
       const chosen = look.isV2 ? { design: LookDesign.V2, view: look.view } : undefined;
       if (chosen) {
         void look.set(chosen);
