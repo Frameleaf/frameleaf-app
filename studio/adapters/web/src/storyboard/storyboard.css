@@ -1,0 +1,736 @@
+/*
+ * The storyboard (FL-2495). Colours are the engine's variables, which `theme-map.ts` sets from the
+ * host's theme. The import brings 2.0's typeface; its other rules wait for 2.0's own page.
+ */
+@import '../../../../../web/src/lib/frameleaf/look2.css';
+
+body:has(.fl-story) {
+  font-family: 'Instrument Sans', Inter, system-ui, sans-serif;
+  font-variant-ligatures: no-contextual;
+}
+
+.fl-story {
+  --at-pad: 24px;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 15px;
+}
+.fl-story :focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* Buttons */
+.fl-pill,
+.fl-story-play button[data-slot],
+.fl-story-play > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  min-width: 38px;
+  padding: 0 12px;
+  gap: 7px;
+  border-radius: 999px;
+  background: none;
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 120ms;
+}
+.fl-pill > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.fl-pill:hover:not(:disabled) {
+  background: var(--secondary);
+}
+.fl-pill:disabled {
+  opacity: 0.4;
+}
+.fl-pill[aria-pressed='true'] {
+  background: var(--secondary);
+  color: var(--primary);
+}
+.fl-pill.fl-pill-fill {
+  align-self: flex-start;
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+.fl-pill.fl-pill-fill[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.fl-pill.fl-pill-accent {
+  width: 100%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Preview */
+.fl-story-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.fl-story-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 24px 6px;
+  background: var(--background);
+}
+.fl-story-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.fl-story-stage > * {
+  flex: 1;
+  min-width: 0;
+  /* The editor's monitor keeps room around the picture for its rulers; here the picture has it. */
+  --editor-preview-padding: 0px;
+}
+/* The storyboard has its own transport. The toolbars for masks and paths stay. */
+.fl-story-stage [aria-label='Preview canvas region'] ~ :not([role='toolbar']) {
+  display: none;
+}
+.fl-story-play {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding-top: 8px;
+  gap: 8px;
+}
+.fl-pill.fl-story-play-main,
+.fl-pill.fl-story-play-main:hover {
+  width: 46px;
+  min-height: 46px;
+  padding: 0;
+  background: var(--foreground);
+  color: var(--background);
+}
+.fl-story-play-main > svg {
+  fill: currentcolor;
+}
+.fl-story-clock {
+  min-width: 44px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.fl-story-scrub {
+  flex: 1;
+  min-width: 60px;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: linear-gradient(90deg, var(--primary) var(--at), color-mix(in srgb, var(--foreground) 24%, transparent) var(--at))
+    center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+.fl-story-scrub::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--foreground);
+}
+.fl-story-scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+
+/* Tool panel */
+.fl-story-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 360px;
+  min-height: 0;
+  margin-block-end: 8px;
+  margin-inline-end: 16px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--card);
+  animation: fl-story-in 180ms ease-out;
+}
+@keyframes fl-story-in {
+  from {
+    opacity: 0;
+    translate: 16px 0;
+  }
+}
+.fl-story-panel > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 14px 6px;
+  padding-inline: 20px 10px;
+}
+.fl-story-panel h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+.fl-story-panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px 20px 20px;
+  overflow: hidden auto;
+}
+.fl-story-panel-body:is([data-tool='add'], [data-tool='captions'], [data-tool='transcript'], [data-tool='transition']) {
+  padding: 0;
+}
+.fl-story-panel-body[data-tool='transition']:has([data-transition-panel]) {
+  padding: 6px 20px 20px;
+}
+.fl-story-panel-body > * {
+  flex: none;
+}
+.fl-story-panel-body:is([data-tool='captions'], [data-tool='transcript'], [data-tool='transition']) > * {
+  flex: 1;
+  min-height: 0;
+}
+/* A film tool shows one part of the inspector; the panel's own title already names it. */
+.fl-story-inspector:not([data-tabs]) [role='tablist'] {
+  display: none;
+}
+.fl-story-crop > :not(:last-child) {
+  display: none;
+}
+.fl-story-bin {
+  flex: 1;
+  min-height: 0;
+}
+.fl-story-panel-body > .fl-story-bin {
+  flex: 1;
+}
+.fl-story-foot {
+  padding: 10px 16px 14px;
+}
+.fl-story-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fl-story-note,
+.fl-story-said {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.fl-story-note {
+  color: var(--muted-foreground);
+}
+.fl-story-slide {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.fl-story-slide > input {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--primary);
+}
+.fl-story-trim {
+  position: relative;
+  height: 72px;
+  margin: 6px 8px 4px;
+}
+.fl-story-strip {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--secondary) center / auto 100% repeat-x;
+}
+.fl-story-trim > :is(i, b) {
+  position: absolute;
+  inset-block: 0;
+}
+.fl-story-trim > i {
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+}
+.fl-story-trim > b {
+  border: 3px solid var(--primary);
+  border-radius: 12px;
+}
+.fl-story-trim > input {
+  position: absolute;
+  inset: 0 -8px;
+  width: calc(100% + 16px);
+  height: 100%;
+  margin: 0;
+  border-radius: 12px;
+  appearance: none;
+  background: none;
+  pointer-events: none;
+}
+.fl-story-trim > input::-webkit-slider-thumb {
+  width: 16px;
+  height: 72px;
+  border: 0;
+  border-radius: 8px;
+  appearance: none;
+  background: linear-gradient(var(--primary-foreground), var(--primary-foreground)) center / 2px 20px no-repeat var(--primary);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+.fl-story-trim > input::-moz-range-thumb {
+  width: 16px;
+  height: 72px;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(var(--primary-foreground), var(--primary-foreground)) center / 2px 20px no-repeat var(--primary);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+.fl-story-speeds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.fl-story-speeds button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 4px;
+  gap: 2px;
+  border-radius: 14px;
+  background: var(--background);
+}
+.fl-story-speeds strong {
+  font-size: 18px;
+}
+.fl-story-speeds span {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.fl-story-speeds [aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.fl-story-songs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 4px;
+  list-style: none;
+}
+.fl-story-songs button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  gap: 10px;
+  border-radius: 12px;
+  background: var(--background);
+  text-align: start;
+}
+.fl-story-songs span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-story-songs small {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.fl-story-songs svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* Tool row */
+.fl-story-board {
+  flex: none;
+  padding-block-end: 14px;
+}
+.fl-story-tools {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 4px 16px;
+  gap: 8px;
+}
+.fl-story-hint {
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+span.fl-story-hint {
+  color: var(--muted-foreground);
+}
+.fl-story-rule {
+  width: 1px;
+  height: 22px;
+  margin: 0 8px;
+  background: color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+.fl-story-film {
+  display: flex;
+  margin-inline-start: auto;
+  gap: 8px;
+}
+.fl-story-menu {
+  max-height: min(70vh, var(--radix-dropdown-menu-content-available-height, 70vh));
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 14px;
+  overflow-y: auto;
+}
+.fl-story-menu [role^='menuitem'] {
+  min-height: 36px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+.fl-story-menu [role^='menuitem'] > svg {
+  width: 17px;
+  height: 17px;
+  margin-inline-end: 8px;
+}
+.fl-story-menu [data-danger] {
+  color: var(--destructive);
+}
+
+/* Clips */
+.fl-cards {
+  position: relative;
+  padding: 6px 24px 10px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.fl-cards > ul {
+  position: relative;
+  display: flex;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fl-cards li {
+  position: relative;
+  flex: none;
+}
+.fl-story-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 104px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--secondary);
+  cursor: grab;
+  touch-action: pan-x;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.fl-story-card > img,
+.fl-story-over > img,
+.fl-story-ghost > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.fl-cards [data-chosen] > .fl-story-card {
+  box-shadow:
+    0 0 0 3px var(--background),
+    0 0 0 6px var(--primary);
+}
+.fl-cards [data-moving] {
+  opacity: 0.35;
+}
+.fl-story-name {
+  display: block;
+  padding: 34px 12px 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-story-marks {
+  position: absolute;
+  inset-inline: 6px;
+  bottom: 6px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.fl-story-marks > span {
+  display: grid;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 66%);
+  color: #fff;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.fl-story-marks svg {
+  width: 14px;
+  height: 14px;
+}
+.fl-story-title {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 12px);
+  height: 24px;
+  padding: 0 9px 0 6px;
+  gap: 4px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 66%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fl-story-title > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.fl-story-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-story-title[data-chosen] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.fl-story-over {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  width: 38px;
+  height: 28px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 7px;
+  background: var(--secondary);
+}
+.fl-story-over[data-chosen] {
+  border-color: var(--primary);
+}
+.fl-story-join {
+  position: absolute;
+  z-index: 2;
+  top: 39px;
+  left: -20px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--secondary);
+  box-shadow: 0 0 0 3px var(--background);
+}
+/* Fingers get more room than the circle shows. */
+.fl-story-join::after {
+  position: absolute;
+  inset: -8px -3px;
+  content: '';
+}
+.fl-story-join > svg {
+  width: 13px;
+  height: 13px;
+}
+@media (hover: hover) {
+  .fl-story-join:not([data-set]) {
+    opacity: 0;
+  }
+  .fl-cards:hover .fl-story-join,
+  .fl-story-join:focus-visible {
+    opacity: 1;
+  }
+}
+.fl-story-drop {
+  position: absolute;
+  z-index: 3;
+  top: -4px;
+  bottom: -4px;
+  left: -9px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.fl-story-end > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 14px;
+  background: var(--secondary);
+  font-weight: 600;
+}
+.fl-story-end > button:hover {
+  color: var(--primary);
+}
+.fl-cards .fl-story-head {
+  position: absolute;
+  z-index: 4;
+  top: -5px;
+  bottom: -5px;
+  left: -1px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--foreground);
+  box-shadow: 0 0 4px rgb(0 0 0 / 60%);
+  pointer-events: none;
+}
+.fl-story-ghost {
+  position: fixed;
+  z-index: 60;
+  width: 120px;
+  height: 80px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--secondary);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-3deg);
+}
+
+/* Music and voice */
+.fl-story-sounds {
+  display: flex;
+  padding: 4px 24px 0;
+  gap: 16px;
+}
+.fl-story-sounds > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.fl-story-music {
+  flex: 1;
+}
+.fl-story-sound {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 90px;
+  height: 38px;
+  padding: 0 14px;
+  gap: 7px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 22%, var(--background));
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fl-story-sound > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.fl-story-sound > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-story-sound > small {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+.fl-story-sound[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+@media (max-width: 1280px) {
+  .fl-story-panel {
+    width: 320px;
+  }
+}
+@media (max-width: 1100px) {
+  .fl-story-tools .fl-pill {
+    padding: 0 9px;
+    font-size: 14px;
+  }
+}
+/* Short windows give the picture what the row can spare. */
+@media (max-height: 640px) {
+  .fl-story-card,
+  .fl-story-end > button {
+    height: 76px;
+  }
+  .fl-story-join {
+    top: 25px;
+  }
+  .fl-story-board {
+    padding-block-end: 6px;
+  }
+  .fl-story-tools {
+    min-height: 44px;
+  }
+}
+@media (max-width: 820px) {
+  .fl-story-tools {
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+  .fl-story-tools > *,
+  .fl-story-film > * {
+    flex: none;
+  }
+}
+@media (max-width: 700px) {
+  .fl-story-view {
+    padding: 4px 12px;
+  }
+  .fl-cards,
+  .fl-story-sounds {
+    padding-inline: 14px;
+  }
+  .fl-story-tools {
+    padding-inline: 8px;
+  }
+  .fl-story-panel {
+    position: absolute;
+    z-index: 20;
+    inset-inline: 0;
+    bottom: 0;
+    width: auto;
+    height: 58%;
+    margin: 0;
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -12px 40px rgb(0 0 0 / 50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-story-panel {
+    animation: none;
+  }
+}

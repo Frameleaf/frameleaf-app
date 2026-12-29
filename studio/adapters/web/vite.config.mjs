@@ -43,6 +43,8 @@ const substitutedModules = {
   '@/features/editor/components/properties-sidebar/clip-panel/voice-cleanup-service': 'voice-cleanup-service.ts',
   // FL-1822: the Restore tab opens the host's Restore panel.
   '@/features/editor/restore-service': 'restore-service.ts',
+  // FL-2495: Everyday in 2.0 shows the storyboard in place of the editor's own layout.
+  '@/features/editor/studio-layout': 'studio-layout.tsx',
 }
 
 /** Feature rows this build implements and tests (FL-92's command rows); FL-85 owns the rest. */

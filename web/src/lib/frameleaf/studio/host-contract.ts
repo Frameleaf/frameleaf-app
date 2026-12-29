@@ -49,6 +49,7 @@ import type { LibraryPanelString } from './library-strings';
 import type { StudioPreviewView } from './preview';
 import type { ShellString } from './shell-strings';
 import type { StabiliseEngineString } from './stabilise-strings';
+import type { StoryboardString } from './storyboard-strings';
 import type { TimelineString } from './timeline-strings';
 import type { TranscriptEngineString } from './transcript-strings';
 import type { VoiceCleanupEngineString } from './voice-cleanup-strings';
@@ -405,6 +406,8 @@ export interface StudioHostContext {
    * Advanced. Absent means Basic.
    */
   mode?: StudioWorkspaceMode;
+  /** Outside Advanced, show the storyboard (FL-2495, Frameleaf 2.0) instead of the editor's own layout. */
+  storyboard?: boolean;
   /** The host's Restore panel is open, so the editor draws its Restore tab as the chosen one (FL-2118). */
   restoreOpen?: boolean;
   /**
@@ -433,6 +436,8 @@ export interface StudioHostContext {
    * `id`; the same request in a later update does nothing.
    */
   seekRequest?: { id: number; num: number; den: number } | null;
+  /** Undo or redo one change in the editor (FL-2495); each `id` is acted on once. */
+  historyRequest?: { id: number; kind: 'undo' | 'redo' } | null;
   /**
    * The host holds edits the person has not decided about: a conflict (the head moved, for example
    * after a take over) or a lost lease. The engine keeps showing those edits and does not reload
@@ -494,7 +499,9 @@ export type StudioAdapterString =
   /** The editor's Keyboard shortcuts and Editor settings dialogs (FL-1822), the same way. */
   | DialogString
   /** The bin's Library view (FL-636), drawn by the adapter. */
-  | LibraryPanelString;
+  | LibraryPanelString
+  /** The storyboard (FL-2495), drawn by the adapter. */
+  | StoryboardString;
 
 export type StudioWorkspaceMode = 'basic' | 'advanced';
 
@@ -663,6 +670,8 @@ export interface StudioHostServices {
   requestRestore?(): void;
   /** A workspace tab was chosen while the Restore panel was open: the host component closes it (FL-2118). */
   closeRestore?(): void;
+  /** Whether the editor has a change to undo or to redo (FL-2495). `historyRequest` asks for one. */
+  reportHistory?(history: { canUndo: boolean; canRedo: boolean }): void;
   /**
    * Cut out the subject (FL-639): who the editor's cut-out card can follow in a clip of the head
    * revision (the named people recognised in it, or the main subject). Optional: without these three

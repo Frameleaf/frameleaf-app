@@ -61,6 +61,7 @@ const services = (): StudioHostServices => ({
   requestExport: vi.fn(),
   requestRestore: vi.fn(),
   closeRestore: vi.fn(),
+  reportHistory: vi.fn(),
 });
 
 /**
@@ -327,6 +328,7 @@ describe('studio editor frame (FL-88)', () => {
     port.postMessage({ type: 'request-export', kind: 'video' });
     port.postMessage({ type: 'request-restore' });
     port.postMessage({ type: 'close-restore' });
+    port.postMessage({ type: 'history', canUndo: true, canRedo: 'yes' });
     port.postMessage({ type: 'navigate', target: { kind: 'library' } });
     port.postMessage({ type: 'playhead', time: { num: 5, den: 2 } });
     port.postMessage({ type: 'playhead', time: { num: 1.5, den: 2 } });
@@ -371,6 +373,8 @@ describe('studio editor frame (FL-88)', () => {
     expect(host.requestExport).toHaveBeenCalledWith('video');
     expect(host.requestRestore).toHaveBeenCalledTimes(1);
     expect(host.closeRestore).toHaveBeenCalledTimes(1);
+    // Only a real true enables a button.
+    expect(host.reportHistory).toHaveBeenCalledExactlyOnceWith({ canUndo: true, canRedo: false });
     expect(host.navigate).toHaveBeenCalledWith({ kind: 'library' });
     // Only an exact rational crosses into the host.
     expect(host.reportPlayhead).toHaveBeenCalledTimes(1);

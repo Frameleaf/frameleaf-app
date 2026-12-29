@@ -1,0 +1,120 @@
+/**
+ * Shortcuts that mean something else on the storyboard (FL-2495). The editor's own stay live; these
+ * run before them, because the editor's leave a hole where the storyboard closes up, or cut the music
+ * when they close it. Each follows the person's own key bindings.
+ */
+import { useHotkeys } from 'react-hotkeys-hook'
+import { HOTKEY_OPTIONS } from '@/config/hotkeys'
+import { useMaskEditorStore } from '@/features/editor/deps/preview'
+import { useResolvedHotkeys } from '@/features/editor/deps/settings'
+import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useKeyframeSelectionStore } from '@/features/timeline/stores/keyframe-selection-store'
+import { getSynchronizedLinkedItems } from '@/features/timeline/utils/linked-items'
+import { useClipboardStore } from '@/shared/state/clipboard'
+import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
+import { filmNow, pasteIntoFilm } from './story-add'
+import { removeStoryClips, trimStoryClip } from './story-edit'
+import { reportStory } from './story-report'
+
+/** The chosen clips that are in the row, first to last. */
+export const chosenClips = (): string[] => {
+  const chosen = new Set(useSelectionStore.getState().selectedItemIds)
+  return filmNow().clips.filter((clip) => chosen.has(clip.id)).map((clip) => clip.id)
+}
+
+/** Delete what is chosen: clips close up, anything else is the editor's to delete. */
+export function removeChosen(): boolean {
+  const { selectedItemIds, clearSelection } = useSelectionStore.getState()
+  const clips = chosenClips()
+  if (clips.length === 0 || clips.length !== selectedItemIds.length) {
+    return false
+  }
+  if (reportStory(removeStoryClips(clips))) {
+    clearSelection()
+  }
+  return true
+}
+
+const copyChosen = (type: 'copy' | 'cut'): boolean => {
+  const clips = chosenClips()
+  if (clips.length === 0) {
+    return false
+  }
+  const { items } = useItemsStore.getState()
+  const { selectedItemIds } = useSelectionStore.getState()
+  // A clip is copied with its sound, which is not chosen apart from it here.
+  const ids = new Set([...selectedItemIds, ...clips.flatMap((id) => getSynchronizedLinkedItems(items, id).map((item) => item.id))])
+  useClipboardStore.getState().copyItems(items.filter((item) => ids.has(item.id)), usePlaybackStore.getState().currentFrame, type)
+  if (type === 'cut') {
+    removeChosen()
+  }
+  return true
+}
+
+const trimToPlayhead = (edge: 'start' | 'end'): boolean => {
+  const frame = usePlaybackStore.getState().currentFrame
+  const clip = useItemsStore.getState().itemById[chosenClips()[0] ?? '']
+  if (!clip) {
+    return false
+  }
+  const cut = edge === 'start' ? frame - clip.from : clip.from + clip.durationInFrames - frame
+  if (cut > 0 && cut < clip.durationInFrames && reportStory(trimStoryClip(clip.id, edge, -cut))) {
+    // The film closes up from the left, so the moment being watched is now where the clip starts.
+    usePlaybackStore.getState().setCurrentFrame(edge === 'start' ? clip.from : Math.max(clip.from, frame - 1))
+  }
+  return true
+}
+
+export function useStoryShortcuts(): void {
+  const keys = useResolvedHotkeys()
+  const options = {
+    ...HOTKEY_OPTIONS,
+    // Before every shortcut the editor listens for on the document.
+    document: window as unknown as Document,
+    eventListenerOptions: { capture: true } as const,
+  }
+  const own = (binding: string, run: () => boolean) =>
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- the same calls in the same order each time
+    useHotkeys(
+      binding,
+      (event) => {
+        const editor = useEditorStore.getState()
+        if (
+          useMaskEditorStore.getState().isEditing ||
+          editor.transcriptEditorShortcutScopeActive ||
+          editor.keyframeEditorShortcutScopeActive ||
+          useKeyframeSelectionStore.getState().selectedKeyframes.length > 0
+        ) {
+          return
+        }
+        if (run()) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+        }
+      },
+      options,
+    )
+  own(keys.DELETE_SELECTED, removeChosen)
+  own(keys.DELETE_SELECTED_ALT, removeChosen)
+  own(keys.RIPPLE_DELETE, removeChosen)
+  own(keys.RIPPLE_DELETE_ALT, removeChosen)
+  own(keys.TRIM_BEFORE_PLAYHEAD, () => trimToPlayhead('start'))
+  own(keys.TRIM_AFTER_PLAYHEAD, () => trimToPlayhead('end'))
+  own(keys.RIPPLE_TRIM_BEFORE_PLAYHEAD, () => trimToPlayhead('start'))
+  own(keys.RIPPLE_TRIM_AFTER_PLAYHEAD, () => trimToPlayhead('end'))
+  own(keys.COPY, () => copyChosen('copy'))
+  own(keys.CUT, () => copyChosen('cut'))
+  own(keys.PASTE, () => {
+    if (useSelectionStore.getState().selectedTransitionId) {
+      return false
+    }
+    const result = pasteIntoFilm()
+    if (result) {
+      reportStory(result)
+    }
+    return result !== null
+  })
+}
+

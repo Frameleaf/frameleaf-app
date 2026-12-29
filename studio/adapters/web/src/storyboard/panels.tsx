@@ -1,0 +1,416 @@
+/**
+ * What each storyboard tool opens (FL-2495). Trim, Speed and Music are drawn here; everything else is
+ * the editor's own panel, so a control works and saves the same in both views.
+ */
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Music, Plus, Scissors, Undo2 } from 'lucide-react'
+import { CanvasPanel } from '@/features/editor/components/properties-sidebar/canvas-panel'
+import { CaptionsPanel } from '@/features/editor/components/captions-panel'
+import { MarkerPanel } from '@/features/editor/components/properties-sidebar/marker-panel'
+import { MarkerList } from '@/features/editor/components/properties-sidebar/marker-panel/marker-list'
+import { TransitionPanel } from '@/features/editor/components/properties-sidebar/transition-panel'
+import { TransitionsPanel } from '@/features/editor/components/transitions-panel'
+import { VoiceMusicPanel } from '@/features/editor/components/properties-sidebar/voice-music-panel'
+import { ClipPanel } from '@/features/editor/components/properties-sidebar/clip-panel'
+import { SpeedRampSection } from '@/features/editor/components/properties-sidebar/clip-panel/speed-ramp-section'
+import { SubjectCutoutSection } from '@/features/editor/components/properties-sidebar/clip-panel/subject-cutout-section'
+import { VideoSection } from '@/features/editor/components/properties-sidebar/clip-panel/video-section'
+import { useMediaLibraryStore, MediaLibrary } from '@/features/editor/deps/media-library'
+import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
+import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
+import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
+import type { TimelineItem, VideoItem } from '@/types/timeline'
+import type { Transition } from '@/types/transition'
+import { addMusic } from './story-add'
+import { clampStoryTrim, setStorySpeed, trimStoryClip } from './story-edit'
+import { reportStory } from './story-report'
+import { clockText, secondsText, useStoryText, type StoryTool } from './story-store'
+import { toast } from 'sonner'
+
+const Transcript = lazy(() =>
+  importTranscriptEditorPanel().then((module) => ({ default: module.TranscriptEditorPanel })),
+)
+
+/** A slider that shows the change while it moves and makes one edit when it is let go. */
+function Range({
+  label,
+  said,
+  value,
+  min,
+  max,
+  step,
+  onDraft,
+  onCommit,
+}: {
+  label: string
+  said: string
+  value: number
+  min: number
+  max: number
+  step: number
+  onDraft: (value: number) => void
+  onCommit: () => void
+}) {
+  return (
+    <input
+      type="range"
+      aria-label={label}
+      aria-valuetext={said}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(event) => onDraft(Number(event.target.value))}
+      onPointerUp={onCommit}
+      onKeyUp={onCommit}
+      onBlur={onCommit}
+    />
+  )
+}
+
+export function SplitButton({ inside, onSplit }: { inside: boolean; onSplit: () => void }) {
+  const text = useStoryText()
+  return (
+    <>
+      <button type="button" className="fl-pill fl-pill-fill" disabled={!inside} onClick={onSplit}>
+        <Scissors />
+        <span>{text('storySplit')}</span>
+      </button>
+      {!inside && <p className="fl-story-note">{text('storySplitHint')}</p>}
+    </>
+  )
+}
+
+export function TrimPanel({
+  clip,
+  fps,
+  poster,
+  inside,
+  onSplit,
+}: {
+  clip: TimelineItem
+  fps: number
+  poster?: string
+  inside: boolean
+  onSplit: () => void
+}) {
+  const text = useStoryText()
+  const speed = clip.speed || 1
+  const sourceFps = clip.sourceFps || fps
+  const measured =
+    (clip.type === 'video' || clip.type === 'audio') && !!clip.sourceDuration && clip.sourceEnd !== undefined
+  const total = measured ? clip.sourceDuration! / sourceFps : 0
+  const now = measured
+    ? { start: (clip.sourceStart ?? 0) / sourceFps, end: clip.sourceEnd! / sourceFps }
+    : { start: 0, end: clip.durationInFrames / fps }
+  const [draft, setDraft] = useState(now)
+  // A trim made anywhere else, and this one once it is done, shows here.
+  useEffect(() => setDraft(now), [clip.id, now.start, now.end]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const commit = () => {
+    const seek = usePlaybackStore.getState().setCurrentFrame
+    // Played backwards, the start of the video is the end of the clip.
+    const [first, last] = clip.isReversed ? (['end', 'start'] as const) : (['start', 'end'] as const)
+    const byStart = Math.round(((now.start - draft.start) / speed) * fps)
+    const byEnd = Math.round(((draft.end - now.end) / speed) * fps)
+    const [edge, by] = byStart !== 0 ? [first, byStart] : [last, byEnd]
+    if (by === 0) return
+    const was = clip.durationInFrames
+    const took = clampStoryTrim(clip.id, edge, by)
+    if (reportStory(trimStoryClip(clip.id, edge, by))) {
+      seek(edge === 'start' ? clip.from : clip.from + was + took - 1)
+    } else {
+      setDraft(now)
+    }
+  }
+
+  if (!measured) {
+    return (
+      <div className="fl-story-tool">
+        <label className="fl-story-slide">
+          <span>{text('storyLength')}</span>
+          <strong>{secondsText(draft.end)}</strong>
+          <Range
+            label={text('storyLength')}
+            said={secondsText(draft.end)}
+            value={draft.end}
+            min={0.5}
+            max={Math.max(15, now.end)}
+            step={0.5}
+            onDraft={(end) => setDraft({ start: 0, end })}
+            onCommit={commit}
+          />
+        </label>
+        <SplitButton inside={inside} onSplit={onSplit} />
+      </div>
+    )
+  }
+  const shown = (draft.end - draft.start) / speed
+  const share = (value: number) => `${(value / total) * 100}%`
+  return (
+    <div className="fl-story-tool">
+      <div className="fl-story-trim" dir="ltr">
+        <div className="fl-story-strip" style={poster ? { backgroundImage: `url("${poster}")` } : undefined} />
+        <i style={{ left: 0, width: share(draft.start) }} />
+        <i style={{ left: share(draft.end), right: 0 }} />
+        <b style={{ left: share(draft.start), width: share(draft.end - draft.start) }} />
+        <Range
+          label={text('storyStarts')}
+          said={clockText(draft.start)}
+          value={draft.start}
+          min={0}
+          max={total}
+          step={0.1}
+          onDraft={(start) => setDraft((was) => ({ ...was, start: Math.min(start, was.end - 0.2) }))}
+          onCommit={commit}
+        />
+        <Range
+          label={text('storyEnds')}
+          said={clockText(draft.end)}
+          value={draft.end}
+          min={0}
+          max={total}
+          step={0.1}
+          onDraft={(end) => setDraft((was) => ({ ...was, end: Math.max(end, was.start + 0.2) }))}
+          onCommit={commit}
+        />
+      </div>
+      <p className="fl-story-said">
+        {text('storyPart', {
+          length: secondsText(shown),
+          total: clockText(total),
+          start: clockText(draft.start),
+          end: clockText(draft.end),
+        })}
+      </p>
+      <p className="fl-story-note">{text('storyTrimNote')}</p>
+      <SplitButton inside={inside} onSplit={onSplit} />
+    </div>
+  )
+}
+
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4]
+
+function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
+  const text = useStoryText()
+  const speed = clip.speed || 1
+  return (
+    <div className="fl-story-tool">
+      <div className="fl-story-speeds" role="group" aria-label={text('storySpeed')}>
+        {SPEEDS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={Math.abs(speed - value) < 0.005}
+            onClick={() => reportStory(setStorySpeed(clip.id, value))}
+          >
+            <strong>{value}×</strong>
+            <span>{text(value === 1 ? 'storyNormal' : value < 1 ? 'storySlow' : 'storyFast')}</span>
+          </button>
+        ))}
+      </div>
+      <p className="fl-story-said">{text('storyInFilm', { length: secondsText(clip.durationInFrames / fps) })}</p>
+      <button
+        type="button"
+        className="fl-pill fl-pill-fill"
+        aria-pressed={clip.isReversed === true}
+        onClick={() => reverseItems([clip.id])}
+      >
+        <Undo2 />
+        <span>{text('storyBackwards')}</span>
+      </button>
+      <SpeedRampSection itemId={clip.id} />
+    </div>
+  )
+}
+
+export function MusicPanel({ onDone }: { onDone: () => void }) {
+  const text = useStoryText()
+  const media = useMediaLibraryStore((state) => state.mediaItems)
+  const importMedia = useMediaLibraryStore((state) => state.importMedia)
+  const [busy, setBusy] = useState(false)
+  const songs = media.filter((item) => item.mimeType.startsWith('audio/'))
+  const run = async (work: () => Promise<boolean>) => {
+    setBusy(true)
+    try {
+      if (await work()) onDone()
+    } catch {
+      toast.error(text('storyAddFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="fl-story-tool">
+      {songs.length === 0 && <p className="fl-story-note">{text('storyNoMusic')}</p>}
+      {songs.length > 0 && (
+        <ul className="fl-story-songs">
+          {songs.map((song) => (
+            <li key={song.id}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(async () => reportStory(await addMusic(song, song.fileName)))}
+              >
+                <Music />
+                <span>{song.fileName}</span>
+                <small>{clockText(song.duration)}</small>
+                <Plus />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="fl-pill fl-pill-fill"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            const [song] = (await importMedia()).filter((item) => item.mimeType.startsWith('audio/'))
+            return song ? reportStory(await addMusic(song, song.fileName)) : false
+          })
+        }
+      >
+        <Plus />
+        <span>{text('storyAddFiles')}</span>
+      </button>
+    </div>
+  )
+}
+
+/** The project's files and the library, with what is chosen going into the film. */
+function AddPanel({ onAdd }: { onAdd: (mediaIds: string[]) => Promise<void> }) {
+  const text = useStoryText()
+  const [busy, setBusy] = useState(false)
+  const chosen = useMediaLibraryStore((state) => state.selectedMediaIds)
+  const media = useMediaLibraryStore((state) => state.mediaItems)
+  const ids = media.filter((item) => chosen.includes(item.id)).map((item) => item.id)
+  return (
+    <>
+      <div className="fl-story-bin">
+        <MediaLibrary />
+      </div>
+      {ids.length > 0 && (
+        <div className="fl-story-foot">
+          <button
+            type="button"
+            className="fl-pill fl-pill-accent"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              void onAdd(ids).finally(() => setBusy(false))
+            }}
+          >
+            <Plus />
+            <span>{text('storyAddToFilm')}</span>
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+const TAB: Partial<Record<StoryTool, 'video' | 'audio' | 'effects' | 'motion'>> = {
+  look: 'effects',
+  steady: 'motion',
+  movement: 'motion',
+  sound: 'audio',
+}
+
+/** One part of the editor's inspector. The film's tools show it without the tabs to its other parts. */
+function Inspector({ tab, tabs }: { tab?: 'video' | 'audio' | 'effects' | 'motion'; tabs?: boolean }) {
+  const setTab = useEditorStore((state) => state.setClipInspectorTab)
+  const chosen = useSelectionStore((state) => state.selectedItemIds.join())
+  useEffect(() => {
+    if (tab) setTab(tab)
+  }, [tab, chosen, setTab])
+  return (
+    <div className="fl-story-inspector" data-tabs={tabs ? '' : undefined}>
+      <ClipPanel />
+    </div>
+  )
+}
+
+export function ToolPanel({
+  tool,
+  clip,
+  fps,
+  poster,
+  join,
+  inside,
+  onSplit,
+  onAddMedia,
+  onClose,
+}: {
+  tool: StoryTool
+  clip: TimelineItem | null
+  fps: number
+  poster?: string
+  join: Transition | null
+  inside: boolean
+  onSplit: () => void
+  onAddMedia: (mediaIds: string[]) => Promise<void>
+  onClose: () => void
+}): ReactNode {
+  const markerId = useSelectionStore((state) => state.selectedMarkerId)
+  useTranslation()
+  switch (tool) {
+    case 'trim': {
+      return clip && <TrimPanel clip={clip} fps={fps} poster={poster} inside={inside} onSplit={onSplit} />
+    }
+    case 'speed': {
+      return clip?.type === 'video' && <SpeedPanel clip={clip} fps={fps} />
+    }
+    case 'crop': {
+      return (
+        clip && (
+          <div className="fl-story-crop">
+            <VideoSection items={[clip]} />
+          </div>
+        )
+      )
+    }
+    case 'cutout': {
+      return clip?.type === 'video' && <SubjectCutoutSection key={clip.id} item={clip} />
+    }
+    case 'transition': {
+      return join ? <TransitionPanel /> : <TransitionsPanel />
+    }
+    case 'title':
+    case 'item': {
+      return <Inspector tabs tab="video" />
+    }
+    case 'add': {
+      return <AddPanel onAdd={onAddMedia} />
+    }
+    case 'music': {
+      return <MusicPanel onDone={onClose} />
+    }
+    case 'mix': {
+      return <VoiceMusicPanel defaultOpen />
+    }
+    case 'captions': {
+      return <CaptionsPanel />
+    }
+    case 'transcript': {
+      return (
+        <Suspense fallback={null}>
+          <Transcript active />
+        </Suspense>
+      )
+    }
+    case 'chapters': {
+      return markerId ? <MarkerPanel /> : <MarkerList />
+    }
+    case 'shape': {
+      return <CanvasPanel />
+    }
+    default: {
+      return <Inspector tab={TAB[tool]} />
+    }
+  }
+}

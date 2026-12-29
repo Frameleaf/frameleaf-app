@@ -24,7 +24,7 @@
  * - nothing on a locked track moves. An edit that cannot be made in full is refused with a reason and
  *   changes nothing: not the project, not its unsaved mark, not the undo steps.
  */
-import type { TimelineItem } from '@/types/timeline'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 import { requestPostEditWarmForItems } from '@/features/timeline/stores/actions/edit/shared'
 import { captureSnapshot, restoreSnapshot, snapshotsEqual } from '@/features/timeline/stores/commands/snapshot'
@@ -499,9 +499,15 @@ export function removeStoryClips(clipIds: readonly string[]): StoryResult {
 
 /**
  * Put new clips into the film at `index`. `items` are what the editor builds for a library item (a
- * clip and its linked sound, on their tracks); `clipIds` names the ones that go on the film track.
+ * clip and its linked sound, on their tracks); `clipIds` names the ones that go on the film track, and
+ * `newTrack` is the track made for the sound when no other had room.
  */
-export function insertStoryClips(items: readonly TimelineItem[], clipIds: readonly string[], index: number): StoryResult {
+export function insertStoryClips(
+  items: readonly TimelineItem[],
+  clipIds: readonly string[],
+  index: number,
+  newTrack?: TimelineTrack | null,
+): StoryResult {
   const clips = clipIds.flatMap((id) => items.find((item) => item.id === id) ?? [])
   const trackId = clips[0]?.trackId
   if (!trackId || clips.length !== clipIds.length) {
@@ -515,7 +521,13 @@ export function insertStoryClips(items: readonly TimelineItem[], clipIds: readon
     trackId,
     order,
     gaps: 'keep',
-    change: () => useItemsStore.getState()._addItems([...items]),
+    change: () => {
+      const store = useItemsStore.getState()
+      if (newTrack) {
+        store.setTracks([...store.tracks, newTrack])
+      }
+      store._addItems([...items])
+    },
   })
 }
 
