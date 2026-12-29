@@ -19,11 +19,11 @@ import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { useEditorStore } from '@/shared/state/editor'
 import { removeItems } from '@/features/timeline/stores/actions/item-actions'
-import { rateStretchItemWithoutHistory } from '@/features/timeline/stores/actions/edit/rate-stretch-actions'
 import { trimItemEnd, trimItemStart } from '@/features/timeline/stores/actions/edit/trim-actions'
 import { applyTransitionRepairs, execute } from '@/features/timeline/stores/actions/shared'
 import { captureSnapshot, restoreSnapshot } from '@/features/timeline/stores/commands/snapshot'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
@@ -227,7 +227,8 @@ export function planStory({
               : best,
           )
         const from = origin(item).from + deltaOf(clip)
-        if (from === item.from) {
+        const was = beforeById.get(item.id)
+        if (from === item.from && was?.from === from && was.durationInFrames === item.durationInFrames) {
           target.set(item.id, from)
           continue
         }
@@ -280,16 +281,25 @@ export function planStory({
   }
   let tracks = now.tracks
   const lane = new Map<string, string>()
+  /** Whether two lay over each other on one track before the edit, in this order, by at least as much. */
+  const alreadyLay = (item: TimelineItem, other: TimelineItem, shared: number) => {
+    const a = beforeById.get(item.id)
+    const b = beforeById.get(other.id)
+    return (
+      a !== undefined &&
+      b !== undefined &&
+      a.trackId === b.trackId &&
+      item.trackId === other.trackId &&
+      Math.sign(a.from - b.from) === Math.sign(target.get(item.id)! - target.get(other.id)!) &&
+      overlap(a.from, endOf(a), b.from, endOf(b)) >= shared
+    )
+  }
   const clash = (item: TimelineItem, others: readonly TimelineItem[]) => {
     const from = target.get(item.id)!
     return others.some((other) => {
       const at = target.get(other.id)!
-      if (other.id === item.id || overlap(from, from + item.durationInFrames, at, at + other.durationInFrames) <= 0) {
-        return false
-      }
-      // Two that already lay on each other keep doing so.
-      return !(from - at === origin(item).from - origin(other).from && item.trackId === other.trackId &&
-        overlap(origin(item).from, endOf(origin(item)), origin(other).from, endOf(origin(other))) > 0)
+      const shared = overlap(from, from + item.durationInFrames, at, at + other.durationInFrames)
+      return other.id !== item.id && shared > 0 && !alreadyLay(item, other, shared)
     })
   }
   const isClear = (items: readonly TimelineItem[]) => {
@@ -411,13 +421,16 @@ const oneStep = (type: string, payload: Record<string, unknown>, action: () => S
   const before = captureSnapshot()
   const result = action()
   history.setState({ undoStack, redoStack, canUndo, canRedo })
-  if (result.status === 'refused') {
-    restoreSnapshot(before)
-  } else {
+  if (result.status === 'done') {
     history.getState().addUndoEntry({ type, payload }, before)
+  } else {
+    restoreSnapshot(before)
   }
   return result
 }
+
+/** What a trim or a change of speed changes on a clip. */
+const SHAPE = ['from', 'durationInFrames', 'sourceStart', 'sourceEnd', 'speed']
 
 /** Change one clip of the film, then put everything after it where it belongs. */
 const changeFilm = (
@@ -441,6 +454,11 @@ const changeFilm = (
   return oneStep(type, { id: clipId }, () => {
     withLinkedSelection(() => change(clip))
     const now = timelineNow()
+    // The editor's own actions may refuse, or have nothing to do, without saying so.
+    const after = now.items.find((item) => item.id === clipId)
+    if (after && SHAPE.every((key) => after[key as keyof TimelineItem] === clip[key as keyof TimelineItem])) {
+      return { status: 'unchanged' }
+    }
     const plan = planStory({ before, now, trackId: clip.trackId, order, gaps: 'keep', edited })
     if (typeof plan === 'string') {
       return { status: 'refused', reason: plan }
@@ -515,9 +533,16 @@ export function setStorySpeed(clipId: string, speed: number): StoryResult {
     clip.sourceStart !== undefined && clip.sourceEnd !== undefined
       ? sourceToTimelineFrames(clip.sourceEnd - clip.sourceStart, speed, clip.sourceFps ?? fps, fps)
       : Math.round((clip.durationInFrames * current) / speed)
-  return changeFilm('STORY_SPEED', clipId, () =>
-    rateStretchItemWithoutHistory(clipId, clip.from, Math.max(1, length), speed),
-  )
+  // Not the editor's own action: it also moves what follows, on any track, and does nothing at all when
+  // any of that is locked. The plan moves what has to move and says so when it may not.
+  return changeFilm('STORY_SPEED', clipId, () => {
+    const store = useItemsStore.getState()
+    for (const item of getSynchronizedLinkedItems(store.items, clipId)) {
+      store._rateStretchItem(item.id, item.from, Math.max(1, length), speed)
+      const stretched = useItemsStore.getState().itemById[item.id]!.durationInFrames
+      useKeyframesStore.getState()._scaleKeyframesForItem(item.id, item.durationInFrames, stretched)
+    }
+  })
 }
 
 /** Take clips out of the film with their sound and captions, and close up. */

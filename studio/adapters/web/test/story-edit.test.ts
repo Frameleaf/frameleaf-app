@@ -319,6 +319,78 @@ describe('any film, any move', () => {
   })
 })
 
+/** What lies over what, on one track, as "id>id". */
+const overlaps = () => {
+  const { items, tracks } = useItemsStore.getState()
+  return tracks.flatMap(({ id }) => {
+    const lane = filmClipsOf(items, id)
+    return lane.flatMap((item, index) =>
+      lane.slice(index + 1).filter((other) => other.from < item.from + item.durationInFrames).map((other) => `${item.id}>${other.id}`))
+  })
+}
+
+describe('any film, any change', () => {
+  it('does all of it or none of it, and says which', () => {
+    let seed = 11
+    const random = (below: number) => {
+      seed = (seed * 48271) % 2147483647
+      return seed % below
+    }
+    const seen: Record<string, number> = {}
+    for (let round = 0; round < 300; round++) {
+      const items: TimelineItem[] = []
+      const clips = 2 + random(4)
+      let from = random(2) * 30
+      for (let i = 0; i < clips; i++) {
+        const length = 40 + random(80)
+        // The sound of a clip is on the shared track, or on one that may be locked.
+        items.push(picture(`c${i}`, from, length), sound(`s${i}`, random(5) === 0 ? 'other' : 'sound', from, length, { linkedGroupId: `link-c${i}` }))
+        if (random(2) === 0) {
+          // A sound that belongs to nothing, right after it on the same track.
+          const near = 10 + random(30)
+          items.push(sound(`n${i}`, 'sound', from + length, near, { mediaId: `near-${i}` }))
+          from += near
+        }
+        if (random(2) === 0) {
+          items.push(title(`t${i}`, from, 20))
+        }
+        from += length
+      }
+      items.push(sound('song', 'music', 0, from))
+      load(items, [...TRACKS, track('other', 'audio', 4, { locked: random(2) === 0 })])
+      const before = buildTimelineFromStores()
+      const known = new Set(overlaps())
+      const clip = `c${random(clips)}`
+      const change = random(4)
+      const result = change === 0
+        ? setStorySpeed(clip, [0.25, 0.5, 2, 4][random(4)]!)
+        : change === 3
+          ? removeStoryClips([clip])
+          : trimStoryClip(clip, change === 1 ? 'start' : 'end', random(100) - 40)
+      const kind = result.status === 'refused' ? result.reason : result.status
+      seen[kind] = (seen[kind] ?? 0) + 1
+      if (result.status !== 'done') {
+        expect(buildTimelineFromStores()).toEqual(before)
+        expect(steps()).toBe(0)
+        continue
+      }
+      const now = useItemsStore.getState().itemById
+      expect(now[clip]).not.toEqual(items.find((item) => item.id === clip))
+      for (let i = 0; i < clips; i++) {
+        expect([now[`s${i}`]?.from, now[`s${i}`]?.durationInFrames]).toEqual([now[`c${i}`]?.from, now[`c${i}`]?.durationInFrames])
+      }
+      expect(overlaps().filter((pair) => !known.has(pair))).toEqual([])
+      expect([now['song']!.from, now['song']!.durationInFrames]).toEqual([0, from])
+      expect(steps()).toBe(1)
+      useTimelineCommandStore.getState().undo()
+      expect(buildTimelineFromStores()).toEqual(before)
+    }
+    // The generator reaches both outcomes often enough to mean something.
+    expect(seen.done).toBeGreaterThan(100)
+    expect(seen.locked).toBeGreaterThan(20)
+  })
+})
+
 describe('changing a clip in the storyboard', () => {
   const lengthOf = (id: string) => useItemsStore.getState().itemById[id]!.durationInFrames
   const undo = () => useTimelineCommandStore.getState().undo()
@@ -397,6 +469,63 @@ describe('changing a clip in the storyboard', () => {
     expect(insertStoryClips([picture('new', 0, 50)], ['new'], 0)).toEqual(refused)
     expect(buildTimelineFromStores()).toEqual(before)
     expect(steps()).toBe(0)
+  })
+
+  it('gives sound that gets longer a track of its own instead of laying it over its neighbour', () => {
+    // No clip moves here: only the last clip's own sound grows, up to a sound that belongs to nothing.
+    const beside = () => [picture('a', 0, 100), sound('a-sound', 'sound', 0, 100, { linkedGroupId: 'link-a' }), sound('bird', 'sound', 100, 100)]
+    const both: Array<[string, () => unknown, number]> = [
+      ['a longer end', () => trimStoryClip('a', 'end', 50), 150],
+      ['a longer start', () => trimStoryClip('a', 'start', 50), 150],
+      ['a slower clip', () => setStorySpeed('a', 0.5), 200],
+    ]
+    for (const [name, change, length] of both) {
+      load(beside())
+      const before = buildTimelineFromStores()
+      expect(change(), name).toEqual({ status: 'done' })
+      expect([lengthOf('a'), lengthOf('a-sound'), at('a-sound'), at('bird'), on('bird')], name).toEqual([length, length, 0, 100, 'sound'])
+      expect(on('a-sound'), name).not.toBe('sound')
+      expect(steps(), name).toBe(1)
+      undo()
+      expect(buildTimelineFromStores(), name).toEqual(before)
+    }
+  })
+
+  it('leaves two sounds that already lay over each other on their track', () => {
+    load([...film().map((item) => (item.id === 'a-sound' ? { ...item, durationInFrames: 110 } as TimelineItem : item))])
+    trimStoryClip('c', 'end', -10)
+    trimStoryClip('b', 'end', 10)
+    expect(['a-sound', 'b-sound', 'c-sound'].map(on)).toEqual(['sound', 'sound', 'sound'])
+  })
+
+  it('refuses when the sound of a later clip, which would have to move, is locked', () => {
+    const items = film().map((item) => (item.id === 'c-sound' ? { ...item, trackId: 'fixed' } as TimelineItem : item))
+    for (const change of [() => setStorySpeed('a', 2), () => setStorySpeed('a', 0.5), () => trimStoryClip('a', 'end', 20), () => trimStoryClip('a', 'end', -20), () => removeStoryClips(['a'])]) {
+      load(items, [...TRACKS, track('fixed', 'audio', 4, { locked: true })], [join('t', 'a', 'b')])
+      const before = buildTimelineFromStores()
+      expect(change()).toEqual({ status: 'refused', reason: 'locked' })
+      expect(buildTimelineFromStores()).toEqual(before)
+      expect(steps()).toBe(0)
+    }
+  })
+
+  it('does not say a change is done when nothing changed', () => {
+    load([picture('a', 0, 1, { sourceEnd: 61 })])
+    const before = buildTimelineFromStores()
+    expect(setStorySpeed('a', 1.4)).toEqual({ status: 'unchanged' })
+    expect(buildTimelineFromStores()).toEqual(before)
+    expect(steps()).toBe(0)
+  })
+
+  it('never adds to a locked track or over a sound that is already there', () => {
+    const added = [picture('new', 0, 50), sound('new-sound', 'sound', 0, 50, { linkedGroupId: 'link-new' })]
+    load([], TRACKS.map((t) => (t.id === 'sound' ? { ...t, locked: true } : t)))
+    expect(insertStoryClips(added, ['new'], 0)).toEqual({ status: 'refused', reason: 'locked' })
+    expect([useItemsStore.getState().items.length, steps()]).toEqual([0, 0])
+    load([sound('bird', 'sound', 20, 40)])
+    expect(insertStoryClips(added, ['new'], 0)).toEqual({ status: 'done' })
+    expect([at('new-sound'), at('bird'), on('bird')]).toEqual([0, 20, 'sound'])
+    expect(on('new-sound')).not.toBe('sound')
   })
 
   it('edits the sound with its clip even when Advanced has linked selection off', () => {
