@@ -2078,12 +2078,10 @@
           <section class="phd-card">
             <h3>{$t('frameleaf_photography_client_collection_title')}</h3>
             <p>
-              {$t('frameleaf_photography_publish_body')}{#if clientReads}{' '}{$t(
-                  'frameleaf_photography_publish_terms',
-                  {
-                    values: { terms: clientReads },
-                  },
-                )}{/if}
+              {$t('frameleaf_photography_publish_body')}
+              {#if clientReads}{$t('frameleaf_photography_publish_terms', {
+                  values: { terms: clientReads },
+                })}{/if}
             </p>
             <div class="phd-row">
               <strong
