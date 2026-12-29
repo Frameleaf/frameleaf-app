@@ -1,0 +1,24 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/audio-section.tsx
+@@ -437,7 +437,7 @@
+         </PropertyRow>
+       </PropertySection>
+ 
+-      <LoudnessMatchSection key={itemIds.join(',')} items={items} />
++      <LoudnessMatchSection key={`loudness-${itemIds.join(',')}`} items={items} />
+ 
+       <PropertySection title={t('editor.audioSection.equalizer')} defaultOpen={true}>
+         <AudioEqPanelContent items={items} targetLabel="" layoutMode="compact" />
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/video-section.tsx
+@@ -627,7 +627,7 @@
+       )}
+ 
+       {videoItems.length > 0 && (
+-        <ColourMatchSection key={videoItemIds.join(',')} items={videoItems} />
++        <ColourMatchSection key={`match-${videoItemIds.join(',')}`} items={videoItems} />
+       )}
+ 
+       {/* Frameleaf (FL-639): Cut out the subject, for one video clip. */}

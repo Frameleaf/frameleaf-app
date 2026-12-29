@@ -1,7 +1,7 @@
 /**
- * The editor's other layout (FL-2495): Frameleaf's storyboard, for Everyday in 2.0. Stands in for
- * `@/features/editor/studio-layout` in the adapter build (`vite.config.mjs`). It loads on first use,
- * so the classic look never fetches it.
+ * The editor's other layouts, for 2.0: the storyboard (FL-2495) and Advanced (FL-2496). Stands in for
+ * `@/features/editor/studio-layout` in the adapter build (`vite.config.mjs`). Each loads on first
+ * use, so the classic look never fetches them.
  */
 import { lazy, Suspense, type ComponentType } from 'react'
 import type { StudioLayoutProps } from '../../../../engine/src/features/editor/studio-layout'
@@ -15,5 +15,15 @@ const StoryboardLayout: ComponentType<StudioLayoutProps> = (props) => (
   </Suspense>
 )
 
-export const useStudioLayout = (): ComponentType<StudioLayoutProps> | null =>
-  useStory((state) => state.on) ? StoryboardLayout : null
+const Advanced = lazy(() => import('../advanced/advanced').then((module) => ({ default: module.Advanced })))
+const AdvancedLayout: ComponentType<StudioLayoutProps> = (props) => (
+  <Suspense fallback={<div className="flex-1" aria-busy="true" />}>
+    <Advanced {...props} />
+  </Suspense>
+)
+
+export const useStudioLayout = (): ComponentType<StudioLayoutProps> | null => {
+  const story = useStory((state) => state.on)
+  const advanced = useStory((state) => state.advanced)
+  return story ? StoryboardLayout : advanced ? AdvancedLayout : null
+}

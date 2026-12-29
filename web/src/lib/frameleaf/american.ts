@@ -1,29 +1,10 @@
 import { locale, t as translate } from 'svelte-i18n';
 import { derived } from 'svelte/store';
 import { look } from '$lib/frameleaf/look.svelte';
+import { american } from '$lib/frameleaf/studio/american-words';
 
-const WORDS: readonly [RegExp, string][] = [
-  [/(c)olour/gi, 'olor'],
-  [/(f)avourit/gi, 'avorit'],
-  [/\b(c)entre\b/gi, 'enter'],
-  [/\b(cent)red\b/gi, 'ered'],
-  [/(catalog)ue/gi, ''],
-  [/\b(g)rey\b/gi, 'ray'],
-  [/\b(l)icence/gi, 'icense'],
-  [/\b(e)nrol(?!l)/gi, 'nroll'],
-  [/(recogn|organ|personal|color|stabil|minim|optim|custom|categor|synchron)is(?=e|ing|ation|abl)/gi, 'iz'],
-  [/(anal)ys(?=e\b|ed|ing)/gi, 'yz'],
-  [/(cance|labe|mode)ll(?=ed|ing)/gi, 'l'],
-  [/(neighb)our/gi, 'or'],
-];
 /** What somebody agrees to or confirms is recorded, so it stays word for word as it was written. */
 export const AGREED = /(^|[._])(consent|terms|legal|confirm)/;
-export const american = (text: string) => {
-  for (const [british, word] of WORDS) {
-    text = text.replace(british, (_, first: string) => first + word);
-  }
-  return text;
-};
 
 /**
  * `t`, spelled the American way in Frameleaf 2.0 (owner, 2026-12-27), for the pages whose words came from the classic

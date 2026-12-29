@@ -1,0 +1,167 @@
+diff --git a/src/features/editor/components/editor.test.tsx b/src/features/editor/components/editor.test.tsx
+--- a/src/features/editor/components/editor.test.tsx
++++ b/src/features/editor/components/editor.test.tsx
+@@ -30,8 +30,15 @@
+   initTransitionChainSubscription: vi.fn(() => vi.fn()),
+   createProjectUpgradeBackup: vi.fn(),
+   resizablePanelGroup: vi.fn(),
++  timelineSize: 30,
++  resizeTimeline: vi.fn(),
++  studioLayout: null as null | (() => ReactNode),
+ }))
+ 
++vi.mock('@/features/editor/studio-layout', () => ({
++  useStudioLayout: () => mocks.studioLayout,
++}))
++
+ vi.mock('@tanstack/react-router', () => ({
+   useNavigate: () => mocks.navigate,
+   useRouter: () => ({
+@@ -60,7 +67,20 @@
+     mocks.resizablePanelGroup(props)
+     return <div>{children}</div>
+   },
+-  ResizablePanel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
++  ResizablePanel: ({
++    children,
++    panelRef,
++  }: {
++    children: ReactNode
++    panelRef?: { current: unknown }
++  }) => {
++    if (panelRef)
++      panelRef.current = {
++        getSize: () => ({ asPercentage: mocks.timelineSize }),
++        resize: mocks.resizeTimeline,
++      }
++    return <div>{children}</div>
++  },
+   ResizableHandle: () => <div data-testid="resizable-handle" />,
+ }))
+ 
+@@ -228,20 +248,23 @@
+ })
+ 
+ vi.mock('@/shared/state/editor', () => ({
+-  useEditorStore: (
+-    selector: (state: {
+-      syncSidebarLayout: typeof mocks.syncSidebarLayout
+-      propertiesFullColumn: boolean
+-      mediaFullColumn: boolean
+-      workspace: string
+-    }) => unknown,
+-  ) =>
+-    selector({
+-      syncSidebarLayout: mocks.syncSidebarLayout,
+-      propertiesFullColumn: mocks.editorState.propertiesFullColumn,
+-      mediaFullColumn: mocks.editorState.mediaFullColumn,
+-      workspace: mocks.editorState.workspace,
+-    }),
++  useEditorStore: Object.assign(
++    (
++      selector: (state: {
++        syncSidebarLayout: typeof mocks.syncSidebarLayout
++        propertiesFullColumn: boolean
++        mediaFullColumn: boolean
++        workspace: string
++      }) => unknown,
++    ) =>
++      selector({
++        syncSidebarLayout: mocks.syncSidebarLayout,
++        propertiesFullColumn: mocks.editorState.propertiesFullColumn,
++        mediaFullColumn: mocks.editorState.mediaFullColumn,
++        workspace: mocks.editorState.workspace,
++      }),
++    { getState: () => mocks.editorState },
++  ),
+ }))
+ 
+ vi.mock('@/features/editor/deps/composition-runtime', () => ({
+@@ -477,4 +500,34 @@
+     expect(screen.getByTestId('media-sidebar')).toBeInTheDocument()
+     expect(screen.getByTestId('properties-sidebar')).toBeInTheDocument()
+   })
++
++  it('keeps each workspace’s timeline height while another layout is shown', async () => {
++    localStorage.clear()
++    mocks.editorState.workspace = 'audio'
++    const editor = () => (
++      <LoadedEditor
++        projectId="project-1"
++        project={{ id: 'project-1', name: 'Film', width: 1920, height: 1080, fps: 30 }}
++        migration={{ storedSchemaVersion: 9, currentSchemaVersion: 9, requiresUpgrade: false }}
++      />
++    )
++    const heights = () =>
++      Object.keys(localStorage).filter((key) => key.startsWith('editor:workspaceTimelineSize'))
++    const ui = render(editor())
++    mocks.studioLayout = () => null
++    ui.rerender(editor())
++    mocks.editorState.workspace = 'edit'
++    ui.rerender(editor())
++
++    // Back: the layout goes first, and gives the workspace back a render later.
++    mocks.studioLayout = null
++    mocks.editorState.workspace = 'audio'
++    ui.rerender(editor())
++    expect(heights()).toEqual([])
++    expect(mocks.resizeTimeline).not.toHaveBeenCalled()
++
++    mocks.editorState.workspace = 'edit'
++    ui.rerender(editor())
++    expect(heights()).toEqual(['editor:workspaceTimelineSize:audio'])
++  })
+ })
+diff --git a/src/features/editor/components/editor.tsx b/src/features/editor/components/editor.tsx
+--- a/src/features/editor/components/editor.tsx
++++ b/src/features/editor/components/editor.tsx
+@@ -544,11 +544,20 @@
+   useEffect(() => {
+     syncSidebarLayout(editorLayout)
+   }, [editorLayout, syncSidebarLayout])
++
++  const StudioLayout = useStudioLayout()
+ 
+   // Apply the per-workspace timeline split when switching workspaces:
+   // snapshot the outgoing workspace's split, then restore the incoming
+   // workspace's saved split (or its preset default on first visit).
+   useEffect(() => {
++    // Frameleaf (FL-2496): another layout has its own workspace and split. The one left here waits,
++    // also for the render after that layout went, which still has its workspace.
++    if (StudioLayout) {
++      usePlaybackStore.getState().setPreviewFrame(null)
++      return
++    }
++    if (useEditorStore.getState().workspace !== workspace) return
+     const previousWorkspace = previousWorkspaceRef.current
+     if (previousWorkspace === workspace) return
+     previousWorkspaceRef.current = workspace
+@@ -570,7 +579,7 @@
+     timelinePanel.resize(
+       `${Math.min(editorLayout.timelineMaxSize, Math.max(editorLayout.timelineMinSize, targetSize))}%`,
+     )
+-  }, [workspace, editorLayout])
++  }, [workspace, editorLayout, StudioLayout])
+ 
+   useEffect(() => {
+     const timelineState = useTimelineStore.getState()
+@@ -669,7 +678,6 @@
+   // Color replaces the default editor shell. Motion deliberately keeps it and
+   // swaps the preview/timeline surfaces while retaining the shared sidebars.
+   const hidesDefaultSidebars = isColorWorkspace
+-  const StudioLayout = useStudioLayout()
+ 
+   return (
+     <div
+diff --git a/src/shared/state/editor/store.ts b/src/shared/state/editor/store.ts
+--- a/src/shared/state/editor/store.ts
++++ b/src/shared/state/editor/store.ts
+@@ -417,7 +417,7 @@
+     set((state) => {
+       const next = !state.mediaFullColumn
+       try {
+-        localStorage.setItem('editor:mediaFullColumn', String(next))
++        if (savesWorkspaceLayouts) localStorage.setItem('editor:mediaFullColumn', String(next))
+       } catch {
+         /* noop */
+       }

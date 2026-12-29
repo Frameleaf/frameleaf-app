@@ -34,7 +34,7 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { changeAppLanguage, i18n, i18nReady } from '@/i18n'
-import { applyHostEngineStrings } from './host-engine-strings'
+import { applyHostEngineStrings, spellAmerican } from './host-engine-strings'
 import { registerStabiliseHost } from './shims/stabilise-service'
 import './editor.css'
 import { routeTree } from '@/routeTree.gen'
@@ -1079,6 +1079,7 @@ async function mount(context: StudioHostContext): Promise<void> {
   await i18nReady
   await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
+  spellAmerican(i18n, context.storyboard === true)
 
   if (generatedRevoked) throw new Error('Generated media was revoked')
   const workspace = new VirtualWorkspace()
@@ -1259,6 +1260,7 @@ async function update(context: StudioHostContext): Promise<void> {
   if (context.auth.locale !== previous.auth.locale)
     await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
+  spellAmerican(i18n, context.storyboard === true)
   // An update can resume after dispose, when the finder must not register the view again, or after a
   // newer update ran during the awaits above, so the finder follows the latest context, not this one.
   if (!state.disposed) state.libraryFinder?.update(state.context)

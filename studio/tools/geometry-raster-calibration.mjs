@@ -387,7 +387,40 @@ export function validateBaseRaster(capture, envelope, binding) {
             'e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11' ||
           // FL-2495 draws the frame again after an edit replaced the render pump; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a')),
+            'b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a' ||
+          // FL-2496 draws the paused preview frame again after the host replaces the media; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '71a91ecbc007a2a9c48d2b07594a31794ae166ef55650f83e13ab7dcb6de8b78' ||
+          // FL-2496: a place for the 2.0 look's timeline buttons, and names on the media rail; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'bca108ff220c0197df0f84ed9fe9ebf2cc553ad3aa0933f0264ff236732a229d' ||
+          // FL-2496: the missing media dialog says what happened instead of a text key; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'cec059b3a29aac09d8746b6eafd13ee8233f75b3aff76ff9d3ba450f2d16e134' ||
+          // FL-2496: the track names and their tracks stay side by side when a button in the names takes the focus; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'ccaeffb38c59a9099c2033b554c4291306eb1ed63e3f99e20d42b7a1b480f735' ||
+          // FL-2496: a running sound review survives a look at another tab with nothing chosen; the clip Color grades can be asked for; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '51bc440f33b6fe2ac274ee2456285f3670d3061b47b3970a722b27acc8c41718' ||
+          // FL-2496: the timeline's extra buttons are asked for in a module of their own, so its header does not reach the editor's layouts; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '1a11198fbcf79ba34e2236417eaafa606c26b1fb0eb0c59678c991c7e3153e67' ||
+          // the track names tell the tracks only of a scroll of their own; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '13922fe4675fd50891cd0ace3f5bcd94abaf7b196a01a9667e5f678eecd67c03' ||
+          // another layout of the editor saves nothing for the classic one; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '2c0a1fa7ed8ff9224ea76b429d6eb72947430c3ddb830f5b211651e7ef1928b9' ||
+          // a sound audition stops when its panel goes out of sight; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '4f15139ee5ea25646a2a16e3366c80fa2e06438233c8be9c84ee432de14b5842' ||
+          // two sections of the inspector no longer share a key; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c' ||
+          // another layout of the editor leaves the classic timeline and media heights alone; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab')),
     'SOURCE_BROWSER',
   )
   check(

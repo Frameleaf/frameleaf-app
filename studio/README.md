@@ -196,7 +196,7 @@ Patch 0235 (FL-2495) lets a host build show another layout for the open project.
 `features/editor/studio-layout.ts` for one and shows it in place of its toolbar, sidebars, preview and timeline;
 saving, shortcuts, dialogs and the render queue around them stay mounted. The module answers null, so the
 engine's own layout is unchanged, and `adapters/web/src/shims/studio-layout.tsx` replaces it in Frameleaf's
-build: the storyboard in Everyday of the 2.0 look, null everywhere else.
+build: the storyboard in Everyday of the 2.0 look, Advanced (FL-2496) in its Advanced, null everywhere else.
 
 Patch 0236 (FL-2495) hides the preview's title overlay completely once the canvas draws the titles again. The
 box only had `visibility: hidden`, which the tracks inside it override, so a title could stay on screen after it
@@ -1194,3 +1194,15 @@ The machine-learning container's Studio worker (`tools/bundled-worker*.mjs`) ren
 `adapters/web/src/storyboard/storyboard.tsx` is the layout Everyday shows in Frameleaf 2.0, through patch 0235; Advanced and the classic look keep the editor's own. The host says which (`storyboard` and `mode` in its context), sends the words and has the Undo and Redo buttons. The film row, the tools and the music row are drawn here; the tool panels that already exist in the editor (crop, sound, movement, captions, transcript, chapters, media) are the editor's own components. An edit that changes more than what was asked says so with Undo (`story-report.ts`).
 
 Undo and Redo do not mark the engine's timeline unsaved. `history-dirty.ts` does, in every look, so a change taken back after the last save is saved too.
+
+## Advanced in Frameleaf 2.0 (FL-2496)
+
+`adapters/web/src/advanced/advanced.tsx` lays out the editor's own media, preview, timeline and panels; the row of workspace tabs becomes one column of tools at the right. Nothing in it edits the film, and the classic look does not load it.
+
+- `tools.ts` holds the rule. The open tool is read from what the editor already keeps (its workspace and the inspector's tab). While Advanced is on the screen its tools stand in for the editor's `setWorkspace` and `setClipInspectorTab`, so a shortcut, "Edit in Color" or a clip's animation badge does the same as a press on that tool. From Edit, a chosen sound opens Audio and anything else is back in Edit; a tool the person pressed stays, and says so when it has nothing for the choice. Only a press opens a closed panel.
+- Color chooses the clip under the playhead when it opens and when the playhead moves, and only while nothing is chosen or the choice was its own (`gradeUnderPlayhead`).
+- Color has the short panel, "All color controls" (the classic grading dock with its keyframes, in the timeline's place) and "Color scopes". A motion composition has its own preview and layer timeline, as before; "Back to film" or any other tool leaves it.
+- `timeline-tools.tsx` puts split and the two ways to delete in the timeline's toolbar, through patches 0239 and 0243 (`features/timeline/studio-timeline-tools.ts`, replaced by the shim of that name); 0239 also names the buttons of the media rail. Captions and the transcript left that rail for the tools.
+- `advanced.css` hides a track's ordinary buttons until the track is pointed at or has the focus; a button that says something (muted, hidden, solo, locked) always shows, and on touch all of them do.
+- `own-layout.ts` keeps the tool, tabs and panels of 2.0 apart from the ones the editor saves for each of its workspaces. Those belong to the classic look, which gets them back as it left them; patches 0245 and 0248 stop the editor from saving them, and its panel heights, meanwhile. Its stylesheet gives the editor's messages 2.0's colours.
+- The 2.0 look spells the editor's English the American way at run time (`spellAmerican` in `host-engine-strings.ts`); the locale files and the classic look keep their words.

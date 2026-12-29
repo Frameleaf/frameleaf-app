@@ -2,7 +2,7 @@
  * Everyday Studio in Frameleaf 2.0 (FL-2495): a large preview over one row of clips. It shows and
  * edits the open timeline itself (`story-edit.ts`), so Advanced opens exactly what is here.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Captions,
   Clapperboard,
@@ -52,7 +52,6 @@ import { useCompositionsStore } from '@/features/timeline/stores/compositions-st
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useSequencesStore } from '@/features/timeline/stores/sequences-store'
 import { useTimelineStore } from '@/features/timeline/stores/timeline-store'
-import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { TimelineItem } from '@/types/timeline'
@@ -60,6 +59,7 @@ import { Cards } from './cards'
 import { MediaDialogs } from './media-dialogs'
 import { ToolPanel } from './panels'
 import { waitForBinMedia } from '../library-finder'
+import { ownLayout } from '../own-layout'
 import { addMediaToFilm, addMusic, addTitleOver, filmNow, inTurn, nextFilmIndex } from './story-add'
 import { reorderStoryClip, reverseStoryClip } from './story-edit'
 import { reportStory } from './story-report'
@@ -226,13 +226,8 @@ export function Storyboard({ project }: StudioLayoutProps) {
   const [dialog, setDialog] = useState<'shortcuts' | 'settings' | null>(null)
   useStoryShortcuts()
 
-  // The preview draws the Edit tab here; Advanced opens on the tab it was left on.
-  useEffect(() => {
-    const { workspace, setWorkspace } = useEditorStore.getState()
-    if (workspace === 'edit') return
-    setWorkspace('edit')
-    return () => useEditorStore.getState().setWorkspace(workspace)
-  }, [])
+  // The preview draws the film here, whatever tab the editor was left on.
+  useLayoutEffect(() => ownLayout(false), [])
 
   const view = useMemo(() => storyView({ items, tracks, transitions, linked }), [items, tracks, transitions, linked])
   const { clips, titles, joins, music } = view

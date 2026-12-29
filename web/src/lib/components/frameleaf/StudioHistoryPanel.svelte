@@ -26,7 +26,7 @@
    * version changes, so nothing cached for an earlier state survives a reload or a step back.
    */
   import { tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiCheck, mdiClose } from '@mdi/js';
   import type { StudioProjectRevisionDto } from '@frameleaf/sdk';

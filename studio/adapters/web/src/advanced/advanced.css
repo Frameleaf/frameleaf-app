@@ -1,0 +1,418 @@
+/*
+ * Advanced Studio in 2.0 (FL-2496). The editor's own panels, calmer: one typeface, no capitals, no glow,
+ * and one column of tools. Colours are the engine's variables, set from the host's theme.
+ */
+@import '../../../../../web/src/lib/frameleaf/look2.css';
+
+body:has(.fl-pro) {
+  font-family: 'Instrument Sans', Inter, system-ui, sans-serif;
+  font-variant-ligatures: no-contextual;
+}
+.fl-pro {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* Lines between the parts stay, quieter. */
+  --border: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --color-border: var(--border);
+}
+.fl-pro :focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+.fl-pro .uppercase {
+  letter-spacing: normal;
+  text-transform: none;
+}
+.fl-pro .font-mono {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The tools */
+.fl-pro-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 78px;
+  height: 100%;
+  padding: 6px;
+  gap: 6px;
+  overflow: hidden auto;
+  border-inline-start: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.fl-pro-rail > [role='group'] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-pro-rail button {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 4px 2px;
+  gap: 4px;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  text-align: center;
+  transition: background-color 120ms, color 120ms;
+}
+.fl-pro-rail button > svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.fl-pro-rail button:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.fl-pro-rail button[aria-pressed='true'] {
+  background: var(--secondary);
+  color: var(--primary);
+}
+@media (max-height: 640px) {
+  .fl-pro-rail button {
+    min-height: 40px;
+    gap: 1px;
+    font-size: 11px;
+  }
+  .fl-pro-rail button > svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* The panel */
+.fl-pro-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.fl-pro-inspector {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.fl-pro-inspector[hidden] {
+  display: none;
+}
+/* The tool column opens the panel again. */
+.fl-pro-inspector > button {
+  display: none;
+}
+.fl-pro-inspector h2 {
+  font-size: 15px;
+}
+.fl-pro-panel {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-inline-start: 1px solid var(--border);
+}
+.fl-pro-panel > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding-inline: 12px 6px;
+}
+.fl-pro-panel > header h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.fl-pro-panel > :not(header, .fl-pro-edge, .fl-pro-fold, .fl-pro-note) {
+  flex: 1;
+  min-height: 0;
+}
+.fl-pro-scroll {
+  padding: 12px;
+  overflow: hidden auto;
+}
+.fl-pro-edge {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fl-pro-edge:hover {
+  background: color-mix(in srgb, var(--primary) 50%, transparent);
+}
+.fl-pro-panel > .fl-pro-choices {
+  display: flex;
+  flex: none;
+  padding: 0 12px 10px;
+  gap: 6px;
+}
+.fl-pro-choices button {
+  flex: 1;
+  min-height: 34px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.fl-pro-choices button[aria-pressed='true'] {
+  color: var(--primary);
+}
+.fl-pro-desk {
+  height: 100%;
+  padding: 8px;
+  overflow: auto;
+}
+.fl-pro-desk > * {
+  min-width: 960px;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 3fr) minmax(0, 6fr);
+}
+/* The wheels keep their number fields: in a low timeline the grade scrolls, the keyframes beside it stay. */
+.fl-pro-desk > * > :first-child {
+  overflow-y: auto;
+}
+.fl-pro-desk > * > :first-child > * {
+  height: auto;
+  min-height: 100%;
+}
+.fl-pro-desk > * > :first-child > * > :last-child {
+  flex: 1 0 350px;
+}
+/* Compare and the grade's buttons: one row, or two when it is narrow; no button smaller than its words. */
+.fl-pro-desk div:has(> [role='group'] + .flex-wrap) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.fl-pro-desk [role='group']:has(+ .flex-wrap) {
+  flex: 1 1 230px;
+}
+.fl-pro-desk [role='group'] + .flex-wrap {
+  flex: 1 1 auto;
+}
+.fl-pro-desk [role='group'] + .flex-wrap > button {
+  flex: 1 0 auto;
+  min-width: 0;
+  padding-inline: 8px;
+}
+/* The search field of Keyboard shortcuts shows its whole hint. */
+[role='dialog'] .w-44:has(input) {
+  width: 17rem;
+}
+.fl-pro-fold {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+.fl-pro-fold > summary {
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fl-pro-start {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.fl-pro-note {
+  flex: none;
+  margin: 0;
+  padding: 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.fl-pro-start button {
+  min-height: 38px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-weight: 600;
+}
+/* Audio and Motion are tools now; Edit keeps the picture and its effects. In a composition the inspector
+   has its own order, and keeps its tabs. */
+.fl-pro-side:not([data-stage]) [role='tab'][id$='-trigger-audio'],
+.fl-pro-side:not([data-stage]) [role='tab'][id$='-trigger-motion'],
+.fl-pro-side:not([data-stage]):is([data-tool='audio'], [data-tool='motion'])
+  [data-testid='properties-clip-panel-host']
+  [role='tablist']:has([id$='-trigger-video'], [id$='-trigger-audio']) {
+  display: none;
+}
+.fl-pro-side:not([data-stage]) [role='tablist']:has([id$='-trigger-effects']) {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+}
+
+/* The media: captions and the transcript moved to the tools. */
+.fl-pro [data-rail='captions'],
+.fl-pro [data-rail='transcript'] {
+  display: none;
+}
+
+/* Preview */
+.fl-pro-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+/* The film's length gives way to the controls; it is in the Duration section too. */
+@container (max-width: 430px) {
+  .fl-pro-stage .\@container > div:first-child button > span ~ span {
+    display: none;
+  }
+}
+/* Beside the source viewer there is less: the controls stand in the row, and the zoom keeps its icon. */
+@container (max-width: 320px) {
+  .fl-pro-stage .\@container > .absolute {
+    position: static;
+    margin-inline: auto;
+  }
+  .fl-pro-stage .\@container > .absolute > div {
+    gap: 2px;
+  }
+  .fl-pro-stage .\@container > .absolute + div button {
+    font-size: 0;
+  }
+}
+/* The source viewer's row wraps when it is longer than the viewer. */
+@container (max-width: 480px) {
+  .fl-pro-stage .\@container.flex-col > .justify-between {
+    flex-wrap: wrap;
+    justify-content: center;
+    height: auto !important;
+    padding-block: 3px;
+  }
+  .fl-pro-stage .\@container.flex-col > .justify-between > [aria-hidden='true'] {
+    display: none;
+  }
+}
+.fl-pro-back {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding-inline: 8px 14px;
+  gap: 4px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
+.fl-pro-back > svg,
+.fl-pro-icon > svg {
+  width: 17px;
+  height: 17px;
+}
+.fl-pro-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--foreground);
+}
+.fl-pro-icon:hover:not([aria-disabled]) {
+  background: var(--secondary);
+}
+.fl-pro-icon[aria-disabled] {
+  opacity: 0.4;
+}
+
+/* The films' tabs and the tools share one row where there is room. */
+.fl-pro-timeline > div {
+  container-type: inline-size;
+}
+@container (min-width: 1000px) {
+  .fl-pro-timeline .timeline-bg {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: fit-content(32%) minmax(0, 1fr);
+  }
+  /* The tabs, then the tools; a composition's path; the tracks; what lies under them. */
+  .fl-pro-timeline .timeline-bg > * {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .fl-pro-timeline .timeline-bg > [role='toolbar'] {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .fl-pro-timeline .timeline-bg > [role='toolbar'] + * {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .fl-pro-timeline .timeline-bg > .flex-1 {
+    grid-row: 3;
+  }
+  .fl-pro-timeline .timeline-bg > .flex-1 ~ * {
+    grid-row: 4;
+  }
+  .fl-pro-timeline .timeline-bg > .flex-1 ~ * ~ * {
+    grid-row: 5;
+  }
+  .fl-pro-timeline .timeline-bg > .flex-1 ~ * ~ * ~ * {
+    grid-row: 6;
+  }
+}
+
+/* A toolbar longer than its room fades at the end, where it scrolls on. */
+.fl-pro-timeline [role='toolbar'] > .overflow-x-auto {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+  scrollbar-width: none;
+}
+.fl-pro-timeline [role='toolbar'] > .overflow-x-auto > * {
+  padding-inline-end: 24px;
+}
+
+/* Track heads: an ordinary button shows on pointing at its track, on focus and on touch. One that says
+   something (muted, hidden, solo, locked) always shows. */
+@media (hover: hover) and (pointer: fine) {
+  .fl-pro-timeline [data-track-id] [role='group'] > button.text-muted-foreground {
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  .fl-pro-timeline [data-track-id]:is(:hover, :focus-within) [role='group'] > button.text-muted-foreground {
+    opacity: 1;
+  }
+}
+/* What shows on pointing in the editor shows on touch too. */
+@media (hover: none), (pointer: coarse) {
+  .fl-pro .opacity-0.group-hover\:opacity-100 {
+    opacity: 1;
+  }
+  .fl-pro-icon {
+    width: 40px;
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-pro * {
+    transition-duration: 0s;
+  }
+}

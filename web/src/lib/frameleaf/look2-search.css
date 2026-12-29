@@ -945,6 +945,13 @@
 .fl2-phone-labels {
   display: none;
 }
+/* The box is narrow here and near the end of the bar: what it opens reaches back over the page. */
+@media (min-width: 701px) and (max-width: 1100px) {
+  .fl2-search-drop {
+    inset-inline: auto 0;
+    width: max(100%, min(480px, 100vw - 32px));
+  }
+}
 @media (max-width: 700px) {
   .fl2-search.is-open {
     position: fixed;

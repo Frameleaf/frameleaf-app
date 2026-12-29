@@ -1,0 +1,35 @@
+/*
+ * The editor's messages in 2.0 (FL-2496): one calm surface for every kind, and the kind in its icon.
+ * The classic look keeps the engine's blue, green, yellow and red boxes.
+ */
+body:has(.fl-story, .fl-pro)
+  [data-sonner-toaster]
+  [data-sonner-toast][data-type] {
+  --kind: var(--muted-foreground);
+
+  border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font-family: "Instrument Sans", Inter, system-ui, sans-serif;
+
+  &[data-type="success"] {
+    --kind: var(--primary);
+  }
+  &[data-type="warning"] {
+    --kind: #e4bd69;
+  }
+  &[data-type="error"] {
+    --kind: var(--destructive);
+  }
+  & [data-icon] {
+    color: var(--kind);
+  }
+  & [data-description] {
+    color: var(--muted-foreground);
+  }
+  & [data-close-button] {
+    border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+    background: var(--popover);
+    color: var(--popover-foreground);
+  }
+}

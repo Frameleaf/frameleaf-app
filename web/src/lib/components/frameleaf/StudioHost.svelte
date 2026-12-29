@@ -52,7 +52,7 @@
    */
   import '$lib/frameleaf/tokens.css';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { Icon, Theme as AppTheme, themeManager } from '@frameleaf/ui';
   import {
     mdiAlertCircleOutline,

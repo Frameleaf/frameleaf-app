@@ -13,7 +13,8 @@
   import { formatFinishedTime } from '$lib/frameleaf/activity';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { locale as numberLocale } from '$lib/stores/preferences.store';
   import { toastManager } from '@frameleaf/ui';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -96,7 +97,7 @@
   } from '$lib/frameleaf/studio/preview-stream';
   import { createStudioPreviewStreamTransport } from '$lib/frameleaf/studio/preview-stream-transport';
   import { rational } from '$lib/frameleaf/studio/rational-time';
-  import { coverAssetOf } from '$lib/frameleaf/studio/project-cover';
+  import { coverAssetsOf, offerCover } from '$lib/frameleaf/studio/project-cover';
   import {
     createStudioProjectSession,
     isEmptyStudioExport,
@@ -1447,22 +1448,28 @@
       });
   });
 
-  /*
-   * FL-2495: in 2.0 a project's cover follows the start of the film when it is saved. The server takes
-   * only media that may be shown there (nothing Locked); a refusal leaves the cover as it is.
-   */
-  let coverSet = '';
+  /* FL-2495: in 2.0 a project's cover follows the start of the film when it is saved (project-cover.ts). */
+  type Cover = { projectId: string; set: string | null | undefined; refused: Set<string> };
+  let cover: Cover = { projectId: '', set: null, refused: new Set() };
+  let coverTurn = Promise.resolve();
   $effect(() => {
     const [saved, status, access] = [sessionState?.lastSavedAt, sessionState?.status, sessionState?.access];
     if (!look.isV2 || !saved || status !== 'saved' || access !== 'owner' || storedRevision === null) {
       return;
     }
     const { id } = project;
-    const thumbnailAssetId = untrack(() => coverAssetOf(project.graph));
-    if (thumbnailAssetId && coverSet !== `${id} ${thumbnailAssetId}`) {
-      coverSet = `${id} ${thumbnailAssetId}`;
-      void updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }).catch(() => {});
-    }
+    const pictures = untrack(() => coverAssetsOf(project.graph));
+    coverTurn = coverTurn.then(async () => {
+      if (cover.projectId !== id) {
+        cover = { projectId: id, set: null, refused: new Set() };
+      }
+      const now = cover;
+      if (pictures.find((assetId) => !now.refused.has(assetId)) !== now.set) {
+        now.set = await offerCover(pictures, now.refused, (thumbnailAssetId) =>
+          updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }),
+        );
+      }
+    });
   });
 
   /* Video export (FL-106 server; `Studio.jsx` ExportDialog): the owner's saved, writable project. */

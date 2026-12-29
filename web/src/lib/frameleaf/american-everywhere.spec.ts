@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import en from '$i18n/en.json';
-import { american, AGREED } from '$lib/frameleaf/american';
+import { AGREED } from '$lib/frameleaf/american';
+import { american } from '$lib/frameleaf/studio/american-words';
 
 const messages = (from: object, path = ''): [string, string][] =>
   Object.entries(from).flatMap(([key, value]) =>
@@ -114,14 +115,12 @@ const HOLDERS = new Set([
 ]);
 /** What a photographer's client sees has one look, so it keeps its wording. */
 const CLIENT_PAGES = /\/(Photography(Client|ContractSign|InvoicePay|Pay)|PrintClientCheckout)\.svelte$/;
-// ponytail: Studio follows once its own 2.0 work has landed; then this goes.
-const STUDIO = /studio/i;
 
 describe('American spelling in Frameleaf 2.0 (FL-2499)', () => {
   it('has every message it would respell said through the American t', () => {
     expect(british.length).toBeGreaterThan(400);
     const plain = [...files].flatMap(([file, text]) => {
-      if (!PLAIN_T.test(text) || CLIENT_PAGES.test(file) || STUDIO.test(file)) {
+      if (!PLAIN_T.test(text) || CLIENT_PAGES.test(file)) {
         return [];
       }
       const handed = imports.get(file)!.some(({ from, name }) => leads.get(from)?.has(name) && !HOLDERS.has(name));

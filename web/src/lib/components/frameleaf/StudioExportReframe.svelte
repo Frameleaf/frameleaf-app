@@ -9,7 +9,7 @@
    * and use the arrow keys (Shift moves further), to move a shot's framing; the move applies to the
    * whole shot. Back to automatic undoes it.
    */
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import {
     AssetMediaSize,
     StudioExportShape,

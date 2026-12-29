@@ -24,6 +24,9 @@ export default async () => {
     },
     optimizeDeps: {
       ...config.optimizeDeps,
+      // The scan reads the web app's own tsconfig for a file taken from there, and that one extends a file which only
+      // exists once the web app is installed. Without the scan the page would wait for a reload that never comes.
+      rolldownOptions: { ...config.optimizeDeps?.rolldownOptions, tsconfig: false },
       entries: [
         "test/keyframe-render.browser.html",
         "test/editor-controls.browser.html",
