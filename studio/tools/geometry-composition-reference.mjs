@@ -152,7 +152,15 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2496: a running sound review survives a look at another tab with nothing chosen; the clip Color grades can be asked for, no composition or raster producer.
     sourceSha256 === '51bc440f33b6fe2ac274ee2456285f3670d3061b47b3970a722b27acc8c41718' ||
     // FL-2496: the timeline's extra buttons are asked for in a module of their own, so its header does not reach the editor's layouts, no composition or raster producer.
-    sourceSha256 === '1a11198fbcf79ba34e2236417eaafa606c26b1fb0eb0c59678c991c7e3153e67'
+    sourceSha256 === '1a11198fbcf79ba34e2236417eaafa606c26b1fb0eb0c59678c991c7e3153e67' ||
+    // the track names tell the tracks only of a scroll of their own, no composition or raster producer.
+    sourceSha256 === '13922fe4675fd50891cd0ace3f5bcd94abaf7b196a01a9667e5f678eecd67c03' ||
+    // another layout of the editor saves nothing for the classic one, no composition or raster producer.
+    sourceSha256 === '2c0a1fa7ed8ff9224ea76b429d6eb72947430c3ddb830f5b211651e7ef1928b9' ||
+    // a sound audition stops when its panel goes out of sight, no composition or raster producer.
+    sourceSha256 === '4f15139ee5ea25646a2a16e3366c80fa2e06438233c8be9c84ee432de14b5842' ||
+    // two sections of the inspector no longer share a key, no composition or raster producer.
+    sourceSha256 === '0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c'
   )
     return {
       ...COMPOSITION_SOURCES,

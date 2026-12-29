@@ -1114,7 +1114,27 @@
       "path": "patches/0243-timeline-tools-alone.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "0c88bbac9395ad0356938e8be372d9f81e4ff674463702d56124ff6d496db537"
+    },
+    {
+      "path": "patches/0244-names-own-scroll.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "b51ee9767b2761329df5be360f0d07185066c7b86e79a0116a377240ecb8ea63"
+    },
+    {
+      "path": "patches/0245-layouts-of-another-look.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0bbf1d62719bc0093ad3397f0b63b604945959273496987724cfcd8d705c030f"
+    },
+    {
+      "path": "patches/0246-audition-stops-unseen.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "bfeb25fccb93703a04c0c7679833d8b76b928876f4a36bf97cc56a61c0e464e1"
+    },
+    {
+      "path": "patches/0247-own-section-keys.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0f573306db7cdb96c334fc510dcde88c3c30c548567d5a6a6ec0c063133346c0"
     }
   ],
-  "sourceSha256": "1a11198fbcf79ba34e2236417eaafa606c26b1fb0eb0c59678c991c7e3153e67"
+  "sourceSha256": "0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c"
 }

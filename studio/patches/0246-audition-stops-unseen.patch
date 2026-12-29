@@ -1,0 +1,125 @@
+diff --git a/src/features/editor/components/properties-sidebar/voice-music-panel.tsx b/src/features/editor/components/properties-sidebar/voice-music-panel.tsx
+--- a/src/features/editor/components/properties-sidebar/voice-music-panel.tsx
++++ b/src/features/editor/components/properties-sidebar/voice-music-panel.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef, useState } from 'react'
++import { useCallback, useEffect, useRef, useState } from 'react'
+ import { useTranslation } from 'react-i18next'
+ import { AudioLines } from 'lucide-react'
+ import { Button } from '@/components/ui/button'
+@@ -61,6 +61,28 @@
+     context.current = null
+   }
+   useEffect(() => () => stop(), [binding])
++  // Frameleaf (FL-2496): the panel stays mounted under another tab, but its Cancel is out of sight
++  // there, so what it plays stops. The chosen tracks and the reviewed mix stay.
++  const stopUnseen = useCallback(
++    (section: HTMLElement | null) => {
++      if (!section) return
++      const hush = () => {
++        if (!context.current) return
++        stop()
++        setBusy(false)
++        setFeedback(t('voiceMix.cancelled'))
++      }
++      const seen = new ResizeObserver(() => {
++        if (section.getClientRects().length === 0) hush()
++      })
++      seen.observe(section)
++      return () => {
++        seen.disconnect()
++        hush()
++      }
++    },
++    [t],
++  )
+   if (plan && plan.binding !== binding) {
+     setBusy(false)
+     setPlan(null)
+@@ -121,6 +143,7 @@
+       sound.current = source
+       source.onended = () => {
+         if (!request.signal.aborted) {
++          stop()
+           setBusy(false)
+           setFeedback(t('voiceMix.finished'))
+         }
+@@ -137,7 +160,7 @@
+   }
+   return (
+     <PropertySection title={t('voiceMix.title')} icon={AudioLines} defaultOpen={defaultOpen}>
+-      <section aria-label={t('voiceMix.title')} className="space-y-3 text-xs">
++      <section ref={stopUnseen} aria-label={t('voiceMix.title')} className="space-y-3 text-xs">
+         <p className="text-muted-foreground">{t('voiceMix.note')}</p>
+         <p className="text-muted-foreground">{t('voiceMix.range')}</p>
+         {(['dialogueTrackIds', 'musicTrackIds'] as const).map((role) => (
+diff --git a/src/test/voice-music-mix.test.tsx b/src/test/voice-music-mix.test.tsx
+--- a/src/test/voice-music-mix.test.tsx
++++ b/src/test/voice-music-mix.test.tsx
+@@ -1,4 +1,4 @@
+-import { cleanup, fireEvent, render, within, waitFor } from '@testing-library/react'
++import { act, cleanup, fireEvent, render, within, waitFor } from '@testing-library/react'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+ import { VoiceMusicPanel } from '@/features/editor/components/properties-sidebar/voice-music-panel'
+ import {
+@@ -273,4 +273,60 @@
+   expect(captureVoiceMixState()).toEqual(before)
+   expect(useTimelineCommandStore.getState()).toBe(history)
+   expect(ui.getByRole('status')).toHaveTextContent('Stopped. Nothing on the timeline changed.')
++})
++
++it('stops the audition, and keeps the review, when its panel goes out of sight', async () => {
++  const source = { connect: vi.fn(), start: vi.fn(), stop: vi.fn(), onended: null }
++  vi.stubGlobal(
++    'AudioContext',
++    class {
++      resume = vi.fn().mockResolvedValue(undefined)
++      close = vi.fn().mockResolvedValue(undefined)
++      destination = {}
++      createGain = () => ({ gain: { value: 1 }, connect: vi.fn() })
++      createBuffer = () => ({ getChannelData: () => new Float32Array(48000) })
++      createBufferSource = () => source
++    },
++  )
++  const sized = new Set<() => void>()
++  vi.stubGlobal(
++    'ResizeObserver',
++    class {
++      constructor(private readonly tell: () => void) {}
++      observe() {
++        sized.add(this.tell)
++      }
++      unobserve() {}
++      disconnect() {
++        sized.delete(this.tell)
++      }
++    },
++  )
++  const boxes = vi.spyOn(HTMLElement.prototype, 'getClientRects')
++  const show = (seen: boolean) => {
++    boxes.mockReturnValue((seen ? [{}] : []) as unknown as DOMRectList)
++    act(() => sized.forEach((tell) => tell()))
++  }
++  const ui = render(<VoiceMusicPanel defaultOpen />)
++  show(true)
++  fireEvent.click(
++    within(ui.getByRole('group', { name: 'Voice tracks' })).getByLabelText('Dialogue'),
++  )
++  fireEvent.click(within(ui.getByRole('group', { name: 'Music tracks' })).getByLabelText('Music'))
++  fireEvent.click(ui.getByRole('button', { name: 'Review mix' }))
++  // A look at another tab does not end the review.
++  show(false)
++  show(true)
++  const listen = () => ui.getByRole('button', { name: 'Listen to 15 seconds' })
++  await waitFor(() => expect(listen()).toBeEnabled())
++  fireEvent.click(listen())
++  await waitFor(() => expect(source.start).toHaveBeenCalledOnce())
++  show(true)
++  expect(source.stop).not.toHaveBeenCalled()
++  show(false)
++  expect(source.stop).toHaveBeenCalledOnce()
++  show(true)
++  expect(listen()).toBeEnabled()
++  expect(ui.getByText(/6.0 dB louder/)).toBeInTheDocument()
++  boxes.mockRestore()
+ })

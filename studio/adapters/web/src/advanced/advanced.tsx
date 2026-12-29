@@ -2,7 +2,7 @@
  * Advanced Studio in Frameleaf 2.0 (FL-2496): the editor's own media, preview, timeline and panels,
  * with its row of tabs as one column of tools at the right. Nothing here edits the film.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AudioLines,
   Captions,
@@ -46,6 +46,8 @@ import { closeRestore, requestRestore, restoreAvailable, useRestoreOpen } from '
 import type { StudioLayoutProps } from '@/features/editor/studio-layout'
 import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
@@ -154,16 +156,19 @@ function Panel() {
   const tool = useTool()
   const open = useEditorStore((state) => state.rightSidebarOpen)
   const stage = useEditorStore((state) => state.workspace === 'motion')
-  const nothing = useSelectionStore(
-    (state) => state.selectedItemIds.length === 0 && !state.selectedTransitionId && !state.selectedMarkerId,
-  )
   // A caption's words and look are set in the inspector, under the list of lines.
   const caption = useCaptionChosen()
   // Without a composition the stage has no layers, and the film's own clip is out of sight there.
   const scene = useCompositionNavigationStore((state) => state.activeCompositionId !== null)
-  const start = tool === 'motion' && (stage ? !scene : nothing)
+  // Only what is still there counts: the editor keeps the id of a clip that was deleted.
   const ids = useSelectionStore((state) => state.selectedItemIds)
-  const joinOrMarker = useSelectionStore((state) => !!state.selectedTransitionId || !!state.selectedMarkerId)
+  const joinId = useSelectionStore((state) => state.selectedTransitionId)
+  const markerId = useSelectionStore((state) => state.selectedMarkerId)
+  const join = useTransitionsStore((state) => state.transitions.some(({ id }) => id === joinId))
+  const marker = useMarkersStore((state) => state.markers.some(({ id }) => id === markerId))
+  const joinOrMarker = join || marker
+  const nothing = useItemsStore((state) => !ids.some((id) => state.itemById[id])) && !joinOrMarker
+  const start = tool === 'motion' && (stage ? !scene : nothing)
   // The tool in use stays open and says that it has nothing for what was chosen.
   const idle = useItemsStore((state) => !toolHas(tool, ids.flatMap((id) => state.itemById[id] ?? []), joinOrMarker)) && !stage
   const own = tool === 'color' || tool === 'captions' || tool === 'transcript' || start || idle
@@ -278,7 +283,8 @@ export function Advanced({ project }: StudioLayoutProps) {
     panelIds: ['editor-preview', 'editor-timeline'],
     storage: useMemo(() => timelineLayoutStorage(layout), [layout]),
   })
-  useEffect(followSelection, [])
+  // Before anything inside can move a tab.
+  useLayoutEffect(followSelection, [])
   useEffect(dockMedia, [])
   useEffect(() => (colorTool ? gradeUnderPlayhead() : undefined), [colorTool])
 

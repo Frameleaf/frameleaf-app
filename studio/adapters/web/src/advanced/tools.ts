@@ -5,10 +5,13 @@
  */
 import { findGradeTargetAtFrame } from '@/features/editor/hooks/use-color-playhead-auto-select'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { TimelineItem } from '@/types/timeline'
+import { ownLayout } from '../own-layout'
 
 export type ProTool = 'edit' | 'color' | 'audio' | 'motion' | 'captions' | 'transcript'
 
@@ -27,14 +30,29 @@ export const toolHas = (tool: ProTool, chosen: readonly TimelineItem[], joinOrMa
   return tool === 'audio' ? chosen.some(hasSound) : !chosen.every(isSound)
 }
 
+/** What is chosen and still there: the editor keeps the id of a clip that was deleted. */
+function choiceNow(): { items: TimelineItem[]; joinOrMarker: boolean } {
+  const { selectedItemIds, selectedTransitionId, selectedMarkerId } = useSelectionStore.getState()
+  const { itemById } = useItemsStore.getState()
+  return {
+    items: selectedItemIds.flatMap((id) => itemById[id] ?? []),
+    joinOrMarker:
+      useTransitionsStore.getState().transitions.some(({ id }) => id === selectedTransitionId) ||
+      useMarkersStore.getState().markers.some(({ id }) => id === selectedMarkerId),
+  }
+}
+
+/** The choice Color made itself. A click on that same clip changes nothing in the selection, but it is the person's then. */
+let made: readonly string[] | null = null
+
 /** The editor's own actions; while Advanced is on the screen, its tools stand in for them. */
 const { setWorkspace: enterWorkspace, setClipInspectorTab: openTab } = useEditorStore.getState()
 
 /** Go to a motion composition or back. The editor gives each of its workspaces a layout; here there is one. */
 function move(workspace: 'edit' | 'motion'): void {
-  const { propertiesFullColumn, colorScopesOpen, leftSidebarOpen, leftSidebarReopenedByWorkspace } = useEditorStore.getState()
+  const { activeTab, propertiesFullColumn, colorScopesOpen, leftSidebarOpen, leftSidebarReopenedByWorkspace } = useEditorStore.getState()
   enterWorkspace(workspace)
-  useEditorStore.setState({ propertiesFullColumn, colorScopesOpen, leftSidebarOpen, leftSidebarReopenedByWorkspace })
+  useEditorStore.setState({ activeTab, propertiesFullColumn, colorScopesOpen, leftSidebarOpen, leftSidebarReopenedByWorkspace })
 }
 
 /** Whether the selection opened the tool in use; one the person pressed stays. */
@@ -71,6 +89,8 @@ function makeRoom(panelFirst: boolean): void {
 
 /** Follow the selection and the editor's own moves, until the returned function is called. */
 export function followSelection(): () => void {
+  const giveBack = ownLayout(true)
+  made = null
   // The bin keeps its media: captions and the transcript have their tools now.
   const settle = (state: ReturnType<typeof useEditorStore.getState>) => {
     if (state.activeTab === 'captions' || state.activeTab === 'transcript') useEditorStore.setState({ activeTab: 'media' })
@@ -96,6 +116,10 @@ export function followSelection(): () => void {
   makeRoom(false)
   const resized = () => makeRoom(false)
   window.addEventListener('resize', resized)
+  const pressed = (event: PointerEvent) => {
+    if (event.target instanceof Element && event.target.closest('[data-item-id], .fl-pro-fold')) made = null
+  }
+  window.addEventListener('pointerdown', pressed, true)
   const offSelection = useSelectionStore.subscribe((state, before) => {
     const same =
       state.selectedItemIds === before.selectedItemIds &&
@@ -104,9 +128,7 @@ export function followSelection(): () => void {
     const editor = useEditorStore.getState()
     const tool = toolOf(editor)
     if (same || editor.workspace === 'motion' || (tool !== 'edit' && !led)) return
-    const { itemById } = useItemsStore.getState()
-    const chosen = state.selectedItemIds.flatMap((id) => itemById[id] ?? [])
-    const joinOrMarker = state.selectedTransitionId !== null || state.selectedMarkerId !== null
+    const { items: chosen, joinOrMarker } = choiceNow()
     if (chosen.length === 0 && !joinOrMarker) return
     const next = !joinOrMarker && chosen.every(isSound) ? 'audio' : 'edit'
     if (next !== tool) show(next)
@@ -118,9 +140,11 @@ export function followSelection(): () => void {
   })
   return () => {
     window.removeEventListener('resize', resized)
+    window.removeEventListener('pointerdown', pressed, true)
     offSelection()
     offEditor()
     useEditorStore.setState({ setWorkspace: enterWorkspace, setClipInspectorTab: openTab })
+    giveBack()
   }
 }
 
@@ -129,12 +153,12 @@ export function followSelection(): () => void {
  * but only while nothing is chosen or the choice was made here. What the person chose is never replaced.
  */
 export function gradeUnderPlayhead(): () => void {
-  let made: readonly string[] | null = null
   const follow = () => {
     const { currentFrame, previewFrame } = usePlaybackStore.getState()
-    const { selectedItemIds, selectedTransitionId, selectedMarkerId } = useSelectionStore.getState()
-    if (previewFrame !== null || selectedTransitionId || selectedMarkerId) return
-    if (selectedItemIds.length > 0 && selectedItemIds !== made) return
+    const { selectedItemIds } = useSelectionStore.getState()
+    const { items, joinOrMarker } = choiceNow()
+    if (previewFrame !== null || joinOrMarker) return
+    if (items.length > 0 && selectedItemIds !== made) return
     const target = findGradeTargetAtFrame(currentFrame)
     if (!target || selectedItemIds.includes(target.id)) return
     useSelectionStore.getState().selectItems([target.id])

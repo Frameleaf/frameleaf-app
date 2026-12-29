@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import { useTimelineStore } from '@/features/timeline/stores/timeline-store'
 import { useMaskEditorStore } from '@/features/editor/deps/preview'
 import { useEditorStore } from '@/shared/state/editor'
@@ -12,6 +13,7 @@ import { Advanced } from '../src/advanced/advanced'
 import { toolHas, toolOf, type ProTool } from '../src/advanced/tools'
 import { useStory } from '../src/storyboard/story-store'
 import { film, join, load, title } from './story-fixtures'
+import { ownLayout } from '../src/own-layout'
 
 /** Advanced Studio with its real panel and inspector on the screen (FL-2496): what is lit is what is shown. */
 vi.mock('@/features/editor/components/media-sidebar', () => ({ MediaSidebar: () => null }))
@@ -34,17 +36,19 @@ const lit = () => document.querySelector<HTMLElement>('.fl-pro-rail [aria-presse
 const says = () => screen.queryByText('nothing for this') !== null
 const inspecting = () => document.querySelector('.fl-pro-inspector:not([hidden])') !== null
 
+let mounted: ReturnType<typeof render>
 beforeEach(async () => {
   vi.stubGlobal('innerWidth', 1440)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   localStorage.clear()
   useStory.setState({ strings: { proNothing: 'nothing for this' } })
   load([...film(), title('t', 0, 50)], undefined, [join('ab', 'a', 'b')])
+  useMarkersStore.setState({ markers: [{ id: 'm', frame: 10, color: '#fff' }] })
   useSelectionStore.getState().clearSelection()
   usePlaybackStore.getState().setCurrentFrame(0)
   editor().setWorkspace('edit')
   useEditorStore.setState({ clipInspectorTab: 'video', leftSidebarOpen: true, rightSidebarOpen: true, propertiesFullColumn: false })
-  render(createElement(TooltipProvider, null, createElement(Advanced, { project: { id: 'p' } } as never)))
+  mounted = render(createElement(TooltipProvider, null, createElement(Advanced, { project: { id: 'p' } } as never)))
   await settle()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -126,6 +130,87 @@ describe('Color and the clip under the playhead', () => {
     await press('edit')
     await goTo(20)
     expect(chosen()).toEqual(['b'])
+  })
+})
+
+describe('Color after a clip is gone or chosen again', () => {
+  it('follows the playhead again when the clip the person chose is deleted', async () => {
+    await press('color')
+    await choose('b')
+    act(() => useTimelineStore.getState().removeItems(['b']))
+    await settle()
+    await goTo(170)
+    expect(chosen()).toEqual(['c'])
+  })
+
+  it('knows its own choice again after another tool', async () => {
+    await press('color')
+    expect(chosen()).toEqual(['a'])
+    await press('edit')
+    await goTo(120)
+    await press('color')
+    expect(chosen()).toEqual(['b'])
+  })
+
+  it('takes a click on the clip it chose itself for the person’s choice', async () => {
+    await press('color')
+    expect(chosen()).toEqual(['a'])
+    const clip = document.createElement('div')
+    clip.dataset.itemId = 'a'
+    document.querySelector('.fl-pro-timeline')!.append(clip)
+    fireEvent.pointerDown(clip)
+    await choose('a')
+    await goTo(120)
+    expect(chosen()).toEqual(['a'])
+  })
+})
+
+describe('the classic look', () => {
+  const kept = () => Object.fromEntries(Object.keys(localStorage).filter((key) => /^editor:(workspace|properties)/.test(key)).sort().map((key) => [key, localStorage.getItem(key)]))
+  const layout = () => { const { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn } = editor(); return { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn } }
+
+  it('keeps its own layouts, whatever is done here', async () => {
+    const before = kept()
+    await press('color')
+    await choose('a')
+    act(() => { editor().setActiveTab('text'); editor().toggleColorScopesOpen(); editor().toggleColorScopesOpen(); editor().togglePropertiesFullColumn() })
+    act(() => editor().setWorkspace('motion'))
+    await settle()
+    act(() => editor().setClipInspectorTab('effects'))
+    await press('color')
+    const mine = layout()
+    expect(mine).toMatchObject({ workspace: 'color', activeTab: 'text', propertiesFullColumn: true })
+    expect(kept()).toEqual(before)
+
+    mounted.unmount()
+    await settle()
+    expect(layout()).toMatchObject({ workspace: 'edit', activeTab: 'media', clipInspectorTab: 'video', colorScopesOpen: false, propertiesFullColumn: false })
+    act(() => editor().setWorkspace('color'))
+    expect(layout()).toMatchObject({ activeTab: 'effects', colorScopesOpen: true, propertiesFullColumn: true })
+    act(() => editor().setWorkspace('edit'))
+
+    // Advanced opens as it was left; Everyday shows the film and forgets nothing of either.
+    const everyday = ownLayout(false)
+    act(() => editor().setClipInspectorTab('motion'))
+    everyday()
+    expect(layout()).toMatchObject({ workspace: 'edit', clipInspectorTab: 'video' })
+    const leave = ownLayout(true)
+    expect(layout()).toEqual(mine)
+    leave()
+  })
+})
+
+describe('the inspector', () => {
+  it('has no two controls with the same key', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await choose('a')
+    for (const tab of ['effects', 'video', 'audio', 'video'] as const) {
+      act(() => useEditorStore.setState({ clipInspectorTab: tab }))
+      await settle()
+    }
+    for (const tool of ['color', 'audio', 'captions', 'transcript', 'edit'] as const) await press(tool)
+    expect(error.mock.calls.filter(([text]) => String(text).includes('same key'))).toEqual([])
+    error.mockRestore()
   })
 })
 
