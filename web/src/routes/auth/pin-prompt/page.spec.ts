@@ -224,6 +224,25 @@ describe('PIN prompt', () => {
     look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
+  it('goes back to the emptied field when the account password for a reset is wrong, in Frameleaf 2.0', async () => {
+    look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    Element.prototype.scrollIntoView = vi.fn();
+    vi.mocked(resetPinCode).mockRejectedValueOnce(new Error('Wrong password'));
+    const { container } = render(Page, { data } as never);
+    await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_pin_reset }));
+    const password = await waitFor(() => container.querySelector<HTMLInputElement>('#pin-reset-password')!);
+    await fireEvent.submit(password.closest('form')!);
+    expect(await screen.findByText(en.frameleaf_auth_error_password_required)).toBeInTheDocument();
+    await fireEvent.input(password, { target: { value: 'made-up-words' } });
+    expect(screen.queryByText(en.frameleaf_auth_error_password_required)).toBeNull();
+    password.blur();
+    await fireEvent.submit(password.closest('form')!);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveValue('');
+    look.set({ design: LookDesign.Classic, view: LookView.Everyday });
+  });
+
   it('labels the keypad through translations', () => {
     render(Page, { data } as never);
     expect(screen.getByRole('button', { name: 'Digit 1' })).toBeInTheDocument();

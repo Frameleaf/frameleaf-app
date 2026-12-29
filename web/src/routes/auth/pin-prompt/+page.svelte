@@ -3,6 +3,7 @@
   import AuthPasswordField from '$lib/components/frameleaf/AuthPasswordField.svelte';
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
   import PinCells from '$lib/components/frameleaf/PinCells.svelte';
+  import { forgetMessages } from '$lib/frameleaf/forget-messages.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { reveal, sheet } from '$lib/frameleaf/motion';
   import { pointTo } from '$lib/frameleaf/point-to';
@@ -59,6 +60,11 @@
   let generation = 0;
   let activeTicket = 0;
   let unlockInFlight = false;
+
+  forgetMessages(
+    () => ({ password: [accountPassword, inResetView ? errorText : ''] }),
+    () => (errorText = ''),
+  );
 
   const isKeypadShown = $derived(keypadElement ? getComputedStyle(keypadElement).display !== 'none' : false);
 
@@ -121,9 +127,9 @@
       return;
     }
     busy = false;
-    if (look.isV2 && errorText && !inResetView) {
+    if (look.isV2 && errorText) {
       // the field could not take the focus while it was busy
-      void tick().then(focusPinInput);
+      void (inResetView ? pointTo('#pin-reset-password') : tick().then(focusPinInput));
     }
     void flushDeferredIntent();
   };

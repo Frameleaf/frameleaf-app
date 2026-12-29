@@ -9,7 +9,7 @@
   import { goto } from '$app/navigation';
   // The setup screens are always dark: the brand kit's logo for dark backgrounds, unmodified.
   import logoDarkUrl from '$lib/assets/frameleaf/frameleaf-logo-dark.svg?url';
-  import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
+  import FrameleafSymbol from '$lib/components/frameleaf/setup/FrameleafSymbol.svelte';
   import FrameleafAccountSection from '$lib/components/frameleaf/access/FrameleafAccountSection.svelte';
   import AvatarEditorDialog from '$lib/components/frameleaf/AvatarEditorDialog.svelte';
   import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
@@ -333,7 +333,7 @@
 
       {#if linkOffered}
         <section class="frs-link-card" class:linked={isDone('frameleaf')} aria-labelledby="frs-tool-frameleaf">
-          <div class="frs-link-art" aria-hidden="true"><img src={symbolUrl} alt="" /></div>
+          <div class="frs-link-art" aria-hidden="true"><FrameleafSymbol /></div>
           <div class="frs-link-copy">
             <span class="frs-eyebrow">{$t('frameleaf_setup_recommended')}</span>
             <h2 id="frs-tool-frameleaf">{$t('frameleaf_setup_tool_link_title')}</h2>

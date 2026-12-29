@@ -7,7 +7,9 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import TwoStepCodeStep from '$lib/components/frameleaf/TwoStepCodeStep.svelte';
 import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
+import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import AuthShellHarness from '@test-data/frameleaf/AuthShellHarness.svelte';
+import AllowExtension from './allow-extension/+page.svelte';
 import ChangePassword from './change-password/+page.svelte';
 import Login from './login/+page.svelte';
 import RequestAccount from './request-account/+page.svelte';
@@ -70,6 +72,8 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
 
   it('says what a two-step code is missing; the classic look keeps its button off', async () => {
     const { unmount } = render(TwoStepCodeStep, twoStep);
+    // the field takes the focus by itself when it is drawn
+    document.querySelector<HTMLElement>('button[type="submit"]')!.focus();
     await fireEvent.submit(document.querySelector('form')!);
     const code = screen.getByLabelText(en.frameleaf_two_step_code_label);
     await waitFor(() => expect(code).toHaveFocus());
@@ -95,6 +99,9 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
     await waitFor(() => expect(email).toHaveFocus());
     expect(email).toHaveAccessibleDescription();
     await fireEvent.input(email, { target: { value: 'nobody@example.test' } });
+    // gone with the first letters, and not moved up into the general line
+    expect(email).not.toHaveAccessibleDescription();
+    expect(document.querySelector('.auth-error')).toBeNull();
     await fireEvent.submit(email.closest('form')!);
     const password = screen.getByLabelText('Password');
     await waitFor(() => expect(password).toHaveFocus());
@@ -105,6 +112,23 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
     expect(line.closest('.auth-error')).not.toBeNull();
     // the same line whichever of the two was wrong
     expect(document.querySelector('.auth-field-problem')).toBeNull();
+  });
+
+  it('calls the settings behind an extension what 2.0 calls them, and leads there', async () => {
+    sdkMock.startBrowserExtensionSignIn.mockResolvedValue({
+      accessName: 'Chrome on Mac',
+      alreadyAllowed: false,
+    } as never);
+    render(AllowExtension, {
+      data: {
+        meta: { title: 'Allow' },
+        request: { client: 'chrome', redirectUri: 'https://abc.chromiumapp.org/', state: 'made-up' },
+      },
+    } as never);
+    const link = await screen.findByRole('link', { name: 'Settings › Sign-In and Privacy' });
+    expect(link).toHaveAttribute('href', commandCenterUrl('privacy'));
+    // the request is still open on this page
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('says what a new password is missing', async () => {
@@ -123,6 +147,8 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
     await fireEvent.submit(submit.closest('form')!);
     await waitFor(() => expect(again).toHaveFocus());
     expect(screen.getByText(en.frameleaf_setup_error_confirm)).toBeInTheDocument();
+    // a password chosen after the first sign-in is saved with the account, not through changePassword
+    expect(sdkMock.updateMyUser).not.toHaveBeenCalled();
     expect(sdkMock.changePassword).not.toHaveBeenCalled();
   });
 });

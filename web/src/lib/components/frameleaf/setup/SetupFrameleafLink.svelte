@@ -5,7 +5,7 @@
    * Frameleaf redirect. Frameleaf Cloud may not be reachable (or not set up at all): then setup says
    * so plainly and offers the local account instead.
    */
-  import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
+  import FrameleafSymbol from '$lib/components/frameleaf/setup/FrameleafSymbol.svelte';
   import CloudPendingCode from '$lib/components/frameleaf/cloud/CloudPendingCode.svelte';
   import { dataRegionKey, displayHost } from '$lib/frameleaf/cloud';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
@@ -212,7 +212,7 @@
     disabled={busy || (mode === 'link' ? !status : signInAvailable === null)}
     onclick={start}
   >
-    <img src={symbolUrl} alt="" width="18" height="18" />
+    <FrameleafSymbol size={18} />
     {$t('frameleaf_setup_sign_in_frameleaf')}
   </button>
 {/if}

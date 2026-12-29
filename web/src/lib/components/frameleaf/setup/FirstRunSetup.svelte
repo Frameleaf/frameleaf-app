@@ -72,8 +72,10 @@
     type SetupState,
     readableModelName,
   } from '$lib/frameleaf/first-run-setup';
+  import { forgetMessages } from '$lib/frameleaf/forget-messages.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
+  import { placePath } from '$lib/frameleaf/place-path';
   import { pointTo } from '$lib/frameleaf/point-to';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { saveNotificationLanguage } from '$lib/frameleaf/notification-language';
@@ -195,6 +197,15 @@
   let secrets = $state({ email: '', password: '', confirm: '' });
   let errors = $state<Record<string, string>>({});
   let formError = $state('');
+  forgetMessages(
+    () => ({
+      email: [secrets.email, errors.email],
+      password: [secrets.password, errors.password],
+      confirm: [`${secrets.password}\n${secrets.confirm}`, errors.confirm],
+      name: [setup.choices.adminName, errors.name],
+    }),
+    (field) => (errors[field] = ''),
+  );
   let direction = $state(1);
   let introReady = $state(false);
   /** The welcome figures start counting as the logo lands, one after another. */
@@ -247,13 +258,22 @@
   /** Frameleaf 2.0: the folder's permissions were put right, so look again without starting over. */
   let storageChecking = $state(false);
   const checkStorage = async () => {
+    const step = setup.step;
     storageChecking = true;
+    formError = '';
     try {
       storage = await getFrameleafSetupStorage();
     } catch (error) {
-      formError = getServerErrorMessage(error) || $t('frameleaf_setup_error_generic');
+      if (setup.step === step) {
+        formError = getServerErrorMessage(error) || $t('frameleaf_setup_error_generic');
+      }
     } finally {
       storageChecking = false;
+    }
+    // The button was off meanwhile, and is gone when all is well: the focus goes to it, or on to Continue.
+    await tick();
+    if (setup.step === step && (!document.activeElement || document.activeElement === document.body)) {
+      document.querySelector<HTMLElement>('.su2-check-again, .frs-nav > div .button')?.focus();
     }
   };
 
@@ -576,6 +596,10 @@
         // One announcement (the summary), and focus on the first field that needs attention.
         void tick().then(focusFirstInvalid);
         return;
+      }
+      if (look.isV2) {
+        errors = {};
+        formError = '';
       }
       busy = true;
       try {
@@ -1314,7 +1338,19 @@
                         icon={mdiBackupRestore}
                         title={$t('frameleaf_setup_found_restore')}
                       >
-                        <span>{$t('frameleaf_setup_found_restore_body')}</span>
+                        <span
+                          >{look.isV2
+                            ? $t('frameleaf_setup2_found_restore_body', {
+                                values: {
+                                  place: $placePath(
+                                    'settings',
+                                    'frameleaf_settings_area_backups',
+                                    'frameleaf_backup_tab_restore',
+                                  ),
+                                },
+                              })
+                            : $t('frameleaf_setup_found_restore_body')}</span
+                        >
                       </SetupChoiceCard>
                       <SetupChoiceCard
                         name="frs-restore"
@@ -1445,7 +1481,13 @@
                       <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_dupes_check_again')}
                     </button>
                   {/if}
-                  <p class="frs-location-note">{$t('frameleaf_setup_storage_note')}</p>
+                  <p class="frs-location-note">
+                    {look.isV2
+                      ? $t('frameleaf_setup2_storage_note', {
+                          values: { place: $placePath('settings', 'frameleaf_settings2_page_storage') },
+                        })
+                      : $t('frameleaf_setup_storage_note')}
+                  </p>
                 </section>
                 <SetupChange>
                   {#snippet summary()}
@@ -1582,7 +1624,19 @@
                         : []),
                     ])}
                   {:else}
-                    <p class="frs-quiet">{$t('frameleaf_setup_hardware_unknown')}</p>
+                    <p class="frs-quiet">
+                      {look.isV2
+                        ? $t('frameleaf_setup2_hardware_unknown', {
+                            values: {
+                              place: $placePath(
+                                'settings',
+                                'frameleaf_computers_page_computers',
+                                'frameleaf_computers_page_hardware',
+                              ),
+                            },
+                          })
+                        : $t('frameleaf_setup_hardware_unknown')}
+                    </p>
                   {/if}
                 </section>
                 <SetupChange>
@@ -1813,7 +1867,20 @@
                 {#if choices.restore === 'restore' && linked && backup}
                   <div class="frs-handoff">
                     <Icon icon={mdiBackupRestore} size="20" aria-hidden={true} />
-                    <span>{$t('frameleaf_setup_restore_next', { values: { server: backup.server } })}</span>
+                    <span
+                      >{look.isV2
+                        ? $t('frameleaf_setup2_restore_next', {
+                            values: {
+                              server: backup.server,
+                              place: $placePath(
+                                'settings',
+                                'frameleaf_settings_area_backups',
+                                'frameleaf_cc_section_cloud_backup',
+                              ),
+                            },
+                          })
+                        : $t('frameleaf_setup_restore_next', { values: { server: backup.server } })}</span
+                    >
                   </div>
                 {/if}
                 <section class="frs-jobs" aria-label={$t('frameleaf_setup_jobs_label')}>

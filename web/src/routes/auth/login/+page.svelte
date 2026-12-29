@@ -5,6 +5,7 @@
   import LocalHttpsSwitch from '$lib/components/frameleaf/LocalHttpsSwitch.svelte';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import PasskeySignIn from '$lib/components/frameleaf/PasskeySignIn.svelte';
+  import FrameleafSymbol from '$lib/components/frameleaf/setup/FrameleafSymbol.svelte';
   import TwoStepCodeStep from '$lib/components/frameleaf/TwoStepCodeStep.svelte';
   import WelcomeMessage from '$lib/components/frameleaf/WelcomeMessage.svelte';
   import {
@@ -26,6 +27,7 @@
     takeHandoffCode,
     VERIFIED_PARAM,
   } from '$lib/frameleaf/frameleaf-sign-in';
+  import { forgetMessages } from '$lib/frameleaf/forget-messages.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { passkeysInThisBrowser } from '$lib/frameleaf/passkeys';
   import { pointTo } from '$lib/frameleaf/point-to';
@@ -124,6 +126,14 @@
 
   /** Frameleaf 2.0: what is missing is said at its field, and the focus goes there. */
   const missingAt = (field: 'email' | 'password') => (look.isV2 && invalidTarget === field ? formError : '');
+  forgetMessages(
+    () => ({ email: [credential, missingAt('email')], password: [secret, missingAt('password')] }),
+    () => {
+      // both, or the words would move up into the general line
+      formError = '';
+      invalidTarget = null;
+    },
+  );
   const pointToProblem = (selector: string) => {
     if (look.isV2) {
       void pointTo(selector);
@@ -471,7 +481,7 @@
     disabled={isSubmitting || isFrameleafPending}
     onclick={() => void launchFrameleafAuth(false)}
   >
-    <Logo variant="icon" size="tiny" decorative />
+    {#if look.isV2}<FrameleafSymbol size={18} />{:else}<Logo variant="icon" size="tiny" decorative />{/if}
     {isFrameleafPending ? $t('frameleaf_auth_opening_frameleaf') : frameleafButtonLabel}
   </button>
   {#if !browserSupportsPasskeys && frameleafAuth.signInAvailable}

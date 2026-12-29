@@ -12,6 +12,10 @@
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
   import { asksForMedia, extensionBrowserName, isReturnFor } from '$lib/frameleaf/extension-sign-in';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { placePath } from '$lib/frameleaf/place-path';
+  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import FormatMessage from '$lib/elements/FormatMessage.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { authorizeBrowserExtensionSignIn, startBrowserExtensionSignIn } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
@@ -153,7 +157,16 @@
       </section>
       <p class="auth-info">
         <Icon icon={mdiInformationOutline} size="16" /><span
-          >{$t('frameleaf_extension_allow_note', { values: { name: accessName } })}</span
+          >{#if look.isV2}<FormatMessage
+              key="frameleaf_signin2_extension_note"
+              values={{ name: accessName, place: $placePath('settings', 'frameleaf_settings2_page_sign_in') }}
+              >{#snippet children({ message })}<a
+                  class="auth-link"
+                  href={commandCenterUrl('privacy')}
+                  target="_blank"
+                  rel="noreferrer">{message}</a
+                >{/snippet}</FormatMessage
+            >{:else}{$t('frameleaf_extension_allow_note', { values: { name: accessName } })}{/if}</span
         >
       </p>
       <div class="actions">

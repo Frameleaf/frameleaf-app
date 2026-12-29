@@ -432,6 +432,15 @@
     background: var(--fl-hover);
     box-shadow: none;
   }
+  .su2-import-photo {
+    position: absolute;
+    inset-block-start: calc(28px + var(--i) * 18px);
+    inset-inline-start: calc(20px + var(--i) * 56px);
+    width: 104px;
+    height: 78px;
+    object-fit: cover;
+    border-radius: 14px;
+  }
   .frs-import-badge {
     border: 0;
     background: var(--fl-panel);

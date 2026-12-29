@@ -110,6 +110,15 @@
     border-radius: 14px;
     background: var(--fl-panel);
   }
+  .maint-actions,
+  .result-actions {
+    justify-content: flex-start;
+  }
+  /* A page that only tells something reads from the start, like sign in; the PIN alone is in the middle. */
+  .result {
+    justify-items: start;
+    text-align: start;
+  }
   .maint-reason {
     border-inline-start: 0;
   }
