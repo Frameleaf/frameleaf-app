@@ -34,6 +34,8 @@ export const APPLE_GAIN_MAP_UNREAD = 'apple-gain-map-interpretation-unqualified'
 export const HDR_INSPECTION_STEP = 'HdrInspection';
 /** Not a job either: the Content Credentials backfill could not read this original yet (unreadable, offline, in Trash). */
 export const CONTENT_CREDENTIALS_STEP = 'ContentCredentials';
+/** Not a job either: the camera details an older scan left out could not be read from this original yet (FL-2502). */
+export const CAMERA_DETAILS_STEP = 'CameraDetails';
 
 export const isProcessingFailureStep = (name: string): name is (typeof processingFailureSteps)[number] =>
   (processingFailureSteps as readonly string[]).includes(name);

@@ -10,7 +10,11 @@ import {
   MediaHealthSeverity,
   MediaHealthStatus,
 } from 'src/enum.js';
-import { CONTENT_CREDENTIALS_STEP, recordProcessingFailure } from 'src/queue/processing-failure.js';
+import {
+  CAMERA_DETAILS_STEP,
+  CONTENT_CREDENTIALS_STEP,
+  recordProcessingFailure,
+} from 'src/queue/processing-failure.js';
 import { SqlQueueStore } from 'src/queue/store.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
@@ -1339,6 +1343,16 @@ describe(MediaHealthRepository.name, () => {
       await fail(fixed.id, JobName.AssetExtractMetadata, 1);
       await fail(other.id, JobName.AssetGenerateThumbnails, 3);
       await new ContentCredentialRepository(defaultDatabase).keepForRetry([fixed.id]);
+      await defaultDatabase
+        .insertInto('asset_processing_failure')
+        .values({
+          assetId: fixed.id,
+          step: CAMERA_DETAILS_STEP,
+          attempts: 0,
+          lastError: 'away',
+          lastFailedAt: new Date(),
+        })
+        .execute();
       const store = new SqlQueueStore(defaultDatabase);
       const queue = `library-care-${randomUUID()}`;
       await store.initialize([queue], randomUUID());
@@ -1366,7 +1380,8 @@ describe(MediaHealthRepository.name, () => {
           .execute(),
       ).resolves.toEqual([
         { assetId: other.id, step: JobName.AssetGenerateThumbnails },
-        // the scan for Content Credentials has still to read the fixed photo (FL-2192)
+        // the passes for camera details and Content Credentials have still to read the fixed photo (FL-2502, FL-2192)
+        { assetId: fixed.id, step: CAMERA_DETAILS_STEP },
         { assetId: fixed.id, step: CONTENT_CREDENTIALS_STEP },
       ]);
       // the fixed photo's previews are made again; another photo's set-aside stays as it was

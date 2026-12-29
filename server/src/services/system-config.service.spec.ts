@@ -2395,6 +2395,8 @@ describe('start-up without the config file the settings came from (FL-2087)', ()
     config.getWorker.mockReturnValue(worker);
     map.init.mockResolvedValue(false);
     map.setPlacesRestoring.mockResolvedValue();
+    reader.mocks.assetJob.getCameraDetailsPass.mockResolvedValue({ since: '2026-12-28', afterId: null, done: true });
+    reader.mocks.assetJob.hasCameraDetailsRetries.mockResolvedValue(false);
 
     const reflector = new Reflector();
     const instances = new Map<unknown, unknown>([

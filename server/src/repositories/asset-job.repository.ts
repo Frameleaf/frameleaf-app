@@ -50,6 +50,15 @@ import {
   waitsForSourceFingerprint,
   waitsForSourceThumbnails,
 } from 'src/repositories/internal/asset-job-predicates.js';
+import {
+  type CameraDetailsPass,
+  type CameraDetailsRead,
+  cameraDetailsPass,
+  cameraDetailsSlice,
+  hasCameraDetailsRetries,
+  saveCameraDetails,
+  startCameraDetailsPass,
+} from 'src/repositories/internal/camera-details.js';
 import { DB } from 'src/schema/index.js';
 import {
   anyUuid,
@@ -1179,6 +1188,27 @@ export class AssetJobRepository {
         }),
       )
       .where('asset.deletedAt', 'is', null);
+  }
+
+  /** FL-2502: how far the pass has come that fills in camera details an older scan left out. */
+  getCameraDetailsPass() {
+    return cameraDetailsPass(this.db);
+  }
+
+  startCameraDetailsPass() {
+    return startCameraDetailsPass(this.db);
+  }
+
+  getCameraDetailsSlice(options: { since: string; afterId: string | null; retries: boolean; limit: number }) {
+    return cameraDetailsSlice(this.db, options);
+  }
+
+  hasCameraDetailsRetries(since: string) {
+    return hasCameraDetailsRetries(this.db, since);
+  }
+
+  saveCameraDetails(reads: CameraDetailsRead[], progress?: Pick<CameraDetailsPass, 'afterId' | 'done'>) {
+    return saveCameraDetails(this.db, reads, progress);
   }
 
   private storageTemplateAssetQuery() {

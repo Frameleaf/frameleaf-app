@@ -420,6 +420,55 @@ describe('Content credentials service integration (FL-804)', () => {
       }
     });
 
+    it.each([
+      ['waits outside the overnight window', '2026-11-10T14:00:00.000Z', 12 * 3_600_000],
+      ['reads inside it', '2026-11-10T03:00:00.000Z', null],
+    ])('fills in camera details in quiet hours: %s (FL-2502)', async (_name, now, delay) => {
+      const { sut, mocks, contentCredentialRepo } = setup();
+      mocks.config.getEnv.mockReturnValue(mockEnvData({ environment: FrameleafEnvironment.Production }));
+      mocks.systemMetadata.get.mockResolvedValue({
+        server: { timeZone: 'UTC' },
+        nightlyTasks: { quietHours: true, startTime: '02:00', stopTime: '05:00', days: [0, 1, 2, 3, 4, 5, 6] },
+      } as never);
+      mocks.assetJob.getCameraDetailsPass.mockResolvedValue({ since: '2026-11-01', afterId: null, done: false });
+      mocks.assetJob.getCameraDetailsSlice.mockImplementation(({ retries }) =>
+        Promise.resolve(
+          retries
+            ? []
+            : [
+                {
+                  id: 'asset-1',
+                  originalPath: fixture('no-credentials.jpg'),
+                  checksum: Buffer.from('1'),
+                  scannedAt: '2026-10-01',
+                  sidecarPath: null,
+                  attempts: 0,
+                  isAway: false,
+                },
+              ],
+        ),
+      );
+      // paused as well: a paused server is not woken by day
+      mocks.job.isPaused.mockResolvedValue(delay !== null);
+      mocks.assetJob.saveCameraDetails.mockResolvedValue();
+      mocks.metadata.readTags.mockResolvedValue({ Flash: 'Fired' });
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date(now));
+
+        const status = await sut.handleContentCredentialsBackfill({ cameraDetails: true });
+
+        expect(status).toBe(delay === null ? JobStatus.Success : JobStatus.Skipped);
+        expect(mocks.metadata.readTags).toHaveBeenCalledTimes(delay === null ? 1 : 0);
+        expect(mocks.job.queue.mock.calls).toEqual(
+          delay === null ? [] : [[{ name: JobName.ContentCredentialsBackfill, data: { cameraDetails: true, delay } }]],
+        );
+        expect(contentCredentialRepo.getBackfillSlice).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('reads tampered fixture cleanly without failing backfill', async () => {
       const extracted = await readContentCredentials(fixture('tampered.jpg'));
       expect(extracted?.validationOk).toBe(false);

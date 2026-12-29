@@ -152,6 +152,7 @@ const DEFAULT_RESET_TABLES = [
 const RESETTABLE_METADATA_KEYS = [
   'admin-onboarding',
   'backup-restore-verification',
+  'camera-details-state',
   'facial-recognition-state',
   'frameleaf-cloud-backup',
   'frameleaf-cloud-description-estimates',
