@@ -160,7 +160,7 @@
 <div class="raw-care fl2-page">
   <header class="raw-care-header fl2-head">
     <div>
-      <p class="raw-eyebrow">{$t('frameleaf_raw_support_eyebrow')}</p>
+      <p class="raw-eyebrow">{$headingName($t('frameleaf_raw_support_eyebrow'))}</p>
       <h1>{$headingName($t('frameleaf_raw_support_title'))}</h1>
       <p class="raw-muted">{$t('frameleaf_raw_support_lead')}</p>
     </div>

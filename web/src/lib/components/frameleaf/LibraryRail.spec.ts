@@ -894,6 +894,17 @@ describe('LibraryRail in Boards', () => {
       }
     });
 
+    it('lights one icon on every page of Creators, folded', async () => {
+      sidebarCollapsed.set(true);
+      for (const view of ['', '&view=subscriptions', '&view=downloads']) {
+        app.page.url = new URL(`http://localhost/pro?area=creators${view}`);
+        const { container, unmount } = render(LibraryRail);
+        await screen.findByRole('button', { name: 'Connected sites' });
+        expect(container.querySelectorAll(':scope nav [aria-current="page"]'), view).toHaveLength(1);
+        unmount();
+      }
+    });
+
     it('keeps Connected sites in the sidebar folded to icons', async () => {
       app.page.url = new URL('http://localhost/pro?area=creators');
       sidebarCollapsed.set(true);

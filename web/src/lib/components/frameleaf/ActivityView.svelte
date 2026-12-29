@@ -88,7 +88,8 @@
   } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { SvelteSet } from 'svelte/reactivity';
 
   /**

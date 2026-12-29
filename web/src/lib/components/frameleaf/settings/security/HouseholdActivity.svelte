@@ -229,7 +229,7 @@
 {/snippet}
 
 {#snippet whose()}
-  <div class="who">
+  <div class="who" data-filter>
     <span aria-hidden="true">{$t('frameleaf_account_activity_log_whose')}</span>
     <Select
       label={$t('frameleaf_account_activity_log_whose_label')}

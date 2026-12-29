@@ -363,7 +363,7 @@
     )}
     caption={$t('frameleaf_analytics_days_caption')}
   >
-    <label class="an-inline-select">
+    <label class="an-inline-select" data-filter>
       {$t('frameleaf_analytics_show')}
       <select bind:value={calendar}>
         <option value="captured">{$t('frameleaf_analytics_date_taken')}</option>

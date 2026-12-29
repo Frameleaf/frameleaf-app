@@ -93,6 +93,7 @@ describe('Settings search (FL-2110)', () => {
     'log out',
     'language',
     'hide photos',
+    'hide people',
     'download zip',
     'restore',
     'duplicates',

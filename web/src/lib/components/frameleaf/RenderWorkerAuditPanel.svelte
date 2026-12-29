@@ -18,7 +18,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import type { RenderWorkerAuditDto, RenderWorkerDto, UserAdminResponseDto } from '@frameleaf/sdk';
   import { DateTime } from 'luxon';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     entries,

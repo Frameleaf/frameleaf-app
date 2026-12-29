@@ -279,7 +279,7 @@
 <svelte:window onkeydown={onKey} />
 
 <KitPage>
-  <div class="tabs">
+  <div class="tabs" data-filter>
     <SegmentedControl
       label={$t('frameleaf_tidy_show')}
       value={tab}
@@ -338,7 +338,7 @@
       label={$t('frameleaf_tidy_review_title')}
     />
   {:else if tab === 'waiting'}
-    <div class="filters" role="group" aria-label={$t('frameleaf_tidy_kinds')}>
+    <div class="filters" data-filter role="group" aria-label={$t('frameleaf_tidy_kinds')}>
       {#each [{ kind: 'all', count: total }, ...waitingKinds.map( (kind) => ({ kind: kind!.kind, count: kind!.waiting }) )] as chip (chip.kind)}
         <button type="button" class="filter" aria-pressed={filter === chip.kind} onclick={() => choose(chip.kind)}>
           {chip.kind === 'all' ? $t('frameleaf_tidy_all') : $t(kindName(chip.kind))}

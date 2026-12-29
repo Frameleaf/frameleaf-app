@@ -275,6 +275,23 @@ describe('Places in Frameleaf 2.0 (FL-2489)', () => {
     }
   });
 
+  it('shows the empty tile when a replaced cover fails, and the picture when a later one loads', async () => {
+    const { container } = show();
+    const image = await waitFor(() => {
+      const found = container.querySelector<HTMLImageElement>('img[loading="lazy"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    await fireEvent.load(image);
+    expect(image).toHaveAttribute('data-shown');
+    await fireEvent.error(image);
+    expect(image).not.toHaveAttribute('data-shown');
+    expect(image).not.toBeVisible();
+    await fireEvent.load(image);
+    expect(image).toHaveAttribute('data-shown');
+    expect(image).toBeVisible();
+  });
+
   it('opens a place on a page of its own', async () => {
     state.url = new URL('http://localhost/places?place=landmark:Q41858');
     show();
@@ -586,10 +603,18 @@ describe('the map in Frameleaf 2.0 (FL-2489)', () => {
     second.unmount();
 
     // Back or Forward went on to another trip while the map's code was on its way.
-    render(AtlasMap, { title: 'Map', early: early('trip-before') });
+    const before = early('trip-before');
+    const third = render(AtlasMap, { title: 'Map', early: before });
+    expect(before.request.signal.aborted).toBe(true);
     expect(await screen.findByText('Banff')).toBeInTheDocument();
     expect(sdkMock.getMemoryStops).toHaveBeenCalledTimes(asked + 2);
     expect(sdkMock.getMemoryStops.mock.lastCall![0]).toEqual({ id: 'trip-1' });
+    third.unmount();
+
+    state.url = new URL('http://localhost/map?place=nowhere');
+    const unused = early();
+    render(AtlasMap, { title: 'Map', early: unused });
+    expect(unused.request.signal.aborted).toBe(true);
   });
 
   it('is only the album on an album’s map', async () => {

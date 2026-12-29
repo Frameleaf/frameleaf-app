@@ -590,11 +590,13 @@
     }
   };
 
+  let root: HTMLElement | undefined = $state();
   const onKeydown = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
     if (
       keyboardPaused ||
       event.defaultPrevented ||
+      root?.closest('[inert]') ||
       target?.closest?.('input,textarea,select,[contenteditable="true"]') ||
       // DuplicateReview.jsx:223: any open modal, native or ARIA (a menu sheet, a viewer overlay).
       document.querySelector('dialog[open],[role="dialog"]')
@@ -716,6 +718,7 @@
 <svelte:window onkeydown={onKeydown} onresize={fitStage} />
 
 <section
+  bind:this={root}
   class="fl-duplicate-review"
   aria-label={$t('frameleaf_duplicates_region')}
   data-testid="frameleaf-duplicate-review"

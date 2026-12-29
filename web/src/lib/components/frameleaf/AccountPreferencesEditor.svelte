@@ -31,7 +31,7 @@
   import { AccountPreferencesDraftStore } from '$lib/frameleaf/account-preferences-draft.svelte';
   import { AssetOrder, type UserPreferencesResponseDto, type UserPreferencesUpdateDto } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     /** The account's preferences as loaded; newer values passed later never replace an unsaved draft. */

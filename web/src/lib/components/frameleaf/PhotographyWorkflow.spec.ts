@@ -417,3 +417,20 @@ it('tells the studio what its client will read, where it publishes', async () =>
   expect(await screen.findByText(/^Publishing prepares every proof/)).toBeInTheDocument();
   expect(screen.queryByText(/Once published, your client reads/)).toBeNull();
 });
+
+it("leaves out the server's own two sentences in the order's history, never a reference somebody gave", async () => {
+  const at = '2026-10-10T10:00:00.000Z';
+  const receipt = (id: string, action: string, reference: string) => ({ id, action, reference, createdAt: at });
+  vi.mocked(workflowRequest).mockResolvedValue({
+    ...workflow,
+    receipts: [
+      receipt('r1', 'accepted', 'Client accepted the immutable quote'),
+      receipt('r2', 'settle', 'Transfer 2041'),
+    ],
+  } as never);
+  render(PhotographyWorkflow, { shoot, panel: 'orders', bare: true });
+  expect(await screen.findByText(/Transfer 2041/)).toBeInTheDocument();
+  expect(screen.queryByText(/immutable quote/)).toBeNull();
+  // The numbers of the shoot are on every one of its pages.
+  expect(document.querySelector('.phw-small')).not.toBeNull();
+});

@@ -8,7 +8,7 @@
   import { withBase } from '$lib/utils/base-path';
   import { handleError } from '$lib/utils/handle-error';
   import { mdiAccountVoice, mdiLanDisconnect } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The viewer's own videos Frameleaf could not listen to (FL-2491): which ones and why, never what was said. The

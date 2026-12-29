@@ -1,5 +1,6 @@
-import { locale, t, type Translations } from 'svelte-i18n';
+import { locale, type Translations } from 'svelte-i18n';
 import { derived } from 'svelte/store';
+import { t } from '$lib/frameleaf/american';
 
 const SMALL = new Set('a an and as at by for from in into of on or the to with'.split(' '));
 

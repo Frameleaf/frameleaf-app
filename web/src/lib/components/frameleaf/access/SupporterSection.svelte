@@ -32,7 +32,7 @@
   import { setSupportBadgeVisibility } from '$lib/utils/purchase-utils';
   import { deleteUserLicense, getLicenseProducts, getMyUser, setUserLicense } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let key = $state('');
   let keyError = $state('');

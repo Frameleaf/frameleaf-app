@@ -663,6 +663,9 @@ export const getPreviousAsset = (
 ): AssetResponseDto | undefined => findAdjacentAsset(assets, currentAsset, -1);
 
 export const canCopyImageToClipboard = (): boolean => Boolean(navigator.clipboard && globalThis.ClipboardItem);
+/** Why it cannot: the address is a plain http one, or the browser never could. */
+export const copyImageRefusal = () =>
+  globalThis.isSecureContext ? 'frameleaf_copy_picture_unsupported' : 'errors.unable_to_copy_to_clipboard';
 
 const rasterizeImageToPng = (image: HTMLImageElement): Promise<Blob> => {
   const canvas = document.createElement('canvas');

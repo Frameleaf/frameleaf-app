@@ -205,9 +205,18 @@
     flex-wrap: wrap;
     height: auto;
   }
+  /* The row ends past the gutter for the sake of its icons; this button has an edge to line up. */
+  :root[data-look='2'] .fl2-library-row .tag-inside {
+    margin-inline-end: var(--fl-space-2h);
+  }
 }
 
 /* ---- RAW Support ---- */
+:root[data-look='2'] .raw-eyebrow {
+  font-size: var(--fl-font-small);
+  letter-spacing: 0;
+  text-transform: none;
+}
 :root[data-look='2'] .raw-eyebrow + h1 {
   margin-top: var(--fl-space-1);
 }
@@ -245,6 +254,9 @@
 
   > h1 {
     margin-bottom: var(--fl-space-3);
+  }
+  .field {
+    margin-top: var(--fl-space-4);
   }
 }
 

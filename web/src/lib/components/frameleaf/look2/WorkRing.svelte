@@ -26,7 +26,8 @@
   import { mdiAlertCircleOutline, mdiPause, mdiPlay, mdiProgressClock } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount, untrack } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The ring beside the bell (FL-2491, prototype `WorkRing`): always there, so Activity is always in the same place.

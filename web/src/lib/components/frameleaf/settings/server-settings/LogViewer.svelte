@@ -462,7 +462,7 @@
     </p>
 
     <section class="logs" aria-label={$t('frameleaf_logs_label')}>
-      <div class="toolbar">
+      <div class="toolbar" data-filter>
         <label class="search">
           <Icon icon={mdiMagnify} size="20" aria-hidden />
           <input

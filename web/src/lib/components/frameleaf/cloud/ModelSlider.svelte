@@ -49,7 +49,8 @@
     mdiInformationOutline,
   } from '@mdi/js';
   import { tick } from 'svelte';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale, type Translations } from 'svelte-i18n';
 
   type Props = {
     workload: SliderWorkload;

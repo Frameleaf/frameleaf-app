@@ -132,6 +132,13 @@ describe('DuplicateReview', () => {
     );
   });
 
+  it('takes no keys while the page it is on is out of reach', async () => {
+    const { container } = setup();
+    container.setAttribute('inert', '');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByText(/Group 1 of 2/)).toBeInTheDocument();
+  });
+
   it('moves between groups with the arrow keys', async () => {
     setup();
     expect(screen.getByText(/Group 1 of 2/)).toBeInTheDocument();

@@ -162,7 +162,8 @@
     mdiTuneVariant,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
-  import { json, t, type Translations } from 'svelte-i18n';
+  import { json, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   onMount(() => queueManager.listen());
 
@@ -1644,19 +1645,19 @@
             <span>
               {$t('frameleaf_jobs_active_across', {
                 values: { count: number(queueCounts.active), workers: workersOf(definition.name) },
-              })}{isFixed(definition.name) ? ` · ${$t('frameleaf_jobs_fixed')}` : ''}
+              })}{isFixed(definition.name) ? ` · ${$t('frameleaf_jobs_fixed')}` : ''}{definition.canPause
+                ? ''
+                : ` · ${$t('frameleaf_jobs_pause_unavailable')}`}
             </span>
           </div>
           <div>
-            <span title={definition.canPause ? undefined : $t('frameleaf_jobs_pause_unavailable')}>
-              <Button
-                disabled={!definition.canPause || busy}
-                onclick={() => request(queue.isPaused ? 'resume' : 'pause', selected)}
-              >
-                <Icon icon={queue.isPaused ? mdiPlay : mdiPause} size="1rem" aria-hidden={true} />
-                {queue.isPaused ? $t('frameleaf_jobs_resume') : $t('frameleaf_jobs_pause')}
-              </Button>
-            </span>
+            <Button
+              disabled={!definition.canPause || busy}
+              onclick={() => request(queue.isPaused ? 'resume' : 'pause', selected)}
+            >
+              <Icon icon={queue.isPaused ? mdiPlay : mdiPause} size="1rem" aria-hidden={true} />
+              {queue.isPaused ? $t('frameleaf_jobs_resume') : $t('frameleaf_jobs_pause')}
+            </Button>
             {#if definition.run}
               <span title={blocked || undefined}>
                 <Button variant="primary" disabled={!!blocked} onclick={() => request('run', selected)}>

@@ -38,7 +38,7 @@
   import { mdiChevronRight, mdiCloudOffOutline, mdiCloudOutline, mdiCreditCardOutline, mdiEarth } from '@mdi/js';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let cloudMl = $state<Pick<CloudMlStatusResponseDto, 'enabled' | 'wallet'> | null>(null);
   onMount(() => {

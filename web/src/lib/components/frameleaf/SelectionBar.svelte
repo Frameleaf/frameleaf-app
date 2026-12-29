@@ -80,6 +80,9 @@
   import { untrack } from 'svelte';
   import CreateSelectionMenu from '$lib/components/frameleaf/create/CreateSelectionMenu.svelte';
   import { splitSelection } from '$lib/frameleaf/create';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { t } from 'svelte-i18n';
   import { canAnimate, leave } from '$lib/frameleaf/motion';
   import type { SelectionBarLeadingAction } from '$lib/frameleaf/selection-bar';
@@ -202,6 +205,8 @@
   const selectedIds = $derived(selectedIdsProp ?? assets.map((asset) => asset.id));
 
   let menuOpen = $state(false);
+  /** A choice in a menu; the bar's own buttons keep sentence case. */
+  const name: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let batchOpen = $state(false);
   let dialog = $state<BulkActionId | null>(null);
   /** Bound to the open dialog, so closing it from inside clears the parent's choice too. */
@@ -712,7 +717,7 @@
                   onclick={() => {
                     menuOpen = false;
                     batchOpen = true;
-                  }}>{$t('frameleaf_batch.title')}</button
+                  }}>{name('frameleaf_batch.title')}</button
                 >
               {/if}
               {#each menuGroups as group (group.id)}
@@ -727,7 +732,7 @@
                       onclick={() => perform(action.id)}
                     >
                       <Icon icon={icon(action.icon)} size="1rem" />
-                      {$t(action.labelKey, { values: action.labelValues })}
+                      {name(action.labelKey, action.labelValues && { values: action.labelValues })}
                     </button>
                   {/each}
                 </div>
@@ -776,7 +781,7 @@
         }}
       >
         <Icon icon={action.icon} size="1rem" />
-        {action.label}
+        {$headingName(action.label)}
       </button>
     {/each}
     {#each contextActions as action (action.id)}
@@ -788,7 +793,7 @@
         onclick={() => perform(action.id)}
       >
         <Icon icon={icon(action.icon)} size="1rem" />
-        {$t(action.labelKey, { values: action.labelValues })}
+        {name(action.labelKey, action.labelValues && { values: action.labelValues })}
       </button>
     {/each}
   </div>

@@ -531,6 +531,7 @@
 }
 .fl2-label {
   display: inline-flex;
+  align-items: center;
   flex: none;
   max-width: 220px;
   height: 32px;
@@ -988,8 +989,23 @@
   .fl2-phone-labels {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--fl-space-1h);
-    padding: var(--fl-space-1) 0 var(--fl-space-2h);
+    gap: var(--fl-space-2);
+    padding: var(--fl-space-2) 0;
+
+    /* 36px to look at and 44px to touch: what a button has over reaches into the gaps, never into the next label. */
+    .fl2-label {
+      height: 36px;
+    }
+    .fl2-label > button {
+      min-width: 0;
+      height: 44px;
+      min-height: 44px;
+    }
+    .fl2-label > .fl2-label-x {
+      width: 44px;
+      margin-inline-end: calc(-1 * var(--fl-space-2));
+      padding: 0 var(--fl-space-5) 0 var(--fl-space-2h);
+    }
   }
   .fl2-facets {
     flex-wrap: nowrap;

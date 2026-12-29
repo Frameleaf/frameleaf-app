@@ -181,6 +181,11 @@
   /* What the address asks for, once: a place, one of your places to move, or a trip to play. */
   // svelte-ignore state_referenced_locally
   let asked = mode === 'page' && !album ? page.url.searchParams : undefined;
+  // svelte-ignore state_referenced_locally
+  if (asked?.get('trip') !== early?.id || asked?.has('place') || asked?.has('move')) {
+    // Another trip or a place was chosen while the map's code was on its way.
+    early?.request.abort();
+  }
   $effect(() => {
     if (!asked || !screen) {
       return;

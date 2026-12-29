@@ -77,7 +77,7 @@ describe('ActivityWorkFeatures', () => {
     expect(screen.getByRole('button', { name: /Pause/ })).toBeEnabled();
     await rerender({ rows: rows(true) });
     expect(screen.getByRole('button', { name: /Pause/ })).toBeDisabled();
-    expect(screen.getByTitle('Essential background work must stay available')).toBeInTheDocument();
+    expect(screen.getByText('Essential background work must stay available')).toBeInTheDocument();
   });
 
   it('says Up to date for a feature that is on', () => {
