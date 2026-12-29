@@ -748,7 +748,7 @@
     {#if cloud?.account}
       <div class="list-row"><Icon name="network" /><div class="grow"><strong>Keep a locked copy in Frameleaf Cloud</strong><p>{cloud.keyCopyAt ? `On since ${midSentence(when(cloud.keyCopyAt))}. The key is locked with your passphrase before it leaves this server; Frameleaf can’t open it.` : 'Off. If you turn it on, the key is locked with a passphrase only you know before it leaves this server.'}</p></div><label class="toggle"><input type="checkbox" checked={!!cloud.keyCopyAt} disabled={busy} onchange={(event) => { copying = event.currentTarget.checked ? 'on' : 'off'; event.currentTarget.checked = !!cloud.keyCopyAt; }} aria-label="Keep a locked copy in Frameleaf Cloud" /><span class="toggle-track"></span></label></div>
       {#if copying}
-        <form class="card-body stack sb-shown" onsubmit={(event) => { event.preventDefault(); if (!blocked([copyProblem, '[data-need=passphrases]', copyProblem])) void saveCopy(); }}>
+        <form class="card-body stack sb-shown" onsubmit={(event) => { event.preventDefault(); if (!blocked([copyProblem, '[data-need=passphrases]', 'Fix this to continue.'])) void saveCopy(); }}>
           {#if copying === 'on'}
             <p class="muted">Choose a passphrase you will remember. On a new server it opens the copy instead of the key. Frameleaf can’t reset it.</p>
             <label class="field sb-narrow"><span>Passphrase, at least 12 characters</span><input type="password" bind:value={passphrase} required data-empty="Choose a passphrase of at least 12 characters." minlength="12" maxlength="1024" autocomplete="new-password" /></label>

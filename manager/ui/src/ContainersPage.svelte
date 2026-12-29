@@ -334,7 +334,7 @@
         <div class="card-body cs-add"><button class="button quiet" {disabled} onclick={() => (adding = true)}><Icon name="plus" />Add a setting…</button></div>
       {/if}
       {#if managed.environment.length}
-        <details class="cs-managed" open>
+        <details class="cs-managed">
           <summary><Icon name="lock" />Set by Manager · {managed.environment.length}<Icon name="chevron-down" /></summary>
           {#each managed.environment as row (row.name)}
             <div class="cs-row cs-locked-row">
@@ -385,7 +385,7 @@
       {/each}
       <div class="card-body cs-add"><button class="button quiet" {disabled} onclick={() => (picking = true)}><Icon name="folder" />Add a folder…</button></div>
 {#if managed.mounts.length}
-        <details class="cs-managed" open>
+        <details class="cs-managed">
           <summary><Icon name="lock" />Set by Manager · {managed.mounts.length}<Icon name="chevron-down" /></summary>
           {#each managed.mounts as m (m.target)}
             <div class="cs-row cs-locked-row">
