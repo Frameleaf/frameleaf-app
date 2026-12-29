@@ -1563,9 +1563,7 @@ describe('MetadataService', () => {
       mocks.asset.upsertExif.mockResolvedValue(false);
       mockReadTags({ TagsList: ['Kept'] });
 
-      await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
-        'were changed while its file was read',
-      );
+      await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow('source changed before publication');
 
       expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
       expect(mocks.tag.upsertAssetIds).not.toHaveBeenCalled();

@@ -92,7 +92,7 @@ it.each([false, true])(
           .transaction()
           .execute((tx) => publicationTransaction.run(tx, () => sut.handleMetadataExtraction({ id: asset.id })));
       if (lateEdit) {
-        await expect(scan()).rejects.toThrow('were changed while its file was read');
+        await expect(scan()).rejects.toThrow('source changed before publication');
       }
       await scan();
       await expect(

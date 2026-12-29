@@ -2,7 +2,7 @@ import { createPostgres } from '@frameleaf/sql-tools';
 import { Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { randomUUID } from 'node:crypto';
-import { Stats, mkdirSync } from 'node:fs';
+import { Stats, existsSync, mkdirSync } from 'node:fs';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -154,7 +154,7 @@ const createSidecarHarness = async () => {
   ctx
     .getMock(StorageRepository)
     .stat.mockResolvedValue({ size: 1, mtime: new Date(0), mtimeMs: 0, birthtimeMs: 0 } as Stats);
-  ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
+  ctx.getMock(StorageRepository).checkFileExists.mockImplementation((path) => Promise.resolve(existsSync(path)));
   ctx.getMock(StorageRepository).mkdirSync.mockImplementation((target) => void mkdirSync(target, { recursive: true }));
 
   return { ...harness, mediaRoot };
@@ -218,7 +218,7 @@ describe(MetadataService.name, () => {
         const [first, second] = intakeFirst ? [publishIntake, publishUpload] : [publishUpload, publishIntake];
         await first();
         // FL-2502: the row changed since the second scan read it, so nothing of that scan is kept and it runs again
-        await expect(second()).rejects.toThrow('were changed while its file was read');
+        await expect(second()).rejects.toThrow('source changed before publication');
         const publishAgain = await stageExtraction();
         await publishAgain();
 
@@ -277,7 +277,7 @@ describe(MetadataService.name, () => {
 
         const scan = sut.handleMetadataExtraction({ id: asset.id });
         await (['edit', 'clear', 'unlock'].includes(mode)
-          ? expect(scan).rejects.toThrow('were changed while its file was read')
+          ? expect(scan).rejects.toThrow('source changed before publication')
           : scan);
 
         await expect(
@@ -433,7 +433,7 @@ describe(MetadataService.name, () => {
 
         try {
           await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
-            'were changed while its file was read',
+            'source changed before publication',
           );
         } finally {
           readSpy.mockRestore();
@@ -504,7 +504,7 @@ describe(MetadataService.name, () => {
 
       try {
         await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
-          'were changed while its file was read',
+          'source changed before publication',
         );
       } finally {
         fetchSpy.mockRestore();
@@ -715,6 +715,7 @@ describe('sidecar writes (FL-195)', () => {
         mock: [EventRepository, LoggingRepository, StorageRepository],
       });
       ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(undefined);
+      ctx.getMock(StorageRepository).checkFileExists.mockImplementation((path) => Promise.resolve(existsSync(path)));
 
       const tempDir = await createTempWorkspace('fl195-sidecar-');
       const { user } = await ctx.newUser();
@@ -954,4 +955,52 @@ describe('a date imported as an instant (FL-2092)', () => {
     expect(moved.latitude).toBeCloseTo(48.4284);
     expect(await move(file)).toMatchObject({ altitude: 1383, imageDirection: 206 });
   });
+
+  it.each([
+    ['moved', { latitude: 48.4284, longitude: -123.3656 }, false],
+    ['removed', { latitude: null, longitude: null }, false],
+    ['left where it is', { latitude: 51.1784, longitude: -115.5708 }, true],
+    ['only described', { description: 'Lake' }, true],
+  ])(
+    'writes a sidecar from other software without the altitude of the old place: a photo %s (FL-2502)',
+    async (_name, edit, isKept) => {
+      const { sut, ctx, mediaRoot } = await createSidecarHarness();
+      const filePath = join(mediaRoot, `${randomUUID()}.png`);
+      await writeFile(filePath, newRandomImage());
+      const sidecar = `${filePath}.xmp`;
+      const metadata = ctx.get(MetadataRepository);
+      await metadata.writeTags(sidecar, {
+        GPSLatitude: 51.1784,
+        GPSLongitude: -115.5708,
+        GPSAltitude: 1383,
+        GPSAltitudeRef: 'Below Sea Level',
+        GPSImgDirection: 206,
+        Rating: 4,
+      } as never);
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecar });
+      await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1 });
+      await sut.handleMetadataExtraction({ id: asset.id });
+      const altitude = () =>
+        ctx.database
+          .selectFrom('asset_exif')
+          .select(['altitude', 'imageDirection'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow();
+      expect(await altitude()).toEqual({ altitude: -1383, imageDirection: 206 });
+
+      await ctx.get(AssetRepository).updateAllExif([asset.id], edit);
+      await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+      const tags = await metadata.readTags(sidecar);
+      expect(tags.Rating).toBe(4);
+      const inSidecar = ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'].filter((tag) => tag in tags);
+      expect(inSidecar).toHaveLength(isKept ? 3 : 0);
+      await sut.handleMetadataExtraction({ id: asset.id });
+      expect(await altitude()).toEqual(
+        isKept ? { altitude: -1383, imageDirection: 206 } : { altitude: null, imageDirection: null },
+      );
+    },
+  );
 });

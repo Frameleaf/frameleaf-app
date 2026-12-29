@@ -18,6 +18,7 @@ import {
   QueueName,
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { recordProcessingFailure } from 'src/queue/processing-failure.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -26,6 +27,7 @@ import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MapRepository } from 'src/repositories/map.repository.js';
+import { MediaHealthRepository } from 'src/repositories/media-health.repository.js';
 import { MetadataRepository, type SidecarTags } from 'src/repositories/metadata.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
@@ -359,6 +361,7 @@ describe('camera details an older scan left out (FL-2502)', () => {
   describe('altitude and direction', () => {
     const locked = { lockedProperties: ['latitude', 'longitude'] as ['latitude', 'longitude'] };
     const nowhere = { altitude: null, imageDirection: null };
+    const elsewhere = { GPSLatitude: 48.85, GPSLongitude: 2.35 };
 
     it.each([
       ['a locked location within a metre of the file', { ...locked, latitude: LATITUDE + 0.000005 }, PLACE_DETAILS],
@@ -381,7 +384,7 @@ describe('camera details an older scan left out (FL-2502)', () => {
       });
     });
 
-    it('are filled in for a locked location a newer scan left without, and nothing else is', async () => {
+    it('are filled in for a locked location a newer scan left without, beside what it did keep', async () => {
       const harness = setup();
       const photo = await newOldPhoto(harness, { exif: { ...locked, software: 'Kept' } });
 
@@ -405,28 +408,46 @@ describe('camera details an older scan left out (FL-2502)', () => {
     });
 
     it.each([
-      ['a file without a position', false, 'the photo is there', {}, { altitude: 200, imageDirection: 90 }],
-      ['a file from elsewhere', true, 'the photo is there', {}, { altitude: 200, imageDirection: 90 }],
-      ['a file from elsewhere', true, 'the photo was moved', { latitude: LATITUDE, longitude: LONGITUDE }, nowhere],
-    ])('come from a sidecar with its own position: %s (%s), %s', async (_file, hasPosition, _place, exif, expected) => {
-      const harness = setup();
-      const photo = await newOldPhoto(harness, {
-        file: hasPosition ? tagged : plain,
-        exif: { ...locked, latitude: 48.85, longitude: 2.35, ...exif },
-      });
-      const sidecar = `${photo.path}.xmp`;
-      await harness.ctx.get(MetadataRepository).writeTags(sidecar, {
-        GPSLatitude: 48.85,
-        GPSLongitude: 2.35,
-        GPSAltitude: 200,
-        GPSImgDirection: 90,
-      });
-      await harness.ctx.newAssetFile({ assetId: photo.id, type: AssetFileType.Sidecar, path: sidecar });
+      ['a file without a position', false, 'the photo is there', {}, { altitude: 200, imageDirection: 90 }, elsewhere],
+      // an older server wrote the new position beside the altitude of the old one
+      ['a file from elsewhere', true, 'the photo was moved there', {}, nowhere, elsewhere],
+      [
+        'a file from the same place',
+        true,
+        'the photo is there',
+        { latitude: LATITUDE, longitude: LONGITUDE },
+        { altitude: 200, imageDirection: 90 },
+        { GPSLatitude: LATITUDE, GPSLongitude: LONGITUDE },
+      ],
+      [
+        'a file from elsewhere',
+        true,
+        'the photo was moved',
+        { latitude: LATITUDE, longitude: LONGITUDE },
+        nowhere,
+        elsewhere,
+      ],
+    ])(
+      'come from a sidecar with its own position: %s (%s), %s',
+      async (_file, hasPosition, _place, exif, expected, at) => {
+        const harness = setup();
+        const photo = await newOldPhoto(harness, {
+          file: hasPosition ? tagged : plain,
+          exif: { ...locked, latitude: 48.85, longitude: 2.35, ...exif },
+        });
+        const sidecar = `${photo.path}.xmp`;
+        await harness.ctx.get(MetadataRepository).writeTags(sidecar, {
+          GPSAltitude: 200,
+          GPSImgDirection: 90,
+          ...at,
+        });
+        await harness.ctx.newAssetFile({ assetId: photo.id, type: AssetFileType.Sidecar, path: sidecar });
 
-      await harness.run();
+        await harness.run();
 
-      expect(await exifOf(photo.id)).toMatchObject(expected);
-    });
+        expect(await exifOf(photo.id)).toMatchObject(expected);
+      },
+    );
 
     it('stay empty when the photo is moved while its file is read', async () => {
       const harness = setup();
@@ -577,7 +598,18 @@ describe('camera details an older scan left out (FL-2502)', () => {
       const written = await exifOf(photo.id);
 
       // the queue tries a scan that failed once more
-      await expect(publish()).rejects.toThrow('were changed while its file was read');
+      const { message } = await publish().then(
+        () => new Error('written'),
+        (error: Error) => error,
+      );
+      expect(message).toMatch(/source changed before publication$/);
+      // and does not count it against the photo, as it does a file that cannot be read
+      const scan = { name: JobName.AssetExtractMetadata, assetId: photo.id };
+      const failures = () => database.selectFrom('asset_processing_failure').select('step').execute();
+      await recordProcessingFailure(database, scan, message);
+      expect(await failures()).toEqual([]);
+      await recordProcessingFailure(database, scan, 'File format error');
+      expect(await failures()).toEqual([{ step: JobName.AssetExtractMetadata }]);
       expect(await exifOf(photo.id)).toEqual(written);
       expect(await scannedAt(photo.id)).toBe(before);
 
@@ -693,6 +725,25 @@ describe('camera details an older scan left out (FL-2502)', () => {
     expect(await markers()).toEqual([{ assetId: damaged.id, attempts: 3, lastError: 'unreadable' }]);
     await harness.sut.onNightlyCameraDetails();
     expect(harness.jobs.queue).not.toHaveBeenCalled();
+  });
+
+  it('fills in a photo that was away once Library care has given it another file', async () => {
+    const harness = setup();
+    const photo = await newOldPhoto(harness, { file: null });
+    await harness.run();
+    expect(await markers()).toEqual([{ assetId: photo.id, attempts: 0, lastError: 'away' }]);
+
+    const found = join(directory, `${randomUUID()}.jpg`);
+    await copyFile(tagged, found);
+    await database.updateTable('asset').set({ originalPath: found }).where('id', '=', photo.id).execute();
+    await new MediaHealthRepository(database).clearProcessingFailures(photo.id);
+    await nextNight();
+    await harness.sut.onNightlyCameraDetails();
+    expect(harness.jobs.queue).toHaveBeenCalled();
+    await harness.run();
+
+    expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...PLACE_DETAILS });
+    expect(await markers()).toEqual([]);
   });
 
   it('reads a video without what it recorded along the way', async () => {

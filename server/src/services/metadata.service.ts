@@ -138,6 +138,8 @@ const FLIP_Y_ORIENTATIONS = new Set<number>([
 
 const RECOGNIZED_IMAGE_INSPECTION_ERRORS = new Set(['CORRUPT_IMAGE', 'INVALID_GAIN_MAP', 'UNSUPPORTED_IMAGE_CODEC']);
 const SIDECAR_TAG_FIELDS = ['TagsList', 'HierarchicalSubject', 'Subject', 'Keywords'] as const;
+/** What belongs to the position it was recorded at, and is wrong once the photo is moved. */
+const MOVED_WITH_POSITION = ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'] as const;
 const EXIF_TIMEZONE_FIELDS = ['zone', 'tz', 'tzSource'] as const;
 
 const HEIF_ROTATION_TO_ORIENTATION: Readonly<Record<number, ExifOrientation>> = {
@@ -660,6 +662,13 @@ export class MetadataService extends BaseService {
           })
         : null;
       this.dropMovedAltitude(fileTags, sidecarTags);
+      // Before FL-2502 a photo moved here kept the altitude of its old place in a sidecar from other software. So the
+      // sidecar's is used only where the file has no position, or the same one. That leaves two things: a photo that
+      // other software placed elsewhere than its file says goes without, and where the file has no position, an old
+      // altitude beside a moved one cannot be told from a good one and is kept.
+      if (sidecarTags && this.hasGeo(fileTags)) {
+        this.dropMovedAltitude(sidecarTags, fileTags);
+      }
       const tags = { ...fileTags, ...sidecarTags } as ImmichTags;
       return {
         ...candidate,
@@ -1148,8 +1157,9 @@ export class MetadataService extends BaseService {
       await Promise.all(tasks.map((task) => task()));
       if (isOutdated) {
         // FL-2502: nothing of this scan was kept, so it is not recorded either; the queue tries it once more, and a
-        // photo that was changed during that scan as well is a failed one
-        throw new Error('The details of this photo were changed while its file was read');
+        // photo that was changed during that scan as well is a failed one. The end of this message keeps the photo
+        // from being counted as damaged (see `recordProcessingFailure`).
+        throw new Error('The details of this photo or its source changed before publication');
       }
 
       if (exifData.livePhotoCID && !imported) {
@@ -1653,7 +1663,12 @@ export class MetadataService extends BaseService {
       await this.storageRepository.copyFile(copySource, sidecarPath);
     }
     // FL-721: edit sealed sidecars via a plain copy; re-sealing happens after lock release.
-    await rewriteThroughPlainCopy(sidecarPath, (path) => this.metadataRepository.writeTags(path, tagsToWrite));
+    await rewriteThroughPlainCopy(sidecarPath, async (path) =>
+      this.metadataRepository.writeTags(path, {
+        ...tagsToWrite,
+        ...(await this.getMovedAltitudeTags(path, tagsToWrite)),
+      }),
+    );
 
     if (!sidecarFile || sidecarFile.path !== sidecarPath) {
       await this.assetRepository.upsertFile({ assetId: id, type: AssetFileType.Sidecar, path: sidecarPath }, kysely);
@@ -2525,10 +2540,22 @@ export class MetadataService extends BaseService {
   /** A pin moved by hand is in the sidecar: the file's altitude and direction belong to where it was before. */
   private dropMovedAltitude(mediaTags: ImmichTags, sidecarTags: ImmichTags | null) {
     if (sidecarTags && this.hasGeo(sidecarTags) && !this.isSamePosition(sidecarTags, mediaTags)) {
-      for (const tag of ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'] as const) {
+      for (const tag of MOVED_WITH_POSITION) {
         delete mediaTags[tag];
       }
     }
+  }
+
+  /** FL-2502: what to clear in a sidecar whose position is moved or removed: other software's values of the old place. */
+  private async getMovedAltitudeTags(path: string, tags: SidecarTags): Promise<SidecarTags | undefined> {
+    if (!('GPSLatitude' in tags || 'GPSLongitude' in tags) || !(await this.storageRepository.checkFileExists(path))) {
+      return;
+    }
+    const before = await this.metadataRepository.readTags(path);
+    const after = { ...before, ...tags } as ImmichTags;
+    const isKept = this.hasGeo(before) ? this.isSamePosition(before, after) : !this.hasGeo(after);
+    // the prefix makes null remove the tag (see `writeTags`)
+    return isKept ? undefined : Object.fromEntries(MOVED_WITH_POSITION.map((tag) => [`XMP-exif:${tag}`, null]));
   }
 
   private isSamePosition(a: ImmichTags, b: ImmichTags) {
