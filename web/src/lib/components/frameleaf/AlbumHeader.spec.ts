@@ -638,6 +638,7 @@ describe('AlbumHeader in Boards', () => {
       }),
     );
     expect(onAlbumChange).toHaveBeenCalledWith(expect.objectContaining({ color: 'purple' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Icon and colour' })).toBeNull());
 
     const menu = await openMore();
     expect(menu.getByRole('menuitem', { name: 'Icon and colour…' })).toBeInTheDocument();

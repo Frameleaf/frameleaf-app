@@ -5,6 +5,7 @@
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import { contextDiscoveryQuery, discoveryUrl } from '$lib/components/discovery/query';
   import { isCreatorsArea } from '$lib/frameleaf/creators';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { AssetTypeEnum, LibraryItemSearchKind, LibraryScope } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
@@ -31,6 +32,9 @@
     }
     if (filter.type?.eq === AssetTypeEnum.Video) {
       return $t('frameleaf_boards_videos');
+    }
+    if (look.isV2 && filter.type?.eq === AssetTypeEnum.Other) {
+      return $t('frameleaf_boards_fonts');
     }
     if (filter.hasAlbums?.eq === false) {
       return $t('frameleaf_pro_unfiled');

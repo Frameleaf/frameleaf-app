@@ -1,9 +1,15 @@
-import type { AlbumMergePreviewResponseDto, AlbumResponseDto } from '@frameleaf/sdk';
+import { LibraryScope, LookDesign, type AlbumMergePreviewResponseDto, type AlbumResponseDto } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { boards2 } from '$lib/frameleaf/boards2.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { albumFactory } from '@test-data/factories/album-factory';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumMergeDialog from './AlbumMergeDialog.svelte';
 
 const album = (id: string, albumName: string, overrides: Partial<AlbumResponseDto> = {}) =>
@@ -49,6 +55,38 @@ describe('AlbumMergeDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sdkMock.getAlbumMergePreview.mockResolvedValue(preview());
+  });
+
+  it('says in 2.0 Boards that the items leave the Library, also through a collection it has to read (FL-2493)', async () => {
+    authManager.setUser(userAdminFactory.build());
+    authManager.setPreferences(preferencesFactory.build());
+    sdkMock.updateMyPreferences.mockImplementation((({ userPreferencesUpdateDto }: never) =>
+      Promise.resolve({ ...authManager.preferences, ...(userPreferencesUpdateDto as object) })) as never);
+    await look.set({ design: LookDesign.V2 });
+    await boards2.load();
+    railSession.reset();
+    const row = { role: 'owner', kind: 'album', assetCount: 1, bookmarkCount: 0 };
+    sdkMock.getAlbumRail.mockResolvedValue({
+      albums: [
+        { ...row, id: 'top', albumName: 'Top', parentId: null },
+        { ...row, id: 'goes', albumName: 'Goes', parentId: 'top' },
+        { ...row, id: 'stays', albumName: 'Stays', parentId: null },
+      ],
+    } as never);
+    sdkMock.getPartners.mockResolvedValue([]);
+    sdkMock.getBoardsLibrary.mockResolvedValue({
+      collections: [{ id: 'top', shown: true }],
+      creators: [],
+      allCreators: false,
+      updating: false,
+    });
+    sdkMock.getAlbumMergePreview.mockResolvedValue(preview({ winnerId: 'stays' }));
+    const design = { libraryScope: LibraryScope.Design };
+    renderDialog([album('stays', 'Stays', design)], album('goes', 'Goes', design));
+    await pick(/Stays/);
+    expect(await screen.findByRole('note')).toHaveTextContent('Goes');
+    await look.set({ design: LookDesign.Classic });
+    authManager.reset();
   });
 
   it('lists same-name albums first and marks them, leaving out the album itself', () => {

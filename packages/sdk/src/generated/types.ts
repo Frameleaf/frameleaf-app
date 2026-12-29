@@ -7192,7 +7192,7 @@ export type AlbumResponseDto = {
   /** Colour name (grey, green, teal, blue, purple, pink, amber, red) or null */
   color: string | null;
   contributorCounts?: ContributorCountResponseDto[];
-  /** Up to four pictures for the cover of a Boards collection: one from each collection directly inside it first, then its own newest. Never a Locked, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design. */
+  /** Up to four pictures for the cover of a Boards collection: its own cover first, one from each collection directly inside it, then its own newest. Never a Locked, sensitive, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design. */
   coverAssetIds?: string[];
   /** True when the cover always follows the newest item. Populated by GET /albums/{id} and PATCH /albums/{id}. */
   coverFollowsNewest?: boolean;
@@ -11986,6 +11986,8 @@ export type BestPhotoScoreDto = {
 export type BoardsLibraryResponseDto = {
   /** Whether every creator is shown, those added later included */
   allCreators: boolean;
+  /** When the last choice was made. Send it back as undo to take that choice back. */
+  changedAt?: string;
   /** Collections with a choice of their own. Any other follows the nearest collection it is in that has one, and is otherwise not shown. */
   collections: BoardsLibraryChoiceDto[];
   /** Creators with a choice of their own. Any other follows allCreators. */
@@ -12008,6 +12010,8 @@ export type BoardsLibraryUpdateDto = {
   creatorId?: string;
   /** Whether its photos and videos show in the Library too. False takes an earlier choice back. */
   shown: boolean;
+  /** The changedAt of the answer to a choice for this collection or creator. Puts back exactly what was chosen before it, so an item taken out of the Library by itself stays out. Without effect once something later was chosen there. */
+  undo?: string;
 };
 
 export type BookmarkCreateDto = {

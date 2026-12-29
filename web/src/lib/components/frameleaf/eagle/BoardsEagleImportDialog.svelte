@@ -108,7 +108,8 @@
     mdiTrayArrowUp,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   /**
    * Import from Eagle (FL-653; approved prototype `BoardsEagleImport.jsx`, README points 35-41):

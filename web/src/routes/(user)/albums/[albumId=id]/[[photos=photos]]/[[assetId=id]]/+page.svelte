@@ -84,6 +84,7 @@
     type TagResponseDto,
     type TimelineDatesToCheckResponseDto,
   } from '@frameleaf/sdk';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { CommandPaletteDefaultProvider, Theme as UiTheme, themeManager, toastManager } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiImagePlusOutline } from '@mdi/js';
   import { onDestroy, untrack, type Snippet } from 'svelte';
@@ -500,6 +501,9 @@
       timeline.suspendTransitions = true;
     }
     if (assetViewerManager.isViewing) {
+      return;
+    }
+    if (itemsViewInstance?.clearSelection()) {
       return;
     }
     if (librarySession.selection.length > 0) {
@@ -930,10 +934,18 @@
 
 <CommandPaletteDefaultProvider
   name={$t('album')}
-  actions={[albumUploadActions.Upload, globalActions.Cast, escapeCommand]}
+  actions={[
+    ...(look.isV2 && isDesignWorkspace && !canModifyAlbum ? [] : [albumUploadActions.Upload]),
+    globalActions.Cast,
+    escapeCommand,
+  ]}
 />
 
-{#snippet albumHeaderBlock(filteredCount: number | null = null, addMenu: Snippet | undefined = undefined)}
+{#snippet albumHeaderBlock(
+  filteredCount: number | null = null,
+  addMenu: Snippet | undefined = undefined,
+  narrowed = false,
+)}
   {#key currentAlbumId}
     {@const viewIdentity = activeViewIdentity}
     <AlbumHeader
@@ -952,6 +964,7 @@
       assetCount={displayedAssetCount}
       itemCount={displayedAssetCount + bookmarkTotal}
       {filteredCount}
+      {narrowed}
       pendingInvites={data.pendingInvites}
       onAlbumChange={mergeAlbumEdit}
       onRefresh={() => reloadAlbumAndTree(viewIdentity)}

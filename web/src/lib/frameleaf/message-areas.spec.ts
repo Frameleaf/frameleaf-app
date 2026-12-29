@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { SHIPPED_LANGUAGES } from '$lib/utils/i18n';
 import {
   analyse,
+  AREA_CHUNKS,
   AREAS,
   BUNDLES,
   bundlesFor,
@@ -63,6 +64,17 @@ describe('messages split by area (FL-1797)', () => {
       }
     }
     expect(elsewhere).toEqual([]);
+  });
+
+  it('sends the words only the chunk of 2.0’s Boards names with the area, though the sidebar can load it (FL-2493)', () => {
+    const keys = Object.keys(en).filter((key) => key.startsWith('frameleaf_boards2_'));
+    for (const key of keys) {
+      expect(areaOf[key], key).toBe('boards');
+    }
+    const loader = readFileSync('src/lib/frameleaf/boards2.svelte.ts', 'utf8');
+    expect(loader).toContain("import('$lib/frameleaf/look2-boards')");
+    expect(loader).toContain("loadMessages('boards')");
+    expect(Object.keys(AREA_CHUNKS)).toEqual(['boards']);
   });
 
   it('keeps a title a route load function names in core, since loads run before an area arrives', () => {

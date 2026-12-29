@@ -11,6 +11,7 @@ import {
   TimelineDatesToCheck,
   type AlbumResponseDto,
 } from '@frameleaf/sdk';
+import { commandPaletteManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -78,11 +79,13 @@ vi.mock('$lib/managers/activity-manager.svelte', () => ({
   activityManager: { init: vi.fn().mockResolvedValue(undefined), reset: vi.fn(), commentCount: 0 },
 }));
 vi.mock('$lib/services/album.service', () => ({
-  getAlbumAssetsActions: vi.fn(() => ({})),
+  getAlbumAssetsActions: vi.fn(() => ({ Upload: { title: 'upload', onAction: vi.fn() } })),
   handleDeleteAlbum: vi.fn(),
   leftLocally: () => false,
 }));
-vi.mock('$lib/services/app.service', () => ({ getGlobalActions: () => ({}) }));
+vi.mock('$lib/services/app.service', () => ({
+  getGlobalActions: () => ({ Cast: { title: 'cast', onAction: vi.fn() } }),
+}));
 vi.mock('$lib/utils', () => ({ handlePromiseError: (promise: Promise<unknown>) => promise }));
 vi.mock('$lib/utils/navigation', () => ({
   isAlbumsRoute: (route?: string | null) => !!route?.startsWith('/(user)/albums/[albumId=id]'),
@@ -526,6 +529,22 @@ describe('an empty album', () => {
     });
     expect(within(screen.getByTestId('library-empty-slot')).queryByTestId('frameleaf-empty-state')).toBeNull();
   });
+});
+
+it('Escape clears what is selected in a mixed album before it goes back (FL-2493)', async () => {
+  commandPaletteManager.enable();
+  const mixed = albumFactory.build({ id: 'mixed', kind: AlbumKind.Album, libraryScope: LibraryScope.Both });
+  render(AlbumPage, { data: data(mixed) as never });
+  await tick();
+  vi.mocked(goto).mockClear();
+  libraryItemsFixture.clearSelection = vi.fn(() => true);
+  await fireEvent.keyDown(document.body, { key: 'Escape' });
+  await waitFor(() => expect(libraryItemsFixture.clearSelection).toHaveBeenCalledOnce());
+  expect(goto).not.toHaveBeenCalled();
+  libraryItemsFixture.clearSelection = vi.fn(() => false);
+  await fireEvent.keyDown(document.body, { key: 'Escape' });
+  await waitFor(() => expect(goto).toHaveBeenCalledOnce());
+  libraryItemsFixture.clearSelection = undefined;
 });
 
 // FL-1452: an album with bookmarks or documents is drawn without a timeline; its header still says how

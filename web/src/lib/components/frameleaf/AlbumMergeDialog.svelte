@@ -2,17 +2,19 @@
   import AlbumMark from '$lib/components/frameleaf/AlbumMark.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { sameAlbumName } from '$lib/frameleaf/album-directory';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import { getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import {
     AssetMediaSize,
     getAlbumMergePreview,
+    LibraryScope,
     type AlbumMergePreviewResponseDto,
     type AlbumResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * "Merge with…" (prototype `MergeAlbumDialog`): pick an album, same names first, then confirm. The server
@@ -94,6 +96,14 @@
     }
     return preview.winnerId === album.id ? { winner: album, loser: other } : { winner: other, loser: album };
   });
+  /** A merge of Boards collections may take items out of the Library: 2.0 says so. */
+  const inBoards = (...pair: AlbumResponseDto[]) =>
+    pair.some(({ libraryScope }) => libraryScope && libraryScope !== LibraryScope.Personal);
+  $effect(() => {
+    if (pair && inBoards(pair.winner, pair.loser)) {
+      void boards2.load();
+    }
+  });
   const names = $derived(pair ? { winner: nameOf(pair.winner), loser: nameOf(pair.loser) } : { winner: '', loser: '' });
   // The row that was clicked is gone once the confirmation shows, so focus moves to its button.
   let confirmButton = $state<HTMLButtonElement>();
@@ -136,6 +146,9 @@
       {@render tile(pair.loser, false)}
     </div>
     <div class="copy">
+      {#if boards2.parts && inBoards(pair.winner, pair.loser)}
+        <boards2.parts.BoardsMergeNote stays={pair.winner} goes={pair.loser} />
+      {/if}
       <p>
         {preview.inBoth > 0
           ? $t('frameleaf_album_merge_will_hold_both', {

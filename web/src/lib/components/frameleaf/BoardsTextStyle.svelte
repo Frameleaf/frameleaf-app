@@ -17,7 +17,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiInformationOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     style: AssetAnnotationStyle | undefined;

@@ -352,6 +352,11 @@
     color: var(--fl-text);
   }
 
+  /* "More below" covers the arrows of the rows under it. */
+  .fl-rail-more-wrap {
+    z-index: 2;
+  }
+
   /* Where a dragged page or album lands: a line between two rows, or the whole row for "inside". */
   [data-land='before'],
   .fl-link[data-drop='fl-drop-before'],

@@ -11,6 +11,10 @@ export class BoardsLibraryResponseDto extends createZodDto(
       ),
       creators: choices.describe('Creators with a choice of their own. Any other follows allCreators.'),
       allCreators: z.boolean().describe('Whether every creator is shown, those added later included'),
+      changedAt: z
+        .string()
+        .optional()
+        .describe('When the last choice was made. Send it back as undo to take that choice back.'),
       updating: z.boolean().describe('Whether items are still coming into the Library or leaving it'),
     })
     .meta({ id: 'BoardsLibraryResponseDto' }),
@@ -25,6 +29,12 @@ export class BoardsLibraryUpdateDto extends createZodDto(
       shown: z
         .boolean()
         .describe('Whether its photos and videos show in the Library too. False takes an earlier choice back.'),
+      undo: z
+        .string()
+        .optional()
+        .describe(
+          'The changedAt of the answer to a choice for this collection or creator. Puts back exactly what was chosen before it, so an item taken out of the Library by itself stays out. Without effect once something later was chosen there.',
+        ),
     })
     .refine(
       ({ collectionId, creatorId, allCreators }) =>

@@ -54,18 +54,19 @@
         ? !look.layoutOf(look.view)?.lists.hidden.includes(LookFeature.Memories)
         : authManager.preferences.memories.sidebarWeb),
   );
+  const inBoards = $derived(
+    libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album) ===
+      LibraryScope.Design,
+  );
   const TABS = $derived(
     ALL_TABS.filter(
       (tab) =>
-        (tab.id !== 'memories' || memories) &&
-        (tab.id !== 'search' ||
-          featureFlagsManager.value.search ||
-          libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album) ===
-            LibraryScope.Design),
+        (tab.id !== 'memories' || memories) && (tab.id !== 'search' || featureFlagsManager.value.search || inBoards),
     ),
   );
   const visible = $derived(showsTabBar(appPath(page.url.pathname)) || (look.isV2 && isTrashPage(page.url)));
-  const current = $derived(currentTab(appPath(page.url.pathname)));
+  /** Boards has no tab, so an open collection does not light one in 2.0. */
+  const current = $derived(look.isV2 && inBoards ? null : currentTab(appPath(page.url.pathname)));
 
   const openSearch = () => dispatchEvent(new CustomEvent(SEARCH_SHORTCUT_EVENT));
 </script>

@@ -1,4 +1,11 @@
-import { type BoardsChoices, boardsCovers, chooseBoards } from 'src/utils/boards-library.js';
+import {
+  type BoardsChoices,
+  type BoardsUndo,
+  boardsCovers,
+  chooseBoards,
+  noteUndo,
+  undoBoards,
+} from 'src/utils/boards-library.js';
 
 const at = '2026-12-29T10:00:00.000Z';
 /** parent > child > grandchild */
@@ -53,7 +60,84 @@ describe('chooseBoards', () => {
   });
 });
 
+describe('undoBoards', () => {
+  const run = (...steps: [string, boolean][]) => {
+    let choices: BoardsChoices = {};
+    let undo: BoardsUndo = {};
+    const states = [choices];
+    for (const [index, [id, shown]] of steps.entries()) {
+      const next = chooseBoards(choices, id, shown, `t${index}`, places[id]);
+      undo = noteUndo(undo, id, `t${index}`, [choices, next], places[id]);
+      states.push((choices = next));
+    }
+    return { choices, undo, states };
+  };
+
+  it.each<[string, [string, boolean][]]>([
+    ['showing', [['child', true]]],
+    [
+      'hiding',
+      [
+        ['child', true],
+        ['child', false],
+      ],
+    ],
+    [
+      'hiding one inside a shown one',
+      [
+        ['child', true],
+        ['parent', true],
+        ['child', false],
+      ],
+    ],
+    [
+      'showing over choices inside',
+      [
+        ['child', true],
+        ['grandchild', false],
+        ['parent', true],
+      ],
+    ],
+    [
+      'hiding with choices inside',
+      [
+        ['parent', true],
+        ['child', false],
+        ['parent', false],
+      ],
+    ],
+  ])('puts back exactly what was there, times included, after %s', (_, steps) => {
+    const { choices, undo, states } = run(...steps);
+    expect(undoBoards(choices, undo, steps.at(-1)![0], `t${steps.length - 1}`)).toEqual(states.at(-2));
+  });
+
+  it('leaves a later choice there alone, and an older one elsewhere can still be undone', () => {
+    const { choices, undo } = run(['child', true], ['parent', true]);
+    expect(undoBoards(choices, undo, 'child', 't0')).toBeUndefined();
+    const other = noteUndo({ other: { at: 't0', was: { other: null } } }, 'child', 't1', [{}, {}], places.child);
+    expect(undoBoards({ other: { shown: true, at: 't0' } }, other, 'other', 't0')).toEqual({});
+  });
+});
+
 describe('boardsCovers', () => {
+  it('shows the cover a collection has first, where it may be shown', () => {
+    const pictures = new Map([
+      ['a', ['chosen', 'newest']],
+      ['b', ['inside']],
+    ]);
+    const covers = (cover: string) =>
+      boardsCovers(
+        [
+          { id: 'a', parentId: null, albumThumbnailAssetId: cover },
+          { id: 'b', parentId: 'a' },
+        ],
+        pictures,
+        4,
+      ).get('a');
+    expect(covers('chosen')).toEqual(['chosen', 'inside', 'newest']);
+    expect(covers('locked')).toEqual(['inside', 'chosen', 'newest']);
+  });
+
   it('takes one picture from each collection inside first, then its own, each once', () => {
     const covers = boardsCovers(
       [

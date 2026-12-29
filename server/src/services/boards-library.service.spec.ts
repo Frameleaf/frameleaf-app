@@ -47,6 +47,7 @@ describe(BoardsLibraryService.name, () => {
       collections: [{ id: 'shelf', shown: true }],
       creators: [{ id: 'one', shown: false }],
       allCreators: true,
+      changedAt: expect.any(String),
       updating: true,
     });
   });
@@ -58,7 +59,7 @@ describe(BoardsLibraryService.name, () => {
     await expect(service.update(auth, { collectionId: 'shelf', shown: true })).resolves.toMatchObject({
       updating: true,
     });
-    expect(repository.chooseCollection).toHaveBeenCalledWith(auth.user.id, 'shelf', true);
+    expect(repository.chooseCollection).toHaveBeenCalledWith(auth.user.id, 'shelf', true, undefined);
     expect(repository.applyBatch.mock.calls).toEqual([[auth.user.id, ['a']]]);
     expect(assets.afterLibraryScopeChange.mock.calls).toEqual([[['a'], auth.user.id]]);
   });
@@ -67,10 +68,10 @@ describe(BoardsLibraryService.name, () => {
     const { service, repository } = setup();
     const auth = AuthFactory.create();
     await service.update(auth, { creatorId: 'one', shown: false });
-    await service.update(auth, { allCreators: true, shown: true });
+    await service.update(auth, { allCreators: true, shown: true, undo: 'then' });
     expect(repository.chooseCreator.mock.calls).toEqual([
-      [auth.user.id, 'one', false],
-      [auth.user.id, 'all', true],
+      [auth.user.id, 'one', false, undefined],
+      [auth.user.id, 'all', true, 'then'],
     ]);
   });
 

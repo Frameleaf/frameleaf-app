@@ -448,7 +448,7 @@ select
   "listed"."id" as "albumId",
   "picture"."id" as "assetId"
 from
-  unnest($1::uuid[]) as listed (id)
+  unnest($1::uuid[], $2::uuid[]) as listed (id, cover)
   inner join lateral (
     select
       "asset"."id",
@@ -462,11 +462,17 @@ from
           "album_asset"
         where
           "album_asset"."albumId" = "listed"."id"
+        union all
+        (
+          select
+            listed.cover,
+            'infinity'::timestamptz
+        )
         order by
-          "album_asset"."createdAt" desc,
-          "album_asset"."assetId"
+          "createdAt" desc,
+          "assetId"
         offset
-          $2
+          $3
       ) as "member"
       inner join "asset" on "asset"."id" = "member"."assetId"
     where
@@ -704,7 +710,7 @@ from
       "member"."createdAt" desc,
       "member"."assetId"
     limit
-      $3
+      $4
   ) as "picture" on true
 order by
   "listed"."id",

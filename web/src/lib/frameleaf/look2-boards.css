@@ -1,0 +1,555 @@
+/*
+ * Frameleaf 2.0's Boards (FL-2493): the sidebar's headings, the page's row of tools, the covers, the creators row and
+ * the tiles. Loaded with look2-boards.ts, so neither the classic look nor another page of 2.0 downloads it.
+ */
+
+/* ---- Sidebar ---- */
+.fl2-bd-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin-top: var(--fl-space-4);
+  padding-inline: var(--fl-space-6) var(--fl-space-4);
+  border-radius: var(--fl-radius-pill);
+  color: var(--fl-muted);
+
+  h2 {
+    margin: 0;
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover {
+    color: var(--fl-text);
+  }
+  button[aria-expanded='false'] svg {
+    rotate: -90deg;
+  }
+}
+[dir='rtl'] .fl2-bd-heading button[aria-expanded='false'] svg {
+  rotate: 90deg;
+}
+.fl2-bd-heading[data-land] {
+  box-shadow: inset 0 0 0 2px var(--fl-accent);
+}
+.fl2-bd-heading .fl2-bd-add {
+  justify-content: center;
+  width: 32px;
+}
+.fl2-bd-folder {
+  margin: 0;
+  padding: var(--fl-space-2h) var(--fl-space-6) var(--fl-space-1);
+  color: var(--fl-subtle);
+  font-size: var(--fl-font-small);
+}
+.fl2-bd-none {
+  margin: 0;
+  padding: var(--fl-space-1) var(--fl-space-6);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+}
+
+/* A collection with others inside is as wide as the rest: its row has no margin of its own, so the arrow hangs left of the icon as in
+   the Library. */
+html[data-fl-boards-rail] .fl2-bd-tree .fl-branch.fl-branch {
+  width: 100%;
+  margin-inline: 0;
+}
+
+/* ---- Page ---- */
+.fl-items-view.fl2-boards {
+  --fl2-bd-edge: var(--fl-gutter);
+
+  .fl-items-heading {
+    --fl-library-gutter-start: var(--fl2-bd-edge);
+    --fl-library-gutter-end: var(--fl2-bd-edge);
+    align-items: flex-start;
+    padding: var(--fl-space-3h) var(--fl2-bd-edge) var(--fl-space-3);
+  }
+  .fl-items-heading h1 {
+    font-size: 27px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .fl-items-description {
+    font-size: var(--fl-font-callout);
+  }
+  .fl-items-heading-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .fl-items-scroll {
+    padding: var(--fl-space-2) var(--fl2-bd-edge) 120px; /* fl-tokens-allow: room under the last row for the selection bar */
+  }
+  .fl-items-panel {
+    border: 0;
+  }
+  .fl-items-selection {
+    border-radius: 22px 22px 22px 8px;
+    background: var(--fl-overlay);
+  }
+}
+.fl2-bd-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-half);
+}
+.fl2-bd-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-2);
+  padding: 0 var(--fl2-bd-edge) var(--fl-space-3);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+}
+.fl2-bd-label-name {
+  align-content: center;
+  padding-inline-start: var(--fl-space-3);
+}
+.fl2-bd-text {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fl-accent);
+  font: inherit;
+  font-size: var(--fl-font-callout);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.fl2-bd-text:hover {
+  text-decoration: underline;
+}
+
+/* ---- Filter and View ---- */
+.fl2-bd-filter section + section {
+  margin-top: var(--fl-space-4h);
+  padding-top: var(--fl-space-4h);
+  border-top: 1px solid var(--fl-border);
+}
+.fl2-bd-filter h3 {
+  margin: 0 0 var(--fl-space-2h);
+  color: var(--fl-text);
+  font-size: var(--fl-font-callout);
+  font-weight: 600;
+}
+.fl2-bd-chip.fl2-bd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-1h);
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 var(--fl-space-3);
+  border: 0;
+  border-radius: var(--fl-shape-chip);
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font: inherit;
+  font-size: var(--fl-font-callout);
+  cursor: pointer;
+}
+.fl2-bd-chip.fl2-bd-chip:hover {
+  background: var(--fl-hover);
+}
+.fl2-bd-chip.fl2-bd-chip[aria-pressed='true'] {
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+}
+.fl2-bd-find,
+.fl2-bd-rename input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  margin-bottom: var(--fl-space-2h);
+  padding: 0 var(--fl-space-3);
+  border: 0;
+  border-radius: var(--fl-radius-control);
+  background: var(--fl-raised);
+  color: var(--fl-text);
+  font: inherit;
+}
+.fl2-bd-rename label {
+  display: block;
+  margin-bottom: var(--fl-space-1h);
+  font-weight: 600;
+}
+.fl2-bd-rename p {
+  margin: 0;
+  color: var(--fl-danger);
+}
+.fl2-bd-filter-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fl-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fl2-bd-view p {
+  margin: var(--fl-space-2) 0;
+  color: var(--fl-muted);
+  font-size: var(--fl-font-small);
+}
+
+/* ---- Covers and creators ---- */
+.fl2-bd-part {
+  margin-bottom: 34px; /* fl-tokens-allow: the approved space between the page's parts */
+
+  > header {
+    display: flex;
+    align-items: baseline;
+    gap: var(--fl-space-3h);
+  }
+}
+.fl2-bd-part h2,
+.fl2-bd-everything {
+  margin: 0 0 var(--fl-space-3h);
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.fl2-bd-everything span {
+  margin-inline-start: var(--fl-space-2h);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fl2-bd-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--fl-space-5) var(--fl-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    position: relative;
+    min-width: 0;
+  }
+  li[data-land] {
+    border-radius: 20px 20px 20px 6px;
+    outline: 2px solid var(--fl-accent);
+    outline-offset: 6px;
+  }
+  a {
+    display: block;
+    color: var(--fl-text);
+    text-decoration: none;
+  }
+  small {
+    display: block;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+}
+.fl2-bd-covers.is-big {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+.fl2-bd-cover {
+  display: grid;
+  height: 120px;
+  gap: var(--fl-space-half);
+  overflow: hidden;
+  place-items: center;
+  border-radius: 16px 16px 16px 5px;
+  background: var(--fl-raised);
+  color: var(--fl-subtle);
+
+  img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: cover;
+  }
+}
+.is-big .fl2-bd-cover {
+  height: 190px;
+  border-radius: 20px 20px 20px 6px;
+}
+.fl2-bd-cover:is([data-count='2'], [data-count='3'], [data-count='4']) {
+  grid-template-columns: 1fr 1fr;
+}
+.fl2-bd-cover:is([data-count='3'], [data-count='4']) {
+  grid-template-rows: 1fr 1fr;
+}
+.fl2-bd-cover[data-count='3'] img:first-child {
+  grid-row: span 2;
+}
+.fl2-bd-line {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-height: 34px;
+  margin-top: var(--fl-space-1h);
+  padding-inline-end: var(--fl-space-10);
+
+  strong {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.fl2-bd-more {
+  position: absolute;
+  top: calc(120px + var(--fl-space-half));
+  inset-inline-end: 0;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fl-muted);
+  cursor: pointer;
+}
+.is-big .fl2-bd-more {
+  top: calc(190px + var(--fl-space-half));
+}
+.fl2-bd-smart {
+  position: relative;
+
+  > a {
+    padding-inline-end: var(--fl-space-10);
+  }
+  > .fl2-bd-more {
+    top: 50%;
+    width: 32px;
+    height: 32px;
+    opacity: 0;
+    translate: 0 -50%;
+  }
+  &:is(:hover, :focus-within) > .fl2-bd-more {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    > .fl2-bd-more {
+      opacity: 1;
+    }
+  }
+}
+.fl2-bd-more:hover {
+  background: var(--fl-raised);
+  color: var(--fl-text);
+}
+.fl2-bd-people {
+  display: flex;
+  gap: var(--fl-space-6);
+  margin: 0;
+  padding: var(--fl-space-1) 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+
+  a {
+    display: grid;
+    width: 128px;
+    justify-items: center;
+    gap: var(--fl-space-half);
+    color: var(--fl-text);
+    text-align: center;
+    text-decoration: none;
+  }
+  strong {
+    max-width: 100%;
+    margin-top: var(--fl-space-2);
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+  .is-new {
+    color: var(--fl-accent-strong);
+  }
+  .is-warn {
+    color: var(--fl-warning);
+  }
+}
+
+/* ---- Items ---- */
+.fl2-boards .bg-tile {
+  border: 0;
+  border-radius: 14px 14px 14px 4px;
+}
+.fl2-boards .bg-tile.is-selected {
+  box-shadow: none;
+  outline: 3px solid var(--fl-accent);
+  outline-offset: 0;
+}
+.fl2-boards .bg-tile.is-active:not(.is-selected) {
+  outline: 2px solid var(--fl-border-strong);
+}
+/* Beside the round for selecting: names stand at the foot, and a video's length in the other corner. */
+.fl2-boards .bg-more {
+  position: absolute;
+  top: var(--fl-space-2);
+  inset-inline-start: calc(var(--fl-space-2) * 2 + 30px);
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  color: white;
+  opacity: 0;
+  cursor: pointer;
+}
+/* The round itself stays on the left in every language. */
+[dir='rtl'] .fl2-boards .bg-more {
+  inset-inline: auto calc(var(--fl-space-2) * 2 + 30px);
+}
+.fl2-boards .bg-tile:hover .bg-more,
+.fl2-boards .bg-more:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .fl2-boards .bg-more {
+    opacity: 1;
+  }
+  /* The round is not there until something is selected, so this takes its corner. */
+  .fl2-boards .bg-grid:not(.is-selecting) .bg-tile:not(.is-selected) .bg-more {
+    inset-inline-start: var(--fl-space-2);
+  }
+  [dir='rtl'] .fl2-boards .bg-grid:not(.is-selecting) .bg-tile:not(.is-selected) .bg-more {
+    inset-inline: auto var(--fl-space-2);
+  }
+}
+
+/* ---- Show in Library ---- */
+.fl2-bd-unread small {
+  display: block;
+  color: var(--fl-muted);
+}
+.fl2-bd-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-4);
+  max-width: 640px;
+  margin-block: var(--fl-space-3);
+
+  > :first-child {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: var(--fl-space-half);
+  }
+  > :last-child {
+    flex: none;
+  }
+  strong {
+    font-weight: 600;
+  }
+  small {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+}
+.fl2-bd-updating {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  margin: 0;
+  padding: 0 var(--fl2-bd-edge, 0) var(--fl-space-3);
+  color: var(--fl-muted);
+  font-size: var(--fl-font-callout);
+}
+.fl2-bd-merge {
+  margin: var(--fl-space-3) 0 0;
+  padding: var(--fl-space-3);
+  border-radius: var(--fl-shape-choice);
+  background: var(--fl-raised);
+}
+
+/* ---- Creators, in the shapes and sizes of the rest of 2.0 ---- */
+[data-look='2'] .fl-creators {
+  .cr-head h1,
+  .cr-channel h1 {
+    font-size: 34px;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+  }
+  .cr-scroll h2 {
+    font-size: var(--fl-font-title);
+    letter-spacing: -0.02em;
+  }
+  .cr-card {
+    border: 0;
+    border-radius: 20px 20px 20px 6px;
+  }
+  .cr-chip {
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+  }
+  .cr-chip[aria-pressed='true'] {
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+  }
+  .cr-channel > .fl2-bd-switch,
+  .cr-channel > .fl2-bd-updating {
+    margin-inline: var(--fl-gutter);
+    padding-inline: 0;
+  }
+  .cr-channel-actions {
+    max-width: 100%;
+    flex: 0 1 auto;
+  }
+}
+[data-look='2'][data-view='everyday'] .fl-creators .cr-head h1 {
+  font-size: clamp(40px, 4.2vw, 56px);
+}
+
+@media (max-width: 700px) {
+  [data-look='2'] .fl-creators :is(.cr-head, .cr-channel) h1 {
+    font-size: 28px;
+  }
+  .fl-items-view.fl2-boards .fl-items-heading {
+    flex-wrap: wrap;
+  }
+  .fl2-bd-covers,
+  .fl2-bd-covers.is-big {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--fl-space-4) var(--fl-space-3);
+  }
+  .is-big .fl2-bd-cover {
+    height: 120px;
+  }
+  .is-big .fl2-bd-more {
+    top: calc(120px + var(--fl-space-half));
+  }
+  .fl2-bd-people {
+    gap: var(--fl-space-2);
+
+    a {
+      width: 104px;
+    }
+  }
+}

@@ -17,7 +17,7 @@
     type CreateAlbumDto,
   } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Create or edit an album, a collection or a shared space: the design's `CollectionFormDialog`

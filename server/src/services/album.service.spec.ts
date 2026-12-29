@@ -223,7 +223,9 @@ function runOuterServiceSuite() {
 
       const boards = await sut.getTree(auth, { libraryScope: LibraryScope.Design });
       expect(boards.albums[0].coverAssetIds).toEqual(['picture']);
-      expect(mocks.album.getNewestPictureIds.mock.calls).toEqual([[[album.id], 4, auth.hiddenContent]]);
+      expect(mocks.album.getNewestPictureIds.mock.calls).toEqual([
+        [[album.id], 4, auth.hiddenContent, [album.albumThumbnailAssetId]],
+      ]);
 
       mocks.album.getStandalone.mockResolvedValue([getForAlbum(album)]);
       const newest = await sut.getTree(auth, { libraryScope: LibraryScope.Design, standaloneLimit: 6 });

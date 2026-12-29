@@ -730,6 +730,7 @@ export class AlbumService extends BaseService {
       albums.map(({ id }) => id),
       BOARDS_COVER_PICTURES,
       viewer,
+      albums.map(({ albumThumbnailAssetId }) => albumThumbnailAssetId),
     );
     const place = (id: string) => positions.get(id) ?? Number.MAX_SAFE_INTEGER;
     const ordered = albums.toSorted((left, right) => place(left.id) - place(right.id));

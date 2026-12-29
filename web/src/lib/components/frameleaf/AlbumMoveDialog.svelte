@@ -2,7 +2,7 @@
   import AlbumDestinationPicker from '$lib/components/frameleaf/AlbumDestinationPicker.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { descendantIds, type AnyAlbum } from '$lib/frameleaf/album-tree';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Keyboard and touch alternative to dragging (prototype `MoveCollectionDialog`, README point 2):
