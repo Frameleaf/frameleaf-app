@@ -441,7 +441,7 @@
     label={$t('frameleaf_bgwork_when')}
     help={nightly?.quietHours === false ? $t('frameleaf_bgwork_when_any_help') : $t('frameleaf_bgwork_when_night_help')}
   >
-    <div class="inline">
+    <div class="inline" class:starts={!!list}>
       <a class="button" href={overnightHref}>{$t('frameleaf_bgwork_overnight_schedule')}</a>
       <SegmentedControl
         label={$t('frameleaf_bgwork_when')}
@@ -526,6 +526,12 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--fl-space-2);
+  }
+  /* 2.0: on a phone the controls line up with those of the other rows */
+  @container kit (max-width: 620px) {
+    .inline.starts {
+      justify-content: flex-start;
+    }
   }
   .hint,
   .menu-note {

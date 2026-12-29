@@ -11,6 +11,7 @@
   import WorkBar from '$lib/components/frameleaf/look2/WorkBar.svelte';
   import { formatActivityDuration } from '$lib/frameleaf/activity';
   import { buildBackgroundWorkCards, buildWorkFeatureRows } from '$lib/frameleaf/background-work';
+  import { isFeatureOff, isWorkOff } from '$lib/frameleaf/job-queues';
   import { workGroup, workPercent, type WorkGroup } from '$lib/frameleaf/look2-work';
   import {
     featureEtaSeconds,
@@ -19,6 +20,7 @@
     type SpokenWordsWork,
   } from '$lib/frameleaf/work-answer';
   import { WORK_FEATURES, type WorkFeature, type WorkFeatureId } from '$lib/frameleaf/work-features';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import type { DurableRunningJobs, QueueName } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
@@ -87,27 +89,39 @@
       : $t('frameleaf_activity_time_left', {
           values: { time: formatActivityDuration(seconds, $locale ?? undefined) },
         });
+  /** Off by a setting: false until the server's settings have been read. */
+  const isOff = ({ row }: AdvancedTask) => {
+    try {
+      return isFeatureOff(row.definition, featureFlagsManager.value);
+    } catch {
+      return false;
+    }
+  };
   const activityRows = $derived(summary ? buildWorkFeatureRows(buildBackgroundWorkCards(summary)) : []);
 
   const queueRow = (feature: WorkFeature): Row => {
     const tasks = parts.tasks.filter(({ row }) => feature.queues.includes(row.definition.name));
     const unknown = tasks.some(({ dash }) => dash);
     const running = tasks.some(({ state }) => state === 'running');
-    const left = sum(tasks, 'active') + sum(tasks, 'pending');
+    const off = isWorkOff(feature, () => featureFlagsManager.value);
+    // what waits for something turned off does nothing when it runs: it is not work that is left (FL-1872)
+    const live = tasks.filter((task) => !isOff(task) || task.counts.active > 0);
+    const left = sum(live, 'active') + sum(live, 'pending');
     const failed = sum(tasks, 'failed');
     const paused = kit.stateOf(feature) === 'paused';
     // what holds the work that is left; a task held with nothing to do is not the reason
-    const held = tasks.filter(({ state, counts }) => state === 'held' && counts.pending > 0);
+    const held = live.filter(({ state, counts }) => state === 'held' && counts.pending > 0);
     const own = activityRows.find((row) => row.feature.id === feature.id);
     return {
       feature,
       name: $t(`frameleaf_work_feature_${feature.id}` as Translations),
-      group: workGroup({ running, left, paused, unknown }),
+      group: workGroup({ running, left, paused, unknown, off }),
       running,
       paused,
       tonight:
         running || paused ? [] : held.filter(({ button }) => button === 'start').map(({ row }) => row.definition.name),
-      canPause: tasks.some(({ row }) => row.definition.canPause),
+      // nothing to pause while it is off; what was paused before can still be resumed
+      canPause: (!off || running || paused) && tasks.some(({ row }) => row.definition.canPause),
       done: sum(tasks, 'done'),
       left,
       failed,
@@ -115,15 +129,17 @@
         ? $t('frameleaf_computers_cover_unknown')
         : running
           ? timeLeft(own ? featureEtaSeconds(own, summary) : null)
-          : tasks.length === 0
-            ? $t(`frameleaf_work_feature_${feature.id}_started` as Translations)
-            : left > 0
-              ? (held[0]?.line ?? kit.stateWords('waiting'))
-              : paused
-                ? kit.stateWords('paused')
-                : failed > 0
-                  ? $t('frameleaf_jobs_adv_failed', { values: { count: failed } })
-                  : kit.stateWords('up-to-date'),
+          : off
+            ? kit.stateWords('off')
+            : tasks.length === 0
+              ? $t(`frameleaf_work_feature_${feature.id}_started` as Translations)
+              : left > 0
+                ? (held[0]?.line ?? kit.stateWords('waiting'))
+                : paused
+                  ? kit.stateWords('paused')
+                  : failed > 0
+                    ? $t('frameleaf_jobs_adv_failed', { values: { count: failed } })
+                    : kit.stateWords('up-to-date'),
       tasks,
     };
   };
@@ -198,6 +214,7 @@
   const GROUPS: { id: WorkGroup; title: Translations }[] = [
     { id: 'now', title: 'frameleaf_bgwork_group_now' },
     { id: 'waiting', title: 'frameleaf_bgwork_group_waiting' },
+    { id: 'off', title: 'frameleaf_bgwork_group_off' },
   ];
   const finished = $derived(visible.filter((row) => row.group === 'done'));
 </script>

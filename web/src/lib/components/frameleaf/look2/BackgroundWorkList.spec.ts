@@ -9,6 +9,7 @@ import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
 /** Background Work in 2.0 (FL-2491): one list; the app's own view switch decides how much of it opens. */
 const state = vi.hoisted(() => ({ url: new URL('https://example.test/user-settings?section=queues') }));
 const look = vi.hoisted(() => ({ isV2: true, isAdvanced: false, set: vi.fn(() => Promise.resolve()) }));
+const flags = vi.hoisted(() => ({ facialRecognition: true, smartSearch: true, ocr: true }) as Record<string, boolean>);
 const queues = vi.hoisted(() => ({ list: [] as QueueResponseDto[] }));
 vi.mock('$app/state', () => ({
   page: {
@@ -30,7 +31,11 @@ vi.mock('$lib/managers/queue-manager.svelte', () => ({
   },
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: { facialRecognition: true, smartSearch: true, ocr: true } },
+  featureFlagsManager: {
+    get value() {
+      return flags;
+    },
+  },
 }));
 
 const queue = (name: QueueName, statistics: Partial<QueueResponseDto['statistics']> = {}, isPaused = false) =>
@@ -52,6 +57,7 @@ describe('Background Work in 2.0 (FL-2491)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     look.isAdvanced = false;
+    Object.assign(flags, { facialRecognition: true, smartSearch: true, ocr: true, petRecognition: true });
     state.url = new URL('https://example.test/user-settings?section=queues');
     queues.list = [
       queue(QueueName.ThumbnailGeneration, { active: 2, waiting: 5 }),
@@ -99,6 +105,28 @@ describe('Background Work in 2.0 (FL-2491)', () => {
     expect(waiting).toContainElement(feature('search'));
     expect(waiting).toContainElement(feature('text'));
     expect(within(feature('search')).getByText(/tonight/i)).toBeInTheDocument();
+  });
+
+  it('puts what is turned off apart, never under Up to Date, with or without photos left', async () => {
+    Object.assign(flags, { smartSearch: false, ocr: false, petRecognition: false });
+    queues.list = [
+      ...queues.list.filter(({ name }) => name !== QueueName.Ocr),
+      queue(QueueName.Ocr),
+      queue(QueueName.FaceDetection),
+      queue(QueueName.PetRecognition, { waiting: 22 }),
+    ];
+    await mount();
+    const off = screen.getByRole('region', { name: 'Turned Off' });
+    for (const id of ['search', 'text']) {
+      expect(off).toContainElement(feature(id));
+      expect(within(feature(id)).getByText('Turned off')).toBeInTheDocument();
+      expect(within(feature(id)).queryByText(/left$/)).toBeNull();
+      expect(within(feature(id)).queryByRole('button', { name: /^Pause/ })).toBeNull();
+    }
+    // one task of Faces is off, and what waits for it does nothing: the rest of it is up to date
+    const done = screen.getByRole('region', { name: 'Up to Date' });
+    expect(within(done).getByText(/Faces/)).toBeInTheDocument();
+    expect(within(done).queryByText(/Visual search/)).toBeNull();
   });
 
   it('keeps Everyday simple: no tasks, no server words', async () => {

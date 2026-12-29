@@ -12,6 +12,11 @@ describe('Background Work groups in 2.0 (FL-2491)', () => {
     expect(workGroup({ ...idle, paused: true })).toBe('waiting');
     expect(workGroup({ ...idle, unknown: true })).toBe('waiting');
   });
+  it('never calls a feature that is turned off up to date, or waiting, but shows a job still running', () => {
+    expect(workGroup({ ...idle, off: true })).toBe('off');
+    expect(workGroup({ ...idle, off: true, left: 3, paused: true })).toBe('off');
+    expect(workGroup({ ...idle, off: true, running: true })).toBe('now');
+  });
   it('never fills the bar while work is left', () => {
     expect(workPercent(0, 5)).toBe(0);
     expect(workPercent(9999, 1)).toBe(99);

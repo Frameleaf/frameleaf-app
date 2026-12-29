@@ -17,7 +17,7 @@
   } from '$lib/frameleaf/background-work';
   import { cloudWorkRows, type CloudWorkRow } from '$lib/frameleaf/cloud-backup';
   import { runTitleKey } from '$lib/frameleaf/durable-runs';
-  import { isFeatureOff, jobQueue } from '$lib/frameleaf/job-queues';
+  import { isWorkOff, jobQueue } from '$lib/frameleaf/job-queues';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { backupPageUrl, commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import type { WorkFeature, WorkFeatureId } from '$lib/frameleaf/work-features';
@@ -86,23 +86,7 @@
    * setting is off. A row never reads "Up to date" or "Tonight" for work that will not run. Ready to
    * browse and Upkeep always have tasks that run, so they are never called off.
    */
-  const turnedOff = (feature: WorkFeature) => {
-    if (!Object.hasOwn(WORKLOADS, feature.id)) {
-      return false;
-    }
-    // Until the server's settings have been read, nothing is called off.
-    let flags;
-    try {
-      flags = featureFlagsManager.value;
-    } catch {
-      return false;
-    }
-    const gated = feature.queues.flatMap((name) => {
-      const definition = jobQueue(name);
-      return definition?.feature ? [definition] : [];
-    });
-    return gated.length > 0 && gated.every((definition) => isFeatureOff(definition, flags));
-  };
+  const turnedOff = (feature: WorkFeature) => isWorkOff(feature, () => featureFlagsManager.value);
 
   /** How far a feature has got, in the prototype's words (`stageText`). */
   const pausedTag = (count: number) => {

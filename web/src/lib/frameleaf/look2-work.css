@@ -253,9 +253,12 @@
     color: var(--fl-muted);
     font-size: var(--fl-font-callout);
     cursor: pointer;
+    /* its press target is taller than its words: they sit in the middle of it, close to the line above */
+    margin-top: calc(-1 * var(--fl-space-1));
+    padding-block: var(--fl-space-2);
   }
-  .ja-problem-text details[open] summary {
-    margin-bottom: var(--fl-space-2);
+  .ja-problem.ja-problem:last-child {
+    padding-bottom: 0;
   }
   .ja-problem-text p {
     max-width: 68ch;
@@ -336,6 +339,18 @@
     }
   }
   @container (max-width: 640px) {
+    /* the menu is a 48px target on a touch screen */
+    .fl2-bw-row,
+    .fl2-bw-row:has(.fl2-bw-where) {
+      grid-template-columns: 22px minmax(0, 1fr) auto 48px;
+    }
+    .ja-problem.ja-problem {
+      row-gap: var(--fl-space-1);
+    }
+    .ja-problem-text summary {
+      margin-top: calc(-1 * var(--fl-space-2));
+      padding-block: var(--fl-space-3h);
+    }
     .fl2-bw-act {
       width: 44px;
       min-height: 44px;
