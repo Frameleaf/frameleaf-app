@@ -322,6 +322,29 @@ describe('photography workflow integration boundaries', () => {
     expect(expiresAt - Date.now()).toBeGreaterThan(29.9 * 86_400_000);
     expect(expiresAt - Date.now()).toBeLessThanOrEqual(30 * 86_400_000);
   });
+  it('tells the client when to pay and when the photographs are ready, and nothing else about the package', async () => {
+    const s = await setup();
+    Object.assign(s.row().value.config, {
+      paymentTiming: 'before-editing',
+      turnaroundDays: 21,
+      bundles: [{ count: 10, price: 15_000 }],
+    });
+    await s.published();
+    const { session } = await s.invitation();
+    const { pricing } = await s.service.gallery(s.shootId, session);
+    expect(pricing).toEqual({
+      currency: 'CAD',
+      includedCount: 0,
+      additionalPrice: 0,
+      collectionPrice: null,
+      bundles: [{ count: 10, price: 15_000 }],
+      terms: '',
+      selectionDeadline: null,
+      selectionLimit: null,
+      paymentTiming: 'before-editing',
+      turnaroundDays: 21,
+    });
+  });
   it("holds a client to the studio's selection limit and shows it, with the welcome, in the gallery", async () => {
     const s = await setup();
     s.row().value.config.maxSelections = 1;

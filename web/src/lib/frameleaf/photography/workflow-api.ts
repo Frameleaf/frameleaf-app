@@ -279,6 +279,9 @@ export type GuestGallery = {
     terms: string;
     selectionDeadline: string | null;
     selectionLimit?: number | null;
+    paymentTiming?: WorkflowConfig['paymentTiming'];
+    /** Days from the order to the finished photographs; 0 for none given. */
+    turnaroundDays?: number;
   };
   /** The studio's welcome for this gallery; empty for none. */
   welcomeMessage?: string;

@@ -200,6 +200,31 @@ it('asks for the password only when the gallery answers that it needs one', asyn
   expect(await screen.findByText('The wedding collection')).toBeInTheDocument();
   expect(openGallerySession).toHaveBeenLastCalledWith('shoot', 'token', 'cedar-light');
 });
+it('shows the bundles, the full collection, when to pay and when the photographs are ready', async () => {
+  const pricing = {
+    ...view.pricing,
+    bundles: [{ count: 10, price: 15_000 }],
+    collectionPrice: 40_000,
+    paymentTiming: 'before-editing' as const,
+    turnaroundDays: 14,
+  };
+  vi.mocked(galleryRequest).mockResolvedValue({ ...structuredClone(view), pricing });
+  const { unmount } = render(PhotographyClient, { galleryId: 'shoot' });
+  expect(await screen.findByText('10 photo bundle · CA$150.00')).toBeInTheDocument();
+  expect(screen.getByText('Full collection · CA$400.00')).toBeInTheDocument();
+  expect(screen.getByText('Payment before editing')).toBeInTheDocument();
+  expect(screen.getByText('Ready within 14 days of your order')).toBeInTheDocument();
+  unmount();
+  // nothing to pay and no days given: neither is mentioned
+  vi.mocked(galleryRequest).mockResolvedValue({
+    ...structuredClone(view),
+    pricing: { ...view.pricing, additionalPrice: 0, paymentTiming: 'before-editing', turnaroundDays: 0 },
+  });
+  render(PhotographyClient, { galleryId: 'shoot' });
+  await screen.findByText('The wedding collection');
+  expect(screen.queryByText('Payment before editing')).toBeNull();
+  expect(screen.queryByText(/Ready within/)).toBeNull();
+});
 it('requires acceptance of the quoted amount and terms before offering payment', async () => {
   const order = {
     id: 'order',

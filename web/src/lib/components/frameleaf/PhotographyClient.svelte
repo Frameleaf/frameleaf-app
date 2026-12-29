@@ -166,6 +166,32 @@
   const money = (total: number, currency: string) => formatMoney(total, currency, $locale);
   /** The selection tray (PhotographyClient.jsx `pc-selection-tray`): what's chosen and what it adds. */
   const hasPackage = $derived(!!gallery && (gallery.pricing.includedCount > 0 || gallery.pricing.additionalPrice > 0));
+  /** What the studio offers besides the price per photograph, and when it is paid for and ready. */
+  const packageLines = $derived.by(() => {
+    if (!gallery || gallery.mode === 'edited-delivery' || finished) {
+      return [];
+    }
+    const { additionalPrice, bundles, collectionPrice, currency, paymentTiming, turnaroundDays } = gallery.pricing;
+    const costs = additionalPrice > 0 || collectionPrice !== null || bundles.length > 0;
+    return [
+      ...bundles.map(({ count, price }) =>
+        $t('frameleaf_photography_bundle_option', { values: { count, price: money(price, currency) } }),
+      ),
+      ...(collectionPrice === null
+        ? []
+        : [$t('frameleaf_photography_client_full_collection', { values: { price: money(collectionPrice, currency) } })]),
+      ...(costs && paymentTiming
+        ? [
+            paymentTiming === 'before-editing'
+              ? $t('frameleaf_photography_payment_before_editing')
+              : $t('frameleaf_photography_payment_after_approval'),
+          ]
+        : []),
+      ...(turnaroundDays
+        ? [$t('frameleaf_photography_client_turnaround', { values: { days: turnaroundDays } })]
+        : []),
+    ];
+  });
   const includedChosen = $derived(gallery ? Math.min(choices.length, gallery.pricing.includedCount) : 0);
   const selectedPrice = $derived(
     gallery ? Math.max(0, choices.length - gallery.pricing.includedCount) * gallery.pricing.additionalPrice : 0,
@@ -1195,6 +1221,9 @@
               },
             })}
           </p>{/if}
+        {#if packageLines.length > 0}<ul class="pc-package-lines">
+            {#each packageLines as line, index (index)}<li>{line}</li>{/each}
+          </ul>{/if}
       </div>
     </section>
     <main id="photographs" class="pc-main">

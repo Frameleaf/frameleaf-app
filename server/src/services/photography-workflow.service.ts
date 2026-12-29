@@ -1338,6 +1338,8 @@ export class PhotographyWorkflowService {
         terms: row.value.config.terms,
         selectionDeadline: row.value.config.selectionDeadline,
         selectionLimit: row.value.config.maxSelections ?? null,
+        paymentTiming: row.value.config.paymentTiming,
+        turnaroundDays: row.value.config.turnaroundDays,
       },
       welcomeMessage: row.value.config.welcomeMessage ?? '',
     };

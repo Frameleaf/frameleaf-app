@@ -504,6 +504,8 @@ export class PhotographyGalleryDto extends createZodDto(
       terms: z.string(),
       selectionDeadline: Instant,
       selectionLimit: z.int().nullable().describe('The most photographs this client may choose; null for no limit'),
+      paymentTiming: PhotographyConfigSchema.shape.paymentTiming.describe('When the client pays for an order'),
+      turnaroundDays: z.int().describe('Days from the order to the finished photographs; 0 when the studio gives none'),
     }),
     welcomeMessage: z.string().describe("The studio's welcome for this gallery; empty for none"),
   }),
