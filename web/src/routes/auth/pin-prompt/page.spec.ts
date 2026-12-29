@@ -210,8 +210,11 @@ describe('PIN prompt', () => {
 
   it('puts the focus back in the field after a wrong PIN in Frameleaf 2.0', async () => {
     look.set({ design: LookDesign.V2, view: LookView.Everyday });
-    vi.mocked(unlockAuthSession).mockRejectedValueOnce(
-      Object.assign(new Error('Wrong PIN code'), { status: 400, data: { message: 'Wrong PIN code' } }),
+    const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
+    vi.mocked(unlockAuthSession).mockImplementationOnce((request) =>
+      sdk.unlockAuthSession(request, {
+        fetch: async () => Response.json({ message: 'Wrong PIN code' }, { status: 400 }),
+      }),
     );
     render(Page, { data } as never);
     screen.getByLabelText(/Enter your PIN/).blur();
