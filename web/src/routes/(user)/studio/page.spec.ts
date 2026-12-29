@@ -61,7 +61,9 @@ describe('actual Studio route source bootstrap', () => {
   it('counts the photos and videos of the project it could not read, not the files the project keeps', async () => {
     const music = '00000000-0000-4000-8000-00000000000a';
     const gone = '00000000-0000-4000-8000-00000000000b';
-    const graph = { timeline: { items: [{ mediaId: assetId }, { type: 'audio', mediaId: music }, { type: 'video', mediaId: gone }] } };
+    const graph = {
+      timeline: { items: [{ mediaId: assetId }, { type: 'audio', mediaId: music }, { type: 'video', mediaId: gone }] },
+    };
     sdk.getStudioProject.mockResolvedValue({ envelope: { graph } });
     sdk.getStudioProjectImports.mockResolvedValue([{ id: music, kind: 'audio' }]);
     expect((await open(`project=${projectId}`)).unavailableAssetCount).toBe(1);
