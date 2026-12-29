@@ -1967,11 +1967,14 @@
 <!--
   The Frameleaf top bar stays above the editor, as on the prototype's Studio screen, so Library,
   Studio and Activity are one click away (FL-30). Studio has no library rail. Leaving through the
-  bar goes through the same unsaved-work guard as any other navigation.
+  bar goes through the same unsaved-work guard as any other navigation. In 2.0 (FL-2495) an open
+  project has the whole window: its own bar leads back to the projects page, which keeps the top bar.
 -->
-<header>
-  <NavigationBar onUploadClick={() => openFileUploadDialog()} hasRail={false} />
-</header>
+{#if !look.isV2}
+  <header>
+    <NavigationBar onUploadClick={() => openFileUploadDialog()} hasRail={false} />
+  </header>
+{/if}
 
 <!--
   `droppedAssetCount` keeps the handoff honest: items the person selected that this session
