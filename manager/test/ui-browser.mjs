@@ -49,7 +49,7 @@ page.on('console', (e) => {
 const requests = [];
 const source = {
   id: 'a'.repeat(64),
-  project: 'family',
+  project: 'Family',
   product: 'Noodle Gallery',
   version: '3.1.0',
   summary: { assets: 24860, users: 4, albums: 126, databaseBytes: 1024 ** 3 },
@@ -499,7 +499,7 @@ try {
     const statusRoute = '**/manager-api/status';
     await page.route(statusRoute, (route) => route.fulfill({ json: { claimed: false, claimProofRequired: true } }));
     await page.goto(origin);
-    await page.getByRole('heading', { name: 'Finish setup in Frameleaf Desktop' }).waitFor({ timeout: 5000 });
+    await page.getByRole('heading', { name: 'Finish Setup in Frameleaf Desktop' }).waitFor({ timeout: 5000 });
     assert.equal(await button('Create administrator').count(), 0);
     assert.equal(await page.getByLabel('Password').count(), 0);
     await page.unroute(statusRoute);
@@ -610,7 +610,7 @@ try {
     assert.equal(await menu.getByRole('menuitem', { name: /Studio archive/ }).getAttribute('href'), 'https://photos.example.test:2284');
     await screenshot('installation-switcher');
     await menu.getByRole('menuitem', { name: /Add installation/ }).click();
-    await page.getByRole('heading', { name: 'Add another installation' }).waitFor();
+    await page.getByRole('heading', { name: 'Add Another Installation' }).waitFor();
     assert.ok((await page.locator('dialog').innerText()).includes('For example 2286'));
     await page.waitForTimeout(400); // dialog entrance animation
     await screenshot('add-installation');
@@ -868,7 +868,7 @@ try {
     await page.getByLabel('First name').fill('Test');
     await page.getByLabel('Email address').fill('test@example.test');
     await mainButton('Continue without a Cloud account').click();
-    await page.getByRole('heading', { name: 'Your whole library. In your pocket.' }).waitFor();
+    await page.getByRole('heading', { name: 'Your Whole Library. In Your Pocket.' }).waitFor();
     assert.equal(await page.locator('.download-qr').count(), 2);
     await screenshot('downloads');
     await mainButton('Continue to library preparation').click();
@@ -906,7 +906,7 @@ try {
       }];
       await chooser();
       await mainButton('Review import').click();
-      await page.getByRole('heading', { name: `Review your ${product} installation`, exact: true }).waitFor();
+      await page.getByRole('heading', { name: `Review Your ${product} Installation`, exact: true }).waitFor();
       await page.getByText(title, { exact: true }).waitFor();
       assert.deepEqual(errors, [], product + ': configuration rendering');
     }
@@ -975,7 +975,7 @@ try {
     await nav('Overview');
     await mainButton('Continue setup').click();
     // Setup resumes where it stopped; "Your server is ready" is its first page.
-    while (!(await page.getByRole('heading', { name: 'Your import is in Frameleaf' }).count())) await mainButton('Back').click();
+    while (!(await page.getByRole('heading', { name: 'Your Import Is in Frameleaf' }).count())) await mainButton('Back').click();
     await page.getByText('Came across from Noodle Gallery', { exact: true }).waitFor();
     await page.getByText('Your accounts, albums, Spaces and settings are in Frameleaf.', { exact: false }).waitFor();
     assert.deepEqual((await page.locator('.gip-chips li').allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' ')), ['4 Spaces', '23 People found in Gallery’s Spaces', '1,284 Favourites on shared photos']);
@@ -997,7 +997,7 @@ try {
     await page.getByRole('heading', { name: 'Review your Noodle Gallery installation' }).waitFor();
     assert.doesNotMatch(await page.locator('main').innerText(), /Immich/u);
     await mainButton('Review library & settings').click();
-    await page.getByRole('heading', { name: 'Your library, in the same place' }).waitFor();
+    await page.getByRole('heading', { name: 'Your Library, in the Same Place' }).waitFor();
     assert.equal(await page.locator('.setup-chapters ul li').count(), 4);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByLabel('Library name', { exact: true }).fill('Family library');
@@ -1015,16 +1015,16 @@ try {
     backupAction = 'create';
     sources = [source, { ...source, id: 'e'.repeat(64), project: 'another-library' }];
     await mainButton('Review import').click();
-    await page.getByRole('heading', { name: 'Choose a photo installation' }).waitFor();
+    await page.getByRole('heading', { name: 'Choose a Photo Installation' }).waitFor();
     assert.equal(await page.getByRole('radio').count(), 2);
     await page.getByRole('radio').last().check();
     await mainButton('Review library & settings').click();
-    await page.getByRole('heading', { name: 'Your library, in the same place' }).waitFor();
+    await page.getByRole('heading', { name: 'Your Library, in the Same Place' }).waitFor();
     assert.equal(await page.locator('.setup-chapters ul li').count(), 5);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await mainButton('Review database backup').click();
-    await page.getByRole('heading', { name: 'Back up the source database' }).waitFor();
+    await page.getByRole('heading', { name: 'Back Up the Source Database' }).waitFor();
     sources = [{ ...source, settings: ['forkOnly', 'oauth'], unsupportedSettings: ['forkOnly'] }];
     await chooser();
     await mainButton('Review import').click();
@@ -1068,7 +1068,7 @@ try {
     await page.getByText('Studio archive uses port 2285.', { exact: false }).waitFor();
     if (process.env.MANAGER_SCREENSHOTS)
       await page
-        .locator('section.card', { has: page.getByRole('heading', { name: 'Storage & access' }) })
+        .locator('section.card', { has: page.getByRole('heading', { name: 'Storage and Access' }) })
         .screenshot({ path: join(process.env.MANAGER_SCREENSHOTS, 'install-port.png') });
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await page.getByLabel('Frameleaf port').fill('12');
@@ -1077,7 +1077,7 @@ try {
     assert.equal(requests.filter((r) => r.path === 'review').length, count);
     await page.getByLabel('Frameleaf port').fill('2283');
     // Advanced container settings reach the review as structured overrides; a bad line keeps the review local.
-    await page.getByText('Advanced container settings', { exact: true }).click();
+    await page.getByText('Advanced Container Settings', { exact: true }).click();
     const serverEnvironment = page.getByLabel('Environment variables').first();
     await serverEnvironment.fill('TZ=America/Toronto\nDB_PASSWORD=nope');
     await page.getByLabel('Memory limit').first().fill('4g');
@@ -1107,7 +1107,7 @@ try {
     // A recheck that can't finish returns to the step before the checks, never a Checking… screen with no way out.
     reviewFails = true;
     await mainButton('Check again').click();
-    await page.getByRole('heading', { name: 'Give your library a home' }).waitFor();
+    await page.getByRole('heading', { name: 'Give Your Library a Home' }).waitFor();
     assert.equal(await mainButton('Check this server').isEnabled(), true);
     reviewProblems = twoProblems;
     await mainButton('Check this server').click();
@@ -1189,12 +1189,12 @@ try {
     await page.getByLabel('Password').fill('correct horse battery staple');
     await mainButton('Sign in').click();
     await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Choose how to begin' }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Choose How to Begin' }).count(), 0);
     await mainButton('Sign in').waitFor();
     await page.getByLabel('Password').fill('correct horse battery staple');
     await mainButton('Sign in').click();
     await page.getByText('at a glance').waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Choose how to begin' }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Choose How to Begin' }).count(), 0);
   });
   await check('a captured library can approve only its current review while awaiting approval', async () => {
     dashboard.installation = null;
@@ -1219,7 +1219,7 @@ try {
     await page.getByLabel('Library name', { exact: true }).fill('Captured library');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await mainButton('Check this server').click();
-    await page.getByRole('heading', { name: 'Review library import', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Review Library Import', exact: true }).waitFor();
     const capture = { id: commonReview.id, kind: 'import', state: 'awaiting-review', completed: [], canCancel: true };
     dashboard.operations = [{ ...capture, id: 'another-capture' }];
     await refresh();
@@ -1261,7 +1261,7 @@ try {
     // Offered beside the Immich-family import, for everyone, marked Beta.
     await mainButton('Review import').waitFor();
     const picker = page.locator('section.photo-apps');
-    await picker.getByRole('heading', { name: 'Import from another photo app' }).waitFor();
+    await picker.getByRole('heading', { name: 'Import from Another Photo App' }).waitFor();
     assert.equal(await picker.locator('.badge.warning').innerText(), 'Beta');
     assert.match(await picker.innerText(), /Imports from other apps are new/u);
     assert.match(await picker.innerText(), /Version 5\.0\.0 · SQLite/u);
@@ -1308,7 +1308,7 @@ try {
     await stopped(reviewButton, 'Check the box to import this account.');
     await page.getByLabel('Email for Bo').fill('ANN@example.test');
     await page.getByText('Each account needs its own email address.', { exact: true }).first().waitFor();
-    await stopped(reviewButton, 'Check the box to import this account.');
+    await stopped(reviewButton, 'Fix this email address to continue.');
     await page.getByLabel('Email for Bo').fill('not-an-email');
     await page.getByText('Enter a valid email address, like name@example.com.', { exact: true }).waitFor();
     await page.getByLabel('Email for Bo').fill('bo@example.test');
@@ -1319,7 +1319,7 @@ try {
     await screenshot('photo-app-review');
     // A cancel prompt can be dismissed without losing the review.
     await page.locator('.wizard-footer').getByRole('button', { name: 'Cancel import', exact: true }).click();
-    await page.getByRole('heading', { name: 'Cancel this import?' }).waitFor();
+    await page.getByRole('heading', { name: 'Cancel This Import?' }).waitFor();
     await button('Keep import').click();
     assert.equal(requests.filter((r) => r.path === 'photo-app-cancel').length, 0);
     await reviewButton.click();
@@ -1334,7 +1334,7 @@ try {
     assert.equal(prepare.review.tag, 'frameleaf-v3.2.1-1');
     assert.equal(prepare.review.port, 2283);
     // The prepared review is the same card every common import uses.
-    await page.getByRole('heading', { name: 'Review library import', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Review Library Import', exact: true }).waitFor();
     await page.locator('main .badge', { hasText: 'Lychee 5.0.0' }).waitFor();
     await stopped(mainButton('Start import'), BOX);
     await page.getByRole('checkbox', { name: 'I’ve reviewed the transfer and recovery information.' }).check();
@@ -1355,7 +1355,7 @@ try {
     await mainButton('Review what comes across').waitFor();
     await mainButton('Cancel import').click();
     await page.locator('dialog').getByRole('button', { name: 'Cancel import', exact: true }).click();
-    await page.getByRole('heading', { name: 'Choose how to begin' }).waitFor();
+    await page.getByRole('heading', { name: 'Choose How to Begin' }).waitFor();
     assert.equal(requests.findLast((r) => r.path === 'photo-app-cancel').body.operationId, '5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c');
     await page.getByText('is starting again.', { exact: false }).waitFor();
     photoAppSources = [];
@@ -1377,7 +1377,7 @@ try {
     await page.goto(origin);
     const picker = page.locator('section.photo-apps');
     // Always offered, even with no other photo app on this server; nothing is chosen for the owner.
-    await picker.getByRole('heading', { name: 'Import from another photo app' }).waitFor();
+    await picker.getByRole('heading', { name: 'Import from Another Photo App' }).waitFor();
     const ente = picker.getByRole('radio', { name: /Ente Photos/u });
     assert.equal(await ente.isChecked(), false);
     await ente.check();
@@ -1452,7 +1452,7 @@ try {
       await page.reload();
       await page.locator('main[aria-busy="false"]').waitFor();
       await mainButton('Set up Frameleaf').click();
-      await page.getByRole('heading', { name: 'Give your library a home' }).waitFor();
+      await page.getByRole('heading', { name: 'Give Your Library a Home' }).waitFor();
       // The step shows at once; the drive report fills in the hints and the suggested database folder when it arrives.
       await page.getByText('Cache pool (NVMe SSD) · 180 GB free').first().waitFor();
       // A new Unraid library: photos on the array, the database straight on the suggested fast pool.
@@ -1489,7 +1489,7 @@ try {
       await page.locator('.wizard-footer').getByRole('button', { name: 'Back', exact: true }).click();
       await chooser();
       await mainButton('Set up Frameleaf').click();
-      await page.getByRole('heading', { name: 'Give your library a home' }).waitFor();
+      await page.getByRole('heading', { name: 'Give Your Library a Home' }).waitFor();
       assert.equal(await page.getByText('Cache pool (NVMe SSD) · 180 GB free').count(), 0, 'no hints until the report arrives');
       // The default folder is the one a report would replace, so it shows whether a late answer still could.
       await page.getByLabel('Database', { exact: true }).fill('/mnt/user/appdata/frameleaf-databases');

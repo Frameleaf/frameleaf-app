@@ -718,3 +718,11 @@
     .wizard-footer .button.primary { flex: 1 1 auto; }
   }
 }
+
+/* The short notice sits on the photo, or at the top without one: never over a step's buttons. */
+:root[data-look='2'] #toast { border: 0; border-radius: var(--leaf-s); background: var(--raised); }
+:root[data-look='2'] .setup-shell ~ #toast { right: 32px; bottom: 32px; left: auto; max-width: calc(32vw - 48px); transform: translateY(15px); }
+:root[data-look='2'] .setup-shell ~ #toast.visible { transform: none; }
+@media (max-width: 1100px) {
+  :root[data-look='2'] .setup-shell ~ #toast { top: 12px; right: 16px; bottom: auto; left: 16px; max-width: none; }
+}
