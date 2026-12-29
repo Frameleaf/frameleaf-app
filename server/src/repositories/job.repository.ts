@@ -35,7 +35,7 @@ import {
   readDatabasePoolSize,
   readJobCapacity,
 } from 'src/queue/configuration.js';
-import { NO_FAILURE_REASON, deferJobAdoption, queueExecution } from 'src/queue/context.js';
+import { NO_FAILURE_REASON, ReadAgainError, deferJobAdoption, queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { deliverJobObservers } from 'src/queue/observers.js';
 import {
@@ -276,6 +276,9 @@ const KEEP_LAST_DEDUP_JOBS = new Set<JobName>([
   JobName.PhotographyCampaignSend,
   JobName.CloudMlDescriptionBatch,
 ]);
+
+/** FL-2502: how often one attempt reads a photo that keeps changing (`ReadAgainError`) before the queue's retry. */
+const READS_PER_ATTEMPT = 3;
 
 /** A result that is not saved makes the whole job run again, so a momentarily full connection pool is waited out too. */
 const retryOutcome = <T>(action: () => Promise<T>, signal?: AbortSignal, reset?: () => void): Promise<T> =>
@@ -737,15 +740,16 @@ export class JobRepository {
     let handlerStarted = false;
     let claimSettled = false;
 
-    const context: QueueExecution = {
+    const newContext = (progressUnits = 0): QueueExecution => ({
       claim,
       signal: abortController.signal,
       followups: [],
       adoptions: [],
       buffering: false,
-      progressUnits: 0,
+      progressUnits,
       progress: (units) => this.coordinator?.postMessage({ type: 'progress', id: claim.id, units }),
-    };
+    });
+    let context = newContext();
 
     let stopEvidencePersisted = false;
     const persistStopEvidence = async () => {
@@ -770,54 +774,66 @@ export class JobRepository {
       abortController.signal.throwIfAborted();
 
       handlerStarted = true;
-      await queueExecution.run(context, () =>
-        this.eventRepository.emit('JobRun', claim.queue as QueueName, toJobItem(claim)),
-      );
+      for (let reads = 1; ; reads++) {
+        try {
+          await queueExecution.run(context, () =>
+            this.eventRepository.emit('JobRun', claim.queue as QueueName, toJobItem(claim)),
+          );
 
-      if (!claim.safeToRetry || claim.data?.operationId) {
-        await persistStopEvidence();
-      }
-      abortController.signal.throwIfAborted();
-
-      if (context.dependencyReason) {
-        await persistStopEvidence();
-        this.logThrottledDeferral(claim, context.dependencyReason);
-        claimSettled = await retryOutcome(
-          () => this.store.defer(claim, context.dependencyReason!),
-          abortController.signal,
-        );
-        await this.wakeIfLockedKeyArrived(claim, context.dependencyReason, claimSettled);
-        return;
-      }
-
-      if (context.outcome === 'failed') {
-        throw new Error(context.lastProblem ?? NO_FAILURE_REASON);
-      }
-
-      const initialFollowupCount = context.followups.length;
-      const initialAfterCommitCount = context.afterCommit?.length ?? 0;
-
-      claimSettled = await retryOutcome(
-        () =>
-          queueExecution.run(context, () =>
-            this.store.complete(claim, context.followups, async (tx) => {
-              await publicationTransaction.run(tx, async () => {
-                context.buffering = true;
-                for (const adopt of context.adoptions) {
-                  await adopt(tx);
-                }
-                abortController.signal.throwIfAborted();
-              });
-            }),
-          ),
-        abortController.signal,
-        () => {
-          context.followups.length = initialFollowupCount;
-          if (context.afterCommit) {
-            context.afterCommit.length = initialAfterCommitCount;
+          if (!claim.safeToRetry || claim.data?.operationId) {
+            await persistStopEvidence();
           }
-        },
-      );
+          abortController.signal.throwIfAborted();
+
+          if (context.dependencyReason) {
+            await persistStopEvidence();
+            this.logThrottledDeferral(claim, context.dependencyReason);
+            claimSettled = await retryOutcome(
+              () => this.store.defer(claim, context.dependencyReason!),
+              abortController.signal,
+            );
+            await this.wakeIfLockedKeyArrived(claim, context.dependencyReason, claimSettled);
+            return;
+          }
+
+          if (context.outcome === 'failed') {
+            throw new Error(context.lastProblem ?? NO_FAILURE_REASON);
+          }
+
+          const initialFollowupCount = context.followups.length;
+          const initialAfterCommitCount = context.afterCommit?.length ?? 0;
+
+          claimSettled = await retryOutcome(
+            () =>
+              queueExecution.run(context, () =>
+                this.store.complete(claim, context.followups, async (tx) => {
+                  await publicationTransaction.run(tx, async () => {
+                    context.buffering = true;
+                    for (const adopt of context.adoptions) {
+                      await adopt(tx);
+                    }
+                    abortController.signal.throwIfAborted();
+                  });
+                }),
+              ),
+            abortController.signal,
+            () => {
+              context.followups.length = initialFollowupCount;
+              if (context.afterCommit) {
+                context.afterCommit.length = initialAfterCommitCount;
+              }
+            },
+          );
+          break;
+        } catch (error) {
+          // a refused publication was rolled back whole, and what this read collected goes with its context
+          if (!(error instanceof ReadAgainError) || reads >= READS_PER_ATTEMPT || stopEvidencePersisted) {
+            throw error;
+          }
+          abortController.signal.throwIfAborted();
+          context = newContext(context.progressUnits);
+        }
+      }
 
       if (claimSettled) {
         const releaseCallback = releaseObserverSlot;
