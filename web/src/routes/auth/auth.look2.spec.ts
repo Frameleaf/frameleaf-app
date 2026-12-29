@@ -55,17 +55,17 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
 
   it('wears the 2.0 logo, and the classic one without the 2.0 files', async () => {
     const { container, unmount } = render(AuthShellHarness);
-    expect(container.querySelector('.auth-brand .fl2-logo')).not.toBeNull();
+    expect(container.querySelector(':scope .auth-brand .fl2-logo')).not.toBeNull();
     expect(screen.getByRole('img', { name: 'Frameleaf' })).toBeInTheDocument();
     unmount();
     const missing = vi.spyOn(look2Pages, 'signIn', 'get').mockReturnValue(undefined);
     const plain = render(AuthShellHarness);
-    expect(plain.container.querySelector('.auth-brand .fl2-logo')).toBeNull();
+    expect(plain.container.querySelector(':scope .auth-brand .fl2-logo')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     missing.mockRestore();
     plain.unmount();
     await wear(LookDesign.Classic);
-    expect(render(AuthShellHarness).container.querySelector('.auth-brand .fl2-logo')).toBeNull();
+    expect(render(AuthShellHarness).container.querySelector(':scope .auth-brand .fl2-logo')).toBeNull();
   });
 
   it('says what a two-step code is missing; the classic look keeps its button off', async () => {
@@ -113,7 +113,9 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
     } as never);
     const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit).toBeEnabled();
-    const [next, again] = ['new-password', 'confirm-password'].map((id) => document.getElementById(id)!);
+    const [next, again] = ['new-password', 'confirm-password'].map((id) =>
+      document.querySelector<HTMLInputElement>(`#${id}`)!,
+    );
     await fireEvent.submit(submit.closest('form')!);
     await waitFor(() => expect(next).toHaveFocus());
     expect(screen.getByText(en.frameleaf_setup_error_password)).toBeInTheDocument();
