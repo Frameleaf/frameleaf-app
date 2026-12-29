@@ -47,6 +47,10 @@ const batch = z
     status: z.enum(['open', 'completed', 'cancelled']).meta({ id: 'DevelopBatchStatus' }),
     createdAt: z.string().meta({ format: 'date-time' }),
     includeSidecars: z.boolean(),
+    albumName: z
+      .string()
+      .optional()
+      .describe('The album every photo in it is in, the smallest if there are several; absent when there is none'),
     items: z.array(item),
   })
   .meta({ id: 'DevelopBatchResponseDto' });
@@ -68,8 +72,16 @@ export class DevelopBatchResponseDto extends createZodDto(batch) {}
 export class DevelopBatchListQueryDto extends createZodDto(z.object({ cursor: z.uuidv4().optional() })) {}
 export class DevelopBatchSummaryDto extends createZodDto(
   batch
-    .pick({ id: true, status: true, createdAt: true, includeSidecars: true })
-    .extend({ itemCount: z.int().nonnegative().meta({ format: 'int32' }) })
+    .pick({ id: true, status: true, createdAt: true, includeSidecars: true, albumName: true })
+    .extend({
+      itemCount: z.int().nonnegative().meta({ format: 'int32' }),
+      returnedCount: z
+        .int()
+        .nonnegative()
+        .meta({ format: 'int32' })
+        .optional()
+        .describe('Photos an edited file has come back for'),
+    })
     .meta({ id: 'DevelopBatchSummaryDto' }),
 ) {}
 export class DevelopBatchListResponseDto extends createZodDto(

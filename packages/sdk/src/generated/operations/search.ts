@@ -55,11 +55,13 @@ import type {
   SmartSearchWordsDto,
   SmartSearchWordsResponseDto,
   SpeechCapabilitiesDto,
+  SpeechFailedResponseDto,
   SpeechRevisionDto,
   SpeechSearchDto,
   SpeechSearchResponseDto,
   SpeechSettingsUpdateDto,
   SpeechStatusDto,
+  SpeechWorkUpdateDto,
   StatisticsSearchDto,
   WildlifeAssetDto,
   WildlifeAssetUpdateDto,
@@ -656,6 +658,16 @@ export function getSpeechCapabilities(opts?: RequestOpts) {
   }));
 }
 
+/** List your videos that could not be listened to */
+export function getSpeechFailures(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: SpeechFailedResponseDto;
+  }>("/speech/failed", {
+    ...opts,
+  }));
+}
+
 /** Retry failed speech indexing within your current scope */
 export function retrySpeechIndexing({
   speechRevisionDto,
@@ -685,6 +697,19 @@ export function searchSpokenWords({
     ...opts,
     method: "POST",
     body: speechSearchDto,
+  })));
+}
+
+/** Pause or resume finding spoken words for everybody on this server */
+export function updateSpeechWork({
+  speechWorkUpdateDto,
+}: {
+  speechWorkUpdateDto: SpeechWorkUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText("/speech/work", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: speechWorkUpdateDto,
   })));
 }
 

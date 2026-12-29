@@ -28,12 +28,14 @@
    */
   interface Props {
     person: PersonResponseDto;
+    /** The family as it is now, after somebody was added or removed. */
+    onFamilyRead?: (id: string, family: PersonRelationshipsResponseDto) => void;
   }
 
   type Relation = 'mother' | 'father' | 'parent' | 'child' | 'partner' | 'sibling';
   type Relative = { person: PersonRelativeDto; relation: Relation; removable: boolean };
 
-  let { person }: Props = $props();
+  let { person, onFamilyRead }: Props = $props();
 
   let fetched = $state<{ id: string; family: PersonRelationshipsResponseDto }>();
   let adding = $state(false);
@@ -107,6 +109,7 @@
       const loaded = await getPersonRelationships({ id });
       if (current === request) {
         fetched = { id, family: loaded };
+        onFamilyRead?.(id, loaded);
         loadFailed = false;
       }
     } catch {
@@ -216,9 +219,13 @@
     {#if adding}
       <AddRelationshipDialog
         {person}
-        onAdded={(next, message) => {
+        onAdded={(next, message, id) => {
+          onFamilyRead?.(id, next);
+          if (id !== person.id) {
+            return;
+          }
           request++;
-          fetched = { id: person.id, family: next };
+          fetched = { id, family: next };
           status = message;
         }}
         onClosed={() => (adding = false)}

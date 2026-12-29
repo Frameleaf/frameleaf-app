@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type Insertable, type Kysely, type Selectable, type Transaction, type Updateable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import { randomUUID } from 'node:crypto';
 import type { AssetVisibility } from 'src/enum.js';
 import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { LockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -13,6 +14,20 @@ import {
   PetSpecies,
 } from 'src/enum.js';
 import { publicationDatabase } from 'src/queue/transaction.js';
+import {
+  type PetChange,
+  type PetChangeResult,
+  type PetChangeStep,
+  type PetChangeUndo,
+  getPetChanges,
+  petAnswerTime,
+  petChangeTime,
+  pruneExpiredPetChanges,
+  recordPetChange,
+  storeObservation,
+  storePet,
+  undoPetChange,
+} from 'src/repositories/internal/pet-changes.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import {
@@ -99,6 +114,8 @@ export interface PetRecognitionRun {
 export interface PetWithCounts extends Pet {
   /** Durable `confirmed` observations. Never a count of detections. */
   assetCount: number;
+  /** When the newest photo in the count was taken; only the list reads it. */
+  lastSeenAt?: Date | null;
 }
 /**
  * `lockedOwnerId`: the owner, when their session is elevated. Only then do counts, observations and
@@ -203,20 +220,28 @@ export class PetRepository {
               .as('featuredAssetId'),
           ),
         )
-        .select((eb) =>
-          eb
-            .selectFrom('pet_observation')
-            .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
-            .whereRef('pet_observation.petId', '=', 'pet.id')
-            .where('pet_observation.state', '=', PetObservationState.Confirmed)
-            .where('asset.deletedAt', 'is', null)
-            .where(libraryScopePredicate(LibraryScope.Personal))
-            .$if(!!forSync, (qb) => qb.where('asset.ownerId', '=', ownerId))
-            .where((eb) => lockedOwnerScope(eb, lockedOwnerId))
-            .$if(!!visiblePhoto, (qb) => qb.where(visiblePhoto!))
-            .select((inner) => inner.fn.countAll<number>().as('count'))
-            .as('assetCount'),
-        )
+        .select((eb) => {
+          const photos = () =>
+            eb
+              .selectFrom('pet_observation')
+              .innerJoin('asset', 'asset.id', 'pet_observation.assetId')
+              .whereRef('pet_observation.petId', '=', 'pet.id')
+              .where('pet_observation.state', '=', PetObservationState.Confirmed)
+              .where('asset.deletedAt', 'is', null)
+              .where(libraryScopePredicate(LibraryScope.Personal))
+              .$if(!!forSync, (qb) => qb.where('asset.ownerId', '=', ownerId))
+              .where((eb) => lockedOwnerScope(eb, lockedOwnerId))
+              .$if(!!visiblePhoto, (qb) => qb.where(visiblePhoto!));
+          return [
+            photos()
+              .select((inner) => inner.fn.countAll<number>().as('count'))
+              .as('assetCount'),
+            // As a person's `lastSeenAt`, over the photos the count covers.
+            photos()
+              .select((inner) => inner.fn.max('asset.fileCreatedAt').as('seen'))
+              .as('lastSeenAt'),
+          ];
+        })
         .where('pet.ownerId', '=', ownerId)
         .$if(!withHidden, (qb) => qb.where('pet.isHidden', '=', false))
         .$if(suppressedPetIds.length > 0, (qb) =>
@@ -330,8 +355,46 @@ export class PetRepository {
     return fillPetCovers(this.db, assetIds);
   }
 
-  async delete(ownerId: string, id: string): Promise<void> {
-    await this.db.deleteFrom('pet').where('id', '=', id).where('ownerId', '=', ownerId).execute();
+  /** Deletes a pet and its observations, and keeps both for `undoChange` as the change `changeId`. */
+  async delete(ownerId: string, id: string, changeId: string = randomUUID()): Promise<PetChangeResult> {
+    return this.db.transaction().execute(async (tx) => {
+      const pet = await tx
+        .selectFrom('pet')
+        .selectAll()
+        .where('id', '=', id)
+        .where('ownerId', '=', ownerId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!pet) {
+        return 'missing';
+      }
+      const observations = await tx.selectFrom('pet_observation').selectAll().where('petId', '=', id).execute();
+      const step = {
+        pet: storePet(pet),
+        moved: [],
+        dropped: observations.map((observation) => storeObservation(observation)),
+        promoted: [],
+        at: (await petChangeTime(tx, ownerId, observations)).toISOString(),
+      };
+      if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId: null, steps: [step] }))) {
+        return 'conflict';
+      }
+      await tx.deleteFrom('pet').where('id', '=', id).where('ownerId', '=', ownerId).execute();
+      return 'done';
+    });
+  }
+
+  /** The merges and deletes of the last 30 days this owner can undo now, newest first. */
+  getChanges(ownerId: string, options: HiddenContentQueryOptions = {}): Promise<PetChange[]> {
+    return getPetChanges(this.db, ownerId, options);
+  }
+
+  undoChange(ownerId: string, changeId: string, options: HiddenContentQueryOptions = {}): Promise<PetChangeUndo> {
+    return this.db.transaction().execute((tx) => undoPetChange(tx, ownerId, changeId, options));
+  }
+
+  pruneChanges(): Promise<void> {
+    return pruneExpiredPetChanges(this.db);
   }
   /** Whether an asset is one this owner may be shown as a pet's featured photo. */
   async isOwnedAsset(ownerId: string, assetId: string): Promise<boolean> {
@@ -413,7 +476,7 @@ export class PetRepository {
       .where('asset.id', '=', observation.assetId);
     return this.db
       .insertInto('pet_observation')
-      .values({ ...observation, sourceChecksum, staleAt: null })
+      .values({ ...observation, sourceChecksum, staleAt: null, updatedAt: petAnswerTime(observation.petId) })
       .onConflict((oc) =>
         oc.columns(['petId', 'assetId']).doUpdateSet((eb) => ({
           state: observation.state,
@@ -426,7 +489,8 @@ export class PetRepository {
           imageHeight: observation.imageHeight ?? null,
           sourceChecksum: eb.ref('excluded.sourceChecksum'),
           staleAt: null,
-          updatedAt: new Date(),
+          // Later than the answer it replaces, also one that a merge moved here a moment ago.
+          updatedAt: sql<Date>`greatest(excluded."updatedAt", pet_observation."updatedAt" + interval '1 millisecond')`,
         })),
       )
       .returningAll()
@@ -544,64 +608,92 @@ export class PetRepository {
   }
   // ------------------------------------------------------------------- merge (durable)
   /**
-   * Move the whole durable side of one pet onto another, inside one transaction.
+   * Move the whole durable side of these pets onto another, inside one transaction: one request is one
+   * change, undone as a whole, and nothing is merged unless every pet is still there.
    *
    * Plan from current decisions under row locks; the conflict rule stays in `planObservationMerge`.
    */
   async mergeInto(
     ownerId: string,
-    {
-      sourceId,
-      targetId,
-    }: {
-      sourceId: string;
-      targetId: string;
-    },
-  ): Promise<void> {
-    await this.db.transaction().execute(async (tx) => {
+    { sourceIds, targetId, changeId = randomUUID() }: { sourceIds: string[]; targetId: string; changeId?: string },
+  ): Promise<PetChangeResult> {
+    return this.db.transaction().execute(async (tx) => {
+      const petIds = [targetId, ...sourceIds];
       const owned = await tx
         .selectFrom('pet')
-        .select('id')
-        .where('id', 'in', [sourceId, targetId])
+        .selectAll()
+        .where('id', 'in', petIds)
         .where('ownerId', '=', ownerId)
         .orderBy('id')
         .forUpdate()
         .execute();
-      if (owned.length !== 2) {
+      if (owned.length !== petIds.length) {
         // Re-checked inside the transaction so a concurrent delete or owner change
         // cannot let a merge land on a pet the caller no longer owns.
-        return;
+        return 'missing';
       }
       const observations = await tx
         .selectFrom('pet_observation')
         .selectAll()
-        .where('petId', 'in', [sourceId, targetId])
+        .where('petId', 'in', petIds)
         .orderBy('id')
         .forUpdate()
         .execute();
-      const { reassign, promote, discard } = planObservationMerge(
-        observations.filter(({ petId }) => petId === sourceId),
-        observations.filter(({ petId }) => petId === targetId),
-      );
+
+      const now = await petChangeTime(tx, ownerId, observations);
+      let answers = observations.filter(({ petId }) => petId === targetId);
+      const plans = sourceIds.map((sourceId) => {
+        const own = observations.filter(({ petId }) => petId === sourceId);
+        const plan = planObservationMerge(own, answers);
+        const [reassign, promote, discard] = [plan.reassign, plan.promote, plan.discard].map((ids) => new Set(ids));
+        const moved = own.filter(({ id }) => reassign.has(id));
+        const step: PetChangeStep = {
+          pet: storePet(owned.find(({ id }) => id === sourceId)!),
+          moved: moved.map((observation) => storeObservation(observation)),
+          dropped: own.filter(({ id }) => discard.has(id)).map((observation) => storeObservation(observation)),
+          promoted: answers
+            .filter(({ id }) => promote.has(id))
+            .map(({ assetId, updatedAt }) => ({ assetId, updatedAt })),
+          at: now.toISOString(),
+        };
+        // The next pet meets what this one left behind.
+        answers = [
+          ...answers.map((answer) =>
+            promote.has(answer.id) ? { ...answer, state: PetObservationState.Confirmed, updatedAt: now } : answer,
+          ),
+          ...moved.map((answer) => ({ ...answer, petId: targetId, updatedAt: now })),
+        ];
+        return { plan, step };
+      });
+      const targetCover = owned.find(({ id }) => id === targetId)!.featuredAssetId;
+      const steps = plans.map(({ step }) => step);
+      if (!(await recordPetChange(tx, ownerId, { id: changeId, targetId, targetCover, steps }))) {
+        return 'conflict';
+      }
+
+      const discard = plans.flatMap(({ plan }) => plan.discard);
+      const promote = plans.flatMap(({ plan }) => plan.promote);
+      const reassign = plans.flatMap(({ plan }) => plan.reassign);
       if (discard.length > 0) {
         await tx.deleteFrom('pet_observation').where('id', 'in', discard).execute();
       }
       if (promote.length > 0) {
         await tx
           .updateTable('pet_observation')
-          .set({ state: PetObservationState.Confirmed, updatedAt: new Date() })
+          .set({ state: PetObservationState.Confirmed, updatedAt: now })
           .where('id', 'in', promote)
           .execute();
       }
       if (reassign.length > 0) {
         await tx
           .updateTable('pet_observation')
-          .set({ petId: targetId, updatedAt: new Date() })
+          .set({ petId: targetId, updatedAt: now })
           .where('id', 'in', reassign)
           .execute();
       }
-      // The candidates of the disappearing pet are replaceable; they go with it.
-      await tx.deleteFrom('pet').where('id', '=', sourceId).where('ownerId', '=', ownerId).execute();
+      // The candidates of the disappearing pets are replaceable; they go with them.
+      await tx.deleteFrom('pet').where('id', 'in', sourceIds).where('ownerId', '=', ownerId).execute();
+      return 'done';
     });
   }
   // ----------------------------------------------------------- replaceable: model side

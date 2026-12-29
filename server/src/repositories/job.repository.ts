@@ -80,6 +80,7 @@ import { FIX_SEARCH_DELAY_MS } from 'src/utils/file-fix.js';
 import { forgetLockedClaim, lockedKeyLoadedSinceDeferral } from 'src/utils/locked-read.js';
 import { FrameleafStartupError, getKeyByValue } from 'src/utils/misc.js';
 import { NIGHT_DATA_KEY, nightWork, withNight } from 'src/utils/night-work.js';
+import { PausableWork } from 'src/utils/overnight.js';
 import { isServerStrain, noteServerStrain } from 'src/utils/server-strain.js';
 import { inheritWorkflowCausation } from 'src/utils/workflow-context.js';
 
@@ -1066,26 +1067,31 @@ export class JobRepository {
     return this.store.hasActiveWork(name);
   }
 
-  isPaused(name: QueueName) {
+  isPaused(name: PausableWork) {
     return this.store.isPaused(name);
   }
 
-  pause(name: QueueName) {
+  pause(name: PausableWork) {
     return this.store.pause(name, true);
   }
 
   /** Clears a manual queue pause without altering quiet hours or run holds. */
-  resume(name: QueueName) {
+  resume(name: PausableWork) {
     return this.store.pause(name, false);
   }
 
   /** Sets or clears a queue's quiet-hours closure deadline. */
-  setQueueSchedule(name: QueueName, closedUntil: Date | null) {
+  setQueueSchedule(name: PausableWork, closedUntil: Date | null) {
     return this.store.setSchedule(name, closedUntil);
   }
 
-  getQueueSchedule(name: QueueName) {
+  getQueueSchedule(name: PausableWork) {
     return this.store.getSchedule(name);
+  }
+
+  /** Whether it is paused, and until when quiet hours close it, in one read. */
+  getQueueHold(name: PausableWork) {
+    return this.store.hold(name);
   }
 
   /** Resolves effective worker execution capacity from environment, system setting, or auto-sizing. */

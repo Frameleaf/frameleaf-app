@@ -540,7 +540,12 @@ export class SharedSpaceService extends BaseService {
     });
 
     for (const userId of invited.keys()) {
-      await this.eventRepository.emit('AlbumInvite', { id: space.id, userId, senderName: auth.user.name });
+      await this.eventRepository.emit('AlbumInvite', {
+        id: space.id,
+        userId,
+        senderId: auth.user.id,
+        senderName: auth.user.name,
+      });
     }
     return mapAlbum(space);
   }

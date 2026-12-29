@@ -1068,6 +1068,36 @@ describe('QuickEditor', () => {
       expect(readEditorContinuity(photo.id)?.draft).toBeDefined();
     });
 
+    it('keeps a change made while the versions load when it takes up the draft left before', async () => {
+      const develop = { assetId: photo.id, currentRevisionId: null, revisions: [] };
+      const start = openingRecipe(develop);
+      saveEditorContinuity({
+        assetId: photo.id,
+        kind: 'photo',
+        draft: { recipe: { ...start, contrast: 25 }, undo: [start], redo: [] },
+        base: continuityBase({ ownerId: photo.ownerId, edit: start }),
+        tool: 'adjust',
+        playhead: { num: 0, den: 1 },
+      });
+      let load!: (value: typeof develop) => void;
+      vi.mocked(getAssetDevelop).mockReturnValueOnce(new Promise((resolve) => (load = resolve)));
+
+      render(QuickEditor, { asset: photo, onClose: vi.fn() });
+      await fireEvent.input(await screen.findByRole('slider', { name: 'frameleaf_editor_param_saturation' }), {
+        target: { value: '30' },
+      });
+      load(develop);
+
+      const contrast = screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' });
+      const saturation = screen.getByRole('slider', { name: 'frameleaf_editor_param_saturation' });
+      await waitFor(() => expect(contrast).toHaveValue('25'));
+      expect(saturation).toHaveValue('30');
+
+      await fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+      expect(contrast).toHaveValue('25');
+      expect(saturation).toHaveValue('0');
+    });
+
     it('restores an unsaved photo draft and undo history after reload without opening Studio', async () => {
       const first = render(QuickEditor, { asset: photo, onClose: vi.fn() });
       await ready();

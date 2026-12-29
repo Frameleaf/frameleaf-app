@@ -65,7 +65,10 @@ export type CloudBackupVerifyResult = {
   checked: number;
   /** Pieces a backup needs that storage does not hold. */
   missing: number;
-  /** Stored objects whose content no longer matches what was written, and backups that cannot be opened. */
+  /**
+   * Stored objects whose content no longer matches what was written, and backups that cannot be opened; when this
+   * check found none, the pieces whose only copy an earlier check found damaged.
+   */
   mismatched: number;
   degradedManifests: number;
   degradedKeys: string[];
@@ -293,7 +296,7 @@ export class CloudBackupMaintenance {
     // ponytail: the engine says which pieces are bad, not which backups need them, so every kept backup
     // is marked when any piece is. Have the engine's verify name the backups to mark only those.
     const degraded =
-      bad.length > 0
+      bad.length + report.unsafe > 0
         ? (await repository.listSnapshots()).map(({ key }) => snapshotObjectKey(vaultId, key))
         : ([] as string[]);
     const marked = await this.index.markManifests(bucket.bucketRef, degraded, 'degraded');
@@ -303,7 +306,8 @@ export class CloudBackupMaintenance {
       total: report.blobs,
       checked: sample ? report.packsRead : report.blobs,
       missing: report.missing.length,
-      mismatched: report.damagedPacks.length + report.damagedSnapshots.length,
+      // a pack an earlier check found damaged is not read again: what is left only in it still counts as damaged
+      mismatched: report.damagedPacks.length + report.damagedSnapshots.length || report.unsafe,
       degradedManifests: Math.max(start.degradedManifests, marked),
       degradedKeys: degraded.slice(0, VERIFY_BAD_KEPT),
       bad: bad.slice(0, VERIFY_BAD_KEPT),

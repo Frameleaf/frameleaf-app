@@ -15,6 +15,7 @@
   } from '$lib/frameleaf/develop';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiRestore } from '@mdi/js';
+  import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let {
@@ -23,12 +24,15 @@
     values,
     open = $bindable(true),
     onChange,
+    extra,
   }: {
     group: DevelopGroupId;
     label: string;
     values: DevelopValues;
     open?: boolean;
     onChange: (patch: Partial<DevelopValues>) => void;
+    /** Drawn under the group's sliders (white balance choices in 2.0). */
+    extra?: Snippet;
   } = $props();
 
   const bodyId = $props.id();
@@ -78,6 +82,7 @@
           onChange={(value) => onChange({ [spec.id]: value })}
         />
       {/each}
+      {@render extra?.()}
     </div>
   {/if}
 </section>

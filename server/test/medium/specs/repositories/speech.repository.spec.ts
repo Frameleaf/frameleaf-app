@@ -8,6 +8,7 @@ import {
   MediaOperationStatus,
   UserMetadataKey,
 } from 'src/enum.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -753,4 +754,49 @@ it('counts a transcript whose job was cancelled from Activity as failed, so retr
     .where('id', '=', operationId!)
     .execute();
   expect(await repository.status(f.user.id)).toMatchObject({ indexed: 0, pending: 0, failed: 1 });
+});
+
+it('lists only the failed videos of the viewer that they may see, and counts for the server (FL-2491)', async () => {
+  await db.updateTable('speech_settings').set({ enabled: false }).execute();
+  expect(await repository.serverCounts()).toBeNull();
+  const [mine, other] = [await setup(), await setup()];
+  const seen = await mine.asset({ originalFileName: 'seen.mp4' });
+  const locked = await mine.asset({ originalFileName: 'locked.mp4' });
+  await other.asset({ originalFileName: 'theirs.mp4' });
+  await repository.reconcile(mine.user.id);
+  await repository.reconcile(other.user.id);
+  expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 3, failed: 0 });
+
+  const held = (await claim())!;
+  expect(await repository.isWorking()).toBe(true);
+  await operations.fail(held.operation.id, held.claimToken, { errorCode: 'speech_unavailable', error: 'x' });
+  await db
+    .updateTable('media_operation')
+    .set({
+      status: MediaOperationStatus.Failed,
+      errorCode: 'speech_unavailable',
+      claimToken: null,
+      claimedBy: null,
+      claimExpiresAt: null,
+    })
+    .execute();
+  expect(await repository.isWorking()).toBe(false);
+  await new AssetRepository(db).lock([locked.id], AssetLockReason.Marked, mine.user.id);
+
+  expect(await repository.failed(mine.auth)).toEqual([
+    expect.objectContaining({ assetId: seen.id, fileName: 'seen.mp4', errorCode: 'speech_unavailable' }),
+  ]);
+  expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 0, failed: 2 });
+});
+
+it('counts every video still to listen to, not only the 50 handed out so far (FL-2491)', async () => {
+  await db.updateTable('speech_settings').set({ enabled: false }).execute();
+  const f = await setup();
+  for (let index = 0; index < 52; index++) {
+    await f.asset();
+  }
+  expect(await repository.reconcile(f.user.id)).toBe(50);
+  expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 52, failed: 0 });
+  await repository.reconcile(f.user.id);
+  expect(await repository.serverCounts()).toMatchObject({ done: 0, waiting: 52, failed: 0 });
 });

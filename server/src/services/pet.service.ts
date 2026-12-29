@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { PetChangeResult } from 'src/repositories/internal/pet-changes.js';
 import { OnEvent } from 'src/decorators.js';
 import {
   PetAssetObservationSearchDto,
@@ -7,7 +8,9 @@ import {
   PetCandidateRejectDto,
   PetCandidateReviewDto,
   PetCandidateSearchDto,
+  PetChangeResponseDto,
   PetCreateDto,
+  PetDeleteDto,
   PetMergeDto,
   PetObservationCreateDto,
   PetObservationDeleteDto,
@@ -18,6 +21,7 @@ import {
   PetUpdateDto,
   mapPet,
   mapPetCandidate,
+  mapPetChange,
   mapPetObservation,
   mapPetRecognitionStatus,
 } from 'src/dtos/pet.dto.js';
@@ -101,6 +105,17 @@ export class PetService {
     handlePromiseError(this.petRepository.releaseTrashedCovers(), this.logger);
   }
 
+  /** What a merge or a delete kept for its undo goes after 30 days: every night, and after a restart. */
+  @OnEvent({ name: 'NightlyDatabaseCleanup' })
+  async onNightlyDatabaseCleanup(): Promise<void> {
+    await this.petRepository.pruneChanges();
+  }
+
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  onBootstrapPruneChanges() {
+    handlePromiseError(this.petRepository.pruneChanges(), this.logger);
+  }
+
   // ------------------------------------------------------------------------- identity
 
   async getAll(auth: AuthDto, dto: PetSearchDto): Promise<PetResponseDto[]> {
@@ -166,10 +181,14 @@ export class PetService {
     return mapPet(await this.findOrFail(auth, id));
   }
 
-  async remove(auth: AuthDto, id: string): Promise<void> {
+  async remove(auth: AuthDto, id: string, { changeId }: PetDeleteDto = {}): Promise<void> {
     await this.findOrFail(auth, id);
     const observations = await this.petRepository.getObservations(auth.user.id, id, { withLocked: true });
-    await this.petRepository.delete(auth.user.id, id);
+    const result = await this.petRepository.delete(auth.user.id, id, changeId);
+    if (result === 'missing') {
+      throw new NotFoundException('Pet not found');
+    }
+    this.requireNewChange(result);
     const assetIds = [...new Set(observations.map((item) => item.assetId))];
     if (assetIds.length > 0) {
       await this.eventRepository.emit('AssetsChanged', { assetIds });
@@ -212,12 +231,15 @@ export class PetService {
     const observations = await this.petRepository.getObservations(auth.user.id, [target.id, ...sourceIds], {
       withLocked: true,
     });
-    for (const source of sources) {
-      await this.petRepository.mergeInto(auth.user.id, {
-        sourceId: source.id,
-        targetId: target.id,
-      });
+    const result = await this.petRepository.mergeInto(auth.user.id, {
+      sourceIds,
+      targetId: target.id,
+      changeId: dto.changeId,
+    });
+    if (result === 'missing') {
+      throw new BadRequestException('Pet not found');
     }
+    this.requireNewChange(result);
 
     const assetIds = [...new Set(observations.map((item) => item.assetId))];
 
@@ -225,6 +247,32 @@ export class PetService {
       await this.eventRepository.emit('AssetsChanged', { assetIds });
     }
     return mapPet(await this.findOrFail(auth, id));
+  }
+
+  private requireNewChange(result: PetChangeResult) {
+    if (result === 'conflict') {
+      throw new ConflictException('This change ID was used before');
+    }
+  }
+
+  /** FL-2486: the merges and deletes of the last 30 days that can be undone now, newest first. */
+  async getChanges(auth: AuthDto): Promise<PetChangeResponseDto[]> {
+    const changes = await this.petRepository.getChanges(auth.user.id, getHiddenContentQueryOptions(auth));
+    return changes.map((change) => mapPetChange(change));
+  }
+
+  async undoChange(auth: AuthDto, id: string): Promise<void> {
+    // As `findOrFail`: a change to a pet this session does not see answers like one that does not exist.
+    const result = await this.petRepository.undoChange(auth.user.id, id, getHiddenContentQueryOptions(auth));
+    if (result.status === 'missing') {
+      throw new NotFoundException('Change not found');
+    }
+    if (result.status === 'blocked') {
+      throw new ConflictException('Undo the later change to this pet first');
+    }
+    if (result.assetIds.length > 0) {
+      await this.eventRepository.emit('AssetsChanged', { assetIds: result.assetIds });
+    }
   }
 
   // --------------------------------------------------------------- durable observations

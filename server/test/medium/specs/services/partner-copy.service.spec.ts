@@ -336,6 +336,40 @@ describe(PartnerCopyService.name, () => {
         expect(await ctx.get(SearchRepository).getEmbedding(copyId!)).toMatchObject({ embedding, producerModelKey });
       }
     });
+    it.each(['partner', 'library'] as const)(
+      'has a %s copy compared with its own library, once, though its source was compared with another (FL-2506)',
+      async (kind) => {
+        const { sut, ctx, origins } = setup();
+        const { user: alice } = await ctx.newUser();
+        const { user: bob } = await ctx.newUser();
+        await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+        const source = await newSourceAsset(ctx, alice.id);
+        const embedding = JSON.stringify(Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0)));
+        await db.insertInto('smart_search').values({ assetId: source.id, embedding }).execute();
+        await ctx.newJobStatus({ assetId: source.id, duplicatesDetectedAt: new Date() });
+        const copy = async () => {
+          if (kind === 'partner') {
+            return sut.copyAsset(source.id, bob.id, alice.id);
+          }
+          const added = await sut.copyToLibrary(source.id, bob.id);
+          return added.status === 'added' ? added.copyId : undefined;
+        };
+
+        const copyId = await copy();
+
+        const check = { name: JobName.AssetDetectDuplicates, data: { id: copyId } };
+        const { queue } = ctx.getMock(JobRepository);
+        await expect(origins.needsDuplicateCheck(copyId!)).resolves.toBe(true);
+        expect(queue.mock.calls.filter(([job]) => job.name === JobName.AssetDetectDuplicates)).toEqual([[check]]);
+
+        // a copy already compared is not compared again when its source is read again
+        await ctx.newJobStatus({ assetId: copyId!, duplicatesDetectedAt: new Date() });
+        queue.mockClear();
+        await copy();
+        expect(queue).not.toHaveBeenCalledWith(check);
+      },
+    );
+
     it('never renders a copy made before its source thumbnails: the source job hands them over (FL-1287)', async () => {
       const { sut, ctx, origins } = setup();
       const { user: alice } = await ctx.newUser();

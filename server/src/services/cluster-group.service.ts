@@ -60,6 +60,7 @@ export class ClusterGroupService extends BaseService {
       await this.eventRepository.emit('ClusterGroupRequest', {
         clusterGroupId,
         userId: targetUserId,
+        senderId: auth.user.id,
         senderName: auth.user.name,
       });
     }
