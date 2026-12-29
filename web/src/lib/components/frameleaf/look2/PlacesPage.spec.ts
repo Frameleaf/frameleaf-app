@@ -565,9 +565,13 @@ describe('the map in Frameleaf 2.0 (FL-2489)', () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
-  it('plays the stops the page asked for already, but asks again when those were given up', async () => {
+  it('plays the stops the page asked for already, but asks again when those were given up or are another trip’s', async () => {
     state.url = new URL('http://localhost/map?trip=trip-1');
-    const early = () => ({ stops: Promise.resolve(stops as never), request: new AbortController() });
+    const early = (id = 'trip-1') => ({
+      id,
+      stops: Promise.resolve(stops as never),
+      request: new AbortController(),
+    });
     const asked = sdkMock.getMemoryStops.mock.calls.length;
     const first = render(AtlasMap, { title: 'Map', early: early() });
     expect(await screen.findByText('Banff')).toBeInTheDocument();
@@ -576,9 +580,16 @@ describe('the map in Frameleaf 2.0 (FL-2489)', () => {
 
     const gone = early();
     gone.request.abort();
-    render(AtlasMap, { title: 'Map', early: gone });
+    const second = render(AtlasMap, { title: 'Map', early: gone });
     expect(await screen.findByText('Banff')).toBeInTheDocument();
     expect(sdkMock.getMemoryStops).toHaveBeenCalledTimes(asked + 1);
+    second.unmount();
+
+    // Back or Forward went on to another trip while the map's code was on its way.
+    render(AtlasMap, { title: 'Map', early: early('trip-before') });
+    expect(await screen.findByText('Banff')).toBeInTheDocument();
+    expect(sdkMock.getMemoryStops).toHaveBeenCalledTimes(asked + 2);
+    expect(sdkMock.getMemoryStops.mock.lastCall![0]).toEqual({ id: 'trip-1' });
   });
 
   it('is only the album on an album’s map', async () => {

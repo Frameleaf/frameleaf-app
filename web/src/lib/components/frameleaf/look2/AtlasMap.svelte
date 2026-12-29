@@ -1,7 +1,7 @@
 <script lang="ts" module>
   export type AtlasTrip = { id: string; title: string };
   /** The stops of the trip in the address, asked for by the page before this map's own code is here. */
-  export type EarlyStops = { stops: Promise<MemoryStopResponseDto[]>; request: AbortController };
+  export type EarlyStops = { id: string; stops: Promise<MemoryStopResponseDto[]>; request: AbortController };
 </script>
 
 <script lang="ts">
@@ -109,8 +109,8 @@
   export const playTrip = async ({ id, title: name }: AtlasTrip, asked?: EarlyStops) => {
     const mine = ++tripAsked;
     tripRequest?.abort();
-    // One given up meanwhile, as when the library was locked, is asked for again.
-    const known = asked?.request.signal.aborted ? undefined : asked;
+    // One given up meanwhile, as when the library was locked, is asked for again; so is another trip.
+    const known = asked?.id === id && !asked.request.signal.aborted ? asked : undefined;
     const request = (tripRequest = known?.request ?? new AbortController());
     try {
       const stops = await (known?.stops ?? getMemoryStops({ id }, { signal: request.signal }));

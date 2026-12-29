@@ -939,6 +939,7 @@ describe('2.0 looking in one place (FL-2484)', () => {
 
 describe('2.0 counting a search by filters alone (FL-2499)', () => {
   beforeEach(() => {
+    addMessages('dev', en);
     vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
     paletteCount.load = () => Promise.resolve({ total: 40, capped: false });
   });

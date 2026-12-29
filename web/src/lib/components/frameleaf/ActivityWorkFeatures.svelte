@@ -482,6 +482,7 @@
     .fw3-progress {
       grid-column: 2;
     }
+    .fw3-feature > :global(.fl-control),
     .fw3-end {
       grid-column: 3;
       grid-row: 1;
