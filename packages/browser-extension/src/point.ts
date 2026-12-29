@@ -9,7 +9,9 @@ export async function pointTo(find: () => HTMLElement | null | undefined) {
     block: 'center',
     behavior: still ? 'auto' : 'smooth',
   });
+  // a part that takes the keyboard itself keeps it, so the next Enter presses nothing
   const field =
+    '[tabindex="-1"], ' +
     'input:not(:disabled), select:not(:disabled), button:not(:disabled)';
   (node?.matches(field)
     ? node

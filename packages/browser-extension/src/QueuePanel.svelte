@@ -127,13 +127,14 @@
       return "attention";
     return item.state;
   }
-  /** What needs you first, then what is moving, then what is done. */
+  /**
+   * What needs you first, then what is moving, then what is done. A retry that happens by itself is
+   * still moving, as the toolbar badge counts it.
+   */
   function group(item: QueueItem) {
     if (["saved", "duplicate", "cancelled"].includes(item.state)) return "Done";
     if (item.cancelling) return "Saving";
-    return tone(item) === "attention" || scheduled(item)
-      ? "Needs You"
-      : "Saving";
+    return tone(item) === "attention" ? "Needs You" : "Saving";
   }
   const groups = $derived(
     ["Needs You", "Saving", "Done"]
@@ -154,8 +155,8 @@
       </div>{/if}
     <div class="queue-groups">
       {#each groups as { name, items: listed } (name)}
-        <section class="queue-group" aria-labelledby={`queue-${uid}-${name}`}>
-          <h3 id={`queue-${uid}-${name}`}>{name}</h3>
+        <section class="queue-group" aria-labelledby={`queue-${uid}-${name.replace(" ", "-")}`}>
+          <h3 id={`queue-${uid}-${name.replace(" ", "-")}`}>{name}</h3>
           <ul class="queue-list">
             {#each listed as item (item.id)}
               {@const link = receiptLink(origin, item)}

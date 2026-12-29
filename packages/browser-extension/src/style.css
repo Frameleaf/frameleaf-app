@@ -16,6 +16,24 @@
 :root:not(.dark) {
   color-scheme: light;
 }
+/* theme.ts sets the class once the page's script runs; until then a dark browser shows no light page. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark) {
+    color-scheme: dark;
+  }
+  :root:not(.dark),
+  :root:not(.dark) body {
+    background: #0b1115;
+  }
+  :root:not(.dark) body.popup {
+    background: #111a20;
+  }
+}
+/* The bar that stays at the bottom never covers what the keyboard is on. */
+html,
+.sheet-body {
+  scroll-padding-bottom: 92px;
+}
 *,
 *::before,
 *::after {
@@ -1447,5 +1465,22 @@ input[role="switch"]:checked:dir(rtl)::after {
   input[role="switch"],
   input[role="switch"]::after {
     transition: none;
+  }
+}
+
+/* Forced colors take backgrounds and shadows away: buttons get an edge, what is chosen its own colors. */
+@media (forced-colors: active) {
+  :is(button, .button):not(.link-button) {
+    border: 1px solid ButtonText;
+  }
+  button:is([aria-selected="true"], [aria-pressed="true"]),
+  li[aria-selected="true"] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  button:is([aria-selected="true"], [aria-pressed="true"]) :is(small, .icon) {
+    color: inherit;
   }
 }

@@ -384,6 +384,7 @@
     preview = null;
     previewing = false;
     wanted = false;
+    missing = null;
     if (message) error = message;
   }
   function setFollowToo(on: boolean) {
@@ -392,6 +393,7 @@
       return;
     }
     error = "";
+    missing = null;
     followToo = true;
     previewing = true;
     void creatorCheck.begin(() =>

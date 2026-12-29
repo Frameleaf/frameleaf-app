@@ -86,7 +86,8 @@
     } finally {
       working = false;
     }
-    // Sign out stays in view at the bottom; what went wrong is said above it, so go there
+    // Sign out stays in view at the bottom; what went wrong is said above it, so go there. The box takes the keyboard, never the button in it: a second Enter
+    // must not sign out of this browser only.
     if (error) void pointTo(() => problemBox);
   }
 </script>
@@ -175,7 +176,7 @@
       items still waiting.
     {/if}
   </p>
-  <div class="stack" hidden={!error} bind:this={problemBox}>
+  <div class="stack" hidden={!error} tabindex="-1" bind:this={problemBox}>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if stuck}
       <div class="sign-in-notice warn">

@@ -77,5 +77,7 @@ export default defineConfig({
       },
     },
   },
+  // the unit tests mount components: they need Svelte's browser build
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
   test: { include: ['src/**/*.spec.ts'], maxWorkers: 1 },
 });
