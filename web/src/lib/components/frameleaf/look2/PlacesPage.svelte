@@ -135,6 +135,10 @@
   const itemTotal = $derived(atlas.cities.reduce((sum, { count }) => sum + count, 0));
   const nothing = $derived(atlas.loaded && atlas.places.length === 0);
   const allFolded = $derived(countries.length > 0 && countries.every(({ id }) => $atlasView.folded.includes(id)));
+  const patch = (change: Partial<typeof $atlasView>) => atlasView.update((view) => ({ ...view, ...change }));
+  const isFolded = (id: string) => !searching && $atlasView.folded.includes(id);
+  const only = $derived($atlasView.only);
+  const wants = (kind: AtlasOnly) => only === 'all' || only === kind;
   /** How many of your places are on screen: only those are asked what they hold. */
   const yoursShown = $derived(
     opened || (!everyday && (!wants('yours') || isFolded('yours')))
@@ -155,8 +159,6 @@
       untrack(() => atlas.refresh());
     }
   });
-  const patch = (change: Partial<typeof $atlasView>) => atlasView.update((view) => ({ ...view, ...change }));
-  const isFolded = (id: string) => !searching && $atlasView.folded.includes(id);
   const fold = (id: string) =>
     patch({
       folded: $atlasView.folded.includes(id)
@@ -233,7 +235,9 @@
         title: $t('frameleaf_places_newest'),
         line: line(placeOf(newest), dayWords(newest.localDateTime)),
       },
-    ].filter((entry) => !!entry && !atlas.gone.has(entry.id));
+    ]
+      .filter((entry) => !!entry)
+      .filter(({ id }) => !atlas.gone.has(id));
   });
 
   /* ---- going places ---- */
@@ -406,8 +410,6 @@
   };
 
   /* ---- Advanced: the table ---- */
-  const only = $derived($atlasView.only);
-  const wants = (kind: AtlasOnly) => only === 'all' || only === kind;
   const filters = $derived<{ id: AtlasOnly; label: string }[]>([
     { id: 'all', label: $t('frameleaf_places_only_all') },
     { id: 'landmarks', label: $t('frameleaf_places_parks') },
