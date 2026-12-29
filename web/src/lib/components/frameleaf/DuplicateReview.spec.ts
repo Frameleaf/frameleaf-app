@@ -176,6 +176,21 @@ describe('DuplicateReview', () => {
     await waitFor(() => expect(screen.queryByText(en.frameleaf_duplicates_identical_badge)).toBeNull());
   });
 
+  it('warns before the choice that a copy is protected, on identical files too', () => {
+    renderReview([{ ...group('lake', ['a', 'b']), identical: true, reviewRequiredReasons: ['distinct-motion'] }]);
+    expect(screen.getByText(en.frameleaf_duplicates_identical_badge)).toBeInTheDocument();
+    expect(screen.getByText(en.frameleaf_duplicates_protected_content)).toBeInTheDocument();
+  });
+
+  it('warns when the copy being removed is edited, and stops once it is kept', async () => {
+    const lake = group('lake', ['a', 'b']);
+    lake.assets[1].isEdited = true;
+    renderReview([lake]);
+    expect(screen.getByText(en.frameleaf_duplicates_protected_content)).toBeInTheDocument();
+    await userEvent.keyboard('2');
+    await waitFor(() => expect(screen.queryByText(en.frameleaf_duplicates_protected_content)).toBeNull());
+  });
+
   it('never calls an undo that failed undone (FL-2089)', async () => {
     const batch = {
       operationId: 'op',

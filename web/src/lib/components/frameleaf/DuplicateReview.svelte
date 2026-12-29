@@ -698,6 +698,14 @@
         ? $t('frameleaf_duplicates_frames', { values: { count: group.assets.length } })
         : $t('frameleaf_duplicates_photos', { values: { count: group.assets.length } });
 
+  /** The server refuses to remove these copies: say so before the choice is sent. */
+  const removesProtected = $derived(
+    !!active &&
+      actionable &&
+      activeProgress?.state !== 'failed' &&
+      (!!active.reviewRequiredReasons?.length ||
+        (keeperIds.length > 0 && active.assets.some(({ id, isEdited }) => isEdited && !keeperIds.includes(id)))),
+  );
   const removedCount = $derived(active ? active.assets.length - keeperIds.length : 0);
   const keepLabel = $derived.by(() => {
     if (keeperIds.length === 0) {
@@ -905,7 +913,8 @@
                   <strong class="fl-dr-identical-badge">{$t('frameleaf_duplicates_identical_badge')}</strong>
                   {$t('frameleaf_duplicates_identical_body')}
                 </p>
-              {:else if active.reviewRequiredReasons?.length}
+              {/if}
+              {#if removesProtected}
                 <p class="fl-dr-access" role="status">{$t('frameleaf_duplicates_protected_content')}</p>
               {/if}
 

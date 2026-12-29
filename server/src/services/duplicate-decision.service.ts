@@ -38,6 +38,7 @@ import { TrashService } from 'src/services/trash.service.js';
 import { checkAccess } from 'src/utils/access.js';
 import { BulkOperationItem, bulkErrorMessage, classifyBulkError } from 'src/utils/bulk-operation.js';
 import {
+  DUPLICATE_DISPOSAL_REFUSALS,
   DuplicateGroupDecision,
   duplicateQualityReasons,
   duplicateStackPrimary,
@@ -112,6 +113,10 @@ const reviewSummaryOf = (ownerId: string, group: DuplicateReviewGroupDto, rulesK
 export const DuplicateDecisionReason = {
   /** The group's photos changed after the owner reviewed it: review it again. */
   Changed: 'frameleaf_bulk_reason_group_changed',
+  /** The kept copy is damaged or missing, and a healthy one would have been removed. */
+  DamagedKeeper: 'frameleaf_bulk_reason_group_damaged_keeper',
+  /** A removed copy has edits, or Live Photo motion no kept copy has. */
+  ProtectedCopy: 'frameleaf_bulk_reason_group_protected_copy',
   /** Something changed after the decision, so undoing it would overwrite a newer change. */
   UndoChanged: 'frameleaf_bulk_reason_group_undo_changed',
   /** A trashed copy has since been deleted permanently; the decision can no longer be undone. */
@@ -125,6 +130,12 @@ export const DuplicateDecisionReason = {
   NotFound: 'frameleaf_bulk_reason_not_found',
   Failed: 'frameleaf_bulk_reason_failed',
 } as const;
+
+/** The refusals another attempt cannot change: reported as skipped, so they get no automatic retry. */
+const DISPOSAL_REFUSAL_REASONS = new Map<string, string>([
+  [DUPLICATE_DISPOSAL_REFUSALS.damagedKeeper, DuplicateDecisionReason.DamagedKeeper],
+  [DUPLICATE_DISPOSAL_REFUSALS.protectedCopy, DuplicateDecisionReason.ProtectedCopy],
+]);
 
 type KeeperStates = Record<string, DuplicateKeeperState>;
 type DecisionState = { before?: KeeperStates; after?: KeeperStates; permanent?: boolean };
@@ -573,7 +584,9 @@ export class DuplicateDecisionService {
         return skipped(ids, DuplicateDecisionReason.LockedNote);
       }
       if (outcome) {
-        return failed(ids, outcome);
+        this.logger.warn(`Duplicate decision ${decision.id} was not applied: ${outcome}`);
+        const refusal = DISPOSAL_REFUSAL_REASONS.get(outcome);
+        return refusal ? skipped(ids, refusal) : failed(ids, outcome);
       }
     } catch (error) {
       this.logger.warn(`Duplicate decision ${decision.id} did not finish: ${bulkErrorMessage(error)}`);

@@ -4,6 +4,7 @@ import * as assetIdsDto from 'src/dtos/asset-ids.response.dto.js';
 import * as enumMod from 'src/enum.js';
 import * as duplicateServiceMod from 'src/services/duplicate.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
+import { DUPLICATE_DISPOSAL_REFUSALS } from 'src/utils/duplicate-review.js';
 import * as assetFactoryMod from 'test/factories/asset.factory.js';
 import * as authStubMod from 'test/fixtures/auth.stub.js';
 import * as mappersMod from 'test/mappers.js';
@@ -441,7 +442,11 @@ function runDuplicateServiceSpecs() {
         const result = await sut.resolve(authStub.admin, {
           groups: [{ duplicateId: 'group-1', keepAssetIds: [keeper.id], trashAssetIds: [disposable.id] }],
         });
-        expect(result[0]).toMatchObject({ success: false, error: BulkIdErrorReason.VALIDATION });
+        expect(result[0]).toMatchObject({
+          success: false,
+          error: BulkIdErrorReason.VALIDATION,
+          errorMessage: DUPLICATE_DISPOSAL_REFUSALS.protectedCopy,
+        });
         expect(mocks.asset.updateAll).not.toHaveBeenCalled();
         expect(mocks.album.addAssetIdsToAlbums).not.toHaveBeenCalled();
       },
@@ -468,7 +473,12 @@ function runDuplicateServiceSpecs() {
         ],
       });
       expect(results).toEqual([
-        expect.objectContaining({ id: 'group-1', success: false, error: BulkIdErrorReason.VALIDATION }),
+        expect.objectContaining({
+          id: 'group-1',
+          success: false,
+          error: BulkIdErrorReason.VALIDATION,
+          errorMessage: DUPLICATE_DISPOSAL_REFUSALS.damagedKeeper,
+        }),
         { id: 'group-2', success: true },
       ]);
       expect(mocks.asset.updateAll).not.toHaveBeenCalledWith([healthy.id], expect.anything());
