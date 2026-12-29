@@ -170581,6 +170581,14 @@
                 "minimum": -9007199254740991,
                 "type": "integer"
               },
+              "paymentTiming": {
+                "description": "When the client pays for an order; missing until the studio publishes a gallery that tells it",
+                "enum": [
+                  "before-editing",
+                  "after-approval"
+                ],
+                "type": "string"
+              },
               "selectionDeadline": {
                 "format": "date-time",
                 "nullable": true,
@@ -170596,6 +170604,12 @@
               },
               "terms": {
                 "type": "string"
+              },
+              "turnaroundDays": {
+                "description": "Days from the order to the finished photographs, 0 for none given; missing until the studio publishes a gallery that tells it",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
               }
             },
             "required": [
