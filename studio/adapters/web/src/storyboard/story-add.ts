@@ -6,6 +6,7 @@ import { importMediaLibraryService, resolveMediaUrl } from '@/features/preview/d
 import { buildDroppedMediaTimelineItem, getDroppedMediaDurationInFrames } from '@/features/preview/deps/timeline-utils'
 import { useProjectStore } from '@/features/projects/stores/project-store'
 import { addItem, addItemOnNewTrack } from '@/features/timeline/stores/actions/item-actions'
+import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { createClassicTrack, getTrackKind } from '@/features/timeline/utils/classic-tracks'
@@ -40,6 +41,22 @@ export const nextFilmIndex = (): number => {
   return at === -1 ? clips.length : at + 1
 }
 
+/** The open film: another one may be open by the time a file has been read. */
+const openFilm = () =>
+  `${useProjectStore.getState().currentProject?.id} ${useCompositionNavigationStore.getState().activeCompositionId}`
+
+const gone: StoryResult = { status: 'refused', reason: 'missing' }
+
+let adding: Promise<unknown> = Promise.resolve()
+
+/** One at a time, in the order asked for; what was meant for a film that is no longer open is not added. */
+export function inTurn<T>(add: (stillOpen: () => boolean) => Promise<T>): Promise<T> {
+  const film = openFilm()
+  const turn = adding.then(() => add(() => openFilm() === film))
+  adding = turn.catch(() => undefined)
+  return turn
+}
+
 const kindOf = (media: MediaMetadata) =>
   media.mimeType.startsWith('video/') ? 'video' : media.mimeType.startsWith('audio/') ? 'audio' : 'image'
 
@@ -70,16 +87,13 @@ const endOf = (items: readonly TimelineItem[]) =>
 
 /** Put project media into the film as one undo step, with its sound on a track of its own. */
 export async function addMediaToFilm(media: MediaMetadata, label: string, index: number): Promise<StoryResult> {
-  const planned = filmNow()
-  if (!planned.track) {
-    return { status: 'refused', reason: 'missing' }
-  }
-  const built = await itemOf(media, label, planned.track.id, 0)
+  const film = openFilm()
+  const built = await itemOf(media, label, '', 0)
   // The film may have changed while the file was read.
   const { items, tracks } = useItemsStore.getState()
   const { track, clips } = filmNow()
-  if (!track) {
-    return { status: 'refused', reason: 'missing' }
+  if (!track || openFilm() !== film) {
+    return gone
   }
   if (getEffectivelyLockedTrackIds(tracks).has(track.id)) {
     return { status: 'refused', reason: 'locked' }
@@ -106,7 +120,11 @@ export async function addMediaToFilm(media: MediaMetadata, label: string, index:
 
 /** Lay a song under the film from its start, or after the music already there, no longer than the film. */
 export async function addMusic(media: MediaMetadata, label: string): Promise<StoryResult> {
+  const film = openFilm()
   const built = await itemOf(media, label, '', 0)
+  if (openFilm() !== film) {
+    return gone
+  }
   const { items, tracks } = useItemsStore.getState()
   const { fps } = useTimelineSettingsStore.getState()
   const { clips } = filmNow()

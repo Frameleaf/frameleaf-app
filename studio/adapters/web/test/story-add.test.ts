@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { MediaMetadata } from '@/types/storage'
+import { useProjectStore } from '@/features/projects/stores/project-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
 import { useClipboardStore } from '@/shared/state/clipboard'
 import { useSelectionStore } from '@/shared/state/selection'
-import { addMediaToFilm, addMusic, addTitleOver, nextFilmIndex, pasteIntoFilm } from '../src/storyboard/story-add'
+import { addMediaToFilm, addMusic, addTitleOver, inTurn, nextFilmIndex, pasteIntoFilm } from '../src/storyboard/story-add'
 import { TRACKS, at, film, filmOrder, load, overlaps, steps } from './story-fixtures'
 
 /** What the storyboard adds goes into the film, or under it, as one undo step (FL-2495). */
@@ -50,6 +51,28 @@ describe('adding to the film', () => {
     expect(filmOrder()[0]).toBe('a')
     expect(filmOrder()).toHaveLength(2)
     expect(overlaps()).toEqual([])
+  })
+
+  it('adds nothing to another film opened while the file was read', async () => {
+    whileReading = () => useProjectStore.setState({ currentProject: { id: 'another' } as never })
+    const missing = { status: 'refused', reason: 'missing' }
+    expect(await addMediaToFilm(media('new', 'image/jpeg'), 'new', 0)).toEqual(missing)
+    useProjectStore.setState({ currentProject: null })
+    expect(await addMusic(media('tune', 'audio/mpeg'), 'tune')).toEqual(missing)
+    expect(items()).toHaveLength(7)
+    useProjectStore.setState({ currentProject: null })
+  })
+
+  it('adds one after another in the order asked for, whatever takes longest', async () => {
+    const add = (id: string, wait: number) =>
+      inTurn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, wait))
+        return addMediaToFilm(media(id, 'image/jpeg'), id, nextFilmIndex())
+      })
+    const failed = inTurn(() => Promise.reject(new Error('unreadable')))
+    await Promise.all([expect(failed).rejects.toThrow(), add('first', 20), add('second', 0)])
+    const added = filmOrder().slice(3)
+    expect(added.map((id) => items().find((item) => item.id === id)!.mediaId)).toEqual(['first', 'second'])
   })
 
   it('refuses a locked film and leaves it alone', async () => {

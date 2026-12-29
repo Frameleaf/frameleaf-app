@@ -60,7 +60,7 @@ import type { TimelineItem } from '@/types/timeline'
 import { Cards } from './cards'
 import { ToolPanel } from './panels'
 import { waitForBinMedia } from '../library-finder'
-import { addMediaToFilm, addMusic, addTitleOver, nextFilmIndex } from './story-add'
+import { addMediaToFilm, addMusic, addTitleOver, filmNow, inTurn, nextFilmIndex } from './story-add'
 import { reorderStoryClip } from './story-edit'
 import { reportStory } from './story-report'
 import { freezeAt, removeChosen, splitAt, useStoryShortcuts } from './story-shortcuts'
@@ -318,27 +318,35 @@ export function Storyboard({ project }: StudioLayoutProps) {
   }, [])
 
   const addMedia = useCallback(
-    async (mediaIds: string[], index: number) => {
-      let at = index
-      for (const id of mediaIds) {
-        try {
-          // A library picture dragged here is still on its way into the project.
-          const media = await waitForBinMedia(id)
-          if (media.mimeType.startsWith('audio/')) {
-            await addMusic(media, media.fileName)
-            continue
-          }
-          const result = await addMediaToFilm(media, media.fileName, at)
-          if (!reportStory(result)) {
-            if (result.status === 'refused' && result.reason === 'missing') toast.error(text('storyAddFailed'))
+    (mediaIds: string[], index?: number) => {
+      // Dropped between two cards: the place is after the first of them, wherever it is by then.
+      const before = index === undefined ? null : (filmNow().clips[index - 1]?.id ?? null)
+      return inTurn(async (stillOpen) => {
+        const { clips: now } = filmNow()
+        const after = now.findIndex((entry) => entry.id === before)
+        let at = index === undefined ? nextFilmIndex() : after === -1 ? Math.min(index, now.length) : after + 1
+        for (const id of mediaIds) {
+          try {
+            // A library picture dragged here is still on its way into the project.
+            const media = await waitForBinMedia(id)
+            if (!stillOpen()) return
+            if (media.mimeType.startsWith('audio/')) {
+              await addMusic(media, media.fileName)
+              continue
+            }
+            const result = await addMediaToFilm(media, media.fileName, at)
+            if (!stillOpen()) return
+            if (!reportStory(result)) {
+              if (result.status === 'refused' && result.reason === 'missing') toast.error(text('storyAddFailed'))
+              return
+            }
+            at += 1
+          } catch {
+            if (stillOpen()) toast.error(text('storyAddFailed'))
             return
           }
-          at += 1
-        } catch {
-          toast.error(text('storyAddFailed'))
-          return
         }
-      }
+      })
     },
     [text],
   )
@@ -471,7 +479,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
                 join={join}
                 inside={clip !== null && within(clip)}
                 onSplit={() => clip && split(clip)}
-                onAddMedia={(ids) => addMedia(ids, nextFilmIndex())}
+                onAddMedia={(ids) => addMedia(ids)}
                 onClose={() => openTool(null)}
               />
             </div>
