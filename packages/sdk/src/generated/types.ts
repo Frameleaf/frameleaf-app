@@ -20980,14 +20980,14 @@ export type PhotographyGalleryDto = {
     collectionPrice: number | null;
     currency: string;
     includedCount: number;
-    /** When the client pays for an order */
-    paymentTiming: PaymentTiming;
+    /** When the client pays for an order; missing until the studio publishes a gallery that tells it */
+    paymentTiming?: PaymentTiming;
     selectionDeadline: string | null;
     /** The most photographs this client may choose; null for no limit */
     selectionLimit: number | null;
     terms: string;
-    /** Days from the order to the finished photographs; 0 when the studio gives none */
-    turnaroundDays: number;
+    /** Days from the order to the finished photographs, 0 for none given; missing until the studio publishes a gallery that tells it */
+    turnaroundDays?: number;
   };
   publication: {
     completed: number;
