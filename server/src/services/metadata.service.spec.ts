@@ -699,6 +699,7 @@ describe('MetadataService', () => {
         mocks.asset.upsertExif.mockImplementation(async () => {
           exifStarted.resolve();
           await writes.promise;
+          return true;
         });
         mocks.person.getDistinctNames.mockImplementation(async () => {
           facesStarted.resolve();
@@ -1544,7 +1545,7 @@ describe('MetadataService', () => {
       mocks.asset.getForMetadataExtractionTags.mockImplementation(() => Promise.resolve(stored));
       mocks.asset.upsertExif.mockImplementation(() => {
         stored = { ...stored, tags: ['Kept'], updateId: '00000000-0000-0000-0000-000000000002' };
-        return Promise.resolve();
+        return Promise.resolve(true);
       });
       mockReadTags({ TagsList: ['Kept'] });
       mocks.tag.upsertValue.mockResolvedValue(tagStub.parentUpsert);
@@ -1554,6 +1555,21 @@ describe('MetadataService', () => {
       expect(mocks.tag.removeAssetTagValues).toHaveBeenCalledWith(asset.id, asset.ownerId, ['Parent/Child']);
       expect(mocks.tag.upsertAssetIds).toHaveBeenCalledWith([{ tagId: tagStub.parentUpsert.id, assetId: asset.id }]);
       expect(mocks.tag.replaceAssetTags).not.toHaveBeenCalled();
+    });
+
+    it('does not record a photo as scanned when its details changed meanwhile (FL-2502)', async () => {
+      const asset = AssetFactory.create();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.asset.upsertExif.mockResolvedValue(false);
+      mockReadTags({ TagsList: ['Kept'] });
+
+      await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
+        'were changed while its file was read',
+      );
+
+      expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
+      expect(mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetMetadataExtracted', expect.anything());
     });
 
     it('should keep a tag added while the file was read', async () => {

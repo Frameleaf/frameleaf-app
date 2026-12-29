@@ -215,10 +215,12 @@ describe(MetadataService.name, () => {
         });
         const publishIntake = await stageExtraction();
 
-        const orderedPublications = intakeFirst ? [publishIntake, publishUpload] : [publishUpload, publishIntake];
-        for (const publish of orderedPublications) {
-          await publish();
-        }
+        const [first, second] = intakeFirst ? [publishIntake, publishUpload] : [publishUpload, publishIntake];
+        await first();
+        // FL-2502: the row changed since the second scan read it, so nothing of that scan is kept and it runs again
+        await expect(second()).rejects.toThrow('were changed while its file was read');
+        const publishAgain = await stageExtraction();
+        await publishAgain();
 
         await expect(
           ctx.database
@@ -273,7 +275,10 @@ describe(MetadataService.name, () => {
           onTestFinished(() => readSpy.mockRestore());
         }
 
-        await sut.handleMetadataExtraction({ id: asset.id });
+        const scan = sut.handleMetadataExtraction({ id: asset.id });
+        await (['edit', 'clear', 'unlock'].includes(mode)
+          ? expect(scan).rejects.toThrow('were changed while its file was read')
+          : scan);
 
         await expect(
           ctx.database
@@ -427,7 +432,9 @@ describe(MetadataService.name, () => {
         });
 
         try {
-          await sut.handleMetadataExtraction({ id: asset.id });
+          await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
+            'were changed while its file was read',
+          );
         } finally {
           readSpy.mockRestore();
         }
@@ -496,7 +503,9 @@ describe(MetadataService.name, () => {
       });
 
       try {
-        await sut.handleMetadataExtraction({ id: asset.id });
+        await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
+          'were changed while its file was read',
+        );
       } finally {
         fetchSpy.mockRestore();
       }

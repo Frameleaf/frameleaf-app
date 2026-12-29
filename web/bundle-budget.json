@@ -32,7 +32,7 @@
     "/(user)/photography/develop": 727627,
     "/(user)/photos/[[assetId=id]]": 961505,
     "/(user)/places": 701865,
-    "/(user)/prints": 702465,
+    "/(user)/prints": 716582,
     "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 908371,
     "/(user)/raw-support": 690707,
     "/(user)/recently-added/[[assetId=id]]": 954352,
@@ -1169,6 +1169,17 @@
       "removed": 0,
       "routes": {
         "/auth/login": 10584
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 14117,
+      "date": "2026-12-29",
+      "raised": 1,
+      "reason": "FL-2502: the name of a background job was added to the words Prints loads up front, and the page had no room left; the same limit as FL-2490 sets",
+      "removed": 0,
+      "routes": {
+        "/(user)/prints": 14117
       }
     },
     {

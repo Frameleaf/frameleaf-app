@@ -87,9 +87,14 @@ it.each([false, true])(
       });
     }
     try {
-      await db
-        .transaction()
-        .execute((tx) => publicationTransaction.run(tx, () => sut.handleMetadataExtraction({ id: asset.id })));
+      const scan = () =>
+        db
+          .transaction()
+          .execute((tx) => publicationTransaction.run(tx, () => sut.handleMetadataExtraction({ id: asset.id })));
+      if (lateEdit) {
+        await expect(scan()).rejects.toThrow('were changed while its file was read');
+      }
+      await scan();
       await expect(
         db
           .selectFrom('asset')

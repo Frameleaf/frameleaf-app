@@ -440,12 +440,16 @@ describe('Content credentials service integration (FL-804)', () => {
                   id: 'asset-1',
                   originalPath: fixture('no-credentials.jpg'),
                   checksum: Buffer.from('1'),
+                  scannedAt: '2026-10-01',
                   sidecarPath: null,
+                  attempts: 0,
                   isAway: false,
                 },
               ],
         ),
       );
+      // paused as well: a paused server is not woken by day
+      mocks.job.isPaused.mockResolvedValue(delay !== null);
       mocks.assetJob.saveCameraDetails.mockResolvedValue();
       mocks.metadata.readTags.mockResolvedValue({ Flash: 'Fired' });
       vi.useFakeTimers();

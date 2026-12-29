@@ -18,6 +18,7 @@ import {
   QueueName,
 } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { publicationTransaction } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -160,6 +161,37 @@ const newOldPhoto = async (
   return { id: created.id, path };
 };
 
+/** A normal scan as the queue runs it: it reads now, and `publish` writes later, all or nothing. */
+const startScan = async ({ sut }: Harness, assetId: string) => {
+  const execution = {
+    signal: new AbortController().signal,
+    progress: vi.fn(),
+    progressUnits: 0,
+    adoptions: [],
+    followups: [],
+  } as unknown as QueueExecution;
+  await queueExecution.run(execution, () => sut.handleMetadataExtraction({ id: assetId }));
+  return () =>
+    database.transaction().execute((tx) =>
+      publicationTransaction.run(tx, () =>
+        queueExecution.run(execution, async () => {
+          for (const adopt of execution.adoptions) {
+            await adopt(tx as never);
+          }
+        }),
+      ),
+    );
+};
+
+const scannedAt = async (assetId: string) => {
+  const row = await database
+    .selectFrom('asset_job_status')
+    .select('metadataExtractedAt')
+    .where('assetId', '=', assetId)
+    .executeTakeFirstOrThrow();
+  return row.metadataExtractedAt?.toISOString();
+};
+
 const exifOf = (assetId: string) =>
   database.selectFrom('asset_exif').selectAll().where('assetId', '=', assetId).executeTakeFirstOrThrow();
 const nextNight = () =>
@@ -297,7 +329,7 @@ describe('camera details an older scan left out (FL-2502)', () => {
     expect(await exifOf(two.id)).toMatchObject({ flash: null });
     expect(harness.jobs.queue).toHaveBeenCalledExactlyOnceWith({
       name: JobName.ContentCredentialsBackfill,
-      data: { cameraDetails: true, delay: 300_000 },
+      data: { cameraDetails: true, delay: 1_800_000 },
     });
 
     harness.jobs.isPaused.mockResolvedValue(false);
@@ -358,6 +390,44 @@ describe('camera details an older scan left out (FL-2502)', () => {
       expect(await exifOf(photo.id)).toMatchObject({ ...PLACE_DETAILS, software: 'Kept' });
     });
 
+    it('are negative below sea level', async () => {
+      const harness = setup();
+      const file = join(directory, 'below.jpg');
+      await copyFile(tagged, file);
+      await harness.ctx
+        .get(MetadataRepository)
+        .writeTags(file, { GPSAltitude: 430, GPSAltitudeRef: 'Below Sea Level' } as unknown as SidecarTags);
+      const photo = await newOldPhoto(harness, { file });
+
+      await harness.run();
+
+      expect(await exifOf(photo.id)).toMatchObject({ altitude: -430 });
+    });
+
+    it.each([
+      ['a file without a position', false, 'the photo is there', {}, { altitude: 200, imageDirection: 90 }],
+      ['a file from elsewhere', true, 'the photo is there', {}, { altitude: 200, imageDirection: 90 }],
+      ['a file from elsewhere', true, 'the photo was moved', { latitude: LATITUDE, longitude: LONGITUDE }, nowhere],
+    ])('come from a sidecar with its own position: %s (%s), %s', async (_file, hasPosition, _place, exif, expected) => {
+      const harness = setup();
+      const photo = await newOldPhoto(harness, {
+        file: hasPosition ? tagged : plain,
+        exif: { ...locked, latitude: 48.85, longitude: 2.35, ...exif },
+      });
+      const sidecar = `${photo.path}.xmp`;
+      await harness.ctx.get(MetadataRepository).writeTags(sidecar, {
+        GPSLatitude: 48.85,
+        GPSLongitude: 2.35,
+        GPSAltitude: 200,
+        GPSImgDirection: 90,
+      });
+      await harness.ctx.newAssetFile({ assetId: photo.id, type: AssetFileType.Sidecar, path: sidecar });
+
+      await harness.run();
+
+      expect(await exifOf(photo.id)).toMatchObject(expected);
+    });
+
     it('stay empty when the photo is moved while its file is read', async () => {
       const harness = setup();
       const photo = await newOldPhoto(harness);
@@ -371,7 +441,7 @@ describe('camera details an older scan left out (FL-2502)', () => {
       expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...nowhere, latitude: 1, longitude: 2 });
     });
 
-    it('stay empty for a file without a position that was given one by hand', async () => {
+    it('are filled in without a position only while the photo has none either', async () => {
       const harness = setup();
       const file = join(directory, 'altitude-only.jpg');
       await copyFile(plain, file);
@@ -401,12 +471,150 @@ describe('camera details an older scan left out (FL-2502)', () => {
     await harness.run();
 
     expect(await exifOf(photo.id)).toMatchObject({ flash: null, altitude: null });
+    // not done: read again another night
+    expect(await markers()).toEqual([{ assetId: photo.id, attempts: 0, lastError: 'changed' }]);
+    harness.readTags.mockImplementation(harness.read);
+    await nextNight();
+    await harness.run();
+    expect(await exifOf(photo.id)).toMatchObject(CAMERA_DETAILS);
+    expect(await markers()).toEqual([]);
+  });
+
+  it('uses up no try for a file that was replaced while it could not be read', async () => {
+    const harness = setup();
+    const photo = await newOldPhoto(harness);
+    harness.readTags.mockImplementation(async () => {
+      await database
+        .updateTable('asset')
+        .set({ checksum: Buffer.from('another') })
+        .where('id', '=', photo.id)
+        .execute();
+      throw new Error('File format error');
+    });
+
+    await harness.run();
+
+    expect(await markers()).toEqual([{ assetId: photo.id, attempts: 0, lastError: 'changed' }]);
+  });
+
+  it('saves nothing when it is stopped during the last read', async () => {
+    const harness = setup();
+    const photo = await newOldPhoto(harness);
+    const save = vi.spyOn(harness.ctx.get(AssetJobRepository), 'saveCameraDetails');
+    const server = new AbortController();
+    harness.readTags.mockImplementation((...args) => {
+      server.abort(new Error('Worker stopped'));
+      return harness.read(...args);
+    });
+    const execution = { signal: server.signal, progress: vi.fn(), progressUnits: 0 } as unknown as QueueExecution;
+
+    await expect(queueExecution.run(execution, harness.run)).rejects.toThrow('Worker stopped');
+
+    expect(save).not.toHaveBeenCalled();
+    expect(await exifOf(photo.id)).toMatchObject({ flash: null });
+  });
+
+  it('writes what it read when the storage template moved the file meanwhile', async () => {
+    const harness = setup();
+    const photo = await newOldPhoto(harness);
+    harness.readTags.mockImplementation(async (...args) => {
+      const tags = await harness.read(...args);
+      await database
+        .updateTable('asset')
+        .set({ originalPath: '/library/2026/moved.jpg' })
+        .where('id', '=', photo.id)
+        .execute();
+      return tags;
+    });
+
+    await harness.run();
+
+    expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...PLACE_DETAILS });
+    expect(await markers()).toEqual([]);
+  });
+
+  describe('beside a normal scan of the same photo', () => {
+    it('keeps what the scan wrote when the scan ends first', async () => {
+      const harness = setup();
+      const photo = await newOldPhoto(harness, { asset: { isExternal: true } });
+      const changed = join(directory, 'changed.jpg');
+      await copyFile(plain, changed);
+      await harness.ctx.get(MetadataRepository).writeTags(changed, { Software: 'New' });
+      harness.readTags.mockImplementation(async (...args) => {
+        const tags = await harness.read(...args);
+        if (args[1]?.embeddedTracks === false) {
+          await copyFile(changed, photo.path);
+          const publish = await startScan(harness, photo.id);
+          await publish();
+        }
+        return tags;
+      });
+
+      await harness.run();
+
+      expect(await exifOf(photo.id)).toMatchObject({ software: 'New', flash: null, lensMake: null, altitude: null });
+      expect(await markers()).toEqual([{ assetId: photo.id, attempts: 0, lastError: 'changed' }]);
+      // the scan has read all there is, so no later night opens the file again
+      harness.readTags.mockClear();
+      await nextNight();
+      await harness.run();
+      expect(harness.readTags).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the pass', (harness: Harness) => harness.run()],
+      [
+        'a person',
+        (harness: Harness, id: string) =>
+          harness.ctx.get(AssetRepository).updateAllExif([id], { description: 'Edited' }),
+      ],
+    ])('has the scan done again when %s wrote first', async (_name, write) => {
+      const harness = setup();
+      const photo = await newOldPhoto(harness);
+      const before = await scannedAt(photo.id);
+      const publish = await startScan(harness, photo.id);
+      await write(harness, photo.id);
+      const written = await exifOf(photo.id);
+
+      // the queue tries a scan that failed once more
+      await expect(publish()).rejects.toThrow('were changed while its file was read');
+      expect(await exifOf(photo.id)).toEqual(written);
+      expect(await scannedAt(photo.id)).toBe(before);
+
+      const again = await startScan(harness, photo.id);
+      await again();
+      expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...PLACE_DETAILS, exifImageWidth: 8 });
+      expect(await scannedAt(photo.id)).not.toBe(before);
+    });
+  });
+
+  it('fills in everything once when two runs overlap', async () => {
+    const first = setup();
+    const second = setup();
+    const photos = [];
+    for (let n = 1; n <= 6; n++) {
+      photos.push(await newOldPhoto(first, { asset: { id: id(n) } }));
+    }
+
+    await expect(Promise.all([first.run(), second.run()])).resolves.toEqual([JobStatus.Success, JobStatus.Success]);
+
+    for (const photo of photos) {
+      expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...PLACE_DETAILS });
+    }
+    expect(await markers()).toEqual([]);
+    await first.sut.onNightlyCameraDetails();
+    expect(first.jobs.queue).not.toHaveBeenCalled();
   });
 
   it('leaves an encrypted Locked item closed, and reads it once it has left Locked', async () => {
     const harness = setup();
     const photo = await newOldPhoto(harness, { file: null });
     await writeFile(photo.path, Buffer.concat([Buffer.from('FLLK'), Buffer.alloc(200)]));
+    // only its sidecar is still encrypted
+    const sealed = await newOldPhoto(harness);
+    const sidecar = `${sealed.path}.xmp`;
+    await copyFile(photo.path, sidecar);
+    await harness.ctx.newAssetFile({ assetId: sealed.id, type: AssetFileType.Sidecar, path: sidecar });
     await database
       .insertInto('asset_lock')
       .values({ assetId: photo.id, reason: AssetLockReason.Marked, lockedBy: null })
@@ -417,7 +625,17 @@ describe('camera details an older scan left out (FL-2502)', () => {
     await harness.run();
     expect(harness.readTags).not.toHaveBeenCalled();
     expect(await exifOf(photo.id)).toMatchObject({ flash: null, altitude: null });
+    expect(await exifOf(sealed.id)).toMatchObject({ flash: null, altitude: null });
+    expect(await markers()).toEqual(
+      expect.arrayContaining([
+        { assetId: photo.id, attempts: 0, lastError: 'away' },
+        { assetId: sealed.id, attempts: 0, lastError: 'away' },
+      ]),
+    );
 
+    await rm(sidecar);
+    await harness.ctx.get(MetadataRepository).writeTags(sidecar, { Rating: 3 });
+    await nextNight();
     await database.deleteFrom('asset_lock').where('assetId', '=', photo.id).execute();
     await copyFile(tagged, photo.path);
     await harness.run();
@@ -447,7 +665,9 @@ describe('camera details an older scan left out (FL-2502)', () => {
 
     expect(await harness.run()).toBe(JobStatus.Success);
 
-    for (const photo of [badSidecar, raw, last]) {
+    // what the sidecar says goes before the file, so the photo waits for it
+    expect(await exifOf(badSidecar.id)).toMatchObject({ flash: null, altitude: null });
+    for (const photo of [raw, last]) {
       expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...PLACE_DETAILS });
     }
     expect(await markers()).toEqual([
@@ -455,9 +675,10 @@ describe('camera details an older scan left out (FL-2502)', () => {
       { assetId: trashed.id, attempts: 0, lastError: 'away' },
       { assetId: missing.id, attempts: 0, lastError: 'away' },
       { assetId: damaged.id, attempts: 1, lastError: 'unreadable' },
+      { assetId: badSidecar.id, attempts: 1, lastError: 'unreadable' },
     ]);
 
-    // back the next night; the damaged file is given up after three
+    // back the next night; after three, the damaged file is given up and a broken sidecar passed over
     await database.updateTable('asset').set({ isOffline: false, deletedAt: null }).execute();
     await copyFile(tagged, missing.path);
     harness.readTags.mockClear();
@@ -465,10 +686,10 @@ describe('camera details an older scan left out (FL-2502)', () => {
       await nextNight();
       await harness.run();
     }
-    for (const photo of [offline, trashed, missing]) {
+    for (const photo of [offline, trashed, missing, badSidecar]) {
       expect(await exifOf(photo.id)).toMatchObject({ ...CAMERA_DETAILS, ...PLACE_DETAILS });
     }
-    expect(harness.readTags).toHaveBeenCalledTimes(3 + 2);
+    expect(harness.readTags).toHaveBeenCalledTimes(3 + 2 + 2 * 2);
     expect(await markers()).toEqual([{ assetId: damaged.id, attempts: 3, lastError: 'unreadable' }]);
     await harness.sut.onNightlyCameraDetails();
     expect(harness.jobs.queue).not.toHaveBeenCalled();

@@ -128,11 +128,12 @@ const withOptionalAvUpserts = (
   return query;
 };
 
+/** Returns whether the row was written: with `expectedUpdateId`, not when it was changed since that revision was read. */
 export const executeUpsertExif = async (
   db: Kysely<DB>,
   { exif, audio, video, keyframes, lockedPropertiesBehavior, expectedUpdateId, cameraEvidence }: UpsertExifOptions,
   kysely?: Transaction<DB>,
-): Promise<void> => {
+): Promise<boolean> => {
   const root: Kysely<DB> = kysely ?? db;
   await lockAssetRowsForExif(root, [exif.assetId!]);
   const query = withOptionalAvUpserts(root, { audio, video, keyframes });
@@ -246,32 +247,38 @@ export const executeUpsertExif = async (
         : [];
 
   if (cameraEvidence === undefined) {
-    await buildExifQuery(query).execute();
+    const written = await buildExifQuery(query).returning('assetId').executeTakeFirst();
     if (exif.assetId && settledDateLocks.length > 0) {
       await settleUndoneDateLocks(root, [exif.assetId], settledDateLocks);
     }
-    return;
+    return !!written;
   }
 
-  await query
+  const written = await query
     .with('camera_exif', (qb) => buildExifQuery(qb).returning(['assetId', 'lockedProperties']))
-    .insertInto('asset_metadata')
-    .columns(['assetId', 'key', 'value'])
-    .expression((eb) =>
-      eb
-        .selectFrom('camera_exif')
-        .select([
-          'assetId',
-          sql<string>`'camera-identification'`.as('key'),
-          sql<Record<string, unknown>>`${cameraEvidence}::jsonb`.as('value'),
-        ])
-        .where(sql<boolean>`not coalesce("lockedProperties" && array['make', 'model']::varchar[], false)`),
+    .with('camera_evidence', (qb) =>
+      qb
+        .insertInto('asset_metadata')
+        .columns(['assetId', 'key', 'value'])
+        .expression((eb) =>
+          eb
+            .selectFrom('camera_exif')
+            .select([
+              'assetId',
+              sql<string>`'camera-identification'`.as('key'),
+              sql<Record<string, unknown>>`${cameraEvidence}::jsonb`.as('value'),
+            ])
+            .where(sql<boolean>`not coalesce("lockedProperties" && array['make', 'model']::varchar[], false)`),
+        )
+        .onConflict((oc) => oc.columns(['assetId', 'key']).doUpdateSet((eb) => ({ value: eb.ref('excluded.value') }))),
     )
-    .onConflict((oc) => oc.columns(['assetId', 'key']).doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
-    .execute();
+    .selectFrom('camera_exif')
+    .select('assetId')
+    .executeTakeFirst();
   if (exif.assetId && settledDateLocks.length > 0) {
     await settleUndoneDateLocks(root, [exif.assetId], settledDateLocks);
   }
+  return !!written;
 };
 
 export const executeUpdateAllExif = async (
