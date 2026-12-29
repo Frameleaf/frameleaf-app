@@ -7,7 +7,7 @@
   import { mdiCloudOffOutline, mdiCloudOutline, mdiLinkVariant } from '@mdi/js';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Informative, not a sales pitch: why ordering needs the server linked, and that it costs nothing. FL-2347: a link

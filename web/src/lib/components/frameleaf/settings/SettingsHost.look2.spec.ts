@@ -202,6 +202,19 @@ describe('Settings in Frameleaf 2.0', () => {
   );
 
   it.each(VIEWS)(
+    'shows Trash in the 2.0 look beside the library, without the Settings sidebar, in %s',
+    async (view) => {
+      await open('/user-settings?area=trash&section=contents', { view });
+      expect(await screen.findByRole('heading', { level: 1, name: 'Own Contents' })).toBeInTheDocument();
+      expect(document.querySelector('#setting-contents')).not.toBeNull();
+      // Whose Trash it is stays on the page; the library's own sidebar and search take the place of the Settings ones.
+      expect(screen.getByText(en.frameleaf_cc_scope_applies_account)).toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Settings navigation' })).toBeNull();
+      expect(document.querySelector('.cc-context-bar')).toBeNull();
+    },
+  );
+
+  it.each(VIEWS)(
     'finds every settings page by search in %s',
     async (view) => {
       await open('/user-settings', { view });

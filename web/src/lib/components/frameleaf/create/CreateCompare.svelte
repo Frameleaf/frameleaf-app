@@ -6,7 +6,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeftRight, mdiEyeOutline } from '@mdi/js';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { beforeSrc, after }: { beforeSrc: string; after: Snippet } = $props();
 

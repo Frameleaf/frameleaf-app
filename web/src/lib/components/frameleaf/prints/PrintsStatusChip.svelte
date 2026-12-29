@@ -1,6 +1,6 @@
 <script lang="ts">
   import { knownStatus } from '$lib/frameleaf/prints/prints';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { status }: { status: string } = $props();
   const known = $derived(knownStatus(status));

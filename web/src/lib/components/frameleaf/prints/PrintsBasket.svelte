@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -17,7 +18,7 @@
   import { AssetMediaSize } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertOutline, mdiCartOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** The basket (mock `Basket`): kept in this browser until checkout; prices are the server's quote. */
   let {
@@ -186,7 +187,7 @@
     </div>
     <aside class="pb-side" aria-label={$t('frameleaf_prints_basket_total')}>
       <div class="pb-card">
-        <h2>{$t('frameleaf_prints_summary')}</h2>
+        <h2>{$headingName($t('frameleaf_prints_summary'))}</h2>
         <dl class="pb-sums">
           <div>
             <dt>{$t('frameleaf_prints_subtotal')}</dt>

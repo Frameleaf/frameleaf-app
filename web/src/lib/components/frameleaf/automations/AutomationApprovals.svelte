@@ -5,6 +5,7 @@
    * whole group. A group shows its first eight photos until "Show all". An answered photo leaves the list
    * (the page drops it through `onAnswered`); an emptied group, and then the section, goes with it.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { givesUpIn, type ApprovalGroup } from '$lib/frameleaf/automations';
   import { Route } from '$lib/route';
@@ -12,7 +13,8 @@
   import { answerWorkflowApproval, AssetMediaSize, WorkflowApprovalAnswer } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiAccountQuestionOutline } from '@mdi/js';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
 
   const SHOWN = 8;
@@ -59,7 +61,8 @@
 <section class="approvals" aria-labelledby="automations-approvals">
   <div>
     <h2 id="automations-approvals">
-      {$t('automation_approvals_title')} <span class="count">{total.toLocaleString($locale ?? undefined)}</span>
+      {$headingName($t('automation_approvals_title'))}
+      <span class="count">{total.toLocaleString($locale ?? undefined)}</span>
     </h2>
     <p class="au-muted">{$t('automation_approvals_help')}</p>
   </div>

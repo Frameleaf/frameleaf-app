@@ -12,9 +12,10 @@
   let {
     assetId,
     title,
+    over,
     line,
     children,
-  }: { assetId: string | null | undefined; title: string; line?: string; children?: Snippet } = $props();
+  }: { assetId: string | null | undefined; title: string; over?: string; line?: string; children?: Snippet } = $props();
 
   let head = $state<HTMLElement>();
   let art = $state<HTMLElement>();
@@ -46,6 +47,7 @@
 </script>
 
 <div class="fl2-cover-title" class:has-picture={!!assetId} bind:this={head}>
+  {#if over}<p class="fl2-cover-over">{over}</p>{/if}
   <h1>{title}</h1>
   {#if line}<p>{line}</p>{/if}
   {@render children?.()}

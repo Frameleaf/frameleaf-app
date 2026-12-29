@@ -4,7 +4,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Finds a delivery address while it is typed (Google Maps, asked by Frameleaf Cloud). The fields below stay

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tagColorLabel } from '$lib/components/frameleaf/tags/tag-messages';
   import { TAG_COLORS, type TagColorId } from '$lib/frameleaf/tag-tree';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The eight tag colours as one radio group. Arrow keys, Home and End move between the colours and

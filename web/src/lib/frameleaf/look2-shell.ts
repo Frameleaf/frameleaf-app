@@ -6,6 +6,7 @@ import '$lib/frameleaf/look2-library.css';
 import '$lib/frameleaf/look2-people.css';
 import '$lib/frameleaf/look2-sharing.css';
 import '$lib/frameleaf/look2-shell.css';
+import '$lib/frameleaf/look2-tools.css';
 import '$lib/frameleaf/look2-viewer.css';
 
 export { default as AllFilters } from '$lib/components/frameleaf/look2/AllFilters.svelte';

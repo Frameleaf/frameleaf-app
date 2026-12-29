@@ -7,6 +7,7 @@
    * stars and Locked photos are never offered (the server leaves them out). Trash keeps everything 30 days and
    * nothing is removed from a phone.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import TidyFailed from '$lib/components/frameleaf/tidy/TidyFailed.svelte';
@@ -56,7 +57,7 @@
   } from '@mdi/js';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { DateTime } from 'luxon';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { lane }: { lane: TidyLaneId } = $props();
 
@@ -229,7 +230,7 @@
   const thumb = (id: string) => getAssetMediaUrl({ id, size: AssetMediaSize.Thumbnail });
 </script>
 
-<div class="lane">
+<div class="lane fl2-page">
   <header class="head">
     <a class="back" href={Route.tidy()}>
       <Icon icon={mdiChevronLeft} size="18" aria-hidden />
@@ -238,7 +239,7 @@
     <div class="title">
       <span class="icon"><Icon icon={TIDY_ICONS[lane]} size="22" aria-hidden /></span>
       <div>
-        <h1>{name}</h1>
+        <h1>{$headingName(name)}</h1>
         <p>{$t(pileWhat(lane))}</p>
       </div>
     </div>

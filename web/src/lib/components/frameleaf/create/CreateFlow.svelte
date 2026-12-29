@@ -8,6 +8,7 @@
    * Every price is the server's: the estimate's `perResult` while choosing, and what the finished job says was taken.
    * Each way it can end says plainly whether money was taken (the mock's money table).
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import './create.css';
   import { goto } from '$app/navigation';
   import CloudJobDialog, { type FixedPrice } from '$lib/components/frameleaf/cloud/CloudJobDialog.svelte';
@@ -98,7 +99,8 @@
     mdiWifiOff,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
   import CreateCompare from './CreateCompare.svelte';
   import CreateLooks from './CreateLooks.svelte';
   import CreateMotion from './CreateMotion.svelte';
@@ -717,7 +719,7 @@
         <div class="crt-panel-scroll">
           {#if kind === 'animate'}
             <section class="crt-section">
-              <h3>{$t('frameleaf_create_movement')}</h3>
+              <h3>{$headingName($t('frameleaf_create_movement'))}</h3>
               <div class="crt-tiles" role="radiogroup" aria-label={$t('frameleaf_create_movement')}>
                 {#each CREATE_MOVEMENTS as item (item)}
                   <button
@@ -735,7 +737,7 @@
               <p class="crt-help">{$t(movementLineKey(movement))}</p>
             </section>
             <section class="crt-section">
-              <h3>{$t('frameleaf_create_length')}</h3>
+              <h3>{$headingName($t('frameleaf_create_length'))}</h3>
               <div class="crt-seg" role="radiogroup" aria-label={$t('frameleaf_create_length')}>
                 {#each CREATE_LENGTHS as value (value)}
                   {@const unit = createPrices.unit(priceKey('animate', value))}
@@ -748,7 +750,7 @@
             </section>
             <section class="crt-section">
               <h3>
-                <label for="crt-hint">{$t('frameleaf_create_hint')}</label>
+                <label for="crt-hint">{$headingName($t('frameleaf_create_hint'))}</label>
                 <small>{$t('frameleaf_create_optional')}</small>
               </h3>
               <input
@@ -764,7 +766,7 @@
             </section>
           {:else}
             <section class="crt-section">
-              <h3>{$t('frameleaf_create_style')}</h3>
+              <h3>{$headingName($t('frameleaf_create_style'))}</h3>
               <div class="crt-tiles is-styles" role="radiogroup" aria-label={$t('frameleaf_create_style')}>
                 {#each CREATE_STYLES as item (item)}
                   <button
@@ -783,7 +785,7 @@
             </section>
             <section class="crt-section">
               <h3>
-                <label for="crt-strength">{$t('frameleaf_create_strength')}</label>
+                <label for="crt-strength">{$headingName($t('frameleaf_create_strength'))}</label>
                 <small>{strength}%</small>
               </h3>
               <input

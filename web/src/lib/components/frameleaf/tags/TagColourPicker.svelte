@@ -5,7 +5,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiPencilOutline, mdiTagOutline } from '@mdi/js';
   import { tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * A button that opens the eight tag colours; choosing one applies it straight away and closes the

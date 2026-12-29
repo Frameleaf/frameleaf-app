@@ -4,6 +4,7 @@
    * far, today's Rewind, and the "Make room" piles with the space each could free. Duplicates is the existing
    * duplicate review; the rest open their lane. A pile with nothing in it is not shown. Nothing moves from here.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import TidyFailed from '$lib/components/frameleaf/tidy/TidyFailed.svelte';
   import { reviewGroupCount } from '$lib/frameleaf/duplicate-group-count';
@@ -45,7 +46,7 @@
   } from '@mdi/js';
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { DateTime } from 'luxon';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Card = { id: TidyQueueId; count: number; bytes: number; available: boolean };
 
@@ -159,9 +160,9 @@
 </script>
 
 {#snippet head(withFreed: boolean)}
-  <header class="head">
+  <header class="head fl2-head">
     <div>
-      <h1 class="fl-type-display">{$t('tidy_title')}</h1>
+      <h1 class="fl-type-display">{$headingName($t('tidy_title'))}</h1>
       {#if featureFlagsManager.value.trash}
         <p>{$t('tidy_lead', { values: { days: serverConfigManager.value.trashDays } })}</p>
       {/if}
@@ -188,7 +189,7 @@
   </header>
 {/snippet}
 
-<div class="hub">
+<div class="hub tidy-hub fl2-page">
   {#if loading && !summary}
     {@render head(false)}
     <div class="loading" role="status" aria-busy="true" aria-label={$t('tidy_hub_loading')}>
@@ -274,7 +275,7 @@
     {#if cards.length > 0}
       <section aria-labelledby="tidy-queues-title">
         <div class="section-head">
-          <h2 id="tidy-queues-title">{$t('tidy_make_room')}</h2>
+          <h2 id="tidy-queues-title">{$headingName($t('tidy_make_room'))}</h2>
           <p>{$t('tidy_make_room_body', { values: { size: size(together) } })}</p>
         </div>
         <div class="queues">

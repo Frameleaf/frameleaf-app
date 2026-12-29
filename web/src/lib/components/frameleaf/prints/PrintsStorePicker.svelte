@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import { printsApi, type PrintPickupStore } from '$lib/frameleaf/prints/api';
   import { Icon } from '@frameleaf/ui';
   import { mdiMapMarkerOutline } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     selected = $bindable<PrintPickupStore | null>(null),
@@ -81,7 +82,7 @@
 </script>
 
 <section class="pb-card" aria-labelledby="pb-store-picker-title">
-  <h2 id="pb-store-picker-title">{$t('frameleaf_prints_pickup_choose_store')}</h2>
+  <h2 id="pb-store-picker-title">{$headingName($t('frameleaf_prints_pickup_choose_store'))}</h2>
   <form class="pb-store-search" onsubmit={submit}>
     <label for="pb-store-query">{$t('frameleaf_prints_pickup_search_label')}</label>
     <input id="pb-store-query" type="text" inputmode="numeric" autocomplete="off" maxlength="10" bind:value={query} />

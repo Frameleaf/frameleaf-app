@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CardDetails } from '$lib/frameleaf/prints/prints';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * A plain card form (mock `PaymentForm`): no payment brand, because who takes payment is undecided

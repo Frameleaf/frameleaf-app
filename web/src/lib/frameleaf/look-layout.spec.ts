@@ -1,4 +1,5 @@
 import { LookFeature, LookView, LookWorkspace, SidebarSection } from '@frameleaf/sdk';
+import { buildPageCommands } from '$lib/frameleaf/command-index';
 import {
   barOf,
   dropFeature,
@@ -36,6 +37,22 @@ describe('Frameleaf 2.0 layout (FL-2481)', () => {
     expect(everyFeature(advanced)).toEqual(all);
   });
 
+  it('lets search open every page, since each may be set to Search Only', () => {
+    const { use, supporter: _, ...server } = available;
+    const commands = (look2: boolean) =>
+      buildPageCommands(((key: string) => key) as never, {
+        isAdmin: false,
+        look2,
+        map: server.map,
+        capabilities: { ...server, ...use, pets: true, recentlyAdded: true },
+      }).map(({ href }) => href?.split('?', 1)[0]);
+    expect([...pages.keys()].sort()).toEqual(all);
+    for (const { id, href } of pages.values()) {
+      expect(commands(true), id).toContain(href.split('?', 1)[0]);
+    }
+    expect(commands(false)).not.toContain(pages.get(LookFeature.SentOut)!.href);
+  });
+
   it('moves a page, keeps the order and never doubles it', () => {
     const layout = putFeature(everyday, LookFeature.Trash, 'main', LookFeature.Memories);
     expect(layout.lists.main.indexOf(LookFeature.Trash) + 1).toBe(layout.lists.main.indexOf(LookFeature.Memories));
@@ -59,7 +76,7 @@ describe('Frameleaf 2.0 layout (FL-2481)', () => {
     expect(barOf(advanced, pages, [])).toEqual(['boards', 'studio', 'clients']);
   });
 
-  it('leaves out pages that are off, unavailable or not built, and calls the page Pets with People off', () => {
+  it('leaves out pages that are off, or unavailable, and calls the page Pets with People off', () => {
     const without = lookDestinations({
       ...available,
       prints: false,
@@ -68,7 +85,7 @@ describe('Frameleaf 2.0 layout (FL-2481)', () => {
     });
     expect(listed(everyday, without, 'main')).toEqual(['favorites', 'recentlyAdded', 'people', 'places']);
     expect(without.get(LookFeature.People)).toMatchObject({ labelKey: 'frameleaf_pets_title', href: '/pets' });
-    expect(['prints', 'support', 'sentOut'].some((id) => without.has(id as LookFeature))).toBe(false);
+    expect(['prints', 'support'].some((id) => without.has(id as LookFeature))).toBe(false);
   });
 
   it('drops a page before or after another, and steps past one that is off', () => {

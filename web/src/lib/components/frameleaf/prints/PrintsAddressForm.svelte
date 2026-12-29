@@ -2,7 +2,7 @@
   import PrintsAddressSearch from '$lib/components/frameleaf/prints/PrintsAddressSearch.svelte';
   import type { PrintAddress } from '$lib/frameleaf/prints/api';
   import type { PrintAddressLookupResponseDto } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * A delivery address (mock `AddressForm`). With `searchIn`, a country's code, an address there can be looked up.

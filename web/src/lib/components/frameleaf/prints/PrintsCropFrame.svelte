@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { PrintCrop } from '$lib/frameleaf/prints/api';
   import { cropFrame, dragCrop, nudgeCrop, paperRatio } from '$lib/frameleaf/prints/prints';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Where the paper sits on the photo (mock `CropFrame`). Fill: a frame the paper's shape that can be
