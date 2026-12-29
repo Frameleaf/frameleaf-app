@@ -152,6 +152,14 @@ export function waitForBinMedia(mediaId: string, timeoutMs = LIBRARY_ADOPT_TIMEO
   })
 }
 
+const inTime = <T,>(work: Promise<T>, timeoutMs = LIBRARY_ADOPT_TIMEOUT_MS): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('LIBRARY_ADOPT_TIMEOUT')), timeoutMs)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
 /**
  * One adoption per id at a time: pressing a tile, then dragging it, then pressing "+" share the
  * same request. A failed adoption is forgotten so the next attempt asks again.
@@ -165,7 +173,7 @@ export function createAdopter(host: Pick<LibraryFinderHost, 'addLibraryAssets' |
     if (existing && (!settled.has(asset.id) || useMediaLibraryStore.getState().mediaById[asset.id])) return existing
     // Removed from the bin since: adopt it again.
     settled.delete(asset.id)
-    const adoption = (async () => {
+    const adopting = (async () => {
       const [ref] = await host.addLibraryAssets([asset.id])
       if (!ref) throw new Error('LIBRARY_ADOPT_REFUSED')
       // Seeding also probes the media, which can take seconds for a video; the bin holds the item as
@@ -174,6 +182,8 @@ export function createAdopter(host: Pick<LibraryFinderHost, 'addLibraryAssets' |
       const seeding = host.seed([ref])
       return Promise.race([waitForBinMedia(ref.id), seeding.then(() => waitForBinMedia(ref.id))])
     })()
+    // A request that is never answered may not hold up the files added after it.
+    const adoption = inTime(adopting)
     pending.set(asset.id, adoption)
     adoption.then(
       () => settled.add(asset.id),

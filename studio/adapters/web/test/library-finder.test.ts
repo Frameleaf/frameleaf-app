@@ -7,6 +7,7 @@ import { getMediaDragData, clearMediaDragData } from '@/features/media-library/u
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import type { MediaMetadata } from '@/types/storage'
 import {
+  LIBRARY_ADOPT_TIMEOUT_MS,
   LIBRARY_SEARCH_DEBOUNCE_MS,
   LibraryFinderPanel,
   createAdopter,
@@ -281,6 +282,21 @@ describe('FL-636 adopting a library result', () => {
     await expect(adopt(BEACH)).resolves.toMatchObject({ id: BEACH.id })
     expect(host.addLibraryAssets).toHaveBeenCalledTimes(2)
     expect(host.seed).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives up on a request that is never answered, whichever it is', async () => {
+    vi.useFakeTimers()
+    try {
+      for (const call of ['addLibraryAssets', 'seed'] as const) {
+        host[call].mockImplementationOnce(() => new Promise(() => {}))
+        const adopting = createAdopter(host as unknown as LibraryFinderHost)(BEACH)
+        const refused = expect(adopting).rejects.toThrow('LIBRARY_ADOPT_TIMEOUT')
+        await vi.advanceTimersByTimeAsync(LIBRARY_ADOPT_TIMEOUT_MS)
+        await refused
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('fails when the host no longer offers the item, and asks again next time', async () => {
