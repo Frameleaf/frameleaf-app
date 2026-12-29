@@ -33,7 +33,7 @@ describe('/buy (FL-544: Support Frameleaf folded into Your Frameleaf Cloud)', ()
   });
 
   it('says it is turning the code on, then opens the licence in Frameleaf 2.0', async () => {
-    look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
     authManager.setUser({ id: 'u1', name: 'Taylor', isAdmin: true, license: null } as never);
     sdkMock.redeemLicenseLinkCode.mockResolvedValue({ kind: 'server', keyHint: '9XTR' } as never);
     const { getByRole } = render(Page, { data: data({ linkCode: 'flc_abcdefghijklmnopqrstuvwxyz' }) });
@@ -41,7 +41,7 @@ describe('/buy (FL-544: Support Frameleaf folded into Your Frameleaf Cloud)', ()
     await waitFor(() =>
       expect(goto).toHaveBeenCalledWith(commandCenterUrl('cloud', 'cloud-license'), { replaceState: true }),
     );
-    look.set({ design: LookDesign.Classic, view: LookView.Everyday });
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('sends a member to their own Supporter settings', async () => {

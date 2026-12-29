@@ -209,7 +209,7 @@ describe('PIN prompt', () => {
   });
 
   it('puts the focus back in the field after a wrong PIN in Frameleaf 2.0', async () => {
-    look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
     const sdk = await vi.importActual<typeof import('@frameleaf/sdk')>('@frameleaf/sdk');
     vi.mocked(unlockAuthSession).mockImplementationOnce((request) =>
       sdk.unlockAuthSession(request, {
@@ -221,11 +221,11 @@ describe('PIN prompt', () => {
     await enter('123456');
     await screen.findByRole('alert');
     await waitFor(() => expect(screen.getByLabelText(/Enter your PIN/)).toHaveFocus());
-    look.set({ design: LookDesign.Classic, view: LookView.Everyday });
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('goes back to the emptied field when the account password for a reset is wrong, in Frameleaf 2.0', async () => {
-    look.set({ design: LookDesign.V2, view: LookView.Everyday });
+    await look.set({ design: LookDesign.V2, view: LookView.Everyday });
     Element.prototype.scrollIntoView = vi.fn();
     vi.mocked(resetPinCode).mockRejectedValueOnce(new Error('Wrong password'));
     const { container } = render(Page, { data } as never);
@@ -240,7 +240,7 @@ describe('PIN prompt', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     await waitFor(() => expect(password).toHaveFocus());
     expect(password).toHaveValue('');
-    look.set({ design: LookDesign.Classic, view: LookView.Everyday });
+    await look.set({ design: LookDesign.Classic, view: LookView.Everyday });
   });
 
   it('labels the keypad through translations', () => {

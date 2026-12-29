@@ -435,16 +435,27 @@
   .su2-import-photo {
     position: absolute;
     inset-block-start: calc(28px + var(--i) * 18px);
-    inset-inline-start: calc(20px + var(--i) * 56px);
-    width: 104px;
-    height: 78px;
+    inset-inline-start: calc(20px + var(--i) * 40px);
+    width: 96px;
+    height: 72px;
     object-fit: cover;
     border-radius: 14px;
   }
+  /* The way goes from the photos to the symbol, from either side. */
   .frs-import-badge {
+    inset-inline: 20px auto;
     border: 0;
     background: var(--fl-panel);
     box-shadow: none;
+  }
+  .frs-import-arrow {
+    inset-inline: auto 104px;
+  }
+  .frs-import-arrow:dir(rtl) {
+    transform: translateY(-50%) scaleX(-1);
+  }
+  .frs-import-target {
+    inset-inline: auto 24px;
   }
   .frs-import-copy h2 small {
     display: block;

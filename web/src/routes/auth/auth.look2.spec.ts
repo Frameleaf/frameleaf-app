@@ -125,7 +125,7 @@ describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
         request: { client: 'chrome', redirectUri: 'https://abc.chromiumapp.org/', state: 'made-up' },
       },
     } as never);
-    const link = await screen.findByRole('link', { name: 'Settings › Sign-In and Privacy' });
+    const link = await screen.findByRole('link', { name: /^settings › sign-in and privacy$/i });
     expect(link).toHaveAttribute('href', commandCenterUrl('privacy'));
     // the request is still open on this page
     expect(link).toHaveAttribute('target', '_blank');

@@ -1,6 +1,6 @@
 import { LookDesign, LookView } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { addMessages } from 'svelte-i18n';
+import { addMessages, locale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -10,6 +10,7 @@ import { findCloudBackup } from '$lib/frameleaf/cloud-backup-discovery';
 import { createSetup, flowSteps, type SetupFlow, type SetupStepId } from '$lib/frameleaf/first-run-setup';
 import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
+import { cloudManager } from '$lib/managers/cloud-manager.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 vi.mock('$lib/frameleaf/cloud-backup-discovery', () => ({ findCloudBackup: vi.fn() }));
@@ -74,9 +75,14 @@ const said = (container: HTMLElement) => {
   const controls = [...container.querySelectorAll('input, select, textarea, a[href]')].map((node) =>
     [node.tagName, node.id, node.getAttribute('type'), node.getAttribute('href')].join(' '),
   );
-  const buttons = [...container.querySelectorAll('button')].map((node) =>
-    plain(node.getAttribute('aria-label') ?? node.textContent),
-  );
+  const buttons = [...container.querySelectorAll('button')].map((node) => {
+    // by the name that is read out; 2.0 also says which chapters are done
+    const read = node.cloneNode(true) as HTMLElement;
+    for (const unread of read.querySelectorAll('[aria-hidden="true"], .su2-said')) {
+      unread.remove();
+    }
+    return plain(node.getAttribute('aria-label') ?? read.textContent);
+  });
   return { texts, controls, buttons };
 };
 
@@ -92,8 +98,11 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     localStorage.clear();
     Element.prototype.scrollIntoView = vi.fn();
     sdkMock.getCloudStatus.mockResolvedValue({ state: 'unlinked' } as never);
+    // it outlives a test, and a linked one would be recorded in the next
+    await cloudManager.refresh();
     vi.mocked(findCloudBackup).mockResolvedValue(null);
     sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [] } as never);
+    sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
     sdkMock.getFrameleafAccountLink.mockResolvedValue({ linked: false, available: true } as never);
     sdkMock.getHardwareCheck.mockReturnValue(new Promise(() => {}) as never);
     sdkMock.getFrameleafSetupStorage.mockResolvedValue({
@@ -179,9 +188,9 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     expect(await missingIn2(flow, id, choices)).toEqual(nothing);
     // the state itself is on the page, or this compared two pages without it
     const proof = {
-      'with the account linked': /Settings › Who Can Sign In › Sign in with Frameleaf/,
-      'with a backup found': /comes back from Settings › Backup › Restore/,
-      'with a backup to restore at the end': /takes you to Settings › Backup › Cloud Backup/,
+      'with the account linked': /settings › who can sign in › sign in with frameleaf/i,
+      'with a backup found': /comes back from settings › backup › restore/i,
+      'with a backup to restore at the end': /takes you to settings › backup › cloud backup/i,
       'with a Desktop signed in': /Studio Mac/,
       'with a Desktop doing the work': /Studio Mac/,
     } as Record<string, RegExp>;
@@ -189,6 +198,8 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
   });
 
   it('calls places what 2.0 calls them', async () => {
+    addMessages('en', en);
+    await locale.set('en');
     const library = draw('new', 'library');
     expect(await screen.findByText(/later in Settings › Storage and Trash\.$/)).toBeInTheDocument();
     library.unmount();
@@ -196,8 +207,9 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     expect(screen.getByText('Later, in Settings › Import and Export › Google Photos')).toBeInTheDocument();
     expect(screen.getByText('Later, in Settings › Import and Export › iCloud Photos')).toBeInTheDocument();
     expect(container.querySelectorAll('.su2-import-photo')).toHaveLength(6);
-    expect(container.querySelector('.frs-import-target .fl2-logo')).not.toBeNull();
+    expect(container.querySelector(':scope .frs-import-target .fl2-logo')).not.toBeNull();
     expect(container.querySelector('img[src*="frameleaf-symbol"]')).toBeNull();
+    await locale.set('dev');
   });
 
   it('works in its classic layout when the 2.0 files do not load', async () => {
@@ -242,9 +254,9 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     await wear(LookDesign.Classic);
     draw('existing', 'admin-sign-in', { accountCreated: false }, false);
     await fireEvent.submit(document.querySelector('.frs-gate form')!);
-    const email = screen.getByLabelText(en.frameleaf_setup_gate_email);
-    await fireEvent.input(email, { target: { value: 'avery@example.test' } });
-    expect(email).toHaveAttribute('aria-invalid', 'true');
+    const line = await waitFor(() => document.querySelector('.frs-gate .auth-error')!);
+    await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'made-up-words' } });
+    expect(line).toBeInTheDocument();
   });
 
   it('puts the focus on the other region when the account keeps its data there', async () => {

@@ -327,7 +327,7 @@ describe('copying text', () => {
   });
   afterEach(() => {
     clipboard();
-    document.body.innerHTML = '';
+    document.body.replaceChildren();
     Reflect.deleteProperty(document, 'execCommand');
   });
 
