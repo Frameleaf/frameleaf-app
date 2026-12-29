@@ -1,3 +1,4 @@
+import { setBoardsWords } from '$lib/frameleaf/collection-words';
 import { look } from '$lib/frameleaf/look.svelte';
 import { loadMessages } from '$lib/utils/i18n';
 
@@ -19,6 +20,7 @@ class Boards2 {
     try {
       const [parts] = await Promise.all([import('$lib/frameleaf/look2-boards'), loadMessages('boards')]);
       this.#parts = parts;
+      setBoardsWords((key) => this.parts?.wordOf(key));
     } catch {
       // Offline, or an update replaced the file: classic Boards stays, and the next page asks again.
     }

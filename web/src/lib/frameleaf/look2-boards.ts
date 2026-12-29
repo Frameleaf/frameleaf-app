@@ -2,9 +2,12 @@
  * What only 2.0's Boards draws (FL-2493): one chunk, with its words in the `boards` messages. Loaded by
  * `boards2.load()`; a file named here never loads another way.
  */
+import type { AlbumResponseDto } from '@frameleaf/sdk';
 import type { Translations } from 'svelte-i18n';
+import { page } from '$app/state';
 import '$lib/frameleaf/look2-boards.css';
 import '$lib/frameleaf/look2-search.css';
+import { libraryUploadScope } from '$lib/frameleaf/search-context';
 
 export { default as BoardsCoverDrag } from '$lib/components/frameleaf/look2/BoardsCoverDrag.svelte';
 export { default as BoardsCovers } from '$lib/components/frameleaf/look2/BoardsCovers.svelte';
@@ -94,3 +97,11 @@ export const COLLECTION_WORDS: Record<string, Translations | undefined> = {
   unnamed_album: 'frameleaf_boards2_words_unnamed',
   view_album: 'open',
 };
+
+/** The word for one of those while the page is in Boards, read again when it changes. */
+export const wordOf = (key: string) =>
+  page.url &&
+  libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album) ===
+    'design'
+    ? COLLECTION_WORDS[key]
+    : undefined;

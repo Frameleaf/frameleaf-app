@@ -26,7 +26,7 @@ import { mdiImageOutline, mdiUpload } from '@mdi/js';
 import type { MessageFormatter } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import type { AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
-import { getWords } from '$lib/frameleaf/boards-words';
+import { getWords } from '$lib/frameleaf/collection-words';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
