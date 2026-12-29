@@ -263,17 +263,19 @@
           >
         {/if}
       </div>
-      {#if canPause && row.state !== 'idle' && !row.cannotPause && pausable(row.feature)}
-        <IconButton
-          variant="default"
-          disabled={busy}
-          label={$t(held ? 'frameleaf_bgwork_feature_review_resume' : 'frameleaf_bgwork_feature_review_pause', {
-            values: { name },
-          })}
-          onclick={() => onPause?.(row.feature, !held)}
-        >
-          <Icon icon={held ? mdiPlay : mdiPause} size="1.125rem" />
-        </IconButton>
+      {#if canPause && row.state !== 'idle' && pausable(row.feature)}
+        <span class="fw3-end" title={row.cannotPause ? $t('frameleaf_jobs_pause_unavailable') : undefined}>
+          <IconButton
+            variant="default"
+            disabled={busy || row.cannotPause}
+            label={$t(held ? 'frameleaf_bgwork_feature_review_resume' : 'frameleaf_bgwork_feature_review_pause', {
+              values: { name },
+            })}
+            onclick={() => onPause?.(row.feature, !held)}
+          >
+            <Icon icon={held ? mdiPlay : mdiPause} size="1.125rem" />
+          </IconButton>
+        </span>
       {:else}
         <span class="fw3-end"></span>
       {/if}
@@ -480,7 +482,6 @@
     .fw3-progress {
       grid-column: 2;
     }
-    .fw3-feature > :global(.fl-control),
     .fw3-end {
       grid-column: 3;
       grid-row: 1;
