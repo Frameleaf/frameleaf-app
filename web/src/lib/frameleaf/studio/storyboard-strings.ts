@@ -120,6 +120,9 @@ export const STORYBOARD_STRINGS = {
   proTrackLocked: { host: 'frameleaf_story_track_locked' },
   proNothing: { host: 'frameleaf_story_tool_nothing' },
   proDeleteBlocked: { host: 'frameleaf_story_delete_blocked' },
+  proCloseBlocked: { host: 'frameleaf_story_close_blocked' },
+  proSplitLinked: { host: 'frameleaf_story_split_linked' },
+  proPanelWidth: { host: 'frameleaf_story_panel_width' },
   storyAddFailed: { host: 'frameleaf_studio_bin_library_add_failed' },
 } as const satisfies Record<string, { host: string; values?: readonly string[] }>;
 

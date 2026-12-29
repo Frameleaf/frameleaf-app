@@ -1139,7 +1139,12 @@
       "path": "patches/0248-heights-of-another-look.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "97e6ab381d1e48a819af62b446388c4d9f704f7ca41165c8a79991deca12eb3e"
+    },
+    {
+      "path": "patches/0249-sound-review-waits.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "b4a78cffc3c22f0a62fd57dc21a70f43e9360f1ec95bfa4ca4d5cfb4268e27c4"
     }
   ],
-  "sourceSha256": "cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab"
+  "sourceSha256": "9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a"
 }

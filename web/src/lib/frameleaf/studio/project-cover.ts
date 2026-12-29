@@ -31,6 +31,14 @@ export const coverAssetsOf = (graph: unknown): string[] => {
   return [...new Set(pictures)];
 };
 
+let turn = Promise.resolve();
+
+/**
+ * One change after another, over every Studio page this window opens: the last save of a page that was
+ * left still gets its cover, and never over a newer one.
+ */
+export const inCoverTurn = (change: () => Promise<void>): Promise<void> => (turn = turn.then(change).catch(() => {}));
+
 /**
  * Offers them in order until one is accepted, and answers with that one; `undefined` when the film has no
  * picture any more and the cover was taken away. A refused picture is remembered

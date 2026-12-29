@@ -57,7 +57,7 @@ describe('the tool panel', () => {
 describe('split and delete in the toolbar', () => {
   const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
   beforeEach(() => {
-    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proTrackLocked: 'locked' } })
+    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proTrackLocked: 'locked', proCloseBlocked: 'choose a clip', proSplitLinked: 'no sound here' } })
     render(createElement(TimelineTools))
   })
 
@@ -78,7 +78,7 @@ describe('split and delete in the toolbar', () => {
     press(/^Leave/)
     press(/^Close/)
     press(/^Split/)
-    expect(info.mock.calls.flat()).toEqual(['choose', 'choose', 'not here'])
+    expect(info.mock.calls.flat()).toEqual(['choose', 'choose a clip', 'not here'])
     expect(useItemsStore.getState().items).toBe(before)
   })
 
@@ -104,6 +104,12 @@ describe('split and delete in the toolbar', () => {
     load(film().map((item) => (item.id === 'b-sound' ? { ...item, durationInFrames: 20 } : item)).filter((item) => item.id !== 'song'))
     goTo(150)
     press(/^Split/)
-    expect(info.mock.calls.flat()).toEqual(['not here'])
+    expect(info.mock.calls.flat()).toEqual(['no sound here'])
+  })
+
+  it('asks for a clip when a marker is chosen, which leaves no gap to close', () => {
+    act(() => useSelectionStore.getState().selectMarker('m'))
+    press(/^Close/)
+    expect(info.mock.calls.flat()).toEqual(['choose a clip'])
   })
 })

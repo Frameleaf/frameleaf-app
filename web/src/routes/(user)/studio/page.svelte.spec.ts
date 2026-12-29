@@ -7,11 +7,13 @@ import {
   MediaOperationDestination,
   MlDestinationKind,
   StudioExportSubtitleMode,
+  updateStudioProject,
 } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeNavigate, goto } from '$app/navigation';
+import { look } from '$lib/frameleaf/look.svelte';
 import { studioCaptionExportSidecars } from '$lib/frameleaf/studio/caption-languages';
 import { createStudioCommandEnvelope } from '$lib/frameleaf/studio/commands';
 import { emptyStudioCapabilities } from '$lib/frameleaf/studio/host-contract';
@@ -159,6 +161,8 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   listMlDestinations: vi.fn(),
   estimateStudioTranscription: vi.fn().mockRejectedValue(new Error('not priced here')),
   exportStudioProjectBundle: vi.fn(),
+  updateStudioProject: vi.fn(),
+  isHttpError: (error: unknown) => error instanceof Error && 'status' in error,
 }));
 
 vi.mock('$lib/utils', async (original) => ({
@@ -218,6 +222,34 @@ it('asks for import notes only when the project came from another editor (FL-211
   harness.session!.onChange({ ...harness.session!.state, importedFromEditor: true });
   await tick();
   expect(harness.host!.banner).toBeDefined();
+});
+
+it('offers a refused cover again after a look at another tab, each time with a deadline', async () => {
+  const beach = '00000000-0000-4000-8000-00000000000b';
+  vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+  vi.mocked(updateStudioProject).mockRejectedValue(Object.assign(new Error('in the trash'), { status: 400 }));
+  authManager.setUser(userAdminFactory.build());
+  const view = render(StudioPage, { data });
+  await vi.waitFor(() => expect(harness.session).toBeDefined());
+  const { state, onChange } = harness.session!;
+  const graph = { timeline: { items: [{ type: 'image', mediaId: beach, from: 0 }], tracks: [] } };
+  const save = async (lastSavedAt: number) => {
+    onChange({ ...state, lastSavedAt, project: { ...(state.project as object), graph } });
+    for (let index = 0; index < 20; index++) {
+      await tick();
+    }
+  };
+  await save(1);
+  await save(2);
+  expect(updateStudioProject).toHaveBeenCalledExactlyOnceWith(
+    { id: 'project-1', studioProjectUpdateDto: { thumbnailAssetId: beach } },
+    { signal: expect.any(AbortSignal) },
+  );
+  document.dispatchEvent(new Event('visibilitychange'));
+  await save(3);
+  expect(updateStudioProject).toHaveBeenCalledTimes(2);
+  view.unmount();
+  vi.restoreAllMocks();
 });
 
 describe('opening the export dialog (FL-674)', () => {
