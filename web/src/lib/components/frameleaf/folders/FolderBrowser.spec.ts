@@ -33,7 +33,8 @@ vi.mock('$lib/utils/asset-utils', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...assetUtils,
 }));
-vi.mock('$lib/utils', () => ({
+vi.mock('$lib/utils', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getAssetMediaUrl: ({ id }: { id: string }) => `/api/assets/${id}/thumbnail`,
   getAssetPlaybackUrl: ({ id }: { id: string }) => `/api/assets/${id}/video/playback`,
   getAssetUrls: ({ id }: { id: string }) => ({ thumbnail: `/thumb/${id}` }),

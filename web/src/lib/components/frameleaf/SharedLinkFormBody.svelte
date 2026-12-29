@@ -18,6 +18,7 @@
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { look } from '$lib/frameleaf/look.svelte';
+  import { writeToClipboard } from '$lib/utils';
   import {
     AlbumKind,
     getAlbumDescendantCount,
@@ -559,7 +560,7 @@
 
   async function copyCreated() {
     try {
-      await navigator.clipboard.writeText(createdUrl);
+      await writeToClipboard(createdUrl);
       copyStatus = $t('frameleaf_sharing.link_copied');
       copied = true;
       clearTimeout(copiedTimer);
@@ -571,7 +572,7 @@
 
   async function copyCreatedImage() {
     try {
-      await navigator.clipboard.writeText(createdImageUrl);
+      await writeToClipboard(createdImageUrl);
       copyStatus = $t('frameleaf_sharing.image_link_copied');
     } catch {
       copyStatus = $t('frameleaf_sharing.copy_unavailable');
