@@ -63,6 +63,7 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     vi.clearAllMocks();
     localStorage.clear();
     Element.prototype.scrollIntoView = vi.fn();
+    sdkMock.getCloudStatus.mockResolvedValue({ state: 'unlinked' } as never);
     sdkMock.getFrameleafAccountLink.mockResolvedValue({ linked: false, available: true } as never);
     sdkMock.getHardwareCheck.mockReturnValue(new Promise(() => {}) as never);
     sdkMock.getFrameleafSetupStorage.mockResolvedValue({
