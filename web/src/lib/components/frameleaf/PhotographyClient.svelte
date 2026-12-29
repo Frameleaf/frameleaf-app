@@ -179,7 +179,9 @@
       ),
       ...(collectionPrice === null
         ? []
-        : [$t('frameleaf_photography_client_full_collection', { values: { price: money(collectionPrice, currency) } })]),
+        : [
+            $t('frameleaf_photography_client_full_collection', { values: { price: money(collectionPrice, currency) } }),
+          ]),
       ...(costs && paymentTiming
         ? [
             paymentTiming === 'before-editing'
@@ -187,9 +189,7 @@
               : $t('frameleaf_photography_payment_after_approval'),
           ]
         : []),
-      ...(turnaroundDays
-        ? [$t('frameleaf_photography_client_turnaround', { values: { days: turnaroundDays } })]
-        : []),
+      ...(turnaroundDays ? [$t('frameleaf_photography_client_turnaround', { values: { days: turnaroundDays } })] : []),
     ];
   });
   const includedChosen = $derived(gallery ? Math.min(choices.length, gallery.pricing.includedCount) : 0);
