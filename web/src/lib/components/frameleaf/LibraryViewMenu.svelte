@@ -74,7 +74,7 @@
   };
 
   /** 2.0 writes the choices of a menu with capitals. */
-  const name = $derived(look.isV2 ? $menuName : $t);
+  const name: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   let page = $state<Page | null>(null);
   const choices = $derived(view.value);
