@@ -42,6 +42,7 @@ import {
   AlbumViewDto,
   AlbumsAddAssetsDto,
   AlbumsAddAssetsResponseDto,
+  BOARDS_COVER_PICTURES,
   CreateAlbumDto,
   GetAlbumInfoDto,
   GetAlbumsDto,
@@ -105,6 +106,7 @@ import {
 } from 'src/utils/album-tree.js';
 import { albumViewerKey } from 'src/utils/album-viewer-key.js';
 import { addAssets as addAssetsBulk, removeAssets as removeAssetsBulk } from 'src/utils/asset.util.js';
+import { boardsCovers } from 'src/utils/boards-library.js';
 import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { resolveFolderAlbumOptions } from 'src/utils/folder-albums.js';
@@ -703,8 +705,19 @@ export class AlbumService extends BaseService {
       this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
       this.albumRepository.getPositions(auth.user.id),
     ]);
-    const tree = orderAlbumTree(buildAlbumTree(items), positions);
+    const listed = dto.libraryScope === LibraryScope.Design ? await this.withBoardsCovers(items) : items;
+    const tree = orderAlbumTree(buildAlbumTree(listed), positions);
     return { tree, positions };
+  }
+
+  /** FL-2493: up to four pictures for each Boards collection's cover, all of them from one query. */
+  private async withBoardsCovers(albums: AlbumResponseDto[]): Promise<AlbumResponseDto[]> {
+    const pictures = await this.albumRepository.getNewestPictureIds(
+      albums.map(({ id }) => id),
+      BOARDS_COVER_PICTURES,
+    );
+    const covers = boardsCovers(albums, pictures, BOARDS_COVER_PICTURES);
+    return albums.map((album) => ({ ...album, coverAssetIds: covers.get(album.id) ?? [] }));
   }
 
   /**

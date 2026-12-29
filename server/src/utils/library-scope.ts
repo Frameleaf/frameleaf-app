@@ -3,6 +3,13 @@ import type { Expression, Kysely, SqlBool } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import { AlbumUserRole, AssetType, LibraryScope, LibraryViewScope, UserMetadataKey } from 'src/enum.js';
 
+/**
+ * FL-2493: the choices to show Boards collections and creators in the Library (`user_metadata`), and the marks on the
+ * items they brought in or that were taken out by themselves (`asset_metadata`). A free-text key, deliberately not a
+ * `UserMetadataKey` or `AssetMetadataKey` member; never sent to the phone apps.
+ */
+export const BOARDS_LIBRARY_KEY = 'frameleaf.boards-library';
+
 export const scopeMatches = (record: LibraryScope, view: LibraryViewScope): boolean =>
   record === view || record === LibraryScope.Both;
 
@@ -92,4 +99,10 @@ export const showBoardsAlbumsInPhotos = async (db: Kysely<DB>, ownerId: string) 
 export const turnOnBoardsInPhotos = async (tx: Kysely<DB>, ownerId: string) => {
   await showBoardsAlbumsInPhotos(tx, ownerId);
   await showBoardsItemsInPhotos(tx, ownerId);
+  // FL-2493: these items are in Photos for good from here on, whatever happens to a choice that also shows them.
+  await sql`
+    delete from asset_metadata using asset
+    where asset_metadata."assetId" = asset.id and asset_metadata.key = ${BOARDS_LIBRARY_KEY}
+      and asset."ownerId" = ${ownerId}::uuid and asset."libraryScope" = ${LibraryScope.Both}
+  `.execute(tx);
 };

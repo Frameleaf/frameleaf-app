@@ -1094,7 +1094,8 @@ export class AssetService extends BaseService {
     return this.assetRepository.getNotFavoriteIds(ids);
   }
 
-  private async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
+  /** Tells the owner's open pages, and makes what a Library item needs. Boards items skip most of that work. */
+  async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
     await this.notifyAssetsUpdated(ids, ownerId);
     const thumbnailJobs: { name: JobName.AssetGenerateThumbnails; data: { id: string; notify: true } }[] = [];
     for (const { id, libraryScope } of await this.assetRepository.getByIds(ids)) {

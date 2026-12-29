@@ -213,6 +213,22 @@ function runOuterServiceSuite() {
         expect.objectContaining({ take: 1, excludeIds: [hiddenId] }),
       );
     });
+    it('sends the pictures of Boards covers in one query, and none for the Library (FL-2493)', async () => {
+      const album = AlbumFactory.from().albumUser().build();
+      const auth = AuthFactory.create(ownerOf(album));
+      mocks.album.getAll.mockResolvedValue([getForAlbum(album)]);
+      mocks.album.getMetadataForIds.mockResolvedValue([]);
+      mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
+      mocks.album.getNewestPictureIds.mockResolvedValue(new Map([[album.id, ['picture']]]));
+
+      const boards = await sut.getTree(auth, { libraryScope: LibraryScope.Design });
+      expect(boards.albums[0].coverAssetIds).toEqual(['picture']);
+      expect(mocks.album.getNewestPictureIds.mock.calls).toEqual([[[album.id], 4]]);
+
+      const library = await sut.getTree(auth);
+      expect(library.albums[0]).not.toHaveProperty('coverAssetIds');
+      expect(mocks.album.getNewestPictureIds).toHaveBeenCalledTimes(1);
+    });
     it('never repairs covers from a list read (FL-1791)', async () => {
       mocks.album.getAll.mockResolvedValue([]);
       mocks.album.getRail.mockResolvedValue([]);
@@ -607,6 +623,7 @@ function runOuterServiceSuite() {
     mocks.partner.getAll.mockResolvedValue([]);
     mocks.album.getPositions.mockResolvedValue(new Map());
     mocks.album.getBookmarkCounts.mockResolvedValue(new Map());
+    mocks.album.getNewestPictureIds.mockResolvedValue(new Map());
     mocks.album.getUnlockedItemsInLockedAlbums.mockResolvedValue([]);
     mocks.album.getFirstCoverCandidate.mockImplementation((ids) => Promise.resolve(ids[0]));
     mocks.album.isMostlyLocked.mockResolvedValue(false);

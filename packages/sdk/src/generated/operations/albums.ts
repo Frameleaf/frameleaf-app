@@ -56,6 +56,8 @@ import type {
   AlbumVersionsResponseDto,
   AlbumsAddAssetsDto,
   AlbumsAddAssetsResponseDto,
+  BoardsLibraryResponseDto,
+  BoardsLibraryUpdateDto,
   BookmarkIdsDto,
   BulkIdResponseDto,
   BulkIdsDto,
@@ -927,6 +929,32 @@ export function getAlbumVersions({
     })}`, {
     ...opts,
   }));
+}
+
+/** Which Boards collections and creators show in the Library */
+export function getBoardsLibrary(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: BoardsLibraryResponseDto;
+  }>("/boards/library", {
+    ...opts,
+  }));
+}
+
+/** Show a Boards collection or creator in the Library, or stop showing it */
+export function updateBoardsLibrary({
+  boardsLibraryUpdateDto,
+}: {
+  boardsLibraryUpdateDto: BoardsLibraryUpdateDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: BoardsLibraryResponseDto;
+  }>("/boards/library", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: boardsLibraryUpdateDto,
+  })));
 }
 
 /** Retrieve classification contributions for an asset */

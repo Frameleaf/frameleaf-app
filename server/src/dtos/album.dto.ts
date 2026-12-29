@@ -33,6 +33,7 @@ import { stringToBool } from 'src/validation.js';
 
 export const ALBUM_COLORS = ['grey', 'green', 'teal', 'blue', 'purple', 'pink', 'amber', 'red'] as const;
 export const ALBUM_FOLDER_SECTION_ITEMS = 21;
+export const BOARDS_COVER_PICTURES = 4;
 
 const ALBUM_KIND_SET: ReadonlySet<string> = new Set(Object.values(AlbumKind));
 
@@ -369,6 +370,13 @@ export const AlbumResponseSchema = z
     createdAt: dateTimeStringField().describe('Creation date'),
     updatedAt: dateTimeStringField().describe('Last update date'),
     albumThumbnailAssetId: z.uuidv4().nullable().describe('Thumbnail asset ID'),
+    coverAssetIds: z
+      .array(z.uuidv4())
+      .max(BOARDS_COVER_PICTURES)
+      .optional()
+      .describe(
+        'Up to four pictures for the cover of a Boards collection: one from each collection directly inside it first, then its own newest. Never a Locked, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design.',
+      ),
     shared: z.boolean().describe('Is shared album'),
     albumUsers: z
       .array(AlbumUserResponseSchema)

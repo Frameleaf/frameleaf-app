@@ -36,6 +36,7 @@ import { AutoStackService } from 'src/services/auto-stack.service.js';
 import { BackupDeviceService } from 'src/services/backup-device.service.js';
 import { BackupSequenceService } from 'src/services/backup-sequence.service.js';
 import { BestPhotosService } from 'src/services/best-photos.service.js';
+import { BoardsLibraryService } from 'src/services/boards-library.service.js';
 import { BookmarkService } from 'src/services/bookmark.service.js';
 import { BrowserExtensionSignInService } from 'src/services/browser-extension-sign-in.service.js';
 import { BuddyBackupCaptureService } from 'src/services/buddy-backup-capture.service.js';
@@ -305,6 +306,7 @@ const albumAndSharingServices = [
   AlbumService,
   AlbumSourceService,
   AlbumSuggestionService,
+  BoardsLibraryService,
   BookmarkService,
   FeedService,
   FolderAlbumService,

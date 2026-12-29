@@ -45,6 +45,18 @@ Boards keeps what it saves out of Photos. To see it there too, turn on **Show Bo
 - Archiving an item in Photos leaves it in Boards. Moving it to the trash from Photos only takes it out of Photos; move it to the trash from Boards to remove it.
 - Turning the setting off stops sharing new downloads. What is already in Photos stays there; choose **Where it shows › Boards only** to take items back out.
 
+## Show one collection or creator in the Library
+
+You can also show a single collection, a single creator or every creator in the Library, instead of all of Boards. Until the new Boards pages arrive this is available through the API: `GET` and `PUT /boards/library`.
+
+- The photos and videos of that collection or creator appear in the timeline, search and memories, and on your phone. New ones follow within about a minute, also those in collections inside it. The collection itself stays in Boards.
+- A choice for one collection inside, or for one creator, goes before the choice for the whole.
+- Taking it back puts things as they were. A photo that was in the Library by itself stays, and so does one that another shown collection or creator holds. Nothing is deleted or moved to the trash.
+- If you take one item out of the Library yourself, it stays out until you choose again for its collection or creator.
+- An item you remove from a shown collection, or whose shown collection you delete, leaves the Library too, unless something else still shows it. It stays in Boards.
+- Turning on **Show Boards albums in Photos** covers everything in your Boards albums. What it brings into Photos stays there, also after you take back the choice for one collection.
+- Large collections are changed in the background.
+
 ## Coverage
 
 Individual media uses the installed yt-dlp extractors, including generic extraction, and gallery-dl for image and gallery coverage. Creator-feed support is checked separately for the supplied URL. There is no fixed list restricting individual URLs to these providers.

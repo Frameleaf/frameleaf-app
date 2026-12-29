@@ -7192,6 +7192,8 @@ export type AlbumResponseDto = {
   /** Colour name (grey, green, teal, blue, purple, pink, amber, red) or null */
   color: string | null;
   contributorCounts?: ContributorCountResponseDto[];
+  /** Up to four pictures for the cover of a Boards collection: one from each collection directly inside it first, then its own newest. Never a Locked, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design. */
+  coverAssetIds?: string[];
   /** True when the cover always follows the newest item. Populated by GET /albums/{id} and PATCH /albums/{id}. */
   coverFollowsNewest?: boolean;
   /** Creation date */
@@ -11967,6 +11969,33 @@ export type BestPhotoScoreDto = {
   scoreVersion: number;
   subjectScore: number | null;
   technicalScore: number | null;
+};
+
+export type BoardsLibraryResponseDto = {
+  /** Whether every creator is shown, those added later included */
+  allCreators: boolean;
+  /** Collections with a choice of their own. Any other follows the nearest collection it is in that has one, and is otherwise not shown. */
+  collections: BoardsLibraryChoiceDto[];
+  /** Creators with a choice of their own. Any other follows allCreators. */
+  creators: BoardsLibraryChoiceDto[];
+  /** Whether items are still coming into the Library or leaving it */
+  updating: boolean;
+};
+
+export type BoardsLibraryChoiceDto = {
+  id: string;
+  shown: boolean;
+};
+
+export type BoardsLibraryUpdateDto = {
+  /** Every creator, those added later included */
+  allCreators?: true;
+  /** A Boards collection of yours, with every collection inside it */
+  collectionId?: string;
+  /** One creator */
+  creatorId?: string;
+  /** Whether its photos and videos show in the Library too. False takes an earlier choice back. */
+  shown: boolean;
 };
 
 export type BookmarkCreateDto = {
