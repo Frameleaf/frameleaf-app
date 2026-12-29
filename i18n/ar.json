@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "إضافة موسيقى",
   "frameleaf_story_add_to_film": "إضافة إلى الفيلم",
   "frameleaf_story_backwards": "تشغيل عكسي",
-  "frameleaf_story_before_start": "سيبدأ صوت هذا المقطع قبل بداية الفيلم. غيّره في «المتقدم».",
+  "frameleaf_story_before_start": "سيبدأ صوت هذا المقطع قبل بداية الفيلم. قصّ بداية صوته في «المتقدم»، أو انقل المقطع إلى موضع لاحق.",
   "frameleaf_story_board": "لوحة القصة",
   "frameleaf_story_captions_cut": "تسميات توضيحية قُطعت مع المقطع: {count}",
   "frameleaf_story_chapter_here": "إضافة فصل هنا",

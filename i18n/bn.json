@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "সঙ্গীত যোগ করুন",
   "frameleaf_story_add_to_film": "ফিল্মে যোগ করুন",
   "frameleaf_story_backwards": "উল্টো দিকে চালান",
-  "frameleaf_story_before_start": "এই ক্লিপের শব্দ ফিল্মের আগে শুরু হবে। “উন্নত”-এ এটি পরিবর্তন করুন।",
+  "frameleaf_story_before_start": "এই ক্লিপের শব্দ ফিল্মের আগে শুরু হবে। “উন্নত”-এ এর শব্দের শুরুটা ছেঁটে দিন, অথবা ক্লিপটি আরও পরে সরান।",
   "frameleaf_story_board": "স্টোরিবোর্ড",
   "frameleaf_story_captions_cut": "ক্লিপের সঙ্গে কাটা ক্যাপশন: {count}",
   "frameleaf_story_chapter_here": "এখানে অধ্যায় যোগ করুন",

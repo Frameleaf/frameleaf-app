@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Tambah musik",
   "frameleaf_story_add_to_film": "Tambahkan ke film",
   "frameleaf_story_backwards": "Putar mundur",
-  "frameleaf_story_before_start": "Suara klip ini akan dimulai sebelum film. Ubah di “Lanjutan”.",
+  "frameleaf_story_before_start": "Suara klip ini akan dimulai sebelum film. Potong awal suaranya di “Lanjutan”, atau pindahkan klip ke bagian yang lebih akhir.",
   "frameleaf_story_board": "Papan Cerita",
   "frameleaf_story_captions_cut": "Teks yang terpotong bersama klip: {count}",
   "frameleaf_story_chapter_here": "Tambah bab di sini",

@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "இசையைச் சேர்",
   "frameleaf_story_add_to_film": "படத்தில் சேர்",
   "frameleaf_story_backwards": "பின்னோக்கி இயக்கு",
-  "frameleaf_story_before_start": "இந்தக் கிளிப்பின் ஒலி படத்திற்கு முன்பே தொடங்கிவிடும். அதை “மேம்பட்டது” காட்சியில் மாற்றவும்.",
+  "frameleaf_story_before_start": "இந்தக் கிளிப்பின் ஒலி படத்திற்கு முன்பே தொடங்கிவிடும். “மேம்பட்டது” காட்சியில் அதன் ஒலியின் தொடக்கத்தை வெட்டவும், அல்லது கிளிப்பைப் பிற்பகுதிக்கு நகர்த்தவும்.",
   "frameleaf_story_board": "கதைப்பலகை",
   "frameleaf_story_captions_cut": "கிளிப்புடன் வெட்டப்பட்ட வசன வரிகள்: {count}",
   "frameleaf_story_chapter_here": "இங்கே அத்தியாயம் சேர்",

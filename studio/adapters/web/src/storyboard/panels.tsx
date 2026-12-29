@@ -31,7 +31,7 @@ import type { Transition } from '@/types/transition'
 import { addMusic } from './story-add'
 import { clampStoryTrim, setStorySpeed, trimStoryClip } from './story-edit'
 import { LOOKS, lookOf, setLook } from './story-look'
-import { reportStory } from './story-report'
+import { refusalText, reportStory } from './story-report'
 import { clockText, secondsText, useStoryText, type StoryTool } from './story-store'
 import { isCaption } from './story-view'
 import { toast } from 'sonner'
@@ -203,6 +203,13 @@ const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4]
 function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
   const text = useStoryText()
   const speed = clip.speed || 1
+  const [why, setWhy] = useState<string | null>(null)
+  const change = (value: number) => {
+    const result = setStorySpeed(clip.id, value)
+    const refused = refusalText(result)
+    setWhy(refused)
+    if (!refused) reportStory(result)
+  }
   return (
     <div className="fl-story-tool">
       <div className="fl-story-speeds" role="group" aria-label={text('storySpeed')}>
@@ -212,13 +219,18 @@ function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
             type="button"
             // A clip is a whole number of frames long, so a short one plays a little faster or slower.
             aria-pressed={Math.abs(speed / value - 1) < 0.05}
-            onClick={() => reportStory(setStorySpeed(clip.id, value))}
+            onClick={() => change(value)}
           >
             <strong>{value}×</strong>
             <span>{text(value === 1 ? 'storyNormal' : value < 1 ? 'storySlow' : 'storyFast')}</span>
           </button>
         ))}
       </div>
+      {why && (
+        <p className="fl-story-said" role="alert">
+          {why}
+        </p>
+      )}
       <p className="fl-story-said">{text('storyInFilm', { length: secondsText(clip.durationInFrames / fps) })}</p>
       <button
         type="button"
@@ -419,7 +431,7 @@ export function ToolPanel({
       return clip && <TrimPanel clip={clip} fps={fps} poster={poster} inside={inside} onSplit={onSplit} />
     }
     case 'speed': {
-      return clip?.type === 'video' && <SpeedPanel clip={clip} fps={fps} />
+      return clip?.type === 'video' && <SpeedPanel key={clip.id} clip={clip} fps={fps} />
     }
     case 'crop': {
       return (

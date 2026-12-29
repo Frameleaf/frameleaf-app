@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "新增音樂",
   "frameleaf_story_add_to_film": "加入作品",
   "frameleaf_story_backwards": "倒轉播放",
-  "frameleaf_story_before_start": "此片段的聲音會早於作品開始。請在「進階」中變更。",
+  "frameleaf_story_before_start": "此片段的聲音會早於作品開始。請在「進階」中剪掉聲音的開頭，或將片段移到後面。",
   "frameleaf_story_board": "分鏡腳本",
   "frameleaf_story_captions_cut": "隨片段剪掉的字幕：{count}",
   "frameleaf_story_chapter_here": "在此新增章節",

@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "เพิ่มเพลง",
   "frameleaf_story_add_to_film": "เพิ่มลงในภาพยนตร์",
   "frameleaf_story_backwards": "เล่นย้อนกลับ",
-  "frameleaf_story_before_start": "เสียงของคลิปนี้จะเริ่มก่อนภาพยนตร์ เปลี่ยนได้ใน “ขั้นสูง”",
+  "frameleaf_story_before_start": "เสียงของคลิปนี้จะเริ่มก่อนภาพยนตร์ ตัดช่วงต้นของเสียงใน “ขั้นสูง” หรือย้ายคลิปไปไว้ทีหลัง",
   "frameleaf_story_board": "สตอรีบอร์ด",
   "frameleaf_story_captions_cut": "คำบรรยายที่ถูกตัดไปพร้อมคลิป: {count}",
   "frameleaf_story_chapter_here": "เพิ่มบทที่นี่",

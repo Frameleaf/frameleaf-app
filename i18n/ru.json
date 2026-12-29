@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Добавить музыку",
   "frameleaf_story_add_to_film": "Добавить в фильм",
   "frameleaf_story_backwards": "Воспроизвести задом наперёд",
-  "frameleaf_story_before_start": "Звук этого клипа начался бы раньше фильма. Измените его в режиме «Расширенный».",
+  "frameleaf_story_before_start": "Звук этого клипа начался бы раньше фильма. Обрежьте начало звука в режиме «Расширенный» или переместите клип дальше.",
   "frameleaf_story_board": "Раскадровка",
   "frameleaf_story_captions_cut": "Субтитры, обрезанные вместе с клипом: {count}",
   "frameleaf_story_chapter_here": "Добавить главу здесь",

@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "添加音乐",
   "frameleaf_story_add_to_film": "添加到影片",
   "frameleaf_story_backwards": "倒放",
-  "frameleaf_story_before_start": "此片段的声音会早于影片开始。请在“高级”中更改。",
+  "frameleaf_story_before_start": "此片段的声音会早于影片开始。请在“高级”中剪掉声音的开头，或将片段移到后面。",
   "frameleaf_story_board": "故事板",
   "frameleaf_story_captions_cut": "随片段剪掉的字幕：{count}",
   "frameleaf_story_chapter_here": "在此处添加章节",

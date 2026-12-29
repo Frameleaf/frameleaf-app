@@ -23,10 +23,15 @@ const TOLD = [
   ['removedKeyframes', 'storyKeyframesLost'],
 ] as const
 
+/** Why an edit was refused, to say where it was asked for. */
+export const refusalText = (result: StoryResult): string | null =>
+  result.status === 'refused' && result.reason !== 'missing' ? storyText(REFUSED[result.reason]) : null
+
 /** Say why an edit was refused, or what else it changed, with Undo. True when the film changed. */
 export function reportStory(result: StoryResult): boolean {
-  if (result.status === 'refused' && result.reason !== 'missing') {
-    toast.warning(storyText(REFUSED[result.reason]), { id: 'story-refused' })
+  const why = refusalText(result)
+  if (why) {
+    toast.warning(why, { id: 'story-refused' })
   }
   if (result.status !== 'done') {
     return false

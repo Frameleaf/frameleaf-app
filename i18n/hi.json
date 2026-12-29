@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "संगीत जोड़ें",
   "frameleaf_story_add_to_film": "फ़िल्म में जोड़ें",
   "frameleaf_story_backwards": "उल्टा चलाएँ",
-  "frameleaf_story_before_start": "इस क्लिप की आवाज़ फ़िल्म से पहले शुरू होगी। इसे “उन्नत” में बदलें।",
+  "frameleaf_story_before_start": "इस क्लिप की आवाज़ फ़िल्म से पहले शुरू होगी। “उन्नत” में इसकी आवाज़ की शुरुआत काटें, या क्लिप को बाद में ले जाएँ।",
   "frameleaf_story_board": "स्टोरीबोर्ड",
   "frameleaf_story_captions_cut": "क्लिप के साथ कटे कैप्शन: {count}",
   "frameleaf_story_chapter_here": "यहाँ अध्याय जोड़ें",

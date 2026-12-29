@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Lägg till musik",
   "frameleaf_story_add_to_film": "Lägg till i filmen",
   "frameleaf_story_backwards": "Spela baklänges",
-  "frameleaf_story_before_start": "Klippets ljud skulle börja före filmen. Ändra det i ”Avancerad”.",
+  "frameleaf_story_before_start": "Klippets ljud skulle börja före filmen. Klipp bort början av ljudet i ”Avancerad” eller flytta klippet längre fram.",
   "frameleaf_story_board": "Storyboard",
   "frameleaf_story_captions_cut": "Undertexter som klipptes med klippet: {count}",
   "frameleaf_story_chapter_here": "Lägg till ett kapitel här",

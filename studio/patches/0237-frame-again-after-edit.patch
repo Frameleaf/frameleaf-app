@@ -1,0 +1,16 @@
+diff --git a/src/features/preview/hooks/use-preview-render-pump-controller.ts b/src/features/preview/hooks/use-preview-render-pump-controller.ts
+--- a/src/features/preview/hooks/use-preview-render-pump-controller.ts
++++ b/src/features/preview/hooks/use-preview-render-pump-controller.ts
+@@ -3082,6 +3082,12 @@
+     ) {
+       clearTransitionPlaybackSession()
+       hideAllOverlays()
++    }
++
++    // An edit replaces this pump, and the effects that ask for its frame again run before this one,
++    // while the way to ask is still disconnected. What they asked for is drawn now.
++    if (scrubRequestedFrameRef.current !== null && showFastScrubOverlayRef.current) {
++      void pumpRenderLoop()
+     }
+ 
+     return () => {

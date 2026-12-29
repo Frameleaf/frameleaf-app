@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "音楽を追加",
   "frameleaf_story_add_to_film": "映像に追加",
   "frameleaf_story_backwards": "逆再生",
-  "frameleaf_story_before_start": "このクリップの音声が映像より前に始まってしまいます。「詳細」で変更してください。",
+  "frameleaf_story_before_start": "このクリップの音声が映像より前に始まってしまいます。「詳細」で音声の先頭を切り取るか、クリップを後ろに移動してください。",
   "frameleaf_story_board": "ストーリーボード",
   "frameleaf_story_captions_cut": "クリップと一緒にカットされた字幕：{count}",
   "frameleaf_story_chapter_here": "ここにチャプターを追加",

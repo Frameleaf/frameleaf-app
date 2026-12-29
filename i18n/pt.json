@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Adicionar música",
   "frameleaf_story_add_to_film": "Adicionar ao filme",
   "frameleaf_story_backwards": "Reproduzir ao contrário",
-  "frameleaf_story_before_start": "O som deste clipe começaria antes do filme. Altera-o em «Avançada».",
+  "frameleaf_story_before_start": "O som deste clipe começaria antes do filme. Corta o início do som em «Avançada» ou move o clipe para mais tarde.",
   "frameleaf_story_board": "Storyboard",
   "frameleaf_story_captions_cut": "Legendas cortadas com o clipe: {count}",
   "frameleaf_story_chapter_here": "Adicionar um capítulo aqui",

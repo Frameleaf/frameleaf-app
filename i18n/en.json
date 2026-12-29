@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Add music",
   "frameleaf_story_add_to_film": "Add to film",
   "frameleaf_story_backwards": "Play backwards",
-  "frameleaf_story_before_start": "This clip's sound would start before the film does. Change it in Advanced.",
+  "frameleaf_story_before_start": "This clip's sound would start before the film does. Trim the start of its sound in Advanced, or move the clip later.",
   "frameleaf_story_board": "Storyboard",
   "frameleaf_story_captions_cut": "Captions cut with the clip: {count}",
   "frameleaf_story_chapter_here": "Add a chapter here",

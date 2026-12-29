@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Musik hinzufügen",
   "frameleaf_story_add_to_film": "Zum Film hinzufügen",
   "frameleaf_story_backwards": "Rückwärts abspielen",
-  "frameleaf_story_before_start": "Der Ton dieses Clips würde vor dem Film beginnen. Ändere ihn unter „Erweitert“.",
+  "frameleaf_story_before_start": "Der Ton dieses Clips würde vor dem Film beginnen. Kürze den Anfang des Tons unter „Erweitert“ oder verschiebe den Clip weiter nach hinten.",
   "frameleaf_story_board": "Storyboard",
   "frameleaf_story_captions_cut": "Mit dem Clip gekürzte Untertitel: {count}",
   "frameleaf_story_chapter_here": "Hier ein Kapitel hinzufügen",

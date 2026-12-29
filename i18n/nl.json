@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Muziek toevoegen",
   "frameleaf_story_add_to_film": "Aan film toevoegen",
   "frameleaf_story_backwards": "Achteruit afspelen",
-  "frameleaf_story_before_start": "Het geluid van deze clip zou eerder beginnen dan de film. Wijzig dit in ‘Geavanceerd’.",
+  "frameleaf_story_before_start": "Het geluid van deze clip zou eerder beginnen dan de film. Kort het begin van het geluid in bij ‘Geavanceerd’ of verplaats de clip naar later.",
   "frameleaf_story_board": "Storyboard",
   "frameleaf_story_captions_cut": "Ondertitels ingekort met de clip: {count}",
   "frameleaf_story_chapter_here": "Hier een hoofdstuk toevoegen",

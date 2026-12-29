@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "Aggiungi musica",
   "frameleaf_story_add_to_film": "Aggiungi al film",
   "frameleaf_story_backwards": "Riproduci al contrario",
-  "frameleaf_story_before_start": "L’audio di questa clip inizierebbe prima del film. Modificalo in «Avanzata».",
+  "frameleaf_story_before_start": "L’audio di questa clip inizierebbe prima del film. Taglia l’inizio dell’audio in «Avanzata» oppure sposta la clip più avanti.",
   "frameleaf_story_board": "Storyboard",
   "frameleaf_story_captions_cut": "Sottotitoli tagliati con la clip: {count}",
   "frameleaf_story_chapter_here": "Aggiungi un capitolo qui",

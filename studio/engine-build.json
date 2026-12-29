@@ -1079,7 +1079,12 @@
       "path": "patches/0236-hidden-title-overlay.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "de2474553de0ef1d007aea11df5ad83a1bbec6afd3d29cf5e9b0e905f153150b"
+    },
+    {
+      "path": "patches/0237-frame-again-after-edit.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "9698ab873f58e26322fee770f6d44a8404271810758775664f846a88269ba436"
     }
   ],
-  "sourceSha256": "e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11"
+  "sourceSha256": "93cf6f808fdf0cfec54fb0017f3dbb5dd341a4bbbf3270bfdc0d09bd51333f33"
 }

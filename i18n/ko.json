@@ -23245,7 +23245,7 @@
   "frameleaf_story_add_music": "음악 추가",
   "frameleaf_story_add_to_film": "영화에 추가",
   "frameleaf_story_backwards": "거꾸로 재생",
-  "frameleaf_story_before_start": "이 클립의 소리가 영화보다 먼저 시작됩니다. ‘고급’에서 변경하세요.",
+  "frameleaf_story_before_start": "이 클립의 소리가 영화보다 먼저 시작됩니다. ‘고급’에서 소리의 시작 부분을 자르거나 클립을 뒤로 옮기세요.",
   "frameleaf_story_board": "스토리보드",
   "frameleaf_story_captions_cut": "클립과 함께 잘린 자막: {count}",
   "frameleaf_story_chapter_here": "여기에 챕터 추가",
