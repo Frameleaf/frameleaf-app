@@ -190,6 +190,9 @@
     enhance = false,
     folded = false,
   }: Props = $props();
+  // `asset` follows the viewer, also after this panel has gone; what runs later stays with this item.
+  // svelte-ignore state_referenced_locally
+  const { id: assetId } = asset;
 
   const isVideo = isVideoAsset(asset);
   /** How many frames each frame becomes with Smooth motion. */
@@ -406,7 +409,7 @@
 
   /* Loading --------------------------------------------------------------- */
   const loadList = async () => {
-    list = await getAssetRestorations({ id: asset.id });
+    list = await getAssetRestorations({ id: assetId });
     if (anyRestorationBusy(list.items)) {
       schedulePoll();
     }
@@ -418,7 +421,7 @@
     const request = ++optionsRequest;
     optionsPending = true;
     try {
-      const next = await getAssetRestorationOptions({ id: asset.id, mode: nextMode, upscale: nextUpscale });
+      const next = await getAssetRestorationOptions({ id: assetId, mode: nextMode, upscale: nextUpscale });
       if (request !== optionsRequest) {
         return;
       }
@@ -456,7 +459,7 @@
 
   const loadSmoothOptions = async () => {
     if (isVideo) {
-      smoothOptions = await getAssetRestorationOptions({ id: asset.id, mode: AssetRestorationMode.SmoothMotion });
+      smoothOptions = await getAssetRestorationOptions({ id: assetId, mode: AssetRestorationMode.SmoothMotion });
       await loadCloudCatalog();
     }
   };
@@ -625,7 +628,7 @@
         $t('frameleaf_cloud_job_preview'),
       ].join(' · '),
       request: {
-        assetId: asset.id,
+        assetId,
         destinationId: cloudDestination,
         purpose: CloudMlJobPurpose.Restoration,
         stage: CloudMlJobStage.Preview,
@@ -655,7 +658,7 @@
     submitting = true;
     try {
       const created = await requestAssetRestoration({
-        id: asset.id,
+        id: assetId,
         assetRestorationRequestDto: {
           mode,
           ...(requestedModel && { model: requestedModel }),
@@ -666,7 +669,7 @@
         },
       });
       list = {
-        assetId: asset.id,
+        assetId,
         currentRestorationId: list?.currentRestorationId ?? null,
         items: [created, ...items],
       };
@@ -700,7 +703,7 @@
     submitting = true;
     try {
       const created = await requestAssetRestoration({
-        id: asset.id,
+        id: assetId,
         assetRestorationRequestDto: {
           mode: AssetRestorationMode.SmoothMotion,
           upscale: 1,
@@ -712,7 +715,7 @@
         },
       });
       list = {
-        assetId: asset.id,
+        assetId,
         currentRestorationId: list?.currentRestorationId ?? null,
         items: [created, ...items],
       };
@@ -738,7 +741,7 @@
         ].join(' · '),
         modelSku: cloudStopSku(smoothModelId),
         request: {
-          assetId: asset.id,
+          assetId,
           destinationId: cloudDestination,
           purpose: CloudMlJobPurpose.SmoothMotion,
           stage: CloudMlJobStage.Preview,
@@ -751,7 +754,7 @@
   const isCloudItem = (item: AssetRestorationResponseDto) => item.destinationKind === MlDestinationKind.FrameleafCloud;
 
   const fullJobRequest = (item: AssetRestorationResponseDto): CloudMlJobEstimateRequestDto => ({
-    assetId: asset.id,
+    assetId,
     destinationId: item.destinationId!,
     purpose:
       item.mode === AssetRestorationMode.SmoothMotion ? CloudMlJobPurpose.SmoothMotion : CloudMlJobPurpose.Restoration,
@@ -843,7 +846,7 @@
     run(
       item,
       async () => {
-        replace(await acceptAssetRestoration({ id: asset.id, restorationId: item.id }));
+        replace(await acceptAssetRestoration({ id: assetId, restorationId: item.id }));
         announce = $t('frameleaf_restoration_accepted', { values: { revision: item.revision } });
         toastManager.primary(announce);
         void activitySession.refresh();
@@ -856,7 +859,7 @@
     run(
       item,
       async () => {
-        replace(await rejectAssetRestoration({ id: asset.id, restorationId: item.id }));
+        replace(await rejectAssetRestoration({ id: assetId, restorationId: item.id }));
         if (compareId === item.id) {
           clearCompare();
         }
@@ -878,7 +881,7 @@
     await run(
       item,
       async () => {
-        await discardAssetRestoration({ id: asset.id, restorationId: item.id });
+        await discardAssetRestoration({ id: assetId, restorationId: item.id });
         if (compareId === item.id) {
           clearCompare();
         }
@@ -925,7 +928,7 @@
       item ?? items[0],
       async () => {
         list = await setCurrentAssetRestoration({
-          id: asset.id,
+          id: assetId,
           assetRestorationSelectDto: item ? { restorationId: item.id } : {},
         });
         onCurrentChanged?.();
@@ -961,8 +964,8 @@
     const cacheKey = item.updatedAt;
     if (kind === 'preview') {
       onCompare({
-        before: restorationFileUrl(asset.id, item.id, AssetRestorationFileKind.Before, cacheKey),
-        after: restorationFileUrl(asset.id, item.id, AssetRestorationFileKind.After, cacheKey),
+        before: restorationFileUrl(assetId, item.id, AssetRestorationFileKind.Before, cacheKey),
+        after: restorationFileUrl(assetId, item.id, AssetRestorationFileKind.After, cacheKey),
         isVideo,
         beforeLabel: item.operation ? $t('frameleaf_editor_version_original') : $t('frameleaf_editor_before'),
         afterLabel: photoPreviewTag(item) ?? $t('frameleaf_restoration_after_preview'),
@@ -971,10 +974,10 @@
     }
     onCompare({
       before: isVideo
-        ? getAssetPlaybackUrl({ id: asset.id, cacheKey: asset.thumbhash })
-        : getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash, edited: false }),
+        ? getAssetPlaybackUrl({ id: assetId, cacheKey: asset.thumbhash })
+        : getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash, edited: false }),
       after: restorationFileUrl(
-        asset.id,
+        assetId,
         item.id,
         isVideo ? AssetRestorationFileKind.Result : AssetRestorationFileKind.ResultPreview,
         cacheKey,

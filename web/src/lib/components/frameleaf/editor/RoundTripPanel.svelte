@@ -35,6 +35,9 @@
     asset: AssetResponseDto;
     onImported: (revision: AssetDevelopRevisionResponseDto) => void;
   } = $props();
+  // `asset` follows the viewer, also after this panel has gone; what runs later stays with this item.
+  // svelte-ignore state_referenced_locally
+  const { id: assetId, originalFileName } = asset;
 
   let exports = $state<DevelopExportResponseDto[]>([]);
   let loadError = $state<string | null>(null);
@@ -50,7 +53,7 @@
 
   onMount(async () => {
     try {
-      exports = await getAssetDevelopExports({ id: asset.id });
+      exports = await getAssetDevelopExports({ id: assetId });
       exportId = exports.find((item) => item.isCurrentOriginal)?.id ?? null;
     } catch (error) {
       loadError = $t('frameleaf_editor_roundtrip_load_error');
@@ -61,13 +64,10 @@
   const exportOriginal = async () => {
     exporting = true;
     try {
-      const created = await createAssetDevelopExport({ id: asset.id });
+      const created = await createAssetDevelopExport({ id: assetId });
       exports = [created, ...exports];
       exportId = created.id;
-      downloadUrl(
-        getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Original, edited: false }),
-        asset.originalFileName,
-      );
+      downloadUrl(getAssetMediaUrl({ id: assetId, size: AssetMediaSize.Original, edited: false }), originalFileName);
       toastManager.primary($t('frameleaf_editor_roundtrip_exported'));
     } catch (error) {
       handleError(error, $t('frameleaf_editor_roundtrip_export_error'));
@@ -87,7 +87,7 @@
       const renditionChecksum = await sha256Hex(file);
       phase = 'uploading';
       const revision = await importAssetDevelopRendition({
-        id: asset.id,
+        id: assetId,
         assetDevelopImportDto: {
           file,
           exportId,

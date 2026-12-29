@@ -45,6 +45,9 @@
   let { label, icon, text, class: className = '', heading, items, children }: Props = $props();
 
   let open = $state(false);
+  let root = $state<HTMLDivElement>();
+  /** Where `openAt` put the menu, from this control's corner; beside its button otherwise. */
+  let place = $state<string>();
   let trigger = $state<HTMLButtonElement>();
   let menu = $state<HTMLDivElement>();
   const menuId = $props.id();
@@ -57,11 +60,28 @@
     ...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? []),
   ];
 
-  async function toggle() {
+  /** Opens the same menu at the pointer, as a right-click does, kept inside the window. */
+  export const openAt = async (x: number, y: number) => {
+    await show();
+    const from = root?.getBoundingClientRect();
+    const size = menu?.getBoundingClientRect();
+    if (from && size) {
+      const left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) - from.left;
+      const top = Math.max(8, Math.min(y, innerHeight - size.height - 8)) - from.top;
+      place = `left:${left}px;top:${top}px;right:auto`;
+    }
+  };
+
+  function toggle() {
     if (open) {
       close(false);
       return;
     }
+    return show();
+  }
+
+  async function show() {
+    place = undefined;
     cancelLeave?.();
     cancelLeave = undefined;
     leaving = false;
@@ -139,7 +159,7 @@
 <svelte:window onpointerdown={onWindowPointerDown} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="ed-menu" onkeydown={onKeyDown}>
+<div class="ed-menu" bind:this={root} onkeydown={onKeyDown}>
   <button
     bind:this={trigger}
     type="button"
@@ -159,6 +179,7 @@
   <div
     bind:this={menu}
     class="ed-menu-popover"
+    style={place}
     hidden={!open && !leaving}
     inert={leaving && !open}
     aria-hidden={leaving && !open ? 'true' : undefined}

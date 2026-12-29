@@ -136,10 +136,12 @@
     mdiVideoStabilization,
     mdiVolumeHigh,
   } from '@mdi/js';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import {
     clearEditorContinuity,
     continuityBase,
+    keepEditorContinuity,
+    readEditorContinuity,
     resumeEditorContinuity,
     saveEditorContinuity,
     secondsToRational,
@@ -153,12 +155,15 @@
     asset,
     onClose,
     onReopen,
+    strip,
   }: {
     asset: AssetResponseDto;
     /** `refreshAsset` is true when a saved version changed what the viewer should show. */
     onClose: (refreshAsset?: boolean) => void;
     /** Opens the editor on this item again, for Undo after Cancel or Escape. */
     onReopen?: (assetId: string) => void;
+    /** The items around this one, under the transport (Advanced in 2.0). */
+    strip?: Snippet;
   } = $props();
   const privateStateGeneration = getPrivateBrowserStateGeneration();
 
@@ -190,16 +195,24 @@
   const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
   const newId = () => newRequestKey().slice(0, 8);
 
+  /*
+   * `asset` follows the viewer, also after this editor has gone: code that runs later must not take the next item
+   * for this one.
+   */
+  // svelte-ignore state_referenced_locally
+  const { id: assetId, ownerId } = asset;
+  let destroyed = false;
+
   /* Source and draft ------------------------------------------------------- */
-  const playbackUrl = getAssetPlaybackUrl({ id: asset.id, cacheKey: asset.thumbhash, edited: false });
+  const playbackUrl = getAssetPlaybackUrl({ id: assetId, cacheKey: asset.thumbhash, edited: false });
   const posterUrl = getAssetMediaUrl({
-    id: asset.id,
+    id: assetId,
     size: AssetMediaSize.Preview,
     cacheKey: asset.thumbhash,
     edited: false,
   });
   const thumbnailUrl = getAssetMediaUrl({
-    id: asset.id,
+    id: assetId,
     size: AssetMediaSize.Thumbnail,
     cacheKey: asset.thumbhash,
     edited: false,
@@ -238,7 +251,10 @@
   onMount(async () => {
     try {
       // FL-422: the server's editing defaults decide where a new trim and a restoration start.
-      const [{ edits, originalVideo }] = await Promise.all([getAssetEdits({ id: asset.id }), editingDefaults.load()]);
+      const [{ edits, originalVideo }] = await Promise.all([getAssetEdits({ id: assetId }), editingDefaults.load()]);
+      if (destroyed) {
+        return;
+      }
       if (
         !originalVideo ||
         [originalVideo.width, originalVideo.height, originalVideo.durationMs].some(
@@ -253,10 +269,7 @@
       opened = start;
       // FL-113: the draft, tool and playhead carried to Studio come back with the person (App.jsx
       // shares `edit`, its history and `session.playbackPosition` across the editor and Studio).
-      const resumed = resumeEditorContinuity<VideoDraft>(
-        asset.id,
-        continuityBase({ ownerId: asset.ownerId, edit: start }),
-      );
+      const resumed = resumeEditorContinuity<VideoDraft>(assetId, continuityBase({ ownerId, edit: start }));
       if (resumed.status === 'resumed') {
         draft = resumed.draft;
         if (tools.some((item) => item.id === resumed.tool)) {
@@ -269,6 +282,9 @@
       }
       draftReady = true;
     } catch (error) {
+      if (destroyed) {
+        return;
+      }
       loadFailed = true;
       handleError(error, $t('frameleaf_video_editor_load_error'));
     }
@@ -290,19 +306,30 @@
       closing ||
       !draftReady ||
       privateStateGeneration !== getPrivateBrowserStateGeneration() ||
-      !(dirty || draft.undo.length > 0 || draft.redo.length > 0)
+      !(dirty || (!leaving && (draft.undo.length > 0 || draft.redo.length > 0)))
     ) {
       return;
     }
     saveEditorContinuity({
-      assetId: asset.id,
+      assetId,
       kind: 'video',
       draft: $state.snapshot(draft),
-      base: continuityBase({ ownerId: asset.ownerId, edit: opened }),
+      base: continuityBase({ ownerId, edit: opened }),
       tool,
       playhead: secondsToRational(playhead),
+      ...(leaving && { setAside: true as const }),
     });
     lastPlayheadSavedAt = Date.now();
+  };
+
+  /** Going on to another item in the strip. Unsaved edits wait here; without any, nothing is left behind. */
+  let leaving = false;
+  export const setAside = () => {
+    leaving = true;
+    if (draftReady && !dirty) {
+      clearEditorContinuity(assetId);
+    }
+    saveDraftAt(time);
   };
 
   // Playback produces many timeupdate events. Save at most once a second while it runs, then
@@ -320,7 +347,7 @@
     if (dirty || draft.undo.length > 0 || draft.redo.length > 0) {
       saveDraftAt(untrack(() => pendingSeek ?? time));
     } else {
-      clearEditorContinuity(asset.id);
+      clearEditorContinuity(assetId);
     }
   });
   $effect(() => {
@@ -846,7 +873,7 @@
       return;
     }
     keyframesRequested = true;
-    getAssetEditKeyframes({ id: asset.id })
+    getAssetEditKeyframes({ id: assetId })
       .then((result) => (keyframesMs = result.keyframesMs))
       .catch(() => (keyframesMs = null));
   });
@@ -904,10 +931,10 @@
 
   /* Top bar actions (Editor.jsx:976-1077) ------------------------------------ */
   const draftRecord = (playhead: number) => ({
-    assetId: asset.id,
+    assetId,
     kind: 'video' as const,
     draft: $state.snapshot(draft),
-    base: continuityBase({ ownerId: asset.ownerId, edit: opened }),
+    base: continuityBase({ ownerId, edit: opened }),
     tool,
     playhead: secondsToRational(playhead),
   });
@@ -920,8 +947,12 @@
     const record =
       discarded && onReopen && privateStateGeneration === getPrivateBrowserStateGeneration() ? draftRecord(time) : null;
     closing = true;
+    if (draftReady) {
+      clearEditorContinuity(assetId);
+    } else {
+      keepEditorContinuity(assetId);
+    }
     draftReady = false;
-    clearEditorContinuity(asset.id);
     if (record && onReopen) {
       discardWithUndo(record, $t('frameleaf_editor_edits_discarded'), onReopen);
     } else if (discarded) {
@@ -946,7 +977,7 @@
       toastManager.primary($t('frameleaf_editor_studio_edits_waiting'));
     }
     onClose(saveChangedCurrent);
-    void goto(Route.studio({ assetIds: [asset.id], returnTo: asset.id, at: playhead }));
+    void goto(Route.studio({ assetIds: [assetId], returnTo: assetId, at: playhead }));
   };
   const revert = () => change({ ...initialVideoEdit(duration, editingDefaults.trimMode), legacy: [] });
   const copySettings = () => {
@@ -997,18 +1028,21 @@
     context.scale(cover * (edit.flipH ? -1 : 1), cover * (edit.flipV ? -1 : 1));
     context.rotate((edit.rotation * Math.PI) / 180);
     context.drawImage(element, -element.videoWidth / 2, -element.videoHeight / 2);
+    // read now: the picture is encoded later, when the viewer may hold another item
+    const { originalFileName, libraryScope } = asset;
+    const isLockedAssets = asset.visibility === AssetVisibility.Locked;
     canvas.toBlob(
       (blob) => {
         if (!blob) {
           toastManager.danger($t('frameleaf_video_editor_frame_error'));
           return;
         }
-        const base = asset.originalFileName.replace(/\.[^.]+$/, '');
+        const base = originalFileName.replace(/\.[^.]+$/, '');
         const file = new File([blob], `${base} ${preciseTime(at).replace(':', '.')}.jpg`, { type: 'image/jpeg' });
         void fileUploadHandler({
           files: [file],
-          libraryScope: asset.libraryScope,
-          isLockedAssets: asset.visibility === AssetVisibility.Locked,
+          libraryScope,
+          isLockedAssets,
         })
           // A failed upload resolves with no id and has already reported itself: it was not saved.
           .then((ids) => {
@@ -1045,26 +1079,45 @@
     if (edits.length === 0 && !asset.isEdited) {
       closing = true;
       draftReady = false;
-      clearEditorContinuity(asset.id);
+      clearEditorContinuity(assetId);
       onClose(saveChangedCurrent);
       return;
     }
     saving = true;
+    const savedEdit = edit;
+    const videoSource = source;
     try {
       await (edits.length === 0
-        ? removeAssetEdits({ id: asset.id })
-        : editAsset({ id: asset.id, assetEditsCreateDto: { edits } }));
-      eventManager.emit('AssetEditsApplied', asset.id);
+        ? removeAssetEdits({ id: assetId })
+        : editAsset({ id: assetId, assetEditsCreateDto: { edits } }));
+      const left = (destroyed || leaving) && !closing;
+      if (!left) {
+        eventManager.emit('AssetEditsApplied', assetId);
+      }
       toastManager.primary($t('frameleaf_video_editor_saved'));
       // Cancel or Escape during the save already closed this editor; closing again could close the
       // next one the person opened.
       if (closing) {
         return;
       }
+      if (left) {
+        // Edits made after pressing Save go on from the saved ones; the rest is saved.
+        const now = fromVideoEdits(edits, videoSource, editingDefaults.trimMode);
+        const record = readEditorContinuity<VideoDraft>(assetId);
+        if (record && sameVideoEdit(record.draft.edit, savedEdit)) {
+          clearEditorContinuity(assetId);
+        } else if (record && privateStateGeneration === getPrivateBrowserStateGeneration()) {
+          saveEditorContinuity({ ...record, base: continuityBase({ ownerId, edit: now }) });
+        }
+        // still here while the next item loads: the record written on the way out builds on the saved edits too
+        opened = sameVideoEdit(edit, savedEdit) ? edit : now;
+        eventManager.emit('AssetEditsApplied', assetId);
+        return;
+      }
       opened = edit;
       closing = true;
       draftReady = false;
-      clearEditorContinuity(asset.id);
+      clearEditorContinuity(assetId);
       onClose(true);
     } catch (error) {
       handleError(error, $t('frameleaf_editor_save_error'));
@@ -1167,6 +1220,7 @@
 
   onDestroy(() => {
     saveDraftAt(time);
+    destroyed = true;
     videoEl?.pause();
   });
 
@@ -1573,6 +1627,7 @@
         </div>
       </div>
     {/if}
+    {@render strip?.()}
   </div>
 
   <div class="ed-side">

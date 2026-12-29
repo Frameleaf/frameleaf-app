@@ -45,6 +45,8 @@ class AssetViewerManager extends BaseEventManager<Events> {
   isShowActivityPanel = $state(false);
   isPlayingMotionPhoto = $state(false);
   isShowEditor = $state(false);
+  /** Info opened by itself for this visit to the viewer (from Work); what the person last chose is not changed. */
+  #detailPanelForNow = $state<boolean>();
   gridScrollTarget = $state<AssetGridRouteSearchParams | null | undefined>();
   /**
    * V-15 / FL-1051: identifies a detail-panel field (`tags` or video `chapters`) that should receive
@@ -84,7 +86,7 @@ class AssetViewerManager extends BaseEventManager<Events> {
   }
 
   get isShowDetailPanel(): boolean {
-    return userPreferencesManager.showDetailPanel;
+    return this.#detailPanelForNow ?? userPreferencesManager.showDetailPanel;
   }
 
   get isShowAssetPath(): boolean {
@@ -194,17 +196,34 @@ class AssetViewerManager extends BaseEventManager<Events> {
 
   toggleDetailPanel(): void {
     this.closeActivityPanel();
+    if (this.#detailPanelForNow !== undefined) {
+      this.#detailPanelForNow = !this.#detailPanelForNow;
+      return;
+    }
     userPreferencesManager.showDetailPanel = !userPreferencesManager.showDetailPanel;
   }
 
   closeDetailPanel(): void {
+    if (this.#detailPanelForNow !== undefined) {
+      this.#detailPanelForNow = false;
+      return;
+    }
     userPreferencesManager.showDetailPanel = false;
+  }
+
+  /** Opens Info until the viewer closes. */
+  showDetailPanelForNow(): void {
+    this.#detailPanelForNow = true;
   }
 
   /** Opens the detail panel and requests focus for a specific field (such as tags or chapters). */
   focusDetailField(field: 'tags' | 'chapters'): void {
     this.closeActivityPanel();
-    userPreferencesManager.showDetailPanel = true;
+    if (this.#detailPanelForNow === undefined) {
+      userPreferencesManager.showDetailPanel = true;
+    } else {
+      this.#detailPanelForNow = true;
+    }
     this.focusRequest = field;
   }
 
@@ -286,6 +305,7 @@ class AssetViewerManager extends BaseEventManager<Events> {
   showAssetViewer(show: boolean): void {
     if (!show) {
       this.#loadSeq += 1;
+      this.#detailPanelForNow = undefined;
     }
     this.#viewerOpen = show;
   }

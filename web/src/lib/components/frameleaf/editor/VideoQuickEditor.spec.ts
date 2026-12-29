@@ -10,10 +10,13 @@ import {
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
-import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
+import { readEditorContinuity, saveEditorContinuity } from '$lib/frameleaf/editor-continuity';
 import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import type { VideoDraft } from '$lib/frameleaf/video-edit';
+import { eventManager } from '$lib/managers/event-manager.svelte';
+import EditorViewerHost from '@test-data/components/EditorViewerHost.svelte';
 import VideoEditorCloseHost from '@test-data/components/VideoEditorCloseHost.svelte';
+import { deferredPromise } from '@test-data/deferred';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import VideoQuickEditor from './VideoQuickEditor.svelte';
 
@@ -561,4 +564,124 @@ it('leaves Space to a fold in focus, and plays with it elsewhere', async () => {
   };
   expect(space('summary')).toBe(false);
   expect(space('div')).toBe(true);
+});
+
+describe('going on to the next item in the strip', () => {
+  const waiting = (assetId: string) =>
+    saveEditorContinuity({
+      assetId,
+      kind: 'photo',
+      draft: {},
+      base: 'b',
+      tool: 'adjust',
+      playhead: { num: 0, den: 1 },
+    });
+  const host = (asset: ReturnType<typeof video>, onClose = vi.fn()) => ({
+    onClose,
+    ...render(EditorViewerHost, { Editor: VideoQuickEditor, asset, onClose } as never),
+  });
+  const mute = async () => {
+    await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_video_editor_tool_audio' }));
+    await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.mocked(getAssetEdits).mockResolvedValue({ assetId: 'asset', edits: [], originalVideo } as never);
+  });
+
+  it.each([
+    ['saved whole', false],
+    ['changed again after Save', true],
+  ])('settles only its own clip when a save lands later (%s)', async (_, again) => {
+    const saving = deferredPromise<never>();
+    vi.mocked(editAsset).mockReturnValue(saving.promise);
+    const applied = vi.fn();
+    const off = eventManager.on({ AssetEditsApplied: applied });
+    const clip = video();
+    const next = video();
+    const { onClose, rerender } = host(clip);
+    await loaded();
+    await mute();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_save_version' }));
+    if (again) {
+      await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_adjust' }));
+      await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_editor_param_exposure' }), {
+        target: { value: '1' },
+      });
+    }
+    vi.mocked(getAssetEdits).mockReturnValue(new Promise(() => {}));
+    waiting(next.id);
+    await rerender({ asset: next } as never);
+    saving.resolve(undefined as never);
+    await waitFor(() => expect(applied).toHaveBeenCalledWith(clip.id));
+    expect(applied).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(readEditorContinuity(next.id)).not.toBeNull();
+    expect(readEditorContinuity<VideoDraft>(clip.id)?.draft.edit.exposure).toBe(again ? 1 : undefined);
+    off();
+  });
+
+  it('leaves the next item alone when a clip passed quickly answers late', async () => {
+    const answer = deferredPromise<never>();
+    vi.mocked(getAssetEdits)
+      .mockReturnValueOnce(answer.promise)
+      .mockReturnValue(new Promise(() => {}));
+    const next = video();
+    const { rerender } = host(video());
+    waiting(next.id);
+    await rerender({ asset: next } as never);
+    answer.resolve({ assetId: 'asset', edits: [], originalVideo } as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readEditorContinuity(next.id)).not.toBeNull();
+  });
+
+  it.each([
+    ['saved whole', false],
+    ['changed again after Save', true],
+  ])('stays closed to the next item when the save lands before it is here (%s)', async (_, again) => {
+    const saving = deferredPromise<never>();
+    vi.mocked(editAsset).mockReturnValue(saving.promise);
+    const applied = vi.fn();
+    const off = eventManager.on({ AssetEditsApplied: applied });
+    const clip = video();
+    const onClose = vi.fn();
+    const shown = render(VideoQuickEditor, { asset: clip, onClose });
+    await loaded();
+    await mute();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_save_version' }));
+    if (again) {
+      await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_adjust' }));
+      await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_editor_param_exposure' }), {
+        target: { value: '1' },
+      });
+    }
+    shown.component.setAside();
+    saving.resolve(undefined as never);
+    await waitFor(() => expect(applied).toHaveBeenCalledWith(clip.id));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    shown.unmount();
+    expect(applied).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    const left = readEditorContinuity<VideoDraft>(clip.id);
+    expect(left?.draft.edit.exposure).toBe(again ? 1 : undefined);
+    expect(left?.setAside).toBe(again || undefined);
+    if (again) {
+      expect(JSON.parse(left!.base).edit.volume).toBe(0);
+    }
+    off();
+  });
+
+  it('keeps a waiting draft when it is closed before the clip has loaded', async () => {
+    vi.mocked(getAssetEdits).mockReturnValue(new Promise(() => {}));
+    const clip = video();
+    waiting(clip.id);
+    const { onClose } = host(clip);
+    await fireEvent.click(await screen.findByTitle('frameleaf_editor_cancel_title'));
+    expect(onClose).toHaveBeenCalled();
+    expect(readEditorContinuity(clip.id)?.setAside).toBe(true);
+  });
 });
