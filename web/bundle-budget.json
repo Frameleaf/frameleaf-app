@@ -32,7 +32,7 @@
     "/(user)/photography/develop": 727627,
     "/(user)/photos/[[assetId=id]]": 961505,
     "/(user)/places": 701865,
-    "/(user)/prints": 702465,
+    "/(user)/prints": 716582,
     "/(user)/pro/[[photos=photos]]/[[assetId=id]]": 908371,
     "/(user)/raw-support": 690707,
     "/(user)/recently-added/[[assetId=id]]": 954352,
@@ -1246,6 +1246,17 @@
         "/admin/users/[id]/edit": 9891,
         "/link": 9985,
         "/studio/[id]": 390
+      }
+    },
+    {
+      "date": "2026-12-29",
+      "reason": "FL-2490: the shared code Prints loads up front grew by a few bytes with Places and the photo editor's strip, and the page had no room left",
+      "raised": 1,
+      "bytes": 14117,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/(user)/prints": 14117
       }
     },
     {

@@ -483,7 +483,7 @@
       // FL-113: back from Studio (or a reload) with the draft the person left, when it was built on
       // the version the editor has now (App.jsx keeps one edit across the editor and Studio).
       // A draft kept before bases were canonical (an update while the tab was open) is still taken up.
-      const plainBase = continuityBase({ ownerId: ownerId, edit: start });
+      const plainBase = continuityBase({ ownerId, edit: start });
       const resumed = resumeEditorContinuity<EditorDraft>(
         assetId,
         kept && [plainBase, NOT_LOADED].includes(kept.base) ? kept.base : draftBase(ownerId, start),
@@ -1510,7 +1510,7 @@
     if (stripShown && focusStrip) {
       focusStrip = false;
       // after the dialog has put focus on its first control
-      setTimeout(() => shell?.querySelector<HTMLElement>('.fl2-strip [aria-current="true"]')?.focus());
+      setTimeout(() => shell?.querySelector<HTMLElement>(':scope .fl2-strip [aria-current="true"]')?.focus(), 0);
     }
   });
   /** Left and Right go through the strip, unless the control in focus uses them itself. */

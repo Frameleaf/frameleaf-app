@@ -268,7 +268,7 @@
       opened = start;
       // FL-113: the draft, tool and playhead carried to Studio come back with the person (App.jsx
       // shares `edit`, its history and `session.playbackPosition` across the editor and Studio).
-      const resumed = resumeEditorContinuity<VideoDraft>(assetId, continuityBase({ ownerId: ownerId, edit: start }));
+      const resumed = resumeEditorContinuity<VideoDraft>(assetId, continuityBase({ ownerId, edit: start }));
       if (resumed.status === 'resumed') {
         draft = resumed.draft;
         if (tools.some((item) => item.id === resumed.tool)) {
@@ -313,7 +313,7 @@
       assetId,
       kind: 'video',
       draft: $state.snapshot(draft),
-      base: continuityBase({ ownerId: ownerId, edit: opened }),
+      base: continuityBase({ ownerId, edit: opened }),
       tool,
       playhead: secondsToRational(playhead),
       ...(leaving && { setAside: true as const }),
@@ -933,7 +933,7 @@
     assetId,
     kind: 'video' as const,
     draft: $state.snapshot(draft),
-    base: continuityBase({ ownerId: ownerId, edit: opened }),
+    base: continuityBase({ ownerId, edit: opened }),
     tool,
     playhead: secondsToRational(playhead),
   });
