@@ -206,6 +206,7 @@
   import {
     clearEditorContinuity,
     continuityBase,
+    keepEditorContinuity,
     readEditorContinuity,
     resumeEditorContinuity,
     saveEditorContinuity,
@@ -652,13 +653,15 @@
     }
   };
 
+  /** On the way to another photo: from here on only unsaved edits are kept, and they wait there. */
+  let leaving = false;
   // Keep the real editor draft recoverable after a reload; the saved server recipe remains authoritative.
   $effect(() => {
     if (!draftReady || isVideo || privateStateGeneration !== getPrivateBrowserStateGeneration()) {
       return;
     }
-    if (dirty || draft.undo.length > 0 || draft.redo.length > 0) {
-      saveEditorContinuity(draftRecord());
+    if (dirty || (!leaving && (draft.undo.length > 0 || draft.redo.length > 0))) {
+      saveEditorContinuity({ ...draftRecord(), ...(leaving && { setAside: true as const }) });
     } else {
       clearEditorContinuity(assetId);
     }
@@ -1069,21 +1072,39 @@
     tool,
     playhead: { num: 0, den: 1 },
   });
+  /** The record, before the versions came too: an older draft may be waiting then, and these edits go on top of it. */
+  const waitingRecord = () => {
+    const older = draftReady ? null : readEditorContinuity<EditorDraft>(assetId);
+    return {
+      ...draftRecord(),
+      ...(older && {
+        ...older,
+        draft: replayDraft($state.snapshot(draft) as EditorDraft, {
+          ...older.draft,
+          recipe: normalizeRecipe(older.draft.recipe, false),
+        }),
+      }),
+    };
+  };
   /**
    * Cancel and Escape close at once, as the prototype does; nothing was written. Unsaved edits are
    * not lost with them: the toast that says they were discarded offers Undo, which reopens the
    * editor on the same draft (see `discarded-draft.ts`).
    */
-  let discardedRecord: ReturnType<typeof draftRecord> | undefined;
+  let discardedRecord: ReturnType<typeof waitingRecord> | undefined;
   const cancel = () => {
     focusStrip = false;
     keepFollowing();
     // FL-1771: edits a save already on its way holds are not discarded: that version is still made
     const discarded = dirty && !(saving && savingRecipe && sameRecipe(recipe, savingRecipe));
     const record =
-      discarded && onReopen && privateStateGeneration === getPrivateBrowserStateGeneration() ? draftRecord() : null;
+      discarded && onReopen && privateStateGeneration === getPrivateBrowserStateGeneration() ? waitingRecord() : null;
+    if (draftReady) {
+      clearEditorContinuity(assetId);
+    } else {
+      keepEditorContinuity(assetId);
+    }
     draftReady = false;
-    clearEditorContinuity(assetId);
     if (record && onReopen) {
       discardedRecord = record;
       discardWithUndo(record, $t('frameleaf_editor_edits_discarded'), onReopen);
@@ -1100,7 +1121,7 @@
   const openStudio = () => {
     const carrying = dirty || draft.undo.length > 0 || draft.redo.length > 0;
     if (privateStateGeneration === getPrivateBrowserStateGeneration() && carrying) {
-      saveEditorContinuity(draftRecord());
+      saveEditorContinuity(waitingRecord());
     }
     if (dirty) {
       toastManager.primary($t('frameleaf_editor_studio_edits_waiting'));
@@ -1212,8 +1233,18 @@
       };
       draft = settled;
       opened = written;
+      sourceRevisionId = revision.id;
       draftReady = false;
       clearEditorContinuity(assetId);
+      if (leaving) {
+        // The next photo is still loading: what was changed after Save waits here, and the viewer follows the version.
+        draftReady = true;
+        setAside();
+        if (!saveOnly) {
+          followAfterClose(revision.id, assetId);
+        }
+        return;
+      }
       announce = saveOnly
         ? $t('frameleaf_editor_version_saved_newer_renderer')
         : $t('frameleaf_editor_version_queued', { values: { revision: revision.revision } });
@@ -1228,7 +1259,6 @@
       if (look.isAdvanced) {
         // Advanced goes on from the version just saved; its render is followed here.
         draftReady = true;
-        sourceRevisionId = revision.id;
         if (!saveOnly) {
           follow();
         }
@@ -1477,23 +1507,12 @@
       videoQuickEditor?.setAside();
       return;
     }
+    leaving = true;
     if (privateStateGeneration !== getPrivateBrowserStateGeneration()) {
       return;
     }
     if (dirty) {
-      // left before the versions came: an older draft may be waiting here too, and these edits go on top of it
-      const older = develop ? null : readEditorContinuity<EditorDraft>(assetId);
-      saveEditorContinuity({
-        ...draftRecord(),
-        ...(older && {
-          ...older,
-          draft: replayDraft($state.snapshot(draft) as EditorDraft, {
-            ...older.draft,
-            recipe: normalizeRecipe(older.draft.recipe, false),
-          }),
-        }),
-        setAside: true,
-      });
+      saveEditorContinuity({ ...waitingRecord(), setAside: true });
     } else if (draftReady) {
       clearEditorContinuity(assetId);
     }

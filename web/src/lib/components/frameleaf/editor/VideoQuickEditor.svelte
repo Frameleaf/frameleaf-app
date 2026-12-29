@@ -140,6 +140,7 @@
   import {
     clearEditorContinuity,
     continuityBase,
+    keepEditorContinuity,
     readEditorContinuity,
     resumeEditorContinuity,
     saveEditorContinuity,
@@ -946,8 +947,12 @@
     const record =
       discarded && onReopen && privateStateGeneration === getPrivateBrowserStateGeneration() ? draftRecord(time) : null;
     closing = true;
+    if (draftReady) {
+      clearEditorContinuity(assetId);
+    } else {
+      keepEditorContinuity(assetId);
+    }
     draftReady = false;
-    clearEditorContinuity(assetId);
     if (record && onReopen) {
       discardWithUndo(record, $t('frameleaf_editor_edits_discarded'), onReopen);
     } else if (discarded) {
@@ -1085,7 +1090,8 @@
       await (edits.length === 0
         ? removeAssetEdits({ id: assetId })
         : editAsset({ id: assetId, assetEditsCreateDto: { edits } }));
-      if (!destroyed || closing) {
+      const left = (destroyed || leaving) && !closing;
+      if (!left) {
         eventManager.emit('AssetEditsApplied', assetId);
       }
       toastManager.primary($t('frameleaf_video_editor_saved'));
@@ -1094,15 +1100,17 @@
       if (closing) {
         return;
       }
-      if (destroyed) {
+      if (left) {
         // Edits made after pressing Save go on from the saved ones; the rest is saved.
-        const left = readEditorContinuity<VideoDraft>(assetId);
-        if (left && sameVideoEdit(left.draft.edit, savedEdit)) {
+        const now = fromVideoEdits(edits, videoSource, editingDefaults.trimMode);
+        const record = readEditorContinuity<VideoDraft>(assetId);
+        if (record && sameVideoEdit(record.draft.edit, savedEdit)) {
           clearEditorContinuity(assetId);
-        } else if (left && privateStateGeneration === getPrivateBrowserStateGeneration()) {
-          const now = fromVideoEdits(edits, videoSource, editingDefaults.trimMode);
-          saveEditorContinuity({ ...left, base: continuityBase({ ownerId, edit: now }) });
+        } else if (record && privateStateGeneration === getPrivateBrowserStateGeneration()) {
+          saveEditorContinuity({ ...record, base: continuityBase({ ownerId, edit: now }) });
         }
+        // still here while the next item loads: the record written on the way out builds on the saved edits too
+        opened = sameVideoEdit(edit, savedEdit) ? edit : now;
         eventManager.emit('AssetEditsApplied', assetId);
         return;
       }

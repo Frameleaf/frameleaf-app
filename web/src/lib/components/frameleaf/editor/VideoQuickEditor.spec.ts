@@ -637,4 +637,51 @@ describe('going on to the next item in the strip', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(readEditorContinuity(next.id)).not.toBeNull();
   });
+
+  it.each([
+    ['saved whole', false],
+    ['changed again after Save', true],
+  ])('stays closed to the next item when the save lands before it is here (%s)', async (_, again) => {
+    const saving = deferredPromise<never>();
+    vi.mocked(editAsset).mockReturnValue(saving.promise);
+    const applied = vi.fn();
+    const off = eventManager.on({ AssetEditsApplied: applied });
+    const clip = video();
+    const onClose = vi.fn();
+    const shown = render(VideoQuickEditor, { asset: clip, onClose });
+    await loaded();
+    await mute();
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_editor_save_version' }));
+    if (again) {
+      await fireEvent.click(screen.getByRole('switch', { name: 'frameleaf_video_editor_mute' }));
+      await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_editor_tool_adjust' }));
+      await fireEvent.input(screen.getByRole('slider', { name: 'frameleaf_editor_param_exposure' }), {
+        target: { value: '1' },
+      });
+    }
+    shown.component.setAside();
+    saving.resolve(undefined as never);
+    await waitFor(() => expect(applied).toHaveBeenCalledWith(clip.id));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    shown.unmount();
+    expect(applied).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    const left = readEditorContinuity<VideoDraft>(clip.id);
+    expect(left?.draft.edit.exposure).toBe(again ? 1 : undefined);
+    expect(left?.setAside).toBe(again || undefined);
+    if (again) {
+      expect(JSON.parse(left!.base).edit.volume).toBe(0);
+    }
+    off();
+  });
+
+  it('keeps a waiting draft when it is closed before the clip has loaded', async () => {
+    vi.mocked(getAssetEdits).mockReturnValue(new Promise(() => {}));
+    const clip = video();
+    waiting(clip.id);
+    const { onClose } = host(clip);
+    await fireEvent.click(await screen.findByTitle('frameleaf_editor_cancel_title'));
+    expect(onClose).toHaveBeenCalled();
+    expect(readEditorContinuity(clip.id)?.setAside).toBe(true);
+  });
 });

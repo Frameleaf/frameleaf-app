@@ -13,7 +13,7 @@ import {
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
-import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
+import { readEditorContinuity, saveEditorContinuity } from '$lib/frameleaf/editor-continuity';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { languageManager } from '$lib/managers/language-manager.svelte';
 import EditorViewerHost from '@test-data/components/EditorViewerHost.svelte';
@@ -158,7 +158,7 @@ describe('QuickEditor in Frameleaf 2.0', () => {
       currentRevisionId: revision.id,
       revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true }],
     });
-    await fireEvent.click(button('done'));
+    await fireEvent.click(screen.getByTitle('frameleaf_editor_cancel_title'));
     expect(onClose).toHaveBeenCalled();
     await waitFor(() => expect(onRendered).toHaveBeenCalledWith(photo.id), { timeout: 5000 });
   }, 10_000);
@@ -470,6 +470,48 @@ describe('QuickEditor in Frameleaf 2.0', () => {
         await waitFor(() => expect(slider('contrast').value).toBe('20'));
         expect(slider('exposure').value).toBe('1');
       }
+    });
+
+    it.each([
+      ['nothing is left to save', false],
+      ['a change made after Save is set aside', true],
+    ])('settles the photo when the save lands before the next one is here: %s', async (_, again) => {
+      const saving = deferredPromise<AssetDevelopRevisionResponseDto>();
+      vi.mocked(saveAssetDevelop).mockReturnValueOnce(saving.promise);
+      await open(LookView.Advanced, photo, { photos: others, onOpen: vi.fn() });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await slide('exposure', '1');
+      await fireEvent.click(button('frameleaf_editor_save_version'));
+      const sent = saved();
+      if (again) {
+        await slide('contrast', '20');
+      }
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      saving.resolve({ ...revision, recipe: asWritten(sent) });
+      await waitFor(() => expect(draftAt(photo.id)?.sourceRevisionId).toBe(again ? revision.id : undefined));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(draftAt(photo.id)?.setAside).toBe(again || undefined);
+      expect(draftAt(photo.id)?.draft.recipe.contrast).toBe(again ? 20 : undefined);
+    });
+
+    it.each([
+      ['are on their way', () => new Promise<never>(() => {})],
+      ['could not be loaded', () => Promise.reject(new Error('offline'))],
+    ])('keeps a waiting draft when it is closed while the versions %s', async (_, answer) => {
+      saveEditorContinuity({
+        assetId: photo.id,
+        kind: 'photo',
+        draft: { recipe: { exposure: 1 }, undo: [], redo: [] },
+        base: 'b',
+        tool: 'adjust',
+        playhead: { num: 0, den: 1 },
+      });
+      vi.mocked(getAssetDevelop).mockImplementationOnce(answer);
+      const { onClose } = await inViewer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fireEvent.click(screen.getByTitle('frameleaf_editor_cancel_title'));
+      expect(onClose).toHaveBeenCalled();
+      expect(draftAt(photo.id)).toMatchObject({ setAside: true, draft: { recipe: { exposure: 1 } } });
     });
 
     it('leaves nothing behind on a photo without unsaved edits, and sets unsaved ones aside', async () => {

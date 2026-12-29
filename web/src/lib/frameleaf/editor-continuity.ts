@@ -204,3 +204,11 @@ export const resumeEditorContinuity = <Draft>(
   const playhead = rationalToSeconds(record.studioPlayhead ?? record.playhead);
   return { status: 'resumed', draft: record.draft, tool: record.tool, playhead };
 };
+
+/** An editor closed before it could take up the draft waiting here: it stays, and opens nothing by itself. */
+export const keepEditorContinuity = (assetId: string): void => {
+  const record = readEditorContinuity(assetId);
+  if (record) {
+    saveEditorContinuity({ ...record, setAside: true });
+  }
+};
