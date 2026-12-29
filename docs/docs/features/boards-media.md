@@ -47,7 +47,7 @@ Boards keeps what it saves out of Photos. To see it there too, turn on **Show Bo
 
 ## Show one collection or creator in the Library
 
-You can also show a single collection, a single creator or every creator in the Library, instead of all of Boards. In Frameleaf 2.0, right-click a collection or a creator in the sidebar of Boards (or use the **…** on a collection) and choose **Show in Library**. Each creator's page has the same switch, and **Creators** has one for every creator. The message that follows has an **Undo**, and the page says so while a large collection is still on its way. The API has it too: `GET` and `PUT /boards/library`.
+You can also show a single collection, a single creator or every creator in the Library, instead of all of Boards. In Frameleaf 2.0, right-click a collection or a creator in the sidebar of Boards (or use the **…** on a collection) and choose **Show in Library**. Each creator's page has the same switch, and **Creators** has one for every creator. The message that follows has an **Undo**, which puts back exactly what was there, also what you had taken out or put in by hand. The page says so while a large collection is still on its way. The API has it too: `GET` and `PUT /boards/library`.
 
 - The photos and videos of that collection or creator appear in the timeline, search and memories, and on your phone. New ones follow within about a minute, also those in collections inside it. The collection itself stays in Boards.
 - A choice for one collection inside, or for one creator, goes before the choice for the whole.

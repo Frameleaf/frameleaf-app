@@ -10,6 +10,7 @@ import {
   LookView,
   PaletteStatus,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
@@ -17,7 +18,7 @@ import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
-import { heldFiler, heldPhotos } from '$lib/frameleaf/photo-drag';
+import { endPhotoDrag, heldFiler, heldPhotos, startPhotoDrag } from '$lib/frameleaf/photo-drag';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { renderWithTooltips } from '$tests/helpers';
@@ -25,6 +26,7 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import LibraryItemsView from './LibraryItemsView.svelte';
+import BoardsCoverDrag from './look2/BoardsCoverDrag.svelte';
 import BoardsMergeNote from './look2/BoardsMergeNote.svelte';
 
 vi.mock('$app/navigation', async (original) => ({
@@ -346,6 +348,93 @@ describe('Boards in Frameleaf 2.0', () => {
     await fireEvent.dragEnd(photo);
     await fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(document.querySelectorAll('.bg-check[aria-checked="true"]')).toHaveLength(0));
+  });
+
+  it('acts only on what is selected and still shown (menu, drag and the bar)', async () => {
+    await look2(LookView.Advanced);
+    const { rerender } = open();
+    await fireEvent.click((await tile('photo')).querySelector('.bg-check')!);
+    await fireEvent.click((await tile('bookmark:book')).querySelector('.bg-check')!);
+    sdkMock.searchLibraryItems.mockResolvedValue({
+      count: 1,
+      countCapped: false,
+      items: [items[0]],
+      nextCursor: null,
+    } as never);
+    await rerender({ query: { ...query, filter: { ...query.filter, rating: { gte: 4 } } } } as never);
+    await waitFor(() => expect(document.querySelectorAll('.bg-tile')).toHaveLength(1));
+    const photo = await tile('photo');
+    await fireEvent.dragStart(photo);
+    expect(await heldPhotos()).toEqual(['photo']);
+    await fireEvent.dragEnd(photo);
+    sdkMock.updateAssets.mockResolvedValue(undefined as never);
+    await fireEvent.contextMenu(photo, { clientX: 10, clientY: 10 });
+    await choose('menuitemcheckbox', /frameleaf_boards2_show_in_library/);
+    await waitFor(() => expect(sdkMock.updateAssets).toHaveBeenCalled());
+    expect(JSON.stringify(sdkMock.updateAssets.mock.lastCall)).toContain('["photo"]');
+    // It was acted on by itself, so the selection is still there, and the bar acts on what is shown of it.
+    sdkMock.deleteAssets.mockResolvedValue(undefined as never);
+    await waitFor(() => expect(screen.getByText('frameleaf_boards_move_to_trash')).toBeEnabled());
+    await fireEvent.click(screen.getByText('frameleaf_boards_move_to_trash'));
+    await waitFor(() => expect(sdkMock.deleteAssets).toHaveBeenCalled());
+    expect(sdkMock.trashBookmark).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing in a view-only collection that the server refuses', async () => {
+    const theirs = { ...collection('brand'), role: AlbumUserRole.Viewer };
+    const puts = ['frameleaf_boards_upload', 'frameleaf_boards_save_link', 'frameleaf_boards_new_collection_inside'];
+    const offered = async () => {
+      open({ album: theirs });
+      await fireEvent.click(await screen.findByRole('button', { name: 'add' }));
+      const menu = within(await screen.findByRole('menu', { name: 'add' }));
+      expect(menu.getByText('frameleaf_eagle_import_open')).toBeInTheDocument();
+      const found = puts.filter((key) => menu.queryByText(key));
+      cleanup();
+      return found;
+    };
+    await look2(null);
+    // Today's look keeps what works in part; a collection inside somebody else's always fails.
+    expect(await offered()).toEqual(puts.slice(0, 2));
+    await look2(LookView.Everyday);
+    expect(await offered()).toEqual([]);
+    theirs.role = AlbumUserRole.Editor;
+    expect(await offered()).toEqual(puts);
+  });
+
+  it('marks only the covers that take what is dragged, and leaves nothing marked', async () => {
+    const covers = document.createElement('div');
+    covers.innerHTML =
+      '<p>page</p><i data-board-cover data-album-id="mine"></i><i data-board-cover data-album-id="smart"></i>';
+    document.body.append(covers);
+    const [page, mine, smart] = covers.children;
+    const props = { dragId: null, accepts: () => false, takes: (id: string) => id === 'mine', onMove: vi.fn() };
+    const [onItemsOver, onItemsOut, onItems] = [vi.fn(), vi.fn(), vi.fn()];
+    renderWithTooltips(BoardsCoverDrag, { ...props, onItemsOver, onItemsOut, onItems });
+    startPhotoDrag(new Event('dragstart') as DragEvent, 'photo');
+    await fireEvent.dragOver(mine);
+    expect(mine).toHaveAttribute('data-land');
+    await fireEvent.dragOver(smart);
+    // The sidebar still hears of it, to say why it was refused.
+    expect(onItemsOver).toHaveBeenCalledTimes(2);
+    expect(covers.querySelector('[data-land]')).toBeNull();
+    await fireEvent.dragOver(page);
+    expect(onItemsOut).toHaveBeenCalledOnce();
+    await fireEvent.drop(mine);
+    expect(onItems).toHaveBeenCalledOnce();
+    endPhotoDrag();
+    covers.remove();
+  });
+
+  it('says how many dropped items were there already', async () => {
+    await look2(LookView.Everyday);
+    open();
+    await tile('photo');
+    const said = vi.spyOn(toastManager, 'primary').mockReturnValue(undefined as never);
+    sdkMock.getAuthStatus.mockResolvedValue({ pinCode: true } as never);
+    sdkMock.addBookmarksToAlbum.mockResolvedValue([{ id: 'book', success: false, error: 'duplicate' }] as never);
+    await heldFiler(['bookmark:book'])!(['bookmark:book'], 'brand');
+    expect(said.mock.lastCall![0]).toMatchObject({ description: 'assets_were_part_of_album_count' });
+    said.mockRestore();
   });
 
   it('says before a merge that items leave the Library, and only then', async () => {

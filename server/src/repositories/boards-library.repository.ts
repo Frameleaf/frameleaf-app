@@ -4,7 +4,14 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { DB } from 'src/schema/index.js';
 import { AlbumKind, AlbumUserRole, AssetType, AssetVisibility, LibraryScope } from 'src/enum.js';
 import { uuidV7Floor } from 'src/repositories/album-summary.repository.js';
-import { ALL_CREATORS, type BoardsChoices, type BoardsLibraryChoices, chooseBoards } from 'src/utils/boards-library.js';
+import {
+  ALL_CREATORS,
+  type BoardsChoices,
+  type BoardsLibraryChoices,
+  chooseBoards,
+  noteUndo,
+  undoBoards,
+} from 'src/utils/boards-library.js';
 import { BOARDS_LIBRARY_KEY } from 'src/utils/library-scope.js';
 
 const NOTHING_CHOSEN: BoardsLibraryChoices = { collections: {}, creators: {}, changedAt: new Date(0).toISOString() };
@@ -13,6 +20,25 @@ const storedChoices = async (db: Kysely<DB>, ownerId: string): Promise<BoardsLib
   const { rows } = await sql<{ value: BoardsLibraryChoices }>`
     select value from user_metadata where "userId" = ${ownerId}::uuid and key = ${BOARDS_LIBRARY_KEY}`.execute(db);
   return rows[0]?.value;
+};
+
+const choose = (
+  choices: BoardsLibraryChoices,
+  kind: 'collections' | 'creators',
+  id: string,
+  { shown, at, undo }: { shown: boolean; at: string; undo?: string },
+  place: { inside: string[]; above: string[] },
+): BoardsLibraryChoices => {
+  const was = choices[kind];
+  const notes = choices.undo?.[kind] ?? {};
+  // Changed again since: that later choice stands.
+  const now = undo ? (undoBoards(was, notes, id, undo) ?? was) : chooseBoards(was, id, shown, at, place);
+  const { [id]: _, ...others } = notes;
+  return {
+    ...choices,
+    [kind]: now,
+    undo: { ...choices.undo, [kind]: undo ? (now === was ? notes : others) : noteUndo(notes, id, at, [was, now], place) },
+  };
 };
 
 const ownedAlbum = (alias: string, ownerId: string) => sql<SqlBool>`(
@@ -158,7 +184,8 @@ export class BoardsLibraryRepository {
     return rows.map(({ userId }) => userId);
   }
 
-  chooseCollection(ownerId: string, albumId: string, shown: boolean) {
+  /** `undo`: when the choice to take back was made. It puts back what was there before, as it was. */
+  chooseCollection(ownerId: string, albumId: string, shown: boolean, undo?: string) {
     return this.save(ownerId, async (tx, choices, at) => {
       const { rows } = await sql<{ id: string; relation: 'self' | 'inside' | 'above' }>`
         with recursive above (id, "parentId", depth) as (
@@ -175,16 +202,18 @@ export class BoardsLibraryRepository {
       const idsOf = (relation: string) => rows.filter((row) => row.relation === relation).map(({ id }) => id);
       if (idsOf('self').length === 0) throw new NotFoundException('Collection unavailable');
       const place = { inside: idsOf('inside'), above: idsOf('above') };
-      return { ...choices, collections: chooseBoards(choices.collections, albumId, shown, at, place) };
+      return choose(choices, 'collections', albumId, { shown, at, undo }, place);
     });
   }
 
   /** One creator, or every one of them, those added later included. */
-  chooseCreator(ownerId: string, creatorId: string | typeof ALL_CREATORS, shown: boolean) {
+  chooseCreator(ownerId: string, creatorId: string | typeof ALL_CREATORS, shown: boolean, undo?: string) {
     return this.save(ownerId, async (tx, choices, at) => {
       if (creatorId === ALL_CREATORS) {
-        const inside = Object.keys(choices.creators).filter((id) => id !== ALL_CREATORS);
-        return { ...choices, creators: chooseBoards(choices.creators, creatorId, shown, at, { inside, above: [] }) };
+        const inside = Object.keys({ ...choices.creators, ...choices.undo?.creators }).filter(
+          (id) => id !== ALL_CREATORS,
+        );
+        return choose(choices, 'creators', creatorId, { shown, at, undo }, { inside, above: [] });
       }
       const creator = await tx
         .selectFrom('media_creator')
@@ -193,8 +222,7 @@ export class BoardsLibraryRepository {
         .where('ownerId', '=', ownerId)
         .executeTakeFirst();
       if (!creator) throw new NotFoundException('Creator unavailable');
-      const place = { inside: [], above: [ALL_CREATORS] };
-      return { ...choices, creators: chooseBoards(choices.creators, creatorId, shown, at, place) };
+      return choose(choices, 'creators', creatorId, { shown, at, undo }, { inside: [], above: [ALL_CREATORS] });
     });
   }
 

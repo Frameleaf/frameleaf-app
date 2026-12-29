@@ -60,7 +60,7 @@
     type CreateAlbumDto,
   } from '@frameleaf/sdk';
   import { modalManager, toastManager } from '@frameleaf/ui';
-  import { t } from '$lib/frameleaf/american';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * The album commands and their dialogs, shared by the Albums page (FL-52) and the sidebar's

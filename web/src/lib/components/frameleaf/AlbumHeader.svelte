@@ -132,7 +132,7 @@
     mdiBookOpenPageVariantOutline,
     mdiPrinterOutline,
   } from '@mdi/js';
-  import { t } from '$lib/frameleaf/american';
+  import { t } from '$lib/frameleaf/boards-words';
   import { locale } from 'svelte-i18n';
 
   /**
@@ -192,6 +192,8 @@
     onDownload?: () => void;
     /** What a filter or search shows, when one narrows the items; the summary counts it instead. */
     filteredCount?: number | null;
+    /** A filter or a search narrows the page, also while its count is not known yet. */
+    narrowed?: boolean;
     /**
      * Boards' Add menu (prototype `.pro-title-row`): on a Boards collection it sits top-right beside
      * "…", and Share moves into "…".
@@ -233,6 +235,7 @@
     onToggleOwnerBadges,
     onDownload,
     filteredCount = null,
+    narrowed = false,
     addMenu,
     pendingInvites = 0,
     datesToCheck = 0,
@@ -1359,7 +1362,7 @@
 
   <!-- FL-707 item 11: no empty "Albums 0 albums + New album" block; New album is in the … menu. -->
   {#if two && album.kind !== AlbumKind.Space}
-    {#if filteredCount === null}<two.BoardsCovers parentId={album.id} />{/if}
+    {#if !narrowed}<two.BoardsCovers parentId={album.id} />{/if}
   {:else if album.kind !== AlbumKind.Space && childAlbums.length > 0}
     <!-- FL-1960 (B18): "Albums inside" on an album, as "3 albums inside" on the Albums page; a collection says "Albums". -->
     {@const stripTitle = isCollection ? $t('albums') : $t('frameleaf_album_albums_inside')}

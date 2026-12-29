@@ -1,7 +1,7 @@
 <script lang="ts">
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
-  import { t } from '$lib/frameleaf/american';
+  import { t } from '$lib/frameleaf/boards-words';
   import { libraryItemName } from '$lib/frameleaf/library-item-organization';
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
   import { COLOR_DEFAULT_MIN_WEIGHT } from '$lib/frameleaf/library-filters';
@@ -131,7 +131,7 @@
         <Icon icon={mdiViewCarouselOutline} size="18" aria-hidden />{$t('frameleaf_work_inspector_open')}
       </MenuItem>
     {/if}
-    {#if picture}
+    {#if picture && owns}
       <MenuItem onSelect={onAnnotate}>
         <Icon icon={mdiDraw} size="18" aria-hidden />{$t('frameleaf_boards_annotate')}
       </MenuItem>

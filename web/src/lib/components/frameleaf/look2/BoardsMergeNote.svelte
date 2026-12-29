@@ -1,7 +1,9 @@
 <script lang="ts">
   import { boardsLibrary } from '$lib/frameleaf/boards-library.svelte';
+  import { railSession } from '$lib/frameleaf/rail-session.svelte';
+  import { LibraryViewScope } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Said before a merge whose items would leave the Library: the collection they are in now is shown there, and the
@@ -11,7 +13,11 @@
   const leaves = $derived(
     boardsLibrary.shown({ collectionId: goes.id }) && !boardsLibrary.shown({ collectionId: stays.id }),
   );
-  onMount(() => void boardsLibrary.refresh());
+  onMount(() => {
+    void boardsLibrary.refresh();
+    // A collection may be shown only because of the one it is in, which Albums has not read.
+    railSession.loadAlbums(LibraryViewScope.Design).catch(() => {});
+  });
 </script>
 
 {#if leaves}

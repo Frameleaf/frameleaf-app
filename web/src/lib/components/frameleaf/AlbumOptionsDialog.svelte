@@ -7,7 +7,7 @@
   import { handleUpdateAlbumInfo } from '$lib/services/album.service';
   import { handleError } from '$lib/utils/handle-error';
   import { AlbumKind, AssetOrder, type AlbumResponseDto } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Album, collection and shared space options (FL-53), ported from `OptionsDialog` in

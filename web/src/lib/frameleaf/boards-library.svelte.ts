@@ -6,6 +6,7 @@ import {
   PartnerDirection,
   updateBoardsLibrary,
   type BoardsLibraryResponseDto,
+  type BoardsLibraryUpdateDto,
 } from '@frameleaf/sdk';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
@@ -27,6 +28,7 @@ export const LIBRARY_POLL_MS = 4000;
 class BoardsLibrary {
   #answer = $state.raw<BoardsLibraryResponseDto>();
   #saving = $state(false);
+  #failed = $state(false);
   /** Somebody else can look into this library, so what shows there is not only the person's own business. */
   partners = $state(false);
   /** Every read and every choice takes the next number: an answer older than the newest choice is dropped. */
@@ -48,12 +50,18 @@ class BoardsLibrary {
     clearTimeout(this.#timer);
     this.#answer = undefined;
     this.#saving = false;
+    this.#failed = false;
     this.partners = false;
   }
 
   /** The choices are known and none is being saved. */
   get ready() {
     return !!this.#answer && !this.#saving;
+  }
+
+  /** The choices could not be read, so nobody knows what shows: ask again with `refresh`. */
+  get unread() {
+    return !this.#answer && this.#failed;
   }
 
   get updating() {
@@ -115,29 +123,26 @@ class BoardsLibrary {
 
   #take(answer: BoardsLibraryResponseDto | undefined) {
     this.#answer = answer;
+    this.#failed = !answer;
     clearTimeout(this.#timer);
     if (answer?.updating) {
       this.#timer = setTimeout(() => void this.refresh(), LIBRARY_POLL_MS);
     }
   }
 
-  async #save(choices: () => Iterable<BoardsTarget & { shown: boolean }>) {
+  async #save(choice: BoardsLibraryUpdateDto): Promise<BoardsLibraryResponseDto | undefined> {
     const version = ++this.#version;
     this.#saving = true;
     try {
-      for (const choice of choices()) {
-        const answer = await updateBoardsLibrary({ boardsLibraryUpdateDto: choice });
-        if (version !== this.#version) {
-          return false;
-        }
+      const answer = await updateBoardsLibrary({ boardsLibraryUpdateDto: choice });
+      if (version === this.#version) {
         this.#take(answer);
+        return answer;
       }
-      return true;
     } catch (error) {
       if (version === this.#version) {
         handleError(error, get(t)('frameleaf_boards2_library_failed'));
       }
-      return false;
     } finally {
       if (version === this.#version) {
         this.#saving = false;
@@ -148,42 +153,23 @@ class BoardsLibrary {
   }
 
   async show(target: BoardsTarget, shown: boolean, name: string) {
-    const before = this.#answer;
-    if (!before || this.#saving || !(await this.#save(() => [{ ...target, shown }]))) {
+    if (!this.ready) {
+      return;
+    }
+    const answer = await this.#save({ ...target, shown });
+    if (!answer) {
       return;
     }
     const say = get(t);
-    const said = say(shown ? 'frameleaf_boards2_library_shown' : 'frameleaf_boards2_library_hidden', {
-      values: { name },
-    });
-    toastUndo(shown && this.partners ? `${said} ${say('frameleaf_boards2_library_partners')}` : said, () =>
-      this.#undo(target, shown, before),
-    );
-  }
-
-  /** Takes the choice back, and puts back the choices inside it that it covered. */
-  async #undo(target: BoardsTarget, shown: boolean, before: BoardsLibraryResponseDto) {
-    if (this.#saving || this.shown(target) !== shown) {
+    const said =
+      'allCreators' in target
+        ? say(shown ? 'frameleaf_boards2_every_shown' : 'frameleaf_boards2_every_hidden')
+        : say(shown ? 'frameleaf_boards2_library_shown' : 'frameleaf_boards2_library_hidden', { values: { name } });
+    toastUndo(shown && this.partners ? `${said} ${say('frameleaf_boards2_library_partners')}` : said, () => {
       // Changed again since: that later choice stands.
-      return;
-    }
-    const inside: (BoardsTarget & { shown: boolean })[] =
-      'collectionId' in target
-        ? before.collections
-            .filter(({ id }) => id !== target.collectionId && this.#path(id).includes(target.collectionId))
-            // From the outside in: a choice for a collection covers those inside it.
-            .sort((a, b) => this.#path(a.id).length - this.#path(b.id).length)
-            .map(({ id, shown }) => ({ collectionId: id, shown }))
-        : 'allCreators' in target
-          ? before.creators.map(({ id, shown }) => ({ creatorId: id, shown }))
-          : [];
-    const isDifferent = (choice: BoardsTarget & { shown: boolean }) => this.shown(choice) !== choice.shown;
-    await this.#save(function* () {
-      yield { ...target, shown: !shown };
-      for (const choice of inside) {
-        if (isDifferent(choice)) {
-          yield choice;
-        }
+      if (!this.#saving && this.shown(target) === shown) {
+        // The server puts back what was there, with what was taken out or put in by hand.
+        void this.#save({ ...target, shown: !shown, undo: answer.changedAt });
       }
     });
   }

@@ -12,7 +12,7 @@
   import { mdiFolderOutline, mdiImageMultipleOutline, mdiTrayArrowUp } from '@mdi/js';
   import { LibraryScope, LibraryViewScope } from '@frameleaf/sdk';
   import { onDestroy, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Top bar upload control (FL-45), ported from the prototype's `UploadButton` in

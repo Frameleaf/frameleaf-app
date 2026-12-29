@@ -22,12 +22,18 @@
       {#if boardsLibrary.partners}{$t('frameleaf_boards2_library_partners')}{/if}
     </small>
   </span>
-  <Toggle
-    {label}
-    describedBy="{id}-help"
-    disabled={!boardsLibrary.ready}
-    onLabel={$t('frameleaf_boards_on')}
-    offLabel={$t('frameleaf_boards_off')}
-    bind:checked={() => shown, (value) => void boardsLibrary.show(target, value, name)}
-  />
+  {#if boardsLibrary.unread}
+    <button type="button" class="fl2-bd-text" onclick={() => void boardsLibrary.refresh()}>
+      {$t('frameleaf_boards2_library_unread')}
+    </button>
+  {:else}
+    <Toggle
+      {label}
+      describedBy="{id}-help"
+      disabled={!boardsLibrary.ready}
+      onLabel={$t('frameleaf_boards_on')}
+      offLabel={$t('frameleaf_boards_off')}
+      bind:checked={() => shown, (value) => void boardsLibrary.show(target, value, name)}
+    />
+  {/if}
 </div>

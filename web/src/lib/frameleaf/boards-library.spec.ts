@@ -73,33 +73,40 @@ describe('boardsLibrary (FL-2493)', () => {
     expect(boardsLibrary.shown({ creatorId: 'ben' })).toBe(true);
   });
 
-  it('undo takes the choice back and puts back the ones inside it, from the outside in', async () => {
-    const before = answer({
-      collections: [
-        { id: 'logos', shown: false },
-        { id: 'spring', shown: true },
-      ],
-    });
-    sdkMock.getBoardsLibrary.mockResolvedValue(before);
+  it.each([true, false])(
+    'undo names the choice, for the server to put back what was there (shown: %s)',
+    async (shown) => {
+      const was = answer({ collections: [{ id: 'brand', shown: !shown }] });
+      sdkMock.getBoardsLibrary.mockResolvedValue(was);
+      await boardsLibrary.refresh();
+      const now = answer({ collections: [{ id: 'brand', shown }] });
+      sdkMock.updateBoardsLibrary.mockResolvedValueOnce({ ...now, changedAt: 'then' }).mockResolvedValue(was);
+      sdkMock.getBoardsLibrary.mockResolvedValue(now);
+      await boardsLibrary.show({ collectionId: 'brand' }, shown, 'Brand');
+      await waitFor(() => expect(boardsLibrary.ready).toBe(true));
+      undo();
+      expect(saved()).toEqual([
+        { collectionId: 'brand', shown },
+        { collectionId: 'brand', shown: !shown, undo: 'then' },
+      ]);
+    },
+  );
+
+  it('says every creator in a sentence of its own', async () => {
+    sdkMock.getBoardsLibrary.mockResolvedValue(answer());
     await boardsLibrary.refresh();
-    const on = answer({ collections: [{ id: 'brand', shown: true }] });
-    sdkMock.updateBoardsLibrary.mockResolvedValueOnce(on);
-    sdkMock.getBoardsLibrary.mockResolvedValue(on);
-    await boardsLibrary.show({ collectionId: 'brand' }, true, 'Brand');
-    // The server forgot the choices inside: each is made again.
-    sdkMock.updateBoardsLibrary
-      .mockResolvedValueOnce(answer({ collections: [{ id: 'brand', shown: false }] }))
-      .mockResolvedValueOnce(answer({ collections: [{ id: 'spring', shown: true }] }))
-      .mockResolvedValueOnce(before);
-    sdkMock.getBoardsLibrary.mockResolvedValue(before);
-    await waitFor(() => expect(boardsLibrary.ready).toBe(true));
-    undo();
-    await waitFor(() => expect(saved()).toHaveLength(4));
-    expect(saved().slice(1)).toEqual([
-      { collectionId: 'brand', shown: false },
-      { collectionId: 'spring', shown: true },
-      { collectionId: 'logos', shown: false },
-    ]);
+    sdkMock.updateBoardsLibrary.mockResolvedValueOnce(answer({ allCreators: true }));
+    await boardsLibrary.show({ allCreators: true }, true, 'Creators');
+    expect(vi.mocked(toastUndo).mock.lastCall![0]).toBe('frameleaf_boards2_every_shown');
+  });
+
+  it('says that the choices could not be read, until they are', async () => {
+    sdkMock.getBoardsLibrary.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(answer());
+    expect(boardsLibrary.unread).toBe(false);
+    await boardsLibrary.refresh();
+    expect([boardsLibrary.unread, boardsLibrary.ready]).toEqual([true, false]);
+    await boardsLibrary.refresh();
+    expect([boardsLibrary.unread, boardsLibrary.ready]).toEqual([false, true]);
   });
 
   it('undo leaves a later choice alone', async () => {

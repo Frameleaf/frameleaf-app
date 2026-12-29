@@ -14,7 +14,7 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * "Merge with…" (prototype `MergeAlbumDialog`): pick an album, same names first, then confirm. The server

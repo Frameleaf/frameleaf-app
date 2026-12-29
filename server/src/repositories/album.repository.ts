@@ -671,19 +671,23 @@ export class AlbumRepository {
    * FL-2493: each album's newest pictures, at most `limit`, in one query. Never a Locked or sensitive photo, not
    * even after the PIN, nor one that an owner's or the viewer's Locked rules hide, or that waits in a Locked album to be locked. The inner
    * list reads and sorts an album's whole membership; only as many of its items are then looked at as are needed.
+   * `covers` is each album's own cover, which comes first when it may be shown.
    */
   @GenerateSql({ params: [[DummyValue.UUID], 4] })
   async getNewestPictureIds(
     albumIds: string[],
     limit: number,
     viewer?: HiddenContentQueryOptions['hiddenContent'],
+    covers: (string | null)[] = albumIds.map(() => null),
   ): Promise<Map<string, string[]>> {
     const pictures = new Map<string, string[]>();
     if (albumIds.length === 0) {
       return pictures;
     }
     const rows = await this.db
-      .selectFrom(sql<{ id: string }>`unnest(${albumIds}::uuid[])`.as<'listed'>(sql`listed(id)`))
+      .selectFrom(sql<{ id: string; cover: string | null }>`unnest(${albumIds}::uuid[], ${covers}::uuid[])`.as<'listed'>(
+          sql`listed(id, cover)`,
+        ))
       .innerJoinLateral(
         (eb) =>
           eb
@@ -692,8 +696,11 @@ export class AlbumRepository {
                 .selectFrom('album_asset')
                 .select(['album_asset.assetId', 'album_asset.createdAt'])
                 .whereRef('album_asset.albumId', '=', 'listed.id')
-                .orderBy('album_asset.createdAt', 'desc')
-                .orderBy('album_asset.assetId')
+                .unionAll(
+                  sql<{ assetId: string; createdAt: Date }>`(select listed.cover, 'infinity'::timestamptz)`,
+                )
+                .orderBy('createdAt', 'desc')
+                .orderBy('assetId')
                 .offset(0)
                 .as('member'),
             )
@@ -715,7 +722,8 @@ export class AlbumRepository {
                 where placed."assetId" = asset.id
               )`,
             )
-            .limit(limit)
+            // The cover is in the album too, most of the time.
+            .limit(limit + 1)
             .as('picture'),
         (join) => join.onTrue(),
       )
@@ -725,7 +733,7 @@ export class AlbumRepository {
       .orderBy('picture.id')
       .execute();
     for (const { albumId, assetId } of rows) {
-      pictures.set(albumId, [...(pictures.get(albumId) ?? []), assetId]);
+      pictures.set(albumId, [...new Set([...(pictures.get(albumId) ?? []), assetId])].slice(0, limit));
     }
     return pictures;
   }

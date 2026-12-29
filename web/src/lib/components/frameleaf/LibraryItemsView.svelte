@@ -7,12 +7,14 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { websocketEvents } from '$lib/stores/websocket';
   import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
-  import { t } from '$lib/frameleaf/american';
+  import { t } from '$lib/frameleaf/boards-words';
   import type { DiscoveryQuery, DiscoveryFilterSection } from '$lib/components/discovery/query';
   import type { IdsFilter } from '@frameleaf/sdk';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
   import BoardsGrid from '$lib/components/frameleaf/BoardsGrid.svelte';
   import { boardsView } from '$lib/frameleaf/boards-view.svelte';
+  import { canEdit } from '$lib/frameleaf/album-directory';
+  import { showSingleAlbumAddToast } from '$lib/services/album.service';
   import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import type { BoardsBar } from '$lib/frameleaf/boards2-bar';
   import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
@@ -129,6 +131,7 @@
     LibraryViewScope,
     LibraryAssetItemKind,
     LibraryBookmarkItemKind,
+    type BulkIdResponseDto,
     type ColorFilter as ColorCondition,
     type LibraryItemDto,
     type TagResponseDto,
@@ -154,7 +157,7 @@
     query: DiscoveryQuery;
     onQueryChange: (query: DiscoveryQuery) => void;
     /** The page's own heading; it gets the result count while something narrows the results. */
-    header?: Snippet<[number | null, Snippet | undefined]>;
+    header?: Snippet<[number | null, Snippet | undefined, boolean]>;
     context?: string;
     workspace?: 'personal' | 'design';
     album?: import('@frameleaf/sdk').AlbumResponseDto;
@@ -225,8 +228,13 @@
     creatorsStore.focusAdd++;
     void goto(creatorsHref());
   };
+  /** Somebody else's collection that takes nothing from this person: 2.0 does not offer to put things there. */
+  const viewOnly = $derived(!!album && authManager.authenticated && !canEdit(album, authManager.user.id));
+  const mayAdd = $derived(!viewOnly || !look.isV2);
   const saveLink = $derived(
-    onSaveLink ?? (workspace === 'design' ? (url?: string) => (linkDialog = { url }) : undefined),
+    !mayAdd
+      ? undefined
+      : (onSaveLink ?? (workspace === 'design' ? (url?: string) => (linkDialog = { url }) : undefined)),
   );
   const getExtension = $derived(onGetExtension ?? (workspace === 'design' ? () => (extensionOpen = true) : undefined));
   const session = new LibrarySessionStore({ workspace });
@@ -276,10 +284,17 @@
   const mixedSelected = $derived(session.selection.some((id) => id.startsWith('bookmark:')));
   /** Boards acts on every selection with its own bar; elsewhere it takes over only for saved links. */
   const boardsBar = $derived(session.selection.length > 0 && (workspace === 'design' || mixedSelected));
+  const orderedKeys = $derived(
+    results.items.map((item) =>
+      item.kind === LibraryAssetItemKind.Asset ? item.asset.id : `bookmark:${item.bookmark.id}`,
+    ),
+  );
   const selectionKeys = $derived(new Set(session.selection));
+  /** What is selected and still shown: a filter keeps the selection, but nothing acts on what it hides. */
+  const chosen = $derived(orderedKeys.filter((key) => selectionKeys.has(key)));
   /** 2.0: the item whose menu was opened, where it is not part of the selection. The actions are then about it. */
   let target = $state.raw<string[] | null>(null);
-  const acting = $derived(target ?? session.selection);
+  const acting = $derived(target ?? chosen);
   const actingKeys = $derived(new Set(acting));
   const selectedAssetIds = $derived(assets.filter((asset) => actingKeys.has(asset.id)).map(({ id }) => id));
   const ownsSelection = $derived(
@@ -344,11 +359,6 @@
     isBoards
       ? (timelineAssets.find((asset) => asset.id === activeAsset) ?? null)
       : (timelineAssets.find((asset) => selectionKeys.has(asset.id)) ?? null),
-  );
-  const orderedKeys = $derived(
-    results.items.map((item) =>
-      item.kind === LibraryAssetItemKind.Asset ? item.asset.id : `bookmark:${item.bookmark.id}`,
-    ),
   );
   const canOrganize = $derived(
     authManager.authenticated &&
@@ -614,7 +624,10 @@
   };
   const clearNarrowing = () => {
     const filter = Object.fromEntries(
-      Object.entries(session.query.filter).filter(([field]) => scopeFields.includes(field)),
+      Object.entries(session.query.filter).filter(
+        // Unfiled is a page of its own in 2.0, not a filter to clear.
+        ([field]) => scopeFields.includes(field) || (two && field === 'hasAlbums'),
+      ),
     );
     session.setQuery({ ...session.query, text: '', filter });
   };
@@ -730,6 +743,7 @@
   };
   /** Opens an item in Details (Boards: a click on a tile). */
   const openInDetails = (key: string) => {
+    annotate = null;
     if (key.startsWith('bookmark:')) {
       activeAsset = null;
       activeBookmark = key.slice(9);
@@ -740,6 +754,7 @@
     inspectorOpen = true;
   };
   const closeDetails = () => {
+    annotate = null;
     const key = activeAsset ?? (activeBookmark ? `bookmark:${activeBookmark}` : undefined);
     activeAsset = null;
     activeBookmark = null;
@@ -942,7 +957,9 @@
     }
   });
   const openItemMenu = (key: string, at: { x: number; y: number }) => {
-    target = menuTarget = selectionKeys.has(key) ? null : [key];
+    // The only one of the selection that is still shown is acted on by itself.
+    const whole = chosen.includes(key) && (chosen.length > 1 || session.selection.length === 1);
+    target = menuTarget = whole ? null : [key];
     menuItems = results.items.filter((item) => actingKeys.has(keyOf(item)));
     itemMenu = at;
   };
@@ -958,8 +975,9 @@
     const isCurrent = () => current() && accessVersion === version;
     organizationFailed = false;
     organizationMessage = null;
+    let rows: BulkIdResponseDto[] = [];
     try {
-      await organizeLibraryItems(results.items, keys, owner, { albumId }, isCurrent);
+      rows = await organizeLibraryItems(results.items, keys, owner, { albumId }, isCurrent);
     } catch {
       organizationFailed = isCurrent();
     }
@@ -967,12 +985,18 @@
       return;
     }
     if (!organizationFailed) {
-      toastManager.primary($t('frameleaf_creators_added_to_collection'));
+      showSingleAlbumAddToast($t, albumId, keys.length, rows);
     }
     // Part of it may have gone through.
     reload();
   };
-  $effect(() => (two ? providePhotoSelection(() => session.selection, undefined, fileInto) : undefined));
+  $effect(() => (two ? providePhotoSelection(() => chosen, undefined, fileInto) : undefined));
+  /** Escape on a page with its own way back clears the selection first; says whether there was one. */
+  export const clearSelection = () => {
+    const had = session.selection.length > 0;
+    session.clearSelection();
+    return had;
+  };
   const onKeydown = (event: KeyboardEvent) => {
     if (
       !two ||
@@ -1102,17 +1126,17 @@
     <Menu label={$t('add')} align="end">
       {#snippet trigger()}<Icon icon={mdiPlus} size="18" aria-hidden={true} /><span aria-hidden="true">{$t('add')}</span
         >{/snippet}
-      <MenuItem onSelect={upload}
-        ><Icon icon={mdiTrayArrowUp} size="18" aria-hidden={true} />{$t('frameleaf_boards_upload')}</MenuItem
-      >
+      {#if mayAdd}<MenuItem onSelect={upload}
+          ><Icon icon={mdiTrayArrowUp} size="18" aria-hidden={true} />{$t('frameleaf_boards_upload')}</MenuItem
+        >{/if}
       {#if saveLink}<MenuItem onSelect={() => saveLink?.()}
           ><Icon icon={mdiLinkVariantPlus} size="18" aria-hidden={true} />{$t('frameleaf_boards_save_link')}</MenuItem
         >{/if}
-      <MenuItem onSelect={() => boardsCollectionUi.newCollection(album?.id ?? null)}
-        ><Icon icon={mdiFolderPlusOutline} size="18" aria-hidden={true} />{album
-          ? $t('frameleaf_boards_new_collection_inside')
-          : $t('frameleaf_boards_new_collection')}</MenuItem
-      >
+      {#if !viewOnly}<MenuItem onSelect={() => boardsCollectionUi.newCollection(album?.id ?? null)}
+          ><Icon icon={mdiFolderPlusOutline} size="18" aria-hidden={true} />{album
+            ? $t('frameleaf_boards_new_collection_inside')
+            : $t('frameleaf_boards_new_collection')}</MenuItem
+        >{/if}
       <MenuItem onSelect={() => eagleImportUi.show()}
         ><Icon icon={mdiImport} size="18" aria-hidden={true} />{$t('frameleaf_eagle_import_open')}</MenuItem
       >
@@ -1136,7 +1160,11 @@
 >
   <div class="fl-items-main" bind:this={mainElement}>
     <header class="fl-items-heading" class:has-header={!!header}>
-      {#if header}{@render header(narrowed ? results.count : null, isBoards ? headTools : undefined)}{:else}<div>
+      {#if header}{@render header(
+          narrowed ? results.count : null,
+          isBoards ? headTools : undefined,
+          narrowed,
+        )}{:else}<div>
           {#if isBoards}
             <!-- Phones: the rail is the "Collections and filters" sheet (prototype `.pro-browse`, screen 22). -->
             <button
@@ -1615,24 +1643,22 @@
       <div
         class="fl-items-selection"
         role="toolbar"
-        aria-label={$t('frameleaf_pro_selection', { values: { count: session.selection.length } })}
+        aria-label={$t('frameleaf_pro_selection', { values: { count: chosen.length } })}
       >
         <IconButton label={$t('frameleaf_boards_clear_selection')} onclick={() => session.clearSelection()}>
           <Icon icon={mdiClose} size="18" aria-hidden />
         </IconButton>
-        <strong aria-live="polite"
-          >{$t('frameleaf_pro_selection', { values: { count: session.selection.length } })}</strong
-        >
+        <strong aria-live="polite">{$t('frameleaf_pro_selection', { values: { count: chosen.length } })}</strong>
         <span class="fl-items-spacer"></span>
-        <Button disabled={organizing || !canOrganize} onclick={() => (dialog = 'album')}
+        <Button disabled={organizing || !canOrganize || chosen.length === 0} onclick={() => (dialog = 'album')}
           >{$t('frameleaf_boards_add_to_collection')}</Button
         >
         {#if bulkContext?.albumId}<Button
-            disabled={organizing}
+            disabled={organizing || chosen.length === 0}
             onclick={() => void organize({ albumId: bulkContext!.albumId! }, 'remove')}
             >{$t('frameleaf_boards_remove_from', { values: { name: collectionName } })}</Button
           >{/if}
-        <Button disabled={organizing || !canOrganize} onclick={() => (dialog = 'tags')}
+        <Button disabled={organizing || !canOrganize || chosen.length === 0} onclick={() => (dialog = 'tags')}
           >{$t('frameleaf_boards_tag')}</Button
         >
         {#if ownsSelection && !organizing}
@@ -1700,7 +1726,7 @@
       <LibraryWorkInspector
         asset={selectedAsset}
         boards={workspace === 'design'}
-        selectedCount={session.selection.length}
+        selectedCount={chosen.length}
         onOpen={(asset) => {
           const full = assets.find((item) => item.id === asset.id);
           if (full) {

@@ -5,6 +5,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import { openedSmart } from '$lib/components/frameleaf/look2/BoardsRail.svelte';
   import { menuPoint } from '$lib/frameleaf/boards2-menu';
   import { fromSavedSearch } from '$lib/frameleaf/search-palette';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -55,18 +56,18 @@
     }
   };
   const remove = async () => {
-    const deleted = name;
-    const search = query;
-    if (!search) {
+    const index = savedSearchesStore.list.findIndex((item) => item.name === name);
+    const entry = savedSearchesStore.list[index];
+    if (!entry) {
       return;
     }
-    if (!(await savedSearchesStore.remove(deleted))) {
+    if (!(await savedSearchesStore.remove(entry.name))) {
       toastManager.warning($t('frameleaf_search_saved_delete_failed'));
       return;
     }
     toastUndo(
-      $t('frameleaf_search_saved_deleted', { values: { name: deleted } }),
-      () => void savedSearchesStore.save(deleted, search),
+      $t('frameleaf_search_saved_deleted', { values: { name: entry.name } }),
+      () => void savedSearchesStore.restore(entry, index),
     );
   };
 </script>
@@ -74,7 +75,14 @@
 <svelte:document oncontextmenu={open} onkeydown={open} />
 
 <Menu label={$t('frameleaf_albums_actions_for', { values: { name } })} hideTrigger bind:at>
-  <MenuItem onSelect={() => query && void goto(discoveryUrl(query))}>
+  <MenuItem
+    onSelect={() => {
+      if (query) {
+        openedSmart.name = name;
+        void goto(discoveryUrl(query));
+      }
+    }}
+  >
     <Icon icon={mdiFolderOpenOutline} size="18" aria-hidden />{$t('open')}
   </MenuItem>
   <MenuItem

@@ -52,7 +52,7 @@
     mdiUpload,
   } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from '$lib/frameleaf/american';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * The sidebar's right-click menu (approved design, 2026-11-04, RailAlbumMenu.jsx): on an album,

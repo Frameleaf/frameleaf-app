@@ -8,20 +8,27 @@
   let {
     dragId = $bindable(null),
     accepts,
+    takes,
     onMove,
     onItemsOver,
+    onItemsOut,
     onItems,
   }: {
     /** The collection being moved, from here or from the sidebar. */
     dragId: string | null;
     /** Whether the held collection may go inside this one. */
     accepts: (id: string) => boolean;
+    /** Whether the held photos and links may go into this one. */
+    takes: (id: string) => boolean;
     onMove: (id: string) => void;
     onItemsOver: (event: DragEvent) => void;
+    /** They are over no cover any more. */
+    onItemsOut: () => void;
     onItems: (event: DragEvent) => void;
   } = $props();
 
   let marked: HTMLElement | undefined;
+  let isOver = false;
   const coverOf = (event: DragEvent) =>
     event.target instanceof Element
       ? (event.target.closest<HTMLElement>('[data-board-cover]') ?? undefined)
@@ -33,6 +40,14 @@
     }
     if (cover) {
       cover.dataset.land = '';
+    }
+  };
+
+  const leave = () => {
+    mark(undefined);
+    if (isOver) {
+      isOver = false;
+      onItemsOut();
     }
   };
 
@@ -49,16 +64,17 @@
     const cover = coverOf(event);
     const id = cover?.dataset.albumId;
     if (id && dragId) {
-      const takes = accepts(id);
-      if (takes) {
+      const isAccepted = accepts(id);
+      if (isAccepted) {
         event.preventDefault();
       }
-      mark(takes ? cover : undefined);
+      mark(isAccepted ? cover : undefined);
     } else if (id && holdsPhotos()) {
+      isOver = true;
       onItemsOver(event);
-      mark(event.dataTransfer?.dropEffect === 'copy' ? cover : undefined);
+      mark(takes(id) ? cover : undefined);
     } else {
-      mark(undefined);
+      leave();
     }
   };
   const land = (event: DragEvent) => {
@@ -72,7 +88,7 @@
     }
   };
   const end = () => {
-    mark(undefined);
+    leave();
     dragId = null;
   };
 </script>

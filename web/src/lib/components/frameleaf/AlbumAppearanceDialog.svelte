@@ -7,7 +7,7 @@
   import { albumColor, albumColorSpec, type AlbumColor } from '$lib/frameleaf/album-tree';
   import type { AlbumResponseDto } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
-  import { t } from '$lib/frameleaf/american';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * "Icon and colour…" for an album or collection (prototype `AppearanceDialog`, README point 22):

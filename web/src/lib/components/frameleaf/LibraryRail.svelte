@@ -98,7 +98,6 @@
   import { canEdit, isOwner } from '$lib/frameleaf/album-directory';
   import { endPhotoDrag, heldFiler, heldPhotos, holdsPhotos } from '$lib/frameleaf/photo-drag';
   import { look } from '$lib/frameleaf/look.svelte';
-  import { menuName } from '$lib/frameleaf/menu-name';
   import { toastUndo } from '$lib/frameleaf/toast';
   import {
     AlbumKind,
@@ -1714,21 +1713,19 @@
   </a>
 {/snippet}
 
-{#snippet connectedSites()}
+{#snippet connectedSites(label = $t('frameleaf_boards_media_connections'))}
   <button
     type="button"
     class="fl-link"
-    title={iconOnly ? $t('frameleaf_boards_media_connections') : undefined}
-    aria-label={iconOnly ? $t('frameleaf_boards_media_connections') : undefined}
+    title={iconOnly ? label : undefined}
+    aria-label={iconOnly ? label : undefined}
     aria-haspopup="dialog"
     disabled={creatorsStore.status !== 'ready'}
     onclick={() => (creatorsStore.connectionsOpen = true)}
   >
     <Icon icon={mdiAccountKeyOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
     {#if !iconOnly}
-      <span class="fl-label"
-        >{two ? $menuName('frameleaf_boards_media_connections') : $t('frameleaf_boards_media_connections')}</span
-      >
+      <span class="fl-label">{label}</span>
       {#if creatorsStore.connected.length > 0}
         <small class="fl-count">{creatorsStore.connected.length}</small>
       {/if}
@@ -1998,8 +1995,10 @@
       </div>
     {/if}
     {#if two}
-      <!-- 2.0 has Add from the web, Import and the extension in the page's Add menu, and Connected sites above. -->
+      <!-- 2.0 has Add from the web, Import and the extension in the page's Add menu, and Connected sites above, where
+        the sidebar is not folded to icons. -->
       {#if eagleRunning}{@render eagleStatus(eagleRunning)}{/if}
+      {#if iconOnly && creatorsArea}{@render connectedSites()}{/if}
     {:else if creatorsArea}
       <a
         href={creatorsHref()}
@@ -2068,11 +2067,12 @@
     {#if !iconOnly}
       <div class="fl-phone-sections" role="group" aria-label={$t('frameleaf_primary_navigation')}>
         {#if places}
-          {#each places.phone as destination (destination.id)}
+          <!-- Boards' own list starts with Boards, so it is not here a second time. -->
+          {#each places.phone.filter(({ id }) => !two || id !== 'boards') as destination (destination.id)}
             {@render destinationLink(destination)}
           {/each}
         {:else}
-          {#each phoneSections as section (section.id)}
+          {#each phoneSections.filter(({ id }) => !two || id !== 'pro') as section (section.id)}
             {@render railLink($t(section.labelKey), section.icon, section.href, currentSection === section.id, false)}
           {/each}
         {/if}
@@ -2218,7 +2218,9 @@
       drop = null;
       void (moving && applyMove(moving, planRailMove(albumRecords, moving, id, 'into', authManager.user.id)));
     }}
+    takes={(id) => !refusesPhotos(id)}
     onItemsOver={onRailDragOver}
+    onItemsOut={() => (photoDropId = null)}
     onItems={onPhotoDrop}
   />
 {/if}

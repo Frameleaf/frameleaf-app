@@ -1,5 +1,7 @@
 <script lang="ts" module>
   const FOLDED_KEY = 'frameleaf-boards-folded';
+  /** The smart collection that was opened: one that only says "Videos" has the same address as Videos itself. */
+  export const openedSmart = $state<{ name?: string }>({});
 </script>
 
 <script lang="ts">
@@ -11,6 +13,7 @@
   import { creatorsDownloads } from '$lib/frameleaf/creators-downloads.svelte';
   import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
   import type { FrameleafAlbumNode } from '$lib/frameleaf/album-tree';
+  import { openMenuHere } from '$lib/frameleaf/boards2-menu';
   import { look } from '$lib/frameleaf/look.svelte';
   import { menuName } from '$lib/frameleaf/menu-name';
   import type { MediaCreatorResponseDto } from '@frameleaf/sdk';
@@ -18,6 +21,7 @@
   import {
     mdiAccountGroupOutline,
     mdiChevronDown,
+    mdiDotsHorizontal,
     mdiFilterVariant,
     mdiPaletteOutline,
     mdiPlus,
@@ -57,7 +61,7 @@
     >;
     branch: Snippet<[FrameleafAlbumNode]>;
     creatorRow: Snippet<[MediaCreatorResponseDto]>;
-    connected: Snippet;
+    connected: Snippet<[string]>;
     items: Item[];
     counts: Partial<Record<string, number>>;
     current: string | undefined;
@@ -72,6 +76,14 @@
   } = $props();
 
   const everyday = $derived(!look.isAdvanced);
+  /** Only one row is the page that is open: a kind of item, unless a smart collection says more or was the one opened. */
+  const smartHere = $derived.by(() => {
+    const kind = items.find(({ id }) => id === current);
+    const same = kind && smart.find(({ name }) => name === smartCurrent)?.href === kind.href;
+    return same && openedSmart.name !== smartCurrent ? undefined : smartCurrent;
+  });
+  const here = $derived(smartHere ? undefined : current);
+  const opensKind = { onclick: () => (openedSmart.name = undefined) };
   const count = (id: string) => counts[id]?.toString();
   const unfiled = $derived(items.find(({ id }) => id === 'unfiled'));
   const newCount = $derived(
@@ -147,7 +159,7 @@
     '',
     needs,
   )}
-  {@render connected()}
+  {@render connected($menuName('frameleaf_boards_media_connections'))}
 {/snippet}
 
 {#snippet people()}
@@ -166,7 +178,7 @@
       $t('frameleaf_pro_title'),
       mdiViewDashboardOutline,
       withBase('/pro'),
-      !creatorsArea && !!current && current !== 'unfiled' && !smartCurrent,
+      !creatorsArea && !!here && here !== 'unfiled',
       false,
       { title: $t('frameleaf_boards_free_hint') },
       '',
@@ -191,9 +203,9 @@
         $t(unfiled.labelKey),
         unfiled.icon,
         unfiled.href,
-        current === 'unfiled',
+        here === 'unfiled',
         false,
-        undefined,
+        opensKind,
         '',
         count('unfiled'),
       )}
@@ -204,9 +216,9 @@
         $menuName(item.labelKey),
         item.icon,
         item.href,
-        !creatorsArea && current === item.id,
+        !creatorsArea && here === item.id,
         false,
-        item.id === 'all' ? { title: $t('frameleaf_boards_free_hint') } : undefined,
+        { ...opensKind, ...(item.id === 'all' && { title: $t('frameleaf_boards_free_hint') }) },
         '',
         count(item.id),
       )}
@@ -245,16 +257,25 @@
   {#if everyday || !folded.includes('smart')}
     <nav class="fl2-bd-rail" aria-label={$t('frameleaf_boards_smart_collections')}>
       {#each smart as item (item.name)}
-        {@render link(
-          item.name,
-          item.color ? mdiPaletteOutline : mdiFilterVariant,
-          item.href,
-          smartCurrent === item.name,
-          false,
-          { 'data-smart-menu': item.name, title: item.name },
-          '',
-          undefined,
-        )}
+        <div class="fl2-bd-smart" data-smart-menu={item.name}>
+          {@render link(
+            item.name,
+            item.color ? mdiPaletteOutline : mdiFilterVariant,
+            item.href,
+            smartHere === item.name,
+            false,
+            { title: item.name, onclick: () => (openedSmart.name = item.name) },
+            '',
+            undefined,
+          )}
+          <button
+            type="button"
+            class="fl2-bd-more"
+            aria-haspopup="menu"
+            aria-label={$t('frameleaf_albums_actions_for', { values: { name: item.name } })}
+            onclick={openMenuHere}><Icon icon={mdiDotsHorizontal} size="18" aria-hidden /></button
+          >
+        </div>
       {/each}
     </nav>
   {/if}

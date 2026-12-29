@@ -762,6 +762,7 @@ describe('LibraryRail in Boards', () => {
   const ELSEWHERE: Record<string, string> = {
     free: 'the page’s title in the sidebar is gone; that Boards costs nothing is still said by the first row',
     items: 'the row Boards, or All Items',
+    boards: 'the phone menu’s row for where you are already: the list right below it is Boards',
     'boards items': 'the same rows, in the list called Boards areas',
     'import from eagle…': 'Add on the page',
     home: 'the row Creators, or All Creators',
@@ -838,6 +839,51 @@ describe('LibraryRail in Boards', () => {
       expect([...today].filter((text) => !advanced.has(text) && !Object.hasOwn(ELSEWHERE, text))).toEqual([]);
     },
   );
+
+  describe('in 2.0 (FL-2493)', () => {
+    const films = { version: 1, filter: { libraryScope: 'design', type: { eq: 'VIDEO' } } };
+    beforeEach(async () => {
+      sdkMock.getMyPreferences.mockResolvedValue({
+        savedSearches: [{ name: 'my films', query: films }],
+        revision: 'r1',
+      } as never);
+      await savedSearchesStore.load(true);
+      authManager.setPreferences(preferencesFactory.build());
+      sdkMock.updateMyPreferences.mockImplementation((({ userPreferencesUpdateDto }: never) =>
+        Promise.resolve({ ...authManager.preferences, ...(userPreferencesUpdateDto as object) })) as never);
+      await look.set({ design: LookDesign.V2, view: LookView.Advanced });
+      await boards2.load();
+    });
+    afterEach(async () => {
+      await look.set({ design: LookDesign.Classic });
+    });
+    const lit = (container: HTMLElement) =>
+      [...container.querySelectorAll(':scope [aria-current="page"] .fl-label')].map((label) => label.textContent);
+
+    it('lights only one row: Videos, or the smart collection with the same address once that is opened', async () => {
+      app.page.url = new URL(discoveryUrl(films as never), 'http://localhost');
+      const { container } = render(LibraryRail);
+      const smart = await screen.findByRole('link', { name: 'my films' });
+      expect(lit(container)).toEqual(['Videos']);
+      await fireEvent.click(smart);
+      await waitFor(() => expect(lit(container)).toEqual(['my films']));
+      await fireEvent.click(screen.getByRole('link', { name: /^Videos/ }));
+      await waitFor(() => expect(lit(container)).toEqual(['Videos']));
+    });
+
+    it('gives a smart collection a button for its menu, for touch', async () => {
+      render(LibraryRail);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Actions for my films' }));
+      expect(await screen.findByRole('menuitem', { name: /Rename/ })).toBeInTheDocument();
+    });
+
+    it('keeps Connected sites in the sidebar folded to icons', async () => {
+      app.page.url = new URL('http://localhost/pro?area=creators');
+      sidebarCollapsed.set(true);
+      render(LibraryRail);
+      expect(await screen.findByRole('button', { name: 'Connected sites' })).toBeInTheDocument();
+    });
+  });
 
   it('marks Links current from the kinds parameter', () => {
     app.page.url = new URL('http://localhost/pro?kinds=bookmark');

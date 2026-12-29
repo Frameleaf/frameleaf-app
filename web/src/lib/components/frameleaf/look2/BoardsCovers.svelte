@@ -9,7 +9,7 @@
   import { AlbumKind, AssetMediaSize, LibraryViewScope } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiDotsHorizontal } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Collections as covers of up to four of their pictures (prototype `CollectionCovers`): the ones at the top of
@@ -35,24 +35,32 @@
     return counts;
   });
 
+  const COVERS_WAIT_MS = 3000;
   const PAGE = 60;
   let shown = $state(PAGE);
   let pictures = $state.raw(new Map<string, string[]>());
+  let known = false;
   $effect(() => {
-    // Read with every new list; the pictures already there stay until the answer comes.
+    // Read again with every new list, once it has been quiet for a while: an upload changes the counts all the time.
+    // The pictures already there stay until the answer comes.
     void railSession.albums[LibraryViewScope.Design];
     let left = false;
-    railSession
-      .fullAlbums(LibraryViewScope.Design)
-      .then((albums) => {
+    const read = async () => {
+      try {
+        const albums = await railSession.fullAlbums(LibraryViewScope.Design);
         if (!left) {
+          known = true;
           pictures = new Map(albums.map(({ id, coverAssetIds }) => [id, coverAssetIds ?? []]));
         }
-      })
-      .catch(() => {
+      } catch {
         // Without them each cover shows its collection's icon.
-      });
-    return () => (left = true);
+      }
+    };
+    const timer = known ? setTimeout(() => void read(), COVERS_WAIT_MS) : void read();
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
   });
 </script>
 
