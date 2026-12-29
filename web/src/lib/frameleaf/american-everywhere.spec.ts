@@ -19,14 +19,21 @@ const files = new Map(
 );
 
 /** Names such a message: by its key, or by the start and the end of one put together. */
-const holds = (text: string) =>
-  text.matchAll(/['"`]([\w.$-]+(?:\$\{[^}]*\}[\w.-]*)*)['"`]/g).some(([, name]) => {
-    if (!name.includes('${')) {
-      return isBritish.has(name);
+const isNamed = (name: string) => {
+  if (!name.includes('${')) {
+    return isBritish.has(name);
+  }
+  const [start, ...rest] = name.split(/\$\{[^}]*\}/);
+  return start.length > 5 && british.some((key) => key.startsWith(start) && key.endsWith(rest.at(-1)!));
+};
+const holds = (text: string) => {
+  for (const [, name] of text.matchAll(/['"`]([\w.$-]+(?:\$\{[^}]*\}[\w.-]*)*)['"`]/g)) {
+    if (isNamed(name)) {
+      return true;
     }
-    const [start, ...rest] = name.split(/\$\{[^}]*\}/);
-    return start.length > 5 && british.some((key) => key.startsWith(start) && key.endsWith(rest.at(-1)!));
-  });
+  }
+  return false;
+};
 
 const importsOf = (file: string, text: string) =>
   [...text.matchAll(/(?:import|export) (?!type )(?:(\w+)|\{([^}]*)\}|\*) from '((?:\$lib|\.)[^']*)'/g)].flatMap(
@@ -71,7 +78,7 @@ const declared = new Map(
       file,
       text.split(/^(?=(?:export )?(?:async )?(?:const|let|function|class)\b)/m).flatMap((part) => {
         const name = /^(?:export )?(?:async )?(?:const|let|function|class) (\w+)/.exec(part)?.[1];
-        return name ? [{ name, part, words: new Set(part.match(/\w+/g)) }] : [];
+        return name ? [{ name, part, words: [...new Set(part.match(/\w+/g))] }] : [];
       }),
     ]),
 );
@@ -89,7 +96,7 @@ for (let grown = true; grown;) {
       }
     }
     for (const { name, words } of all) {
-      if (!names.has(name) && [...known].some((word) => words.has(word))) {
+      if (!names.has(name) && words.some((word) => known.has(word))) {
         names.add(name);
         grown = true;
       }
