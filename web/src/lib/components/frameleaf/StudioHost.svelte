@@ -58,6 +58,7 @@
     mdiAlertCircleOutline,
     mdiArrowLeft,
     mdiCheckCircle,
+    mdiChevronDown,
     mdiClose,
     mdiCloudOffOutline,
     mdiCommentTextOutline,
@@ -67,8 +68,10 @@
     mdiPackageVariantClosed,
     mdiLockOutline,
     mdiProgressClock,
+    mdiRedo,
     mdiTabletCellphone,
     mdiTune,
+    mdiUndo,
   } from '@mdi/js';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
@@ -76,6 +79,7 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { pop, reveal } from '$lib/frameleaf/motion';
   import { rovingFocus } from '$lib/frameleaf/roving-focus';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
@@ -90,7 +94,7 @@
   import { bannerIn, bannerOut, drawerIn, drawerOut, overlayOut, revealOut } from '$lib/frameleaf/studio/chrome-motion';
   import StudioHistoryPanel from '$lib/components/frameleaf/StudioHistoryPanel.svelte';
   import StudioRestorePanel, { type StudioRestoreFocus } from '$lib/components/frameleaf/StudioRestorePanel.svelte';
-  import type { AssetRestorationResponseDto } from '@frameleaf/sdk';
+  import { type AssetRestorationResponseDto } from '@frameleaf/sdk';
   import { decodeRefusalMessageKey } from '$lib/frameleaf/decode-refusal';
   import {
     loadStudioEngine as defaultLoadStudioEngine,
@@ -145,6 +149,7 @@
   import { captionLanguageEngineStrings } from '$lib/frameleaf/studio/caption-language-strings';
   import { cloudCaptionEngineStrings } from '$lib/frameleaf/studio/cloud-captions';
   import { libraryPanelStrings } from '$lib/frameleaf/studio/library-strings';
+  import { storyboardStrings } from '$lib/frameleaf/studio/storyboard-strings';
   import { idleStudioPreviewView, type StudioPreviewView } from '$lib/frameleaf/studio/preview';
   import { StudioRestoredVersionUnavailable, type StudioUnsupportedSourceDto } from '@frameleaf/sdk';
   import type { Translations } from 'svelte-i18n';
@@ -373,6 +378,17 @@
     historyOpen = !historyOpen;
     restoreOpen = false;
   };
+  /**
+   * Frameleaf 2.0 (FL-2495): Everyday is the storyboard and Advanced the full editor, on the app's own
+   * view switch. The stage and the bar around it stay dark in both themes, as the approved design has it.
+   */
+  const v2 = $derived(look.isV2);
+  /** What the editor's undo history holds; 2.0's bar has the buttons. */
+  let history = $state({ canUndo: false, canRedo: false });
+  let historyRequest = $state<StudioHostContext['historyRequest']>(null);
+  const stepHistory = (kind: 'undo' | 'redo') => {
+    historyRequest = { id: (historyRequest?.id ?? 0) + 1, kind };
+  };
   /** Basic or Advanced (the approved Studio's header switch); the editor shows its advanced tools in Advanced. */
   const modes: {
     value: StudioWorkspaceMode;
@@ -405,10 +421,14 @@
   const loadFailed = $derived(session !== null && saveStatus === 'error' && access === null && !accessLost);
   /**
    * Studio is for a tablet or a computer (owner decision). On a phone-width window the page says so
-   * in place of the editor; the same width hides the header's tools in the styles below.
+   * in place of the editor; the same width hides the header's tools in the styles below. In 2.0 a
+   * phone, held either way, has the storyboard; asked for Advanced, it says what that needs and stays there.
    */
   const NARROW = '(max-width: 43.75rem)';
-  let narrow = $state(globalThis.matchMedia?.(NARROW).matches ?? false);
+  const PHONE = `${NARROW}, (max-height: 31.25rem) and (pointer: coarse)`;
+  let narrow = $state(globalThis.matchMedia?.(look.isV2 ? PHONE : NARROW).matches ?? false);
+  /** Told once the person asks for Advanced on a phone, or comes from it, until they dismiss it. */
+  let advancedAsked = $state(look.isAdvanced);
   /** One sentence per distinct reason, so three profile 7 clips are explained once. */
   const unsupportedReasons = $derived([
     ...new Set(unsupportedSources.map((source) => decodeRefusalMessageKey(source.refusal))),
@@ -448,7 +468,7 @@
   const blocked = $derived(
     accessLost || host.phase === 'forbidden'
       ? null
-      : narrow
+      : narrow && !v2
         ? ('narrow' as const)
         : loadFailed
           ? ('load' as const)
@@ -580,7 +600,7 @@
     }
   };
 
-  const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
+  const appTheme = $derived(v2 || themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 
   // FL-2063: a page opened over plain http, where browsers withhold WebGPU and the microphone.
   const insecurePage = 'isSecureContext' in globalThis && !isSecureContext;
@@ -621,6 +641,7 @@
     ...binStrings($t),
     ...dialogStrings($t),
     ...libraryPanelStrings($t),
+    ...(v2 && storyboardStrings($t, narrow)),
   });
 
   const context = (): StudioHostContext => ({
@@ -637,7 +658,9 @@
     // FL-96: the host shows the server preview itself; the engine's own panel stays out of sight.
     serverPreviewOpen,
     online,
-    mode,
+    mode: v2 ? (look.isAdvanced && !narrow ? 'advanced' : 'basic') : mode,
+    storyboard: v2,
+    historyRequest,
     // The tab says what is on screen, so it follows the drawer, not the request that opened it (FL-2118).
     restoreOpen: restoreShown,
     workspace,
@@ -725,6 +748,7 @@
       const instance = await resolution.module.mount(stage, context(), {
         ...services,
         closeRestore: closeDrawers,
+        reportHistory: (next) => (history = next),
         reportFatal: (error) => {
           // A superseded mount must not fail the mount that replaced it.
           if (token !== mountToken) {
@@ -792,10 +816,6 @@
     };
     addEventListener('online', goOnline);
     addEventListener('offline', goOffline);
-    const narrowQuery = globalThis.matchMedia?.(NARROW);
-    const onNarrow = () => (narrow = narrowQuery?.matches ?? false);
-    narrowQuery?.addEventListener('change', onNarrow);
-
     // Normally the probe's answer starts the mount through `dispatch`; this covers the case where
     // the answer was already known before the stage element existed.
     if (studioHostCanMount(host)) {
@@ -805,8 +825,20 @@
     return () => {
       removeEventListener('online', goOnline);
       removeEventListener('offline', goOffline);
-      narrowQuery?.removeEventListener('change', onNarrow);
     };
+  });
+
+  $effect(() => {
+    const query = globalThis.matchMedia?.(v2 ? PHONE : NARROW);
+    const onNarrow = () => (narrow = query?.matches ?? false);
+    onNarrow();
+    query?.addEventListener('change', onNarrow);
+    return () => query?.removeEventListener('change', onNarrow);
+  });
+  $effect(() => {
+    if (v2) {
+      void import('$lib/frameleaf/look2-studio.css');
+    }
   });
 
   // Capability changes arrive from the host, not from the engine. `dispatch` reads the
@@ -904,6 +936,29 @@
   );
 </script>
 
+{#snippet moreMenu()}
+  {#if !accessLost && ((editorUp && onExportBundle) || (projectAvailable && (onImportRetention || onCloudReceipts)))}
+    <!-- Rare actions live here, so the header keeps one primary button at every width. -->
+    <Menu label={$t('more')} align={v2 ? 'start' : 'end'}>
+      {#snippet trigger()}
+        <Icon icon={v2 ? mdiChevronDown : mdiDotsHorizontal} size={ICON_SIZE.lg} />
+      {/snippet}
+      {#if projectAvailable && onImportRetention}
+        <MenuItem onSelect={onImportRetention}>{$t('frameleaf_studio_receipts_title')}</MenuItem>
+      {/if}
+      {#if projectAvailable && onCloudReceipts}
+        <MenuItem onSelect={onCloudReceipts}>{$t('frameleaf_studio_cloud_receipts')}</MenuItem>
+      {/if}
+      {#if editorUp && onExportBundle}
+        <MenuItem onSelect={onExportBundle}>
+          <Icon icon={mdiPackageVariantClosed} size={ICON_SIZE.md} />
+          {$t('frameleaf_studio_bundle_export_action')}
+        </MenuItem>
+      {/if}
+    </Menu>
+  {/if}
+{/snippet}
+
 <section class="frameleaf fl-studio" data-theme={appTheme} bind:this={root} aria-label={$t('frameleaf_studio_title')}>
   <header class="fl-studio-header">
     <!--
@@ -930,6 +985,7 @@
         <h1 class="sr-only">{project.name}</h1>
         <input
           class="fl-studio-project-name"
+          dir={v2 ? 'auto' : undefined}
           aria-label={$t('frameleaf_studio_project_name')}
           maxlength="200"
           bind:value={nameDraft}
@@ -940,6 +996,7 @@
       {:else}
         <h1>{project.name}</h1>
       {/if}
+      {#if v2}{@render moreMenu()}{/if}
       {#if projectAvailable}
         <span class="fl-studio-save" role="status" aria-live="polite" data-state={pill}>
           {#key pill}
@@ -971,8 +1028,12 @@
       {/if}
     </div>
 
+    {#if v2 && look.shell}
+      <look.shell.ViewSwitch onAdvanced={narrow ? () => (advancedAsked = true) : undefined} />
+    {/if}
+
     <div class="fl-studio-tools">
-      {#if droppedAssetCount > 0}
+      {#if droppedAssetCount > 0 && !v2}
         <span class="fl-studio-dropped" role="status">
           {$t('frameleaf_studio_handoff_dropped', { values: { count: droppedAssetCount } })}
         </span>
@@ -1017,7 +1078,20 @@
         </Button>
       {/if}
 
-      {#if editorUp}
+      {#if editorUp && v2}
+        <span class="fl-studio-undo">
+          <IconButton label={$t('undo')} disabled={!history.canUndo} onclick={() => stepHistory('undo')}>
+            <Icon icon={mdiUndo} size={ICON_SIZE.md} />
+          </IconButton>
+          <IconButton
+            label={$t('frameleaf_studio_timeline_redo')}
+            disabled={!history.canRedo}
+            onclick={() => stepHistory('redo')}
+          >
+            <Icon icon={mdiRedo} size={ICON_SIZE.md} />
+          </IconButton>
+        </span>
+      {:else if editorUp}
         <div class="fl-studio-mode" role="radiogroup" use:rovingFocus aria-label={$t('frameleaf_studio_mode_label')}>
           {#each modes as item (item.value)}
             <button
@@ -1031,8 +1105,13 @@
             </button>
           {/each}
         </div>
+      {/if}
 
-        <span class="fl-studio-editor-as">
+      {#if editorUp}
+        <span
+          class="fl-studio-editor-as"
+          data-tooltip={v2 ? $t('frameleaf_studio_editing_as', { values: { name: auth.name } }) : undefined}
+        >
           {#if auth.avatarUrl}
             <img class="fl-studio-avatar" src={auth.avatarUrl} alt="" />
           {:else}
@@ -1061,7 +1140,7 @@
         <!-- Comments and versions are read from the server, so they stay reachable without the editor. -->
         <Button variant="quiet" pressed={historyOpen} onclick={toggleHistory}>
           <Icon icon={mdiCommentTextOutline} size={ICON_SIZE.md} />
-          {$t('frameleaf_studio_review')}
+          <span class="fl-studio-word">{$t('frameleaf_studio_review')}</span>
           {#if unresolvedComments > 0}
             {#key unresolvedComments}
               <span class="fl-studio-count" in:pop>{unresolvedComments}</span>
@@ -1077,30 +1156,11 @@
       {#if editorUp && onExport && !accessLost}
         <Button variant="primary" onclick={onExport}>
           <Icon icon={mdiExportVariant} size={ICON_SIZE.md} />
-          {$t('frameleaf_studio_export_action')}
+          <span class="fl-studio-word">{$t('frameleaf_studio_export_action')}</span>
         </Button>
       {/if}
 
-      {#if !accessLost && ((editorUp && onExportBundle) || (projectAvailable && (onImportRetention || onCloudReceipts)))}
-        <!-- Rare actions live here, so the header keeps one primary button at every width. -->
-        <Menu label={$t('more')} align="end">
-          {#snippet trigger()}
-            <Icon icon={mdiDotsHorizontal} size={ICON_SIZE.lg} />
-          {/snippet}
-          {#if projectAvailable && onImportRetention}
-            <MenuItem onSelect={onImportRetention}>{$t('frameleaf_studio_receipts_title')}</MenuItem>
-          {/if}
-          {#if projectAvailable && onCloudReceipts}
-            <MenuItem onSelect={onCloudReceipts}>{$t('frameleaf_studio_cloud_receipts')}</MenuItem>
-          {/if}
-          {#if editorUp && onExportBundle}
-            <MenuItem onSelect={onExportBundle}>
-              <Icon icon={mdiPackageVariantClosed} size={ICON_SIZE.md} />
-              {$t('frameleaf_studio_bundle_export_action')}
-            </MenuItem>
-          {/if}
-        </Menu>
-      {/if}
+      {#if !v2}{@render moreMenu()}{/if}
     </div>
   </header>
 
@@ -1191,6 +1251,24 @@
       <span>{$t('frameleaf_studio_quick_edit_waiting')}</span>
       <Button variant="quiet" onclick={onBackToEditor}>{$t('frameleaf_studio_back_to_quick_edit')}</Button>
       <IconButton label={$t('dismiss')} onclick={() => (quickEditNoteDismissed = true)}>
+        <Icon icon={mdiClose} size={ICON_SIZE.md} />
+      </IconButton>
+    </div>
+  {/if}
+
+  {#if v2 && droppedAssetCount > 0}
+    <!-- The bar over the storyboard has no room for a sentence. -->
+    <div class="fl-studio-strip" role="status" in:bannerIn out:bannerOut>
+      <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.md} />
+      <span>{$t('frameleaf_studio_handoff_dropped', { values: { count: droppedAssetCount } })}</span>
+    </div>
+  {/if}
+
+  {#if v2 && narrow && advancedAsked}
+    <div class="fl-studio-strip" data-testid="studio-phone-advanced" role="status" in:bannerIn out:bannerOut>
+      <Icon icon={mdiTabletCellphone} size={ICON_SIZE.md} />
+      <span>{$t('frameleaf_story_phone_title')}. {$t('frameleaf_story_phone_body')}</span>
+      <IconButton label={$t('dismiss')} onclick={() => (advancedAsked = false)}>
         <Icon icon={mdiClose} size={ICON_SIZE.md} />
       </IconButton>
     </div>
@@ -1304,9 +1382,11 @@
           <Icon icon={blocked === 'narrow' ? mdiTabletCellphone : mdiAlertCircleOutline} size={ICON_SIZE.hero} />
         </span>
         <h2>
-          {$t(blocked === 'narrow' ? 'frameleaf_studio_small_screen_title' : 'frameleaf_studio_load_failed_title')}
+          {$t(blocked === 'load' ? 'frameleaf_studio_load_failed_title' : 'frameleaf_studio_small_screen_title')}
         </h2>
-        <p>{$t(blocked === 'narrow' ? 'frameleaf_studio_small_screen_body' : 'frameleaf_studio_load_failed_body')}</p>
+        <p>
+          {$t(blocked === 'load' ? 'frameleaf_studio_load_failed_body' : 'frameleaf_studio_small_screen_body')}
+        </p>
         <div class="fl-studio-state-actions">
           {#if blocked === 'load' && onReload}
             <Button variant="primary" onclick={onReload}>{$t('frameleaf_studio_retry')}</Button>

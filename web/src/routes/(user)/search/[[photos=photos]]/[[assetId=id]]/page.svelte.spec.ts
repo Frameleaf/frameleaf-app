@@ -72,6 +72,15 @@ vi.mock(
   '$lib/components/layouts/UserPageLayout.svelte',
   async () => await import('@test-data/mocks/UserPageLayoutActions.mock.svelte'),
 );
+const paletteCount = vi.hoisted(() => ({ load: undefined as undefined | (() => Promise<unknown>) }));
+vi.mock('$lib/frameleaf/search-options', async (original) => {
+  const real = await original<typeof import('$lib/frameleaf/search-options')>();
+  return {
+    ...real,
+    loadPaletteCount: (...asked: Parameters<typeof real.loadPaletteCount>) =>
+      paletteCount.load?.() ?? real.loadPaletteCount(...asked),
+  };
+});
 vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 const result = (ids: string[], nextCursor: string | null = null) =>
   ({
@@ -925,5 +934,30 @@ describe('2.0 looking in one place (FL-2484)', () => {
     await waitFor(() => expect(searchEverywhere).toHaveBeenCalled());
     await tick();
     expect(!!screen.queryByTestId('video-moments')).toBe(shown);
+  });
+});
+
+describe('2.0 counting a search by filters alone (FL-2499)', () => {
+  beforeEach(() => {
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    paletteCount.load = () => Promise.resolve({ total: 40, capped: false });
+  });
+  afterEach(() => {
+    paletteCount.load = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('takes what was moved to Trash off the number, and only what the results held', async () => {
+    vi.mocked(searchAssets).mockResolvedValue(result(['a', 'b', 'c'], 'next'));
+    const query = { ...emptyDiscoveryQuery(), filter: { isFavorite: { eq: true } } };
+    state.url = new URL(discoveryUrl(query), 'http://localhost');
+    const { container } = render(SearchPage);
+    const bar = await waitFor(() => {
+      const found = container.querySelector('.search-status');
+      expect(found).toHaveTextContent('40');
+      return found;
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Trash the first result' }));
+    await waitFor(() => expect(bar).toHaveTextContent('39'));
   });
 });

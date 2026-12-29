@@ -30,6 +30,11 @@ export function createClosedVectorSources() {
   let scope: ClosedVectorScope | undefined
   let controller = new AbortController()
   let disposed = false
+  // The renderer wipes its drawn frame on every notice, and every save is one: without a vector file
+  // there is nothing to forget, and a preview that was resized afterwards would turn black.
+  const notify = () => {
+    if (known.size > 0) notifyScopedMedia()
+  }
   const refused: ScopedMediaResolution = { handled: true, url: '' }
   const peek = (mediaId: string, vector = false): ScopedMediaResolution => {
     if (vector) known.add(mediaId)
@@ -61,7 +66,7 @@ export function createClosedVectorSources() {
     if (!active.current()) {
       retire()
       scope = undefined
-      notifyScopedMedia()
+      notify()
       return refused
     }
     const cached = peek(mediaId)
@@ -96,7 +101,7 @@ export function createClosedVectorSources() {
               if (entries.get(mediaId)?.key !== key) return
               entries.delete(mediaId)
               blobUrlManager.release(key)
-              notifyScopedMedia()
+              notify()
             },
             Math.min(2_147_483_647, result.expiresAt - Date.now()),
           )
@@ -129,19 +134,19 @@ export function createClosedVectorSources() {
       if (available) withdrawn.delete(mediaId)
       else withdrawn.add(mediaId)
       retire()
-      notifyScopedMedia()
+      notify()
     },
     reconcile(next: ClosedVectorScope): void {
       if (disposed || scope?.key === next.key) return
       retire()
       scope = next
       for (const id of next.ids) known.add(id)
-      notifyScopedMedia()
+      notify()
     },
     invalidate(): void {
       retire()
       scope = undefined
-      notifyScopedMedia()
+      notify()
     },
     dispose(): void {
       if (disposed) return
@@ -149,7 +154,7 @@ export function createClosedVectorSources() {
       retire()
       scope = undefined
       // Keep the handled-denied owner installed until this document is torn down.
-      notifyScopedMedia()
+      notify()
       return
     },
     /** Called only after every outgoing native consumer has unmounted. */

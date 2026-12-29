@@ -79,7 +79,9 @@ export type StudioFrameToHostMessage =
   /** The editor's Restore tab (FL-1822): the host opens its own Restore panel. */
   | { type: 'request-restore' }
   /** A workspace tab was chosen while that panel was open (FL-2118). */
-  | { type: 'close-restore' };
+  | { type: 'close-restore' }
+  /** Whether the editor has a change to undo or to redo (FL-2495); 2.0's bar holds the buttons. */
+  | { type: 'history'; canUndo: boolean; canRedo: boolean };
 
 /* Host → command frame (FL-92): apply canonical commands to a graph with the real engine. */
 export interface StudioCommandApplyRequest {

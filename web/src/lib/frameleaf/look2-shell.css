@@ -133,9 +133,13 @@
     .fl-primary-nav a {
       padding: 0 var(--fl-space-2);
     }
-    .search-entry kbd,
+    :is(.search-entry, .fl-topbar-search) kbd,
     .upload-label {
       display: none;
+    }
+    /* The search box gives way before a destination does: Studio fell off the row. */
+    .fl-topbar-search {
+      min-width: 2.75rem;
     }
     .upload-menu .menu-root > button {
       padding: 0 var(--fl-space-3);

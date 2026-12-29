@@ -7,6 +7,8 @@ name: Frameleaf Studio engine
       - server/resources/studio-fonts/**
       - web/src/lib/frameleaf/studio/**
       - web/src/lib/assets/fonts/Inter/**
+      - web/src/lib/assets/fonts/InstrumentSans/**
+      - web/src/lib/frameleaf/look2.css
       - scripts/frameleaf-studio-contracts.mjs
       - scripts/frameleaf-studio-rights.mjs
       - scripts/frameleaf-studio-evidence.mjs
@@ -25,6 +27,8 @@ name: Frameleaf Studio engine
       - server/resources/studio-fonts/**
       - web/src/lib/frameleaf/studio/**
       - web/src/lib/assets/fonts/Inter/**
+      - web/src/lib/assets/fonts/InstrumentSans/**
+      - web/src/lib/frameleaf/look2.css
       - scripts/frameleaf-studio-contracts.mjs
       - scripts/frameleaf-studio-rights.mjs
       - scripts/frameleaf-studio-evidence.mjs

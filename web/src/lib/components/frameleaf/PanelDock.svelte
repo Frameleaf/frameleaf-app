@@ -11,7 +11,7 @@
   let { children }: { children: Snippet } = $props();
 </script>
 
-<div class="fl-panel-dock" class:is-lifted={dockLift.selections > 0}>
+<div class="fl-panel-dock" class:is-lifted={dockLift.selections > 0} class:is-over-bar={dockLift.bars > 0}>
   {@render children()}
 </div>
 
@@ -38,7 +38,7 @@
     translate: 0 calc(-1 * (var(--fl-dock-clearance, 0px) + var(--fl-dock-lift)));
     transition: translate var(--fl-duration-dock) var(--fl-spring);
   }
-  .fl-panel-dock.is-lifted {
+  .fl-panel-dock:is(.is-lifted, .is-over-bar) {
     --fl-dock-lift: 4rem;
   }
   @media (prefers-reduced-motion: reduce) {

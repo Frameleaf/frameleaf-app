@@ -1,5 +1,7 @@
 <script lang="ts" module>
   export type AtlasTrip = { id: string; title: string };
+  /** The stops of the trip in the address, asked for by the page before this map's own code is here. */
+  export type EarlyStops = { stops: Promise<MemoryStopResponseDto[]>; request: AbortController };
 </script>
 
 <script lang="ts">
@@ -32,7 +34,7 @@
   } from '@frameleaf/sdk';
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiClose, mdiMapMarkerOutline, mdiPause, mdiPlay, mdiSkipNext, mdiSkipPrevious } from '@mdi/js';
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { locale, t } from 'svelte-i18n';
 
   /**
@@ -45,6 +47,7 @@
     title = $t('map'),
     album,
     opened,
+    early,
     onOpenAsset = () => {},
     onSearchArea,
   }: {
@@ -53,6 +56,7 @@
     album?: AlbumResponseDto;
     /** The place whose page is beside or around this map. */
     opened?: AtlasItem;
+    early?: EarlyStops;
     onOpenAsset?: (id: string, ids?: string[], fetchMore?: () => Promise<string[]>) => void;
     onSearchArea?: (area: MapArea) => void;
   } = $props();
@@ -79,7 +83,12 @@
       : atlas.nearby,
   );
 
+  let tripAsked = 0;
+  let tripRequest: AbortController | undefined;
+  /** Also gives up a trip still on its way: whatever is chosen since comes first. */
   const closeTrip = () => {
+    tripAsked++;
+    tripRequest?.abort();
     trip = undefined;
     playing = false;
   };
@@ -97,11 +106,14 @@
   export const nameAt = (latitude: number, longitude: number) => screen?.nameAt(latitude, longitude);
   export const changeAt = (place: UserPlaceResponseDto) => screen?.changeAt(place);
 
-  let tripAsked = 0;
-  export const playTrip = async ({ id, title: name }: AtlasTrip) => {
+  export const playTrip = async ({ id, title: name }: AtlasTrip, asked?: EarlyStops) => {
     const mine = ++tripAsked;
+    tripRequest?.abort();
+    // One given up meanwhile, as when the library was locked, is asked for again.
+    const known = asked?.request.signal.aborted ? undefined : asked;
+    const request = (tripRequest = known?.request ?? new AbortController());
     try {
-      const stops = await getMemoryStops({ id });
+      const stops = await (known?.stops ?? getMemoryStops({ id }, { signal: request.signal }));
       if (mine !== tripAsked) {
         return;
       }
@@ -113,7 +125,9 @@
       trip = { id, title: name, stops };
       goStep(0, stops.length > 1);
     } catch (error) {
-      handleError(error, $t('frameleaf_places_trip_failed'));
+      if (mine === tripAsked) {
+        handleError(error, $t('frameleaf_places_trip_failed'));
+      }
     }
   };
   const goStep = (next: number, play: boolean) => {
@@ -133,6 +147,8 @@
     return () => clearTimeout(timer);
   });
 
+  onDestroy(closeTrip);
+
   let seen = atlas.changes;
   onMount(() => {
     if (mode === 'page') {
@@ -144,7 +160,6 @@
     // The stops of a trip may hold photos that have just been locked.
     return onLibraryAccessChange(
       () => {
-        tripAsked++;
         closeTrip();
         pickedId = undefined;
       },
@@ -187,10 +202,10 @@
     } else if (tripId) {
       asked = undefined;
       const memory = memoryManager.memories.find(({ id }) => id === tripId);
-      void playTrip({
-        id: tripId,
-        title: memory ? $memoryHeadline(memory).title : $t('frameleaf_memories_filter_trips'),
-      });
+      void playTrip(
+        { id: tripId, title: memory ? $memoryHeadline(memory).title : $t('frameleaf_memories_filter_trips') },
+        early,
+      );
     }
   });
 

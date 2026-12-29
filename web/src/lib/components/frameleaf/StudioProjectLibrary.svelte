@@ -25,6 +25,7 @@
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Spinner from '$lib/components/frameleaf/Spinner.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { armHero } from '$lib/frameleaf/motion';
   import {
     rememberStudioOpening,
@@ -94,6 +95,7 @@
     mdiImport,
     mdiMagnify,
     mdiPlus,
+    mdiSortVariant,
     mdiTrashCanOutline,
   } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
@@ -263,7 +265,7 @@
     })();
   });
 
-  /** Studio is for a tablet or a computer (owner decision): a phone reads its projects and is told so. */
+  /** Studio is for a tablet or a computer (owner decision): a phone reads its projects and is told so. In 2.0 it has the storyboard. */
   const NARROW = '(max-width: 43.75rem)';
   let narrow = $state(globalThis.matchMedia?.(NARROW).matches ?? false);
   onMount(() => {
@@ -272,10 +274,15 @@
     narrowQuery?.addEventListener('change', onNarrow);
     return () => narrowQuery?.removeEventListener('change', onNarrow);
   });
+  $effect(() => {
+    if (look.isV2) {
+      void import('$lib/frameleaf/look2-studio.css');
+    }
+  });
   /** Whoever runs the server is offered the Studio settings; `user` throws when nobody is signed in. */
   const isAdmin = $derived(authManager.authenticated && authManager.user.isAdmin);
   /** Why a new film cannot be started here, when it cannot. */
-  const noEditor = $derived(narrow ? ('narrow' as const) : unavailable ? ('unavailable' as const) : null);
+  const noEditor = $derived(narrow && !look.isV2 ? ('narrow' as const) : unavailable ? ('unavailable' as const) : null);
 
   $effect(() => {
     // Re-read whenever the shelf, the order or the search changes; typing waits for a pause.
@@ -692,12 +699,26 @@
             bind:value={query}
           />
         </label>
-        <SegmentedControl
-          label={$t('frameleaf_studio_library_sort')}
-          options={STUDIO_LIBRARY_SORTS.map((option) => ({ value: option.id, label: $t(option.labelKey) }))}
-          value={sort}
-          onChange={(next) => (sort = next as StudioLibrarySort)}
-        />
+        {#if look.isV2}
+          {@const chosen = $t(STUDIO_LIBRARY_SORTS.find((option) => option.id === sort)!.labelKey)}
+          <Menu label={`${$t('frameleaf_studio_library_sort')}: ${chosen}`} align="end">
+            {#snippet trigger()}
+              <Icon icon={mdiSortVariant} size={ICON_SIZE.md} />
+              {chosen}
+            {/snippet}
+            {#each STUDIO_LIBRARY_SORTS as option (option.id)}
+              <MenuItem checked={option.id === sort} onSelect={() => (sort = option.id)}>{$t(option.labelKey)}</MenuItem
+              >
+            {/each}
+          </Menu>
+        {:else}
+          <SegmentedControl
+            label={$t('frameleaf_studio_library_sort')}
+            options={STUDIO_LIBRARY_SORTS.map((option) => ({ value: option.id, label: $t(option.labelKey) }))}
+            value={sort}
+            onChange={(next) => (sort = next as StudioLibrarySort)}
+          />
+        {/if}
         {#if shelf === 'trashed' && items.length > 0}
           <Button onclick={() => (confirmEmptyOpen = true)}>{$t('frameleaf_studio_library_empty_trash')}</Button>
         {/if}
@@ -773,7 +794,12 @@
     {/if}
   {:else}
     <!-- While a new order or search is on its way the cards dim rather than vanish. -->
-    <ul class="grid" class:stale={loading} aria-busy={loading}>
+    <ul
+      class="grid"
+      class:stale={loading}
+      class:has-lead={shelf === 'active' && sort !== 'name' && !query.trim() && items.length > 2}
+      aria-busy={loading}
+    >
       {#each items as project, index (project.id)}
         {@const poster = posterUrl(project)}
         {@const days = studioDaysUntilPurge(project)}
