@@ -7,7 +7,7 @@ import { buildTimelineFromStores } from '@/features/timeline/stores/timeline-per
 import { useClipboardStore } from '@/shared/state/clipboard'
 import { useSelectionStore } from '@/shared/state/selection'
 import { addMediaToFilm, addMusic, addTitleOver, inTurn, nextFilmIndex, pasteIntoFilm } from '../src/storyboard/story-add'
-import { TRACKS, at, film, filmOrder, load, overlaps, steps } from './story-fixtures'
+import { TRACKS, at, film, filmOrder, load, overlaps, steps, title } from './story-fixtures'
 
 /** What the storyboard adds goes into the film, or under it, as one undo step (FL-2495). */
 
@@ -116,6 +116,18 @@ describe('pasting', () => {
     expect([clip.from, heard.from, at('c')]).toEqual([160, 160, 260])
     expect(clip.linkedGroupId).not.toBe('link-a')
     expect(overlaps()).toEqual([])
+  })
+
+  it('puts a title copied with its clip back over the clip, and moves no other', () => {
+    load([...film(), title('on-b', 110, 30), title('on-c', 170, 20)])
+    copy('b', 'b-sound', 'on-b')
+    useSelectionStore.getState().selectItems(['a'])
+    expect(pasteIntoFilm()).toMatchObject({ status: 'done' })
+    const clip = useItemsStore.getState().itemById[filmOrder()[1]!]!
+    const pasted = items().find((item) => item.label === 'on-b' && item.id !== 'on-b')!
+    expect([clip.from, pasted.from, at('b'), at('on-b'), at('on-c')]).toEqual([100, 110, 160, 170, 230])
+    expect(overlaps()).toEqual([])
+    expect(steps()).toBe(1)
   })
 
   it('leaves the editor to paste what is not from the film, or whose track is gone', () => {

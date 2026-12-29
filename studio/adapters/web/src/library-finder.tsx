@@ -41,9 +41,9 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useProjectStore } from '@/features/projects/stores/project-store'
 import type { MediaMetadata } from '@/types/storage'
-import { addMediaToFilm, nextFilmIndex } from './storyboard/story-add'
+import { addMediaToFilm, chosenFilmIndex, inTurn, nextFilmIndex } from './storyboard/story-add'
 import { reportStory } from './storyboard/story-report'
-import { useStory } from './storyboard/story-store'
+import { storyText, useStory } from './storyboard/story-store'
 
 /** How long a typed search waits for the person to stop typing. */
 export const LIBRARY_SEARCH_DEBOUNCE_MS = 300
@@ -243,6 +243,7 @@ interface ResultTileProps {
 
 /** A result in the bin's own tile shape: thumbnail, name, length; drag it or add it at the playhead. */
 function ResultTile({ asset, strings, adopt, onAdd, busy }: ResultTileProps) {
+  const addLabel = useAddLabel(strings, asset.name)
   const duration = shortDuration(asset)
   const startAdoption = () => void adopt(asset).catch(() => undefined)
   const onDragStart = (event: React.DragEvent) => {
@@ -281,7 +282,7 @@ function ResultTile({ asset, strings, adopt, onAdd, busy }: ResultTileProps) {
         <button
           type="button"
           className="absolute top-1 end-1 h-6 w-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50"
-          aria-label={libraryText(strings, 'libraryAddAtPlayhead', { name: asset.name })}
+          aria-label={addLabel}
           disabled={busy || asset.isOffline}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => onAdd(asset)}
@@ -296,6 +297,14 @@ function ResultTile({ asset, strings, adopt, onAdd, busy }: ResultTileProps) {
 
 type Filters = { type: StudioLibraryType; personId: string | null; city: string | null; month: string | null }
 const NO_FILTERS: Filters = { type: 'all', personId: null, city: null, month: null }
+
+/** Where the button puts it: in the film's order in the storyboard, at the playhead in the editor. */
+function useAddLabel(strings: Parameters<typeof libraryText>[0], name: string): string {
+  const on = useStory((state) => state.on)
+  useSelectionStore((state) => state.selectedItemIds)
+  if (!on) return libraryText(strings, 'libraryAddAtPlayhead', { name })
+  return storyText(chosenFilmIndex() === null ? 'storyAddEnd' : 'storyAddAfter', { name })
+}
 
 export function LibraryFinderPanel({ host, className }: { host: LibraryFinderHost; className?: string }) {
   const { strings, locale, online } = useFinderView()
@@ -360,14 +369,21 @@ export function LibraryFinderPanel({ host, className }: { host: LibraryFinderHos
     async (asset: StudioAssetRef) => {
       setAdding(asset.id)
       try {
-        const media = await adopt(asset)
+        const adopting = adopt(asset)
         if (useStory.getState().on) {
-          // The storyboard's order is the film's, not the playhead's (FL-2495).
-          if (reportStory(await addMediaToFilm(media, asset.name, nextFilmIndex()))) {
-            toast.success(libraryText(strings, 'libraryAdded', { name: asset.name }))
-          }
+          // The storyboard adds in the order of the clicks, whichever file is ready first (FL-2495).
+          adopting.catch(() => undefined)
+          await inTurn(async (stillOpen) => {
+            const media = await adopting
+            if (!stillOpen()) return
+            const after = chosenFilmIndex() !== null
+            if (reportStory(await addMediaToFilm(media, asset.name, nextFilmIndex()))) {
+              toast.success(storyText(after ? 'storyAddedAfter' : 'storyAddedEnd', { name: asset.name }))
+            }
+          })
           return
         }
+        const media = await adopting
         if (await placeAtPlayhead(media, asset.name)) {
           toast.success(libraryText(strings, 'libraryAdded', { name: asset.name }))
         } else {

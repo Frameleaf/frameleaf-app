@@ -29,7 +29,7 @@ it('names each thing that was lost or moved, and each reason', () => {
   expect([last()[0], last()[1].description]).toEqual([
     'storyCaptionsCut 2', 'storySoundCut 2 storyLeft 2 storyTransitionRemoved 2 storyTransitionMoved 2 storyTransitionShorter 2 storyKeyframesLost 2',
   ])
-  for (const [reason, text] of [['locked', 'storyLocked'], ['before-start', 'storyBeforeStart'], ['speed', 'storySpeedRefused'], ['unsynchronized', 'storyUnsynchronized']] as const) {
+  for (const [reason, text] of [['locked', 'storyLocked'], ['before-start', 'storyBeforeStart'], ['speed', 'storySpeedRefused'], ['unsynchronized', 'storyUnsynchronized'], ['outside', 'storySplitHint'], ['frame', 'storyFreezeRefused']] as const) {
     expect(reportStory({ status: 'refused', reason })).toBe(false)
     expect(warning).toHaveBeenLastCalledWith(text, expect.anything())
   }

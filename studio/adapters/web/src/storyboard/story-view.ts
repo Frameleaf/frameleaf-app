@@ -19,6 +19,9 @@ export interface StoryView {
   joins: Map<string, Transition>
 }
 
+/** A moment inside an item where it shows well: its middle, or a second in when it is long. */
+export const momentIn = (item: TimelineItem): number => item.from + Math.min(item.durationInFrames >> 1, 24)
+
 export const isCaption = (item: TimelineItem) =>
   item.type === 'subtitle' || (item.type === 'text' && (item.textRole === 'caption' || !!item.captionSource))
 

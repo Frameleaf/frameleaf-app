@@ -11,9 +11,10 @@ import {
   type StudioHostContext,
   type StudioHostServices,
 } from '$lib/frameleaf/studio/host-contract';
+import ViewSwitch from './look2/ViewSwitch.svelte';
 import StudioHost from './StudioHost.svelte';
 
-const view = vi.hoisted(() => ({ isV2: true, isAdvanced: false, shell: undefined, set: vi.fn() }));
+const view = vi.hoisted(() => ({ isV2: true, isAdvanced: false, shell: undefined as object | undefined, set: vi.fn() }));
 vi.mock('$lib/frameleaf/look.svelte', () => ({ look: view }));
 
 let phone = false;
@@ -59,7 +60,7 @@ describe('Studio in Frameleaf 2.0 (FL-2495)', () => {
   });
   beforeEach(() => {
     phone = false;
-    Object.assign(view, { isV2: true, isAdvanced: false });
+    Object.assign(view, { isV2: true, isAdvanced: false, shell: undefined });
     view.set.mockReset();
     vi.stubGlobal('matchMedia', () => ({
       matches: phone,
@@ -107,15 +108,23 @@ describe('Studio in Frameleaf 2.0 (FL-2495)', () => {
 
   it('edits on a phone in Everyday, and says what Advanced needs there', async () => {
     phone = true;
+    view.shell = { ViewSwitch };
     const everyday = await open();
     await waitFor(() => expect(everyday.last()).toMatchObject({ mode: 'basic' }));
-    expect(everyday.queryByRole('heading', { name: 'Advanced needs a tablet or a computer' })).toBeNull();
+    const says = /Advanced needs a tablet or a computer/;
+    expect(everyday.queryByText(says)).toBeNull();
+    // Pressing Advanced says so and changes nothing, here or on the person's other devices.
+    await fireEvent.click(everyday.getByRole('button', { name: 'Advanced' }));
+    expect(everyday.getByText(says)).toBeVisible();
+    expect(view.set).not.toHaveBeenCalled();
+    await fireEvent.click(everyday.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(everyday.queryByText(says)).toBeNull());
     cleanup();
 
+    // Someone who uses Advanced elsewhere gets the storyboard too, and is told.
     view.isAdvanced = true;
     const advanced = await open();
-    expect(await advanced.findByRole('heading', { name: 'Advanced needs a tablet or a computer' })).toBeVisible();
-    await fireEvent.click(advanced.getByRole('button', { name: 'Back to Everyday' }));
-    expect(view.set).toHaveBeenCalledWith({ view: LookView.Everyday });
+    await waitFor(() => expect(advanced.last()).toMatchObject({ mode: 'basic' }));
+    expect(await advanced.findByText(says)).toBeVisible();
   });
 });

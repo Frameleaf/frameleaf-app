@@ -10,6 +10,7 @@ import { resolveMediaUrl } from '@/features/media-library/utils/media-resolver'
 import {
   resolveScopedMedia,
   peekScopedMedia,
+  scopedMediaEpoch,
 } from '@/features/media-library/utils/scoped-media-resolution'
 import type { MediaMetadata } from '@/types/storage'
 
@@ -60,6 +61,26 @@ if (!Blob.prototype.arrayBuffer)
       reader.readAsArrayBuffer(this)
     })
   }
+
+it('says nothing to the renderer in a project without vector files, which every save would wipe', () => {
+  const scope = (key: string, ids: string[]) => ({
+    key,
+    ids: new Set(ids),
+    current: () => true,
+    load: async () => ({ blob: new Blob(), expiresAt: 0 }),
+  })
+  const sources = createClosedVectorSources()
+  const before = scopedMediaEpoch()
+  sources.reconcile(scope('one', []))
+  sources.invalidate()
+  sources.reconcile(scope('two', []))
+  expect(scopedMediaEpoch()).toBe(before)
+  sources.reconcile(scope('three', [id]))
+  sources.invalidate()
+  expect(scopedMediaEpoch()).toBe(before + 2)
+  sources.dispose()
+  sources.unmount()
+})
 
 describe('closed native vector ownership with real VirtualWorkspace and URL manager', () => {
   let workspace: VirtualWorkspace

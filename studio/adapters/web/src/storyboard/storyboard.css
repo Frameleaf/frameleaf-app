@@ -74,6 +74,12 @@ body:has(.fl-story) {
   color: var(--primary-foreground);
 }
 
+/* The editor names its sections in capitals; 2.0 writes them as every other name. */
+.fl-story .uppercase {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 /* Preview */
 .fl-story-body {
   display: flex;
@@ -89,17 +95,36 @@ body:has(.fl-story) {
   background: var(--background);
 }
 .fl-story-stage {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  /* Room for the handle that turns the chosen clip, above the picture. */
+  padding-top: 10px;
   border-radius: 14px;
+  background: var(--color-video-preview-background);
 }
 .fl-story-stage > * {
   flex: 1;
   min-width: 0;
   /* The editor's monitor keeps room around the picture for its rulers; here the picture has it. */
   --editor-preview-padding: 0px;
+}
+/* The editor's words for an empty project speak of its timeline; the storyboard has its own. */
+.fl-story-stage [data-player-container] > .bg-black\/35 {
+  display: none;
+}
+.fl-story-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: var(--muted-foreground);
+  font-size: 17px;
+  text-align: center;
+  pointer-events: none;
 }
 /* The storyboard has its own transport. The toolbars for masks and paths stay. */
 .fl-story-stage [aria-label='Preview canvas region'] ~ :not([role='toolbar']) {
@@ -186,6 +211,9 @@ body:has(.fl-story) {
   padding-block: 14px 6px;
   padding-inline: 20px 10px;
 }
+.fl-story-panel:focus-visible {
+  outline-offset: -2px;
+}
 .fl-story-panel h2 {
   margin: 0;
   font-size: 18px;
@@ -211,6 +239,13 @@ body:has(.fl-story) {
 .fl-story-panel-body:is([data-tool='captions'], [data-tool='transcript'], [data-tool='transition']) > * {
   flex: 1;
   min-height: 0;
+}
+.fl-story-held {
+  opacity: 0.45;
+}
+.fl-story-panel-body > .fl-story-stuck {
+  flex: none;
+  padding: 4px 0 12px;
 }
 /* A film tool shows one part of the inspector; the panel's own title already names it. */
 .fl-story-inspector:not([data-tabs]) [role='tablist'] {
@@ -505,6 +540,28 @@ span.fl-story-hint {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.fl-story-missing {
+  position: absolute;
+  inset: 6px 6px auto;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  width: fit-content;
+  max-width: calc(100% - 12px);
+  padding: 2px 7px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fl-story-missing svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
 .fl-story-marks {
   position: absolute;
   inset-inline: 6px;
@@ -666,8 +723,14 @@ span.fl-story-hint {
   min-width: 0;
   gap: 6px;
 }
+/* However many songs and recordings: the row scrolls to them all. */
 .fl-story-music {
   flex: 1;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.fl-story-music > :focus-visible {
+  outline-offset: -2px;
 }
 .fl-story-sound {
   display: flex;
@@ -750,7 +813,9 @@ span.fl-story-hint {
     padding-inline: 8px;
   }
   span.fl-story-hint {
-    max-width: calc(100vw - 208px); font-size: 13px; line-height: 1.2;
+    max-width: calc(100vw - 208px);
+    font-size: 13px;
+    line-height: 1.2;
   }
   .fl-story-play {
     gap: 2px;
@@ -759,20 +824,104 @@ span.fl-story-hint {
   .fl-story-play > .fl-pill:not(.fl-story-play-main) {
     padding: 0;
   }
+  /* An open tool takes the place of the clips, and the preview fits above it. */
+  .fl-story-body {
+    flex-direction: column;
+  }
   .fl-story-panel {
-    position: absolute;
-    z-index: 20;
-    inset-inline: 0;
-    bottom: 0;
     width: auto;
     height: 58%;
     margin: 0;
     border-radius: 22px 22px 0 0;
-    box-shadow: 0 -12px 40px rgb(0 0 0 / 50%);
+  }
+  .fl-story[data-panel] .fl-story-board {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .fl-story-music > * {
+    flex: none;
+    max-width: 200px;
+  }
+}
+/* A phone on its side: the picture beside the clips, or beside the open tool. */
+@media (max-height: 500px) and (min-width: 560px) and (pointer: coarse) {
+  .fl-story:not([data-panel]) {
+    flex-direction: row;
+  }
+  .fl-story-body {
+    flex: 1 1 0;
+    flex-direction: row;
+    min-width: 0;
+  }
+  .fl-story-view {
+    padding: 0 8px 4px;
+  }
+  .fl-story-play {
+    padding-top: 2px;
+    gap: 2px;
+  }
+  .fl-story-play button[data-slot],
+  .fl-story-play > .fl-pill:not(.fl-story-play-main) {
+    padding: 0;
+  }
+  .fl-story-board {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 42%;
+  }
+  .fl-story-tools {
+    overflow: auto hidden;
+    padding-inline: 4px;
+    scrollbar-width: none;
+  }
+  .fl-story-tools > *,
+  .fl-story-film > * {
+    flex: none;
+  }
+  span.fl-story-hint {
+    max-width: 150px;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .fl-cards,
+  .fl-story-sounds {
+    padding-inline: 12px;
+  }
+  .fl-story-panel {
+    width: 42%;
+    height: auto;
+    margin: 0;
+    border-radius: 18px;
+  }
+  .fl-story-panel > header {
+    padding-block: 4px 0;
+  }
+  .fl-story[data-panel] .fl-story-board {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .fl-story-panel {
     animation: none;
+  }
+}
+/* Windows high contrast takes shadows and backgrounds away. */
+@media (forced-colors: active) {
+  .fl-cards [data-chosen] > .fl-story-card,
+  .fl-story-title[data-chosen],
+  .fl-story-over[data-chosen],
+  .fl-pill[aria-pressed='true'],
+  .fl-story-sound[aria-pressed='true'],
+  .fl-story-speeds [aria-pressed='true'],
+  .fl-story-looks [aria-pressed='true'] {
+    outline: 3px solid Highlight;
+    outline-offset: 1px;
+  }
+  .fl-story-drop,
+  .fl-cards .fl-story-head {
+    background: CanvasText;
+    forced-color-adjust: none;
   }
 }

@@ -4,11 +4,12 @@
  */
 import type { TimelineItem } from '@/types/timeline'
 import { insertFreezeFrame, splitItem } from '@/features/timeline/stores/actions/item-actions'
+import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { getEffectivelyLockedTrackIds } from '@/features/timeline/utils/locked-track-refusal'
 import { useEditorStore } from '@/shared/state/editor'
-import { clipWithParts, oneStep, refused, timelineNow, type StoryResult } from './story-edit'
+import { clipWithParts, isLocked, oneStep, refused, timelineNow, type StoryResult } from './story-edit'
 import { belongingsOf, captionedClipId, endOf, filmClipsOf, hostOf, type Timeline } from './story-film'
 import { planLanes } from './story-lanes'
 
@@ -26,6 +27,9 @@ const withLinkedSelection = <T>(change: () => T): T => {
 /** Whether a clip, with the sound linked to it, can be split at this frame. */
 export const canSplit = (clip: TimelineItem, linked: readonly TimelineItem[] = [], frame: number): boolean =>
   [clip, ...linked].every((item) => frame > item.from && frame < endOf(item))
+
+/** Its linked sound; captions are cut by `splitCaptions`, wherever they lie. */
+const isLinkedPart = (clip: TimelineItem, part: TimelineItem) => part.id !== clip.id && captionedClipId(part) === undefined
 
 /** Give the captions after the cut to the second half, cutting one that runs over it. */
 const splitCaptions = (before: Timeline, captions: readonly TimelineItem[], frame: number) => {
@@ -56,6 +60,9 @@ export function splitStoryClip(clipId: string, frame: number): StoryResult {
   }
   if (found.parts.some(found.locked)) {
     return refused('locked')
+  }
+  if (!canSplit(found.clip, found.parts.filter((part) => isLinkedPart(found.clip, part)), frame)) {
+    return refused('outside')
   }
   return oneStep('STORY_SPLIT', { id: clipId, frame }, () => {
     const before = timelineNow()
@@ -105,8 +112,13 @@ export async function freezeStoryFrame(clipId: string, frame: number): Promise<S
   if (found.parts.some(found.locked) || items.some((item) => moving.has(item.id) && locked.has(item.trackId))) {
     return refused('locked')
   }
+  if (!canSplit(found.clip, found.parts.filter((part) => isLinkedPart(found.clip, part)), frame)) {
+    return refused('outside')
+  }
   if (!(await withLinkedSelection(() => insertFreezeFrame(clipId, frame)))) {
-    return { status: 'unchanged' }
+    // The editor explains HDR itself, and nothing else.
+    const { colorTransfer = 'sdr' } = useMediaLibraryStore.getState().mediaById[found.clip.mediaId ?? ''] ?? {}
+    return colorTransfer === 'sdr' ? refused('frame') : { status: 'unchanged' }
   }
   // The editor's step is the undo step; what it left behind joins it.
   const before = useTimelineCommandStore.getState().undoStack.at(-1)!.beforeSnapshot
@@ -115,6 +127,18 @@ export async function freezeStoryFrame(clipId: string, frame: number): Promise<S
     (item) => captionedClipId(item) !== undefined && belongingsOf(before, clip.trackId).owners.get(item.id) === clipId,
   )
   const wasLater = after(before, clip, frame)
+  const reach = before.items.filter((item) => captions.includes(item) || wasLater.has(item.id))
+  if (isLocked(reach)) {
+    // Locked while the picture was being read: take back the editor's step, and the picture it made.
+    const held = useItemsStore.getState().items.find((item) => item.trackId === clip.trackId && item.from === frame && item.type === 'image')
+    const history = useTimelineCommandStore
+    history.getState().undo()
+    history.setState({ redoStack: [], canRedo: false })
+    if (held?.mediaId) {
+      await useMediaLibraryStore.getState().deleteMedia(held.mediaId).catch(() => undefined)
+    }
+    return refused('locked')
+  }
   splitCaptions(before, captions, frame)
   const now = timelineNow()
   const hold = now.items.find((item) => item.trackId === clip.trackId && item.from === frame && item.type === 'image')!

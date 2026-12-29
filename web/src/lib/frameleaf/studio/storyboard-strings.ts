@@ -90,21 +90,37 @@ export const STORYBOARD_STRINGS = {
   storyCaptionsCut: { host: 'frameleaf_story_captions_cut', values: ['count'] },
   storySoundCut: { host: 'frameleaf_story_sound_cut', values: ['count'] },
   storyKeyframesLost: { host: 'frameleaf_story_keyframes_lost' },
+  storyFreezeRefused: { host: 'frameleaf_story_freeze_refused' },
+  storyMissing: { host: 'frameleaf_story_file_missing' },
+  storyAddAfter: { host: 'frameleaf_story_add_after', values: ['name'] },
+  storyAddEnd: { host: 'frameleaf_story_add_end', values: ['name'] },
+  storyAddedAfter: { host: 'frameleaf_story_added_after', values: ['name'] },
+  storyAddedEnd: { host: 'frameleaf_story_added_end', values: ['name'] },
+  storyDeleted: { host: 'frameleaf_story_deleted', values: ['total'] },
+  storySplitDone: { host: 'frameleaf_story_split_done', values: ['total'] },
   storyAddFailed: { host: 'frameleaf_studio_bin_library_add_failed' },
 } as const satisfies Record<string, { host: string; values?: readonly string[] }>;
 
 export type StoryboardString = keyof typeof STORYBOARD_STRINGS;
-type HostKey = (typeof STORYBOARD_STRINGS)[StoryboardString]['host'];
+/** A phone has no Advanced to send anyone to. */
+const ON_PHONE = {
+  storyBeforeStart: 'frameleaf_story_before_start_phone',
+  storyLocked: 'frameleaf_story_locked_phone',
+  storyUnsynchronized: 'frameleaf_story_unsynchronized_phone',
+} as const satisfies Partial<Record<StoryboardString, string>>;
+type HostKey =
+  | (typeof STORYBOARD_STRINGS)[StoryboardString]['host']
+  | (typeof ON_PHONE)[keyof typeof ON_PHONE];
 type Translate = (key: HostKey, options?: { values?: Record<string, string> }) => string;
 
 /** The host's translation of every storyboard string, with run-time markers left in place. */
-export const storyboardStrings = (translate: Translate): Record<StoryboardString, string> =>
+export const storyboardStrings = (translate: Translate, phone = false): Record<StoryboardString, string> =>
   Object.fromEntries(
     Object.entries(STORYBOARD_STRINGS).map(([name, entry]) => [
       name,
       'values' in entry
         ? translate(entry.host, { values: Object.fromEntries(entry.values.map((value) => [value, `{{${value}}}`])) })
-        : translate(entry.host),
+        : translate((phone && ON_PHONE[name as keyof typeof ON_PHONE]) || entry.host),
     ]),
   ) as Record<StoryboardString, string>;
 

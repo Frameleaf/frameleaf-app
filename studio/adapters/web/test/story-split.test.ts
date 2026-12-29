@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { TimelineItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
+import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
@@ -10,6 +11,8 @@ import { TRACKS, at, film, filmOrder, load, picture, sound, steps, title, track 
 
 /** Splitting and holding a frame keep captions and titles on their picture (FL-2495). */
 
+const refuses = vi.hoisted(() => ({ freeze: false, during: null as (() => void) | null }))
+const { deleteMedia } = vi.hoisted(() => ({ deleteMedia: vi.fn(async () => undefined) }))
 vi.mock('@/features/timeline/stores/actions/item-actions', async (original) => {
   const actions = await original<typeof import('@/features/timeline/stores/actions/item-actions')>()
   return {
@@ -20,13 +23,15 @@ vi.mock('@/features/timeline/stores/actions/item-actions', async (original) => {
       const { applySplitBookkeeping } = await import('@/features/timeline/stores/actions/split-bookkeeping')
       return execute('INSERT_FREEZE_FRAME', () => {
         const store = useItemsStore.getState()
+        if (refuses.freeze) return false
+        refuses.during?.()
         const parts = store.items.filter((item) => item.id === id || item.linkedGroupId === store.itemById[id]!.linkedGroupId)
         const lanes = new Set(parts.map((item) => item.trackId))
         const later = store.items.filter((item) => lanes.has(item.trackId) && item.from >= frame)
         const split = parts.map((part) => ({ originalId: part.id, originalLinkedGroupId: part.linkedGroupId, result: store._splitItem(part.id, frame)! }))
         applySplitBookkeeping(split)
         store._moveItems([...split.map((entry) => entry.result.rightItem), ...later].map((item) => ({ id: item.id, from: item.from + 60 })))
-        store._addItem({ id: 'hold', type: 'image', trackId: 'film', from: frame, durationInFrames: 60, label: 'hold', src: '' } as TimelineItem)
+        store._addItem({ id: 'hold', mediaId: 'still', type: 'image', trackId: 'film', from: frame, durationInFrames: 60, label: 'hold', src: '' } as TimelineItem)
         return true
       })
     },
@@ -39,7 +44,11 @@ const tracks = [track('captions', 'video', -1), ...TRACKS]
 const captions = () =>
   useItemsStore.getState().items.filter((item) => item.trackId === 'captions').sort((a, b) => a.from - b.from).map((item) => [item.from, item.durationInFrames])
 
-beforeEach(() => useEditorStore.setState({ linkedSelectionEnabled: false }))
+beforeEach(() => {
+  refuses.freeze = false
+  refuses.during = null
+  useEditorStore.setState({ linkedSelectionEnabled: false })
+})
 
 describe('splitting a clip', () => {
   it('gives each half its sound and its captions, as one undo step', () => {
@@ -72,7 +81,7 @@ describe('splitting a clip', () => {
     load(film(), TRACKS.map((t) => (t.id === 'sound' ? { ...t, locked: true } : t)))
     expect(splitStoryClip('b', 130)).toEqual({ status: 'refused', reason: 'locked' })
     load(film())
-    expect(splitStoryClip('b', 20)).toEqual({ status: 'unchanged' })
+    expect(splitStoryClip('b', 20)).toEqual({ status: 'refused', reason: 'outside' })
     expect(steps()).toBe(0)
   })
 })
@@ -92,4 +101,25 @@ describe('holding a frame', () => {
     useTimelineCommandStore.getState().redo()
     expect(buildTimelineFromStores()).toEqual(after)
   })
+})
+
+it('says so when the frame cannot be held, and when it is outside the clip', async () => {
+  load(film())
+  refuses.freeze = true
+  expect(await freezeStoryFrame('b', 130)).toEqual({ status: 'refused', reason: 'frame' })
+  expect(await freezeStoryFrame('b', 20)).toEqual({ status: 'refused', reason: 'outside' })
+  expect(steps()).toBe(0)
+})
+
+it('takes a held frame back when a caption track was locked while it was read', async () => {
+  load([...film(), line('one', 120, 20, 'b')], tracks)
+  useMediaLibraryStore.setState({ deleteMedia })
+  const lock = () => useItemsStore.getState().setTracks(tracks.map((t) => (t.id === 'captions' ? { ...t, locked: true } : t)))
+  const before = buildTimelineFromStores()
+  refuses.during = lock
+  expect(await freezeStoryFrame('b', 130)).toEqual({ status: 'refused', reason: 'locked' })
+  expect(buildTimelineFromStores().items).toEqual(before.items)
+  expect(steps()).toBe(0)
+  expect(useTimelineCommandStore.getState().canRedo).toBe(false)
+  expect(deleteMedia).toHaveBeenCalledExactlyOnceWith('still')
 })

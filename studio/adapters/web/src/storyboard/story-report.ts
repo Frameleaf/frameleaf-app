@@ -12,6 +12,8 @@ const REFUSED: Record<Exclude<StoryRefusal, 'missing'>, StoryboardString> = {
   'before-start': 'storyBeforeStart',
   speed: 'storySpeedRefused',
   unsynchronized: 'storyUnsynchronized',
+  outside: 'storySplitHint',
+  frame: 'storyFreezeRefused',
 }
 const TOLD = [
   ['removedCaptions', 'storyCaptionsCut'],

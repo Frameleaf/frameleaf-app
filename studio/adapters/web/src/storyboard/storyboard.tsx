@@ -2,7 +2,7 @@
  * Everyday Studio in Frameleaf 2.0 (FL-2495): a large preview over one row of clips. It shows and
  * edits the open timeline itself (`story-edit.ts`), so Advanced opens exactly what is here.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Captions,
   Clapperboard,
@@ -47,7 +47,6 @@ import { requestRestore, restoreAvailable } from '@/features/editor/restore-serv
 import type { StudioLayoutProps } from '@/features/editor/studio-layout'
 import { MonitorVolumeControl } from '@/features/preview/components/monitor-volume-control'
 import { MicRecordControl } from '@/features/timeline/components/mic-record-control'
-import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
 import { useCompositionNavigationStore, getActiveTabId } from '@/features/timeline/stores/composition-navigation-store'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
@@ -58,15 +57,16 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { TimelineItem } from '@/types/timeline'
 import { Cards } from './cards'
+import { MediaDialogs } from './media-dialogs'
 import { ToolPanel } from './panels'
 import { waitForBinMedia } from '../library-finder'
 import { addMediaToFilm, addMusic, addTitleOver, filmNow, inTurn, nextFilmIndex } from './story-add'
-import { reorderStoryClip } from './story-edit'
+import { reorderStoryClip, reverseStoryClip } from './story-edit'
 import { reportStory } from './story-report'
-import { freezeAt, removeChosen, splitAt, useStoryShortcuts } from './story-shortcuts'
+import { focusCard, freezeAt, removePicked, splitAt, useStoryShortcuts } from './story-shortcuts'
 import { canSplit } from './story-split'
-import { clockText, openTool, useStory, useStoryText, type StoryTool } from './story-store'
-import { storyView } from './story-view'
+import { CLIP_TOOLS, clockText, openTool, say, scrolling, useStory, useStoryText, type StoryTool } from './story-store'
+import { momentIn, storyView } from './story-view'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
 import './storyboard.css'
 
@@ -94,8 +94,6 @@ const TITLES: Record<StoryTool, StoryboardString> = {
 /** Drawn here, in the page's direction. The editor's own panels run left to right, as in Advanced. */
 const OWN = new Set<StoryTool>(['trim', 'look', 'speed', 'music'])
 
-/** Tools that change the chosen clip, so they close when nothing is chosen. */
-const CLIP_TOOLS = new Set<StoryTool>(['trim', 'crop', 'look', 'speed', 'sound', 'steady', 'movement', 'title', 'cutout', 'item'])
 
 type Entry =
   | { id: string; label: string; icon?: LucideIcon; tool?: StoryTool; checked?: boolean; disabled?: boolean; danger?: boolean; run: () => void }
@@ -121,6 +119,16 @@ function MenuItems({ entries, kind }: { entries: Entry[]; kind: 'context' | 'dro
       </Item>
     ),
   )
+}
+
+/** Whether the film is inside a clip and its sound, without drawing on every frame. */
+const useInside = (item: TimelineItem | null, linked: readonly TimelineItem[] | undefined) =>
+  usePlaybackStore((state) => item !== null && canSplit(item, linked, state.currentFrame))
+
+/** A card's menu, drawn when it opens; the row does not need to know where the film is. */
+function CardMenu({ item, entries }: { item: TimelineItem; entries: (item: TimelineItem, inside: boolean) => Entry[] }): ReactNode {
+  const inside = useInside(item, useItemsStore((state) => state.linkedItemsByItemId[item.id]))
+  return <MenuItems entries={entries(item, inside)} kind="context" />
 }
 
 /** Play, move from clip to clip, and drag through the film. */
@@ -184,7 +192,8 @@ function Transport({ clips, fps, stage }: { clips: TimelineItem[]; fps: number; 
       />
       <span className="fl-story-clock">{clockText(end / fps)}</span>
       <MonitorVolumeControl />
-      <button
+      {/* Not on an iPhone, which shows only its own player full screen. */}
+      {document.fullscreenEnabled && <button
         type="button"
         className="fl-pill"
         aria-label={text(full ? 'storyExitFullScreen' : 'storyFullScreen')}
@@ -192,14 +201,14 @@ function Transport({ clips, fps, stage }: { clips: TimelineItem[]; fps: number; 
         onClick={() => void (full ? document.exitFullscreen() : stage.current?.requestFullscreen())?.catch(() => undefined)}
       >
         {full ? <Minimize /> : <Maximize />}
-      </button>
+      </button>}
     </div>
   )
 }
 
 export function Storyboard({ project }: StudioLayoutProps) {
   const text = useStoryText()
-  const { tool, joinId, dir } = useStory()
+  const { tool, joinId, dir, said } = useStory()
   const items = useItemsStore((state) => state.items)
   const tracks = useItemsStore((state) => state.tracks)
   const linked = useItemsStore((state) => state.linkedItemsByItemId)
@@ -211,11 +220,10 @@ export function Storyboard({ project }: StudioLayoutProps) {
   const sequenceIds = useSequencesStore((state) => state.topLevelSequenceIds)
   const compositions = useCompositionsStore((state) => state.compositionById)
   const breadcrumbs = useCompositionNavigationStore((state) => state.breadcrumbs)
-  const inside = useCompositionNavigationStore((state) => state.activeCompositionId)
+  const openedFilm = useCompositionNavigationStore((state) => state.activeCompositionId)
   const switchToSequence = useCompositionNavigationStore((state) => state.switchToSequence)
   const stage = useRef<HTMLElement>(null)
   const [dialog, setDialog] = useState<'shortcuts' | 'settings' | null>(null)
-  const [said, setSaid] = useState('')
   useStoryShortcuts()
 
   // The preview draws the Edit tab here; Advanced opens on the tab it was left on.
@@ -266,20 +274,34 @@ export function Storyboard({ project }: StudioLayoutProps) {
     : shown && text(TITLES[shown])
 
   const posters = useMediaPosterUrls(useMemo(() => (clip?.mediaId ? [clip.mediaId] : []), [clip?.mediaId]))
-  const frame = usePlaybackStore((state) => state.currentFrame)
-  const within = (item: TimelineItem) => canSplit(item, linked[item.id], frame)
-  const toggle = (id: StoryTool) => openTool(tool === id ? null : id)
+  const inside = useInside(clip, clip ? linked[clip.id] : undefined)
+  const toggle = useCallback((id: StoryTool) => openTool(useStory.getState().tool === id ? null : id), [])
+
+  // The keyboard goes into a tool when it opens, and back to where it was opened from when it closes.
+  const panel = useRef<HTMLElement>(null)
+  const opened = useRef<StoryTool | null>(null)
+  useEffect(() => {
+    const was = opened.current
+    opened.current = shown
+    if (shown && shown !== was && !panel.current?.contains(document.activeElement)) {
+      panel.current?.focus({ preventScroll: true })
+    } else if (was && !shown && (document.activeElement === document.body || document.activeElement === null)) {
+      const button = document.querySelector<HTMLElement>(`.fl-story-board [data-tool="${was}"]`)
+      if (button) button.focus({ preventScroll: true })
+      else focusCard(clips.findIndex((entry) => chosen.has(entry.id)))
+    }
+  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = useCallback(
     (clipId: string, index: number) => {
       if (!reportStory(reorderStoryClip(clipId, index))) return
       select(clipId)
       const item = useItemsStore.getState().itemById[clipId]
-      setSaid(text('storyMoved', { name: item?.label ?? '', number: index + 1, total: clips.length }))
+      say(text('storyMoved', { name: item?.label ?? '', number: index + 1, total: clips.length }))
       requestAnimationFrame(() =>
         document
           .querySelector(`[data-story-card="${CSS.escape(clipId)}"]`)
-          ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }),
+          ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: scrolling() }),
       )
     },
     [clips.length, text],
@@ -303,13 +325,14 @@ export function Storyboard({ project }: StudioLayoutProps) {
 
   const choose = useCallback((item: TimelineItem) => {
     select(item.id)
-    seek(item.from + Math.min(Math.round(item.durationInFrames / 2), 24))
+    seek(momentIn(item))
     openTool('item')
   }, [])
 
   const editTitle = (item: TimelineItem) => {
     const title = titles.get(item.id) ?? addTitleOver(item)
     if (title) choose(title)
+    else toast.error(text('storyAddFailed'))
   }
 
   const openJoin = useCallback((item: TimelineItem) => {
@@ -374,13 +397,13 @@ export function Storyboard({ project }: StudioLayoutProps) {
     ].filter((value): value is Entry => value !== false)
   }
 
-  const moreFor = (item: TimelineItem): Entry[] => {
+  const moreFor = (item: TimelineItem, within: boolean): Entry[] => {
     const at = clips.findIndex((entry) => entry.id === item.id)
     const video = item.type === 'video'
     return [
       ...(video
         ? [
-            { id: 'freeze', label: text('storyFreeze'), disabled: !within(item), run: () => freeze(item) },
+            { id: 'freeze', label: text('storyFreeze'), disabled: !within, run: () => freeze(item) },
             { id: 'cutout', label: text('storyCutout'), run: () => openTool('cutout') },
             { id: 'transcript', label: text('storyTranscript'), run: () => openTool('transcript') },
           ]
@@ -394,27 +417,36 @@ export function Storyboard({ project }: StudioLayoutProps) {
   }
 
   /** The card's own menu: everything about the clip, on the clip it was opened on. */
-  const cardMenu = (item: TimelineItem) => {
+  const cardMenu = (item: TimelineItem, within: boolean): Entry[] => {
     const entries: Entry[] = [
       ...toolsFor(item),
       null,
-      { id: 'split', label: text('storySplit'), disabled: !within(item), run: () => split(item) },
-      ...(item.type === 'video' ? [{ id: 'reverse', label: text('storyBackwards'), run: () => reverseItems([item.id]) }] : []),
-      ...moreFor(item),
+      { id: 'split', label: text('storySplit'), disabled: !within, run: () => split(item) },
+      ...(item.type === 'video' ? [{ id: 'reverse', label: text('storyBackwards'), run: () => void reportStory(reverseStoryClip(item.id)) }] : []),
+      ...moreFor(item, within),
       null,
-      { id: 'delete', label: text('storyDelete'), danger: true, run: () => removeChosen() },
+      { id: 'delete', label: text('storyDelete'), danger: true, run: removePicked },
     ]
-    const onThis = entries.map((entry) =>
+    return entries.map((entry) =>
       entry && {
         ...entry,
         run: () => {
-          if (!useSelectionStore.getState().selectedItemIds.includes(item.id)) select(item.id)
+          // Delete is for all that is chosen when this clip is among it; every other entry is for this one.
+          if (entry.id !== 'delete' || !useSelectionStore.getState().selectedItemIds.includes(item.id)) select(item.id)
           entry.run()
         },
       },
     )
-    return <MenuItems entries={onThis} kind="context" />
   }
+  // The row is drawn again only when the film changes, so what it is given stays the same between frames.
+  const latestMenu = useRef(cardMenu)
+  latestMenu.current = cardMenu
+  const menu = useCallback(
+    (item: TimelineItem) => <CardMenu item={item} entries={(...on) => latestMenu.current(...on)} />,
+    [],
+  )
+  const toggleAdd = useCallback(() => toggle('add'), [toggle])
+  const dropMedia = useCallback((ids: string[], index: number) => void addMedia(ids, index), [addMedia])
 
   const film: Entry[] = [
     { id: 'mix', label: text('storyMix'), run: () => openTool('mix') },
@@ -445,6 +477,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
         type="button"
         className="fl-pill"
         aria-pressed={entry.tool ? shown === entry.tool : undefined}
+        data-tool={entry.tool}
         onClick={entry.tool ? () => toggle(entry.tool!) : entry.run}
       >
         {entry.icon && <entry.icon />}
@@ -458,11 +491,22 @@ export function Storyboard({ project }: StudioLayoutProps) {
         <section ref={stage} className="fl-story-view">
           <div className="fl-story-stage" dir="ltr">
             <PreviewArea project={project} />
+            {clips.length === 0 && (
+              <p className="fl-story-empty" dir={dir}>
+                {text('storyEmpty')}
+              </p>
+            )}
           </div>
           <Transport clips={clips} fps={fps} stage={stage} />
         </section>
         {shown && (
-          <aside className="fl-story-panel" aria-label={heading ?? undefined} inert={masking && shown !== 'item' && shown !== 'look'}>
+          <aside ref={panel} tabIndex={-1} className="fl-story-panel" aria-label={heading ?? undefined} inert={masking && shown !== 'item' && shown !== 'look'}
+            onKeyDown={(event) => {
+              // A menu or picker opened from here is drawn elsewhere and closes itself.
+              if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
+              event.stopPropagation()
+              openTool(null)
+            }}>
             <header>
               <h2>{heading}</h2>
               <button type="button" className="fl-pill" aria-label={text('storyClose')} onClick={() => openTool(null)}>
@@ -477,7 +521,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
                 fps={fps}
                 poster={clip?.mediaId ? posters.get(clip.mediaId) : undefined}
                 join={join}
-                inside={clip !== null && within(clip)}
+                inside={inside}
                 onSplit={() => clip && split(clip)}
                 onAddMedia={(ids) => addMedia(ids)}
                 onClose={() => openTool(null)}
@@ -492,13 +536,13 @@ export function Storyboard({ project }: StudioLayoutProps) {
             <>
               {toolsFor(clip).map((entry) => pill(entry))}
               <span className="fl-story-rule" />
-              <span data-tooltip={within(clip) ? undefined : text('storySplitHint')}>
-                <button type="button" className="fl-pill" disabled={!within(clip)} onClick={() => split(clip)}>
+              <span data-tooltip={inside ? undefined : text('storySplitHint')}>
+                <button type="button" className="fl-pill" disabled={!inside} onClick={() => split(clip)}>
                   <Scissors />
                   <span>{text('storySplit')}</span>
                 </button>
               </span>
-              <button type="button" className="fl-pill" aria-label={text('storyDelete')} data-tooltip={text('storyDelete')} onClick={removeChosen}>
+              <button type="button" className="fl-pill" aria-label={text('storyDelete')} data-tooltip={text('storyDelete')} onClick={removePicked}>
                 <Trash2 />
               </button>
               <DropdownMenu dir={dir}>
@@ -508,14 +552,14 @@ export function Storyboard({ project }: StudioLayoutProps) {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="fl-story-menu">
-                  <MenuItems entries={moreFor(clip)} kind="dropdown" />
+                  <MenuItems entries={moreFor(clip, inside)} kind="dropdown" />
                 </DropdownMenuContent>
               </DropdownMenu>
             </>
           ) : many ? (
             <>
               <strong className="fl-story-hint">{text('storySelected', { count: inFilm.length })}</strong>
-              {pill({ id: 'delete', icon: Trash2, label: text('storyDelete'), run: removeChosen })}
+              {pill({ id: 'delete', icon: Trash2, label: text('storyDelete'), run: removePicked })}
               {pill({ id: 'clear', label: text('storyClear'), run: () => useSelectionStore.getState().clearSelection() })}
             </>
           ) : other ? (
@@ -526,19 +570,19 @@ export function Storyboard({ project }: StudioLayoutProps) {
                 id: 'delete',
                 icon: Trash2,
                 label: text('storyDelete'),
-                run: () => useTimelineStore.getState().removeItems(useSelectionStore.getState().selectedItemIds),
+                run: removePicked,
               })}
             </>
           ) : (
-            <span className="fl-story-hint">{text(clips.length > 0 ? 'storyChoose' : 'storyEmpty')}</span>
+            <span className="fl-story-hint">{clips.length > 0 && text('storyChoose')}</span>
           )}
           <span className="fl-story-film">
-            {(sequenceIds.length > 0 || inside !== null) && (
+            {(sequenceIds.length > 0 || openedFilm !== null) && (
               <DropdownMenu dir={dir}>
                 <DropdownMenuTrigger asChild>
-                  <button type="button" className="fl-pill" aria-label={text('storyFilm', { name: filmName(inside) })}>
+                  <button type="button" className="fl-pill" aria-label={text('storyFilm', { name: filmName(openedFilm) })}>
                     <Clapperboard />
-                    <span>{filmName(inside)}</span>
+                    <span>{filmName(openedFilm)}</span>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="fl-story-menu">
@@ -578,9 +622,9 @@ export function Storyboard({ project }: StudioLayoutProps) {
           onChoose={choose}
           onMove={move}
           onJoin={openJoin}
-          onAdd={() => toggle('add')}
-          onDropMedia={(ids, index) => void addMedia(ids, index)}
-          menu={cardMenu}
+          onAdd={toggleAdd}
+          onDropMedia={dropMedia}
+          menu={menu}
         />
         <div className="fl-story-sounds">
           <div className="fl-story-music" role="group" aria-label={text('storyMusic')}>
@@ -602,6 +646,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
               type="button"
               className="fl-pill"
               aria-label={text('storyAddMusic')}
+              data-tool="music"
               data-tooltip={music.length > 0 ? text('storyAddMusic') : undefined}
               onClick={() => toggle('music')}
             >
@@ -614,10 +659,12 @@ export function Storyboard({ project }: StudioLayoutProps) {
             <MicRecordControl />
           </div>
         </div>
-        <p className="sr-only" role="status">
-          {said}
-        </p>
       </section>
+      <p className="sr-only" role="status">
+        {said}
+      </p>
+      {/* The media bin asks them itself while it is open. */}
+      {shown !== 'add' && <MediaDialogs />}
       <ShortcutsDialog open={dialog === 'shortcuts'} onOpenChange={(open) => setDialog(open ? 'shortcuts' : null)} />
       <SettingsDialog open={dialog === 'settings'} onOpenChange={(open) => setDialog(open ? 'settings' : null)} />
     </div>

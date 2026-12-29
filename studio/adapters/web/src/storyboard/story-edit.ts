@@ -26,6 +26,7 @@
  */
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { emitUiSound } from '@/shared/ui/ui-sound'
+import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
 import { requestPostEditWarmForItems } from '@/features/timeline/stores/actions/edit/shared'
 import { captureSnapshot, restoreSnapshot, snapshotsEqual } from '@/features/timeline/stores/commands/snapshot'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
@@ -191,6 +192,26 @@ export const clipWithParts = (clipId: string) => {
     locked: (item: TimelineItem) => locked.has(item.trackId),
     order: filmClipsOf(now.items, clip.trackId).map((item) => item.id),
   }
+}
+
+/** Whether one of these is on a locked track, or on one in a locked group. */
+export const isLocked = (items: readonly TimelineItem[]): boolean => {
+  const locked = getEffectivelyLockedTrackIds(useItemsStore.getState().tracks)
+  return items.some((item) => locked.has(item.trackId))
+}
+
+/** Play a clip and its linked sound backwards, or forwards again. */
+export function reverseStoryClip(clipId: string): StoryResult {
+  const { itemById, linkedItemsByItemId } = useItemsStore.getState()
+  const clip = itemById[clipId]
+  if (!clip) {
+    return refused('missing')
+  }
+  if (isLocked([clip, ...(linkedItemsByItemId[clipId] ?? [])])) {
+    return refused('locked')
+  }
+  reverseItems([clipId])
+  return { status: 'done' }
 }
 
 const removeParts = (ids: string[]) => {
@@ -459,8 +480,11 @@ const stretchedCues = (item: TimelineItem, duration: number): Partial<TimelineIt
   } as Partial<TimelineItem>
 }
 
-/** Take clips out of the film with their sound and captions, and close up. */
-export function removeStoryClips(clipIds: readonly string[]): StoryResult {
+/**
+ * Take clips out of the film with their sound and captions, and close up. `others` are titles, overlays
+ * or music to remove in the same step.
+ */
+export function removeStoryClips(clipIds: readonly string[], others: readonly string[] = []): StoryResult {
   const now = timelineNow()
   const gone = new Set(clipIds)
   const clips = now.items.filter((item) => gone.has(item.id))
@@ -470,13 +494,14 @@ export function removeStoryClips(clipIds: readonly string[]): StoryResult {
   }
   const { owners } = belongingsOf(now, trackId)
   const locked = getEffectivelyLockedTrackIds(now.tracks)
-  const parts = now.items.filter((item) => gone.has(owners.get(item.id) ?? ''))
+  const extra = new Set(others)
+  const parts = now.items.filter((item) => gone.has(owners.get(item.id) ?? '') || extra.has(item.id))
   if (parts.some((part) => locked.has(part.trackId))) {
     return refused('locked')
   }
   const result = edit({
     type: 'STORY_DELETE',
-    payload: { ids: [...gone] },
+    payload: { ids: [...gone, ...extra] },
     trackId,
     order: filmClipsOf(now.items, trackId).flatMap((clip) => (gone.has(clip.id) ? [] : [clip.id])),
     gaps: 'keep',

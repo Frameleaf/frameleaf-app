@@ -3,6 +3,7 @@ import { setItemEffects } from '@/features/timeline/stores/actions/effect-action
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { EFFECT_PRESETS, type ItemEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
+import { isLocked, refused, type StoryResult } from './story-edit'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
 
 // Without Cold, which shifts every hue and turns a blue sky orange.
@@ -35,10 +36,15 @@ export const lookOf = (item: TimelineItem | undefined): { id: string; effects: I
 }
 
 /** Give a clip a look instead of the one it has, or none. Every other effect stays. One undo step. */
-export const setLook = (itemId: string, lookId: string | null): void => {
+export const setLook = (itemId: string, lookId: string | null): StoryResult => {
   const item = useItemsStore.getState().itemById[itemId]
   const now = lookOf(item)
-  if (!item || (now?.id ?? null) === lookId) return
+  if (!item) return refused('missing')
+  // Chosen again after its effects were put in another order, it gets its own order back.
+  const places = (now?.effects ?? []).map((entry) => item.effects!.indexOf(entry))
+  const inOrder = places.every((place, index) => index === 0 || place > places[index - 1]!)
+  if ((now?.id ?? null) === lookId && inOrder) return { status: 'unchanged' }
+  if (isLocked([item])) return refused('locked')
   const added = LOOKS.find((look) => look.id === lookId)?.effects ?? []
   setItemEffects([
     {
@@ -49,4 +55,5 @@ export const setLook = (itemId: string, lookId: string | null): void => {
       ],
     },
   ])
+  return { status: 'done' }
 }

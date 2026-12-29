@@ -46,6 +46,8 @@ export const load = (async ({ url }) => {
     return assets;
   });
 
+  const readable = new Set(assets.map(({ id }) => id.toLowerCase()));
+
   // FL-115: restorations chosen with Use in Studio. The server decides each with the rules a clip of it
   // is resolved by; one that is not the person's is dropped like an unreadable asset, and one that was
   // discarded or expired comes back marked unavailable so Studio says so instead of hiding it.
@@ -63,8 +65,14 @@ export const load = (async ({ url }) => {
     /** FL-113: the quick editor that opened Studio, and where its playhead was. */
     returnTo: handoff.returnTo,
     at: handoff.at,
-    /** Ids the handoff asked for that this session could not read, for the honest count. */
-    unavailableAssetCount: assetIds.length - assets.length + handoff.restorationIds.length - restoredVersions.length,
+    /**
+     * Ids the handoff asked for that this session could not read, for the honest count. The project's own
+     * music and recordings are in its graph too; they are no library items, and were chosen by nobody here.
+     */
+    unavailableAssetCount:
+      new Set(handoff.assetIds.map((id) => id.toLowerCase()).filter((id) => !readable.has(id))).size +
+      handoff.restorationIds.length -
+      restoredVersions.length,
     meta: {
       title: $t('frameleaf_studio_title'),
     },

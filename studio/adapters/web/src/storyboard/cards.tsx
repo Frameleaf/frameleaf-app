@@ -1,12 +1,13 @@
 /** One row of clips (FL-2495): drag to put them in order, choose one to change it. */
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, Plus, Type, VolumeX } from 'lucide-react'
+import { ArrowLeftRight, Link2Off, Plus, Type, VolumeX } from 'lucide-react'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { useClipStartFrameUrl, useMediaPosterUrls } from '@/features/editor/components/mini-timeline/use-clip-thumbnails'
+import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { clearMediaDragData, getMediaDragData } from '@/features/media-library/utils/drag-data-cache'
 import { usePlaybackStore } from '@/shared/state/playback'
 import type { TextItem, TimelineItem } from '@/types/timeline'
-import { secondsText, useStory, useStoryText } from './story-store'
+import { scrolling, secondsText, useStory, useStoryText } from './story-store'
 import { CARD_GAP, cardWidth, dropIndex, storyX, type StoryView } from './story-view'
 
 const DRAG_AFTER_PX = 6
@@ -66,7 +67,7 @@ function Playhead({ clips, fps }: { clips: TimelineItem[]; fps: number }) {
       line.current?.style.setProperty('transform', `translateX(${x}px)`)
       const row = line.current?.closest('.fl-cards')
       if (isPlaying && row && (x < row.scrollLeft + 40 || x > row.scrollLeft + row.clientWidth - 120)) {
-        row.scrollTo({ left: x - 120, behavior: 'smooth' })
+        row.scrollTo({ left: x - 120, behavior: scrolling() })
       }
     }
     draw()
@@ -86,6 +87,10 @@ export const Cards = memo(function Cards(props: CardsProps) {
   const stopDrag = useRef<(() => void) | null>(null)
   useEffect(() => () => stopDrag.current?.(), [])
 
+  const media = useMediaLibraryStore((state) => (state.isLoading ? null : state.mediaById))
+  const broken = useMediaLibraryStore((state) => state.brokenMediaIds)
+  const isMissing = ({ mediaId }: TimelineItem) =>
+    mediaId !== undefined && media !== null && (!media[mediaId] || broken.includes(mediaId))
   const mediaIds = useMemo(
     () => [...new Set([...clips, ...overlays.values()].flatMap((item) => item.mediaId ?? []))],
     [clips, overlays],
@@ -213,6 +218,7 @@ export const Cards = memo(function Cards(props: CardsProps) {
           const sound = sounds.get(clip.id)
           const join = joins.get(clip.id)
           const speed = Number((clip.speed ?? 1).toPrecision(2))
+          const missing = isMissing(clip)
           const quiet = sound && (sound.volume ?? 0) <= -60
           return (
             <li
@@ -241,12 +247,12 @@ export const Cards = memo(function Cards(props: CardsProps) {
                     type="button"
                     className="fl-story-card"
                     aria-pressed={chosen.has(clip.id)}
-                    aria-label={text('storyClipLabel', {
-                      number: index + 1,
-                      total: clips.length,
-                      name,
-                      length: secondsText(seconds),
-                    })}
+                    aria-label={[
+                      text('storyClipLabel', { number: index + 1, total: clips.length, name, length: secondsText(seconds) }),
+                      missing && text('storyMissing'),
+                    ]
+                      .filter(Boolean)
+                      .join('. ')}
                     aria-describedby="fl-story-hint"
                     aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
                     onPointerDown={(event) => startDrag(event, clip, index)}
@@ -267,6 +273,12 @@ export const Cards = memo(function Cards(props: CardsProps) {
                       <img src={posterOf(clip)} alt="" draggable={false} loading="lazy" />
                     ) : (
                       <span className="fl-story-name">{name}</span>
+                    )}
+                    {missing && (
+                      <span className="fl-story-missing">
+                        <Link2Off />
+                        {text('storyMissing')}
+                      </span>
                     )}
                     <span className="fl-story-marks">
                       {speed !== 1 && <span>{speed}×</span>}
@@ -314,7 +326,7 @@ export const Cards = memo(function Cards(props: CardsProps) {
             <span>{text('storyAdd')}</span>
           </button>
         </li>
-        <Playhead clips={clips} fps={fps} />
+        {clips.length > 0 && <Playhead clips={clips} fps={fps} />}
       </ul>
       <span id="fl-story-hint" hidden>
         {text('storyClipHint')}

@@ -116,10 +116,16 @@
 :root[data-look='2'] .fl-studio {
   /* The top bar is gone while a project is open. */
   height: 100dvh;
+
+  /* The frame cannot know where a phone's corners and home bar are, so the page keeps clear of them. */
+  .fl-studio-stage {
+    inset: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
 }
 :root[data-look='2'] .fl-studio-header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1.6fr);
+  /* The buttons always fit, an export's progress beside them included: the name gives way first. */
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(min-content, 1.6fr);
   gap: var(--fl-space-2);
   min-height: 64px;
   padding: max(var(--fl-space-1), env(safe-area-inset-top, 0px)) max(var(--fl-space-5), env(safe-area-inset-right, 0px))
@@ -186,6 +192,23 @@
 :root[data-look='2'] .fl-studio-banner-actions button:not(.primary) {
   color: inherit;
 }
+/* While an export is under way its progress needs the room: "saved" goes first, then the buttons keep their pictures. */
+@media (max-width: 1600px) {
+  :root[data-look='2']
+    .fl-studio-header:has(.fl-studio-job)
+    .fl-studio-save:is([data-state='saved'], [data-state='unsaved']) {
+    display: none;
+  }
+}
+@media (max-width: 1300px) {
+  :root[data-look='2'] .fl-studio-header:has(.fl-studio-job) :is(.fl-studio-label, .fl-studio-word) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 @media (max-width: 1100px) {
   :root[data-look='2']
     .fl-studio-header
@@ -193,7 +216,7 @@
     display: none;
   }
 }
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-height: 500px) {
   :root[data-look='2'] .fl-studio-header {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--fl-space-1);
@@ -237,6 +260,15 @@
 /* A phone on its side: one row, so the picture has the height. */
 @media (max-height: 500px) {
   :root[data-look='2'] .fl-studio-header {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     min-height: 48px;
+
+    .fl2-switch {
+      grid-area: auto;
+      width: 180px;
+    }
+    .fl-studio-undo {
+      position: static;
+    }
   }
 }

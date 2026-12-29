@@ -422,11 +422,13 @@
   /**
    * Studio is for a tablet or a computer (owner decision). On a phone-width window the page says so
    * in place of the editor; the same width hides the header's tools in the styles below. In 2.0 a
-   * phone, held either way, has the storyboard, and Advanced says what it needs.
+   * phone, held either way, has the storyboard; asked for Advanced, it says what that needs and stays there.
    */
   const NARROW = '(max-width: 43.75rem)';
   const PHONE = `${NARROW}, (max-height: 31.25rem) and (pointer: coarse)`;
   let narrow = $state(globalThis.matchMedia?.(look.isV2 ? PHONE : NARROW).matches ?? false);
+  /** Told once the person asks for Advanced on a phone, or comes from it, until they dismiss it. */
+  let advancedAsked = $state(look.isAdvanced);
   /** One sentence per distinct reason, so three profile 7 clips are explained once. */
   const unsupportedReasons = $derived([
     ...new Set(unsupportedSources.map((source) => decodeRefusalMessageKey(source.refusal))),
@@ -466,7 +468,7 @@
   const blocked = $derived(
     accessLost || host.phase === 'forbidden'
       ? null
-      : narrow && (!v2 || look.isAdvanced)
+      : narrow && !v2
         ? ('narrow' as const)
         : loadFailed
           ? ('load' as const)
@@ -639,7 +641,7 @@
     ...binStrings($t),
     ...dialogStrings($t),
     ...libraryPanelStrings($t),
-    ...(v2 && storyboardStrings($t)),
+    ...(v2 && storyboardStrings($t, narrow)),
   });
 
   const context = (): StudioHostContext => ({
@@ -1026,10 +1028,12 @@
       {/if}
     </div>
 
-    {#if v2 && look.shell}<look.shell.ViewSwitch />{/if}
+    {#if v2 && look.shell}
+      <look.shell.ViewSwitch onAdvanced={narrow ? () => (advancedAsked = true) : undefined} />
+    {/if}
 
     <div class="fl-studio-tools">
-      {#if droppedAssetCount > 0}
+      {#if droppedAssetCount > 0 && !v2}
         <span class="fl-studio-dropped" role="status">
           {$t('frameleaf_studio_handoff_dropped', { values: { count: droppedAssetCount } })}
         </span>
@@ -1104,7 +1108,10 @@
       {/if}
 
       {#if editorUp}
-        <span class="fl-studio-editor-as">
+        <span
+          class="fl-studio-editor-as"
+          data-tooltip={v2 ? $t('frameleaf_studio_editing_as', { values: { name: auth.name } }) : undefined}
+        >
           {#if auth.avatarUrl}
             <img class="fl-studio-avatar" src={auth.avatarUrl} alt="" />
           {:else}
@@ -1249,6 +1256,24 @@
     </div>
   {/if}
 
+  {#if v2 && droppedAssetCount > 0}
+    <!-- The bar over the storyboard has no room for a sentence. -->
+    <div class="fl-studio-strip" role="status" in:bannerIn out:bannerOut>
+      <Icon icon={mdiAlertCircleOutline} size={ICON_SIZE.md} />
+      <span>{$t('frameleaf_studio_handoff_dropped', { values: { count: droppedAssetCount } })}</span>
+    </div>
+  {/if}
+
+  {#if v2 && narrow && advancedAsked}
+    <div class="fl-studio-strip" data-testid="studio-phone-advanced" role="status" in:bannerIn out:bannerOut>
+      <Icon icon={mdiTabletCellphone} size={ICON_SIZE.md} />
+      <span>{$t('frameleaf_story_phone_title')}. {$t('frameleaf_story_phone_body')}</span>
+      <IconButton label={$t('dismiss')} onclick={() => (advancedAsked = false)}>
+        <Icon icon={mdiClose} size={ICON_SIZE.md} />
+      </IconButton>
+    </div>
+  {/if}
+
   {#if editorUp && localPreviewWithoutWebGpu}
     <!--
       FL-96, FL-112: a standing fact about this browser, so it has a quiet strip of its own under the
@@ -1358,33 +1383,20 @@
         </span>
         <h2>
           {$t(
-            blocked === 'load'
-              ? 'frameleaf_studio_load_failed_title'
-              : v2
-                ? 'frameleaf_story_phone_title'
-                : 'frameleaf_studio_small_screen_title',
+            blocked === 'load' ? 'frameleaf_studio_load_failed_title' : 'frameleaf_studio_small_screen_title',
           )}
         </h2>
         <p>
           {$t(
-            blocked === 'load'
-              ? 'frameleaf_studio_load_failed_body'
-              : v2
-                ? 'frameleaf_story_phone_body'
-                : 'frameleaf_studio_small_screen_body',
+            blocked === 'load' ? 'frameleaf_studio_load_failed_body' : 'frameleaf_studio_small_screen_body',
           )}
         </p>
         <div class="fl-studio-state-actions">
-          {#if blocked === 'narrow' && v2}
-            <Button variant="primary" onclick={() => void look.set({ view: LookView.Everyday })}>
-              {$t('frameleaf_story_phone_back')}
-            </Button>
-          {/if}
           {#if blocked === 'load' && onReload}
             <Button variant="primary" onclick={onReload}>{$t('frameleaf_studio_retry')}</Button>
           {/if}
           <Button
-            variant={(blocked === 'load' && onReload) || (blocked === 'narrow' && v2) ? 'quiet' : 'primary'}
+            variant={blocked === 'load' && onReload ? 'quiet' : 'primary'}
             onclick={onBack}
           >
             <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />

@@ -28,15 +28,19 @@ interface StoryState {
   tool: StoryTool | null
   /** The clip the open transition leads into. */
   joinId: string | null
+  /** What an edit just did, for a screen reader. */
+  said: string
   strings: Partial<Record<StoryboardString, string>>
   locale: string
   dir: 'ltr' | 'rtl'
 }
 
-export const useStory = create<StoryState>(() => ({ on: false, tool: null, joinId: null, strings: {}, locale: 'en', dir: 'ltr' }))
+export const useStory = create<StoryState>(() => ({ on: false, tool: null, joinId: null, said: '', strings: {}, locale: 'en', dir: 'ltr' }))
 
 export const openTool = (tool: StoryTool | null, joinId: string | null = null): void =>
   useStory.setState({ tool, joinId })
+
+export const say = (said: string): void => useStory.setState({ said })
 
 /** Everyday in Frameleaf 2.0 is the storyboard; the classic look keeps the editor's own layout. */
 export function applyStoryboard(context: Pick<StudioHostContext, 'mode' | 'storyboard' | 'strings' | 'auth'>): void {
@@ -77,3 +81,10 @@ export const clockText = (seconds: number): string => {
   const whole = Math.max(0, Math.floor(seconds + 0.001))
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
+
+/** Scrolling glides, unless the person asked for less motion. */
+export const scrolling = (): ScrollBehavior =>
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+
+/** Tools that change the chosen clip, so they close when nothing is chosen. */
+export const CLIP_TOOLS = new Set<StoryTool>(['trim', 'crop', 'look', 'speed', 'sound', 'steady', 'movement', 'title', 'cutout', 'item'])

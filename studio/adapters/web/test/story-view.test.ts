@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
-import { CARD_GAP, cardWidth, dropIndex, storyView, storyX } from '../src/storyboard/story-view'
+import { CARD_GAP, cardWidth, dropIndex, momentIn, storyView, storyX } from '../src/storyboard/story-view'
 
 const track = (id: string, order: number, kind: 'video' | 'audio') => ({ id, name: id, order, kind, height: 60, items: [] }) as unknown as TimelineTrack
 const item = (id: string, type: string, trackId: string, from: number, length: number, extra = {}) =>
@@ -51,4 +51,8 @@ describe('what the storyboard draws', () => {
   it('counts a drop without the clip itself', () => {
     expect([0, 1, 2, 3, 4].map((before) => dropIndex(before, 1))).toEqual([0, 1, 1, 2, 3])
   })
+})
+
+it('looks at a title inside it, however short it is', () => {
+  expect([1, 2, 30, 300].map((length) => momentIn(item('t', 'text', 'titles', 30, length)))).toEqual([30, 31, 45, 54])
 })

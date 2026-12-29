@@ -18,7 +18,7 @@ import { timelineToSourceFrames } from '@/features/timeline/utils/source-calcula
 import { useClipboardStore } from '@/shared/state/clipboard'
 import { useSelectionStore } from '@/shared/state/selection'
 import { insertStoryClips, type StoryResult } from './story-edit'
-import { filmClipsOf, filmTrackOf } from './story-film'
+import { captionedClipId, filmClipsOf, filmTrackOf } from './story-film'
 
 const TITLE_SECONDS = 4
 
@@ -33,13 +33,15 @@ export const filmNow = (): { track: TimelineTrack | null; clips: TimelineItem[] 
   return { track, clips: track ? filmClipsOf(items, track.id) : [] }
 }
 
-/** Where a new clip goes: after the chosen one, else at the end. */
-export const nextFilmIndex = (): number => {
-  const { clips } = filmNow()
+/** The last chosen clip's place in the film. */
+export const chosenFilmIndex = (): number | null => {
   const chosen = new Set(useSelectionStore.getState().selectedItemIds)
-  const at = clips.findLastIndex((clip) => chosen.has(clip.id))
-  return at === -1 ? clips.length : at + 1
+  const at = filmNow().clips.findLastIndex((clip) => chosen.has(clip.id))
+  return at === -1 ? null : at
 }
+
+/** Where a new clip goes: after the chosen one, else at the end. */
+export const nextFilmIndex = (): number => (chosenFilmIndex() ?? filmNow().clips.length - 1) + 1
 
 /** The open film: another one may be open by the time a file has been read. */
 const openFilm = () =>
@@ -202,17 +204,24 @@ export function pasteIntoFilm(): StoryResult | null {
     return null
   }
   const groups = new Map<string, string>()
+  const ids = new Map(clipboard.originalIds.map((id) => [id, crypto.randomUUID()]))
   if (getEffectivelyLockedTrackIds(tracks).has(track.id)) {
     return { status: 'refused', reason: 'locked' }
   }
   const shift = Math.max(0, endOf(existing) - Math.min(...clipboard.items.map((item) => item.from)))
-  const items = clipboard.items.map((copy) => {
-    const id = crypto.randomUUID()
+  const items = clipboard.items.map((copy, index) => {
+    const id = ids.get(clipboard.originalIds[index] ?? '') ?? crypto.randomUUID()
     const group = copy.linkedGroupId
     if (group && !groups.has(group)) {
       groups.set(group, crypto.randomUUID())
     }
-    return { ...copy, id, originId: id, from: copy.from + shift, linkedGroupId: group && groups.get(group) } as TimelineItem
+    const pasted = { ...copy, id, originId: id, from: copy.from + shift, linkedGroupId: group && groups.get(group) } as TimelineItem
+    // Its captions belong to the pasted clip, not to the one they were copied from.
+    const clipId = ids.get(captionedClipId(pasted) ?? '')
+    if (clipId && pasted.type === 'text' && pasted.captionSource) {
+      return { ...pasted, captionSource: { ...pasted.captionSource, clipId } }
+    }
+    return clipId && pasted.type === 'subtitle' ? ({ ...pasted, source: { ...pasted.source, clipId } } as TimelineItem) : pasted
   })
   const clipIds = filmClipsOf(items, track.id).map((item) => item.id)
   const result = insertStoryClips(items, clipIds, nextFilmIndex())

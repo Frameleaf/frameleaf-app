@@ -17,22 +17,23 @@ import { TextAnimationSection, TextContentSection, TextStyleSection } from '@/fe
 import { SpeedRampSection } from '@/features/editor/components/properties-sidebar/clip-panel/speed-ramp-section'
 import { SubjectCutoutSection } from '@/features/editor/components/properties-sidebar/clip-panel/subject-cutout-section'
 import { VideoSection } from '@/features/editor/components/properties-sidebar/clip-panel/video-section'
-import { EffectThumbnail } from '@/features/editor/deps/effects-contract'
 import { useMediaLibraryStore, MediaLibrary } from '@/features/editor/deps/media-library'
 import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
 import { useProjectStore } from '@/features/projects/stores/project-store'
-import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
+import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { getEffectivelyLockedTrackIds } from '@/features/timeline/utils/locked-track-refusal'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { DEFAULT_PROJECT_FPS, DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import type { TimelineItem, VideoItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
-import { addMusic } from './story-add'
-import { clampStoryTrim, setStorySpeed, trimStoryClip } from './story-edit'
+import { addMusic, filmNow } from './story-add'
+import { clampStoryTrim, reverseStoryClip, setStorySpeed, trimStoryClip } from './story-edit'
+import { LookSample, useSample } from './look-sample'
 import { LOOKS, lookOf, setLook } from './story-look'
 import { refusalText, reportStory } from './story-report'
-import { clockText, secondsText, useStoryText, type StoryTool } from './story-store'
+import { CLIP_TOOLS, clockText, secondsText, useStoryText, type StoryTool } from './story-store'
 import { isCaption } from './story-view'
 import { toast } from 'sonner'
 
@@ -89,6 +90,10 @@ export function SplitButton({ inside, onSplit }: { inside: boolean; onSplit: () 
     </>
   )
 }
+
+/** The slider stops at whole tenths of a second; its last stop is the end of the video. */
+export const trimEnd = (value: number, total: number): number =>
+  value >= Math.floor(total * 10 + 1e-6) / 10 - 1e-6 ? total : value
 
 export function TrimPanel({
   clip,
@@ -180,7 +185,7 @@ export function TrimPanel({
           min={0}
           max={total}
           step={0.1}
-          onDraft={(end) => setDraft((was) => ({ ...was, end: Math.max(end, was.start + 0.2) }))}
+          onDraft={(end) => setDraft((was) => ({ ...was, end: Math.max(trimEnd(end, total), was.start + 0.2) }))}
           onCommit={commit}
         />
       </div>
@@ -236,7 +241,10 @@ function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
         type="button"
         className="fl-pill fl-pill-fill"
         aria-pressed={clip.isReversed === true}
-        onClick={() => reverseItems([clip.id])}
+        onClick={() => {
+          const result = reverseStoryClip(clip.id)
+          setWhy(refusalText(result))
+        }}
       >
         <Undo2 />
         <span>{text('storyBackwards')}</span>
@@ -249,9 +257,9 @@ function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
 }
 
 /** Ready-made looks first; every other effect and what it is set to is below them. */
-function LookPanel({ clip }: { clip: TimelineItem }) {
+function LookPanel({ clip, poster }: { clip: TimelineItem; poster?: string }) {
   const text = useStoryText()
-  const [hovered, setHovered] = useState<string | null>(null)
+  const sample = useSample(poster)
   const now = lookOf(clip)?.id ?? null
   return (
     <>
@@ -261,11 +269,9 @@ function LookPanel({ clip }: { clip: TimelineItem }) {
             key={id ?? 'none'}
             type="button"
             aria-pressed={now === id}
-            onClick={() => setLook(clip.id, id)}
-            onMouseEnter={() => setHovered(id)}
-            onMouseLeave={() => setHovered(null)}
+            onClick={() => reportStory(setLook(clip.id, id))}
           >
-            <EffectThumbnail effects={effects} active={id !== null && hovered === id} />
+            <LookSample sample={sample} effects={effects} />
             <span>{text(label)}</span>
           </button>
         ))}
@@ -400,7 +406,35 @@ function Inspector({ tab, tabs }: { tab?: 'video' | 'audio' | 'effects' | 'motio
   )
 }
 
-export function ToolPanel({
+/**
+ * The editor's own controls leave a locked track to whoever shows them: the timeline does not open them
+ * there, so here they are shown but cannot be used, with the reason.
+ */
+export function ToolPanel(props: Parameters<typeof Tool>[0]): ReactNode {
+  const text = useStoryText()
+  const { tool, clip, other } = props
+  const linked = useItemsStore((state) => state.linkedItemsByItemId)
+  const tracks = useItemsStore((state) => state.tracks)
+  const item = clip ?? other
+  const film = tool === 'transition' ? filmNow().track?.id : undefined
+  const locked = useMemo(() => getEffectivelyLockedTrackIds(tracks), [tracks])
+  const parts = item && CLIP_TOOLS.has(tool) ? [item, ...(WITH_SOUND.has(tool) ? (linked[item.id] ?? []) : [])] : []
+  const stuck = parts.some((part) => locked.has(part.trackId)) || (film !== undefined && locked.has(film))
+  if (!stuck) return <Tool {...props} />
+  return (
+    <>
+      <p className="fl-story-said fl-story-stuck" role="alert">
+        {text('storyLocked')}
+      </p>
+      <div className="fl-story-held" inert>
+        <Tool {...props} />
+      </div>
+    </>
+  )
+}
+const WITH_SOUND = new Set<StoryTool>(['speed', 'sound'])
+
+function Tool({
   tool,
   clip,
   other,
@@ -449,7 +483,7 @@ export function ToolPanel({
       return join ? <TransitionPanel /> : <TransitionsPanel />
     }
     case 'look': {
-      return clip && <LookPanel clip={clip} />
+      return clip && <LookPanel clip={clip} poster={poster} />
     }
     case 'title':
     case 'item': {

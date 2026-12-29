@@ -140,7 +140,7 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2495 hides the preview's title overlay completely, no composition or raster producer.
     sourceSha256 === 'e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11' ||
     // FL-2495 draws the frame again after an edit replaced the render pump, no composition or raster producer.
-    sourceSha256 === 'e816f672bce3bb3e59eaf6fceebeaa543294166d7b20e0be1460744c9cfc075e'
+    sourceSha256 === 'b1bd19b0bdebabc410929cfba7525e28832773c082d71f39a6c1321cf1c1664a'
   )
     return {
       ...COMPOSITION_SOURCES,

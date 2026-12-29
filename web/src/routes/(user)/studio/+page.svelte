@@ -96,6 +96,7 @@
   } from '$lib/frameleaf/studio/preview-stream';
   import { createStudioPreviewStreamTransport } from '$lib/frameleaf/studio/preview-stream-transport';
   import { rational } from '$lib/frameleaf/studio/rational-time';
+  import { coverAssetOf } from '$lib/frameleaf/studio/project-cover';
   import {
     createStudioProjectSession,
     isEmptyStudioExport,
@@ -144,6 +145,7 @@
     getStudioTranscription,
     listMlDestinations,
     MlDestinationKind,
+    updateStudioProject,
     type StudioRestoredVersionDto,
   } from '@frameleaf/sdk';
   import {
@@ -1443,6 +1445,24 @@
       .catch(() => {
         unresolvedComments = 0;
       });
+  });
+
+  /*
+   * FL-2495: in 2.0 a project's cover follows the start of the film when it is saved. The server takes
+   * only media that may be shown there (nothing Locked); a refusal leaves the cover as it is.
+   */
+  let coverSet = '';
+  $effect(() => {
+    const [saved, status, access] = [sessionState?.lastSavedAt, sessionState?.status, sessionState?.access];
+    if (!look.isV2 || !saved || status !== 'saved' || access !== 'owner' || storedRevision === null) {
+      return;
+    }
+    const { id } = project;
+    const thumbnailAssetId = untrack(() => coverAssetOf(project.graph));
+    if (thumbnailAssetId && coverSet !== `${id} ${thumbnailAssetId}`) {
+      coverSet = `${id} ${thumbnailAssetId}`;
+      void updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }).catch(() => {});
+    }
   });
 
   /* Video export (FL-106 server; `Studio.jsx` ExportDialog): the owner's saved, writable project. */

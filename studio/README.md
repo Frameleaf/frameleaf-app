@@ -206,7 +206,7 @@ Patch 0237 (FL-2495) draws the frame on screen again after an edit that changed 
 render pump, and the effects that ask for the frame run while the old pump is already disconnected and before the new
 one is connected, so with the rendered overlay showing, the picture from before the edit stayed until the next seek.
 The new pump now draws what was asked for. The step that prepares the next frame while idle waits until then, because both
-use the one place for a request.
+use the one place for a request; after a pause it does not wait. Two tests in `video-preview.sync.test.tsx` hold both.
 
 Patch 0233 (FL-2117, FL-2118) puts right what the editor showed. The Captions workspace opens a Captions panel
 (make captions, their lines, jump to one) instead of the Transcript, and the Audio workspace opens the mixer and

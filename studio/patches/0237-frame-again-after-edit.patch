@@ -1,19 +1,106 @@
+diff --git a/src/features/preview/components/video-preview.sync.test.tsx b/src/features/preview/components/video-preview.sync.test.tsx
+--- a/src/features/preview/components/video-preview.sync.test.tsx
++++ b/src/features/preview/components/video-preview.sync.test.tsx
+@@ -1836,9 +1836,81 @@
+       expect(renderer.renderFrame).toHaveBeenCalledWith(24)
+       expect(getDisplayedFrame()).toBe(24)
+       expect(scrubCanvas.style.visibility).toBe('visible')
++    })
++  })
++
++  it('does not prepare the next frame in place of an edit that waits to be drawn', async () => {
++    const clip = (amount: number) =>
++      ({
++        id: 'item-effected',
++        type: 'video',
++        trackId: 'track-video',
++        from: 0,
++        durationInFrames: 120,
++        src: 'blob:mock-video',
++        effects: [
++          {
++            id: 'effect-sepia',
++            enabled: true,
++            effect: { type: 'gpu-effect', gpuEffectType: 'gpu-sepia', params: { amount } },
++          },
++        ],
++      }) as unknown as TimelineItem
++    setSingleVideoTrack()
++    useItemsStore.getState().setItems([clip(0.5)])
++    usePlaybackStore.getState().setCurrentFrame(24)
++    const { renderer } = await renderReadySingleRendererPreview(24, { expectedDisplayedFrame: 24 })
++    // Somewhere the next frame was never prepared for.
++    act(() => usePlaybackStore.getState().setCurrentFrame(60))
++    await waitFor(() => expect(getDisplayedFrame()).toBe(60))
++
++    let amount = 0.5
++    let shown: number | null = null
++    const finish: Array<() => void> = []
++    renderer.renderFrame.mockImplementation(async (frame: number) => {
++      const drawn = amount
++      await new Promise<void>((resolve) => finish.push(resolve))
++      if (frame === 60) shown = drawn
++    })
++    const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)))
++    const edit = (next: number) => {
++      amount = next
++      act(() => useItemsStore.getState().setItems([clip(next)]))
++    }
++    edit(0.6)
++    await wait(20)
++    edit(0.8)
++    // The first is still being drawn when the idle step comes for the second.
++    await wait(50)
++    await wait(200)
++    expect(finish).toHaveLength(1)
++    await waitFor(() => {
++      finish.splice(0).forEach((done) => done())
++      expect(shown).toBe(0.8)
+     })
++    expect(getDisplayedFrame()).toBe(60)
+   })
+ 
++  it('draws a paused frame again after an edit when only a scrub had the canvas shown', async () => {
++    setSingleVideoItemAtFrame({ id: 'item-plain' }, 0)
++    const { scrubCanvas, renderer } = await renderPreviewWithReadyRenderer()
++    act(() => usePlaybackStore.getState().setScrubFrame(48))
++    await waitFor(() => expect(getDisplayedFrame()).toBe(48))
++    act(() => usePlaybackStore.getState().setPreviewFrame(null))
++    await waitFor(() => expect(scrubCanvas.style.visibility).toBe('visible'))
++    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)))
++    renderer.renderFrame.mockClear()
++
++    act(() => {
++      const { items, setItems } = useItemsStore.getState()
++      setItems(items.map((item) => ({ ...item, transform: { x: 40, y: 0, width: 960, height: 540, rotation: 0, opacity: 1 } }) as TimelineItem))
++    })
++
++    await waitFor(() => expect(renderer.renderFrame).toHaveBeenCalledWith(48))
++    expect(getDisplayedFrame()).toBe(48)
++    expect(scrubCanvas.style.visibility).toBe('visible')
++  })
++
+   it('renders split grade comparison with preview-only color effects disabled', async () => {
+     setSingleVideoItemAtFrame({
+       id: 'item-graded',
 diff --git a/src/features/preview/hooks/use-preview-render-pump-controller.ts b/src/features/preview/hooks/use-preview-render-pump-controller.ts
 --- a/src/features/preview/hooks/use-preview-render-pump-controller.ts
 +++ b/src/features/preview/hooks/use-preview-render-pump-controller.ts
-@@ -1406,6 +1406,11 @@
+@@ -1406,6 +1406,13 @@
          ) {
            return
          }
-+        // There is one place for a request, and the frame on screen comes first.
-+        if (scrubRequestedFrameRef.current !== null) {
++        // There is one place for a request, and after an edit the frame on screen comes first. A pause
++        // does not wait: what is left in that place then is older than the pause.
++        if (deferUntilIdle && scrubRequestedFrameRef.current !== null) {
++          void pumpRenderLoop()
 +          initialLookaheadTimeoutIdRef.current = setTimeout(queueLookahead, 120)
 +          return
 +        }
  
          const lookaheadFrame = pausedAtFrame + 1
          if (
-@@ -3084,6 +3089,12 @@
+@@ -3084,6 +3091,12 @@
        hideAllOverlays()
      }
  
