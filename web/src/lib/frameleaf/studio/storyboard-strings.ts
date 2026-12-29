@@ -79,8 +79,13 @@ export const STORYBOARD_STRINGS = {
   storySpeedRefused: { host: 'frameleaf_story_speed_refused' },
   storyLeft: { host: 'frameleaf_story_left', values: ['count'] },
   storyRemoveLeft: { host: 'remove' },
+  storyUndo: { host: 'undo' },
   storyTransitionRemoved: { host: 'frameleaf_story_transition_removed' },
   storyTransitionShorter: { host: 'frameleaf_story_transition_shorter' },
+  storyTransitionMoved: { host: 'frameleaf_story_transition_moved' },
+  storyCaptionsCut: { host: 'frameleaf_story_captions_cut', values: ['count'] },
+  storySoundCut: { host: 'frameleaf_story_sound_cut', values: ['count'] },
+  storyKeyframesLost: { host: 'frameleaf_story_keyframes_lost' },
   storyAddFailed: { host: 'frameleaf_studio_bin_library_add_failed' },
 } as const satisfies Record<string, { host: string; values?: readonly string[] }>;
 

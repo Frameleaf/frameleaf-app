@@ -54,7 +54,7 @@ export function splitStoryClip(clipId: string, frame: number): StoryResult {
   if (!found) {
     return refused('missing')
   }
-  if (found.locked) {
+  if (found.parts.some(found.locked)) {
     return refused('locked')
   }
   return oneStep('STORY_SPLIT', { id: clipId, frame }, () => {
@@ -102,7 +102,7 @@ export async function freezeStoryFrame(clipId: string, frame: number): Promise<S
   const { items, tracks } = timelineNow()
   const locked = getEffectivelyLockedTrackIds(tracks)
   const moving = after(timelineNow(), found.clip, frame)
-  if (found.locked || items.some((item) => moving.has(item.id) && locked.has(item.trackId))) {
+  if (found.parts.some(found.locked) || items.some((item) => moving.has(item.id) && locked.has(item.trackId))) {
     return refused('locked')
   }
   if (!(await withLinkedSelection(() => insertFreezeFrame(clipId, frame)))) {
