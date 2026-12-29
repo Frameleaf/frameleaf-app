@@ -62,7 +62,6 @@
   const { continueTo }: Props = $props();
 
   /** Frameleaf 2.0 (FL-2497): the same parts in one column beside one photo. */
-  $effect(() => void look2Pages.loadSetup());
   const two = $derived(look2Pages.setup);
 
   const user = authManager.user;

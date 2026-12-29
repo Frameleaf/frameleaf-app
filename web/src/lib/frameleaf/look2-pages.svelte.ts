@@ -8,7 +8,7 @@ import { look } from '$lib/frameleaf/look.svelte';
 type SignIn = typeof import('$lib/frameleaf/look2-signin');
 type Setup = typeof import('$lib/frameleaf/look2-setup');
 
-/** A page waits this long at most for its look before it draws; the look still lands when it arrives. */
+/** A page waits this long at most for its look before it draws. */
 const PATIENCE_MS = 1500;
 
 class Look2Pages {
@@ -29,14 +29,18 @@ class Look2Pages {
     }
   }
 
+  /** Too late is for the next page: setup has other markup in 2.0, and changing it would drop what was typed. */
   async loadSetup() {
     if (look.isV2 && !this.#setup) {
-      await this.#patiently(import('$lib/frameleaf/look2-setup').then((loaded) => (this.#setup = loaded)));
+      this.#setup = await this.#patiently(import('$lib/frameleaf/look2-setup'));
     }
   }
 
-  #patiently(work: Promise<unknown>) {
-    return Promise.race([work.catch(() => {}), new Promise((resolve) => setTimeout(resolve, PATIENCE_MS))]);
+  #patiently<T>(work: Promise<T>): Promise<T | undefined> {
+    return Promise.race([
+      work.catch(() => undefined),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), PATIENCE_MS)),
+    ]);
   }
 }
 

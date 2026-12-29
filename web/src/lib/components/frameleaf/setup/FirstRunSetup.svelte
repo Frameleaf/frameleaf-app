@@ -183,7 +183,6 @@
   };
 
   /** Frameleaf 2.0 (FL-2497): one column of words beside one photo. The steps themselves are the same. */
-  $effect(() => void look2Pages.loadSetup());
   const two = $derived(look2Pages.setup);
 
   type Props = { initial: SetupState; authenticated: boolean };
