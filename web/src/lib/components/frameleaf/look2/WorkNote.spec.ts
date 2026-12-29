@@ -1,5 +1,6 @@
 import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { deferredPromise } from '@test-data/deferred';
@@ -137,6 +138,27 @@ it('reads the note again on coming back to the field or the window, unless somet
   await type('Mine');
   await fireEvent(document, new Event('visibilitychange'));
   expect(note).toHaveValue('Mine');
+});
+
+it('ignores a read that began before the latest typing or saving', async () => {
+  render(WorkNote, { assetId });
+  const note = await field();
+  const slow = deferredPromise<{ note: string }>();
+  sdkMock.getAssetNote.mockReturnValueOnce(slow.promise);
+  note.focus();
+  await waitFor(() => expect(sdkMock.getAssetNote).toHaveBeenCalledTimes(2));
+  await type('Newer');
+  await waitFor(() => expect(stored).toBe('Newer'), { timeout: 2000 });
+  slow.resolve({ note: 'Stored' });
+  await slow.promise;
+  await tick();
+  expect(note).toHaveValue('Newer');
+  await type('Newer still');
+  await fireEvent.blur(note);
+  await waitFor(() => expect(stored).toBe('Newer still'));
+  // Escape still goes back to where the typing began
+  await fireEvent.keyDown(note, { key: 'Escape' });
+  expect(note).toHaveValue('Stored');
 });
 
 it.each([

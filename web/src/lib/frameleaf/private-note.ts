@@ -10,6 +10,8 @@ import { authManager } from '$lib/managers/auth-manager.svelte';
 const unsaved = new Map<string, string>();
 /** The server's text that `unsaved` was typed over: a save is refused when the note is another by then. */
 const based = new Map<string, string>();
+/** Counts what was typed and saved, so a read that began before it is known to be old. */
+const changes = new Map<string, number>();
 const saving = new Map<string, Promise<boolean>>();
 /** Tells the open field that another window's text was added to what is typed in it. */
 const fields = new Map<string, (text: string, theirs: string) => void>();
@@ -19,7 +21,9 @@ let watching = false;
 const KEEPALIVE_BYTES = 60_000;
 
 const warnBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+const changed = (id: string) => changes.set(id, (changes.get(id) ?? 0) + 1);
 const hold = (id: string, text: string) => {
+  changed(id);
   unsaved.set(id, text);
   addEventListener('beforeunload', warnBeforeUnload);
 };
@@ -37,7 +41,9 @@ const release = (id?: string) => {
 
 export const readNote = async (id: string) => {
   await saving.get(id);
-  const { note } = await getAssetNote({ id });
+  const began = changes.get(id);
+  const { note: read } = await getAssetNote({ id });
+  const note = changes.get(id) === began ? read : (based.get(id) ?? read);
   if (!unsaved.has(id)) {
     based.set(id, note);
   }
@@ -120,6 +126,7 @@ export const saveNote = (id: string): Promise<boolean> => {
         if (unsaved.has(id)) {
           // a note of nothing but spaces is no note
           based.set(id, note.trim() ? note : '');
+          changed(id);
         }
         if (unsaved.get(id) === note) {
           release(id);

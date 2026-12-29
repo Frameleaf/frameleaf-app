@@ -53,6 +53,7 @@ import {
   parseBulkSnapshot,
 } from 'src/utils/bulk-operation.js';
 import { cloudMlJobActivity, cloudMlJobCanPause } from 'src/utils/cloud-ml-job.js';
+import { LOCKED_NOTE_REASON_KEY } from 'src/utils/duplicate.js';
 import {
   EditOperationEdit,
   JOB_QUEUE_CLAIMANT,
@@ -69,7 +70,6 @@ import {
   parseEnrichmentPlanSnapshot,
 } from 'src/utils/enrichment-plan.js';
 import { isPrivateICloudOperation } from 'src/utils/icloud-weekly.js';
-import { LOCKED_NOTE_REASON_KEY } from 'src/utils/duplicate.js';
 import { getLockedOwnerId } from 'src/utils/locked-visibility.js';
 import {
   ACTIVE_MEDIA_OPERATION_STATUSES,

@@ -487,6 +487,16 @@ export class DuplicateDecisionRepository {
       .execute();
   }
 
+  /** Record where the kept photos stand again, for a decision that has changed nothing yet. */
+  async updateState(id: string, state: Record<string, unknown>): Promise<void> {
+    await this.db
+      .updateTable('duplicate_decision')
+      .set({ state: toJson(state) })
+      .where('id', '=', id)
+      .where('appliedAt', 'is', null)
+      .execute();
+  }
+
   /** Complete a decision: it is applied, and this is the keepers' state it left behind. */
   async markApplied(id: string, values: { stackId: string | null; state: Record<string, unknown> }): Promise<void> {
     await this.db

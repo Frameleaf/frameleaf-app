@@ -1,7 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { AssetController } from 'src/controllers/asset.controller.js';
-import { MetadataKey } from 'src/enum.js';
 
 /**
  * FL-2490: the owner's private note lives in a table of its own, so that nothing can hand it on by selecting an item.
@@ -44,12 +42,5 @@ describe('private notes', () => {
       'services/cloud-backup.service.ts',
       'utils/cloud-backup-owner-restore.ts',
     ]);
-  });
-
-  it('are for a signed-in person: no API key or connected app reaches them', () => {
-    for (const handler of ['getAssetNote', 'updateAssetNote'] as const) {
-      const options = Reflect.getMetadata(MetadataKey.AuthRoute, AssetController.prototype[handler]);
-      expect(options).toMatchObject({ sessionOnly: true });
-    }
   });
 });

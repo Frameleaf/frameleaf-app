@@ -529,6 +529,20 @@ export class DuplicateDecisionService {
       }
     }
 
+    if (decision?.decision === DuplicateDecisionKind.Keepers) {
+      // An earlier attempt changed nothing while the whole group is still there (the merge is one transaction). What
+      // the owner wrote on a kept photo since is theirs, so an undo must not take it for something the merge added.
+      const current = (await this.repository.getGroupMembers([group.duplicateId])).map(({ id }) => id);
+      if (sameSet(current, decision.memberIds)) {
+        const state = {
+          ...readState(decision),
+          before: keeperStatesOf(await this.repository.getKeeperStates(decision.keepAssetIds)),
+        };
+        await this.repository.updateState(decision.id, state);
+        decision = { ...decision, state };
+      }
+    }
+
     if (!decision) {
       const refusal = await this.checkGroup(auth, group);
       if (refusal) {

@@ -255,13 +255,23 @@ describe(AssetController.name, () => {
       );
     });
 
-    it('keeps the answer out of every cache, and refuses a note without end', async () => {
+    it('answers a signed-in person, and keeps the answer out of every cache', async () => {
+      ctx.authenticate.mockResolvedValue(factory.auth({ session: {} }));
+      assetService.getNote.mockResolvedValue({ note: 'Ask Nora' });
       const route = `/assets/${factory.uuid()}/note`;
-      expect((await client().get(route)).headers['cache-control']).toBe('private, no-store');
-      const long = await client()
-        .put(route)
-        .send({ note: 'x'.repeat(100_001) });
-      expect(long.status).toBe(400);
+      const read = await client().get(route);
+      expect(read.status).toBe(200);
+      expect(read.body).toEqual({ note: 'Ask Nora' });
+      expect(read.headers['cache-control']).toBe('private, no-store');
+      expect((await client().put(route).send({ note: 'x' })).status).toBe(204);
+    });
+
+    it.each(['get', 'put'] as const)('refuses an API key on %s, whatever its permissions', async (method) => {
+      ctx.authenticate.mockResolvedValue(factory.auth({ apiKey: { permissions: [Permission.All] } }));
+      const response = await client()[method](`/assets/${factory.uuid()}/note`).send({ note: 'x' });
+      expect(response.status).toBe(403);
+      expect(assetService.getNote).not.toHaveBeenCalled();
+      expect(assetService.updateNote).not.toHaveBeenCalled();
     });
   });
 

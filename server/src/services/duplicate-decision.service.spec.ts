@@ -39,6 +39,7 @@ const asset = (id: string, time = '2026-09-06T16:24:12.000Z', type = AssetType.I
 });
 
 describe(DuplicateDecisionService.name, () => {
+  let warn: ReturnType<typeof vi.fn>;
   let sut: DuplicateDecisionService;
   let repository: Record<string, any>;
   let access: Record<string, any>;
@@ -106,6 +107,7 @@ describe(DuplicateDecisionService.name, () => {
       getUnfinished: vi.fn().mockResolvedValue(undefined),
       getForOperation: vi.fn().mockResolvedValue(undefined),
       getById: vi.fn(),
+      updateState: vi.fn().mockResolvedValue(undefined),
       markApplied: vi.fn().mockResolvedValue(undefined),
       beginUndo: vi.fn().mockResolvedValue(true),
       markUndone: vi.fn().mockResolvedValue(undefined),
@@ -133,8 +135,9 @@ describe(DuplicateDecisionService.name, () => {
     stacks = { create: vi.fn().mockResolvedValue({ id: 'stack-1' }), delete: vi.fn().mockResolvedValue(undefined) };
     trash = { restoreAssets: vi.fn().mockResolvedValue({ count: 0 }) };
 
+    warn = vi.fn();
     sut = new DuplicateDecisionService(
-      { setContext: vi.fn(), warn: vi.fn(), log: vi.fn() } as never,
+      { setContext: vi.fn(), warn, log: vi.fn() } as never,
       repository as never,
       access as never,
       duplicates as never,
@@ -575,6 +578,8 @@ describe(DuplicateDecisionService.name, () => {
       const reasonKey = 'frameleaf_bulk_reason_group_locked_note';
       // skipped, so it gets no automatic retry
       expect(outcomes).toEqual(members.map((id) => ({ id, status: 'skipped', reasonKey })));
+      // the log must not tell that there is a Locked copy
+      expect(warn).not.toHaveBeenCalled();
       expect(repository.markApplied).not.toHaveBeenCalled();
     });
 
@@ -669,6 +674,40 @@ describe(DuplicateDecisionService.name, () => {
       expect(duplicates.resolve).not.toHaveBeenCalled();
       expect(outcomes[0]).toEqual(expect.objectContaining({ reasonKey: DuplicateDecisionReason.Changed }));
     });
+
+    it.each([true, false])(
+      'records the kept photo again before a retry only while the group is untouched: %s',
+      async (untouched) => {
+        const old = keeperState();
+        const now = keeperState({ note: { length: 8, hash: 'the owner wrote it since' } });
+        repository.getForOperation.mockResolvedValue(recorded({ state: { before: { [keeper]: old } } }));
+        repository.getGroupMembers.mockResolvedValue(groupMembers(untouched ? members : []));
+        repository.getKeeperStates.mockResolvedValue(new Map([[keeper, now]]));
+        const trashed = {
+          ownerId,
+          duplicateId: null,
+          stackId: null,
+          status: AssetStatus.Trashed,
+          deletedAt: new Date(),
+        };
+        repository.getAssetStates.mockResolvedValue([
+          { ...trashed, id: keeper, status: AssetStatus.Active, deletedAt: null },
+          { ...trashed, id: copy },
+          { ...trashed, id: other },
+        ]);
+
+        await sut.applyGroup(owner, operationId, group());
+
+        const before = { [keeper]: untouched ? now : old };
+        const state = expect.objectContaining({ before });
+        expect(repository.markApplied).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ state }));
+        expect(repository.updateState).toHaveBeenCalledTimes(untouched ? 1 : 0);
+        if (untouched) {
+          const [recordedAt] = repository.updateState.mock.invocationCallOrder;
+          expect(recordedAt).toBeLessThan(duplicates.resolve.mock.invocationCallOrder[0]);
+        }
+      },
+    );
 
     it('closes a decision whose job ended with nobody retrying it, so the group can be decided again', async () => {
       grantAll();

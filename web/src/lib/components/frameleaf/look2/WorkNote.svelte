@@ -48,7 +48,7 @@
     }
     try {
       const note = await readNote(id);
-      if (!gone && note.isSaved) {
+      if (!gone && note.isSaved && note.text !== text) {
         text = note.text;
         before = note.text;
       }

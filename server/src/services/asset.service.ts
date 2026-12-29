@@ -41,10 +41,10 @@ import {
   AssetNoteDto,
   AssetNoteUpdateDto,
   AssetStatsDto,
+  MAX_NOTE_LENGTH,
   UpdateAssetDto,
   isReservedMetadataKey,
   mapStats,
-  MAX_NOTE_LENGTH,
 } from 'src/dtos/asset.dto.js';
 import { AssetContentCredentialsDetailDto } from 'src/dtos/content-credentials.dto.js';
 import {
