@@ -1,4 +1,5 @@
 import {
+  type BulkIdResponseDto,
   addAssetsToAlbum,
   deleteAssets,
   trashBookmark,
@@ -29,7 +30,8 @@ export const organizeLibraryItems = async (
   payload: BulkPayload,
   current: () => boolean,
   operation: 'add' | 'remove' = 'add',
-) => {
+): Promise<BulkIdResponseDto[]> => {
+  const rows: BulkIdResponseDto[] = [];
   const assertCurrent = () => {
     if (!current()) {
       throw new DOMException('Library access changed', 'AbortError');
@@ -78,9 +80,10 @@ export const organizeLibraryItems = async (
         if (result.some((row) => !row.success && row.error !== BulkIdErrorReason.Duplicate)) {
           throw new Error('Some album memberships failed');
         }
+        rows.push(...result);
       }
     }
-    return;
+    return rows;
   }
   if (operation === 'remove') {
     throw new Error('Album is required');
@@ -94,7 +97,7 @@ export const organizeLibraryItems = async (
     tagIds = [...new Set([...tagIds, ...tags.map((tag) => tag.id)])];
   }
   if (tagIds.length === 0) {
-    return;
+    return rows;
   }
   for (const batch of chunk(assets)) {
     assertCurrent();
@@ -106,6 +109,7 @@ export const organizeLibraryItems = async (
     await addBookmarkTags({ id, bookmarkTagsDto: { ids: tagIds } });
     assertCurrent();
   }
+  return rows;
 };
 
 /**

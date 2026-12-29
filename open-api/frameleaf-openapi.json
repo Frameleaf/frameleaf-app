@@ -101419,7 +101419,7 @@
             "type": "array"
           },
           "coverAssetIds": {
-            "description": "Up to four pictures for the cover of a Boards collection: one from each collection directly inside it first, then its own newest. Never a Locked, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design.",
+            "description": "Up to four pictures for the cover of a Boards collection: its own cover first, one from each collection directly inside it, then its own newest. Never a Locked, sensitive, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design.",
             "items": {
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
@@ -115552,6 +115552,10 @@
             "description": "Whether every creator is shown, those added later included",
             "type": "boolean"
           },
+          "changedAt": {
+            "description": "When the last choice was made. Send it back as undo to take that choice back.",
+            "type": "string"
+          },
           "collections": {
             "description": "Collections with a choice of their own. Any other follows the nearest collection it is in that has one, and is otherwise not shown.",
             "items": {
@@ -115603,6 +115607,10 @@
           "shown": {
             "description": "Whether its photos and videos show in the Library too. False takes an earlier choice back.",
             "type": "boolean"
+          },
+          "undo": {
+            "description": "The changedAt of the answer to a choice for this collection or creator. Puts back exactly what was chosen before it, so an item taken out of the Library by itself stays out. Without effect once something later was chosen there.",
+            "type": "string"
           }
         },
         "required": [

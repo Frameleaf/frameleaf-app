@@ -45,7 +45,7 @@
     mdiUpload,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * The fields and the "Link ready" step of a shared link, without a dialog of their own, so the

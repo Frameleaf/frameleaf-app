@@ -13,7 +13,7 @@
   import { mdiChevronRight, mdiFolderHomeOutline, mdiMagnify } from '@mdi/js';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Where something goes (prototype `DestinationPicker`): a search field over a nested tree of

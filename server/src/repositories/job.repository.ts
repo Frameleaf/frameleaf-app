@@ -139,6 +139,7 @@ const PUBLICATION_FAILURE_CODES = new Map<string, string>([
   ['video_version_invalid_paths', 'video_version_invalid_paths'],
   ['Edit operation lost its claim before publication', 'edit_operation_claim_lost'],
   ['Publication lease expired before commit', 'publication_lease_expired'],
+  ['The details of this photo or its source changed before publication', 'photo_changed_during_scan'],
 ]);
 
 const TRANSACTIONAL_EFFECT_JOBS = new Set<JobName>([
@@ -279,8 +280,13 @@ const KEEP_LAST_DEDUP_JOBS = new Set<JobName>([
   JobName.CloudMlDescriptionBatch,
 ]);
 
-/** FL-2502: how often one attempt reads a photo that keeps changing (`ReadAgainError`) before the queue's retry. */
-const READS_PER_ATTEMPT = 3;
+/**
+ * FL-2502: how often one attempt reads a photo that keeps changing (`ReadAgainError`) before the queue's retry, which
+ * is half a minute away. The pause before each read grows by `READ_AGAIN_PAUSE_MS`, two seconds in all: one edit often
+ * comes with others, and with the writing of its sidecar, within the time a few reads take.
+ */
+const READS_PER_ATTEMPT = 5;
+const READ_AGAIN_PAUSE_MS = 200;
 
 /** A result that is not saved makes the whole job run again, so a momentarily full connection pool is waited out too. */
 const retryOutcome = <T>(action: () => Promise<T>, signal?: AbortSignal, reset?: () => void): Promise<T> =>
@@ -832,6 +838,7 @@ export class JobRepository {
           if (!(error instanceof ReadAgainError) || reads >= READS_PER_ATTEMPT || stopEvidencePersisted) {
             throw error;
           }
+          await sleep(reads * READ_AGAIN_PAUSE_MS, undefined, { signal: abortController.signal }).catch(() => {});
           abortController.signal.throwIfAborted();
           context = newContext(context.progressUnits);
         }

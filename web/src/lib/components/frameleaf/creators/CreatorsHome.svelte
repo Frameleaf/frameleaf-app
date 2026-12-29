@@ -15,6 +15,7 @@
     platformName,
     postedDate,
   } from '$lib/frameleaf/creators';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
   import type { MediaPlatform } from '$lib/frameleaf/media-address';
   import CreatorAvatar from './CreatorAvatar.svelte';
@@ -71,6 +72,10 @@
       onDone(message, creatorId);
     }}
   />
+  {#if boards2.parts}
+    <boards2.parts.BoardsLibrarySwitch target={{ allCreators: true }} name={$t('frameleaf_creators_title')} />
+    <boards2.parts.BoardsLibraryUpdating />
+  {/if}
 </header>
 {#if !address.trim()}
   <div class="cr-scroll">
@@ -134,7 +139,7 @@
           {#each shown as creator (creator.id)}
             {@const status = creatorStatus(creator, $locale)}
             <li class="cr-card {creatorState(creator)}">
-              <a href={creatorsHref({ creator: creator.id })}>
+              <a href={creatorsHref({ creator: creator.id })} data-creator-menu={creator.id}>
                 {#if creator.hasBanner}
                   <img class="cr-banner" src={creatorBannerUrl(creator.id)} alt="" loading="lazy" />
                 {:else}

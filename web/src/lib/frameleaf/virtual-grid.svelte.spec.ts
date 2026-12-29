@@ -64,6 +64,26 @@ describe('VirtualGridWindow', () => {
     cleanup();
   });
 
+  it('finds the rows on screen after what stands above the grid has grown (FL-2493)', () => {
+    const element = makeMeasurableGrid();
+    let above = 0;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const height = this.classList.contains('test-cell') ? 200 : 0;
+      return { top: above - scrollY, height } as DOMRect;
+    });
+    const cleanup = $effect.root(() => {
+      const grid = new VirtualGridWindow(() => 2000, { threshold: 60, overscanRows: 3 });
+      $effect(() => grid.observe(element));
+      flushSync();
+      above = 100 * 220;
+      vi.spyOn(globalThis, 'scrollY', 'get').mockReturnValue(200 * 220);
+      dispatchEvent(new Event('scroll'));
+      flushSync();
+      expect(grid.start).toBe((100 - 3) * 4);
+    });
+    cleanup();
+  });
+
   it('mounts a bounded window when measurable and updates on scroll', () => {
     const element = makeMeasurableGrid();
     const items = Array.from({ length: 2000 }, (_, index) => index);

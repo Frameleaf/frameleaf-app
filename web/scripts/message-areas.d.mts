@@ -1,5 +1,6 @@
 // Types for message-areas.mjs, a Node build script outside the app's tsconfig (vite.config.ts and the spec import it).
 export const AREAS: Record<string, string[]>;
+export const AREA_CHUNKS: Record<string, string[]>;
 export const BUNDLES: string[];
 export const flatten: (messages: object) => Record<string, string>;
 export const analyse: (options: { src: string; keys: string[] }) => {

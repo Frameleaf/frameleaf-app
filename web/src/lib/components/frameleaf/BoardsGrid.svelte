@@ -13,6 +13,8 @@
   import BrokenAsset from '$lib/components/assets/BrokenAsset.svelte';
   import { fontFileTitle, isFontName } from '$lib/frameleaf/boards-fonts';
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
+  import { menuPoint } from '$lib/frameleaf/boards2-menu';
+  import { endPhotoDrag, startPhotoDrag } from '$lib/frameleaf/photo-drag';
   import type { LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
   import { formatDuration } from '$lib/frameleaf/viewer-headline';
   import { VirtualGridWindow } from '$lib/frameleaf/virtual-grid.svelte';
@@ -24,6 +26,7 @@
   import {
     mdiCheckboxBlankCircleOutline,
     mdiCheckCircle,
+    mdiDotsHorizontal,
     mdiFileOutline,
     mdiFormatFont,
     mdiLinkVariant,
@@ -50,6 +53,10 @@
     onOpenLarge?: (asset: TimelineAsset) => void;
     onEndReached?: () => void;
     empty?: Snippet;
+    /** 2.0 (FL-2493): whether the stars show on the tiles. */
+    showStars?: boolean;
+    /** 2.0: opens an item's menu, and lets the tiles be dragged onto a collection. */
+    onMenu?: (key: string, at: { x: number; y: number }) => void;
   };
 
   let {
@@ -64,7 +71,17 @@
     onOpenLarge,
     onEndReached,
     empty,
+    showStars = true,
+    onMenu,
   }: Props = $props();
+
+  const openMenu = (key: string, event: MouseEvent | KeyboardEvent) => {
+    const at = onMenu && menuPoint(event, event.currentTarget as HTMLElement);
+    if (at) {
+      event.preventDefault();
+      onMenu(key, at);
+    }
+  };
 
   /** Tiles whose thumbnail did not load. Keyed with the thumbhash, so a preview made later is tried again. */
   let previewFailed = $state<Record<string, boolean>>({});
@@ -203,12 +220,18 @@
   >
     {#each shownTiles as tile (tile.key)}
       {@const isSelected = selected.has(tile.key)}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions (2.0: a right-click and a drag; the buttons inside do the same) -->
       <li
         class="bg-tile {tile.kind}"
         class:is-selected={isSelected}
         class:is-active={activeKey === tile.key}
         class:is-rejected={tile.rating === -1}
         data-asset-id={tile.key}
+        draggable={onMenu ? 'true' : undefined}
+        ondragstart={onMenu && ((event) => startPhotoDrag(event, tile.key))}
+        ondragend={onMenu && endPhotoDrag}
+        oncontextmenu={onMenu && ((event) => openMenu(tile.key, event))}
+        onkeydown={onMenu && ((event) => openMenu(tile.key, event))}
       >
         <button
           type="button"
@@ -299,7 +322,7 @@
         {:else if tile.kind === 'asset' && tile.format}
           <span class="bg-badge">{tile.format}</span>
         {/if}
-        {#if tile.rating !== null && tile.rating > 0}
+        {#if tile.rating !== null && tile.rating > 0 && showStars}
           <span class="bg-rating" aria-label={$t('frameleaf_boards_rate_stars', { values: { count: tile.rating } })}>
             <Icon icon={mdiStar} size="12" aria-hidden={true} />{tile.rating}
           </span>
@@ -307,6 +330,18 @@
           <span class="bg-rating rejected" aria-label={$t('frameleaf_search_rating_rejected')}>
             <Icon icon={mdiThumbDown} size="12" aria-hidden={true} />
           </span>
+        {/if}
+        {#if onMenu}
+          <button
+            type="button"
+            class="bg-more"
+            aria-haspopup="menu"
+            aria-label={$t('frameleaf_albums_actions_for', { values: { name: tile.name } })}
+            onclick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              onMenu(tile.key, { x: box.left, y: box.bottom + 4 });
+            }}><Icon icon={mdiDotsHorizontal} size="18" aria-hidden={true} /></button
+          >
         {/if}
       </li>
     {/each}
