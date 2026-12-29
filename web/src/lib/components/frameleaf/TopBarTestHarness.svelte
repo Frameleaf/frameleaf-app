@@ -2,9 +2,9 @@
   import { TooltipProvider } from '@frameleaf/ui';
   import TopBar from './TopBar.svelte';
 
-  let { onUploadClick }: { onUploadClick?: () => void } = $props();
+  let { onUploadClick, hasRail = false }: { onUploadClick?: () => void; hasRail?: boolean } = $props();
 </script>
 
 <TooltipProvider>
-  <TopBar hasRail={false} {onUploadClick} />
+  <TopBar {hasRail} {onUploadClick} />
 </TooltipProvider>

@@ -814,7 +814,7 @@
       <!-- The prototype's one "In your Trash" card: what to show, the items, and choosing several. -->
       <Section title={$headingName($t('frameleaf_trash_in_your_trash'))}>
         <div class="tm-body">
-          <div class="tm-toolbar">
+          <div class="tm-toolbar" data-filter>
             <input
               type="search"
               aria-label={$t('frameleaf_trash_find')}

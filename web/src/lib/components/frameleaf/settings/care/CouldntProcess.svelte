@@ -224,7 +224,7 @@
     >
       {#snippet action()}
         {#if isAdmin && owners.length > 1}
-          <div class="whose">
+          <div class="whose" data-filter>
             <span aria-hidden="true">{$t('frameleaf_processing_failure_whose')}</span>
             <Select
               label={$t('frameleaf_processing_failure_whose')}

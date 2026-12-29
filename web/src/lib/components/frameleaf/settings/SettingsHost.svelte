@@ -1004,9 +1004,27 @@
   const pageKey = $derived(
     `${isHome ? 'home' : addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
   );
-  /** The page something was typed or chosen on. Most forms keep that to themselves until it is saved. */
+  /**
+   * The page something was typed or chosen on. Most forms keep that to themselves until it is saved, and still lose it
+   * when another page is opened.
+   */
   let touchedPage = $state<string>();
-  const keepsPage = $derived(ownPreferencesPending.dirty || touchedPage === pageKey);
+  $effect(() => {
+    void pageKey;
+    touchedPage = undefined;
+  });
+  /** Marks the page for what somebody could lose: not for a search or a filter, which only narrow a list. */
+  const touch = ({ target, type }: Event) => {
+    const on = target as Element;
+    if (
+      !on.closest('[type="search"],[data-filter]') &&
+      (type !== 'click' || on.closest('[role="switch"],[role="radio"],[aria-pressed]'))
+    ) {
+      touchedPage = pageKey;
+    }
+  };
+  /** Never a tool: some decide about photos on keys pressed anywhere. */
+  const keepsPage = $derived(addressArea !== 'utilities' && (ownPreferencesPending.dirty || touchedPage === pageKey));
   const scrollKey = $derived(
     `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}:${two && selectedKey === 'computers' ? page.url.searchParams.get('view') : ''}`,
   );
@@ -1383,15 +1401,17 @@
         {/if}
       {/if}
       <!-- A page somebody has changed something on stays while searching, out of sight and reach, so nothing is lost.
-        Other pages go: some act on keys pressed anywhere. -->
+        Other pages go, and so does every tool. -->
       {#if !searching || keepsPage}
         {#key pageKey}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div
             class="cc-page"
             hidden={searching}
             inert={searching}
-            oninput={() => (touchedPage = pageKey)}
-            onchange={() => (touchedPage = pageKey)}
+            oninput={touch}
+            onchange={touch}
+            onclick={touch}
             in:reveal
           >
             {#if area === 'analytics'}

@@ -50,21 +50,24 @@
   };
 </script>
 
-{#if text}
-  <Tooltip.Root bind:open {...restProps}>
+<!-- An empty text keeps the trigger, and with it its focus, while there is nothing to say. -->
+{#if text != null}
+  <Tooltip.Root bind:open {...restProps} disabled={!text || restProps.disabled}>
     <Tooltip.Trigger>
       {#snippet child({ props })}
         {@render trigger({ props: keyboardFocusOnly(props) })}
       {/snippet}
     </Tooltip.Trigger>
-    <Tooltip.Portal>
-      <Tooltip.Content
-        sideOffset={8}
-        class="tooltip-content bg-light-800 text-light {zIndex.Tooltip} rounded-lg px-3.5 py-2 text-xs shadow-lg"
-      >
-        {text}
-      </Tooltip.Content>
-    </Tooltip.Portal>
+    {#if text}
+      <Tooltip.Portal>
+        <Tooltip.Content
+          sideOffset={8}
+          class="tooltip-content bg-light-800 text-light {zIndex.Tooltip} rounded-lg px-3.5 py-2 text-xs shadow-lg"
+        >
+          {text}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    {/if}
   </Tooltip.Root>
 {:else}
   {@render trigger({ props: {} })}

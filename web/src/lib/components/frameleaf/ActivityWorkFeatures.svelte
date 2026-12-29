@@ -43,7 +43,8 @@
     mdiPlay,
     mdiServerOutline,
   } from '@mdi/js';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     rows = [],

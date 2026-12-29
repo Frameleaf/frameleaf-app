@@ -11683,7 +11683,7 @@
   "frameleaf_generate_move_pick_error": "आपकी फ़ोटो लोड नहीं हो सकीं। इसे बंद करें और पुनः प्रयास करें।",
   "frameleaf_generate_move_pick_first": "पहले कोई फ़ोटो चुनें।",
   "frameleaf_generate_move_pick_loading": "आपकी फ़ोटो लोड हो रही हैं…",
-  "frameleaf_generate_move_pick_locked": "लॉक की गई फ़ोटो का उपयोग नहीं किया जा सकता। फ़ोटो चुनने के लिए ‘लॉक किया गया’ फ़ोल्डर से बाहर आएँ।",
+  "frameleaf_generate_move_pick_locked": "लॉक की गई फ़ोटो का उपयोग नहीं किया जा सकता। फ़ोटो चुनने के लिए ‘लॉक्ड’ फ़ोल्डर से बाहर आएँ।",
   "frameleaf_generate_move_pick_title": "वह फ़ोटो चुनें जिससे कुछ लाना है",
   "frameleaf_generate_move_place_hint": "फ़ोटो पर बॉक्स को खींचकर वहाँ ले जाएँ जहाँ इसे रखना है और इसके कोने से इसका आकार बदलें। तीर कुंजियाँ इसे खिसकाती हैं; Shift और तीर कुंजियाँ इसका आकार बदलती हैं।",
   "frameleaf_generate_move_step_pick": "फ़ोटो चुनें",

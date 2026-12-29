@@ -279,7 +279,7 @@
 <svelte:window onkeydown={onKey} />
 
 <KitPage>
-  <div class="tabs">
+  <div class="tabs" data-filter>
     <SegmentedControl
       label={$t('frameleaf_tidy_show')}
       value={tab}

@@ -9,6 +9,7 @@ import { isBackupSection, SETTINGS_AREAS, type SettingsHostSection } from '$lib/
 import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
 import { sidebarCollapsed } from '$lib/stores/preferences.store';
 import en from '../../../../../../i18n/en.json';
+import KeyedTool from '../../../../test-data/components/KeyedTool.svelte';
 import MockText from '../../../../test-data/components/MockText.svelte';
 import QuietField from '../../../../test-data/components/QuietField.svelte';
 import UnsavedField from '../../../../test-data/components/UnsavedField.svelte';
@@ -69,7 +70,7 @@ vi.mock('$lib/components/frameleaf/cloud/CloudTourHost.svelte', async () => ({
   default: (await import('../../../../test-data/components/MockText.svelte')).default,
 }));
 vi.mock('$lib/components/frameleaf/settings/UtilitiesArea.svelte', async () => ({
-  default: (await import('../../../../test-data/components/MockText.svelte')).default,
+  default: (await import('../../../../test-data/components/KeyedTool.svelte')).default,
 }));
 // FL-368: the landing pages read live state of their own; the host only has to mount them.
 vi.mock('$lib/components/frameleaf/settings/notifications/NotificationsLanding.svelte', async () => ({
@@ -397,6 +398,53 @@ describe('Settings in Frameleaf 2.0', () => {
     await user.type(search, 'server');
     await user.clear(search);
     expect(screen.getByLabelText('Nickname')).toHaveValue('Ada');
+  });
+
+  it('never keeps a tool while searching: some act on keys pressed anywhere', async () => {
+    delete document.body.dataset.kept;
+    await open('/user-settings?area=utilities');
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Find a group'), 'lake');
+    await user.selectOptions(screen.getByLabelText('Show'), 'All');
+    await user.type(screen.getByLabelText('Group name'), 'Lake');
+    await user.click(screen.getByRole('switch', { name: 'Turned on' }));
+    await user.type(screen.getByRole('searchbox', { name: /search/i }), 'server');
+    expect(screen.queryByLabelText('Find a group', { selector: '*' })).toBeNull();
+
+    // the focus is on a search result, where a letter is typed into nothing
+    const results = screen.getByRole('main');
+    within(results).getAllByRole('button')[0].focus();
+    expect(results).toContainElement(document.activeElement as HTMLElement);
+    await user.keyboard('k');
+    expect(document.body.dataset.kept).toBeUndefined();
+  });
+
+  it('keeps a form for a switch or a choice made on it, but not for a search, a filter or a button', async () => {
+    state.url = new SvelteURL('http://localhost/user-settings?area=storage&section=trash');
+    state.user = { id: 'me', name: 'Ada', isAdmin: true };
+    render(SettingsHost, { sections: everySection.map((section) => ({ ...section, component: KeyedTool })) });
+    const user = userEvent.setup();
+    const search = await screen.findByRole('searchbox', { name: /search/i });
+    await user.type(await screen.findByLabelText('Find a group'), 'lake');
+    await user.selectOptions(screen.getByLabelText('Show'), 'All');
+    await user.click(screen.getByRole('button', { name: 'Everyone' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await user.type(search, 'server');
+    expect(screen.queryByLabelText('Group name')).toBeNull();
+    await user.clear(search);
+
+    await user.click(await screen.findByRole('switch', { name: 'Turned on' }));
+    await user.type(search, 'server');
+    expect(screen.getByLabelText('Group name')).toBeInTheDocument();
+    await user.clear(search);
+
+    // Another page starts clean, and so does this one on coming back.
+    state.url.searchParams.set('section', 'computers');
+    await waitFor(() => expect(document.querySelector('#setting-trash')).toBeNull());
+    state.url.searchParams.set('section', 'trash');
+    await screen.findByLabelText('Group name');
+    await user.type(search, 'server');
+    expect(screen.queryByLabelText('Group name')).toBeNull();
   });
 
   it('finds the keyboard shortcuts, which are no page of their own', async () => {

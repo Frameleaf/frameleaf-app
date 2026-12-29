@@ -162,7 +162,8 @@
     mdiTuneVariant,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
-  import { json, t, type Translations } from 'svelte-i18n';
+  import { json, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   onMount(() => queueManager.listen());
 

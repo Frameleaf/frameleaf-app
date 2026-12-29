@@ -22,7 +22,8 @@
   import type { SystemConfigDraftStore } from '$lib/frameleaf/system-config-draft.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiClockOutline, mdiMagnify } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     open?: boolean;

@@ -314,7 +314,7 @@
     {/if}
   </div>
 
-  <div class="controls">
+  <div class="controls" data-filter>
     <label>
       {$t('frameleaf_analytics_date_range')}
       <select

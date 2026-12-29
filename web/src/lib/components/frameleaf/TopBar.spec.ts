@@ -1,8 +1,11 @@
 import { modalManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
+import Sidebar from '$lib/components/sidebar/Sidebar.svelte';
 import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import {
   sessionAccess,
@@ -13,6 +16,7 @@ import {
 import { requestSessionLock } from '$lib/frameleaf/session-lock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { sidebarStore } from '$lib/stores/sidebar.svelte';
 import { discardAuthStatusReads } from '$lib/utils/auth-status-read';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -62,6 +66,24 @@ afterEach(() => {
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   setSessionLockPending(false);
   authManager.reset();
+});
+
+it('gives the focus back to the menu button when the menu closes', async () => {
+  sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
+  render(Sidebar);
+  render(TopBarTestHarness, { hasRail: true });
+  const button = screen.getByRole('button', { name: en.main_menu });
+  button.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(sidebarStore.isOpen).toBe(true);
+  const menu = screen.getByTestId('sidebar-parent');
+  await waitFor(() => expect(menu).toContainElement(document.activeElement as HTMLElement));
+
+  await userEvent.keyboard('{Escape}');
+  await tick();
+  expect(sidebarStore.isOpen).toBe(false);
+  expect(screen.getByRole('button', { name: en.main_menu })).toBe(button);
+  expect(button).toHaveFocus();
 });
 
 it('loads the notifications panel when the bell is first pressed (FL-2116)', async () => {

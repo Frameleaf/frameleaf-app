@@ -35,6 +35,17 @@ describe('american spelling', () => {
     expect(say('licence')).toBe('License, licenses, license, enroll, Enrollment, enrolled');
   });
 
+  it('spells the endings the American way, and leaves words that only look like them', () => {
+    addMessages('en', {
+      ends: 'Recognises, recognising, organised, organisation, colourise, stabilised, analysed, cancelling, labelled, neighbours',
+      stays: 'precise, noise, otherwise, raised, analyses, calling, billed, organism',
+    });
+    expect(say('ends')).toBe(
+      'Recognizes, recognizing, organized, organization, colorize, stabilized, analyzed, canceling, labeled, neighbors',
+    );
+    expect(say('stays')).toBe('precise, noise, otherwise, raised, analyses, calling, billed, organism');
+  });
+
   it('never respells a name somebody gave', () => {
     expect(say('named', { name: 'Favourites 2024' })).toBe('Added to Favourites 2024, your favourite');
   });
