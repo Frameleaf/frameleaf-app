@@ -1,6 +1,6 @@
 import { fireEvent, renderHook } from '@testing-library/react'
 import { useHotkeys } from 'react-hotkeys-hook'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
@@ -24,6 +24,8 @@ beforeEach(() => {
   useStory.setState({ strings: { storyLocked: 'locked' } })
   load(film())
 })
+// Deleting moves the focus 50 ms later; the page has to be there still.
+afterAll(() => new Promise((done) => setTimeout(done, 60)))
 const press = (key: string, extra: object = {}) =>
   fireEvent.keyDown(document.body, { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, ...extra })
 const cut = () => press('x', { ctrlKey: true, metaKey: true })
