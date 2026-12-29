@@ -87,9 +87,7 @@ export class LookStore {
 
   /** An account from before 2.0 became the default is told once. Choosing a look, in the note or elsewhere, is the answer. */
   get noteDue(): boolean {
-    return (
-      this.#account() && this.isV2 && !this.#unsaved.design && authManager.preferences.look?.noteSeen === false
-    );
+    return this.#account() && this.isV2 && !this.#unsaved.design && authManager.preferences.look?.noteSeen === false;
   }
 
   /** The workspaces this account has opened; they join the Everyday menu. */

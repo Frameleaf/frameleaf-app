@@ -6,6 +6,8 @@ To open your settings, click your avatar in the upper-right corner and select **
 
 Personal preferences (profile, Frameleaf account linking, download defaults, and **Tools & sidebar**) live under **Your preferences**, while security controls (password, Locked folder PIN, API keys, OAuth sign-in provider, signed-in devices, and Locked tags & people) live under **Access & security**.
 
+The same menu switches between [Frameleaf 2.0 and the classic look](/features/frameleaf-2-0.md).
+
 ## Personal account controls
 
 All changes in these sections apply exclusively to your own account:

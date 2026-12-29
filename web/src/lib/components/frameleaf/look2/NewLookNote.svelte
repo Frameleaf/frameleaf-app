@@ -18,7 +18,12 @@
   };
 </script>
 
-<Dialog bind:open title={$t('frameleaf_look_note_title')} closeLabel={$t('close')} onClosed={() => look.set({ design })}>
+<Dialog
+  bind:open
+  title={$t('frameleaf_look_note_title')}
+  closeLabel={$t('close')}
+  onClosed={() => look.set({ design })}
+>
   <div class="note">
     <p>{$t(look.isAdvanced ? 'frameleaf_look_note_advanced' : 'frameleaf_look_note_everyday')}</p>
     <p>{$t('frameleaf_look_note_same')}</p>

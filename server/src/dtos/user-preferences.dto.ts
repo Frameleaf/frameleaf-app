@@ -1012,7 +1012,9 @@ const LookResponseSchema = z
     noteSeen: z
       .boolean()
       .optional()
-      .describe('Whether the note about the new look is done with. Choosing a design answers it; new accounts never get it'),
+      .describe(
+        'Whether the note about the new look is done with. Choosing a design answers it; new accounts never get it',
+      ),
   })
   .meta({ id: 'LookResponse' });
 

@@ -34,13 +34,13 @@ describe('the note about the new look in the app shell', () => {
     expect(note()).not.toBeNull();
   });
 
-  it.each(['/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]', '/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]'])(
-    'never on a shared link, also for someone signed in: %s',
-    async (route) => {
-      await open(route);
-      expect(note()).toBeNull();
-    },
-  );
+  it.each([
+    '/(user)/share/[key]/[[photos=photos]]/[[assetId=id]]',
+    '/(user)/s/[slug]/[[photos=photos]]/[[assetId=id]]',
+  ])('never on a shared link, also for someone signed in: %s', async (route) => {
+    await open(route);
+    expect(note()).toBeNull();
+  });
 
   it('waits until an open photo is closed', async () => {
     vi.spyOn(assetViewerManager, 'isViewing', 'get').mockReturnValue(true);

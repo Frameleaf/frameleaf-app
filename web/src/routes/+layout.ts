@@ -14,8 +14,10 @@ export const csr = true;
 export const load = (async ({ fetch, url, route }) => {
   let startupError: unknown;
 
-  // Fetched beside the first requests, so the 2.0 shell is there when the page draws.
-  void look.loadShell();
+  // Fetched beside the first requests, so the app's pages need not wait for it later.
+  if (route?.id?.startsWith('/(user)')) {
+    void look.loadShell();
+  }
 
   try {
     await init(fetch);

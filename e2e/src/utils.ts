@@ -9,6 +9,7 @@ import {
   CreateAlbumDto,
   CreateLibraryDto,
   JobCreateDto,
+  LookDesign,
   MaintenanceAction,
   ManualJobName,
   MetadataSearchDto,
@@ -1415,6 +1416,8 @@ export const utils = {
     runQueueCommandLegacy({ name, queueCommandDto }, { headers: asBearerAuth(accessToken) }),
 
   setAuthCookies: async (context: BrowserContext, accessToken: string, domain = playwrightHost) => {
+    // FL-2499: the browser tests describe the classic look (see `classicLook` in playwright.config.ts).
+    await utils.updateMyPreferences(accessToken, { look: { design: LookDesign.Classic } });
     const baseCookie = { domain, path: '/', expires: COOKIE_EXPIRY_UNIX, secure: false, sameSite: 'Lax' as const };
     await context.addCookies([
       { ...baseCookie, name: 'frameleaf_access_token', value: accessToken, httpOnly: true },
