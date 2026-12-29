@@ -1193,11 +1193,11 @@
       }
     },
     {
-      "date": "2026-12-29",
-      "reason": "FL-2484: the 2.0 search box, results heading, All Filters and the save dialog load on demand; what remains is the filter panel counting only its open sections, and the search entry's switch between the looks",
-      "raised": 2,
-      "bytes": 30942,
       "added": 0,
+      "bytes": 30942,
+      "date": "2026-12-29",
+      "raised": 2,
+      "reason": "FL-2484: the 2.0 search box, results heading, All Filters and the save dialog load on demand; what remains is the filter panel counting only its open sections, and the search entry's switch between the looks",
       "removed": 0,
       "routes": {
         "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 20757,
