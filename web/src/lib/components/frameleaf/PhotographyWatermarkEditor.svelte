@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { onMount, onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
   import Button from './Button.svelte';
@@ -13,6 +15,8 @@
     disabled = false,
     preview: showPreview = true,
   }: { value: Watermark; disabled?: boolean; preview?: boolean } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let orientation = $state<'portrait' | 'landscape'>('landscape');
   let background = $state<'light' | 'dark'>('dark');
   let preview = $state('');
@@ -104,7 +108,7 @@
 
 <div class="phd-watermark-editor" class:solo={!showPreview}>
   <fieldset {disabled}>
-    <legend>{$t('frameleaf_photography_wm_composition')}</legend>
+    <legend>{heading('frameleaf_photography_wm_composition')}</legend>
     <div class="phd-fields">
       <label
         >{$t('frameleaf_photography_wm_content')}<select bind:value={value.type}

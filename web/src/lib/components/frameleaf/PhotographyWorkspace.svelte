@@ -21,7 +21,8 @@
    */
   import { developFileUrl } from '$lib/frameleaf/develop-api';
   import { newRequestKey } from '$lib/frameleaf/request-key';
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -35,36 +36,25 @@
     type AssetDevelopResponseDto,
   } from '@frameleaf/sdk';
   import {
-    mdiAccountHeartOutline,
     mdiArrowLeft,
-    mdiBrushOutline,
     mdiCameraIris,
     mdiCameraOutline,
     mdiCheckAll,
     mdiChevronRight,
     mdiClipboardCheckOutline,
     mdiClockOutline,
-    mdiCalendarOutline,
-    mdiCreditCardOutline,
-    mdiLinkVariant,
     mdiClose,
     mdiEyeCheckOutline,
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiImport,
     mdiEmailOutline,
-    mdiFileDocumentOutline,
-    mdiMessageTextOutline,
-    mdiReceiptTextOutline,
-    mdiFolderDownloadOutline,
     mdiHeartOutline,
     mdiImageEditOutline,
     mdiImageMultipleOutline,
     mdiMagnify,
     mdiPaletteOutline,
-    mdiCloudUploadOutline,
     mdiPlus,
-    mdiPrinterOutline,
     mdiRestore,
     mdiShieldCheckOutline,
     mdiSort,
@@ -72,10 +62,7 @@
     mdiStarOutline,
     mdiTrayArrowDown,
     mdiTune,
-    mdiViewDashboardOutline,
-    mdiWeb,
   } from '@mdi/js';
-  import type { Translations } from 'svelte-i18n';
   import PhotographyCampaigns from '$lib/components/frameleaf/PhotographyCampaigns.svelte';
   import PhotographyPaymentLinks from '$lib/components/frameleaf/PhotographyPaymentLinks.svelte';
   import PhotographyContracts from '$lib/components/frameleaf/PhotographyContracts.svelte';
@@ -128,9 +115,23 @@
     type Workspace,
   } from '$lib/frameleaf/photography/api';
   import { isOwner } from '$lib/frameleaf/album-directory';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { railSession } from '$lib/frameleaf/rail-session.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { isRawName } from '$lib/frameleaf/library-care';
+  import { openClientPreview } from '$lib/frameleaf/photography/client-preview';
+  import {
+    clientsQuery,
+    isShootSection,
+    shootPages,
+    studioPages,
+    type ClientsPlace,
+    type ClientsSection,
+    type NextAction,
+    type OrdersPart,
+    type ShootSection,
+  } from '$lib/frameleaf/photography/pages';
   import { loadWorkflowSummaries, type WorkflowSummary } from '$lib/frameleaf/photography/workflow-api';
   import { DURATION, ICON_SIZE } from '$lib/frameleaf/tokens';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -140,45 +141,8 @@
   import { locale } from '$lib/stores/preferences.store';
   import '$lib/frameleaf/photography/workspace.css';
 
-  /** A shoot's tabs after Photographs; Photographs itself is the open shoot under `shoots`. */
-  type ShootSection = Exclude<ShootTab, 'photos'>;
-  type Section =
-    | 'contracts'
-    | 'invoices'
-    | 'campaigns'
-    | 'payment-links'
-    | 'booking-types'
-    | 'payments'
-    | 'print-store'
-    | 'shoots'
-    | 'inquiries'
-    | 'branding'
-    | 'watermarks'
-    | 'website'
-    | 'publishing'
-    | 'settings'
-    | ShootSection;
   type PhotoFilter = 'all' | 'selected' | 'edited';
   type ShootFilter = 'all' | 'active' | 'Proofing' | 'Delivered';
-  type NextAction = { label: string; icon: string; section: Section; rank: number };
-
-  /** The pages of one shoot, in the rail under its name; the shoot is chosen with the picker in the header. */
-  const shootPages: { id: ShootSection; icon: string }[] = [
-    { id: 'intake', icon: mdiFolderDownloadOutline },
-    { id: 'workflow', icon: mdiAccountHeartOutline },
-    { id: 'orders', icon: mdiClipboardCheckOutline },
-    { id: 'galleries', icon: mdiImageMultipleOutline },
-    { id: 'presentation', icon: mdiViewDashboardOutline },
-  ];
-  const isShootSection = (value: Section): value is ShootSection => shootPages.some(({ id }) => id === value);
-  /** The prototype's subtitle for each page of a shoot. */
-  const sectionLeads: Record<ShootSection, Translations> = {
-    intake: 'frameleaf_photography_intake_lead',
-    workflow: 'frameleaf_photography_workflow_lead',
-    orders: 'frameleaf_photography_orders_lead',
-    presentation: 'frameleaf_photography_presentation_lead',
-    galleries: 'frameleaf_photography_galleries_lead',
-  };
   const emptyDraft = (albumId = '') => ({
     name: '',
     client: '',
@@ -194,27 +158,31 @@
   let {
     initialShoot,
     initialSection,
+    initialPart,
     onRemoveFromTopBar,
     removing = false,
   }: {
     /** A shoot to open first: the RAW develop editor's way back (FL-420). */
     initialShoot?: string;
     /** `galleries`: the editor's Proof opens the shoot's galleries; `inquiries`: an inquiry notice's link (FL-2116). */
-    initialSection?: 'galleries' | 'inquiries' | 'payments' | 'booking-types';
+    initialSection?: ClientsSection;
+    /** The half of Orders and Delivery to open in 2.0. */
+    initialPart?: OrdersPart;
     /** Stop using Clients (the page shows its introduction again); omitted, the rail offers no such action. */
     onRemoveFromTopBar?: () => void;
     /** Removing is being saved. */
     removing?: boolean;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   // svelte-ignore state_referenced_locally
-  let section = $state<Section>(
-    initialSection && initialSection !== 'galleries'
-      ? initialSection
-      : initialShoot && initialSection === 'galleries'
-        ? 'galleries'
-        : 'shoots',
+  let section = $state<ClientsSection>(
+    initialSection && (initialShoot || !isShootSection(initialSection)) ? initialSection : 'shoots',
   );
+  /** Which half of Orders and Delivery is open in 2.0. The page stays the same one, with what was typed on it. */
+  // svelte-ignore state_referenced_locally
+  let part = $state<OrdersPart>(initialPart ?? 'edit');
   let shootFilter = $state<ShootFilter>('all');
   let workspace = $state<Workspace>({ revision: null, shoots: [] });
   let workflowSummaries = $state<WorkflowSummary[]>([]);
@@ -474,60 +442,16 @@
       : filter === 'active'
         ? $t('frameleaf_photography_shoots_active')
         : $t(shootStageKeys[filter]);
+  const studioPage = $derived(studioPages.find(({ id }) => id === section));
   const title = $derived(
-    section === 'contracts'
-      ? $t('frameleaf_clients_contract_title')
-      : section === 'invoices'
-        ? $t('frameleaf_clients_invoice_title')
-        : section === 'campaigns'
-          ? $t('campaign_title')
-          : section === 'payments'
-            ? $t('frameleaf_clients_payments')
-            : section === 'print-store'
-              ? $t('frameleaf_clients_print_store_title')
-              : section === 'payment-links'
-                ? $t('frameleaf_clients_payment_links')
-                : section === 'booking-types'
-                  ? $t('frameleaf_clients_bookings')
-                  : section === 'inquiries'
-                    ? $t('frameleaf_studio_site_inquiries')
-                    : section === 'settings'
-                      ? $t('settings')
-                      : section === 'branding'
-                        ? $t('frameleaf_photography_branding')
-                        : section === 'watermarks'
-                          ? $t('frameleaf_photography_watermarks')
-                          : section === 'website'
-                            ? $t('frameleaf_photography_website')
-                            : section === 'publishing'
-                              ? $t('frameleaf_photography_publishing')
-                              : isShootSection(section)
-                                ? $t(shootSectionKeys[section])
-                                : (active?.name ?? $t('frameleaf_photography_shoots')),
+    studioPage
+      ? $t(studioPage.name)
+      : isShootSection(section)
+        ? $t(shootSectionKeys[section])
+        : (active?.name ?? $t('frameleaf_photography_shoots')),
   );
-  const subtitle = $derived(
-    (['settings', 'campaigns', 'payments', 'contracts', 'invoices', 'payment-links'] as Section[]).includes(section)
-      ? ''
-      : section === 'booking-types'
-        ? $t('frameleaf_clients_bookings_lead')
-        : section === 'inquiries'
-          ? $t('frameleaf_studio_site_inquiries_empty')
-          : section === 'print-store'
-            ? $t('frameleaf_clients_print_store_lead')
-            : section === 'branding'
-              ? $t('frameleaf_photography_branding_lead')
-              : section === 'watermarks'
-                ? $t('frameleaf_photography_watermarks_lead')
-                : section === 'website'
-                  ? $t('frameleaf_photography_website_lead')
-                  : section === 'publishing'
-                    ? $t('frameleaf_photography_publishing_lead')
-                    : isShootSection(section)
-                      ? $t(sectionLeads[section])
-                      : active
-                        ? `${active.client} · ${$t(shootTypeKeys[active.type])} · ${dateLabel(active.date)}`
-                        : $t('frameleaf_photography_shoots_lead'),
-  );
+  const aboutShoot = (shoot: Shoot) => `${shoot.client} · ${$t(shootTypeKeys[shoot.type])} · ${dateLabel(shoot.date)}`;
+  const lead = $derived([...studioPages, ...shootPages].find(({ id }) => id === section));
   const summaryFor = (id: string) => workflowSummaries.find((row) => row.shootId === id);
   /** The shoot whose pages the rail lists: the open one, else the one opened last, else the newest. */
   const railShoot = $derived(
@@ -554,6 +478,7 @@
         label: $t('frameleaf_photography_next_edit', { values: { count: summary.pendingEdits } }),
         icon: mdiImageEditOutline,
         section: 'orders',
+        part: 'edit',
         rank: 0,
       };
     }
@@ -562,6 +487,7 @@
         label: $t('frameleaf_photography_next_payment'),
         icon: mdiClipboardCheckOutline,
         section: 'orders',
+        part: 'deliver',
         rank: 2,
       };
     }
@@ -569,7 +495,13 @@
       return { label: $t('frameleaf_photography_next_ready'), icon: mdiCheckAll, section: 'galleries', rank: 1 };
     }
     if (summary?.submittedRounds) {
-      return { label: $t('frameleaf_photography_next_review'), icon: mdiHeartOutline, section: 'orders', rank: 0 };
+      return {
+        label: $t('frameleaf_photography_next_review'),
+        icon: mdiHeartOutline,
+        section: 'orders',
+        part: 'edit',
+        rank: 0,
+      };
     }
     if (summary?.published && summary.invited === 0) {
       return { label: $t('frameleaf_photography_next_invite'), icon: mdiEmailOutline, section: 'galleries', rank: 1 };
@@ -679,15 +611,17 @@
    * FL-2116: publishing, inviting and delivering on a shoot's pages move its stage and the counters above the
    * shoots. Reads them again behind what is on screen; anything newer (a save, a full reload) wins.
    */
+  let progressRequest = 0;
   async function refreshProgress() {
     if (busy) {
       return;
     }
+    const request = ++progressRequest;
     const current = generation;
     const save = persistRequest;
     try {
       const [stored, summaries] = await Promise.all([loadWorkspace(), loadWorkflowSummaries()]);
-      if (disposed || busy || current !== generation || save !== persistRequest) {
+      if (disposed || busy || request !== progressRequest || current !== generation || save !== persistRequest) {
         return;
       }
       const before = active?.stage;
@@ -746,6 +680,7 @@
   }
 
   async function openShoot(id: string) {
+    previewNote = null;
     activeId = id;
     const shoot = workspace.shoots.find((shoot) => shoot.id === id);
     if (!shoot) {
@@ -840,8 +775,9 @@
   }
 
   /** Opens a shoot straight into one of its sections (a next step, a card's action). */
-  async function openShootAt(id: string, target: Section) {
+  async function openShootAt(id: string, target: ClientsSection, half?: OrdersPart) {
     section = target;
+    part = half ?? 'edit';
     await openShoot(id);
   }
 
@@ -851,6 +787,116 @@
       section = page;
     } else if (railShoot) {
       void openShootAt(railShoot.id, page);
+    }
+  }
+
+  /** 2.0's sidebar and the steps of a shoot. */
+  function go(target: ClientsSection, half: OrdersPart = 'edit') {
+    previewNote = null;
+    if (target === 'shoots' && !active) {
+      closeShoot();
+    } else if (target === 'shoots') {
+      openTab('photos');
+    } else {
+      part = half;
+      section = target;
+    }
+  }
+
+  /** The Client preview button in 2.0's shoot head; what it says when there is nothing to open. */
+  let previewing = $state(false);
+  let previewNote = $state<{ shoot: string; text: string; failed: boolean } | null>(null);
+  async function preview(shoot: Shoot) {
+    if (previewing) {
+      return;
+    }
+    previewing = true;
+    previewNote = null;
+    const say = (text: string, failed: boolean) => {
+      if (!disposed && activeId === shoot.id) {
+        previewNote = { shoot: shoot.id, text, failed };
+      }
+    };
+    try {
+      if ((await openClientPreview(shoot.id, () => disposed)) === 'unpublished') {
+        say($t('frameleaf_photography_client_preview_unpublished'), false);
+      }
+    } catch (error_) {
+      say(failure(error_), true);
+    } finally {
+      previewing = false;
+    }
+  }
+
+  /** What only 2.0 draws. Until it is here, and in the classic look, the page draws its classic self. */
+  let parts = $state.raw<typeof import('$lib/frameleaf/look2-clients')>();
+  $effect(() => {
+    if (look.isV2 && !parts) {
+      import('$lib/frameleaf/look2-clients')
+        .then((loaded) => (parts = loaded))
+        .catch(() => {
+          // Offline, or an update replaced the file: the classic page still works.
+        });
+    }
+  });
+  const v2 = $derived(look.isV2 ? parts : undefined);
+  const subtitle = $derived(
+    v2 && section === 'orders'
+      ? $t(part === 'edit' ? 'frameleaf_clients2_edit_lead' : 'frameleaf_clients2_deliver_lead')
+      : lead
+        ? 'lead' in lead
+          ? $t(lead.lead)
+          : ''
+        : active
+          ? aboutShoot(active)
+          : $t('frameleaf_photography_shoots_lead'),
+  );
+  /** The shoot whose own page is open in 2.0. */
+  const v2Shoot = $derived(v2 && active && (section === 'shoots' || isShootSection(section)) ? active : undefined);
+
+  /**
+   * In 2.0 every page of Clients has its own address: opening one adds to the history, so Back and Reload work. A shoot
+   * that is gone leaves none. `shown` is the address of the page on screen, `asked` the last one opened from outside.
+   */
+  const here = $derived(clientsQuery({ shoot: activeId ?? undefined, section, part }));
+  // svelte-ignore state_referenced_locally
+  let shown = here;
+  // svelte-ignore state_referenced_locally
+  let asked = here;
+  let writing = $state(0);
+  $effect(() => {
+    if (!look.isV2 || here === shown) {
+      return;
+    }
+    const last = new URLSearchParams(shown).get('shoot');
+    const gone = !!last && untrack(() => workspace.shoots.every(({ id }) => id !== last));
+    shown = here;
+    untrack(() => writing++);
+    void goto(`${Route.photography()}${here && `?${here}`}`, { reset: false, replace: gone })
+      .catch(() => {})
+      .finally(() => writing--);
+  });
+  // Back, Forward and a notification: the page follows the address. Not while this page's own is still on its way.
+  $effect(() => {
+    const next = clientsQuery({ shoot: initialShoot, section: initialSection ?? 'shoots', part: initialPart });
+    if (writing > 0 || next === asked) {
+      return;
+    }
+    asked = next;
+    if (look.isV2 && next !== shown) {
+      shown = next;
+      untrack(() => follow({ shoot: initialShoot, section: initialSection ?? 'shoots', part: initialPart }));
+    }
+  });
+  function follow(place: ClientsPlace) {
+    previewNote = null;
+    if (place.shoot && place.shoot !== activeId) {
+      void openShootAt(place.shoot, place.section, place.part);
+    } else if (place.shoot || place.section !== 'shoots') {
+      part = place.part ?? 'edit';
+      section = place.section;
+    } else {
+      closeShoot();
     }
   }
 
@@ -1155,114 +1201,136 @@
 
 <svelte:window onkeydown={onCullingKey} />
 
-<div class="phw">
-  <aside class="phw-rail">
-    <a class="phw-return" href={Route.photos()}
-      ><Icon icon={mdiArrowLeft} size="1rem" aria-hidden={true} />{$t('frameleaf_photography_back_to_library')}</a
+{#snippet saveStatus()}
+  <span class="phw-save">
+    <PhotographyStatus
+      state={busy || ratingsSaving > 0 ? 'saving' : message ? 'saved' : 'idle'}
+      savingLabel={$t('frameleaf_photography_saving')}
+      savedLabel={message}
+    />
+  </span>
+{/snippet}
+{#snippet studioMark()}
+  <div class="phw-studio-brand">
+    <span class="phw-brand-mark"
+      >{#if studio?.logoAssetId && !studioLogoFailed}<img
+          src={logoThumbnailUrl(studio.logoAssetId)}
+          alt=""
+          onerror={() => (studioLogoFailed = true)}
+        />{:else if studio?.logoInitials}{studio.logoInitials}{:else}<Icon
+          icon={mdiCameraIris}
+          size="1.2rem"
+          aria-hidden={true}
+        />{/if}</span
     >
-    <div class="phw-studio-brand">
-      <span class="phw-brand-mark"
-        >{#if studio?.logoAssetId && !studioLogoFailed}<img
-            src={logoThumbnailUrl(studio.logoAssetId)}
-            alt=""
-            onerror={() => (studioLogoFailed = true)}
-          />{:else if studio?.logoInitials}{studio.logoInitials}{:else}<Icon
-            icon={mdiCameraIris}
-            size="1.2rem"
-            aria-hidden={true}
-          />{/if}</span
-      >
-      <div>
-        <strong>{studio?.name || authManager.user.name}</strong><small>{$t('frameleaf_photography')}</small>
-      </div>
+    <div>
+      <strong>{studio?.name || authManager.user.name}</strong><small>{$t('frameleaf_photography')}</small>
     </div>
-    <nav aria-label={$t('frameleaf_photography')} bind:this={railNav}>
-      <button
-        type="button"
-        aria-current={section === 'shoots' ? 'page' : undefined}
-        disabled={busy}
-        onclick={closeShoot}
-        ><Icon icon={mdiCameraOutline} size="1.2rem" aria-hidden={true} />{$t('frameleaf_photography_shoots')}</button
+  </div>
+{/snippet}
+
+<div class="phw" class:fl2-clients={!!v2}>
+  {#if v2}<v2.ClientsNav
+      {section}
+      prints={featureFlagsManager.value.prints}
+      {busy}
+      {removing}
+      onOpen={(page) => (page === 'shoots' ? closeShoot() : go(page))}
+      {onRemoveFromTopBar}
+      studio={studioMark}
+      bind:nav={railNav}
+    />{:else}<aside class="phw-rail">
+      <a class="phw-return" href={Route.photos()}
+        ><Icon icon={mdiArrowLeft} size="1rem" aria-hidden={true} />{$t('frameleaf_photography_back_to_library')}</a
       >
-      {#if railShoot}
-        <p class="phw-rail-heading" title={$t('frameleaf_photography_pages_for', { values: { name: railShoot.name } })}>
-          <Icon icon={mdiCameraOutline} size="0.8rem" aria-hidden={true} /><span>{railShoot.name}</span>
-        </p>
-        {#each shootPages as page (page.id)}
+      {@render studioMark()}
+      <nav aria-label={$t('frameleaf_photography')} bind:this={railNav}>
+        <button
+          type="button"
+          aria-current={section === 'shoots' ? 'page' : undefined}
+          disabled={busy}
+          onclick={closeShoot}
+          ><Icon icon={mdiCameraOutline} size="1.2rem" aria-hidden={true} />{$t('frameleaf_photography_shoots')}</button
+        >
+        {#if railShoot}
+          <p
+            class="phw-rail-heading"
+            title={$t('frameleaf_photography_pages_for', { values: { name: railShoot.name } })}
+          >
+            <Icon icon={mdiCameraOutline} size="0.8rem" aria-hidden={true} /><span>{railShoot.name}</span>
+          </p>
+          {#each shootPages as page (page.id)}
+            <button
+              type="button"
+              aria-current={section === page.id ? 'page' : undefined}
+              disabled={busy}
+              onclick={() => openPage(page.id)}
+              ><Icon icon={page.icon} size="1.2rem" aria-hidden={true} />{$t(shootSectionKeys[page.id])}</button
+            >
+          {/each}
+        {/if}
+        <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
+        {#each studioPages.filter(({ id }) => id !== 'print-store' || featureFlagsManager.value.prints) as page (page.id)}
           <button
             type="button"
             aria-current={section === page.id ? 'page' : undefined}
             disabled={busy}
-            onclick={() => openPage(page.id)}
-            ><Icon icon={page.icon} size="1.2rem" aria-hidden={true} />{$t(shootSectionKeys[page.id])}</button
+            onclick={() => (section = page.id)}
+            ><Icon icon={page.icon} size="1.2rem" aria-hidden={true} />{$t(page.name)}</button
           >
         {/each}
-      {/if}
-      <p class="phw-rail-heading">{$t('frameleaf_photography_studio_heading')}</p>
-      {#each [['contracts', $t('frameleaf_clients_contract_title'), mdiFileDocumentOutline], ['invoices', $t('frameleaf_clients_invoice_title'), mdiReceiptTextOutline], ['campaigns', $t('campaign_title'), mdiEmailOutline], ['inquiries', $t('frameleaf_studio_site_inquiries'), mdiMessageTextOutline], ['booking-types', $t('frameleaf_clients_bookings'), mdiCalendarOutline], ['payment-links', $t('frameleaf_clients_payment_links'), mdiLinkVariant], ['payments', $t('frameleaf_clients_payments'), mdiCreditCardOutline], ...(featureFlagsManager.value.prints ? ([['print-store', $t('frameleaf_clients_print_store_title'), mdiPrinterOutline]] as const) : []), ['website', $t('frameleaf_photography_website'), mdiWeb], ['watermarks', $t('frameleaf_photography_watermarks'), mdiBrushOutline], ['branding', $t('frameleaf_photography_branding'), mdiPaletteOutline], ['publishing', $t('frameleaf_photography_publishing'), mdiCloudUploadOutline], ['settings', $t('settings'), mdiTune]] as const as [id, label, icon] (id)}
-        <button
-          type="button"
-          aria-current={section === id ? 'page' : undefined}
-          disabled={busy}
-          onclick={() => (section = id)}><Icon {icon} size="1.2rem" aria-hidden={true} />{label}</button
-        >
-      {/each}
-    </nav>
-    <div class="phw-rail-bottom">
-      <Icon icon={mdiShieldCheckOutline} size="1.3rem" aria-hidden={true} />
-      <p>
-        {$t('frameleaf_photography_originals_local')}<small>{$t('frameleaf_photography_originals_local_detail')}</small>
-      </p>
-      <a href={Route.rawSupport()}
-        >{$t('frameleaf_photography_raw_compatibility')}
-        <Icon icon={mdiChevronRight} size="1rem" aria-hidden={true} /></a
-      >
-      {#if onRemoveFromTopBar}
-        <button type="button" class="phw-remove-top-bar" disabled={removing} onclick={onRemoveFromTopBar}
-          >{$t('frameleaf_clients_remove_from_top_bar')}
-          <Icon icon={mdiChevronRight} size="1rem" aria-hidden={true} /></button
-        >
-      {/if}
-    </div>
-  </aside>
-  <div class="phw-workspace">
-    <header class="phw-header">
-      <div>
-        <span class="phw-breadcrumb">{$t('frameleaf_photography')}</span>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-      </div>
-      <div class="phw-header-actions" bind:this={headerActions}>
-        <span class="phw-save">
-          <PhotographyStatus
-            state={busy || ratingsSaving > 0 ? 'saving' : message ? 'saved' : 'idle'}
-            savingLabel={$t('frameleaf_photography_saving')}
-            savedLabel={message}
-          />
-        </span>
-        <!-- A shoot's own page has no New shoot (approved design, 2026-11-04). With no shoots yet the
-             empty state carries New shoot, so the header does not show a second one (FL-1870). -->
-        {#if section === 'shoots' && !active && (loading || !!error || workspace.shoots.length > 0)}
-          <Button
-            disabled={loading || busy || !!error || workspace.shoots.every((shoot) => shoot.unavailable)}
-            onclick={() => (bulkOpen = true)}
+      </nav>
+      <div class="phw-rail-bottom">
+        <Icon icon={mdiShieldCheckOutline} size="1.3rem" aria-hidden={true} />
+        <p>
+          {$t('frameleaf_photography_originals_local')}<small
+            >{$t('frameleaf_photography_originals_local_detail')}</small
           >
-            {$t('frameleaf_photography_bulk_title')}
-          </Button>
-          <Button variant="primary" disabled={loading || busy || !!error} onclick={startShoot}
-            ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_photography_new_shoot')}</Button
-          >{:else if isShootSection(section) && workspace.shoots.length > 0}<select
-            class="phw-shoot-picker"
-            aria-label={$t('frameleaf_photography_current_shoot')}
-            value={activeId ?? ''}
-            disabled={busy}
-            onchange={(event) => openShoot(event.currentTarget.value)}
-            >{#if !active}<option value="" disabled>{$t('frameleaf_photography_choose_shoot')}</option
-              >{/if}{#each workspace.shoots as shoot (shoot.id)}<option value={shoot.id}>{shoot.name}</option
-              >{/each}</select
-          >{/if}
+        </p>
+        <a href={Route.rawSupport()}
+          >{$t('frameleaf_photography_raw_compatibility')}
+          <Icon icon={mdiChevronRight} size="1rem" aria-hidden={true} /></a
+        >
+        {#if onRemoveFromTopBar}
+          <button type="button" class="phw-remove-top-bar" disabled={removing} onclick={onRemoveFromTopBar}
+            >{$t('frameleaf_clients_remove_from_top_bar')}
+            <Icon icon={mdiChevronRight} size="1rem" aria-hidden={true} /></button
+          >
+        {/if}
       </div>
-    </header>
+    </aside>{/if}
+  <div class="phw-workspace">
+    {#if !v2Shoot}<header class="phw-header">
+        <div>
+          {#if !v2}<span class="phw-breadcrumb">{$t('frameleaf_photography')}</span>{/if}
+          <h1>{v2 ? $menuName(studioPage?.name ?? v2.shootPageName(section, part)) : title}</h1>
+          {#if subtitle || !v2}<p>{subtitle}</p>{/if}
+        </div>
+        <div class="phw-header-actions" bind:this={headerActions}>
+          {@render saveStatus()}
+          <!-- A shoot's own page has no New shoot (approved design, 2026-11-04). With no shoots yet the
+             empty state carries New shoot, so the header does not show a second one (FL-1870). -->
+          {#if section === 'shoots' && !active && (loading || !!error || workspace.shoots.length > 0)}
+            <Button
+              disabled={loading || busy || !!error || workspace.shoots.every((shoot) => shoot.unavailable)}
+              onclick={() => (bulkOpen = true)}
+            >
+              {$t('frameleaf_photography_bulk_title')}
+            </Button>
+            <Button variant="primary" disabled={loading || busy || !!error} onclick={startShoot}
+              ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_photography_new_shoot')}</Button
+            >{:else if isShootSection(section) && workspace.shoots.length > 0}<select
+              class="phw-shoot-picker"
+              aria-label={$t('frameleaf_photography_current_shoot')}
+              value={activeId ?? ''}
+              disabled={busy}
+              onchange={(event) => openShoot(event.currentTarget.value)}
+              >{#if !active}<option value="" disabled>{$t('frameleaf_photography_choose_shoot')}</option
+                >{/if}{#each workspace.shoots as shoot (shoot.id)}<option value={shoot.id}>{shoot.name}</option
+                >{/each}</select
+            >{/if}
+        </div>
+      </header>{/if}
     {#if error}<InlineError
         compact
         message={error}
@@ -1271,6 +1339,31 @@
         retryLabel={$t('frameleaf_photography_reload_shoots')}
       />{/if}
     <div class="phw-scroll" aria-busy={loading} bind:this={scroller}>
+      <!-- 2.0: the top of a shoot scrolls with its page. -->
+      {#if v2 && v2Shoot}<v2.ShootHead
+          shoot={v2Shoot}
+          shoots={workspace.shoots}
+          about={aboutShoot(v2Shoot)}
+          stage={$t(shootStageKeys[v2Shoot.stage])}
+          {section}
+          {part}
+          lead={lead ? subtitle : undefined}
+          next={v2Shoot.unavailable || summaryFailed ? null : nextAction(v2Shoot)}
+          {busy}
+          {previewing}
+          status={saveStatus}
+          onBack={closeShoot}
+          onChoose={openShoot}
+          onGo={go}
+          onPreview={() => preview(v2Shoot)}
+        />
+        {#if previewNote?.shoot === v2Shoot.id}<div class="fl2-cl-note">
+            <p role={previewNote.failed ? 'alert' : 'status'}>{previewNote.text}</p>
+            {#if !previewNote.failed && section !== 'galleries'}<Button onclick={() => go('galleries')}
+                >{$t('frameleaf_photography_section_gallery')}</Button
+              >{/if}
+          </div>{/if}
+      {/if}
       {#if section === 'settings'}<PhotographyStyle onChanged={(learned) => (styleAvailable = learned)} />
       {:else if section === 'branding'}<PhotographyBranding
           photoId={samplePhotoId}
@@ -1319,9 +1412,16 @@
         {#if active}{#key `${active.id}:${section}`}<PhotographyWorkflow
               shoot={active}
               panel={section === 'galleries' ? 'publishing' : section}
+              part={v2 && part}
+              bare={!!v2}
               onSection={openTab}
               onGalleries={() => (section = 'galleries')}
               onWatermarks={() => (section = 'watermarks')}
+              onProgress={v2 &&
+                (() => {
+                  previewNote = null;
+                  void refreshProgress();
+                })}
               onSaveBrief={(brief) =>
                 persist(workspace.shoots.map((shoot) => (shoot.id === active.id ? { ...shoot, ...brief } : shoot)))}
             />{/key}
@@ -1336,19 +1436,19 @@
           {#each [0, 1, 2] as placeholder (placeholder)}<Skeleton variant="block" height="240px" />{/each}
         </div>
       {:else if active}
-        <div class="phw-shoot-top">
-          <Button disabled={busy} onclick={closeShoot}
-            ><Icon icon={mdiArrowLeft} size={ICON_SIZE.md} aria-hidden={true} />{$t(
-              'frameleaf_photography_shoots_all',
-            )}</Button
-          >
-          <div class="phw-stages" aria-label={$t('frameleaf_photography_shoot_progress')}>
-            {#each shootStages as stage, index (stage)}<span class:done={index <= shootStages.indexOf(active.stage)}
-                ><i>{index + 1}</i>{$t(shootStageKeys[stage])}</span
-              >{/each}
+        {#if !v2}<div class="phw-shoot-top">
+            <Button disabled={busy} onclick={closeShoot}
+              ><Icon icon={mdiArrowLeft} size={ICON_SIZE.md} aria-hidden={true} />{$t(
+                'frameleaf_photography_shoots_all',
+              )}</Button
+            >
+            <div class="phw-stages" aria-label={$t('frameleaf_photography_shoot_progress')}>
+              {#each shootStages as stage, index (stage)}<span class:done={index <= shootStages.indexOf(active.stage)}
+                  ><i>{index + 1}</i>{$t(shootStageKeys[stage])}</span
+                >{/each}
+            </div>
           </div>
-        </div>
-        <PhotographyShootTabs current="photos" onSection={openTab} />
+          <PhotographyShootTabs current="photos" onSection={openTab} />{/if}
         {#if active.unavailable}<EmptyState
             icon={mdiCameraOutline}
             title={$t('frameleaf_photography_album_unavailable')}
@@ -1592,7 +1692,7 @@
                 {#if inspecting?.eyes}{@render eyeBoxToggle()}{#if eyeBoxes}<p class="phw-small">
                       {eyeFaceList(inspecting.eyes)}
                     </p>{/if}{/if}
-                <h2>{$t('frameleaf_photography_shoot_details')}</h2>
+                <h2>{heading('frameleaf_photography_shoot_details')}</h2>
                 <form onsubmit={saveDetails}>
                   <label class="phw-field"
                     ><span>{$t('frameleaf_photography_shoot_name')}</span><input
@@ -1672,7 +1772,7 @@
                       compact
                       message={versionError}
                       onRetry={() => inspect(inspecting!)}
-                    />{:else if versions}<h3>{$t('frameleaf_photography_saved_versions')}</h3>
+                    />{:else if versions}<h3>{heading('frameleaf_photography_saved_versions')}</h3>
                     {#if versions.revisions.length === 0}<p>
                         {$t('frameleaf_photography_no_versions')}
                       </p>{/if}{#each versions.revisions as version (version.revision)}<p>
@@ -1689,7 +1789,7 @@
                           alt={$t('frameleaf_photography_style_label')}
                         />{/if}{/each}{/if}{/if}
                 <p class="phw-small">
-                  {$t('frameleaf_photography_inspector_hint')}
+                  {$t(v2 ? 'frameleaf_clients2_inspector_hint' : 'frameleaf_photography_inspector_hint')}
                 </p>
               </div>
             </aside>
@@ -1743,7 +1843,7 @@
                 {#each nextSteps as { shoot, action } (shoot.id)}<button
                     type="button"
                     disabled={busy}
-                    onclick={() => openShootAt(shoot.id, action.section)}
+                    onclick={() => openShootAt(shoot.id, action.section, action.part)}
                     ><Icon icon={action.icon} size="1.2rem" aria-hidden={true} /><span
                       ><strong>{shoot.name}</strong><small>{action.label}</small></span
                     ><Icon icon={mdiChevronRight} size="1rem" aria-hidden={true} /></button

@@ -3,6 +3,7 @@
   import ClientsIntro from '$lib/components/frameleaf/ClientsIntro.svelte';
   import PhotographyWorkspace from '$lib/components/frameleaf/PhotographyWorkspace.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { isClientsEnabled } from '$lib/frameleaf/navigation';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
@@ -24,10 +25,13 @@
   /** Removing from the top bar keeps the workspace on screen until Library opens, never the introduction. */
   let leaving = $state(false);
 
-  /** A notification opened while Clients is already on screen (FL-2116): the workspace starts again at its page. */
+  /**
+   * A notification opened while Clients is already on screen (FL-2116): the workspace starts again at its page. In 2.0
+   * each page has its address and the workspace follows it, so only the same address again starts it again.
+   */
   let visit = $state(0);
   afterNavigate(({ from, to }) => {
-    if (from && from.route.id === to?.route.id) {
+    if (from && from.route.id === to?.route.id && (!look.isV2 || from.url.href === to.url.href)) {
       visit++;
     }
   });
@@ -69,8 +73,9 @@
   {#if enabled || leaving}
     {#key visit}
       <PhotographyWorkspace
-        initialShoot={data.shoot}
-        initialSection={data.section}
+        initialShoot={data.place.shoot}
+        initialSection={data.place.section}
+        initialPart={data.place.part}
         onRemoveFromTopBar={removeFromTopBar}
         removing={saving}
       />

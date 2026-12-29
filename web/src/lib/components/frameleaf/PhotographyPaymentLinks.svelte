@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
@@ -18,6 +20,8 @@
   import { t } from 'svelte-i18n';
 
   let { onSetUpPayments }: { onSetUpPayments: () => void } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   const currencies = Object.values(PhotographyPaymentLinkCurrency);
   const blank = () => ({
@@ -105,7 +109,7 @@
     </div>
   {:else}
     <div class="heading">
-      <h2>{$t('frameleaf_clients_payment_links_heading')}</h2>
+      <h2>{heading('frameleaf_clients_payment_links_heading')}</h2>
       {#if data.ready}
         <Button variant="primary" onclick={() => (editing = true)}
           ><Icon icon={mdiPlus} size="1rem" aria-hidden={true} />{$t('frameleaf_clients_payment_links_create')}</Button

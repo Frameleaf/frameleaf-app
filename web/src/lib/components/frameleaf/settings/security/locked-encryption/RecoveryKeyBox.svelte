@@ -7,6 +7,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { downloadTextFile, printRecoveryKey, recoveryKeyFileName } from '$lib/frameleaf/locked-encryption';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { writeToClipboard } from '$lib/utils';
   import { Icon } from '@frameleaf/ui';
   import { mdiContentCopy, mdiDownload, mdiPrinterOutline } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -30,7 +31,7 @@
   };
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(recoveryKey);
+      await writeToClipboard(recoveryKey);
       said = $t('frameleaf_le_key_copied');
     } catch {
       said = $t('frameleaf_le_key_copy_failed');

@@ -72,6 +72,7 @@
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
   import { FOLDER_FILES_PAGE, foldersColumnsFit, foldersStore, foldersView } from '$lib/stores/folders.svelte';
+  import { writeToClipboard } from '$lib/utils';
   import { navigateToAsset } from '$lib/utils/asset-utils';
   import { handleError } from '$lib/utils/handle-error';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
@@ -455,10 +456,10 @@
 
   const copyPath = async (node: FolderNode) => {
     try {
-      await navigator.clipboard.writeText(node.path);
+      await writeToClipboard(node.path);
       status = $t('frameleaf_folders_copy_path_done', { values: { path: node.path } });
     } catch {
-      // No clipboard on a plain http address: the path is shown, to be selected by hand.
+      // The browser refused: the path is shown, to be selected by hand.
       status = $t('frameleaf_folders_copy_path_failed', { values: { path: node.path } });
     }
   };

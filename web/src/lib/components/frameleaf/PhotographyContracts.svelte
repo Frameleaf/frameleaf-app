@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { withBase } from '$lib/utils/base-path';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -209,6 +211,8 @@
       });
     }
   }
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 </script>
 
 <section class="contracts" aria-busy={busy}>
@@ -225,7 +229,7 @@
     />
   {:else if templates}
     <div class="heading">
-      <h2>{$t('frameleaf_clients_contract_templates')}</h2>
+      <h2>{heading('frameleaf_clients_contract_templates')}</h2>
       <Button variant="primary" disabled={busy} onclick={() => openEditor()}
         >{$t('frameleaf_clients_contract_new_template')}</Button
       >
@@ -243,7 +247,7 @@
         </li>
       {/each}
     </ul>
-    <h2>{$t('frameleaf_clients_contract_sent_heading')}</h2>
+    <h2>{heading('frameleaf_clients_contract_sent_heading')}</h2>
     {#if contracts?.items.length}
       <ul class="list">
         {#each contracts.items as contract (contract.id)}
@@ -321,7 +325,7 @@
         {/each}
       </div>
       <aside class="panel">
-        <h3>{$t('frameleaf_clients_contract_sample')}</h3>
+        <h3>{heading('frameleaf_clients_contract_sample')}</h3>
         <p class="body">{merged(editor.body, sampleValues)}</p>
       </aside>
       <div class="actions">

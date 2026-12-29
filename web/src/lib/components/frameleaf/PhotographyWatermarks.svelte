@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   /**
    * Watermarks: the one place to design the watermark (approved design, 2026-11-04). Reusable presets,
    * the default for proofs, web previews and exports, and the branding mark proofs and web previews
@@ -265,6 +267,8 @@
       URL.revokeObjectURL(seen);
     }
   });
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 </script>
 
 <div class="phd" aria-busy={busy}>
@@ -317,7 +321,7 @@
         <section class="phd-card phw-see">
           <div class="phd-row">
             <div>
-              <h3>{$t('frameleaf_photography_see_on_photo')}</h3>
+              <h3>{heading('frameleaf_photography_see_on_photo')}</h3>
               <p>{shownDetail}</p>
             </div>
             <select bind:value={orientation} aria-label={$t('frameleaf_photography_see_orientation')}
@@ -349,7 +353,7 @@
         </section>
         <!-- Prototype "Start with a preset": new presets begin here, the editor on the left designs them. -->
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_start_with_preset')}</h3>
+          <h3>{heading('frameleaf_photography_start_with_preset')}</h3>
           <div class="phw-brand-buttons">
             <Button disabled={busy || (draft.brand.watermarkPresets?.length ?? 0) >= 30} onclick={() => add()}
               >{$t('frameleaf_photography_new_signature')}</Button
@@ -359,7 +363,7 @@
           </div>
         </section>
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_defaults_title')}</h3>
+          <h3>{heading('frameleaf_photography_defaults_title')}</h3>
           <div class="phd-fields">
             {#each [['webWatermarkPresetId', $t('frameleaf_photography_web_previews')], ['proofWatermarkPresetId', $t('frameleaf_photography_selection_proofs')], ['exportWatermarkPresetId', $t('frameleaf_photography_final_exports')]] as [key, label] (key)}<label
                 >{label}<select
@@ -387,7 +391,7 @@
           </p>
         </section>
         <section class="phd-card phw-branding-mark" aria-busy={busy}>
-          <h3>{$t('frameleaf_photography_branding_mark')}</h3>
+          <h3>{heading('frameleaf_photography_branding_mark')}</h3>
           <p>{$t('frameleaf_photography_branding_mark_body')}</p>
           <fieldset disabled={busy}>
             <div class="phw-brand-buttons" role="group" aria-label={$t('frameleaf_photography_watermark_quick')}>

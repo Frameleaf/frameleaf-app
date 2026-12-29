@@ -11,7 +11,7 @@
     readPrintBack,
     setPrintBack,
   } from '$lib/services/print-back.service.svelte';
-  import { getAssetMediaUrl } from '$lib/utils';
+  import { getAssetMediaUrl, writeToClipboard } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { AssetMediaSize, type AssetResponseDto, type PrintBackResponseDto } from '@frameleaf/sdk';
   import { Button, toastManager } from '@frameleaf/ui';
@@ -54,7 +54,7 @@
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(info?.text ?? '');
+      await writeToClipboard(info?.text ?? '');
       toastManager.primary($t('frameleaf_documents_copied'));
     } catch {
       toastManager.info($t('frameleaf_documents_copy_fallback'));

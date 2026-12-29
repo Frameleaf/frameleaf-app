@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { appOrigin } from '$lib/utils/base-path';
   /**
    * Clients › Studio › Publishing (approved design, 2026-11-04, `PhotographyWorkspace.jsx` `publishing`;
@@ -122,6 +124,8 @@
   onDestroy(() => {
     disposed = true;
   });
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 </script>
 
 <div class="phw-publishing" aria-busy={busy}>
@@ -151,8 +155,8 @@
         <div>
           <h2 id="phw-publishing-heading">
             {mode === 'cloud'
-              ? $t('frameleaf_photography_publishing_managed')
-              : $t('frameleaf_photography_publishing_space')}
+              ? heading('frameleaf_photography_publishing_managed')
+              : heading('frameleaf_photography_publishing_space')}
           </h2>
           <p>
             {mode === 'cloud'
@@ -239,7 +243,7 @@
 
     <aside class="phw-privacy">
       <Icon icon={mdiShieldCheckOutline} size="30" aria-hidden />
-      <h2>{$t('frameleaf_photography_publishing_local_title')}</h2>
+      <h2>{heading('frameleaf_photography_publishing_local_title')}</h2>
       <p>{$t('frameleaf_photography_publishing_local_body')}</p>
       <ul>
         <li>{$t('frameleaf_photography_publishing_local_originals')}</li>

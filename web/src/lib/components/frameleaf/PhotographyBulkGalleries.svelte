@@ -8,6 +8,7 @@
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import { parseBulkClients } from '$lib/frameleaf/photography/bulk';
   import { photographyBulkRequest } from '$lib/frameleaf/photography/workflow-api';
+  import { writeToClipboard } from '$lib/utils';
 
   let {
     open = $bindable(),
@@ -138,7 +139,7 @@
 
   async function copy(value: string) {
     try {
-      await navigator.clipboard.writeText(value);
+      await writeToClipboard(value);
       copyFailed = false;
     } catch {
       copyFailed = true;

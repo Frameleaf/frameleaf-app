@@ -1,9 +1,11 @@
 import { toastManager } from '@frameleaf/ui';
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { addMessages } from 'svelte-i18n';
 import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -33,7 +35,7 @@ vi.mock('$lib/components/frameleaf/PhotographyWorkspace.svelte', () => ({
   },
 }));
 
-const data = { meta: { title: 'Clients' } } as unknown as PageData;
+const data = { meta: { title: 'Clients' }, place: { section: 'shoots' } } as unknown as PageData;
 const withClients = (enabled: boolean) => preferencesFactory.build({ clients: { enabled } });
 
 describe('Clients page (opt-in, owner October 28)', () => {
@@ -86,7 +88,7 @@ describe('Clients page (opt-in, owner October 28)', () => {
 
   it('opens the page a notification names while Clients is already on screen (FL-2116)', async () => {
     authManager.setPreferences(withClients(true));
-    render(PhotographyPage, { data: { ...data, section: 'inquiries' } as PageData });
+    render(PhotographyPage, { data: { ...data, place: { section: 'inquiries' } } as PageData });
     app.afterNavigate?.({ from: null, to: { route: { id: '/(user)/photography' } } });
     expect(app.mounts).toBe(1);
     // the same address again, after moving to another page of the workspace
@@ -96,6 +98,22 @@ describe('Clients page (opt-in, owner October 28)', () => {
     });
     await waitFor(() => expect(app.mounts).toBe(2));
     expect(app.workspace?.initialSection).toBe('inquiries');
+  });
+
+  it('follows the address in 2.0 instead of starting again, unless it is the same address', async () => {
+    authManager.setPreferences(withClients(true));
+    const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    render(PhotographyPage, { data });
+    const at = (query: string) => ({
+      route: { id: '/(user)/photography' },
+      url: new URL(`http://localhost/photography${query}`),
+    });
+    app.afterNavigate?.({ from: at(''), to: at('?shoot=a') });
+    await tick();
+    expect(app.mounts).toBe(1);
+    app.afterNavigate?.({ from: at('?shoot=a'), to: at('?shoot=a') });
+    await waitFor(() => expect(app.mounts).toBe(2));
+    isV2.mockRestore();
   });
 
   it('removes Clients from the top bar: preference off, back to Library, and says what was kept', async () => {

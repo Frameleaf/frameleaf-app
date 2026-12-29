@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { withBase } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
@@ -241,6 +243,8 @@
     }
   }
   const editable = (invoice: PhotographyInvoiceDto) => ['draft', 'sent'].includes(invoice.status) && invoice.paid === 0;
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 </script>
 
 <section class="invoices" aria-busy={busy}>
@@ -261,7 +265,7 @@
     />
   {:else if data}
     <div class="heading">
-      <h2>{$t('frameleaf_clients_invoice_title')}</h2>
+      <h2>{heading('frameleaf_clients_invoice_title')}</h2>
       <Button variant="primary" disabled={busy} onclick={() => open()}>{$t('frameleaf_clients_invoice_new')}</Button>
     </div>
     <ul class="list">
@@ -355,7 +359,7 @@
         >
       </div>
       <div class="heading">
-        <h3>{$t('frameleaf_clients_invoice_lines')}</h3>
+        <h3>{heading('frameleaf_clients_invoice_lines')}</h3>
         <Button
           onclick={() => {
             draft!.lines.push({ description: '', quantity: '1', price: '' });
@@ -397,7 +401,7 @@
           >
         </div>
       {/each}
-      <h3>{$t('frameleaf_clients_invoice_schedule')}</h3>
+      <h3>{heading('frameleaf_clients_invoice_schedule')}</h3>
       <div class="fields">
         <label
           >{$t('frameleaf_clients_invoice_tax')}<input
