@@ -26,7 +26,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiClose } from '@mdi/js';
   import type { Translations } from 'svelte-i18n';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     open = $bindable(false),

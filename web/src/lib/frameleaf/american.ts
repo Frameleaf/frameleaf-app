@@ -1,22 +1,10 @@
 import { locale, t as translate } from 'svelte-i18n';
 import { derived } from 'svelte/store';
 import { look } from '$lib/frameleaf/look.svelte';
+import { american } from '$lib/frameleaf/studio/american-words';
 
-const WORDS: readonly [RegExp, string][] = [
-  [/(c)olour/gi, 'olor'],
-  [/(f)avourit/gi, 'avorit'],
-  [/(c)ancelled/gi, 'anceled'],
-  [/\b(c)entre\b/gi, 'enter'],
-  [/\b(g)rey\b/gi, 'ray'],
-];
 /** What somebody agrees to or confirms is recorded, so it stays word for word as it was written. */
 const AGREED = /(^|[._])(consent|terms|legal|confirm)/;
-const american = (text: string) => {
-  for (const [british, word] of WORDS) {
-    text = text.replace(british, (_, first: string) => first + word);
-  }
-  return text;
-};
 
 /**
  * `t`, spelled the American way in Frameleaf 2.0 (owner, 2026-12-27), for the pages whose words came from the classic

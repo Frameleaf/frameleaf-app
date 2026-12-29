@@ -48,6 +48,15 @@ export function openTool(tool: ProTool): void {
   opening = false
 }
 
+/** The preview needs its room: on a tablet either the media or the panel is open. */
+const ROOMY = 1100
+
+function makeRoom(panelFirst: boolean): void {
+  const { leftSidebarOpen, rightSidebarOpen } = useEditorStore.getState()
+  if (window.innerWidth >= ROOMY || !leftSidebarOpen || !rightSidebarOpen) return
+  useEditorStore.setState(panelFirst ? { leftSidebarOpen: false } : { rightSidebarOpen: false })
+}
+
 /** Follow the selection and the editor's own moves, until the returned function is called. */
 export function followSelection(): () => void {
   // The bin keeps its media: captions and the transcript have their tools now.
@@ -56,6 +65,9 @@ export function followSelection(): () => void {
   }
   settle(useEditorStore.getState())
   if (useEditorStore.getState().workspace === 'audio') useEditorStore.setState({ clipInspectorTab: 'audio' })
+  makeRoom(false)
+  const resized = () => makeRoom(false)
+  window.addEventListener('resize', resized)
   const offSelection = useSelectionStore.subscribe((state, before) => {
     const same =
       state.selectedItemIds === before.selectedItemIds &&
@@ -70,6 +82,7 @@ export function followSelection(): () => void {
     if (next !== tool) openTool(next)
   })
   const offEditor = useEditorStore.subscribe((state, before) => {
+    if (state.leftSidebarOpen && state.rightSidebarOpen) makeRoom(before.leftSidebarOpen)
     // The editor moved by itself, as ⌥1 does: show that tool, not the tab the inspector was left on.
     if (state.workspace !== before.workspace && !opening) {
       const { rightSidebarOpen, clipInspectorTab, workspace } = state
@@ -81,6 +94,7 @@ export function followSelection(): () => void {
     settle(state)
   })
   return () => {
+    window.removeEventListener('resize', resized)
     offSelection()
     offEditor()
   }

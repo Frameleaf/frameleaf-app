@@ -159,6 +159,9 @@
   button:disabled {
     opacity: 0.4;
   }
+  .fl-studio-tools {
+    white-space: nowrap;
+  }
   .fl-studio-project {
     gap: var(--fl-space-1);
   }
@@ -214,6 +217,20 @@
     .fl-studio-header
     :is(.fl-studio-save:is([data-state='saved'], [data-state='unsaved']), .fl-studio-editor-as) {
     display: none;
+  }
+}
+/* A tablet held upright: the project's name keeps its room, and the buttons beside it their icons. */
+@media (max-width: 1000px) {
+  :root[data-look='2'] .fl-studio-header :is(.fl-studio-label, button:not(.primary) .fl-studio-word) {
+    display: none;
+  }
+  :root[data-look='2'] .fl-studio-header:has(.fl-studio-job) {
+    .fl2-switch {
+      width: 172px;
+    }
+    .fl-studio-undo {
+      gap: 0;
+    }
   }
 }
 @media (max-width: 820px), (max-height: 500px) {

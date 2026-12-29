@@ -9,7 +9,7 @@ import { SHELL_STRINGS } from '@frameleaf/host/shell-strings'
 import { TIMELINE_STRINGS } from '@frameleaf/host/timeline-strings'
 import { BIN_STRINGS } from '@frameleaf/host/bin-strings'
 import { DIALOG_STRINGS } from '@frameleaf/host/dialog-strings'
-import { applyHostEngineStrings } from '../src/host-engine-strings'
+import { applyHostEngineStrings, spellAmerican } from '../src/host-engine-strings'
 
 describe('FL-450 host-translated engine messages', () => {
   it("the engine's locked-track refusal has its own English until the host sends a translation", async () => {
@@ -131,5 +131,15 @@ describe('FL-450 host-translated engine messages', () => {
   it('FL-1822: every dialog string names an engine key that has English', async () => {
     await changeAppLanguage('en')
     for (const entry of Object.values(DIALOG_STRINGS)) expect(i18n.t(entry.engine), entry.engine).not.toBe(entry.engine)
+  })
+
+  it('FL-2496: 2.0 spells the editor the American way, and nothing else changes', async () => {
+    await changeAppLanguage('en')
+    const read = () => JSON.stringify(i18n.getResourceBundle('en', 'translation'))
+    const before = read()
+    expect(before).toMatch(/Match colour/)
+    spellAmerican(i18n)
+    expect(read()).not.toMatch(/(?<=": ?"[^"]*)([Cc]olour|tabilis|\b[Cc]entre)/)
+    expect(Object.keys(JSON.parse(read()))).toEqual(Object.keys(JSON.parse(before)))
   })
 })

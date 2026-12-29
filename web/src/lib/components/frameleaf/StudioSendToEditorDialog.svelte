@@ -26,7 +26,8 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertOutline, mdiCheckCircleOutline, mdiDownload } from '@mdi/js';
-  import { locale, t, type Translations } from 'svelte-i18n';
+  import { locale, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     open = $bindable(false),

@@ -6,6 +6,7 @@
  * understand, the host sends its translation in `context.strings`, and this writes it over the
  * engine's key in the engine's current language, after each language change.
  */
+import { american } from '@frameleaf/host/american-words'
 import type { StudioHostContext } from '@frameleaf/host/host-contract'
 import {
   TRANSCRIPT_ENGINE_STRINGS,
@@ -45,6 +46,7 @@ type EngineI18n = {
   readonly language?: string
   readonly resolvedLanguage?: string
   addResource: (language: string, namespace: string, key: string, value: string) => unknown
+  getResourceBundle: (language: string, namespace: string) => unknown
 }
 
 /** Host string → engine translation key. */
@@ -109,4 +111,16 @@ export function applyHostEngineStrings(i18n: EngineI18n, strings: StudioHostCont
     const value = strings[name]
     if (value) i18n.addResource(language, 'translation', key, value)
   }
+}
+
+/** 2.0 spells the editor's own English the American way (FL-2496); the classic look keeps it as it was. */
+export function spellAmerican(i18n: EngineI18n): void {
+  const walk = (texts: object, path: string) => {
+    for (const [key, text] of Object.entries(texts)) {
+      if (text && typeof text === 'object') walk(text, `${path}${key}.`)
+      else if (typeof text === 'string' && american(text) !== text)
+        i18n.addResource('en', 'translation', path + key, american(text))
+    }
+  }
+  walk((i18n.getResourceBundle('en', 'translation') as object | undefined) ?? {}, '')
 }

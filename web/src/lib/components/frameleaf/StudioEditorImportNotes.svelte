@@ -14,7 +14,8 @@
   import { getStudioEditorImportNotes, type StudioEditorImportProjectNotesDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiClose, mdiFileImportOutline } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { projectId, onGo }: { projectId: string; onGo: (seconds: number) => void } = $props();
 

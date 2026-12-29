@@ -208,6 +208,12 @@ body:has(.fl-pro) {
   flex: 1;
   min-width: 0;
 }
+/* The film's length gives way to the controls; it is in the Duration section too. */
+@container (max-width: 430px) {
+  .fl-pro-stage .\@container > div:first-child button > span ~ span {
+    display: none;
+  }
+}
 .fl-pro-back {
   position: absolute;
   top: 8px;
@@ -281,6 +287,15 @@ body:has(.fl-pro) {
   .fl-pro-timeline .timeline-bg > .flex-1 ~ * ~ * ~ * {
     grid-row: 6;
   }
+}
+
+/* A toolbar longer than its room fades at the end, where it scrolls on. */
+.fl-pro-timeline [role='toolbar'] > .overflow-x-auto {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+  scrollbar-width: none;
+}
+.fl-pro-timeline [role='toolbar'] > .overflow-x-auto > * {
+  padding-inline-end: 24px;
 }
 
 /* Track heads: an ordinary button shows on pointing at its track, on focus and on touch. One that says
