@@ -8,6 +8,7 @@
     type AssetResponseDto,
     type MetadataSearchDto,
     type SmartSearchDto,
+    SearchMatchKind,
   } from '@frameleaf/sdk';
   import { Icon, Theme as UiTheme, themeManager } from '@frameleaf/ui';
   import { mdiContentSaveOutline, mdiImageSearchOutline, mdiMagnify } from '@mdi/js';
@@ -27,6 +28,7 @@
     structuredSearchRequest,
     toSearchDto,
     withoutDiscoveryFilter,
+    type DiscoveryFilterSection,
     type DiscoveryQuery,
   } from '$lib/components/discovery/query';
   import AssistantModeSwitch from '$lib/components/frameleaf/AssistantModeSwitch.svelte';
@@ -65,6 +67,8 @@
   import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import { LibrarySearchSession, type LibrarySearchQuery } from '$lib/frameleaf/library-search-session.svelte';
   import type { LibrarySort } from '$lib/frameleaf/library-session';
+  import Portal from '$lib/elements/Portal.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import type { SearchAskProblem } from '$lib/frameleaf/search-ask';
   import {
@@ -79,8 +83,11 @@
     type SearchContextKey,
   } from '$lib/frameleaf/search-chips';
   import type { describeFilterChips } from '$lib/frameleaf/search-filter-chips';
-  import { readAllText, withArchivePreference } from '$lib/frameleaf/search-palette';
+  import { isSmartBody, paletteSearchBody, readAllText, withArchivePreference } from '$lib/frameleaf/search-palette';
   import { searchSplit } from '$lib/frameleaf/search-results';
+  import { everywhereTerms, matchReason } from '$lib/frameleaf/search-everywhere';
+  import { loadPaletteCount, type PaletteCount } from '$lib/frameleaf/search-options';
+  import { foundInOf } from '$lib/frameleaf/search-picks';
   import { requestFilterPanel, SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -180,7 +187,10 @@
   const discovery = $derived<DiscoveryQuery | undefined>(
     parsedLocation.kind === 'discovery' && !isEmptyDiscoverySearch(parsedLocation.query)
       ? parsedLocation.query
-      : undefined,
+      : // 2.0 shows an older link's search as labels too, unless a part of it cannot be one.
+        look.isV2 && parsedLocation.kind === 'legacy' && parsedLocation.migration.unsupported.length === 0
+        ? parsedLocation.migration.query
+        : undefined,
   );
   const terms = $derived<CombinedSearchTerms>(
     discovery
@@ -239,7 +249,13 @@
   );
   const includeArchivedPref = $derived(authManager.authenticated && authManager.preferences.search?.includeArchived);
 
+  /** 2.0 looks for words everywhere, or in the one place Found In names (FL-2484). */
+  const everywhere = $derived(look.isV2 && discovery ? everywhereTerms(discovery, !!includeArchivedPref) : null);
+
   const currentSearchSpec = $derived.by((): LibrarySearchQuery | null => {
+    if (everywhere) {
+      return { kind: 'everywhere', terms: everywhere };
+    }
     if (discovery?.mode === 'speech') {
       return null;
     }
@@ -350,11 +366,13 @@
 
   // FL-2283: "Moments in your videos" keeps to the same filter the grid is searched with
   const videoHitsFilter = $derived(
-    currentSearchSpec && (currentSearchSpec.kind === 'smart' || currentSearchSpec.kind === 'metadata')
-      ? currentSearchSpec.terms.filter
-      : undefined,
+    currentSearchSpec && 'terms' in currentSearchSpec ? currentSearchSpec.terms.filter : undefined,
   );
 
+  /** Moments are found by what they show or what is said in them, so looking in any other one place leaves them out. */
+  const momentsWanted = $derived(
+    !everywhere || !discovery || ['all', SearchMatchKind.Shows, SearchMatchKind.Spoken].includes(foundInOf(discovery)),
+  );
   const singlePersonVideoFilter = $derived.by(() => {
     const ids = extractTargetEntityIds(terms, 'personIds');
     return ids.length === 1 ? ids[0] : null;
@@ -577,8 +595,63 @@
         : typedKeys(terms).filter((key) => key !== 'filter' && key !== 'query').length),
   );
 
-  const isRelevanceRanked = $derived(currentSearchSpec?.kind === 'smart');
-  const isListView = $derived(librarySession.layout !== 'timeline' && librarySession.state.view === 'list');
+  const isRelevanceRanked = $derived(currentSearchSpec?.kind === 'smart' || !!everywhere);
+  /** 2.0's own head over the results; a search it cannot show as labels keeps the classic one. */
+  const look2 = $derived(discovery ? look.shell : undefined);
+  const everyday = $derived(!!look2 && !look.isAdvanced);
+  const isListView = $derived(
+    (everyday || librarySession.layout !== 'timeline') && librarySession.state.view === 'list',
+  );
+  let picking = $state(false);
+  let filterSection = $state<DiscoveryFilterSection>();
+  let filterOnlyCount = $state.raw<PaletteCount | null>(null);
+
+  // How many match, before every page of them is loaded.
+  $effect(() => {
+    filterOnlyCount = null;
+    if (!look.isV2 || !discovery || everywhere || discovery.mode === 'speech') {
+      return;
+    }
+    const body = paletteSearchBody(discovery, !!includeArchivedPref);
+    const controller = new AbortController();
+    loadPaletteCount(body, visualSearchActive && isSmartBody(body), controller.signal)
+      .then((count) => !controller.signal.aborted && (filterOnlyCount = count))
+      .catch(() => {
+        // The results say how many are loaded instead.
+      });
+    return () => controller.abort();
+  });
+  const look2Count = $derived<PaletteCount | null>(
+    everywhere
+      ? session.count === null
+        ? null
+        : { total: session.count, capped: session.countCapped }
+      : (filterOnlyCount ??
+          (moreResultsAvailable || loading || initialLoadFailed ? null : { total: assets.length, capped: false })),
+  );
+
+  const openQuery = (query: DiscoveryQuery, replaceState = false) => {
+    librarySession.clearSelection();
+    if (isEmptyDiscoverySearch(query)) {
+      resetToLibrary();
+      return;
+    }
+    void goto(discoveryUrl(query), { replaceState, reset: false });
+  };
+  const chooseLayout = (layout: typeof librarySession.layout | 'list') => {
+    if (layout === 'list' || everyday) {
+      if (everyday) {
+        librarySession.patchView({ view: layout === 'list' ? 'list' : 'grid' });
+      } else {
+        switchViewMode('list');
+      }
+      return;
+    }
+    librarySession.patchView({ view: 'grid' });
+    showLibraryLayout(librarySession, layout);
+  };
+  const reasonFor = (id: string) =>
+    discovery ? matchReason($t, session.matches.get(id) ?? [], foundInOf(discovery)) : '';
 
   function switchViewMode(view: 'grid' | 'list') {
     if (view === 'list' && librarySession.layout === 'timeline') {
@@ -598,7 +671,12 @@
   });
 
   const inspectorShown = $derived(
-    inspectorSupported && inspectorVisible && hasStructuredOrLegacyQuery && timelineItems.length > 0,
+    inspectorSupported &&
+      !everyday &&
+      !filterSection &&
+      inspectorVisible &&
+      hasStructuredOrLegacyQuery &&
+      timelineItems.length > 0,
   );
 
   const activeInspectorAsset = $derived.by(() => {
@@ -674,6 +752,9 @@
     if (session.textFallback || allTextSearchWords) {
       return $t('frameleaf_search_empty_all_text', { values: { query: headingQuery } });
     }
+    if (everywhere) {
+      return '';
+    }
     if (isRelevanceRanked) {
       return $t('frameleaf_search_empty_meaning', { values: { query: headingQuery } });
     }
@@ -695,11 +776,11 @@
   const combinedEmptyMessage = $derived([emptyScopeSentence, emptySuggestionSentence].filter(Boolean).join(' '));
 
   const visualSearchOffHint = $derived(
-    Boolean(headingQuery) && !visualSearchActive && !session.textFallback && discovery?.mode !== 'speech',
+    !look2 && Boolean(headingQuery) && !visualSearchActive && !session.textFallback && discovery?.mode !== 'speech',
   );
 
   const videoMomentsPending = $derived(
-    videoMomentCount === undefined && typeof terms.query === 'string' && Boolean(terms.query.trim()),
+    momentsWanted && videoMomentCount === undefined && typeof terms.query === 'string' && Boolean(terms.query.trim()),
   );
 
   const clearAllAction = $derived({ label: $t('frameleaf_library_empty_filtered_clear'), onClick: resetToLibrary });
@@ -922,6 +1003,11 @@
   <LibraryLayoutSwitch session={librarySession} />
 {/snippet}
 
+{#snippet whyFound(asset: TimelineAsset)}
+  {@const reason = reasonFor(asset.id)}
+  {#if reason}<span class="fl2-why" title={reason} data-testid="search-reason">{reason}</span>{/if}
+{/snippet}
+
 {#snippet partialCountBadge()}
   <p class="search-count" role="status">
     {$t('frameleaf_search_results_count', { values: { count: assets.length, more: 'yes' } })}
@@ -929,8 +1015,42 @@
 {/snippet}
 
 <UserPageLayout use={[trackScrollPosition]}>
-  <div class="search-page" bind:clientWidth={viewportWidth}>
-    {#if hasStructuredOrLegacyQuery}
+  <div
+    class="search-page"
+    class:fl2-search-page={look2}
+    class:has-filters={look2 && filterSection}
+    bind:clientWidth={viewportWidth}
+  >
+    {#if look2 && discovery}
+      <look2.SearchHead
+        query={discovery}
+        {everyday}
+        words={!!everywhere}
+        kinds={session.kinds}
+        count={look2Count}
+        loaded={discovery.mode === 'speech' ? 0 : timelineItems.length}
+        sorts={isRelevanceRanked || discovery.mode === 'speech' ? undefined : SUPPORTED_SORTS}
+        sort={activeSort}
+        onSort={(sort) => librarySession.patchView({ sort })}
+        layout={isListView ? 'list' : librarySession.layout}
+        onLayout={chooseLayout}
+        selecting={picking}
+        onSelecting={(on) => {
+          picking = on;
+          if (!on) {
+            librarySession.clearSelection();
+          }
+        }}
+        onSelectAll={selectLoadedResults}
+        onSlideshow={() => handlePromiseError(launchSlideshow())}
+        inspector={inspectorSupported ? inspectorVisible : undefined}
+        onInspector={() => (inspectorVisible = !inspectorVisible)}
+        onSave={discovery.mode === 'speech' ? undefined : () => (saveDialogOpen = true)}
+        filtersOpen={!!filterSection}
+        onFilters={(section) => (filterSection = section ?? (filterSection ? undefined : 'people'))}
+        onQuery={(query) => openQuery(query)}
+      />
+    {:else if hasStructuredOrLegacyQuery}
       <header class="search-head">
         {#if headingQuery}
           <h1 class="search-title">{$t('frameleaf_search_results_for', { values: { query: headingQuery } })}</h1>
@@ -1086,7 +1206,7 @@
         <SearchByTextNotice />
       {/if}
 
-      {#if typeof terms.query === 'string' && terms.query.trim()}
+      {#if momentsWanted && typeof terms.query === 'string' && terms.query.trim()}
         <VideoMomentResults
           query={terms.query}
           filter={videoHitsFilter}
@@ -1095,7 +1215,7 @@
         />
       {/if}
 
-      {#if featureFlagsManager.value.videoUnderstanding && (singlePersonVideoFilter || (typeof terms.query === 'string' && terms.query.trim()))}
+      {#if momentsWanted && featureFlagsManager.value.videoUnderstanding && (singlePersonVideoFilter || (typeof terms.query === 'string' && terms.query.trim()))}
         <SearchVideoHits
           query={typeof terms.query === 'string' ? terms.query : ''}
           personId={singlePersonVideoFilter}
@@ -1161,7 +1281,9 @@
                     { assets: relevanceSplit.rest, header: looserMatchHeader },
                   ]
                 : undefined}
-              layout={isListView ? 'list' : undefined}
+              layout={isListView ? 'list' : everyday ? 'timeline' : undefined}
+              tileOverlay={everywhere ? whyFound : undefined}
+              selectionMode={everyday && picking}
               downloadFileName={archiveFilename}
               onEndReached={() => void loadNextPage()}
               onRemoved={handleAssetsRemoved}
@@ -1237,7 +1359,7 @@
         </div>
       {/if}
 
-      {#if loading && hasStructuredOrLegacyQuery && assets.length === 0}
+      {#if loading && hasStructuredOrLegacyQuery && assets.length === 0 && discovery?.mode !== 'speech'}
         <div class="frameleaf search-skeleton" data-theme={activeTheme} aria-busy="true">
           <span class="sr-only">{$t('loading')}</span>
           {#each LOADING_TILE_SLOTS as slot (slot)}
@@ -1264,6 +1386,30 @@
     </div>
   {/if}
 </UserPageLayout>
+
+{#if look2 && discovery && filterSection}
+  {#await import('$lib/components/frameleaf/LibraryFilterPanel.svelte') then { default: LibraryFilterPanel }}
+    <Portal>
+      <div class="frameleaf fl2-filter-dock" data-theme={activeTheme}>
+        <LibraryFilterPanel
+          query={discovery}
+          countQuery={discovery}
+          counted={!everywhere}
+          results
+          section={filterSection}
+          matchingLabel={look2Count
+            ? $t('frameleaf_search_results_count', {
+                values: { count: look2Count.total, more: look2Count.capped ? 'yes' : 'no' },
+              })
+            : undefined}
+          count={look2Count?.total ?? null}
+          onChange={(query) => openQuery(query, true)}
+          onClose={() => (filterSection = undefined)}
+        />
+      </div>
+    </Portal>
+  {/await}
+{/if}
 
 {#if actionsSheetOpen}
   <div class="frameleaf search-dialogs" data-theme={activeTheme}>
@@ -1328,7 +1474,12 @@
 
 {#if discovery}
   <div class="frameleaf search-dialogs" data-theme={activeTheme}>
-    <SearchSaveDialog bind:open={saveDialogOpen} query={discovery} defaultName={discovery.text.trim()} />
+    <SearchSaveDialog
+      bind:open={saveDialogOpen}
+      query={discovery}
+      defaultName={discovery.text.trim()}
+      results={look.isV2}
+    />
   </div>
 {/if}
 

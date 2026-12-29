@@ -24,11 +24,14 @@
     color,
     onChange,
     onCancel,
+    live = false,
   }: {
     color?: ColorCondition;
     onChange: (color: ColorCondition | undefined) => void;
     /** Called after Cancel restores the draft, so a popover host can close. */
     onCancel?: () => void;
+    /** Each choice applies at once, for a panel where every other one does (2.0's All Filters). */
+    live?: boolean;
   } = $props();
 
   const id = $props.id();
@@ -70,6 +73,11 @@
       onChange(colorFilterFrom({ hex: normalized, tolerance, mainOnly }));
     }
   };
+  const chosen = () => {
+    if (live) {
+      show();
+    }
+  };
 </script>
 
 <fieldset class="fl-color-filter">
@@ -85,8 +93,13 @@
         title={name}
         aria-pressed={valid && normalized.toLowerCase() === preset.hex}
         onclick={() => {
+          if (live && hex === preset.hex) {
+            onChange(undefined);
+            return;
+          }
           hex = preset.hex;
           touched = false;
+          chosen();
         }}
       ></button>
     {/each}
@@ -100,6 +113,7 @@
         hex = event.currentTarget.value;
         touched = false;
       }}
+      onchange={chosen}
     />
     <label>
       <span>{$t('frameleaf_color_hex')}</span>
@@ -112,7 +126,10 @@
         autocomplete="off"
         aria-invalid={invalid}
         aria-describedby={invalid ? `${id}-error` : undefined}
-        onchange={() => (touched = true)}
+        onchange={() => {
+          touched = true;
+          chosen();
+        }}
         onkeydown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault();
@@ -132,18 +149,19 @@
       const next = COLOR_CLOSENESS.find((option) => option.value === value);
       if (next) {
         tolerance = next.value;
+        chosen();
       }
     }}
   />
   <label class="fl-color-check">
-    <input type="checkbox" bind:checked={mainOnly} />
+    <input type="checkbox" bind:checked={mainOnly} onchange={chosen} />
     <span>{$t('frameleaf_boards_colour_main_only')}</span>
   </label>
   <p class="fl-color-note">{$t('frameleaf_boards_colour_video_note')}</p>
-  {#if color || drafting}
+  {#if color || (drafting && !live)}
     <div class="fl-color-actions">
       {#if color}<Button variant="quiet" onclick={() => onChange(undefined)}>{$t('frameleaf_color_clear')}</Button>{/if}
-      {#if drafting}
+      {#if drafting && !live}
         <Button
           onclick={() => {
             reset();

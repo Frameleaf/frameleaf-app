@@ -70,6 +70,7 @@ import {
 } from 'src/utils/household-manifest.js';
 import { HOUSEHOLD_MAX_ORIGINAL_BYTES } from 'src/utils/household-protocol.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { SPOKEN_WORDS_WORK } from 'src/utils/overnight.js';
 
 type Link = Selectable<HouseholdLinkTable>;
 type Pull = {
@@ -247,7 +248,10 @@ export class HouseholdReceiveService {
   }
 
   async run() {
-    const quiet = (await this.jobs.getQueueHolds()).some(({ closedUntil }) => !!closedUntil);
+    // finding spoken words has quiet hours of its own row (FL-2491); shares do not wait for it
+    const quiet = (await this.jobs.getQueueHolds()).some(
+      ({ name, closedUntil }) => name !== SPOKEN_WORDS_WORK && !!closedUntil,
+    );
     // Each household runs on its own, so one that trickles a download cannot hold up the others.
     // ponytail: at most 10 links run at once (Cloud's cap); a share within a link still waits its turn.
     await Promise.all((await this.links.getAll()).map((link) => this.runLink(link, quiet)));

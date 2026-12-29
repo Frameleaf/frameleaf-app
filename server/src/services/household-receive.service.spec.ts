@@ -1336,6 +1336,16 @@ describe(HouseholdReceiveService.name, () => {
       expect(copies()).toHaveLength(1);
     });
 
+    it('does not wait for the quiet hours of finding spoken words (FL-2491)', async () => {
+      addItem({ originalFileName: 'a.jpg' });
+      await accept();
+      receiver.jobs.getQueueHolds.mockResolvedValue([
+        { name: 'spokenWords', closedUntil: new Date(Date.now() + 60_000) },
+      ]);
+      await receiver.service.run();
+      expect(copies()).toHaveLength(1);
+    });
+
     it('T19: the service has no call that deletes or trashes media', () => {
       const source = readFileSync(join(import.meta.dirname, 'household-receive.service.ts'), 'utf8');
       expect(source).not.toMatch(/assets\.(remove|delete|updateAll|trash)|trashRepository|AssetDelete|AssetTrash/);

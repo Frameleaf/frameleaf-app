@@ -16,6 +16,7 @@
   import Portal from '$lib/elements/Portal.svelte';
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { personTimelineOptions } from '$lib/frameleaf/person-timeline';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -53,6 +54,32 @@
   const timelineQueryOptions = $derived(
     personTimelineOptions(data.person.id, authManager.authenticated && authManager.preferences.people.includeArchived),
   );
+
+  // Frameleaf 2.0 shows one part of the page at a time; the classic page shows them all above the photos.
+  let tab = $state('photos');
+  const relatives = $derived(
+    person.relationships
+      ? person.relationships.parents.length +
+          person.relationships.children.length +
+          person.relationships.partners.length +
+          person.relationships.siblings.length
+      : 0,
+  );
+  const tabs = $derived([
+    { id: 'photos', label: $t('photos') },
+    ...(featureFlagsManager.value.videoUnderstanding
+      ? [{ id: 'videos', label: $t('frameleaf_people_tab_videos') }]
+      : []),
+    { id: 'family', label: $t('frameleaf_people_family'), count: relatives },
+    { id: 'about', label: $t('about') },
+  ]);
+  // Another person starts at their photos, and a photo opens over the photos. The same person read again (a face
+  // moved, a photo archived) stays on the tab, with what is being typed there.
+  const place = $derived(`${data.person.id}:${page.params.assetId ?? ''}`);
+  $effect(() => {
+    void place;
+    tab = 'photos';
+  });
 
   const refreshStats = async () => {
     await invalidateAll();
@@ -132,50 +159,97 @@
   onAssetsUnarchive={refreshStats}
 />
 
+{#snippet hero(token: typeof viewToken)}
+  <PersonHero
+    {person}
+    {statistics}
+    onBack={() => goto(returnRoute)}
+    onPersonChange={(updated) => (person = updated)}
+    onMergedAway={(target) => goto(Route.viewPerson(target), { replaceState: true })}
+    onFacesChanged={() => handleFacesChanged(token)}
+    onOpenAsset={(assetId) => void navigate({ targetRoute: 'current', assetId })}
+    onOpenRecognitionGroups={() => goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }))}
+  />
+{/snippet}
+
+{#snippet about()}
+  <PersonAbout {person} onPersonChange={(updated) => (person = updated)} />
+{/snippet}
+
+{#snippet videos()}
+  {#if featureFlagsManager.value.videoUnderstanding}
+    {#await import('$lib/components/frameleaf/video-understanding/PersonInVideos.svelte') then { default: PersonInVideos }}
+      <PersonInVideos {person} />
+    {/await}
+  {/if}
+{/snippet}
+
+{#snippet tabRow()}
+  {#await import('$lib/components/frameleaf/look2/PersonTabs.svelte') then { default: PersonTabs }}
+    <PersonTabs {tabs} bind:tab panel={tab === 'photos' ? undefined : 'fl2-tabpanel'} />
+  {/await}
+{/snippet}
+
 <UserPageLayout scrollbar={false} use={[[scrollMemoryClearer, { routeStartsWith: Route.people() }]]}>
-  {#key `${person.id}:${timelineEpoch}`}
-    {@const currentToken = viewToken}
-    <LibraryView
-      enableRouting
-      selectAll="loaded"
-      bind:timelineManager
-      options={timelineQueryOptions}
-      destination={{ kind: 'person', id: person.id }}
-      downloadFileName={namedArchiveName(person.name, $t('frameleaf_archive_name_person'))}
-      onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
-      onShortcut={(shortcut) => {
-        if (shortcut.id === 'close') {
-          void handleCloseShortcut();
-        }
-      }}
-    >
-      <PersonHero
-        {person}
-        {statistics}
-        onBack={() => goto(returnRoute)}
-        onPersonChange={(updated) => (person = updated)}
-        onMergedAway={(target) => goto(Route.viewPerson(target), { replaceState: true })}
-        onFacesChanged={() => handleFacesChanged(currentToken)}
-        onOpenAsset={(assetId) => void navigate({ targetRoute: 'current', assetId })}
-        onOpenRecognitionGroups={() => goto(Route.userSettings({ isOpen: OpenQueryParam.SHARING }))}
-      />
-      <PersonAbout {person} onPersonChange={(updated) => (person = updated)} />
+  {#if look.isV2 && tab !== 'photos'}
+    <div class="fl2-person">
+      {#key person.id}
+        {@const currentToken = viewToken}
+        {@render hero(currentToken)}
+      {/key}
+      {@render tabRow()}
+      <div class="fl2-pp-panel" id="fl2-tabpanel" role="tabpanel" aria-labelledby="fl2-tab-{tab}">
+        {#if tab === 'videos'}
+          {@render videos()}
+        {:else if tab === 'family'}
+          <FamilySection
+            {person}
+            onFamilyRead={(id, relationships) => {
+              // the tabs draw this section anew, from the page's person
+              if (id === person.id) {
+                person = { ...person, relationships };
+              }
+            }}
+          />
+        {:else}
+          {@render about()}
+        {/if}
+      </div>
+    </div>
+  {:else}
+    {#key `${person.id}:${timelineEpoch}`}
+      {@const currentToken = viewToken}
+      <LibraryView
+        enableRouting
+        selectAll="loaded"
+        bind:timelineManager
+        options={timelineQueryOptions}
+        destination={{ kind: 'person', id: person.id }}
+        downloadFileName={namedArchiveName(person.name, $t('frameleaf_archive_name_person'))}
+        onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+        onShortcut={(shortcut) => {
+          if (shortcut.id === 'close') {
+            void handleCloseShortcut();
+          }
+        }}
+      >
+        {@render hero(currentToken)}
+        {#if look.isV2}
+          {@render tabRow()}
+        {:else}
+          {@render about()}
+          {@render videos()}
+          <FamilySection {person} />
+        {/if}
 
-      {#if featureFlagsManager.value.videoUnderstanding}
-        {#await import('$lib/components/frameleaf/video-understanding/PersonInVideos.svelte') then { default: PersonInVideos }}
-          <PersonInVideos {person} />
-        {/await}
-      {/if}
-
-      <FamilySection {person} />
-
-      {#snippet viewer()}
-        <Portal target="body">
-          {#if assetViewerManager.isViewing}
-            <TimelineAssetViewer bind:invisible={viewerHidden} {timelineManager} {person} />
-          {/if}
-        </Portal>
-      {/snippet}
-    </LibraryView>
-  {/key}
+        {#snippet viewer()}
+          <Portal target="body">
+            {#if assetViewerManager.isViewing}
+              <TimelineAssetViewer bind:invisible={viewerHidden} {timelineManager} {person} />
+            {/if}
+          </Portal>
+        {/snippet}
+      </LibraryView>
+    {/key}
+  {/if}
 </UserPageLayout>

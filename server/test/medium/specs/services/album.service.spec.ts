@@ -772,6 +772,7 @@ describe(AlbumService.name, () => {
         id: primaryAlbum.id,
         userIds: expect.arrayContaining([owner.id, viewer.id]),
         recipientIds: [viewer.id],
+        senderId: owner.id,
         senderName: expect.any(String),
       });
       expect(await readUpdatedAt(primaryAlbum.id)).not.toEqual(initialUpdatedAt);

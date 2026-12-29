@@ -17,7 +17,7 @@ import {
  * no task of their own here. Upkeep takes every task not named elsewhere, so a new task always has a home.
  */
 export type WorkFeatureId =
-  'ready' | 'faces' | 'search' | 'text' | 'descriptions' | 'transcripts' | 'export' | 'upkeep';
+  'ready' | 'faces' | 'search' | 'text' | 'descriptions' | 'transcripts' | 'spoken' | 'export' | 'upkeep';
 
 export type WorkFeature = {
   id: WorkFeatureId;
@@ -27,7 +27,7 @@ export type WorkFeature = {
   queues: readonly QueueName[];
 };
 
-const NAMED: Record<Exclude<WorkFeatureId, 'upkeep'>, readonly QueueName[]> = {
+const NAMED: Record<Exclude<WorkFeatureId, 'upkeep' | 'spoken'>, readonly QueueName[]> = {
   ready: [
     QueueName.ThumbnailGeneration,
     QueueName.MetadataExtraction,

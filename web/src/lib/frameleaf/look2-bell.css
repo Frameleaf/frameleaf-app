@@ -1,0 +1,328 @@
+/* The 2.0 bell's panel (FL-2491, prototype look2.css "Notifications"). Loaded with BellPanel.svelte. */
+:root[data-look='2'] .fl2-bell {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: var(--fl-gutter);
+  z-index: var(--fl-z-menu);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - var(--fl-space-8)));
+  max-height: min(760px, calc(100dvh - var(--fl-topbar-height) - var(--fl-space-3)));
+  overflow: hidden;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-shape-card);
+  background: var(--fl-overlay);
+  color: var(--fl-text);
+  box-shadow: var(--fl-shadow-3);
+
+  &:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: -2px;
+  }
+  h2,
+  h3,
+  p,
+  ul {
+    margin: 0;
+    padding: 0;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-half);
+    padding: var(--fl-space-3h) var(--fl-space-2h) var(--fl-space-2) var(--fl-space-5);
+  }
+  header h2 {
+    flex: 1;
+    font-size: var(--fl-font-title);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+  :is(header, section) > .fl-control {
+    border: 0;
+    background: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+  :is(header, section) > .fl-control:hover:not(:disabled) {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+  section > .fl-control {
+    margin-inline-start: 56px; /* fl-tokens-allow: lines up with the text after the 44px icon and its 12px gap */
+  }
+
+  .fl2-bell-tabs {
+    display: flex;
+    align-self: flex-start;
+    gap: var(--fl-space-half);
+    margin: var(--fl-space-half) var(--fl-space-5) var(--fl-space-2);
+    padding: 3px; /* fl-tokens-allow: the inset of a 2.0 switch */
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+  }
+  .fl2-bell-tabs button {
+    min-height: 34px;
+    padding: 0 var(--fl-space-3h);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+  .fl2-bell-tabs button:hover {
+    color: var(--fl-text);
+  }
+  .fl2-bell-tabs button[aria-pressed='true'] {
+    background: var(--fl-overlay);
+    box-shadow: var(--fl-shadow-1);
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+  .fl2-bell-tabs small {
+    margin-inline-start: var(--fl-space-1h);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+  }
+
+  .fl2-bell-undo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-3);
+    margin: 0 var(--fl-space-5) var(--fl-space-2);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+
+  .fl2-bell-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--fl-space-2h) var(--fl-space-3);
+  }
+  section > h3 {
+    margin: var(--fl-space-3) var(--fl-space-2h) var(--fl-space-1);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+  }
+  .fl2-bell-list {
+    list-style: none;
+  }
+  .fl2-bell-list > li {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 0 var(--fl-space-3);
+    padding: var(--fl-space-2h);
+    border-radius: 14px;
+  }
+  .fl2-bell-list > li:is(:hover, :focus-within) {
+    background: color-mix(in srgb, var(--fl-raised) 55%, transparent);
+  }
+  .fl2-bell-icon,
+  .fl2-bell-face {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+  }
+  .fl2-bell-icon {
+    border-radius: var(--fl-shape-choice);
+    background: var(--fl-raised);
+  }
+  .fl2-bell-icon[data-tone='warning'] {
+    color: var(--fl-warning);
+  }
+  .fl2-bell-icon[data-tone='danger'] {
+    color: var(--fl-danger);
+  }
+  .fl2-bell-face > figure {
+    width: 44px;
+    height: 44px;
+  }
+  .fl2-bell-face > i {
+    position: absolute;
+    inset-inline-end: -4px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--fl-overlay);
+    border-radius: 50%;
+    background: var(--fl-raised);
+  }
+  .fl2-bell-text {
+    min-width: 0;
+  }
+  .fl2-bell-open {
+    display: grid;
+    gap: var(--fl-space-half);
+    align-content: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    line-height: 1.4;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .fl2-bell-open strong {
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+  }
+  li.is-new .fl2-bell-open strong {
+    color: var(--fl-text);
+    font-weight: 650;
+  }
+  .fl2-bell-photos {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px; /* fl-tokens-allow: optical, below the 4px step */
+    margin-top: var(--fl-space-2);
+    overflow: hidden;
+    border-radius: 12px 12px 12px 4px;
+  }
+  .fl2-bell-photos img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+  .fl2-bell-does {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fl-space-1h);
+    margin-top: var(--fl-space-2);
+  }
+  .fl2-bell-does .fl-control {
+    min-height: 36px;
+    padding: 0 var(--fl-space-3h);
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: var(--fl-raised);
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+  }
+  .fl2-bell-does .fl-control:hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+
+  /* The time, until a pointer or the keyboard is on the row: then its menu and its dismiss. */
+  .fl2-bell-end {
+    display: grid;
+    justify-items: end;
+    align-content: start;
+    min-width: 62px;
+  }
+  .fl2-bell-end > * {
+    grid-area: 1 / 1;
+  }
+  .fl2-bell-end time {
+    padding-top: 3px; /* fl-tokens-allow: optical, below the 4px step */
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    white-space: nowrap;
+  }
+  .fl2-bell-end button {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    min-height: 0;
+    height: 30px;
+    margin: -3px 0 0; /* fl-tokens-allow: optical, below the 4px step */
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--fl-muted);
+    opacity: 0;
+  }
+  .fl2-bell-end button:not(:last-child) {
+    margin-inline-end: 30px; /* fl-tokens-allow: room for the row’s own buttons */
+  }
+  .fl2-bell-end button:hover {
+    background: var(--fl-hover);
+    color: var(--fl-text);
+  }
+  .fl2-bell-list > li:is(:hover, :has(:focus-visible)) .fl2-bell-end button {
+    opacity: 1;
+  }
+  .fl2-bell-list > li:is(:hover, :has(:focus-visible)) .fl2-bell-end time {
+    visibility: hidden;
+  }
+
+  .fl2-bell-none {
+    display: grid;
+    justify-items: center;
+    gap: var(--fl-space-1h);
+    padding: var(--fl-space-10) var(--fl-space-8) var(--fl-space-12);
+    color: var(--fl-muted);
+    text-align: center;
+  }
+  .fl2-bell-none h3 {
+    margin-top: var(--fl-space-1h);
+    color: var(--fl-text);
+    font-size: var(--fl-font-headline);
+    font-weight: 600;
+  }
+  .fl2-bell-none p {
+    max-width: 34ch;
+    font-size: var(--fl-font-callout);
+  }
+  /* What is running, on a phone: wider screens have the ring for it. */
+  .fl2-bell-busy {
+    display: none;
+  }
+
+  /* No pointer to hover with: the time stays, and the menu sits under it with everything in it. */
+  @media (hover: none) {
+    .fl2-bell-end button:last-child:not(:only-of-type) {
+      display: none;
+    }
+    .fl2-bell-end button {
+      grid-row: 2;
+      width: 44px;
+      height: 44px;
+      margin: 0 calc(-1 * var(--fl-space-2)) 0 0;
+      opacity: 1;
+    }
+    .fl2-bell-end button:not(:last-child) {
+      margin-inline-end: calc(-1 * var(--fl-space-2));
+    }
+    .fl2-bell-list > li:is(:hover, :has(:focus-visible)) .fl2-bell-end time {
+      visibility: visible;
+    }
+    .fl2-bell-does .fl-control,
+    .fl2-bell-tabs button {
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 700px) {
+    inset-inline-end: var(--fl-space-2);
+    inset-inline-start: var(--fl-space-2);
+    width: auto;
+
+    .fl2-bell-busy {
+      display: flex;
+      align-items: center;
+      gap: var(--fl-space-2h);
+      min-height: 48px;
+      padding: 0 var(--fl-space-4) 0 var(--fl-space-5);
+      border-top: 1px solid var(--fl-border);
+      color: var(--fl-text);
+      font-size: var(--fl-font-callout);
+      text-decoration: none;
+    }
+    .fl2-bell-busy span {
+      flex: 1;
+    }
+  }
+}

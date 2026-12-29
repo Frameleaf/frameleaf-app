@@ -20,6 +20,7 @@ import {
   QueueJobWorkerKind,
   QueueName,
   getQueueOwnerStatistics,
+  getRunningJobs,
   retryFailedQueueJobs,
   retryQueueJob,
   runQueueOnOne,
@@ -31,7 +32,9 @@ import {
   triggerImageDescriptionRequeue,
   triggerSmartAlbumReevaluate,
   updateQueue,
+  updateQueues,
   type QueueResponseDto,
+  type RunningJobsResponseDto,
 } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -63,6 +66,8 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   getAssetInfo: vi.fn(),
   runQueueCommandLegacy: vi.fn(),
   updateQueue: vi.fn(),
+  updateQueues: vi.fn(),
+  getRunningJobs: vi.fn(),
   emptyQueue: vi.fn(),
   getQueue: vi.fn(),
   createJob: vi.fn(),
@@ -134,6 +139,14 @@ const queue = (name: QueueName, statistics: Partial<QueueResponseDto['statistics
   statistics: { active: 0, completed: 0, delayed: 0, failed: 0, paused: 0, waiting: 0, ...statistics },
 });
 
+const jobs = (spokenPaused = false): RunningJobsResponseDto => ({
+  operations: [],
+  memoryExports: [],
+  queues: [],
+  canManageQueues: true,
+  spokenWords: { done: 1, waiting: 4, failed: 0, perHour: 0, isPaused: spokenPaused },
+});
+
 const at = (search: string) => {
   state.url = new URL(`https://example.test/user-settings?area=processing&section=queues${search}`);
 };
@@ -158,6 +171,7 @@ beforeEach(() => {
     queue(QueueName.Ocr, {}, true),
     queue(QueueName.BackgroundTask, { active: 1 }),
   ];
+  vi.mocked(getRunningJobs).mockResolvedValue(jobs());
   vi.mocked(getQueueJobs).mockResolvedValue([]);
   vi.mocked(getQueueInternalJobs).mockResolvedValue([]);
   vi.mocked(getQueueOverview).mockResolvedValue({ problems: [], tasks: [] });
@@ -269,7 +283,6 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
 
   it('pauses everything after its review, leaving out what the server never pauses', async () => {
     queues.list = [queue(QueueName.ThumbnailGeneration, { active: 2 }), queue(QueueName.BackgroundTask, { active: 1 })];
-    vi.mocked(updateQueue).mockResolvedValue(queue(QueueName.ThumbnailGeneration, {}, true));
     render(JobsManager);
 
     await fireEvent.click(screen.getByRole('button', { name: 'Pause everything' }));
@@ -277,11 +290,8 @@ describe('Job manager (FL-71, JobsManager.jsx)', () => {
     expect(within(review).getByText('1 item')).toBeInTheDocument();
     await fireEvent.click(within(review).getByRole('button', { name: 'Pause everything' }));
 
-    await waitFor(() => expect(updateQueue).toHaveBeenCalledTimes(1));
-    expect(updateQueue).toHaveBeenCalledWith({
-      name: QueueName.ThumbnailGeneration,
-      queueUpdateDto: { isPaused: true },
-    });
+    await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: true } }));
+    expect(updateQueue).not.toHaveBeenCalled();
   });
 
   it('pauses a queue after its review', async () => {
@@ -872,6 +882,42 @@ describe('Background work › Everyday (approved design, 2026-11-04)', () => {
     // Faces has a failed task; Text is paused.
     expect(screen.getAllByText('Needs a look').length).toBeGreaterThan(0);
   });
+
+  it('starts again everything that Pause all in Activity paused, finding spoken words included (FL-2491)', async () => {
+    at('');
+    queues.list = [queue(QueueName.ThumbnailGeneration, { waiting: 2 }, true)];
+    render(JobsManager);
+    await fireEvent.click(screen.getByRole('button', { name: /^Resume/ }));
+    const dialog = await screen.findByRole('dialog');
+    await fireEvent.click(within(dialog).getByRole('button', { name: /^Resume/ }));
+    // the server knows everything that is paused; this page is not told about spoken words
+    await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }));
+    expect(updateQueue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Everyday', '', 'Resume'],
+    ['Advanced', '&view=advanced', 'Resume the one you paused'],
+  ])(
+    'offers Resume in %s when only spoken words are paused, until the server says they run (FL-2491)',
+    async (_, view, name) => {
+      at(view);
+      queues.list = [queue(QueueName.ThumbnailGeneration)];
+      render(JobsManager);
+      await waitFor(() => expect(getRunningJobs).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name })).toBeNull();
+      cleanup();
+
+      vi.mocked(getRunningJobs).mockResolvedValue(jobs(true));
+      render(JobsManager);
+      await fireEvent.click(await screen.findByRole('button', { name }));
+      vi.mocked(getRunningJobs).mockResolvedValue(jobs());
+      const dialog = await screen.findByRole('dialog');
+      await fireEvent.click(within(dialog).getByRole('button', { name: /^Resume/ }));
+      await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }));
+      await waitFor(() => expect(screen.queryByRole('button', { name })).toBeNull());
+    },
+  );
 
   it('pauses one feature’s tasks after one review', async () => {
     at('');

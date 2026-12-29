@@ -24,6 +24,7 @@ import type {
   QueueResponseDto,
   QueueRetryFailedResponseDto,
   QueueRunOneDto,
+  QueueUpdateAllDto,
   QueueUpdateDto,
   StorageMigrationStatusResponseDto,
 } from '../types.js';
@@ -57,6 +58,19 @@ export function getQueues(opts?: RequestOpts) {
   }>("/queues", {
     ...opts,
   }));
+}
+
+/** Pause or resume all background work */
+export function updateQueues({
+  queueUpdateAllDto,
+}: {
+  queueUpdateAllDto: QueueUpdateAllDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText("/queues", jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: queueUpdateAllDto,
+  })));
 }
 
 /** What went wrong and why queues are not running */

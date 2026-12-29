@@ -248,6 +248,10 @@
   /* Without this the font draws the x in "7x4a" as a multiplication sign: wrong in addresses and file names. */
   font-variant-ligatures: no-contextual;
 }
+/* The card a page opens on: 2.0 has no gradients. Its icon and border still say how things are. */
+[data-look='2'] .kit-hero.kit-hero {
+  background: var(--fl-panel);
+}
 /* The neutral ramp and corners behind the legacy kit and Tailwind (app.css @theme). */
 [data-look='2'] {
   --radius-lg: 12px;

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
+  import { page } from '$app/state';
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import LibraryView from '$lib/components/frameleaf/LibraryView.svelte';
   import PetDecisions from '$lib/components/frameleaf/pets/PetDecisions.svelte';
@@ -8,8 +10,8 @@
   import TimelineAssetViewer from '$lib/components/timeline/TimelineAssetViewer.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import { namedArchiveName } from '$lib/frameleaf/archive-name';
-  import { resolveEntityName } from '$lib/frameleaf/filter-entity-names';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { petAgeInYears, speciesLabelKey } from '$lib/frameleaf/pets';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
@@ -18,7 +20,6 @@
   import { AssetVisibility } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiArrowLeft, mdiEyeOffOutline } from '@mdi/js';
-  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 
@@ -32,9 +33,8 @@
    * accepted on the Pets page. Selection, the bulk actions, the filters and the viewer are the
    * Library's.
    *
-   * A download is named after the pet through the FL-45 `pet` name lookup, which returns nothing for
-   * a hidden or unnamed pet, so such a download falls back to the generic "Pet" rather than leaking a
-   * hidden name into a filename.
+   * A download is named after the pet; one of a hidden or unnamed pet falls back to the generic "Pet"
+   * rather than leaking a hidden name into a filename.
    */
   interface Props {
     data: PageData;
@@ -52,23 +52,16 @@
   /** Bumped when a decision about this pet changes which photos it is in: the view reads them again. */
   let refresh = $state(0);
 
-  let downloadName = $state<string | null>(null);
-  let namedFor = '';
+  // Frameleaf 2.0 shows the photos or the answers. Another pet starts at the photos, and a photo opens over them;
+  // the same pet read again stays where it is.
+  let tab = $state('photos');
+  const place = $derived(`${data.pet.id}:${page.params.assetId ?? ''}`);
   $effect(() => {
-    const petId = pet.id;
-    untrack(() => {
-      if (petId === namedFor) {
-        return;
-      }
-      namedFor = petId;
-      downloadName = null;
-      void resolveEntityName('pet', petId).then((resolved) => {
-        if (petId === pet.id) {
-          downloadName = resolved;
-        }
-      });
-    });
+    void place;
+    tab = 'photos';
   });
+
+  const downloadName = $derived(pet.isHidden ? null : pet.name);
 
   const handleEscape = async () => {
     if (librarySession.selection.length > 0) {
@@ -79,69 +72,97 @@
   };
 </script>
 
+<OnEvents
+  onPetsChange={({ photos }) => {
+    void invalidateAll();
+    if (photos) {
+      refresh++;
+    }
+  }}
+/>
+
 <!-- The same shell as a person's page: LibraryView is the page area's own child, so the header and the
      toolbar band span the page and the grid keeps the Library's gutter. -->
-<UserPageLayout scrollbar={false}>
-  {#key `${pet.id}:${refresh}`}
-    <LibraryView
-      enableRouting
-      selectAll="loaded"
-      bind:timelineManager
-      {options}
-      destination={{ kind: 'pet', id: pet.id }}
-      downloadFileName={namedArchiveName(downloadName, $t('frameleaf_archive_name_pet'))}
-      onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
-      onShortcut={(shortcut) => {
-        // Escape with nothing open and nothing selected goes back to Pets.
-        if (shortcut.id === 'close') {
-          void handleEscape();
-        }
-      }}
-    >
-      <header class="pet-head">
-        <div class="pet-identity">
-          <IconButton variant="default" label={$t('frameleaf_pet_photos_back')} href={Route.pets()}>
-            <Icon icon={mdiArrowLeft} size="20" />
-          </IconButton>
-          <PetThumbnail
-            assetId={pet.featuredAssetId}
-            cacheKey={pet.updatedAt}
-            species={pet.species}
-            size={64}
-            heroKey="pet:{pet.id}"
-            heroPage
-          />
-          <div class="pet-copy">
-            <h1 class:unnamed={!pet.name}>{name}</h1>
-            <p class="pet-sub">
-              <span>{$t(speciesLabelKey(pet.species))}</span>
-              {#if age !== null}
-                <span aria-hidden="true">&middot;</span>
-                <span>{$t('frameleaf_pets_age_years', { values: { count: age } })}</span>
-              {/if}
-              <span aria-hidden="true">&middot;</span>
-              <span>{$t('frameleaf_pets_confirmed_photos', { values: { count: pet.assetCount } })}</span>
-              {#if pet.isHidden}
-                <span aria-hidden="true">&middot;</span>
-                <Icon icon={mdiEyeOffOutline} size="1em" aria-hidden={true} />
-                <span>{$t('frameleaf_pet_photos_hidden_note')}</span>
-              {/if}
-            </p>
-          </div>
-        </div>
-        <!-- FL-58: every decision about this pet, with remove/undo and review of changed photos. -->
-        <PetDecisions petId={pet.id} species={pet.species} onChanged={() => refresh++} />
-      </header>
+{#snippet header()}
+  {#await import('$lib/components/frameleaf/look2/PetPageHeader.svelte') then { default: PetPageHeader }}
+    <PetPageHeader {pet} bind:tab />
+  {/await}
+{/snippet}
 
-      {#snippet viewer()}
-        <Portal target="body">
-          {#if assetViewerManager.isViewing}
-            <TimelineAssetViewer bind:invisible={viewerInvisible} {timelineManager} />
-          {/if}
-        </Portal>
-      {/snippet}
-    </LibraryView>
-  {/key}
+<UserPageLayout scrollbar={false}>
+  {#if look.isV2 && tab !== 'photos'}
+    <div class="fl2-person">
+      {@render header()}
+      <div class="fl2-pp-panel" id="fl2-tabpanel" role="tabpanel" aria-labelledby="fl2-tab-{tab}">
+        <PetDecisions petId={pet.id} species={pet.species} expanded onChanged={() => refresh++} />
+      </div>
+    </div>
+  {:else}
+    {#key `${pet.id}:${refresh}`}
+      <LibraryView
+        enableRouting
+        selectAll="loaded"
+        bind:timelineManager
+        {options}
+        destination={{ kind: 'pet', id: pet.id }}
+        downloadFileName={namedArchiveName(downloadName, $t('frameleaf_archive_name_pet'))}
+        onOpen={(asset) => void navigate({ targetRoute: 'current', assetId: asset.id })}
+        onShortcut={(shortcut) => {
+          // Escape with nothing open and nothing selected goes back to Pets.
+          if (shortcut.id === 'close') {
+            void handleEscape();
+          }
+        }}
+      >
+        {#if look.isV2}
+          {@render header()}
+        {:else}
+          <header class="pet-head">
+            <div class="pet-identity">
+              <IconButton variant="default" label={$t('frameleaf_pet_photos_back')} href={Route.pets()}>
+                <Icon icon={mdiArrowLeft} size="20" />
+              </IconButton>
+              <PetThumbnail
+                assetId={pet.featuredAssetId}
+                cacheKey={pet.updatedAt}
+                species={pet.species}
+                size={64}
+                heroKey="pet:{pet.id}"
+                heroPage
+              />
+              <div class="pet-copy">
+                <h1 class:unnamed={!pet.name}>{name}</h1>
+                <p class="pet-sub">
+                  <span>{$t(speciesLabelKey(pet.species))}</span>
+                  {#if age !== null}
+                    <span aria-hidden="true">&middot;</span>
+                    <span>{$t('frameleaf_pets_age_years', { values: { count: age } })}</span>
+                  {/if}
+                  <span aria-hidden="true">&middot;</span>
+                  <span>{$t('frameleaf_pets_confirmed_photos', { values: { count: pet.assetCount } })}</span>
+                  {#if pet.isHidden}
+                    <span aria-hidden="true">&middot;</span>
+                    <Icon icon={mdiEyeOffOutline} size="1em" aria-hidden={true} />
+                    <span>{$t('frameleaf_pet_photos_hidden_note')}</span>
+                  {/if}
+                </p>
+              </div>
+            </div>
+            <!-- FL-58: every decision about this pet, with remove/undo and review of changed photos. -->
+            <PetDecisions petId={pet.id} species={pet.species} onChanged={() => refresh++} />
+          </header>
+        {/if}
+
+        {#snippet viewer()}
+          <Portal target="body">
+            {#if assetViewerManager.isViewing}
+              <TimelineAssetViewer bind:invisible={viewerInvisible} {timelineManager} />
+            {/if}
+          </Portal>
+        {/snippet}
+      </LibraryView>
+    {/key}
+  {/if}
 </UserPageLayout>
 
 <style>

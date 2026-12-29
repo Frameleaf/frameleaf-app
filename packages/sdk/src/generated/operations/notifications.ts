@@ -16,6 +16,7 @@ import type {
 import type {
   NotificationDeleteAllDto,
   NotificationDto,
+  NotificationRestoreDto,
   NotificationUpdateAllDto,
   NotificationUpdateDto,
 } from '../types.js';
@@ -65,6 +66,19 @@ export function deleteNotifications({
     ...opts,
     method: "DELETE",
     body: notificationDeleteAllDto,
+  })));
+}
+
+/** Bring back deleted notifications */
+export function restoreNotifications({
+  notificationRestoreDto,
+}: {
+  notificationRestoreDto: NotificationRestoreDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText("/notifications/restore", jsonRequest({
+    ...opts,
+    method: "POST",
+    body: notificationRestoreDto,
   })));
 }
 

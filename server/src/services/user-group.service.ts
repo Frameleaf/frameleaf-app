@@ -165,7 +165,12 @@ export class UserGroupService extends BaseService {
       });
       const space = album ? isSharedSpace(album) : false;
       for (const { userId, role } of added) {
-        await this.eventRepository.emit('AlbumInvite', { id: albumId, userId, senderName: auth.user.name });
+        await this.eventRepository.emit('AlbumInvite', {
+          id: albumId,
+          userId,
+          senderId: auth.user.id,
+          senderName: auth.user.name,
+        });
         if (!space) {
           this.sendAccessChange(albumId, album?.albumUsers ?? [], userId, role);
         }

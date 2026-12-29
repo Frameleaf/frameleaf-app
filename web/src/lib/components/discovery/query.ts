@@ -4,6 +4,9 @@ import {
   ImageEnrichmentFilter,
   LibraryViewScope,
   MediaKind,
+  SearchDescriptionStatus,
+  SearchMatchKind,
+  SearchSensitivity,
   type MetadataSearchDto,
   type SearchFilter,
   type SmartSearchDto,
@@ -61,7 +64,16 @@ export type DiscoveryQuery = {
    * filter: it is kept when the text or the layout changes and is sent as `queryAssetId`.
    */
   queryAssetId?: string;
+  /**
+   * FL-2484: the text is looked for everywhere, or in one kind of place only (`POST /search/everywhere`).
+   * `mode` and `textField` say the nearest thing beside it, for the classic look and for readers that
+   * do not know this field. Absent means `mode` is the whole answer, as it always was.
+   */
+  foundIn?: DiscoveryFoundIn;
 };
+
+export type DiscoveryFoundIn = 'all' | SearchMatchKind;
+export const DISCOVERY_FOUND_IN: readonly DiscoveryFoundIn[] = ['all', ...Object.values(SearchMatchKind)];
 
 /**
  * The contract version. Optional fields are additive and keep version 1; a reader that meets a
@@ -162,6 +174,8 @@ const ASSET_TYPES: readonly string[] = Object.values(AssetTypeEnum);
 const VISIBILITIES: readonly string[] = Object.values(AssetVisibility);
 const ENRICHMENT_VALUES: readonly string[] = Object.values(ImageEnrichmentFilter);
 const MEDIA_KIND_VALUES: readonly string[] = Object.values(MediaKind);
+const DESCRIPTION_STATUSES: readonly string[] = Object.values(SearchDescriptionStatus);
+const SENSITIVITIES: readonly string[] = Object.values(SearchSensitivity);
 
 const enumOperators = (values: readonly string[]) => ({
   eq: enumOf(values),
@@ -218,6 +232,9 @@ const FIELD_OPERATORS: Readonly<Record<string, Readonly<Record<string, Check>>>>
   city: stringNullableOperators,
   state: stringNullableOperators,
   country: stringNullableOperators,
+  community: stringNullableOperators,
+  descriptionStatus: { any: list(enumOf(DESCRIPTION_STATUSES)), none: list(enumOf(DESCRIPTION_STATUSES)) },
+  sensitivity: { any: list(enumOf(SENSITIVITIES)), none: list(enumOf(SENSITIVITIES)) },
   ...Object.fromEntries(
     // FL-49: cameras and lenses take the pattern operators too, for camera: and lens: "contains"
     ['description', 'originalFileName', 'originalPath', 'make', 'model', 'lensModel'].map((field) => [
@@ -481,6 +498,10 @@ export const parseDiscoveryQuery = (value: unknown): DiscoveryQueryParse => {
       return refuse('invalid');
     }
     query.queryAssetId = value.queryAssetId as string;
+  }
+  // A place this version does not know is left out: `mode` still says the nearest search.
+  if (oneOf(value.foundIn, DISCOVERY_FOUND_IN)) {
+    query.foundIn = value.foundIn;
   }
   return { ok: true, query };
 };
@@ -999,7 +1020,7 @@ const SECTION_FIELDS: Record<Exclude<DiscoveryFilterSection, 'all'>, readonly st
   // FL-58: the owner's own pets, matched on confirmed observations only
   pets: ['petIds'],
   date: ['takenAt', 'localDateTime', 'takenDecade', 'createdAt', 'updatedAt', 'trashedAt'],
-  places: ['city', 'state', 'country', 'landmarkIds', 'namedPlaceIds'],
+  places: ['city', 'state', 'country', 'community', 'landmarkIds', 'namedPlaceIds'],
   media: [
     'color',
     'hasTransparency',

@@ -151,8 +151,10 @@ export class DevelopBatchRepository {
       includeSidecars: boolean;
       status: 'open' | 'completed' | 'cancelled';
       itemCount: number;
+      returnedCount: number;
     }>`
       SELECT b.id,b."createdAt",b."includeSidecars",count(item.id)::int AS "itemCount",
+        count(item.id) FILTER (WHERE EXISTS (SELECT 1 FROM develop_batch_return r WHERE r."itemId"=item.id AND r.status IN ('completed','conflict')))::int AS "returnedCount",
         CASE WHEN b.status='cancelled' THEN 'cancelled' WHEN count(item.id)>0 AND bool_and(EXISTS (SELECT 1 FROM develop_batch_return r WHERE r."itemId"=item.id AND r.status IN ('completed','conflict'))) THEN 'completed' ELSE 'open' END AS status
       FROM (SELECT * FROM develop_batch WHERE "ownerId"=${ownerId}::uuid
         ${anchor ? sql`AND ("createdAt",id)<(SELECT "createdAt",id FROM develop_batch WHERE id=${anchor.id}::uuid AND "ownerId"=${ownerId}::uuid)` : sql``}
@@ -163,6 +165,24 @@ export class DevelopBatchRepository {
     const page = rows.slice(0, 50).map((row) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() }));
     return { items: page, nextCursor: hasMore ? page.at(-1)!.id : null };
   }
+  /** FL-2491: for each batch, the name of the smallest album the owner can open that holds all of its photos. */
+  async albumNames(ownerId: string, batchIds: string[]): Promise<Map<string, string>> {
+    if (batchIds.length === 0) {
+      return new Map();
+    }
+    const { rows } = await sql<{ id: string; albumName: string }>`
+      SELECT b.id, named."albumName" FROM develop_batch b CROSS JOIN LATERAL (
+        SELECT album."albumName" FROM album_asset held
+          JOIN album ON album.id=held."albumId" AND album."deletedAt" IS NULL AND NOT album."isLocked"
+          JOIN album_user member ON member."albumId"=album.id AND member."userId"=${ownerId}::uuid
+        WHERE held."assetId"=(SELECT item."assetId" FROM develop_batch_item item WHERE item."batchId"=b.id ORDER BY item.id LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM develop_batch_item item WHERE item."batchId"=b.id AND NOT EXISTS (
+            SELECT 1 FROM album_asset aa WHERE aa."albumId"=album.id AND aa."assetId"=item."assetId"))
+        ORDER BY (SELECT count(*) FROM album_asset aa WHERE aa."albumId"=album.id), album.id LIMIT 1) named
+      WHERE b."ownerId"=${ownerId}::uuid AND b.id=${anyUuid(batchIds)}`.execute(this.db);
+    return new Map(rows.map((row) => [row.id, row.albumName]));
+  }
+
   async get(ownerId: string, id: string, itemId?: string): Promise<DevelopBatchResponseDto> {
     const batch = await this.db
       .selectFrom('develop_batch')

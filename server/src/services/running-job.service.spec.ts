@@ -131,7 +131,98 @@ describe(RunningJobService.name, () => {
       mocks.memory as never,
       mocks.config as never,
       mocks.systemMetadata as never,
+      mocks.speech as never,
     );
+  });
+
+  describe('spoken words (FL-2491)', () => {
+    const counts = { done: 40, waiting: 6, failed: 1, perHour: 4 };
+
+    it('shows an administrator the counts, paused or held for the night', async () => {
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(['spokenWords']));
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({
+        spokenWords: { ...counts, isPaused: true },
+      });
+
+      mocks.job.getPausedQueues.mockResolvedValue(new Set());
+      mocks.job.getQueueSchedule.mockResolvedValue(new Date(Date.now() + 60_000));
+      mocks.systemMetadata.get.mockImplementation((key: SystemMetadataKey) =>
+        Promise.resolve(
+          key === SystemMetadataKey.OvernightSequence
+            ? { run: null, nights: [], quiet: { holding: ['spokenWords'] } }
+            : null,
+        ),
+      );
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({
+        spokenWords: { isPaused: false, heldForNight: true, resumesAt: expect.any(String) },
+      });
+      // the counts look through every library: one read serves the next few seconds
+      expect(mocks.speech.serverCounts).toHaveBeenCalledTimes(1);
+    });
+
+    it('is part of "everything is paused", where somebody uses it', async () => {
+      const queues = Object.values(QueueName).filter((name) => name !== QueueName.BackgroundTask);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(queues));
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: false });
+      mocks.job.getPausedQueues.mockResolvedValue(new Set([...queues, 'spokenWords']));
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: true });
+    });
+
+    it('is not a reason to say something runs while nobody uses it', async () => {
+      const queues = Object.values(QueueName).filter((name) => name !== QueueName.BackgroundTask);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(queues));
+      mocks.speech.serverCounts.mockResolvedValue(null);
+      await expect(sut.getRunning(authStub.admin)).resolves.toMatchObject({ allPaused: true });
+    });
+
+    it('does not take "could not be read" for "nobody uses it" or "not paused"', async () => {
+      const queues = Object.values(QueueName).filter((name) => name !== QueueName.BackgroundTask);
+      mocks.job.getPausedQueues.mockResolvedValue(new Set(queues));
+      mocks.speech.serverCounts.mockRejectedValue(new Error('timeout'));
+      const unread = await sut.getRunning(authStub.admin);
+      expect(unread.allPaused).toBe(false);
+      expect(unread).not.toHaveProperty('spokenWords');
+
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      mocks.job.getPausedQueues.mockRejectedValue(new Error('timeout'));
+      const unknown = await sut.getRunning(authStub.admin);
+      expect(unknown.allPaused).toBe(false);
+      expect(unknown).not.toHaveProperty('spokenWords');
+    });
+
+    it('counts again only while a video is being listened to, and once after', async () => {
+      vi.useFakeTimers();
+      try {
+        mocks.speech.serverCounts.mockResolvedValue(counts);
+        const after = async (seconds: number) => {
+          await vi.advanceTimersByTimeAsync(seconds * 1000);
+          await sut.getRunning(authStub.admin);
+          return mocks.speech.serverCounts.mock.calls.length;
+        };
+        expect(await after(0)).toBe(1);
+        expect(await after(16)).toBe(1);
+        expect(await after(16)).toBe(1);
+        mocks.speech.isWorking.mockResolvedValue(true);
+        expect(await after(16)).toBe(2);
+        expect(await after(16)).toBe(3);
+        mocks.speech.isWorking.mockResolvedValue(false);
+        expect(await after(16)).toBe(4);
+        expect(await after(16)).toBe(4);
+        expect(await after(120)).toBe(5);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('tells nobody else, and says nothing while nobody uses it', async () => {
+      mocks.speech.serverCounts.mockResolvedValue(counts);
+      expect(await sut.getRunning(authStub.user1)).not.toHaveProperty('spokenWords');
+      expect(mocks.speech.serverCounts).not.toHaveBeenCalled();
+      mocks.speech.serverCounts.mockResolvedValue(null);
+      expect(await sut.getRunning(authStub.admin)).not.toHaveProperty('spokenWords');
+    });
   });
 
   describe('the viewer’s own work', () => {

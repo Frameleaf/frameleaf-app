@@ -87,7 +87,7 @@
     viewTimelineOptions,
   } from '$lib/frameleaf/library-view';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
-  import { searchQueryForTimeline, timelineQueryOptions } from '$lib/frameleaf/library-query-options';
+  import { libraryCounting, searchQueryForTimeline, timelineQueryOptions } from '$lib/frameleaf/library-query-options';
   import { locale } from '$lib/stores/preferences.store';
   import { librarySession, type LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
   import {
@@ -2477,6 +2477,7 @@
       <LibraryFilterPanel
         query={session.query}
         countQuery={filterCountQuery}
+        counting={libraryCounting(options)}
         section={filterSection}
         matchingLabel={resultCount === null
           ? undefined

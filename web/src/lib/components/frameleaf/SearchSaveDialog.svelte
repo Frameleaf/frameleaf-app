@@ -3,10 +3,14 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { DiscoveryQuery } from '$lib/components/discovery/query';
-  import { chunk, resolveMatchingIds } from '$lib/frameleaf/bulk-operations';
+  import { chunk, resolveMatchingIds, SNAPSHOT_MAX_ITEMS } from '$lib/frameleaf/bulk-operations';
   import type { LibraryViewState } from '$lib/frameleaf/library-session';
-  import { smartAlbumCriteria } from '$lib/frameleaf/search-palette';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { everywhereTerms, type EverywhereTerms } from '$lib/frameleaf/search-everywhere';
+  import { smartAlbumCriteria, withArchivePreference } from '$lib/frameleaf/search-palette';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
+  import { lang } from '$lib/stores/preferences.store';
   import { savedSearchesStore } from '$lib/stores/saved-searches.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import {
@@ -17,6 +21,7 @@
     createClassificationRule,
     deleteAlbum,
     searchAssets,
+    searchEverywhere,
     searchSmart,
     type BulkIdResponseDto,
   } from '@frameleaf/sdk';
@@ -51,6 +56,7 @@
     query,
     defaultName = '',
     count,
+    results = false,
     onSaved,
   }: {
     open?: boolean;
@@ -59,6 +65,8 @@
     defaultName?: string;
     /** How many items match now, when known (a capped smart count is passed as null). */
     count?: number | null;
+    /** 2.0's results page, which also shows the archive when the account's searches include it. */
+    results?: boolean;
     /** Called after a save; `navigated` when the new album was opened. */
     onSaved?: (kind: 'smart' | 'snapshot' | 'search', navigated: boolean) => void;
   } = $props();
@@ -98,7 +106,35 @@
     step = { kind: 'choose' };
   });
 
-  const smart = $derived(smartAlbumCriteria(query));
+  /** Every photo 2.0 found, page by page, for an album of exactly these. */
+  const everywhereIds = async ({ withExif: _, ...terms }: EverywhereTerms, onProgress: (found: number) => void) => {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await searchEverywhere({ everywhereSearchDto: { ...terms, language: $lang, size: 500, cursor } });
+      ids.push(...page.items.map(({ asset }) => asset.id));
+      onProgress(ids.length);
+      cursor = page.nextCursor ?? undefined;
+      if (!cursor || ids.length >= SNAPSHOT_MAX_ITEMS) {
+        return { ids: ids.slice(0, SNAPSHOT_MAX_ITEMS), total: page.total, truncated: !!cursor };
+      }
+    }
+  };
+
+  const archived = $derived(results && authManager.authenticated && !!authManager.preferences.search?.includeArchived);
+  /** 2.0 looked for the words here; null for a search that is only filters. */
+  const everywhere = $derived(look.isV2 ? everywhereTerms(query, archived) : null);
+  const smart = $derived(smartAlbumCriteria(query, everywhere ? (everywhere.foundIn?.[0] ?? 'all') : undefined));
+  const onlyInOnePlace = $derived(!smart.ok && smart.fields.includes('foundIn'));
+  const onlyInOnePlaceText = $derived(
+    $t('frameleaf_search_save_smart_album_found_in', {
+      values: {
+        shows: $t('frameleaf_search2_in_shows'),
+        descriptions: $t('frameleaf_search2_descriptions'),
+        foundIn: $t('frameleaf_search2_found_in'),
+      },
+    }),
+  );
   const smartRanked = $derived(smart.ok && !!smart.criteria.visualQueries?.length);
   const nothingMatches = $derived(count === 0);
 
@@ -141,20 +177,22 @@
     const state = {
       version: 1,
       scope: { kind: 'library' },
-      query,
+      query: withArchivePreference(query, archived),
       sort: 'captured-desc',
       grouping: 'all',
       view: 'grid',
     };
-    const resolved = await resolveMatchingIds(state as LibraryViewState, {
-      gateway: { searchAssets, searchSmart },
-      onProgress: (found) => (progress = $t('frameleaf_search_save_collecting', { values: { count: found } })),
-    });
+    const onProgress = (found: number) =>
+      (progress = $t('frameleaf_search_save_collecting', { values: { count: found } }));
+    // the photos on screen, found the same way
+    const resolved = everywhere
+      ? await everywhereIds(everywhere, onProgress)
+      : await resolveMatchingIds(state as LibraryViewState, { gateway: { searchAssets, searchSmart }, onProgress });
     if (resolved.ids.length === 0) {
       notice = $t('frameleaf_search_save_snapshot_empty');
       return;
     }
-    const isSmart = query.mode === 'smart' && (!!query.text.trim() || !!query.queryAssetId);
+    const isSmart = !everywhere && query.mode === 'smart' && (!!query.text.trim() || !!query.queryAssetId);
     step = { kind: 'confirm', snapshot: { ...resolved, smart: isSmart } };
   };
 
@@ -263,13 +301,15 @@
       id: 'workflow',
       icon: mdiFilterOutline,
       title: $t('frameleaf_workflows.create_from_search'),
-      description: $t(
-        automationAvailable
-          ? 'frameleaf_workflows.create_from_search_help'
-          : 'frameleaf_workflows.automation_unavailable',
-      ),
+      description: onlyInOnePlace
+        ? onlyInOnePlaceText
+        : $t(
+            automationAvailable
+              ? 'frameleaf_workflows.create_from_search_help'
+              : 'frameleaf_workflows.automation_unavailable',
+          ),
       note: '',
-      disabled: !automationAvailable,
+      disabled: !automationAvailable || onlyInOnePlace,
       action: automate,
     },
     {
@@ -278,7 +318,9 @@
       title: $t('frameleaf_search_save_smart_album'),
       description: smart.ok
         ? $t('frameleaf_search_save_smart_album_help')
-        : $t('frameleaf_search_save_smart_album_blocked'),
+        : onlyInOnePlace
+          ? onlyInOnePlaceText
+          : $t('frameleaf_search_save_smart_album_blocked'),
       note: smartRanked ? $t('frameleaf_search_save_smart_album_threshold') : '',
       disabled: !smart.ok,
       action: saveSmart,

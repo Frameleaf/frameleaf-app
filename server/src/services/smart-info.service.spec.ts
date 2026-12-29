@@ -389,6 +389,26 @@ function suiteBlock_1() {
       expect(deps.machineLearning.encodeImage).not.toHaveBeenCalled();
     }
 
+    it.each([true, false])(
+      'has a copy given its source embedding checked for duplicates only when it never was: %s (FL-2506)',
+      async (needed) => {
+        const copy = AssetFactory.from().file({ type: AssetFileType.Preview }).build();
+        deps.assetJob.getForClipEncoding.mockResolvedValue(copy);
+        deps.partnerOrigin.getLiveSourceId.mockResolvedValue('source');
+        deps.partnerOrigin.needsDuplicateCheck.mockResolvedValue(needed);
+        deps.search.getEmbedding.mockResolvedValue({
+          assetId: 'source',
+          embedding: '[1]',
+          producerModelKey: null,
+        } as never);
+
+        await expect(service.handleEncodeClip({ id: copy.id })).resolves.toEqual(JobStatus.Success);
+
+        const checks = deps.job.queue.mock.calls.filter(([job]) => job.name === JobName.AssetDetectDuplicates);
+        expect(checks).toEqual(needed ? [[{ name: JobName.AssetDetectDuplicates, data: { id: copy.id } }]] : []);
+      },
+    );
+
     it('reuses the live source embedding for a partner copy instead of re-encoding', specCase_23);
     async function specCase_23() {
       const copy = AssetFactory.from().file({ type: AssetFileType.Preview }).build();

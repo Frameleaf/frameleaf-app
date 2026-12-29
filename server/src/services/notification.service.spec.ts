@@ -264,6 +264,22 @@ function suiteBlock_1() {
       expect(mocks.notification.create).toHaveBeenCalledTimes(1);
     });
 
+    it('marks only the notice that photos wait for an answer, never an automation’s own message (FL-2491)', async () => {
+      const auth = AuthFactory.create();
+      const workflowId = newUuid();
+      mocks.notification.findRecentByDedupeKey.mockResolvedValue(null);
+      mocks.notification.create.mockResolvedValue(notificationStub.albumEvent as never);
+      // what an automation's own block sends cannot mark itself
+      const message = { channel: 'notify' as const, workflowId, title: 'Hi', asksFirst: true };
+
+      await sut.sendAutomationMessage(auth, message);
+      await sut.sendAutomationMessage(auth, message, { asksFirst: true });
+
+      const [[own], [asks]] = mocks.notification.create.mock.calls;
+      expect(own.data).not.toHaveProperty('asksFirst');
+      expect(asks.data).toMatchObject({ kind: 'automation', workflowId, asksFirst: true });
+    });
+
     it('emails the owner once an hour, and says so when email is not set up', async () => {
       const user = UserFactory.create({ email: 'owner@example.test' });
       const auth = AuthFactory.create(user);
@@ -569,7 +585,7 @@ function suiteBlock_1() {
       { ...album, assets: [], albumUsers: [], sharedLinks: [] },
       userStub.user1.id,
       NotificationType.AlbumInvite,
-      senderName,
+      { senderName },
     );
 
     expect(mocks.notification.create).toHaveBeenCalledWith(
@@ -593,7 +609,7 @@ function suiteBlock_1() {
         { ...space, assets: [], albumUsers: [], sharedLinks: [] },
         userStub.user1.id,
         NotificationType.AlbumInvite,
-        senderName,
+        { senderName },
       );
 
       expect(mocks.notification.create).toHaveBeenCalledWith(
