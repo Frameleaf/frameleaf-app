@@ -96,7 +96,7 @@
   } from '$lib/frameleaf/studio/preview-stream';
   import { createStudioPreviewStreamTransport } from '$lib/frameleaf/studio/preview-stream-transport';
   import { rational } from '$lib/frameleaf/studio/rational-time';
-  import { coverAssetOf } from '$lib/frameleaf/studio/project-cover';
+  import { coverAssetsOf, offerCover } from '$lib/frameleaf/studio/project-cover';
   import {
     createStudioProjectSession,
     isEmptyStudioExport,
@@ -1447,22 +1447,28 @@
       });
   });
 
-  /*
-   * FL-2495: in 2.0 a project's cover follows the start of the film when it is saved. The server takes
-   * only media that may be shown there (nothing Locked); a refusal leaves the cover as it is.
-   */
-  let coverSet = '';
+  /* FL-2495: in 2.0 a project's cover follows the start of the film when it is saved (project-cover.ts). */
+  let cover = { projectId: '', set: '', refused: new Set<string>() };
+  let coverTurn = Promise.resolve();
   $effect(() => {
     const [saved, status, access] = [sessionState?.lastSavedAt, sessionState?.status, sessionState?.access];
     if (!look.isV2 || !saved || status !== 'saved' || access !== 'owner' || storedRevision === null) {
       return;
     }
     const { id } = project;
-    const thumbnailAssetId = untrack(() => coverAssetOf(project.graph));
-    if (thumbnailAssetId && coverSet !== `${id} ${thumbnailAssetId}`) {
-      coverSet = `${id} ${thumbnailAssetId}`;
-      void updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }).catch(() => {});
-    }
+    const pictures = untrack(() => coverAssetsOf(project.graph));
+    coverTurn = coverTurn.then(async () => {
+      if (cover.projectId !== id) {
+        cover = { projectId: id, set: '', refused: new Set() };
+      }
+      const now = cover;
+      if (pictures.find((assetId) => !now.refused.has(assetId)) !== now.set) {
+        now.set =
+          (await offerCover(pictures, now.refused, (thumbnailAssetId) =>
+            updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }),
+          )) ?? '';
+      }
+    });
   });
 
   /* Video export (FL-106 server; `Studio.jsx` ExportDialog): the owner's saved, writable project. */
