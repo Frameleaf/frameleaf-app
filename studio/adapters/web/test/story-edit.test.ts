@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vite-plus/test'
-import type { TimelineItem, TimelineTrack } from '@/types/timeline'
-import type { Transition } from '@/types/transition'
+import type { TimelineItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import { getExportableSequence } from '@/features/timeline/stores/actions/export-snapshot'
 import { moveItems, rippleDeleteItems } from '@/features/timeline/stores/actions/item-actions'
@@ -8,71 +7,22 @@ import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
 import { buildTimelineFromStores, hydrateTimelineStoresFromProject } from '@/features/timeline/stores/timeline-persistence'
+import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
 import {
-  filmClipsOf,
-  filmTrackOf,
   insertStoryClips,
   removeStoryClips,
   reorderStoryClip,
   setStorySpeed,
   trimStoryClip,
 } from '../src/storyboard/story-edit'
+import { filmTrackOf } from '../src/storyboard/story-film'
+import { TRACKS, at, base, contents, film, filmOrder, join, joins, load, on, picture, sound, steps, title, track } from './story-fixtures'
 
 /**
  * FL-2495: the storyboard reorders the timeline Advanced edits. First what the editor's own moves
  * do today, which is why they cannot be used for it, then the storyboard's move.
  */
-
-const track = (id: string, kind: 'video' | 'audio', order: number, extra: Partial<TimelineTrack> = {}): TimelineTrack => ({
-  id, name: id, kind, height: 60, locked: false, syncLock: true, visible: true, muted: false, solo: false,
-  volume: 0, order, items: [], ...extra,
-})
-
-const base = (id: string, trackId: string, from: number, durationInFrames: number, extra: object) =>
-  ({ id, trackId, from, durationInFrames, label: id, ...extra }) as unknown as TimelineItem
-const picture = (id: string, from: number, duration: number, extra: object = {}) =>
-  base(id, 'film', from, duration, {
-    type: 'video', mediaId: `media-${id}`, src: '', linkedGroupId: `link-${id}`,
-    sourceStart: 60, sourceEnd: 60 + duration, sourceDuration: 1000, sourceFps: 30, speed: 1, ...extra,
-  })
-const sound = (id: string, trackId: string, from: number, duration: number, extra: object = {}) =>
-  base(id, trackId, from, duration, {
-    type: 'audio', mediaId: `media-${id}`, src: '',
-    sourceStart: 60, sourceEnd: 60 + duration, sourceDuration: 5000, sourceFps: 30, speed: 1, ...extra,
-  })
-const title = (id: string, from: number, duration: number, trackId = 'titles', extra: object = {}) =>
-  base(id, trackId, from, duration, { type: 'text', text: id, color: '#ffffff', ...extra })
-const join = (id: string, leftClipId: string, rightClipId: string): Transition =>
-  ({ id, type: 'crossfade', presentation: 'fade', timing: 'linear', leftClipId, rightClipId, trackId: 'film', durationInFrames: 20 }) as Transition
-
-const TRACKS = [
-  track('titles', 'video', 0), track('film', 'video', 1), track('sound', 'audio', 2), track('music', 'audio', 3),
-]
-/** Three clips of 100, 60 and 80 frames with their sound, and music under all of them. */
-const film = () => [
-  picture('a', 0, 100), picture('b', 100, 60), picture('c', 160, 80),
-  sound('a-sound', 'sound', 0, 100, { linkedGroupId: 'link-a' }),
-  sound('b-sound', 'sound', 100, 60, { linkedGroupId: 'link-b' }),
-  sound('c-sound', 'sound', 160, 80, { linkedGroupId: 'link-c' }),
-  sound('song', 'music', 0, 240),
-]
-
-const load = (items: TimelineItem[], tracks = TRACKS, transitions: Transition[] = []) => {
-  useItemsStore.getState().setTracks(tracks)
-  useItemsStore.getState().setItems(items)
-  useTransitionsStore.getState().setTransitions(transitions)
-  useKeyframesStore.getState().setKeyframes([])
-  useTimelineCommandStore.getState().clearHistory()
-}
-const at = (id: string) => useItemsStore.getState().itemById[id]!.from
-const on = (id: string) => useItemsStore.getState().itemById[id]!.trackId
-const steps = () => useTimelineCommandStore.getState().undoStack.length
-const joins = () => useTransitionsStore.getState().transitions.map((t) => `${t.leftClipId}>${t.rightClipId}`).sort()
-const filmOrder = () => filmClipsOf(useItemsStore.getState().items, 'film').map((clip) => clip.id)
-/** Everything about the items except where they are. */
-const contents = () =>
-  useItemsStore.getState().items.map(({ from: _from, trackId: _track, ...rest }) => rest).sort((a, b) => a.id.localeCompare(b.id))
 
 beforeEach(() => {
   useEditorStore.setState({ linkedSelectionEnabled: true })
@@ -203,6 +153,12 @@ describe('moving a clip in the storyboard', () => {
     expect(at('over-the-cut')).toBe(210)
   })
 
+  it('keeps the other titles in place when one would hang out past the end of the film', () => {
+    load([...film(), title('early', 10, 20), title('middle', 55, 24), title('over-the-cut', 80, 30)])
+    expect(reorderStoryClip('a', 2)).toEqual({ status: 'done' })
+    expect(['early', 'middle', 'over-the-cut'].map(at)).toEqual([150, 186, 210])
+  })
+
   it('takes a transition with the clip it leads into, and never loses one while a cut is free', () => {
     load(film(), TRACKS, [join('t', 'a', 'b')])
     reorderStoryClip('b', 2)
@@ -254,143 +210,6 @@ describe('moving a clip in the storyboard', () => {
   })
 })
 
-describe('any film, any move', () => {
-  it('keeps every item whole, sound in step, tracks clear of each other, and undoes exactly', () => {
-    let seed = 7
-    const random = (below: number) => {
-      seed = (seed * 48271) % 2147483647
-      return seed % below
-    }
-    for (let round = 0; round < 150; round++) {
-      const items: TimelineItem[] = []
-      const transitions: Transition[] = []
-      const clips = 2 + random(6)
-      let from = random(3) * 20
-      const free: Record<string, number> = { titles: 0, voice: 0 }
-      for (let i = 0; i < clips; i++) {
-        const length = 40 + random(120)
-        items.push(picture(`c${i}`, from, length), sound(`s${i}`, 'sound', from, length, { linkedGroupId: `link-c${i}` }))
-        for (const lane of ['titles', 'voice']) {
-          const start = Math.max(free[lane]!, from + random(length))
-          const duration = 5 + random(90)
-          if (random(3) > 0) {
-            items.push(lane === 'titles' ? title(`t${i}`, start, duration) : sound(`v${i}`, 'voice', start, duration))
-            free[lane] = start + duration
-          }
-        }
-        const gap = random(4) === 0 ? 1 + random(50) : 0
-        if (gap === 0 && i > 0 && random(2) === 0 && items.some((item) => item.id === `c${i - 1}` && item.from + item.durationInFrames === from)) {
-          transitions.push(join(`j${i}`, `c${i - 1}`, `c${i}`))
-        }
-        from += length + gap
-      }
-      items.push(sound('song', 'music', 0, from))
-      load(items, [...TRACKS, track('voice', 'audio', 4)], transitions)
-      const before = buildTimelineFromStores()
-      const was = contents()
-      const songAt = at('song')
-      const result = reorderStoryClip(`c${random(clips)}`, random(clips))
-      if (result.status === 'unchanged') {
-        expect(buildTimelineFromStores()).toEqual(before)
-        continue
-      }
-      expect(result).toEqual({ status: 'done' })
-      expect(contents()).toEqual(was)
-      expect(at('song')).toBe(songAt)
-      const { items: now, tracks } = useItemsStore.getState()
-      for (let i = 0; i < clips; i++) {
-        expect(at(`s${i}`)).toBe(at(`c${i}`))
-      }
-      const row = filmClipsOf(now, 'film')
-      for (let i = 1; i < row.length; i++) {
-        expect(row[i]!.from).toBe(row[i - 1]!.from + row[i - 1]!.durationInFrames)
-      }
-      for (const { id } of tracks) {
-        const lane = filmClipsOf(now, id)
-        for (let i = 1; i < lane.length; i++) {
-          expect(lane[i]!.from).toBeGreaterThanOrEqual(lane[i - 1]!.from + lane[i - 1]!.durationInFrames)
-        }
-      }
-      expect(useTransitionsStore.getState().transitions).toHaveLength(transitions.length)
-      expect(steps()).toBe(1)
-      useTimelineCommandStore.getState().undo()
-      expect(buildTimelineFromStores()).toEqual(before)
-    }
-  })
-})
-
-/** What lies over what, on one track, as "id>id". */
-const overlaps = () => {
-  const { items, tracks } = useItemsStore.getState()
-  return tracks.flatMap(({ id }) => {
-    const lane = filmClipsOf(items, id)
-    return lane.flatMap((item, index) =>
-      lane.slice(index + 1).filter((other) => other.from < item.from + item.durationInFrames).map((other) => `${item.id}>${other.id}`))
-  })
-}
-
-describe('any film, any change', () => {
-  it('does all of it or none of it, and says which', () => {
-    let seed = 11
-    const random = (below: number) => {
-      seed = (seed * 48271) % 2147483647
-      return seed % below
-    }
-    const seen: Record<string, number> = {}
-    for (let round = 0; round < 300; round++) {
-      const items: TimelineItem[] = []
-      const clips = 2 + random(4)
-      let from = random(2) * 30
-      for (let i = 0; i < clips; i++) {
-        const length = 40 + random(80)
-        // The sound of a clip is on the shared track, or on one that may be locked.
-        items.push(picture(`c${i}`, from, length), sound(`s${i}`, random(5) === 0 ? 'other' : 'sound', from, length, { linkedGroupId: `link-c${i}` }))
-        if (random(2) === 0) {
-          // A sound that belongs to nothing, right after it on the same track.
-          const near = 10 + random(30)
-          items.push(sound(`n${i}`, 'sound', from + length, near, { mediaId: `near-${i}` }))
-          from += near
-        }
-        if (random(2) === 0) {
-          items.push(title(`t${i}`, from, 20))
-        }
-        from += length
-      }
-      items.push(sound('song', 'music', 0, from))
-      load(items, [...TRACKS, track('other', 'audio', 4, { locked: random(2) === 0 })])
-      const before = buildTimelineFromStores()
-      const known = new Set(overlaps())
-      const clip = `c${random(clips)}`
-      const change = random(4)
-      const result = change === 0
-        ? setStorySpeed(clip, [0.25, 0.5, 2, 4][random(4)]!)
-        : change === 3
-          ? removeStoryClips([clip])
-          : trimStoryClip(clip, change === 1 ? 'start' : 'end', random(100) - 40)
-      const kind = result.status === 'refused' ? result.reason : result.status
-      seen[kind] = (seen[kind] ?? 0) + 1
-      if (result.status !== 'done') {
-        expect(buildTimelineFromStores()).toEqual(before)
-        expect(steps()).toBe(0)
-        continue
-      }
-      const now = useItemsStore.getState().itemById
-      expect(now[clip]).not.toEqual(items.find((item) => item.id === clip))
-      for (let i = 0; i < clips; i++) {
-        expect([now[`s${i}`]?.from, now[`s${i}`]?.durationInFrames]).toEqual([now[`c${i}`]?.from, now[`c${i}`]?.durationInFrames])
-      }
-      expect(overlaps().filter((pair) => !known.has(pair))).toEqual([])
-      expect([now['song']!.from, now['song']!.durationInFrames]).toEqual([0, from])
-      expect(steps()).toBe(1)
-      useTimelineCommandStore.getState().undo()
-      expect(buildTimelineFromStores()).toEqual(before)
-    }
-    // The generator reaches both outcomes often enough to mean something.
-    expect(seen.done).toBeGreaterThan(100)
-    expect(seen.locked).toBeGreaterThan(20)
-  })
-})
-
 describe('changing a clip in the storyboard', () => {
   const lengthOf = (id: string) => useItemsStore.getState().itemById[id]!.durationInFrames
   const undo = () => useTimelineCommandStore.getState().undo()
@@ -436,14 +255,14 @@ describe('changing a clip in the storyboard', () => {
   it('deletes clips with their sound and closes up, without cutting music or titles', () => {
     load([...film(), title('on-b', 120, 30), title('on-c', 170, 40)])
     const before = buildTimelineFromStores()
-    expect(removeStoryClips(['a', 'c'])).toEqual({ status: 'done' })
+    expect(removeStoryClips(['a', 'c'])).toEqual({ status: 'done', left: ['on-c'] })
     expect(filmOrder()).toEqual(['b'])
     expect(useItemsStore.getState().items.map((item) => item.id).sort()).toEqual(['b', 'b-sound', 'on-b', 'on-c', 'song'])
-    expect([at('b'), at('b-sound'), at('on-b'), at('on-c'), lengthOf('song')]).toEqual([0, 0, 20, 20, 240])
+    expect([at('b'), at('b-sound'), at('on-b'), at('on-c'), lengthOf('song')]).toEqual([0, 0, 20, 170, 240])
     expect(steps()).toBe(1)
     undo()
     expect(buildTimelineFromStores()).toEqual(before)
-    expect(removeStoryClips(['a', 'b', 'c'])).toEqual({ status: 'done' })
+    expect(removeStoryClips(['a', 'b', 'c'])).toEqual({ status: 'done', left: ['on-b', 'on-c'] })
     expect(filmOrder()).toEqual([])
   })
 
@@ -525,6 +344,11 @@ describe('changing a clip in the storyboard', () => {
     load([sound('bird', 'sound', 20, 40)])
     expect(insertStoryClips(added, ['new'], 0)).toEqual({ status: 'done' })
     expect([at('new-sound'), at('bird'), on('bird')]).toEqual([0, 20, 'sound'])
+    // Already where it goes, over the end of the sound before it.
+    load(film().map((item) => (item.id === 'c-sound' ? { ...item, durationInFrames: 100 } as TimelineItem : item)))
+    const last = added.map((item) => ({ ...item, from: 240 }) as TimelineItem)
+    expect(insertStoryClips(last, ['new'], 3)).toEqual({ status: 'done' })
+    expect([at('new-sound'), on('c-sound')]).toEqual([240, 'sound'])
     expect(on('new-sound')).not.toBe('sound')
   })
 
@@ -536,7 +360,203 @@ describe('changing a clip in the storyboard', () => {
   })
 })
 
+describe('what an edit must not do to the rest of the project', () => {
+  const lengthOf = (id: string) => useItemsStore.getState().itemById[id]!.durationInFrames
+  const undo = () => useTimelineCommandStore.getState().undo()
+  const caption = (id: string, from: number, duration: number, clipId: string) =>
+    title(id, from, duration, 'captions', { textRole: 'caption', captionSource: { type: 'transcript', clipId, mediaId: 'm' } })
+  const subtitles = (id: string, from: number, duration: number, clipId: string, cues: object[]) =>
+    base(id, 'captions', from, duration, { type: 'subtitle', color: '#fff', cues, source: { type: 'transcript', clipId, mediaId: 'm' } })
+  const above = (...ids: string[]) => ids.map((id, index) => track(id, 'video', index - ids.length))
+  const order = (id: string) => useItemsStore.getState().tracks.find((t) => t.id === on(id))!.order
+
+  it('moves two overlays that are joined by a transition as one', () => {
+    load([...film(), picture('p1', 120, 40, { trackId: 'over', linkedGroupId: 'p1' }), picture('p2', 160, 40, { trackId: 'over', linkedGroupId: 'p2' })],
+      [...above('over'), ...TRACKS], [{ ...join('t', 'p1', 'p2'), trackId: 'over' }])
+    const before = buildTimelineFromStores()
+    expect(reorderStoryClip('c', 0)).toEqual({ status: 'done' })
+    // Half of the pair lay over c. It ends with the film, as it did not hang out of it before.
+    expect([at('b'), at('p1'), at('p2')]).toEqual([180, 160, 200])
+    expect(joins()).toEqual(['p1>p2'])
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+  })
+
+  it('keeps the titles over a clip in order and off each other when it gets shorter or faster', () => {
+    const titles = () => [...film(), title('one', 5, 15), title('two', 40, 15), title('three', 75, 15)]
+    load(titles())
+    // Thirty frames are left: they cannot all lie over them, so all go forward by the same amount.
+    expect(trimStoryClip('a', 'end', -70)).toEqual({ status: 'done', left: ['two', 'three'] })
+    expect(['one', 'two', 'three'].map(at)).toEqual([0, 35, 70])
+    expect(new Set(['one', 'two', 'three'].map(on))).toEqual(new Set(['titles']))
+    load(titles())
+    // They fit: nothing moves.
+    expect(trimStoryClip('a', 'end', -10)).toEqual({ status: 'done' })
+    expect(['one', 'two', 'three'].map(at)).toEqual([5, 40, 75])
+    load(titles())
+    // Cut at the start they stay on the picture they were on.
+    expect(trimStoryClip('a', 'start', -5)).toEqual({ status: 'done' })
+    expect(['one', 'two', 'three'].map(at)).toEqual([0, 35, 70])
+    load(titles())
+    expect(setStorySpeed('a', 2)).toEqual({ status: 'done' })
+    expect(['one', 'two', 'three'].map(at)).toEqual([0, 17, 35])
+    load(titles())
+    expect(setStorySpeed('a', 4)).toEqual({ status: 'done', left: ['three'] })
+    expect(['one', 'two', 'three'].map(at)).toEqual([0, 15, 30])
+    load(titles())
+    expect(setStorySpeed('a', 0.5)).toEqual({ status: 'done' })
+    expect(['one', 'two', 'three'].map(at)).toEqual([10, 80, 150])
+  })
+
+  it('leaves what lay over a deleted clip at its time, on its track, and names it', () => {
+    load([...film(), title('one', 165, 15), title('two', 185, 15), title('three', 205, 15), sound('voice', 'voices', 170, 50)], [...TRACKS, track('voices', 'audio', 4)])
+    expect(removeStoryClips(['c'])).toEqual({ status: 'done', left: ['one', 'two', 'three', 'voice'] })
+    expect(['one', 'two', 'three', 'voice'].map(at)).toEqual([165, 185, 205, 170])
+    expect(removeStoryClips(['a', 'b'])).toEqual({ status: 'done' })
+    expect(['one', 'two', 'three'].map((id) => [at(id), on(id)])).toEqual([[165, 'titles'], [185, 'titles'], [205, 'titles']])
+  })
+
+  it('never puts a picture above a title that lay over it', () => {
+    load([
+      ...film(), title('long', 0, 160), title('name', 170, 40, 'mid'),
+      picture('pip', 170, 40, { trackId: 'titles', linkedGroupId: 'pip' }),
+    ], [...above('top', 'mid'), ...TRACKS])
+    expect(reorderStoryClip('c', 0)).toEqual({ status: 'done' })
+    expect([at('pip'), at('name'), at('long')]).toEqual([10, 10, 0])
+    expect([on('name'), on('long')]).toEqual(['mid', 'titles'])
+    expect(on('pip')).not.toBe('titles')
+    expect(order('pip')).toBeGreaterThan(order('name'))
+    expect(order('pip')).toBeLessThan(order('long'))
+  })
+
+  it('scales captions and subtitles with the speed of their clip', () => {
+    load([
+      ...film(), caption('b1', 100, 20, 'b'), caption('b2', 130, 30, 'b-sound'), caption('c1', 160, 30, 'c'),
+      subtitles('words', 160, 80, 'c', [{ id: 'x', startSeconds: 1, endSeconds: 2, text: 'x', words: [{ text: 'x', startSeconds: 1.2, endSeconds: 1.6 }] }]),
+    ].map((item) => (item.id === 'words' ? { ...item, trackId: 'titles' } as TimelineItem : item)), [...above('captions'), ...TRACKS])
+    setStorySpeed('b', 2)
+    expect(['b1', 'b2', 'c1'].map((id) => [at(id), lengthOf(id), on(id)])).toEqual([[100, 10, 'captions'], [115, 15, 'captions'], [130, 30, 'captions']])
+    setStorySpeed('c', 0.5)
+    expect([at('c1'), lengthOf('c1'), at('words'), lengthOf('words')]).toEqual([130, 60, 130, 160])
+    expect(useItemsStore.getState().itemById['words']).toMatchObject({
+      cues: [{ startSeconds: 2, endSeconds: 4, words: [{ startSeconds: 2.4, endSeconds: 3.2 }] }],
+    })
+  })
+
+  it('stretches linked sound of another length, and refuses when it plays at another speed', () => {
+    const with_ = (extra: object) => film().map((item) => (item.id === 'b-sound' ? { ...item, from: 110, durationInFrames: 50, sourceEnd: 110, ...extra } as TimelineItem : item))
+    load(with_({}))
+    expect(setStorySpeed('b', 2)).toEqual({ status: 'done' })
+    expect([at('b-sound'), lengthOf('b-sound')]).toEqual([105, 25])
+    expect(useItemsStore.getState().itemById['b-sound']).toMatchObject({ speed: 2, sourceStart: 60, sourceEnd: 110 })
+    load(with_({ speed: 1.5 }))
+    const before = buildTimelineFromStores()
+    expect(setStorySpeed('b', 2)).toEqual({ status: 'refused', reason: 'unsynchronized' })
+    expect(buildTimelineFromStores()).toEqual(before)
+  })
+
+  it('does not make a clip shorter when asked for longer', () => {
+    // 100 frames at 30 fps of a clip that is 79 frames at 23.976: one frame over what the editor allows.
+    load([picture('a', 0, 100, { sourceStart: 0, sourceEnd: 79, sourceDuration: 79, sourceFps: 23.976 })])
+    expect(trimStoryClip('a', 'end', 5)).toEqual({ status: 'unchanged' })
+    expect(lengthOf('a')).toBe(100)
+  })
+
+  it('trims and deletes the subtitles made from a clip with it', () => {
+    const cues = [{ id: '1', startSeconds: 0, endSeconds: 0.5, text: 'early' }, { id: '2', startSeconds: 1, endSeconds: 2, text: 'late' }]
+    const load_ = () => load([...film(), subtitles('a-words', 0, 100, 'a', cues), subtitles('b-words', 100, 60, 'b-sound', cues)], [...above('captions'), ...TRACKS])
+    load_()
+    expect(trimStoryClip('b', 'start', -20)).toEqual({ status: 'done' })
+    expect([at('b-words'), lengthOf('b-words')]).toEqual([100, 40])
+    expect(useItemsStore.getState().itemById['b-words']).toMatchObject({ cues: [{ id: '2', startSeconds: 1 - 20 / 30, endSeconds: 2 - 20 / 30 }] })
+    expect(trimStoryClip('a', 'start', -20)).toEqual({ status: 'done' })
+    expect([at('a-words'), lengthOf('a-words')]).toEqual([0, 80])
+    expect(trimStoryClip('a', 'end', -40)).toEqual({ status: 'done' })
+    expect(lengthOf('a-words')).toBe(40)
+    load_()
+    expect(removeStoryClips(['b'])).toEqual({ status: 'done' })
+    expect(useItemsStore.getState().itemById['b-words']).toBeUndefined()
+  })
+
+  it('looks for a cut with room for a transition, and says when there is none', () => {
+    const spare = (c: object, a: object = {}) => film().map((item) => (item.id === 'c' ? { ...item, ...c } : item.id === 'a' ? { ...item, ...a } : item) as TimelineItem)
+    const none = { sourceStart: 0, sourceEnd: 80, sourceDuration: 80 }
+    // b goes after c, which has nothing to spare; the cut into a then does.
+    load(spare(none), TRACKS, [join('t', 'a', 'b')])
+    const before = buildTimelineFromStores()
+    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done', removedTransitions: ['t'] })
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+    load([...spare(none), picture('d', 240, 50)], TRACKS, [join('t', 'a', 'b')])
+    // c>b has no room, but b>d has.
+    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done' })
+    expect(joins()).toEqual(['b>d'])
+    load(spare({ sourceStart: 3, sourceEnd: 83, sourceDuration: 86 }), TRACKS, [join('t', 'a', 'b')])
+    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done', shortenedTransitions: ['t'] })
+    expect(useTransitionsStore.getState().transitions[0]!.durationInFrames).toBeLessThan(20)
+  })
+
+  it('keeps titles and captions on their picture when the first clip starts earlier', () => {
+    load([...film(), title('name', 20, 30), caption('line', 10, 20, 'a')], [...above('captions'), ...TRACKS])
+    expect(trimStoryClip('a', 'start', 25)).toEqual({ status: 'done' })
+    expect([at('a'), at('a-sound'), at('name'), at('line'), at('b')]).toEqual([0, 0, 45, 35, 125])
+  })
+
+  it('trims the start of the first clip when its sound ends earlier', () => {
+    load(film().map((item) => (item.id === 'a-sound' ? { ...item, durationInFrames: 95, sourceEnd: 155 } as TimelineItem : item)))
+    expect(trimStoryClip('a', 'start', -10)).toEqual({ status: 'done' })
+    expect([at('a-sound'), lengthOf('a-sound'), at('b')]).toEqual([0, 85, 90])
+    // The end of the sound was five frames inside the picture: that much goes first.
+    expect(trimStoryClip('a', 'end', -10)).toEqual({ status: 'done' })
+    expect([lengthOf('a'), lengthOf('a-sound')]).toEqual([80, 80])
+  })
+
+  it('leaves the unsaved mark and the undo steps alone when it refuses late', () => {
+    const items = film().map((item) => (item.id === 'c-sound' ? { ...item, trackId: 'fixed' } as TimelineItem : item))
+    load(items, [...TRACKS, track('fixed', 'audio', 4, { locked: true })])
+    useTimelineSettingsStore.getState().markClean()
+    expect(removeStoryClips(['b'])).toEqual({ status: 'refused', reason: 'locked' })
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+  })
+
+  it('puts everything back when the editor throws halfway', () => {
+    const { _moveItems } = useItemsStore.getState()
+    useTimelineSettingsStore.getState().markClean()
+    const before = buildTimelineFromStores()
+    useItemsStore.setState({ _moveItems: () => { throw new Error('halfway') } })
+    try {
+      expect(() => trimStoryClip('a', 'end', -20)).toThrow('halfway')
+    } finally {
+      useItemsStore.setState({ _moveItems })
+    }
+    expect(buildTimelineFromStores()).toEqual(before)
+    expect([steps(), useTimelineSettingsStore.getState().isDirty]).toEqual([0, false])
+  })
+
+  it('takes only the speeds the editor allows, and gives the length back', () => {
+    for (const speed of [0, -1, 100, 0.01, Number.NaN]) {
+      expect(setStorySpeed('a', speed)).toEqual({ status: 'refused', reason: 'speed' })
+    }
+    expect(steps()).toBe(0)
+    load([picture('a', 0, 61, { sourceEnd: 121 })])
+    expect(setStorySpeed('a', 2)).toEqual({ status: 'done' })
+    expect(setStorySpeed('a', 2)).toEqual({ status: 'unchanged' })
+    expect(steps()).toBe(1)
+    load([picture('a', 0, 99, { sourceStart: 0, sourceEnd: 79, sourceDuration: 200, sourceFps: 23.976 })])
+    for (const speed of [2, 1, 4, 1, 0.3, 1]) {
+      setStorySpeed('a', speed)
+    }
+    expect(lengthOf('a')).toBe(99)
+  })
+})
+
 describe('the track the storyboard shows', () => {
+  it('is the film inside a layer group, not the picture in picture above it', () => {
+    const tracks = [track('pip', 'video', 0), track('group', 'video', 1, { isGroup: true }), track('film', 'video', 2, { parentTrackId: 'group' })]
+    const items = [picture('p', 0, 10, { trackId: 'pip' }), picture('a', 0, 100)]
+    expect(filmTrackOf({ items, tracks })!.id).toBe('film')
+  })
+
   it('is the lowest video track with a picture, not an empty one, a group or a title track', () => {
     const { items } = useItemsStore.getState()
     expect(filmTrackOf({ items, tracks: [...TRACKS, track('empty', 'video', 9)] })!.id).toBe('film')
