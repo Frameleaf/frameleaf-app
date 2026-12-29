@@ -1,5 +1,3 @@
-import { fillLibraryString } from './library-strings';
-
 /**
  * The storyboard's words (FL-2495), translated by the host and drawn by the adapter. A value the
  * storyboard fills in at run time travels as a `{{name}}` marker, as the bin's Library view does.
@@ -110,4 +108,4 @@ export const storyboardStrings = (translate: Translate): Record<StoryboardString
     ]),
   ) as Record<StoryboardString, string>;
 
-export const fillStoryboardString = fillLibraryString;
+export { fillLibraryString as fillStoryboardString } from './library-strings';
