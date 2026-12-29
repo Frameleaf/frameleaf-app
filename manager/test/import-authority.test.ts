@@ -12,6 +12,7 @@ import { digest, type Installation, type Source, type Operation } from '../src/c
 import type { Releases } from '../src/releases.js';
 import type { Backups } from '../src/backups.js';
 import type { PostgresStorage } from '../src/postgres-storage.js';
+import { offlineProbes } from './probes.js';
 
 // Exercise real orchestration and file publication with Docker/role execution mocked.
 // These tests do not qualify a live Docker network, PostgreSQL grants, or source fencing.
@@ -78,6 +79,7 @@ async function fixture(base = tmpdir()) {
   const operations = new Operations(store, docker, {} as Releases, {} as Backups, [], {
     verify: async () => {},
   } as unknown as PostgresStorage);
+  operations.probes = offlineProbes();
   // TypeScript private methods remain the actual production implementations at runtime.
   const internal = operations as unknown as {
     configureImport(operation: Operation, review: { source: Source }, installation: Installation): Promise<void>;

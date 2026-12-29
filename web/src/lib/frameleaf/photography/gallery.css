@@ -313,6 +313,14 @@
 .pc-cover[data-treatment='full'] .pc-package-line {
   color: inherit;
 }
+.pc-package-lines {
+  display: grid;
+  gap: var(--fl-space-1);
+  margin: var(--fl-space-3) 0 0;
+  padding: 0;
+  font-size: var(--fl-font-small);
+  list-style: none;
+}
 .pc-cover[data-treatment='full'] {
   display: block;
   min-height: 75dvh;

@@ -26,6 +26,7 @@
     mdiLockOutline,
     mdiPrinterOutline,
   } from '@mdi/js';
+  import { clientTerms } from '$lib/frameleaf/photography/client-terms';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
@@ -166,6 +167,27 @@
   const money = (total: number, currency: string) => formatMoney(total, currency, $locale);
   /** The selection tray (PhotographyClient.jsx `pc-selection-tray`): what's chosen and what it adds. */
   const hasPackage = $derived(!!gallery && (gallery.pricing.includedCount > 0 || gallery.pricing.additionalPrice > 0));
+  /**
+   * What the studio offers besides the price per photograph, and when it is paid for and ready. Only in a gallery
+   * published since clients can read this: the server leaves both terms out of an older one, which stays as it was.
+   */
+  const packageLines = $derived.by(() => {
+    if (!gallery || gallery.mode === 'edited-delivery' || finished || !gallery.pricing.paymentTiming) {
+      return [];
+    }
+    const { bundles, collectionPrice, currency } = gallery.pricing;
+    return [
+      ...bundles.map(({ count, price }) =>
+        $t('frameleaf_photography_bundle_option', { values: { count, price: money(price, currency) } }),
+      ),
+      ...(collectionPrice === null
+        ? []
+        : [
+            $t('frameleaf_photography_client_full_collection', { values: { price: money(collectionPrice, currency) } }),
+          ]),
+      ...clientTerms($t, gallery.pricing),
+    ];
+  });
   const includedChosen = $derived(gallery ? Math.min(choices.length, gallery.pricing.includedCount) : 0);
   const selectedPrice = $derived(
     gallery ? Math.max(0, choices.length - gallery.pricing.includedCount) * gallery.pricing.additionalPrice : 0,
@@ -1195,6 +1217,9 @@
               },
             })}
           </p>{/if}
+        {#if packageLines.length > 0}<ul class="pc-package-lines">
+            {#each packageLines as line, index (index)}<li>{line}</li>{/each}
+          </ul>{/if}
       </div>
     </section>
     <main id="photographs" class="pc-main">

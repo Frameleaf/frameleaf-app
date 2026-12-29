@@ -10,6 +10,7 @@ import type { PostgresStorage } from '../src/postgres-storage.js';
 import type { Releases } from '../src/releases.js';
 import type { Backups } from '../src/backups.js';
 import { Store } from '../src/store.js';
+import { offlineProbes } from './probes.js';
 
 const serverImage = `ghcr.io/frameleaf/frameleaf-server@sha256:${'a'.repeat(64)}`;
 const userID = '1580559962386438';
@@ -43,6 +44,7 @@ async function folderFixture(t: TestContext) {
   const operations = new Operations(store, docker, releases, {} as Backups, [roots], {
     validate: async () => ({ root: join(root, 'databases') }),
   } as unknown as PostgresStorage);
+  operations.probes = offlineProbes();
   const settle = async (id: string) => {
     for (let tries = 0; tries < 200; tries++) {
       const operation = store.history().find((o) => o.id === id)!;
