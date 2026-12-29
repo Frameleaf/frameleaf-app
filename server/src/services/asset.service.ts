@@ -12,6 +12,7 @@ import { DateTime, Duration } from 'luxon';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { ProcessingFailureActionDto, ProcessingFailureQueryDto } from 'src/dtos/processing-failure.dto.js';
 import type { HealedDateAfter, HealedDateBefore } from 'src/repositories/album-suggestion.repository.js';
+import type { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { JobItem, JobOf } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -39,6 +40,7 @@ import {
   AssetMetadataUpsertDto,
   AssetStatsDto,
   UpdateAssetDto,
+  isReservedMetadataKey,
   mapStats,
 } from 'src/dtos/asset.dto.js';
 import { AssetContentCredentialsDetailDto } from 'src/dtos/content-credentials.dto.js';
@@ -92,7 +94,6 @@ import {
 import { requireAccess, requireElevatedPermission } from 'src/utils/access.js';
 import { collectAllMetadata } from 'src/utils/all-metadata.js';
 import { getAssetFiles, getDimensions, getLivePhotoMotion, isPanorama } from 'src/utils/asset.util.js';
-import { PHOTOGRAPHY_INTAKE_CREDITS_KEY } from 'src/utils/capture-details.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { extractTimeZone, getAssetDateTimeUpdates, withApproximateDate, withDateTimeOffset } from 'src/utils/date.js';
 import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
@@ -111,6 +112,7 @@ import { deriveIsNsfwFromMetadata } from 'src/utils/nsfw.js';
 import { OriginalLocationPolicy, getOriginalLocationPolicy } from 'src/utils/partner-location.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
 import { TrashReviewAction, bookmarksHeldUntil } from 'src/utils/trash-review.js';
+import { unfinishedProcessing } from 'src/utils/unfinished-processing.js';
 
 /** FL-647: assets a bulk read loads at once, so one request cannot hold every database connection. */
 const ASSET_INFO_READ_CONCURRENCY = 8;
@@ -1094,16 +1096,48 @@ export class AssetService extends BaseService {
     return this.assetRepository.getNotFavoriteIds(ids);
   }
 
-  /** Tells the owner's open pages, and makes what a Library item needs. Boards items skip most of that work. */
+  /** Tells the owner's open pages, and makes what a Library item needs. Boards items skip some of that work. */
   async afterLibraryScopeChange(ids: string[], ownerId: string): Promise<void> {
     await this.notifyAssetsUpdated(ids, ownerId);
-    const thumbnailJobs: { name: JobName.AssetGenerateThumbnails; data: { id: string; notify: true } }[] = [];
+    const libraryIds: string[] = [];
     for (const { id, libraryScope } of await this.assetRepository.getByIds(ids)) {
       if (libraryScope === LibraryScope.Design) this.websocketRepository.clientSend('on_asset_delete', ownerId, id);
-      else thumbnailJobs.push({ name: JobName.AssetGenerateThumbnails, data: { id, notify: true } });
+      else libraryIds.push(id);
     }
-    if (thumbnailJobs.length > 0) {
-      await this.jobRepository.queueAll(thumbnailJobs);
+    if (libraryIds.length > 0) {
+      await this.queueMissingLibraryWork(libraryIds, ownerId);
+    }
+  }
+
+  /**
+   * FL-2493: only what is missing, so an item that goes in and out of the Library is not read from disk again. The
+   * jobs wait in their own queues, which quiet hours and pauses hold like any other.
+   */
+  private async queueMissingLibraryWork(ids: string[], ownerId: string): Promise<void> {
+    const { selections, options } = unfinishedProcessing(await this.getConfig({ withCache: true }));
+    const missing = (name: Parameters<AssetJobRepository['getUnfinishedIds']>[0]) =>
+      this.assetJobRepository.getUnfinishedIds(name, { ...options, queue: this.jobRepository.getQueueName(name) }, ids);
+    const withoutThumbnails = await missing(JobName.AssetGenerateThumbnails);
+    // `notify` queues every later step once the pictures are there.
+    const jobs: JobItem[] = withoutThumbnails.map((id) => ({
+      name: JobName.AssetGenerateThumbnails,
+      data: { id, notify: true },
+    }));
+    const { video, search, faces, text } = selections;
+    const rest = new Map<JobName, string[]>();
+    for (const [name, enabled] of [video, search, faces, text]) {
+      const found = (await missing(name)).filter((id) => !withoutThumbnails.includes(id));
+      rest.set(name, found);
+      if (enabled) jobs.push(...found.map((id) => ({ name, data: { id } }) as JobItem));
+    }
+    // Pets are looked for after the search step. Without a face search yet, an item was never in the Library.
+    const unsearched = rest.get(JobName.SmartSearch) ?? [];
+    const fresh = (rest.get(JobName.AssetDetectFaces) ?? []).filter((id) => !unsearched.includes(id));
+    if (search[1] && fresh.length > 0 && (await this.assetJobRepository.hasPetRecognitionWork(ownerId, fresh[0]))) {
+      jobs.push(...fresh.map((id) => ({ name: JobName.PetRecognition as const, data: { id } })));
+    }
+    if (jobs.length > 0) {
+      await this.jobRepository.queueAll(jobs);
     }
   }
 
@@ -1931,7 +1965,7 @@ export class AssetService extends BaseService {
   async getMetadata(auth: AuthDto, id: string): Promise<AssetMetadataResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
     const entries = await this.assetRepository.getMetadata(id);
-    return entries.filter((entry) => entry.key !== PHOTOGRAPHY_INTAKE_CREDITS_KEY);
+    return entries.filter((entry) => !isReservedMetadataKey(entry.key));
   }
 
   /** FL-1359: what a font in Boards says about itself. Until the file has been read, its name stands in. */
@@ -2019,8 +2053,7 @@ export class AssetService extends BaseService {
   async getMetadataByKey(auth: AuthDto, id: string, key: string): Promise<AssetMetadataResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
 
-    const entry =
-      key === PHOTOGRAPHY_INTAKE_CREDITS_KEY ? undefined : await this.assetRepository.getMetadataByKey(id, key);
+    const entry = isReservedMetadataKey(key) ? undefined : await this.assetRepository.getMetadataByKey(id, key);
     if (!entry) {
       throw new BadRequestException(`Metadata with key "${key}" not found for asset with id "${id}"`);
     }
@@ -2029,7 +2062,7 @@ export class AssetService extends BaseService {
 
   async deleteMetadataByKey(auth: AuthDto, id: string, key: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
-    if (key === PHOTOGRAPHY_INTAKE_CREDITS_KEY) {
+    if (isReservedMetadataKey(key)) {
       throw new BadRequestException('Metadata key is reserved');
     }
     await this.deleteSensitiveMetadata([{ assetId: id, key }], () => this.assetRepository.deleteMetadataByKey(id, key));

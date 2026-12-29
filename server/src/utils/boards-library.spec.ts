@@ -31,15 +31,20 @@ describe('chooseBoards', () => {
 
   it('keeps one collection out of a shown one, and back in again', () => {
     expect(shownOf(choose(['parent', true], ['child', false]))).toEqual({ parent: true, child: false });
-    expect(shownOf(choose(['parent', true], ['child', false], ['child', true]))).toEqual({ parent: true });
+    expect(shownOf(choose(['parent', true], ['child', false], ['child', true]))).toEqual({
+      parent: true,
+      child: true,
+    });
+    expect(choose(['parent', true], ['child', false], ['child', true], ['parent', false])).toEqual({});
   });
 
   it('does not bring back a choice that was changed since', () => {
     expect(choose(['child', true], ['parent', true], ['child', false], ['parent', false])).toEqual({});
   });
 
-  it('stores nothing when what is above already says the same', () => {
-    expect(shownOf(choose(['parent', true], ['grandchild', true]))).toEqual({ parent: true });
+  it('stores showing again inside a shown one, for its later time, but not hiding what is not shown', () => {
+    expect(shownOf(choose(['parent', true], ['grandchild', true]))).toEqual({ parent: true, grandchild: true });
+    expect(choose(['parent', true], ['grandchild', true], ['parent', false])).toEqual({});
     expect(choose(['child', false])).toEqual({});
   });
 

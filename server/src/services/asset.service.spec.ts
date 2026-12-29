@@ -2253,6 +2253,7 @@ function runOuterServiceSuite() {
         mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
         mocks.asset.getByIds.mockResolvedValue([asset]);
         mocks.asset.setLibraryScope.mockResolvedValue([asset.id]);
+        mocks.assetJob.getUnfinishedIds.mockResolvedValue([]);
         mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([{ ...asset, faces: [] }]);
         await sut.updateAll(authStub.admin, { ids: [asset.id], libraryScope });
         expect(mocks.asset.setLibraryScope).toHaveBeenCalledWith([asset.id], asset.ownerId, libraryScope);
@@ -2270,15 +2271,38 @@ function runOuterServiceSuite() {
             asset.ownerId,
             expect.objectContaining({ id: asset.id }),
           );
-          expect(mocks.job.queueAll).toHaveBeenCalledWith([
-            {
-              name: JobName.AssetGenerateThumbnails,
-              data: { id: asset.id, notify: true },
-            },
-          ]);
+          // FL-2493: it has everything already, so nothing is read from disk again
+          expect(mocks.job.queueAll).not.toHaveBeenCalled();
         }
       },
     );
+    it('queues only what an item that came into the Library is missing (FL-2493)', async () => {
+      const ownerId = authStub.admin.user.id;
+      const items = Array.from({ length: 3 }, () =>
+        getForAsset(AssetFactory.create({ ownerId, libraryScope: LibraryScope.Both })),
+      );
+      const [bare, faceless, done] = items.map(({ id }) => id);
+      mocks.asset.getByIds.mockResolvedValue(items);
+      mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([]);
+      mocks.assetJob.getUnfinishedIds.mockImplementation((name) =>
+        Promise.resolve(
+          name === JobName.AssetGenerateThumbnails ? [bare] : name === JobName.AssetDetectFaces ? [bare, faceless] : [],
+        ),
+      );
+      mocks.assetJob.hasPetRecognitionWork.mockResolvedValue(true);
+
+      await sut.afterLibraryScopeChange([bare, faceless, done], ownerId);
+
+      expect(mocks.job.queueAll.mock.calls).toEqual([
+        [
+          [
+            { name: JobName.AssetGenerateThumbnails, data: { id: bare, notify: true } },
+            { name: JobName.AssetDetectFaces, data: { id: faceless } },
+            { name: JobName.PetRecognition, data: { id: faceless } },
+          ],
+        ],
+      ]);
+    });
     beforeEach(() => {
       mocks.asset.findLockGroupIds.mockImplementation((ids) => Promise.resolve(ids));
     });
@@ -4209,6 +4233,19 @@ function runOuterServiceSuite() {
       expect(mocks.partnerOrigin.markOverridden).not.toHaveBeenCalled();
     });
   }
+  describe('reserved metadata keys (FL-2493)', () => {
+    it.each(['photography-intake-credits', 'frameleaf.boards-library'])('never shows or deletes %s', async (key) => {
+      const id = newUuid();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      const row = { key, value: {}, updatedAt: new Date() };
+      mocks.asset.getMetadata.mockResolvedValue([row] as never);
+      mocks.asset.getMetadataByKey.mockResolvedValue(row as never);
+      await expect(sut.getMetadata(authStub.admin, id)).resolves.toEqual([]);
+      await expect(sut.getMetadataByKey(authStub.admin, id, key)).rejects.toThrow('not found');
+      await expect(sut.deleteMetadataByKey(authStub.admin, id, key)).rejects.toThrow('reserved');
+      expect(mocks.asset.deleteMetadataByKey).not.toHaveBeenCalled();
+    });
+  });
   describe('single metadata upsert (upsertMetadata)', runMovedSuite_26);
   function runMovedSuite_26() {
     beforeEach(() => {

@@ -5,15 +5,16 @@ import { OnEvent } from 'src/decorators.js';
 import { FrameleafWorker } from 'src/enum.js';
 import { BoardsLibraryRepository } from 'src/repositories/boards-library.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
+import { EventRepository } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { ALL_CREATORS, type BoardsChoices, type BoardsLibraryChoices } from 'src/utils/boards-library.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 
 const BATCH = 1000;
-/** A write is looked for again this long after it began, so one that committed late is not missed. */
-const LOOK_BACK_MS = 2 * 60 * 1000;
-/** Every account is checked in full this often, for a change `hasChangedSince` does not see (a creator removed). */
+/** How many items one list holds: making it reads everything the choices cover, so it is made once for many batches. */
+const LIST = 50_000;
+/** Every account is checked in full this often, for a change `getOwners` does not see (a creator removed). */
 const FULL_CHECK_MS = 60 * 60 * 1000;
 
 const listed = (choices: BoardsChoices) =>
@@ -25,13 +26,16 @@ const listed = (choices: BoardsChoices) =>
 @Injectable()
 export class BoardsLibraryService {
   private checking?: Promise<void>;
-  private checkedAt = 0;
+  private checkedAt?: Date;
   private fullCheckAt = 0;
+  /** Accounts whose items may not be right yet. One that failed, or was busy, stays here for the next minute. */
+  private due = new Set<string>();
 
   constructor(
     private repository: BoardsLibraryRepository,
     private assets: AssetService,
     private cron: CronRepository,
+    private events: EventRepository,
     private logger: LoggingRepository,
   ) {}
 
@@ -39,15 +43,16 @@ export class BoardsLibraryService {
     return this.map(auth.user.id, await this.repository.getChoices(auth.user.id));
   }
 
-  /** The first items change before this answers, so a small collection is done; the rest follow in the background. */
+  /**
+   * The first items change before this answers, so a small collection is done. The background worker does the rest
+   * within a minute, so a large one never loads the web process.
+   */
   async update(auth: AuthDto, dto: BoardsLibraryUpdateDto): Promise<BoardsLibraryResponseDto> {
     const ownerId = auth.user.id;
     const choices = dto.collectionId
       ? await this.repository.chooseCollection(ownerId, dto.collectionId, dto.shown)
       : await this.repository.chooseCreator(ownerId, dto.creatorId ?? ALL_CREATORS, dto.shown);
-    if (await this.applyBatch(ownerId)) {
-      handlePromiseError(this.apply(ownerId), this.logger);
-    }
+    await this.applyBatch(ownerId, await this.repository.getPending(ownerId, BATCH));
     return this.map(ownerId, choices);
   }
 
@@ -69,33 +74,47 @@ export class BoardsLibraryService {
   }
 
   private async checkOwners() {
-    const now = Date.now();
-    const since = new Date(this.checkedAt - LOOK_BACK_MS);
-    const owners = await this.repository.getOwners();
-    const full = now - this.fullCheckAt >= FULL_CHECK_MS;
-    const everyone = owners.length > 0 && (full || (await this.repository.hasChangedSince(since)));
-    for (const { ownerId, choices } of owners) {
-      if (!everyone && new Date(choices.changedAt) < since) continue;
+    const floor = await this.repository.getChangeFloor();
+    const full = Date.now() - this.fullCheckAt >= FULL_CHECK_MS;
+    for (const ownerId of await this.repository.getOwners(full ? undefined : this.checkedAt)) this.due.add(ownerId);
+    this.checkedAt = floor;
+    if (full) this.fullCheckAt = Date.now();
+    for (const ownerId of this.due) {
       try {
-        await this.apply(ownerId);
+        if (await this.apply(ownerId)) this.due.delete(ownerId);
       } catch (error) {
         this.logger.error(`Could not update the Boards items in the Library: ${error}`);
       }
     }
-    this.checkedAt = now;
-    if (full) this.fullCheckAt = now;
   }
 
-  private async apply(ownerId: string) {
-    while (await this.applyBatch(ownerId));
+  /** False when something is left for later: another process has the account, or some of its items. */
+  private async apply(ownerId: string): Promise<boolean> {
+    for (;;) {
+      const ids = await this.repository.getPending(ownerId, LIST);
+      if (ids.length === 0) return true;
+      let changed = 0;
+      for (let start = 0; start < ids.length; start += BATCH) {
+        const count = await this.applyBatch(ownerId, ids.slice(start, start + BATCH));
+        if (count === undefined) return false;
+        // The choice was taken back meanwhile: the rest of this list is out of date.
+        if (count === 0) break;
+        changed += count;
+      }
+      if (changed === 0) return false;
+      if (changed === ids.length && ids.length < LIST) return true;
+    }
   }
 
-  /** False once nothing is left, or while another server process does it: that one reads the choices anew each time. */
-  private async applyBatch(ownerId: string): Promise<boolean> {
-    const ids = await this.repository.applyBatch(ownerId, BATCH);
-    if (!ids || ids.length === 0) return false;
-    await this.assets.afterLibraryScopeChange(ids, ownerId);
-    return true;
+  /** How many items changed. What follows is the same as when somebody changes them by hand. */
+  private async applyBatch(ownerId: string, ids: string[]): Promise<number | undefined> {
+    if (ids.length === 0) return 0;
+    const changed = await this.repository.applyBatch(ownerId, ids);
+    if (changed && changed.items.length > 0) {
+      await this.assets.afterLibraryScopeChange([...changed.items, ...changed.videos], ownerId);
+      await this.events.emit('AssetsChanged', { assetIds: changed.items });
+    }
+    return changed?.items.length;
   }
 
   private async map(ownerId: string, choices: BoardsLibraryChoices): Promise<BoardsLibraryResponseDto> {
@@ -103,7 +122,7 @@ export class BoardsLibraryService {
       collections: listed(choices.collections),
       creators: listed(choices.creators),
       allCreators: choices.creators[ALL_CREATORS]?.shown ?? false,
-      updating: await this.repository.isUpdating(ownerId, choices),
+      updating: (await this.repository.getPending(ownerId, 1)).length > 0,
     };
   }
 }

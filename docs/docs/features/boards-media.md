@@ -52,10 +52,13 @@ You can also show a single collection, a single creator or every creator in the 
 - The photos and videos of that collection or creator appear in the timeline, search and memories, and on your phone. New ones follow within about a minute, also those in collections inside it. The collection itself stays in Boards.
 - A choice for one collection inside, or for one creator, goes before the choice for the whole.
 - Taking it back puts things as they were. A photo that was in the Library by itself stays, and so does one that another shown collection or creator holds. Nothing is deleted or moved to the trash.
-- If you take one item out of the Library yourself, it stays out until you choose again for its collection or creator.
+- If you take one item out of the Library yourself, it stays out until you choose again for its collection or creator. If you put one in yourself, it stays in for good, also after you take the choice back.
 - An item you remove from a shown collection, or whose shown collection you delete, leaves the Library too, unless something else still shows it. It stays in Boards.
-- Turning on **Show Boards albums in Photos** covers everything in your Boards albums. What it brings into Photos stays there, also after you take back the choice for one collection.
-- Large collections are changed in the background.
+- Merging a shown collection into one that is not shown does the same: its items leave the Library, because the collection they are in now is not shown. Show the merged collection to bring them back.
+- After you remove a creator, or a saved item is linked to a creator later, the Library follows within the hour.
+- To the rest of Frameleaf these are changes to your Library like any you make by hand. A partner you share only chosen albums, people, folders or dates with receives the items that match, and automations that run when a photo changes run for them too. Copies a partner already received stay with them after you take the choice back.
+- Turning on **Show Boards albums in Photos** covers everything in your Boards albums. What it brings into Photos stays there, also after you take back the choice for one collection or creator.
+- Large collections are changed in the background. Only work an item still needs, such as finding faces, is queued, and it waits for quiet hours and paused queues like any other.
 
 ## Coverage
 

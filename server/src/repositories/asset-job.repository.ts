@@ -165,6 +165,16 @@ export class AssetJobRepository {
       ) ${waitingEarlier}`);
   }
 
+  /** Which of these items still miss that work. */
+  async getUnfinishedIds(
+    name: ReconciledJob,
+    options: Parameters<AssetJobRepository['selectionForUnfinished']>[1],
+    ids: string[],
+  ): Promise<string[]> {
+    const rows = await this.selectionForUnfinished(name, options).where('asset.id', '=', anyUuid(ids)).execute();
+    return rows.map(({ id }) => id);
+  }
+
   private buildUnfinishedBaseSelection(
     name: ReconciledJob,
     options: { fullsizeEnabled: boolean; videoPolicy: string; previewsRead?: boolean },

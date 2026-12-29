@@ -29,6 +29,15 @@ const boardsShownInPhotos = (ownerId: string) => sql<SqlBool>`exists (
     and value -> 'boards' ->> 'showInPhotos' = 'true'
 )`;
 
+const inOwnBoardsAlbum = (ownerId: string) => sql<SqlBool>`exists (
+  select 1 from album_asset
+  join album on album.id = album_asset."albumId"
+  join album_user on album_user."albumId" = album.id
+  where album_asset."assetId" = asset.id and album."deletedAt" is null
+    and album."libraryScope" in (${LibraryScope.Design}, ${LibraryScope.Both})
+    and album_user."userId" = ${ownerId}::uuid and album_user.role = ${AlbumUserRole.Owner}
+)`;
+
 /**
  * FL-1986: what sits in one of the owner's Boards albums and should show in both places is marked so.
  * - A Photos item in a Boards album is a Boards item too, always. That is what keeps a trash asked from
@@ -52,18 +61,18 @@ export const showBoardsItemsInPhotos = async (db: Kysely<DB>, ownerId: string, a
             and ${assetIds ? boardsShownInPhotos(ownerId) : sql`true`}
           )
         )
-        and exists (
-          select 1 from album_asset
-          join album on album.id = album_asset."albumId"
-          join album_user on album_user."albumId" = album.id
-          where album_asset."assetId" = asset.id and album."deletedAt" is null
-            and album."libraryScope" in (${LibraryScope.Design}, ${LibraryScope.Both})
-            and album_user."userId" = ${ownerId}::uuid and album_user.role = ${AlbumUserRole.Owner}
-        )
+        and ${inOwnBoardsAlbum(ownerId)}
       returning "livePhotoVideoId"
     )
     update asset set "libraryScope" = ${LibraryScope.Both}
     where id in (select "livePhotoVideoId" from shared) and "libraryScope" != ${LibraryScope.Both}
+  `.execute(db);
+  // FL-2493: the setting shows these from here on, whatever happens to a choice that shows them too.
+  await sql`
+    delete from asset_metadata using asset
+    where asset_metadata."assetId" = asset.id and asset_metadata.key = ${BOARDS_LIBRARY_KEY}
+      and asset."ownerId" = ${ownerId}::uuid and ${inOwnBoardsAlbum(ownerId)}
+      and ${assetIds ? sql`asset.id = any(${assetIds}::uuid[]) and ${boardsShownInPhotos(ownerId)}` : sql`true`}
   `.execute(db);
 };
 
@@ -99,10 +108,4 @@ export const showBoardsAlbumsInPhotos = async (db: Kysely<DB>, ownerId: string) 
 export const turnOnBoardsInPhotos = async (tx: Kysely<DB>, ownerId: string) => {
   await showBoardsAlbumsInPhotos(tx, ownerId);
   await showBoardsItemsInPhotos(tx, ownerId);
-  // FL-2493: these items are in Photos for good from here on, whatever happens to a choice that also shows them.
-  await sql`
-    delete from asset_metadata using asset
-    where asset_metadata."assetId" = asset.id and asset_metadata.key = ${BOARDS_LIBRARY_KEY}
-      and asset."ownerId" = ${ownerId}::uuid and asset."libraryScope" = ${LibraryScope.Both}
-  `.execute(tx);
 };

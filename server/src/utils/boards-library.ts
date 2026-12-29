@@ -25,7 +25,8 @@ const without = (choices: BoardsChoices, ids: Set<string>): BoardsChoices =>
 
 /**
  * Chooses for one collection or creator. It covers everything inside it, so the choices in there are set aside, and
- * choosing the opposite later puts them back. Nothing is stored when what is above already says the same.
+ * choosing the opposite later puts them back. Showing is stored also when what is above is shown: its later time brings
+ * back an item taken out by itself since.
  *
  * `inside` is every id below it, at any depth; `above` every id over it, the nearest first.
  */
@@ -42,7 +43,7 @@ export const chooseBoards = (
   const next = { ...without(choices, covered), ...(takenBack && own.before) };
 
   const inherited = above.find((parentId) => next[parentId] !== undefined);
-  if ((inherited !== undefined && next[inherited].shown) !== shown) {
+  if (shown || (inherited !== undefined && next[inherited].shown)) {
     const replaced = Object.fromEntries(Object.entries(choices).filter(([key]) => key !== id && covered.has(key)));
     const before = own ? (takenBack ? {} : own.before) : replaced;
     next[id] = { shown, at, ...(before && Object.keys(before).length > 0 && { before }) };

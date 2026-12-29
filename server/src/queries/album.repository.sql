@@ -686,6 +686,20 @@ from
       and not ("asset"."is_nsfw" is true)
       and "asset"."type" in ('IMAGE', 'VIDEO')
       and "asset"."deletedAt" is null
+      and not exists (
+        select
+          1
+        from
+          album_asset placed
+          join album locked on locked.id = placed."albumId"
+          and locked."isLocked"
+          and locked."deletedAt" is null
+          join album_user owner on owner."albumId" = locked.id
+          and owner.role = 'owner'
+          and owner."userId" = asset."ownerId"
+        where
+          placed."assetId" = asset.id
+      )
     order by
       "member"."createdAt" desc,
       "member"."assetId"

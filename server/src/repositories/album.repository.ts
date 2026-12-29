@@ -669,11 +669,15 @@ export class AlbumRepository {
 
   /**
    * FL-2493: each album's newest pictures, at most `limit`, in one query. Never a Locked or sensitive photo, not
-   * even after the PIN, nor one any owner's Locked rules hide. The inner list is sorted first, so an album stops reading once it
-   * has enough instead of checking every item.
+   * even after the PIN, nor one that an owner's or the viewer's Locked rules hide, or that waits in a Locked album to be locked. The inner
+   * list reads and sorts an album's whole membership; only as many of its items are then looked at as are needed.
    */
   @GenerateSql({ params: [[DummyValue.UUID], 4] })
-  async getNewestPictureIds(albumIds: string[], limit: number): Promise<Map<string, string[]>> {
+  async getNewestPictureIds(
+    albumIds: string[],
+    limit: number,
+    viewer?: HiddenContentQueryOptions['hiddenContent'],
+  ): Promise<Map<string, string[]>> {
     const pictures = new Map<string, string[]>();
     if (albumIds.length === 0) {
       return pictures;
@@ -699,8 +703,18 @@ export class AlbumRepository {
             .orderBy('member.assetId')
             .$call((qb) => withDefaultVisibility(qb))
             .$call((qb) => withHiddenContentFilter(qb, { excludeNsfw: true, ...everyOwnersRules }))
+            .$call((qb) => withHiddenContentFilter(qb, { hiddenContent: viewer }))
             .where('asset.type', 'in', [sql.lit(AssetType.Image), sql.lit(AssetType.Video)])
             .where('asset.deletedAt', 'is', null)
+            .where(
+              sql<boolean>`not exists (
+                select 1 from album_asset placed
+                join album locked on locked.id = placed."albumId" and locked."isLocked" and locked."deletedAt" is null
+                join album_user owner on owner."albumId" = locked.id and owner.role = ${sql.lit(AlbumUserRole.Owner)}
+                  and owner."userId" = asset."ownerId"
+                where placed."assetId" = asset.id
+              )`,
+            )
             .limit(limit)
             .as('picture'),
         (join) => join.onTrue(),

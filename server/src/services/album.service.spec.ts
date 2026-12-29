@@ -223,11 +223,34 @@ function runOuterServiceSuite() {
 
       const boards = await sut.getTree(auth, { libraryScope: LibraryScope.Design });
       expect(boards.albums[0].coverAssetIds).toEqual(['picture']);
-      expect(mocks.album.getNewestPictureIds.mock.calls).toEqual([[[album.id], 4]]);
+      expect(mocks.album.getNewestPictureIds.mock.calls).toEqual([[[album.id], 4, auth.hiddenContent]]);
+
+      mocks.album.getStandalone.mockResolvedValue([getForAlbum(album)]);
+      const newest = await sut.getTree(auth, { libraryScope: LibraryScope.Design, standaloneLimit: 6 });
+      expect(newest.albums[0].coverAssetIds).toEqual(['picture']);
 
       const library = await sut.getTree(auth);
       expect(library.albums[0]).not.toHaveProperty('coverAssetIds');
-      expect(mocks.album.getNewestPictureIds).toHaveBeenCalledTimes(1);
+      expect(mocks.album.getNewestPictureIds).toHaveBeenCalledTimes(2);
+    });
+    it('takes the pictures of the collections inside in the order the person gave them (FL-2493)', async () => {
+      const owner = AlbumFactory.from().albumUser().build();
+      const auth = AuthFactory.create(ownerOf(owner));
+      const inside = Array.from({ length: 2 }, () => ({ ...getForAlbum(owner), id: newUuid(), parentId: owner.id }));
+      mocks.album.getAll.mockResolvedValue([getForAlbum(owner), ...inside]);
+      mocks.album.getMetadataForIds.mockResolvedValue([]);
+      mocks.smartAlbum.getSmartBackedAlbumKinds.mockResolvedValue(new Map());
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([owner.id]));
+      mocks.album.getPositions.mockResolvedValue(
+        new Map([
+          [inside[0].id, 2],
+          [inside[1].id, 1],
+        ]),
+      );
+      mocks.album.getNewestPictureIds.mockResolvedValue(new Map(inside.map(({ id }, index) => [id, [`${index}`]])));
+      const tree = await sut.getTree(auth, { libraryScope: LibraryScope.Design });
+      const all = [...tree.collections.map(({ collection }) => collection), ...tree.albums];
+      expect(all.find(({ id }) => id === owner.id)?.coverAssetIds).toEqual(['1', '0']);
     });
     it('never repairs covers from a list read (FL-1791)', async () => {
       mocks.album.getAll.mockResolvedValue([]);

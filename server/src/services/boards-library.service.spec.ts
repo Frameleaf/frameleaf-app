@@ -1,5 +1,6 @@
 import type { BoardsLibraryRepository } from 'src/repositories/boards-library.repository.js';
 import type { CronRepository } from 'src/repositories/cron.repository.js';
+import type { EventRepository } from 'src/repositories/event.repository.js';
 import type { LoggingRepository } from 'src/repositories/logging.repository.js';
 import type { AssetService } from 'src/services/asset.service.js';
 import { BoardsLibraryService } from 'src/services/boards-library.service.js';
@@ -16,28 +17,32 @@ const setup = () => {
     getChoices: vi.fn().mockResolvedValue(choices()),
     chooseCollection: vi.fn().mockResolvedValue(choices()),
     chooseCreator: vi.fn().mockResolvedValue(choices()),
+    getChangeFloor: vi.fn().mockImplementation(() => Promise.resolve(new Date())),
     getOwners: vi.fn().mockResolvedValue([]),
-    hasChangedSince: vi.fn().mockResolvedValue(false),
-    isUpdating: vi.fn().mockResolvedValue(false),
-    applyBatch: vi.fn().mockResolvedValue([]),
+    getPending: vi.fn().mockResolvedValue([]),
+    applyBatch: vi.fn().mockImplementation((_, items: string[]) => Promise.resolve({ items, videos: [] })),
   };
   const assets = { afterLibraryScopeChange: vi.fn() };
+  const events = { emit: vi.fn() };
   const logger = { error: vi.fn() };
   const service = new BoardsLibraryService(
     repository as unknown as BoardsLibraryRepository,
     assets as unknown as AssetService,
     { create: vi.fn() } as unknown as CronRepository,
+    events as unknown as EventRepository,
     logger as unknown as LoggingRepository,
   );
-  return { repository, assets, logger, service };
+  return { repository, assets, events, logger, service };
 };
+
+const many = (count: number) => Array.from({ length: count }, (_, index) => `item-${index}`);
 
 describe(BoardsLibraryService.name, () => {
   afterEach(() => vi.useRealTimers());
 
   it('answers with the ids and what was chosen', async () => {
     const { service, repository } = setup();
-    repository.isUpdating.mockResolvedValue(true);
+    repository.getPending.mockResolvedValue(['a']);
     await expect(service.get(AuthFactory.create())).resolves.toEqual({
       collections: [{ id: 'shelf', shown: true }],
       creators: [{ id: 'one', shown: false }],
@@ -46,20 +51,16 @@ describe(BoardsLibraryService.name, () => {
     });
   });
 
-  it('changes the first items before it answers and the rest after', async () => {
+  it('changes only the first items before it answers, and leaves the rest to the background worker', async () => {
     const { service, repository, assets } = setup();
     const auth = AuthFactory.create();
-    let release!: (ids: string[]) => void;
-    repository.applyBatch
-      .mockResolvedValueOnce(['a'])
-      .mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
-      .mockResolvedValue([]);
-    await service.update(auth, { collectionId: 'shelf', shown: true });
+    repository.getPending.mockResolvedValueOnce(['a']).mockResolvedValue(['b']);
+    await expect(service.update(auth, { collectionId: 'shelf', shown: true })).resolves.toMatchObject({
+      updating: true,
+    });
     expect(repository.chooseCollection).toHaveBeenCalledWith(auth.user.id, 'shelf', true);
+    expect(repository.applyBatch.mock.calls).toEqual([[auth.user.id, ['a']]]);
     expect(assets.afterLibraryScopeChange.mock.calls).toEqual([[['a'], auth.user.id]]);
-    release(['b']);
-    await vi.waitFor(() => expect(assets.afterLibraryScopeChange).toHaveBeenCalledWith(['b'], auth.user.id));
-    await vi.waitFor(() => expect(repository.applyBatch).toHaveBeenCalledTimes(3));
   });
 
   it('chooses for every creator only when asked to', async () => {
@@ -73,49 +74,73 @@ describe(BoardsLibraryService.name, () => {
     ]);
   });
 
-  it('leaves the work to the server process that is already doing it', async () => {
-    const { service, repository, assets } = setup();
-    repository.applyBatch.mockResolvedValue(undefined);
-    await service.update(AuthFactory.create(), { allCreators: true, shown: true });
-    expect(repository.applyBatch).toHaveBeenCalledTimes(1);
-    expect(assets.afterLibraryScopeChange).not.toHaveBeenCalled();
+  it('tells the rest of the server once per batch, as a change by hand does', async () => {
+    const { service, repository, assets, events } = setup();
+    repository.getOwners.mockResolvedValueOnce(['x']);
+    repository.getPending.mockResolvedValueOnce(many(2500));
+    repository.applyBatch.mockResolvedValueOnce({ items: ['photo'], videos: ['motion'] });
+    await service.check();
+    expect(repository.applyBatch.mock.calls.map(([, ids]) => ids.length)).toEqual([1000, 1000, 500]);
+    expect(assets.afterLibraryScopeChange).toHaveBeenNthCalledWith(1, ['photo', 'motion'], 'x');
+    expect(events.emit).toHaveBeenCalledTimes(3);
+    expect(events.emit).toHaveBeenNthCalledWith(1, 'AssetsChanged', { assetIds: ['photo'] });
   });
 
-  it('checks everyone at the start and each hour, and in between only after a change', async () => {
-    vi.useFakeTimers({ now: new Date('2026-12-29T10:00:00Z') });
+  it('makes the list again when a batch finds that the choice was taken back', async () => {
     const { service, repository } = setup();
-    repository.getOwners.mockResolvedValue([{ ownerId: 'x', choices: choices('2026-12-01T00:00:00.000Z') }]);
-    await service.check();
-    expect(repository.applyBatch).toHaveBeenCalledTimes(1);
-
-    vi.setSystemTime(new Date('2026-12-29T10:05:00Z'));
-    await service.check();
-    expect(repository.hasChangedSince).toHaveBeenCalledWith(new Date('2026-12-29T09:58:00Z'));
-    expect(repository.applyBatch).toHaveBeenCalledTimes(1);
-
-    repository.hasChangedSince.mockResolvedValueOnce(true);
+    repository.getOwners.mockResolvedValueOnce(['x']);
+    repository.getPending.mockResolvedValueOnce(many(3000));
+    repository.applyBatch
+      .mockResolvedValueOnce({ items: many(1000), videos: [] })
+      .mockResolvedValueOnce({ items: [], videos: [] });
     await service.check();
     expect(repository.applyBatch).toHaveBeenCalledTimes(2);
+    expect(repository.getPending).toHaveBeenCalledTimes(2);
+  });
 
-    // A choice whose work a restart cut short.
-    repository.getOwners.mockResolvedValueOnce([{ ownerId: 'x', choices: choices('2026-12-29T10:04:00.000Z') }]);
+  it('asks for everyone at the start and each hour, and in between only for who changed since the last check', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-29T10:00:00Z') });
+    const { service, repository } = setup();
     await service.check();
-    expect(repository.applyBatch).toHaveBeenCalledTimes(3);
-
+    vi.setSystemTime(new Date('2026-12-29T10:05:00Z'));
+    await service.check();
+    await service.check();
     vi.setSystemTime(new Date('2026-12-29T11:00:00Z'));
     await service.check();
-    expect(repository.applyBatch).toHaveBeenCalledTimes(4);
+    expect(repository.getOwners.mock.calls).toEqual([
+      [undefined],
+      [new Date('2026-12-29T10:00:00Z')],
+      [new Date('2026-12-29T10:05:00Z')],
+      [undefined],
+    ]);
+    expect(repository.getPending).not.toHaveBeenCalled();
   });
 
-  it('goes on with the next account when one fails', async () => {
+  it('goes on with the next account when one fails, and tries it again', async () => {
     const { service, repository, logger } = setup();
-    repository.getOwners.mockResolvedValue([
-      { ownerId: 'x', choices: choices() },
-      { ownerId: 'y', choices: choices() },
-    ]);
-    repository.applyBatch.mockRejectedValueOnce(new Error('no'));
+    repository.getOwners.mockResolvedValueOnce(['x', 'y']);
+    repository.getPending.mockRejectedValueOnce(new Error('no'));
     await service.check();
-    expect(repository.applyBatch).toHaveBeenLastCalledWith('y', expect.any(Number));
+    expect(repository.getPending.mock.calls.map(([ownerId]) => ownerId)).toEqual(['x', 'y']);
     expect(logger.error).toHaveBeenCalledTimes(1);
+    await service.check();
+    await service.check();
+    expect(repository.getPending.mock.calls.map(([ownerId]) => ownerId)).toEqual(['x', 'y', 'x']);
   });
+
+  it.each([undefined, { items: [], videos: [] }])(
+    'tries again later when another process has the account or its items (%o)',
+    async (busy) => {
+      const { service, repository, assets, events } = setup();
+      repository.getOwners.mockResolvedValueOnce(['x']);
+      repository.getPending.mockResolvedValueOnce(['a']);
+      repository.applyBatch.mockResolvedValueOnce(busy);
+      await service.check();
+      expect(repository.applyBatch).toHaveBeenCalledTimes(1);
+      expect(assets.afterLibraryScopeChange).not.toHaveBeenCalled();
+      expect(events.emit).not.toHaveBeenCalled();
+      await service.check();
+      expect(repository.getPending).toHaveBeenCalledTimes(2);
+    },
+  );
 });

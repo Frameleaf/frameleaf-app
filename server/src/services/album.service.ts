@@ -597,7 +597,11 @@ export class AlbumService extends BaseService {
       }
       return {
         collections: [],
-        albums: await this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+        albums: await this.withBoardsCovers(
+          await this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
+          dto,
+          auth.hiddenContent,
+        ),
         spaces: [],
       };
     }
@@ -705,18 +709,31 @@ export class AlbumService extends BaseService {
       this.enrichDirectoryAlbums(auth, albums, privacyOptions, hiddenPartnerAlbums),
       this.albumRepository.getPositions(auth.user.id),
     ]);
-    const listed = dto.libraryScope === LibraryScope.Design ? await this.withBoardsCovers(items) : items;
-    const tree = orderAlbumTree(buildAlbumTree(listed), positions);
+    const tree = orderAlbumTree(
+      buildAlbumTree(await this.withBoardsCovers(items, dto, auth.hiddenContent, positions)),
+      positions,
+    );
     return { tree, positions };
   }
 
   /** FL-2493: up to four pictures for each Boards collection's cover, all of them from one query. */
-  private async withBoardsCovers(albums: AlbumResponseDto[]): Promise<AlbumResponseDto[]> {
+  private async withBoardsCovers(
+    albums: AlbumResponseDto[],
+    { libraryScope }: AlbumViewDto,
+    viewer: AuthDto['hiddenContent'],
+    positions = new Map<string, number>(),
+  ): Promise<AlbumResponseDto[]> {
+    if (libraryScope !== LibraryScope.Design) {
+      return albums;
+    }
     const pictures = await this.albumRepository.getNewestPictureIds(
       albums.map(({ id }) => id),
       BOARDS_COVER_PICTURES,
+      viewer,
     );
-    const covers = boardsCovers(albums, pictures, BOARDS_COVER_PICTURES);
+    const place = (id: string) => positions.get(id) ?? Number.MAX_SAFE_INTEGER;
+    const ordered = albums.toSorted((left, right) => place(left.id) - place(right.id));
+    const covers = boardsCovers(ordered, pictures, BOARDS_COVER_PICTURES);
     return albums.map((album) => ({ ...album, coverAssetIds: covers.get(album.id) ?? [] }));
   }
 

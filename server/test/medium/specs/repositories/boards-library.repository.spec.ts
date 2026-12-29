@@ -3,20 +3,26 @@ import { randomUUID } from 'node:crypto';
 import {
   AlbumKind,
   AlbumUserRole,
+  AssetFileType,
   AssetType,
   AssetVisibility,
+  JobName,
   LibraryScope,
+  QueueName,
   SyncEntityType,
   SyncRequestType,
+  UserMetadataKey,
 } from 'src/enum.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
+import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { BoardsLibraryRepository } from 'src/repositories/boards-library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
 import { ALL_CREATORS } from 'src/utils/boards-library.js';
-import { turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
+import { BOARDS_LIBRARY_KEY, turnOnBoardsInPhotos } from 'src/utils/library-scope.js';
 import { SyncTestContext, newMediumService } from 'test/medium.factory.js';
 import { getActiveForkKyselyDB } from 'test/utils.js';
 
@@ -74,9 +80,9 @@ const setup = async () => {
   const settle = async (limit = 100) => {
     const changed: string[] = [];
     for (;;) {
-      const ids = await sut.applyBatch(user.id, limit);
-      if (!ids?.length) return changed;
-      changed.push(...ids);
+      const done = await sut.applyBatch(user.id, await sut.getPending(user.id, limit));
+      if (!done?.items.length) return changed;
+      changed.push(...done.items, ...done.videos);
     }
   };
   const show = async (albumId: string, shown = true) => {
@@ -97,9 +103,9 @@ describe('showing Boards collections and creators in the Library', () => {
     const [a, b, other] = [await item([top]), await item([inner]), await item([await shelf()])];
 
     await sut.chooseCollection(user.id, top, true);
-    expect(await sut.isUpdating(user.id, await sut.getChoices(user.id))).toBe(true);
+    expect(await sut.getPending(user.id, 1)).toHaveLength(1);
     await show(top);
-    expect(await sut.isUpdating(user.id, await sut.getChoices(user.id))).toBe(false);
+    expect(await sut.getPending(user.id, 1)).toEqual([]);
     expect([await scope(a), await scope(b), await scope(other)]).toEqual([Both, Both, Design]);
 
     await show(top, false);
@@ -175,17 +181,39 @@ describe('showing Boards collections and creators in the Library', () => {
     expect(await scope(one)).toBe(Design);
   });
 
-  it('puts an item back as it was when taking it out is undone', async () => {
+  it('brings an item back that was taken out when the collection inside is chosen again', async () => {
     const { shelf, item, show, scope, setOwn } = await setup();
     const top = await shelf();
-    const [brought, own] = [await item([top]), await item([top], { libraryScope: Both })];
+    const inner = await shelf(top);
+    const one = await item([inner]);
     await show(top);
-    for (const id of [brought, own]) {
-      await setOwn(id, Design);
-      await setOwn(id, Both);
-    }
+    await setOwn(one, Design);
+    await show(inner);
+    expect(await scope(one)).toBe(Both);
+  });
+
+  it('keeps an item for good that its owner put in the Library by hand', async () => {
+    const { shelf, item, settle, show, scope, setOwn } = await setup();
+    const top = await shelf();
+    const [again, never] = [await item([top]), await item([top])];
+    await show(top);
+    await setOwn(again, Design);
+    await settle();
+    await setOwn(again, Both);
+    await setOwn(never, Both);
     await show(top, false);
-    expect([await scope(brought), await scope(own)]).toEqual([Design, Both]);
+    expect([await scope(again), await scope(never)]).toEqual([Both, Both]);
+  });
+
+  it('goes on with the other items when one has a mark it cannot read', async () => {
+    const { ctx, shelf, item, show, scope } = await setup();
+    const top = await shelf();
+    const [odd, plain] = [await item([top]), await item([top])];
+    await ctx.newMetadata({ assetId: odd, key: BOARDS_LIBRARY_KEY as never, value: { offAt: 'x' } as never });
+    await show(top);
+    expect([await scope(odd), await scope(plain)]).toEqual([Design, Both]);
+    await show(top, false);
+    expect(await scope(plain)).toBe(Design);
   });
 
   it('shows one creator, or every creator except one', async () => {
@@ -255,26 +283,104 @@ describe('showing Boards collections and creators in the Library', () => {
     expect(await scope(video)).toBe(Design);
   });
 
-  it('works in batches and lets one process at a time do it', async () => {
-    const { sut, user, shelf, item, settle } = await setup();
-    const top = await shelf();
-    for (let i = 0; i < 5; i++) await item([top]);
-    await sut.chooseCollection(user.id, top, true);
-    expect(await sut.applyBatch(user.id, 2)).toHaveLength(2);
-    const [one, two] = await Promise.all([sut.applyBatch(user.id, 2), sut.applyBatch(user.id, 2)]);
-    expect((one?.length ?? 0) + (two?.length ?? 0)).toBeGreaterThanOrEqual(2);
-    await settle();
-    expect(await sut.isUpdating(user.id, await sut.getChoices(user.id))).toBe(false);
+  it('keeps the video of a Live Photo with its photo, also when the video is in a collection itself', async () => {
+    const { shelf, item, show, scope } = await setup();
+    const [photos, videos] = [await shelf(), await shelf()];
+    const video = await item([videos], { type: AssetType.Video, visibility: AssetVisibility.Hidden });
+    await item([photos], { livePhotoVideoId: video });
+    await show(videos);
+    expect(await scope(video)).toBe(Design);
+    await show(photos);
+    await show(videos, false);
+    expect(await scope(video)).toBe(Both);
   });
 
-  it('keeps items for good once Show Boards albums in Photos covers them', async () => {
-    const { user, shelf, item, show, scope } = await setup();
+  it('checks each batch against the choices as they are then, and one process at a time does it', async () => {
+    const { sut, user, shelf, item, scope } = await setup();
+    const top = await shelf();
+    const ids = [await item([top]), await item([top]), await item([top])];
+    const other = await item([await shelf()]);
+    await sut.chooseCollection(user.id, top, true);
+    const list = await sut.getPending(user.id, 100);
+    expect(list.toSorted()).toEqual(ids.toSorted());
+    expect(await sut.getPending(user.id, 2)).toHaveLength(2);
+
+    expect(await sut.applyBatch(user.id, [list[0], other])).toEqual({ items: [list[0]], videos: [] });
+    const both = await Promise.all([sut.applyBatch(user.id, [list[1]]), sut.applyBatch(user.id, [list[1]])]);
+    expect(both.flatMap((done) => done?.items ?? [])).toEqual([list[1]]);
+
+    await sut.chooseCollection(user.id, top, false);
+    expect(await sut.applyBatch(user.id, [list[2]])).toEqual({ items: [], videos: [] });
+    expect(await scope(list[2])).toBe(Design);
+  });
+
+  it('keeps for good what Show Boards albums in Photos covers, and only that', async () => {
+    const { user, sut, shelf, item, creator, from, settle, show, scope } = await setup();
+    const [top, ann] = [await shelf(), await creator()];
+    const [filed, loose] = [await from(ann, await item([top])), await from(ann, await item())];
+    await show(top);
+    await sut.chooseCreator(user.id, ann, true);
+    await settle();
+    await db.transaction().execute((tx) => turnOnBoardsInPhotos(tx, user.id));
+    await show(top, false);
+    await sut.chooseCreator(user.id, ann, false);
+    await settle();
+    expect([await scope(filed), await scope(loose)]).toEqual([Both, Design]);
+  });
+
+  it('keeps an item that is filed in a collection while Show Boards albums in Photos is on', async () => {
+    const { ctx, user, sut, shelf, item, creator, from, settle, scope } = await setup();
+    await db
+      .insertInto('user_metadata')
+      .values({ userId: user.id, key: UserMetadataKey.Preferences, value: { boards: { showInPhotos: true } } } as never)
+      .execute();
+    const ann = await creator();
+    const [filed, loose] = [await from(ann, await item()), await from(ann, await item())];
+    await sut.chooseCreator(user.id, ann, true);
+    await settle();
+    await ctx.get(AlbumRepository).addAssetIds(await shelf(), [filed]);
+    await sut.chooseCreator(user.id, ann, false);
+    await settle();
+    expect([await scope(filed), await scope(loose)]).toEqual([Both, Design]);
+  });
+
+  it('takes the items of a shown collection out when it is merged into one that is not shown', async () => {
+    const { ctx, shelf, item, settle, show, scope } = await setup();
+    const [shown, other] = [await shelf(), await shelf()];
+    const one = await item([shown]);
+    await show(shown);
+    await ctx.get(AlbumRepository).addAssetIds(other, [one]);
+    await ctx.softDeleteAlbum(shown);
+    await settle();
+    expect(await scope(one)).toBe(Design);
+  });
+
+  it('follows a collection into the trash and back', async () => {
+    const { ctx, user, shelf, item, settle, show, scope } = await setup();
     const top = await shelf();
     const one = await item([top]);
     await show(top);
-    await db.transaction().execute((tx) => turnOnBoardsInPhotos(tx, user.id));
-    await show(top, false);
+    await ctx.softDeleteAlbum(top);
+    await settle();
+    expect(await scope(one)).toBe(Design);
+    await ctx.get(AlbumRepository).restoreAll(user.id);
+    await settle();
     expect(await scope(one)).toBe(Both);
+  });
+
+  it('follows a collection that is moved into a shown one, and out again', async () => {
+    const { ctx, shelf, item, settle, show, scope } = await setup();
+    const [top, moved] = [await shelf(), await shelf()];
+    const one = await item([moved]);
+    await show(top);
+    const move = (to: string | null) =>
+      db.transaction().execute((tx) => ctx.get(AlbumRepository).reparentIn(tx, moved, to));
+    await move(top);
+    await settle();
+    expect(await scope(one)).toBe(Both);
+    await move(null);
+    await settle();
+    expect(await scope(one)).toBe(Design);
   });
 
   it('keeps two choices made at the same time', async () => {
@@ -282,6 +388,20 @@ describe('showing Boards collections and creators in the Library', () => {
     const ids = [await shelf(), await shelf(), await shelf()];
     await Promise.all(ids.map((id) => sut.chooseCollection(user.id, id, true)));
     expect(Object.keys((await sut.getChoices(user.id)).collections).toSorted()).toEqual(ids.toSorted());
+  });
+
+  it('finds only the items that were never searched for faces', async () => {
+    const { ctx, shelf, item, show } = await setup();
+    const top = await shelf();
+    const [fresh, done, outside] = [await item([top]), await item([top]), await item()];
+    for (const assetId of [fresh, done, outside]) {
+      await ctx.newJobStatus({ assetId, facesRecognizedAt: assetId === done ? new Date() : null });
+      await ctx.newAssetFile({ assetId, type: AssetFileType.Preview, path: `/preview/${assetId}` });
+    }
+    await show(top);
+    const options = { queue: QueueName.FaceDetection, fullsizeEnabled: false, videoPolicy: '' };
+    const jobs = ctx.get(AssetJobRepository);
+    expect(await jobs.getUnfinishedIds(JobName.AssetDetectFaces, options, [fresh, done, outside])).toEqual([fresh]);
   });
 
   it('sends a phone the items that come and go, and nothing about the choice itself', async () => {
@@ -300,47 +420,115 @@ describe('showing Boards collections and creators in the Library', () => {
     await next();
 
     await sut.chooseCollection(user.id, album.id, true);
-    await sut.applyBatch(user.id, 10);
+    await sut.applyBatch(user.id, [asset.id]);
     expect(await next()).toEqual([
       expect.objectContaining({ type: SyncEntityType.AssetV3, data: expect.objectContaining({ id: asset.id }) }),
     ]);
 
     await sut.chooseCollection(user.id, album.id, false);
-    await sut.applyBatch(user.id, 10);
+    await sut.applyBatch(user.id, [asset.id]);
     expect(await next()).toEqual([
       expect.objectContaining({ type: SyncEntityType.AssetDeleteV2, data: { assetId: asset.id } }),
     ]);
   });
 
-  it('sees an album or its items change', async () => {
-    const { sut, shelf, item } = await setup();
-    const before = new Date(Date.now() - 1000);
-    await item([await shelf()]);
-    expect(await sut.hasChangedSince(before)).toBe(true);
-    expect(await sut.hasChangedSince(new Date(Date.now() + 60_000))).toBe(false);
+  it('names only the accounts whose choices, collections or items changed', async () => {
+    const [mine, theirs, idle] = [await setup(), await setup(), await setup()];
+    const top = await mine.shelf();
+    const [first, one] = [await theirs.shelf(), await mine.item([top])];
+    await mine.sut.chooseCollection(mine.user.id, top, true);
+    await theirs.sut.chooseCollection(theirs.user.id, first, true);
+    const known = new Set([mine.user.id, theirs.user.id, idle.user.id]);
+    const changed = async (since?: Date) => (await mine.sut.getOwners(since)).filter((id) => known.has(id));
+    expect((await changed()).toSorted()).toEqual([mine.user.id, theirs.user.id].toSorted());
+
+    const next = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return mine.sut.getChangeFloor();
+    };
+    let since = await next();
+    expect(await changed(since)).toEqual([]);
+    await theirs.item([first]);
+    await idle.item([await idle.shelf()]);
+    expect(await changed(since)).toEqual([theirs.user.id]);
+    since = await next();
+    await mine.ctx.get(AlbumRepository).removeAssetIds(top, [one]);
+    expect(await changed(since)).toEqual([mine.user.id]);
+    since = await next();
+    await mine.sut.chooseCollection(mine.user.id, top, false);
+    expect(await changed(since)).toEqual([mine.user.id]);
+  });
+
+  it('does not move the check past a change that is still being written', async () => {
+    const { sut, user, shelf, item } = await setup();
+    const top = await shelf();
+    const one = await item();
+    await sut.chooseCollection(user.id, top, true);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    let since!: Date;
+    await db.transaction().execute(async (tx) => {
+      await tx.insertInto('album_asset').values({ albumId: top, assetId: one }).execute();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      since = await sut.getChangeFloor();
+    });
+    expect(await sut.getOwners(since)).toContain(user.id);
   });
 });
 
 describe('the pictures of a cover', () => {
-  it('gives the newest ones, never a Locked, trashed, sensitive or archived-away one, nor a file', async () => {
-    const { ctx, shelf, item } = await setup();
+  it('gives the newest first, and never a Locked, trashed, sensitive or hidden one, nor a file', async () => {
+    const { ctx, user, shelf, item } = await setup();
     const top = await shelf();
-    const seen: string[] = [];
-    for (let i = 0; i < 3; i++) seen.push(await item([top]));
-    const trashed = await item([top]);
-    await ctx.softDeleteAsset(trashed);
-    const sensitive = await item([top]);
+    const file = async (minute: number, extra = {}) => {
+      const id = await item([], extra);
+      const createdAt = new Date(Date.UTC(2026, 0, 1, 0, minute));
+      await db.insertInto('album_asset').values({ albumId: top, assetId: id, createdAt }).execute();
+      return id;
+    };
+    const [middle, newest, oldest] = [await file(2), await file(3), await file(1)];
+    await ctx.softDeleteAsset(await file(4));
+    const sensitive = await file(5);
     await db.updateTable('asset').set({ is_nsfw: true }).where('id', '=', sensitive).execute();
-    await item([top], { visibility: AssetVisibility.Locked });
-    await item([top], { visibility: AssetVisibility.Hidden });
-    await item([top], { type: AssetType.Other });
+    await file(6, { visibility: AssetVisibility.Locked });
+    await file(7, { visibility: AssetVisibility.Hidden });
+    await file(8, { type: AssetType.Other });
+    const ruled = await file(9);
+    const { tag } = await ctx.newTag({ userId: user.id, value: 'Private' });
+    await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [ruled] });
+    const value = { privacy: { suppression: { tagIds: [tag.id] } } };
+    await db
+      .insertInto('user_metadata')
+      .values({ userId: user.id, key: UserMetadataKey.Preferences, value } as never)
+      .execute();
     const empty = await shelf();
 
     const albums = ctx.get(AlbumRepository);
     const pictures = await albums.getNewestPictureIds([top, empty], 4);
-    expect(pictures.get(top)?.toSorted()).toEqual(seen.toSorted());
-    expect(pictures.has(empty)).toBe(false);
-    expect((await albums.getNewestPictureIds([top], 2)).get(top)).toHaveLength(2);
+    expect(pictures).toEqual(new Map([[top, [newest, middle, oldest]]]));
+    expect((await albums.getNewestPictureIds([top], 2)).get(top)).toEqual([newest, middle]);
     expect(await albums.getNewestPictureIds([], 4)).toEqual(new Map());
+  });
+
+  it("leaves out what the viewer's own rules hide, also in somebody else's photo", async () => {
+    const mine = await setup();
+    const theirs = await setup();
+    const shared = await theirs.shelf();
+    const [tagged, plain] = [await theirs.item([shared]), await theirs.item([shared])];
+    const { tag } = await mine.ctx.newTag({ userId: mine.user.id, value: 'Spiders' });
+    await mine.ctx.newTagAsset({ tagIds: [tag.id], assetIds: [tagged] });
+    const viewer = { ...emptyHiddenContentFilter(mine.user.id), tagIds: [tag.id], scope: 'visible' as const };
+    const sensitive = await theirs.item([shared]);
+    await db.updateTable('asset').set({ is_nsfw: true }).where('id', '=', sensitive).execute();
+    const albums = mine.ctx.get(AlbumRepository);
+    expect(await albums.getNewestPictureIds([shared], 4, viewer)).toEqual(new Map([[shared, [plain]]]));
+  });
+
+  it('never gives an item of a Locked album, not even one that is not locked itself yet', async () => {
+    const { ctx, shelf, item } = await setup();
+    const [locked, plain] = [await shelf(undefined, { isLocked: true }), await shelf()];
+    await item([locked]);
+    await item([locked, plain]);
+    const open = await item([plain]);
+    expect(await ctx.get(AlbumRepository).getNewestPictureIds([locked, plain], 4)).toEqual(new Map([[plain, [open]]]));
   });
 });

@@ -17,6 +17,7 @@ import {
   JobStatus,
   LibraryScope,
   PhysicalFileType,
+  QueueName,
   SharedLinkType,
   UserMetadataKey,
 } from 'src/enum.js';
@@ -99,6 +100,7 @@ const createHarness = (options: HarnessOptions = {}) => {
   if (options.resolveJobs) {
     ctx.getMock(JobRepository).queue.mockResolvedValue();
     ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    ctx.getMock(JobRepository).getQueueName.mockReturnValue(QueueName.ThumbnailGeneration);
   }
 
   return { service, ctx };
