@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { t, locale } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { MediaOperationDto } from '@frameleaf/sdk';
   import { formatActivityDuration } from '$lib/frameleaf/activity';
   /**

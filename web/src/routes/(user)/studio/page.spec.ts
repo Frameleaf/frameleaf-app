@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const sdk = vi.hoisted(() => ({
   getAssetsInfo: vi.fn(),
   getStudioProject: vi.fn(),
+  getStudioProjectImports: vi.fn(),
   getStudioRestoredVersion: vi.fn(),
 }));
 vi.mock('@frameleaf/sdk', async (original) => ({ ...(await original<object>()), ...sdk }));
@@ -34,6 +35,7 @@ const open = (query: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sdk.getStudioProjectImports.mockResolvedValue([]);
   sdk.getStudioProject.mockResolvedValue({ envelope: { graph: { timeline: { items: [{ mediaId: assetId }] } } } });
   sdk.getAssetsInfo.mockImplementation(async ({ assetInfoBatchDto }) => ({
     assets: assetInfoBatchDto.ids.includes(assetId) ? [asset] : [],
@@ -56,12 +58,16 @@ describe('actual Studio route source bootstrap', () => {
     expect(data.unavailableAssetCount).toBe(0);
   });
 
-  it('counts only chosen items it could not read, not the music and recordings a project keeps', async () => {
+  it('counts the photos and videos of the project it could not read, not the files the project keeps', async () => {
     const music = '00000000-0000-4000-8000-00000000000a';
-    const graph = { timeline: { items: [{ mediaId: assetId }, { type: 'audio', mediaId: music }] } };
+    const gone = '00000000-0000-4000-8000-00000000000b';
+    const graph = {
+      timeline: { items: [{ mediaId: assetId }, { type: 'audio', mediaId: music }, { type: 'video', mediaId: gone }] },
+    };
     sdk.getStudioProject.mockResolvedValue({ envelope: { graph } });
-    expect((await open(`project=${projectId}`)).unavailableAssetCount).toBe(0);
-    expect((await open(`project=${projectId}&assets=${assetId},${music.toUpperCase()}`)).unavailableAssetCount).toBe(1);
+    sdk.getStudioProjectImports.mockResolvedValue([{ id: music, kind: 'audio' }]);
+    expect((await open(`project=${projectId}`)).unavailableAssetCount).toBe(1);
+    expect((await open(`project=${projectId}&assets=${assetId},${music.toUpperCase()}`)).unavailableAssetCount).toBe(2);
   });
 
   it('keeps overlapping project loads separate when the older lookup resolves last', async () => {

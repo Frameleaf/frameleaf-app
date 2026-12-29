@@ -1,0 +1,34 @@
+diff --git a/src/features/editor/studio-layout.ts b/src/features/editor/studio-layout.ts
+--- a/src/features/editor/studio-layout.ts
++++ b/src/features/editor/studio-layout.ts
+@@ -19,6 +19,3 @@
+ }
+ 
+ export const useStudioLayout = (): ComponentType<StudioLayoutProps> | null => null
+-
+-/** More buttons for the timeline's toolbar, after its tool menu (FL-2496). */
+-export const useStudioTimelineTools = (): ComponentType | null => null
+diff --git a/src/features/timeline/components/timeline-header.tsx b/src/features/timeline/components/timeline-header.tsx
+--- a/src/features/timeline/components/timeline-header.tsx
++++ b/src/features/timeline/components/timeline-header.tsx
+@@ -44,7 +44,7 @@
+ import { ZOOM_MIN, ZOOM_MAX, SLIP_SLIDE_TOOLS_ENABLED } from '../constants'
+ import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
+ import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
+-import { useStudioTimelineTools } from '@/features/editor/studio-layout'
++import { useStudioTimelineTools } from '@/features/timeline/studio-timeline-tools'
+ import { MicRecordControl } from './mic-record-control'
+ import { useProjectStore } from '@/features/timeline/deps/projects'
+ import { formatTimecodeCompact } from '@/shared/utils/time-utils'
+diff --git a/src/features/timeline/studio-timeline-tools.ts b/src/features/timeline/studio-timeline-tools.ts
+new file mode 100644
+--- /dev/null
++++ b/src/features/timeline/studio-timeline-tools.ts
+@@ -0,0 +1,7 @@
++/**
++ * More buttons for the timeline's toolbar, after its tool menu (FL-2496). A host build can substitute
++ * this module. It stands alone, so a page that shows only the timeline does not load the editor's layouts.
++ */
++import type { ComponentType } from 'react'
++
++export const useStudioTimelineTools = (): ComponentType | null => null

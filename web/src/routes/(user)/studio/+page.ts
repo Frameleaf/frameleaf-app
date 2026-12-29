@@ -1,6 +1,7 @@
 import {
   getAssetsInfo,
   getStudioProject,
+  getStudioProjectImports,
   getStudioRestoredVersion,
   type StudioRestoredVersionDto,
 } from '@frameleaf/sdk';
@@ -47,6 +48,16 @@ export const load = (async ({ url }) => {
   });
 
   const readable = new Set(assets.map(({ id }) => id.toLowerCase()));
+  // The project's own music, recordings and pictures are in its graph too: kept with it, never library items.
+  const unread = new Set(assetIds.filter((id) => !readable.has(id)));
+  if (handoff.projectId && stored && unread.size > 0) {
+    const chosen = new Set(handoff.assetIds.map((id) => id.toLowerCase()));
+    for (const { id } of await getStudioProjectImports({ id: handoff.projectId }).catch(() => [])) {
+      if (!chosen.has(id.toLowerCase())) {
+        unread.delete(id.toLowerCase());
+      }
+    }
+  }
 
   // FL-115: restorations chosen with Use in Studio. The server decides each with the rules a clip of it
   // is resolved by; one that is not the person's is dropped like an unreadable asset, and one that was
@@ -65,14 +76,8 @@ export const load = (async ({ url }) => {
     /** FL-113: the quick editor that opened Studio, and where its playhead was. */
     returnTo: handoff.returnTo,
     at: handoff.at,
-    /**
-     * Ids the handoff asked for that this session could not read, for the honest count. The project's own
-     * music and recordings are in its graph too; they are no library items, and were chosen by nobody here.
-     */
-    unavailableAssetCount:
-      new Set(handoff.assetIds.map((id) => id.toLowerCase()).filter((id) => !readable.has(id))).size +
-      handoff.restorationIds.length -
-      restoredVersions.length,
+    /** Library items the handoff or the project names that this session could not read, for the honest count. */
+    unavailableAssetCount: unread.size + handoff.restorationIds.length - restoredVersions.length,
     meta: {
       title: $t('frameleaf_studio_title'),
     },

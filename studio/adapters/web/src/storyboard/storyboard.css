@@ -460,9 +460,8 @@ span.fl-story-hint {
   gap: 8px;
 }
 .fl-story-menu {
-  max-height: min(
-    70vh,
-    var(--radix-dropdown-menu-content-available-height, var(--radix-context-menu-content-available-height, 70vh))
+  max-height: calc(
+    var(--radix-dropdown-menu-content-available-height, var(--radix-context-menu-content-available-height, 100vh)) - 8px
   );
   min-width: 200px;
   padding: 6px;
@@ -924,4 +923,8 @@ span.fl-story-hint {
     background: CanvasText;
     forced-color-adjust: none;
   }
+}
+/* The search field of Keyboard shortcuts shows its whole hint. */
+[role='dialog'] .w-44:has(input) {
+  width: 17rem;
 }

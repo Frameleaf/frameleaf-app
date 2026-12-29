@@ -1,0 +1,30 @@
+diff --git a/src/features/editor/components/properties-sidebar/index.tsx b/src/features/editor/components/properties-sidebar/index.tsx
+--- a/src/features/editor/components/properties-sidebar/index.tsx
++++ b/src/features/editor/components/properties-sidebar/index.tsx
+@@ -413,8 +413,12 @@
+                       {/* With nothing selected, the film's caption warnings stay reachable; the
+                           panel hides itself when the film has no captions. */}
+                       <CaptionQualityPanel />
+-                      {/* Audio is about the film's sound, so its tab opens on that, not the canvas. */}
+-                      {workspace === 'audio' ? <VoiceMusicPanel defaultOpen /> : <CanvasPanel />}
++                      {/* Audio is about the film's sound, so its tab opens on that, not the canvas.
++                          It stays mounted, so a running sound review survives a look at another tab. */}
++                      <div hidden={workspace !== 'audio'}>
++                        <VoiceMusicPanel defaultOpen />
++                      </div>
++                      {workspace !== 'audio' && <CanvasPanel />}
+                     </div>
+                   )}
+                 </>
+diff --git a/src/features/editor/hooks/use-color-playhead-auto-select.ts b/src/features/editor/hooks/use-color-playhead-auto-select.ts
+--- a/src/features/editor/hooks/use-color-playhead-auto-select.ts
++++ b/src/features/editor/hooks/use-color-playhead-auto-select.ts
+@@ -22,7 +22,7 @@
+   return frame >= item.from && frame < item.from + item.durationInFrames
+ }
+ 
+-function findGradeTargetAtFrame(frame: number): TimelineItem | null {
++export function findGradeTargetAtFrame(frame: number): TimelineItem | null {
+   const { items, tracks } = useItemsStore.getState()
+   const trackById = new Map(tracks.map((track) => [track.id, track]))
+ 

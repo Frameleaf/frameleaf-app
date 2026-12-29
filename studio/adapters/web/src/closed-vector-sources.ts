@@ -30,8 +30,8 @@ export function createClosedVectorSources() {
   let scope: ClosedVectorScope | undefined
   let controller = new AbortController()
   let disposed = false
-  // The renderer wipes its drawn frame on every notice, and every save is one: without a vector file
-  // there is nothing to forget, and a preview that was resized afterwards would turn black.
+  // The renderer wipes what it drew on every notice, and every save is one: without a vector file there is
+  // nothing to forget, so the paused frame is not drawn again for nothing.
   const notify = () => {
     if (known.size > 0) notifyScopedMedia()
   }

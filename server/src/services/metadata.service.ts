@@ -1157,8 +1157,8 @@ export class MetadataService extends BaseService {
 
       await Promise.all(tasks.map((task) => task()));
       if (isOutdated) {
-        // FL-2502: nothing of this scan was kept, so it is not recorded either. The same job reads the photo again at
-        // once; if it is changed during each of its reads, the queue's retry is next. The end of this message keeps
+        // FL-2502: nothing of this scan was kept, so it is not recorded either. The same job reads the photo again
+        // after a short pause; if it is changed during each of its reads, the queue's retry is next. The end of this message keeps
         // the photo from being counted as damaged (see `recordProcessingFailure`).
         throw new ReadAgainError('The details of this photo or its source changed before publication');
       }

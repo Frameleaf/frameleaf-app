@@ -10,7 +10,7 @@
    * The dialog only collects the choice. The route turns it into a `project.exportBundle` command
    * through the typed bridge, so an export started here and one the editor starts take one path.
    */
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
 

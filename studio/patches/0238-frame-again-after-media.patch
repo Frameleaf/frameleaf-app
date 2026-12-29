@@ -1,0 +1,82 @@
+diff --git a/src/features/preview/components/video-preview.sync.test.tsx b/src/features/preview/components/video-preview.sync.test.tsx
+--- a/src/features/preview/components/video-preview.sync.test.tsx
++++ b/src/features/preview/components/video-preview.sync.test.tsx
+@@ -12,6 +12,7 @@
+   useTransitionsStore,
+ } from '@/features/preview/deps/timeline-store'
+ import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
++import { notifyScopedMedia } from '@/features/media-library/utils/scoped-media-resolution'
+ import { useGizmoStore } from '../stores/gizmo-store'
+ import { useMaskEditorStore } from '../stores/mask-editor-store'
+ 
+@@ -1839,6 +1840,20 @@
+     })
+   })
+ 
++  it('draws the paused frame again when the host replaces the media the renderer drew from', async () => {
++    setSingleVideoTrack()
++    const [clip] = createTransitionClipPair()
++    const effect = { type: 'gpu-effect', gpuEffectType: 'gpu-sepia', params: { amount: 0.5 } }
++    const effects = [{ id: 'sepia', enabled: true, effect }] as TimelineItem['effects']
++    useItemsStore.getState().setItems([{ ...clip!, effects }])
++    usePlaybackStore.getState().setCurrentFrame(24)
++    const { renderer } = await renderReadySingleRendererPreview(24, { expectedDisplayedFrame: 24 })
++    renderer.renderFrame.mockClear()
++    act(() => notifyScopedMedia())
++    await waitFor(() => expect(renderer.renderFrame).toHaveBeenCalledWith(24))
++    expect(getDisplayedFrame()).toBe(24)
++  })
++
+   it('does not prepare the next frame in place of an edit that waits to be drawn', async () => {
+     const clip = (amount: number) =>
+       ({
+diff --git a/src/features/preview/hooks/use-preview-renderer-controller.ts b/src/features/preview/hooks/use-preview-renderer-controller.ts
+--- a/src/features/preview/hooks/use-preview-renderer-controller.ts
++++ b/src/features/preview/hooks/use-preview-renderer-controller.ts
+@@ -56,6 +56,7 @@
+   type FrameInvalidationRequest,
+   type FrameRange,
+ } from '@/shared/utils/frame-invalidation'
++import { subscribeScopedMedia } from '../deps/media-library-contract'
+ import { usePreviewCaptureBridge } from './use-preview-capture-bridge'
+ import { getScopeInputs, isScopeSourceCurrent } from '../utils/scope-capture-inputs'
+ import { captureScopeSignal, resolveScopeColor } from '../utils/scope-signal'
+@@ -1066,6 +1067,38 @@
+     showPlaybackTransitionOverlayRef,
+   ])
+ 
++  // A host that replaces the project's sources makes the renderer drop everything it drew. Nothing else
++  // asks for a paused frame again, so the next change of size would show an empty picture (FL-2496).
++  useEffect(
++    () =>
++      subscribeScopedMedia(() => {
++        // The renderer hears of it too, in no fixed order: ask once every listener has run.
++        queueMicrotask(() => {
++          invalidateCommittedPreviewSnapshot()
++          scrubOffscreenRenderedFrameRef.current = null
++          const { isPlaying, previewFrame, currentFrame } = usePlaybackStore.getState()
++          const shown =
++            forceFastScrubOverlay ||
++            previewFrame !== null ||
++            showFastScrubOverlayRef.current ||
++            showPlaybackTransitionOverlayRef.current
++          if (isPlaying || !shown || !scrubRendererRef.current) return
++          scrubRequestedFrameRef.current = previewFrame ?? currentFrame
++          void resumeScrubLoopRef.current()
++        })
++      }),
++    [
++      forceFastScrubOverlay,
++      invalidateCommittedPreviewSnapshot,
++      resumeScrubLoopRef,
++      scrubOffscreenRenderedFrameRef,
++      scrubRendererRef,
++      scrubRequestedFrameRef,
++      showFastScrubOverlayRef,
++      showPlaybackTransitionOverlayRef,
++    ],
++  )
++
+   useEffect(() => {
+     const previousItems = previousItemsRef.current
+     previousItemsRef.current = items

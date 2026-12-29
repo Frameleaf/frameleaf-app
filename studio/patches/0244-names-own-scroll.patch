@@ -1,0 +1,60 @@
+diff --git a/src/features/timeline/utils/scroll-together.test.ts b/src/features/timeline/utils/scroll-together.test.ts
+--- a/src/features/timeline/utils/scroll-together.test.ts
++++ b/src/features/timeline/utils/scroll-together.test.ts
+@@ -25,4 +25,30 @@
+     scroll(names, 70)
+     expect(tracks.scrollTop).toBe(12)
+   })
++
++  it('leaves the tracks where they are when the names answer late', () => {
++    const tracks = document.createElement('div')
++    const names = document.createElement('div')
++    const stop = scrollTogether(tracks, names)
++    const answer = () => names.dispatchEvent(new Event('scroll'))
++
++    // Three steps of a flick. The tracks are already further on when the names answer the ones before.
++    for (const top of [40, 90, 150]) scroll(tracks, top)
++    tracks.scrollTop = 210
++    answer()
++    expect(tracks.scrollTop).toBe(210)
++    tracks.dispatchEvent(new Event('scroll'))
++    expect(names.scrollTop).toBe(210)
++    answer()
++    answer()
++    expect(tracks.scrollTop).toBe(210)
++
++    // The person scrolls the names, back to a height the tracks had before too.
++    scroll(names, 12)
++    expect(tracks.scrollTop).toBe(12)
++    tracks.dispatchEvent(new Event('scroll'))
++    scroll(names, 210)
++    expect(tracks.scrollTop).toBe(210)
++    stop()
++  })
+ })
+diff --git a/src/features/timeline/utils/scroll-together.ts b/src/features/timeline/utils/scroll-together.ts
+--- a/src/features/timeline/utils/scroll-together.ts
++++ b/src/features/timeline/utils/scroll-together.ts
+@@ -3,11 +3,18 @@
+  * The names have no scrollbar, but the browser scrolls them when a button in them takes the focus.
+  */
+ export function scrollTogether(tracks: HTMLElement, names: HTMLElement): () => void {
+-  const follow = (from: HTMLElement, to: HTMLElement) => () => {
+-    if (to.scrollTop !== from.scrollTop) to.scrollTop = from.scrollTop
++  // Where the names were last put beside the tracks. Their scroll event comes a frame later, when the
++  // tracks may be further on; names that are still there have nothing to tell.
++  let settled = names.scrollTop
++  const onTracks = () => {
++    if (names.scrollTop !== tracks.scrollTop) names.scrollTop = tracks.scrollTop
++    settled = names.scrollTop
+   }
+-  const onTracks = follow(tracks, names)
+-  const onNames = follow(names, tracks)
++  const onNames = () => {
++    if (names.scrollTop === settled) return
++    settled = names.scrollTop
++    tracks.scrollTop = settled
++  }
+   onTracks()
+   tracks.addEventListener('scroll', onTracks, { passive: true })
+   names.addEventListener('scroll', onNames, { passive: true })

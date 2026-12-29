@@ -11,7 +11,8 @@
   import { Route } from '$lib/route';
   import { MediaOperationKind, searchMediaOperations, type MediaOperationDto } from '@frameleaf/sdk';
   import { onDestroy, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { open = $bindable(false), projectId }: { open?: boolean; projectId: string } = $props();
 
