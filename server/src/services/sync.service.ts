@@ -14,6 +14,7 @@ import { SessionSyncCheckpointTable } from 'src/schema/tables/sync-checkpoint.ta
 import { BaseService } from 'src/services/base.service.js';
 import { PinnedCollectionService } from 'src/services/pinned-collection.service.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
+import { BOARDS_LIBRARY_KEY } from 'src/utils/library-scope.js';
 import { withoutServerOnlyPreferences, withoutStoredLockedRuleIds } from 'src/utils/preferences.js';
 import { ClientDisconnectedError, waitForDrain } from 'src/utils/response.js';
 import {
@@ -91,12 +92,14 @@ const LEGACY_ALBUM_ASSET_CHECKPOINTS: readonly SyncEntityType[] = [
   SyncEntityType.AlbumAssetExifBackfillV1,
 ];
 
-const EXCLUDED_USER_METADATA_KEYS = new Set<UserMetadataKey>([
+const EXCLUDED_USER_METADATA_KEYS = new Set<string>([
   UserMetadataKey.PinnedCollections,
   UserMetadataKey.PhotographyWorkspace,
   // Only the web app plays the holiday message.
   UserMetadataKey.HolidayMessage,
   UserMetadataKey.HolidayShow,
+  // FL-2493: the server applies these choices; a phone sees the items they show.
+  BOARDS_LIBRARY_KEY,
 ]);
 
 const VALID_SYNC_ENTITY_TYPES = new Set<string>(Object.values(SyncEntityType));

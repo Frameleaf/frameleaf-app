@@ -106,6 +106,11 @@ describe(AssetMediaController.name, () => {
         expected: [{ path: ['metadata'], message: 'Invalid input: expected JSON string, received string' }],
       },
       {
+        label: 'a reserved metadata key',
+        fields: buildUploadFields({ metadata: JSON.stringify([{ key: 'frameleaf.boards-library', value: {} }]) }),
+        expected: [{ path: ['metadata', 0, 'key'], message: 'Metadata key is reserved' }],
+      },
+      {
         label: 'missing fileCreatedAt',
         fields: buildUploadFields({ fileCreatedAt: undefined }),
         expected: [

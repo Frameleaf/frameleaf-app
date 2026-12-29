@@ -30,6 +30,7 @@ import { AssistantActionRepository } from 'src/repositories/assistant-action.rep
 import { BackupDeviceRepository } from 'src/repositories/backup-device.repository.js';
 import { BackupRestoreReportRepository } from 'src/repositories/backup-restore-report.repository.js';
 import { BestPhotosRepository } from 'src/repositories/best-photos.repository.js';
+import { BoardsLibraryRepository } from 'src/repositories/boards-library.repository.js';
 import { BookmarkRepository } from 'src/repositories/bookmark.repository.js';
 import { BrowserExtensionSignInRepository } from 'src/repositories/browser-extension-sign-in.repository.js';
 import { BuddyBackupRepository } from 'src/repositories/buddy-backup.repository.js';
@@ -227,6 +228,7 @@ export const repositories = [
   BackupDeviceRepository,
   BackupRestoreReportRepository,
   BestPhotosRepository,
+  BoardsLibraryRepository,
   BookmarkRepository,
   BrowserExtensionSignInRepository,
   BuddyBackupRepository,

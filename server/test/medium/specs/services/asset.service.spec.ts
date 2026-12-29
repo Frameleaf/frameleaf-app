@@ -12,11 +12,13 @@ import {
   AssetMetadataKey,
   AssetPathType,
   AssetStatus,
+  AssetType,
   AssetVisibility,
   JobName,
   JobStatus,
   LibraryScope,
   PhysicalFileType,
+  QueueName,
   SharedLinkType,
   UserMetadataKey,
 } from 'src/enum.js';
@@ -53,7 +55,7 @@ import { AssetService } from 'src/services/asset.service.js';
 import { StorageTemplateService } from 'src/services/storage-template.service.js';
 import { dateProblem, hasDateToCheck } from 'src/utils/date-sanity.js';
 import { newMediumService } from 'test/medium.factory.js';
-import { factory } from 'test/small.factory.js';
+import { factory, newEmbedding } from 'test/small.factory.js';
 import { getActiveForkKyselyDB, getKyselyDB } from 'test/utils.js';
 
 let primaryDb: Kysely<DB>;
@@ -99,6 +101,7 @@ const createHarness = (options: HarnessOptions = {}) => {
   if (options.resolveJobs) {
     ctx.getMock(JobRepository).queue.mockResolvedValue();
     ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+    ctx.getMock(JobRepository).getQueueName.mockReturnValue(QueueName.ThumbnailGeneration);
   }
 
   return { service, ctx };
@@ -436,6 +439,97 @@ describe(AssetService.name, () => {
       await expect(ctx.get(AssetRepository).getById(motionVideo.id)).resolves.toMatchObject({
         deletedAt: expect.any(Date),
       });
+    });
+
+    describe.each(['by hand', 'by a choice'])('what an item shown in the Library %s still needs (FL-2493)', (way) => {
+      const setup = async (features: { descriptions: boolean; search?: boolean }) => {
+        const { service, ctx } = createHarness({ resolveJobs: true });
+        ctx.getMock(JobRepository).getQueueName.mockReturnValue(QueueName.ThumbnailGeneration);
+        const { user } = await ctx.newUser();
+        const config = structuredClone(defaults);
+        const ml = config.machineLearning;
+        ml.enabled = true;
+        ml.imageDescription.enabled = features.descriptions;
+        ml.nsfwDetection.enabled = true;
+        ml.clip.enabled = features.search ?? true;
+        ml.facialRecognition.enabled = false;
+        ml.ocr.enabled = false;
+        vi.spyOn(service as unknown as { getConfig: () => Promise<unknown> }, 'getConfig').mockResolvedValue(config);
+
+        /** An item with its pictures, made while it was in Boards only. */
+        const item = async (checked: string[], options: { type?: AssetType; seen?: boolean } = {}) => {
+          const { asset } = await ctx.newAsset({
+            ownerId: user.id,
+            type: options.type ?? AssetType.Image,
+            libraryScope: LibraryScope.Design,
+            thumbhash: Buffer.from('hash'),
+          });
+          await ctx.newExif({ assetId: asset.id, make: 'X' });
+          await ctx.newJobStatus({
+            assetId: asset.id,
+            metadataExtractedAt: new Date(),
+            facesRecognizedAt: options.seen ? new Date() : null,
+          });
+          for (const type of [AssetFileType.Preview, AssetFileType.Thumbnail]) {
+            await ctx.newAssetFile({ assetId: asset.id, type, path: `/${type}/${asset.id}.webp` });
+          }
+          const value = Object.fromEntries(checked.map((task) => [task, { status: 'success' }]));
+          await ctx.database
+            .insertInto('asset_metadata')
+            .values({ assetId: asset.id, key: AssetMetadataKey.MlEnrichment, value: value as never })
+            .execute();
+          await ctx.database
+            .insertInto('smart_search')
+            .values({ assetId: asset.id, embedding: newEmbedding(768) })
+            .execute();
+          return asset.id;
+        };
+        const show = async (ids: string[]) => {
+          const queueAll = ctx.getMock(JobRepository).queueAll;
+          queueAll.mockClear();
+          if (way === 'by hand') {
+            await service.updateAll(factory.auth({ user: { id: user.id } }), { ids, libraryScope: LibraryScope.Both });
+          } else {
+            await ctx.database
+              .updateTable('asset')
+              .set({ libraryScope: LibraryScope.Both })
+              .where('id', 'in', ids)
+              .execute();
+            await service.afterLibraryScopeChange(ids, user.id);
+          }
+          return queueAll.mock.calls.flatMap(([jobs]) => jobs);
+        };
+        return { item, show };
+      };
+
+      it.each([
+        { descriptions: true, name: JobName.ImageDescription, done: 'description' },
+        { descriptions: false, name: JobName.NsfwDetection, done: 'nsfwDetection' },
+      ])('checks a photo that has its pictures and no verdict with $name', async ({ descriptions, name, done }) => {
+        const { item, show } = await setup({ descriptions });
+        const unchecked = await item([], { seen: true });
+        const checked = await item([done], { seen: true });
+        const video = await item([], { type: AssetType.Video, seen: true });
+        const jobs = await show([unchecked, checked, video]);
+        expect(jobs.filter((job) => job.name === name)).toEqual([{ name, data: { id: unchecked } }]);
+        expect(jobs.filter((job) => 'data' in job && (job.data as { id: string }).id === checked)).toEqual([]);
+      });
+
+      it.each([
+        { search: true, job: (id: string) => ({ name: JobName.SmartSearchPostprocess, data: { id } }) },
+        {
+          search: false,
+          job: (id: string) => ({ name: JobName.ImageEnrichmentPostprocess, data: { id, description: true } }),
+        },
+      ])(
+        'has album rules look at an item that was never in the Library, search on: $search',
+        async ({ search, job }) => {
+          const { item, show } = await setup({ descriptions: true, search });
+          const fresh = await item(['description']);
+          const known = await item(['description'], { seen: true });
+          expect(await show([fresh, known])).toEqual([job(fresh)]);
+        },
+      );
     });
 
     it('omits a Live Photo video from keptInBoards while another still retains it in Photos (FL-1986)', async () => {

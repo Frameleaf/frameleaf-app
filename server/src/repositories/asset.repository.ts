@@ -57,6 +57,7 @@ import {
 import { publicationDatabase } from 'src/queue/transaction.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { recordLedgerAdded } from 'src/repositories/asset-ledger.repository.js';
+import { noteOwnLibraryChoice } from 'src/repositories/boards-library.repository.js';
 import {
   type UpsertExifOptions,
   executeClearLocation,
@@ -1391,6 +1392,7 @@ export class AssetRepository {
       ) {
         throw new BadRequestException('Original files stay in Boards');
       }
+      await noteOwnLibraryChoice(assets.db, ownerId, requested, libraryScope);
       await assets.updateAll(requested, { libraryScope });
       const motionIds = [
         ...new Set(rows.map(({ livePhotoVideoId }) => livePhotoVideoId).filter((id): id is string => Boolean(id))),

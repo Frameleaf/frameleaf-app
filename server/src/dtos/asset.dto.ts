@@ -21,6 +21,7 @@ import {
   getMonthStart,
   isApproximateYear,
 } from 'src/utils/date.js';
+import { BOARDS_LIBRARY_KEY } from 'src/utils/library-scope.js';
 import { IsNotSiblingOf, isoDatetimeToDate, latitudeSchema, longitudeSchema, stringToBool } from 'src/validation.js';
 
 // ============================================================================
@@ -52,10 +53,14 @@ const ISO_OFFSET_SUFFIX = /t.*(?:Z|[+-](\d{2})(?::?(\d{2}))?)$/iu;
 
 const doubleField = () => z.number().meta({ format: 'double' });
 const placeNameField = () => z.string().max(255).nullish();
+const RESERVED_METADATA_KEYS = new Set([PHOTOGRAPHY_INTAKE_CREDITS_KEY, BOARDS_LIBRARY_KEY]);
+/** Keys the server keeps for itself: clients never read, write or delete them. */
+export const isReservedMetadataKey = (key: string) => RESERVED_METADATA_KEYS.has(key);
+
 const metadataKeyField = () =>
   z
     .string()
-    .refine((key) => key !== PHOTOGRAPHY_INTAKE_CREDITS_KEY, 'Metadata key is reserved')
+    .refine((key) => !isReservedMetadataKey(key), 'Metadata key is reserved')
     .describe('Metadata key');
 
 const isValidCaptureDate = (value: string): boolean => {

@@ -207,10 +207,9 @@ describe('Hidden-content filtering on OCR sync', () => {
       const { asset: peerAsset } = await syncCtx.newAsset({ ownerId: peerUser.id });
 
       for (const candidate of [visibleAsset, nsfwAsset, peerAsset]) {
-        await sharedDb
-          .insertInto('asset_ocr')
-          .values(factory.assetOcr({ assetId: candidate.id }))
-          .execute();
+        // The database makes the change id. One from this computer's clock can lie after the cut-off of the sync.
+        const { updateId: _, ...row } = factory.assetOcr({ assetId: candidate.id });
+        await sharedDb.insertInto('asset_ocr').values(row).execute();
       }
 
       const restrictedAuth: AuthDto =

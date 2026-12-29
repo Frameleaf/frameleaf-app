@@ -30,7 +30,7 @@ import {
   getHiddenContentQueryOptions,
   getOthersRulesQueryOptions,
 } from 'src/utils/hidden-content.js';
-import { libraryScopePredicate, personalAlbumScopePredicate } from 'src/utils/library-scope.js';
+import { BOARDS_LIBRARY_KEY, libraryScopePredicate, personalAlbumScopePredicate } from 'src/utils/library-scope.js';
 import {
   effectiveVisibility,
   getLockedOwnerId,
@@ -1004,7 +1004,7 @@ class AssetMetadataSync extends BaseSync {
       .select(['asset_metadata_audit.id', 'assetId', 'key'])
       .leftJoin('asset', 'asset.id', 'asset_metadata_audit.assetId')
       .where('asset.ownerId', '=', userId)
-      .where('asset_metadata_audit.key', '!=', AssetMetadataKey.MlEnrichment)
+      .where('asset_metadata_audit.key', 'not in', [AssetMetadataKey.MlEnrichment, BOARDS_LIBRARY_KEY])
       .where(libraryScopePredicate(LibraryScope.Personal))
       .$call((qb) => withHiddenContentFilter(qb, options))
       .stream();
@@ -1020,7 +1020,7 @@ class AssetMetadataSync extends BaseSync {
       .select(['assetId', 'key', 'value', 'asset_metadata.updateId'])
       .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
       .where('asset.ownerId', '=', userId)
-      .where('asset_metadata.key', '!=', AssetMetadataKey.MlEnrichment)
+      .where('asset_metadata.key', 'not in', [AssetMetadataKey.MlEnrichment, BOARDS_LIBRARY_KEY])
       .where(libraryScopePredicate(LibraryScope.Personal))
       .where(syncLockRevealed(options))
       .$call((qb) => withHiddenContentFilter(qb, options))

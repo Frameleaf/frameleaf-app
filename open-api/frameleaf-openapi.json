@@ -29025,6 +29025,95 @@
         "x-frameleaf-state": "Beta"
       }
     },
+    "/boards/library": {
+      "get": {
+        "operationId": "getBoardsLibrary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardsLibraryResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Which Boards collections and creators show in the Library",
+        "tags": [
+          "Albums"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "userPreference.read"
+      },
+      "put": {
+        "description": "Covers what is already saved, what is added later and every collection inside. Stopping puts back what was there before: an item that was in the Library by itself stays, and so does one that another shown collection or creator holds. Nothing is deleted or moved to trash. A large collection goes on in the background; read updating until it is false.",
+        "operationId": "updateBoardsLibrary",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardsLibraryUpdateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardsLibraryResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Show a Boards collection or creator in the Library, or stop showing it",
+        "tags": [
+          "Albums"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "userPreference.update"
+      }
+    },
     "/bookmarks": {
       "post": {
         "operationId": "createBookmark",
@@ -101230,6 +101319,16 @@
             },
             "type": "array"
           },
+          "coverAssetIds": {
+            "description": "Up to four pictures for the cover of a Boards collection: one from each collection directly inside it first, then its own newest. Never a Locked, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design.",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
           "coverFollowsNewest": {
             "description": "True when the cover always follows the newest item. Populated by GET /albums/{id} and PATCH /albums/{id}.",
             "type": "boolean"
@@ -115300,6 +115399,87 @@
           "subject",
           "subjectId",
           "year"
+        ],
+        "type": "object"
+      },
+      "BoardsLibraryChoiceDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "shown": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "shown"
+        ],
+        "type": "object"
+      },
+      "BoardsLibraryResponseDto": {
+        "properties": {
+          "allCreators": {
+            "description": "Whether every creator is shown, those added later included",
+            "type": "boolean"
+          },
+          "collections": {
+            "description": "Collections with a choice of their own. Any other follows the nearest collection it is in that has one, and is otherwise not shown.",
+            "items": {
+              "$ref": "#/components/schemas/BoardsLibraryChoiceDto"
+            },
+            "type": "array"
+          },
+          "creators": {
+            "description": "Creators with a choice of their own. Any other follows allCreators.",
+            "items": {
+              "$ref": "#/components/schemas/BoardsLibraryChoiceDto"
+            },
+            "type": "array"
+          },
+          "updating": {
+            "description": "Whether items are still coming into the Library or leaving it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allCreators",
+          "collections",
+          "creators",
+          "updating"
+        ],
+        "type": "object"
+      },
+      "BoardsLibraryUpdateDto": {
+        "properties": {
+          "allCreators": {
+            "description": "Every creator, those added later included",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "collectionId": {
+            "description": "A Boards collection of yours, with every collection inside it",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "creatorId": {
+            "description": "One creator",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "shown": {
+            "description": "Whether its photos and videos show in the Library too. False takes an earlier choice back.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shown"
         ],
         "type": "object"
       },

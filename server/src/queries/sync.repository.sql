@@ -4460,8 +4460,8 @@ where
   "asset_metadata_audit"."id" < $1
   and "asset_metadata_audit"."id" > $2
   and "asset"."ownerId" = $3
-  and "asset_metadata_audit"."key" != $4
-  and "asset"."libraryScope" in ($5, $6)
+  and "asset_metadata_audit"."key" not in ($4, $5)
+  and "asset"."libraryScope" in ($6, $7)
   and not ("asset"."is_nsfw" is true)
 order by
   "asset_metadata_audit"."id" asc
@@ -4479,8 +4479,8 @@ where
   "asset_metadata"."updateId" < $1
   and "asset_metadata"."updateId" > $2
   and "asset"."ownerId" = $3
-  and "asset_metadata"."key" != $4
-  and "asset"."libraryScope" in ($5, $6)
+  and "asset_metadata"."key" not in ($4, $5)
+  and "asset"."libraryScope" in ($6, $7)
   and not exists (
     select
       1

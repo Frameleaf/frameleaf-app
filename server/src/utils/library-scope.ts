@@ -3,6 +3,13 @@ import type { Expression, Kysely, SqlBool } from 'kysely';
 import type { DB } from 'src/schema/index.js';
 import { AlbumUserRole, AssetType, LibraryScope, LibraryViewScope, UserMetadataKey } from 'src/enum.js';
 
+/**
+ * FL-2493: the choices to show Boards collections and creators in the Library (`user_metadata`), and the marks on the
+ * items they brought in or that were taken out by themselves (`asset_metadata`). A free-text key, deliberately not a
+ * `UserMetadataKey` or `AssetMetadataKey` member; never sent to the phone apps.
+ */
+export const BOARDS_LIBRARY_KEY = 'frameleaf.boards-library';
+
 export const scopeMatches = (record: LibraryScope, view: LibraryViewScope): boolean =>
   record === view || record === LibraryScope.Both;
 
@@ -20,6 +27,15 @@ const boardsShownInPhotos = (ownerId: string) => sql<SqlBool>`exists (
   select 1 from user_metadata
   where "userId" = ${ownerId}::uuid and key = ${UserMetadataKey.Preferences}
     and value -> 'boards' ->> 'showInPhotos' = 'true'
+)`;
+
+const inOwnBoardsAlbum = (ownerId: string) => sql<SqlBool>`exists (
+  select 1 from album_asset
+  join album on album.id = album_asset."albumId"
+  join album_user on album_user."albumId" = album.id
+  where album_asset."assetId" = asset.id and album."deletedAt" is null
+    and album."libraryScope" in (${LibraryScope.Design}, ${LibraryScope.Both})
+    and album_user."userId" = ${ownerId}::uuid and album_user.role = ${AlbumUserRole.Owner}
 )`;
 
 /**
@@ -45,18 +61,18 @@ export const showBoardsItemsInPhotos = async (db: Kysely<DB>, ownerId: string, a
             and ${assetIds ? boardsShownInPhotos(ownerId) : sql`true`}
           )
         )
-        and exists (
-          select 1 from album_asset
-          join album on album.id = album_asset."albumId"
-          join album_user on album_user."albumId" = album.id
-          where album_asset."assetId" = asset.id and album."deletedAt" is null
-            and album."libraryScope" in (${LibraryScope.Design}, ${LibraryScope.Both})
-            and album_user."userId" = ${ownerId}::uuid and album_user.role = ${AlbumUserRole.Owner}
-        )
+        and ${inOwnBoardsAlbum(ownerId)}
       returning "livePhotoVideoId"
     )
     update asset set "libraryScope" = ${LibraryScope.Both}
     where id in (select "livePhotoVideoId" from shared) and "libraryScope" != ${LibraryScope.Both}
+  `.execute(db);
+  // FL-2493: the setting shows these from here on, whatever happens to a choice that shows them too.
+  await sql`
+    delete from asset_metadata using asset
+    where asset_metadata."assetId" = asset.id and asset_metadata.key = ${BOARDS_LIBRARY_KEY}
+      and asset."ownerId" = ${ownerId}::uuid and ${inOwnBoardsAlbum(ownerId)}
+      and ${assetIds ? sql`asset.id = any(${assetIds}::uuid[]) and ${boardsShownInPhotos(ownerId)}` : sql`true`}
   `.execute(db);
 };
 

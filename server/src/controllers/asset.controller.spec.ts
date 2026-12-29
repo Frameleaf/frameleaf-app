@@ -309,6 +309,20 @@ describe(AssetController.name, () => {
       expect(res.body).toEqual(factory.responses.validationError(expected));
     });
 
+    it.each(['photography-intake-credits', 'frameleaf.boards-library'])('refuses the reserved key %s', async (key) => {
+      const assetId = factory.uuid();
+      const items = [{ assetId, key, value: { offAt: 'x' } }];
+      const sent = [
+        await client().put('/assets/metadata').send({ items }),
+        await client().delete('/assets/metadata').send({ items }),
+        await client().put(`/assets/${assetId}/metadata`).send({ items }),
+      ];
+      for (const { status, body } of sent) {
+        expect(status).toBe(400);
+        expect(JSON.stringify(body)).toContain('Metadata key is reserved');
+      }
+    });
+
     it('accepts valid DELETE /assets/metadata payload', async () => {
       const res = await client()
         .delete('/assets/metadata')

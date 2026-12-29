@@ -165,6 +165,41 @@ export class AssetJobRepository {
       ) ${waitingEarlier}`);
   }
 
+  /** Which of these items still miss that work. */
+  async getUnfinishedIds(
+    name: ReconciledJob,
+    options: Parameters<AssetJobRepository['selectionForUnfinished']>[1],
+    ids: string[],
+  ): Promise<string[]> {
+    const rows = await this.selectionForUnfinished(name, options).where('asset.id', '=', anyUuid(ids)).execute();
+    return rows.map(({ id }) => id);
+  }
+
+  /** Which of these photos, with a preview, still wait for the job that checks them for sensitive content. */
+  async getUncheckedIds(name: JobName.ImageDescription | JobName.NsfwDetection, ids: string[]): Promise<string[]> {
+    const selection =
+      name === JobName.ImageDescription
+        ? this.selectionForImageDescriptionJob(false)
+        : this.selectionForNsfwDetectionJob(false);
+    // Videos are left to their own pass, as after an upload (`JobService.handleThumbnailsGenerated`).
+    const rows = await selection
+      .where('asset.type', '=', sql.lit(AssetType.Image))
+      .where('asset.id', '=', anyUuid(ids))
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  /** Which of these items were never looked at for faces: that is done in the Library only, so they are new there. */
+  async getNewToLibraryIds(ids: string[]): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('asset_job_status')
+      .select('assetId')
+      .where('assetId', '=', anyUuid(ids))
+      .where('facesRecognizedAt', 'is', null)
+      .execute();
+    return rows.map(({ assetId }) => assetId);
+  }
+
   private buildUnfinishedBaseSelection(
     name: ReconciledJob,
     options: { fullsizeEnabled: boolean; videoPolicy: string; previewsRead?: boolean },
