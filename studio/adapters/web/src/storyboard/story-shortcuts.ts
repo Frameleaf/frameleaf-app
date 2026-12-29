@@ -80,12 +80,23 @@ const trimToPlayhead = (edge: 'start' | 'end'): boolean => {
   return true
 }
 
+/**
+ * The window comes before the document, where the editor listens. Its members are hidden because the
+ * hotkeys hook compares its options member by member at each render, and the window contains itself.
+ */
+const ON_WINDOW = Object.defineProperties(
+  {},
+  {
+    addEventListener: { value: window.addEventListener.bind(window) },
+    removeEventListener: { value: window.removeEventListener.bind(window) },
+  },
+) as Document
+
 export function useStoryShortcuts(): void {
   const keys = useResolvedHotkeys()
   const options = {
     ...HOTKEY_OPTIONS,
-    // Before every shortcut the editor listens for on the document.
-    document: window as unknown as Document,
+    document: ON_WINDOW,
     eventListenerOptions: { capture: true } as const,
   }
   const own = (binding: string, run: () => boolean) =>
