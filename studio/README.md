@@ -192,6 +192,12 @@ mount/teardown callbacks. They qualify these ownership controls only; real
 Chromium/Firefox/Safari permission, hotplug and measured recording latency remain
 open. The adapted source digest still requires the artifact owner's binding.
 
+Patch 0235 (FL-2495) lets a host build show another layout for the open project. `LoadedEditor` asks
+`features/editor/studio-layout.ts` for one and shows it in place of its toolbar, sidebars, preview and timeline;
+saving, shortcuts, dialogs and the render queue around them stay mounted. The module answers null, so the
+engine's own layout is unchanged, and `adapters/web/src/shims/studio-layout.tsx` replaces it in Frameleaf's
+build: the storyboard in Everyday of the 2.0 look, null everywhere else.
+
 Patch 0233 (FL-2117, FL-2118) puts right what the editor showed. The Captions workspace opens a Captions panel
 (make captions, their lines, jump to one) instead of the Transcript, and the Audio workspace opens the mixer and
 the Voice and music panel. While the host says its Restore panel is open (`restoreOpen` in the context) Restore is

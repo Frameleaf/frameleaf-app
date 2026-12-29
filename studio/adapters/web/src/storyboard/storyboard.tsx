@@ -325,7 +325,11 @@ export function Storyboard({ project }: StudioLayoutProps) {
             await addMusic(media, media.fileName)
             continue
           }
-          if (!reportStory(await addMediaToFilm(media, media.fileName, at))) return
+          const result = await addMediaToFilm(media, media.fileName, at)
+          if (!reportStory(result)) {
+            if (result.status === 'refused' && result.reason === 'missing') toast.error(text('storyAddFailed'))
+            return
+          }
           at += 1
         } catch {
           toast.error(text('storyAddFailed'))

@@ -178,23 +178,24 @@ export function pasteIntoFilm(): StoryResult | null {
   if (!clipboard || !track || !clipboard.items.some((item) => item.trackId === track.id)) {
     return null
   }
-  const groups = new Map<string, string>()
   const { items: existing, tracks } = useItemsStore.getState()
+  // A copied sound whose track is gone needs the editor's paste, which finds it another.
+  if (clipboard.items.some((item) => !tracks.some((other) => other.id === item.trackId))) {
+    return null
+  }
+  const groups = new Map<string, string>()
   if (getEffectivelyLockedTrackIds(tracks).has(track.id)) {
     return { status: 'refused', reason: 'locked' }
   }
-  const known = new Set(tracks.map((other) => other.id))
   const shift = Math.max(0, endOf(existing) - Math.min(...clipboard.items.map((item) => item.from)))
-  const items = clipboard.items
-    .filter((item) => known.has(item.trackId))
-    .map((copy) => {
-      const id = crypto.randomUUID()
-      const group = copy.linkedGroupId
-      if (group && !groups.has(group)) {
-        groups.set(group, crypto.randomUUID())
-      }
-      return { ...copy, id, originId: id, from: copy.from + shift, linkedGroupId: group && groups.get(group) } as TimelineItem
-    })
+  const items = clipboard.items.map((copy) => {
+    const id = crypto.randomUUID()
+    const group = copy.linkedGroupId
+    if (group && !groups.has(group)) {
+      groups.set(group, crypto.randomUUID())
+    }
+    return { ...copy, id, originId: id, from: copy.from + shift, linkedGroupId: group && groups.get(group) } as TimelineItem
+  })
   const clipIds = filmClipsOf(items, track.id).map((item) => item.id)
   const result = insertStoryClips(items, clipIds, nextFilmIndex())
   if (result.status === 'done') {

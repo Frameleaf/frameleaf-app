@@ -134,7 +134,9 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2117 FL-2118 panels, tabs and time read-outs of the editor only, no composition or raster producer.
     sourceSha256 === '57cc9b3929f7b6fdf3abb57e087f3c208b5b6da6a55a942fdec0257862338fa9' ||
     // FL-2297 the Master meter's scale labels only, no composition or raster producer.
-    sourceSha256 === 'e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79'
+    sourceSha256 === 'e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79' ||
+    // FL-2495 a hook for another arrangement of the editor's panels only, no composition or raster producer.
+    sourceSha256 === '6b47d714de6bd4a01aa40d351584fd9ec1607ff26c02165341904d1704cc2e9b'
   )
     return {
       ...COMPOSITION_SOURCES,
