@@ -10,18 +10,26 @@
    * over the photos from the end edge rather than squeezing them.
    */
   import FilterPanel from '$lib/components/frameleaf/FilterPanel.svelte';
-  import SearchSaveDialog from '$lib/components/frameleaf/SearchSaveDialog.svelte';
   import type { DiscoveryFilterSection, DiscoveryQuery } from '$lib/components/discovery/query';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import {
     emptyFilterPanelOptions,
     loadEnrichmentCounts,
     loadFilterPanelOptions,
     loadPaletteFacets,
+    loadPaletteMonths,
   } from '$lib/frameleaf/search-options';
+  import type { LibraryCounting } from '$lib/frameleaf/library-query-options';
   import { paletteSearchBody, type PaletteFacets } from '$lib/frameleaf/search-palette';
-  import { ImageEnrichmentFilter } from '@frameleaf/sdk';
-  import { onDestroy } from 'svelte';
+  import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
+  import {
+    AssetVisibility,
+    ImageEnrichmentFilter,
+    SearchFacetField,
+    type SearchHistogramBucketDto,
+  } from '@frameleaf/sdk';
+  import { onDestroy, untrack } from 'svelte';
 
   type Props = {
     /** The query the controls show and edit: the page's session query. */
@@ -36,6 +44,12 @@
     /** How many items match, for "Save search" (a smart album collects them). */
     count?: number | null;
     mediaCounts?: boolean;
+    /** Whether the counts are of what is shown; a search's words are not part of them (2.0). */
+    counted?: boolean;
+    /** What the page's timeline leaves out of its photos, so that a count is what choosing it shows. */
+    counting?: LibraryCounting;
+    /** The search results page's panel. */
+    results?: boolean;
     onChange: (query: DiscoveryQuery) => void;
     onClose: () => void;
   };
@@ -48,6 +62,9 @@
     scopeLabel,
     count = null,
     mediaCounts = true,
+    counted = true,
+    counting = {},
+    results = false,
     onChange,
     onClose,
   }: Props = $props();
@@ -61,6 +78,7 @@
   let options = $state.raw(emptyFilterPanelOptions());
   let facets = $state.raw<PaletteFacets>({});
   let enrichmentCounts = $state.raw<Partial<Record<ImageEnrichmentFilter, number>>>({});
+  let months = $state.raw<SearchHistogramBucketDto[]>([]);
   /** Bumped when access changes (locked, unlocked, another account): everything is asked again. */
   let generation = $state(0);
 
@@ -82,23 +100,121 @@
     return () => controller.abort();
   });
 
-  const countKey = $derived(JSON.stringify(paletteSearchBody(countQuery)));
+  /** 2.0 draws its own panel over the same lists and counts. */
+  const AllFilters = $derived(look.shell && mediaCounts ? look.shell.AllFilters : undefined);
+  /** The most a list may hold: every tag, place and album with a photo, not the busiest ten. */
+  const EVERY_VALUE = 1000;
+
+  /** What the open sections of 2.0's panel list; nothing else is counted. */
+  let needed = $state.raw<readonly SearchFacetField[]>([]);
+  let needsMonths = $state(false);
+
+  // The years and months to pick from, whatever date is picked now.
+  const monthKey = $derived.by(() => {
+    const filter = { ...countQuery.filter };
+    delete filter.localDateTime;
+    delete filter.takenAt;
+    return AllFilters && needsMonths ? JSON.stringify([paletteSearchBody({ ...countQuery, filter }), counting]) : '';
+  });
   $effect(() => {
+    if (!monthKey) {
+      return;
+    }
+    const key = monthKey;
+    void generation;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      const [body, like] = JSON.parse(key);
+      loadPaletteMonths(body, signal, like)
+        .then((result) => !signal.aborted && (months = result))
+        .catch(() => !signal.aborted && (months = []));
+    }, COUNT_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+
+  /** Every place a photo can be, for how many are in each: a page shows one or two of them until one is chosen. */
+  const visibilityKey = $derived(
+    JSON.stringify(
+      paletteSearchBody({
+        ...countQuery,
+        filter: {
+          ...countQuery.filter,
+          visibility: {
+            in: Object.values(AssetVisibility).filter(
+              (visibility) => visibility !== AssetVisibility.Locked || sessionAccess.isElevated,
+            ),
+          },
+        },
+      }),
+    ),
+  );
+  const countKey = $derived(JSON.stringify([paletteSearchBody(countQuery), counting]));
+  /** The search the counts below are for, and the fields already counted for it. */
+  let countedKey = '';
+  $effect(() => {
+    const key = countKey;
+    void generation;
+    if (!AllFilters || !mediaCounts) {
+      return;
+    }
+    const kept = countedKey === key ? untrack(() => facets) : {};
+    const missing = needed.filter((field) => kept[field] === undefined);
+    if (missing.length === 0) {
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      const [body, like] = JSON.parse(key) as [Parameters<typeof loadPaletteFacets>[0], LibraryCounting];
+      const count = async (search: typeof body, fields: SearchFacetField[]) =>
+        fields.length > 0 ? await loadPaletteFacets(search, signal, EVERY_VALUE, fields, like) : {};
+      Promise.all([
+        count(
+          body,
+          missing.filter((field) => field !== SearchFacetField.Visibility),
+        ),
+        count(
+          JSON.parse(visibilityKey),
+          missing.filter((field) => field === SearchFacetField.Visibility),
+        ),
+      ])
+        .then((found) => {
+          if (!signal.aborted) {
+            // The last counts stay until these arrive, so the lists do not jump at every press.
+            countedKey = key;
+            facets = Object.assign({}, kept, ...found);
+          }
+        })
+        .catch(() => !signal.aborted && (facets = kept));
+    }, COUNT_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+  $effect(() => {
+    const key = countKey;
+    void generation;
+    if (AllFilters) {
+      return;
+    }
     facets = {};
     enrichmentCounts = {};
     if (!mediaCounts) {
       return;
     }
-    const key = countKey;
-    void generation;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = setTimeout(() => {
-      const body = JSON.parse(key);
-      loadPaletteFacets(body, signal)
+      const [body, like] = JSON.parse(key);
+      loadPaletteFacets(body, signal, undefined, undefined, like)
         .then((result) => !signal.aborted && (facets = result))
         .catch(() => !signal.aborted && (facets = {}));
-      loadEnrichmentCounts(body, ENRICHMENT, signal)
+      loadEnrichmentCounts(body, ENRICHMENT, signal, like)
         .then((result) => !signal.aborted && (enrichmentCounts = result))
         .catch(() => !signal.aborted && (enrichmentCounts = {}));
     }, COUNT_DEBOUNCE_MS);
@@ -112,6 +228,8 @@
     onLibraryAccessChange(() => {
       options = emptyFilterPanelOptions();
       facets = {};
+      countedKey = '';
+      months = [];
       enrichmentCounts = {};
       generation++;
     }),
@@ -131,23 +249,45 @@
     }
   }}
 >
-  <FilterPanel
-    {query}
-    {options}
-    {section}
-    {matchingLabel}
-    {scopeLabel}
-    {facets}
-    {enrichmentCounts}
-    showEnrichment={mediaCounts}
-    {onChange}
-    {onClose}
-    onSave={() => (saving = true)}
-  />
+  {#if AllFilters}
+    <AllFilters
+      {query}
+      {options}
+      {facets}
+      {months}
+      {counted}
+      {section}
+      {matchingLabel}
+      {onChange}
+      {onClose}
+      onSave={() => (saving = true)}
+      onNeed={(fields, dates) => {
+        needed = fields;
+        needsMonths = dates;
+      }}
+    />
+  {:else}
+    <FilterPanel
+      {query}
+      {options}
+      {section}
+      {matchingLabel}
+      {scopeLabel}
+      {facets}
+      {enrichmentCounts}
+      showEnrichment={mediaCounts}
+      {onChange}
+      {onClose}
+      onSave={() => (saving = true)}
+    />
+  {/if}
 </div>
 
 {#if saving}
-  <SearchSaveDialog bind:open={saving} query={countQuery} defaultName={scopeLabel} {count} />
+  <!-- Only when saving: every photo page loads this panel up front. -->
+  {#await import('$lib/components/frameleaf/SearchSaveDialog.svelte') then { default: SearchSaveDialog }}
+    <SearchSaveDialog bind:open={saving} query={countQuery} defaultName={scopeLabel} {count} {results} />
+  {/await}
 {/if}
 
 <style>

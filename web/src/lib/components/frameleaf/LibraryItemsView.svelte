@@ -64,7 +64,6 @@
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
-  import SearchSaveDialog from '$lib/components/frameleaf/SearchSaveDialog.svelte';
   import BoardsEaglePausedBanner from '$lib/components/frameleaf/eagle/BoardsEaglePausedBanner.svelte';
   import { eagleImportUi } from '$lib/frameleaf/eagle/eagle-import-status.svelte';
   import { activeFilterFields } from '$lib/components/discovery/query';
@@ -1545,19 +1544,19 @@
     count={session.selection.length}
     onSubmit={(payload) => void organize(payload)}
   />{/if}
-{#if dialog === 'save'}<SearchSaveDialog
-    bind:open={
-      () => dialog === 'save',
-      (open) => {
-        if (!open) {
-          dialog = null;
+{#if dialog === 'save'}{#await import('$lib/components/frameleaf/SearchSaveDialog.svelte') then { default: SearchSaveDialog }}<SearchSaveDialog
+      bind:open={
+        () => dialog === 'save',
+        (open) => {
+          if (!open) {
+            dialog = null;
+          }
         }
       }
-    }
-    query={session.query}
-    defaultName={colorText ? $t(colorText.key, { values: colorText.values }) : ''}
-    count={results.countCapped ? null : results.count}
-  />{/if}
+      query={session.query}
+      defaultName={colorText ? $t(colorText.key, { values: colorText.values }) : ''}
+      count={results.countCapped ? null : results.count}
+    />{/await}{/if}
 <ResultsAssetViewer
   {assets}
   emptyRoute={context}

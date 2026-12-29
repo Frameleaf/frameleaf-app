@@ -6,6 +6,7 @@
    * it as a whole-photo decision or removes it. Composed from the prototype's grouped list rows
    * (apple-style.css `.grouped`) with squircle photos, as the People correction history lists do.
    */
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
   import PetThumbnail from '$lib/components/frameleaf/pets/PetThumbnail.svelte';
   import { toastPetDecision } from '$lib/frameleaf/pet-undo';
@@ -28,11 +29,13 @@
     petId: string;
     /** The pet's species, so its photo thumbnails crop towards the head (`petThumbnailFocus`). */
     species?: PetSpecies;
+    /** Open from the start, where the answers are what somebody came for. */
+    expanded?: boolean;
     /** Called after a decision changed, so the page can reload the pet's photos. */
     onChanged?: () => void;
   }
 
-  let { petId, species, onChanged }: Props = $props();
+  let { petId, species, expanded = false, onChanged }: Props = $props();
 
   let observations = $state<PetObservationResponseDto[]>([]);
   let loadedFor = $state<string | null>(null);
@@ -124,7 +127,10 @@
   };
 </script>
 
-<details class="decisions fl-continuous-corners" open={staleCount > 0} data-testid="pet-decisions">
+<!-- An Undo gave a pet its photos back, or took them away: the answers changed with them. -->
+<OnEvents onPetsChange={({ photos }) => photos && void load(petId)} />
+
+<details class="decisions fl-continuous-corners" open={expanded || staleCount > 0} data-testid="pet-decisions">
   <summary>
     {$t('frameleaf_pet_decisions_title')}
     <span class="count">{$t('frameleaf_pet_decisions_count', { values: { count: observations.length } })}</span>

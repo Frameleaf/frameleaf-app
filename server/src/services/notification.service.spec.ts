@@ -569,7 +569,7 @@ function suiteBlock_1() {
       { ...album, assets: [], albumUsers: [], sharedLinks: [] },
       userStub.user1.id,
       NotificationType.AlbumInvite,
-      senderName,
+      { senderName },
     );
 
     expect(mocks.notification.create).toHaveBeenCalledWith(
@@ -593,7 +593,7 @@ function suiteBlock_1() {
         { ...space, assets: [], albumUsers: [], sharedLinks: [] },
         userStub.user1.id,
         NotificationType.AlbumInvite,
-        senderName,
+        { senderName },
       );
 
       expect(mocks.notification.create).toHaveBeenCalledWith(

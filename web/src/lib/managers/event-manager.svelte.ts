@@ -87,6 +87,12 @@ export type Events = {
   /** FL-2385: a reset (or its undo) ended, so people were put back or merged again; lists of people re-read. */
   PersonResetFinish: [{ personIds: string[]; undone: boolean }];
 
+  /**
+   * FL-2486: a pet changed. Whoever shows pets reads them again, except the store that made the change itself (`by`).
+   * `photos`: which photos a pet is in changed too.
+   */
+  PetsChange: [{ by?: object; photos?: boolean }];
+
   // Shared links and tags
   SharedLinkCreate: [SharedLinkResponseDto];
   SharedLinkUpdate: [SharedLinkResponseDto];

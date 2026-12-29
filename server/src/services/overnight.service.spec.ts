@@ -15,7 +15,9 @@ import { nightWork } from 'src/utils/night-work.js';
 import {
   OVERNIGHT_NIGHTS_KEPT,
   type OvernightState,
+  PausableWork,
   QUIET_HOURS_QUEUES,
+  SPOKEN_WORDS_WORK,
   isHeavyWorkWindow,
   isStepDue,
   keepNight,
@@ -87,8 +89,8 @@ const setup = (
       isPaused: vi.fn((name: QueueName) => Promise.resolve(mocks.job.paused.has(name))),
       pause: vi.fn((name: QueueName) => Promise.resolve(void mocks.job.paused.add(name))),
       resume: vi.fn((name: QueueName) => Promise.resolve(void mocks.job.paused.delete(name))),
-      closed: new Map<QueueName, Date>(),
-      setQueueSchedule: vi.fn((name: QueueName, until: Date | null) =>
+      closed: new Map<PausableWork, Date>(),
+      setQueueSchedule: vi.fn((name: PausableWork, until: Date | null) =>
         Promise.resolve(void (until ? mocks.job.closed.set(name, until) : mocks.job.closed.delete(name))),
       ),
       getJobCounts: vi.fn((name: QueueName) =>
@@ -112,6 +114,7 @@ const setup = (
       countTrashedBefore: vi.fn().mockResolvedValueOnce(12).mockResolvedValue(0),
       countAddedSince: vi.fn().mockResolvedValue(214),
     },
+    speech: { isWorking: vi.fn().mockResolvedValue(false) },
   };
   const sut = new OvernightService(
     mocks.logger as never,
@@ -124,6 +127,7 @@ const setup = (
     mocks.queue as never,
     mocks.mediaHealth as never,
     mocks.trash as never,
+    mocks.speech as never,
   );
   (sut as unknown as { readConfig: () => Promise<unknown> }).readConfig = () => Promise.resolve(config);
   return { sut, mocks, stored, busy, config };
@@ -601,6 +605,24 @@ describe(OvernightService.name, () => {
     busy[QueueName.SmartSearch] = true;
     await sut.move();
     expect(mocks.job.closed.get(QueueName.SmartSearch)).toEqual(new Date('2026-10-22T00:00:00.000Z'));
+  });
+
+  it('holds finding spoken words for the night too, and waits for the video being listened to (FL-2491)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-21T00:01:00Z'));
+    const { sut, mocks } = setup({ quietHours: true });
+    mocks.speech.isWorking.mockResolvedValue(true);
+    await sut.move();
+    vi.setSystemTime(new Date('2026-10-21T09:00:00Z'));
+    await sut.move();
+    expect(mocks.job.closed.size).toBe(0);
+
+    mocks.speech.isWorking.mockResolvedValue(false);
+    await sut.move();
+    vi.setSystemTime(new Date('2026-10-21T09:30:00Z'));
+    await sut.move();
+    expect(mocks.job.closed.get(SPOKEN_WORDS_WORK)).toEqual(new Date('2026-10-22T00:00:00.000Z'));
+    expect(mocks.job.getJobCounts).not.toHaveBeenCalledWith(SPOKEN_WORDS_WORK);
   });
 
   it('never holds work on a testing server (FL-577)', async () => {

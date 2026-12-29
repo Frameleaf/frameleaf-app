@@ -7,6 +7,7 @@
     parseDiscoveryQueryText,
     type DiscoveryQuery,
   } from '$lib/components/discovery/query';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { motionSlide } from '$lib/frameleaf/motion';
   import { fromSavedSearch } from '$lib/frameleaf/search-palette';
   import '$lib/frameleaf/tokens.css';
@@ -28,7 +29,15 @@
    * It is exported for the rail to mount (the shell owns `LibraryRail.svelte`); it renders nothing
    * until there is a saved search, and in the icon-only rail each link is named by its title.
    */
-  let { iconOnly = false }: { iconOnly?: boolean } = $props();
+  let {
+    iconOnly = false,
+    // eslint-disable-next-line no-useless-assignment
+    current = $bindable(false),
+  }: {
+    iconOnly?: boolean;
+    /** Whether the search being shown is one of these. */
+    current?: boolean;
+  } = $props();
 
   onMount(() => {
     void savedSearchesStore.load();
@@ -51,6 +60,10 @@
     return parsed?.ok ? JSON.stringify(parsed.query) : undefined;
   });
   const isCurrent = (query: DiscoveryQuery) => currentQuery === JSON.stringify(query);
+  $effect(() => {
+    current = entries.some(({ query }) => isCurrent(query));
+    return () => (current = false);
+  });
 
   /** How long a deleted row takes to fold away (review finding 14). */
   const ROW_COLLAPSE_MS = 220;
@@ -81,10 +94,12 @@
   <div class="frameleaf-saved-searches" role="group" aria-label={$t('frameleaf_search_saved_searches')}>
     <!-- Their own label, so a saved search is not taken for an album with an odd icon. -->
     {#if !iconOnly}
-      <p class="heading fl-rail-text" aria-hidden="true">{$t('frameleaf_search_saved_searches')}</p>
+      <p class="heading fl-rail-text" aria-hidden="true">
+        {$t(look.shell ? 'frameleaf_search2_saved' : 'frameleaf_search_saved_searches')}
+      </p>
     {/if}
     {#each entries as entry (entry.name)}
-      {@const current = isCurrent(entry.query)}
+      {@const open = isCurrent(entry.query)}
       <!-- A deleted search folds away (220ms; a short fade under Reduce Motion) while its Undo toast rises. -->
       <div
         class="row"
@@ -95,8 +110,8 @@
           class="fl-link"
           class:fl-nested={!iconOnly}
           class:fl-icon-only={iconOnly}
-          class:fl-current={current}
-          aria-current={current ? 'page' : undefined}
+          class:fl-current={open}
+          aria-current={open ? 'page' : undefined}
           title={iconOnly ? entry.name : undefined}
           aria-label={iconOnly ? entry.name : undefined}
         >

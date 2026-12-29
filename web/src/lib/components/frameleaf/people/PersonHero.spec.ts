@@ -5,6 +5,7 @@ import type { ComponentProps } from 'svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { personFactory } from '@test-data/factories/person-factory';
@@ -66,6 +67,28 @@ describe('PersonHero (PD-1, PD-2, PD-7, PD-8)', () => {
     // one way in each: the photo itself, and the line under the name
     expect(screen.getByRole('button', { name: 'Select featured photo for Ada' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add date of birth' })).toBeInTheDocument();
+  });
+
+  it('keeps every action in 2.0: a heart and one menu in Everyday, the buttons in Advanced (FL-2486)', async () => {
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    const advanced = vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(false);
+    const { unmount } = render(PersonHero, props());
+    expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'More actions for Ada' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+      'Select Featured Photo for Ada',
+      'Add Dates',
+      'Merge Into…',
+      'Hide',
+      'Fix Recognition',
+      'Reset…',
+    ]);
+    unmount();
+
+    advanced.mockReturnValue(true);
+    render(PersonHero, props());
+    expect(within(screen.getByRole('toolbar', { name: /Ada/ })).getAllByRole('button')).toHaveLength(5);
+    vi.restoreAllMocks();
   });
 
   it('opens Fix recognition on Wrong faces, switches to Changes made, and links to how faces are grouped (FL-1813)', async () => {

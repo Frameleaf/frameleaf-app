@@ -47,6 +47,12 @@ const QueueUpdateSchema = z
   })
   .meta({ id: 'QueueUpdateDto' });
 
+const QueueUpdateAllSchema = z
+  .object({
+    isPaused: z.boolean().describe('Whether to pause all background work, or resume it'),
+  })
+  .meta({ id: 'QueueUpdateAllDto' });
+
 const QueueDeleteSchema = z
   .object({
     failed: z
@@ -257,6 +263,7 @@ export class QueueJobParamDto extends createZodDto(QueueJobParamSchema) {}
 export class QueueRunOneDto extends createZodDto(QueueRunOneSchema) {}
 export class QueueCommandDto extends createZodDto(QueueCommandPayloadSchema) {}
 export class QueueUpdateDto extends createZodDto(QueueUpdateSchema) {}
+export class QueueUpdateAllDto extends createZodDto(QueueUpdateAllSchema) {}
 export class QueueDeleteDto extends createZodDto(QueueDeleteSchema) {}
 export class QueueJobSearchDto extends createZodDto(QueueJobSearchSchema) {}
 export class QueueJobResponseDto extends createZodDto(QueueJobResponseSchema) {}

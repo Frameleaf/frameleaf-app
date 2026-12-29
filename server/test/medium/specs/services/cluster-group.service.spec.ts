@@ -90,6 +90,7 @@ describe(ClusterGroupService.name, () => {
       expect(ctx.getMock(EventRepository).emit).toHaveBeenCalledWith('ClusterGroupRequest', {
         clusterGroupId: groupId,
         userId: guest.id,
+        senderId: host.id,
         senderName: host.name,
       });
     });

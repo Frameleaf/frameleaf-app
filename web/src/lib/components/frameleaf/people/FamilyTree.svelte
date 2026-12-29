@@ -12,12 +12,16 @@
    * Importing and exporting family tree files is FL-985: its two buttons go in `.ft-toolbar`, and the empty
    * state's second button in `secondaryAction`.
    */
+  import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import ListSkeleton from '$lib/components/frameleaf/ListSkeleton.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import AddRelationshipDialog from '$lib/components/frameleaf/people/AddRelationshipDialog.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import PersonPicker from '$lib/components/frameleaf/people/PersonPicker.svelte';
   import {
@@ -29,11 +33,13 @@
     type FamilyTreeDirection,
     type FamilyTreeRelation,
   } from '$lib/frameleaf/family-tree-layout';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { lifespan } from '$lib/frameleaf/people';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { Route } from '$lib/route';
   import { getFamilyTree, type FamilyTreeNodeDto, type FamilyTreeResponseDto } from '@frameleaf/sdk';
-  import { Icon } from '@frameleaf/ui';
+  import { Icon, toastManager } from '@frameleaf/ui';
   import {
     mdiAccountOutline,
     mdiAccountSwitchOutline,
@@ -407,6 +413,19 @@
       }
     }
   };
+  // Frameleaf 2.0: a card's own menu, from a right-click, a long press or the menu key.
+  let menuNode = $state.raw<FamilyTreeNodeDto>();
+  let menuAt = $state<{ x: number; y: number } | null>(null);
+  let relating = $state.raw<{ id: string; name: string }>();
+  const openMenu = (event: MouseEvent, node: FamilyTreeNodeDto) => {
+    if (!look.isV2 || !node.personId) {
+      return;
+    }
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    menuNode = node;
+    menuAt = event.clientX > 0 ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.bottom };
+  };
   const onCardFocus = (id: string) => {
     activeId = id;
     reveal(id);
@@ -437,11 +456,19 @@
 <section class="ft-page" aria-label={$t('frameleaf_family_tree')}>
   <header class="ft-header">
     <div class="ft-title">
-      <IconButton variant="default" label={$t('frameleaf_people_back')} href={Route.people()}>
-        <Icon icon={mdiArrowLeft} size={ICON_SIZE.lg} />
-      </IconButton>
+      {#if look.isV2}
+        <a class="fl2-pp-back" href={Route.people()}>
+          <Icon icon={mdiArrowLeft} size={ICON_SIZE.lg} />{$t('frameleaf_look_name_people_pets')}
+        </a>
+      {:else}
+        <IconButton variant="default" label={$t('frameleaf_people_back')} href={Route.people()}>
+          <Icon icon={mdiArrowLeft} size={ICON_SIZE.lg} />
+        </IconButton>
+      {/if}
       <div>
-        <h1 class="fl-type-display">{$t('frameleaf_family_tree')}</h1>
+        <h1 class="fl-type-display">
+          {$t(look.isV2 ? 'frameleaf_look_name_family_tree' : 'frameleaf_family_tree')}
+        </h1>
         <p class="ft-summary">{summary}</p>
       </div>
     </div>
@@ -544,6 +571,7 @@
                     draggable="false"
                     data-node={id}
                     onkeydown={(event: KeyboardEvent) => onCardKey(event, id)}
+                    oncontextmenu={(event: MouseEvent) => openMenu(event, node)}
                     onfocus={() => onCardFocus(id)}
                   >
                     {#if node.personId && node.hasThumbnail}
@@ -585,6 +613,39 @@
     {#if tree.truncated}
       <p class="ft-more">{$t('frameleaf_family_tree_more')}</p>
     {/if}
+  {/if}
+
+  {#if menuNode?.personId}
+    {@const node = menuNode}
+    {@const personId = menuNode.personId}
+    <Menu
+      label={$t('frameleaf_people_more_actions_for', { values: { name: nameOf(node) } })}
+      hideTrigger
+      bind:at={menuAt}
+    >
+      <MenuItem
+        onSelect={() =>
+          void goto(Route.viewPerson({ id: personId }, { previousRoute: Route.familyTree({ root: rootId }) }))}
+      >
+        <Icon icon={mdiAccountOutline} size="18" aria-hidden="true" />{$menuName('open')}
+      </MenuItem>
+      <MenuItem disabled={node.id === tree?.rootId} onSelect={() => onRootChange?.(personId)}>
+        <Icon icon={mdiFamilyTree} size="18" aria-hidden="true" />{$menuName('frameleaf_family_tree_start_here')}
+      </MenuItem>
+      <MenuItem onSelect={() => (relating = { id: personId, name: nameOf(node) })}>
+        <Icon icon={mdiPlus} size="18" aria-hidden="true" />{$menuName('frameleaf_people_family_add')}…
+      </MenuItem>
+    </Menu>
+  {/if}
+  {#if relating}
+    <AddRelationshipDialog
+      person={relating}
+      onAdded={(_, message) => {
+        toastManager.primary(message);
+        void load(rootId);
+      }}
+      onClosed={() => (relating = undefined)}
+    />
   {/if}
 
   {#if picking}

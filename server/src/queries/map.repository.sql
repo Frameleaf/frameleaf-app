@@ -2003,7 +2003,7 @@ with
         and "asset"."deletedAt" is null
         and (
           asset_exif.city = $4
-          and asset_exif.country = $5
+          and coalesce(asset_exif.country, '') = $5
         )
     )
   ),
@@ -2264,8 +2264,8 @@ with
         "asset_exif"."latitude",
         "asset_exif"."longitude",
         "asset_exif"."city",
-        "asset_exif"."state",
-        "asset_exif"."country",
+        nullif(asset_exif.state, '') as "state",
+        nullif(asset_exif.country, '') as "country",
         asset."dateAccuracy" is null
         and (
           not (

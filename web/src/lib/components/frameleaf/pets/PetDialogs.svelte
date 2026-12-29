@@ -10,11 +10,9 @@
   /** New pet, Edit details and Merge into… (FL-58), for whichever page draws the pets. */
   interface Props {
     page: PetsPage;
-    /** A pet's own page follows its changes. */
-    onSaved?: () => void;
     onMerged?: (id: string) => void;
   }
-  let { page, onSaved, onMerged }: Props = $props();
+  let { page, onMerged }: Props = $props();
 
   const blank = () => ({ name: '', species: PetSpecies.Dog, birthDate: '' });
 
@@ -48,7 +46,6 @@
     if (dialog?.type === 'create' && !(replaced && page.dialog?.type === 'create')) {
       newPet = blank();
     }
-    onSaved?.();
   };
 </script>
 

@@ -1,4 +1,11 @@
-import { AssetTypeEnum, AssetVisibility, ColorTolerance, type ColorFilter } from '@frameleaf/sdk';
+import {
+  AssetTypeEnum,
+  AssetVisibility,
+  ColorTolerance,
+  SearchDescriptionStatus,
+  SearchSensitivity,
+  type ColorFilter,
+} from '@frameleaf/sdk';
 import type { MessageFormatter, Translations } from 'svelte-i18n';
 import { activeFilterFields, ENRICHMENT_FIELD, type DiscoveryQuery } from '$lib/components/discovery/query';
 import { formatDate } from '$lib/frameleaf/date-format';
@@ -32,6 +39,7 @@ const FIELD_LABEL_KEYS: Record<string, Translations> = {
   city: 'city',
   state: 'state',
   country: 'country',
+  community: 'frameleaf_search2_community',
   make: 'camera_brand',
   model: 'camera_model',
   lensModel: 'lens_model',
@@ -58,6 +66,12 @@ const FIELD_LABEL_KEYS: Record<string, Translations> = {
   checksum: 'checksum',
   libraryId: 'library',
   color: 'color',
+  hasTransparency: 'frameleaf_filter_transparency',
+  source: 'frameleaf_sources_title',
+  text: 'frameleaf_search_mode_all_text',
+  albumSubtreeIds: 'frameleaf_filter_nested_albums',
+  descriptionStatus: 'description',
+  sensitivity: 'frameleaf_search_sensitivity_review',
   [ENRICHMENT_FIELD]: 'image_enrichment',
 };
 
@@ -160,6 +174,7 @@ const SET_FIELDS = new Set([
   'albumIds',
   'landmarkIds',
   'namedPlaceIds',
+  'albumSubtreeIds',
 ]);
 
 const formatDay = (value: unknown, locale: string) => {
@@ -170,13 +185,33 @@ const formatDay = (value: unknown, locale: string) => {
     : String(value);
 };
 
+/** FL-2484: the states of a description and of the sensitivity review, by field and value. */
+export const STATUS_LABEL_KEYS: Readonly<Record<string, Translations>> = {
+  [`descriptionStatus:${SearchDescriptionStatus.Generated}`]: 'frameleaf_search2_description_generated',
+  [`descriptionStatus:${SearchDescriptionStatus.Written}`]: 'frameleaf_search2_description_written',
+  [`descriptionStatus:${SearchDescriptionStatus.Missing}`]: 'frameleaf_search_status_no_description',
+  [`descriptionStatus:${SearchDescriptionStatus.Failed}`]: 'frameleaf_search_status_generation_failed',
+  [`sensitivity:${SearchSensitivity.Reviewed}`]: 'frameleaf_search_status_reviewed',
+  [`sensitivity:${SearchSensitivity.NeedsReview}`]: 'frameleaf_search_status_needs_review',
+  [`sensitivity:${SearchSensitivity.Overridden}`]: 'frameleaf_search_status_overridden',
+  [`sensitivity:${SearchSensitivity.Flagged}`]: 'frameleaf_search_status_flagged',
+  [`sensitivity:${SearchSensitivity.Failed}`]: 'frameleaf_search_status_check_failed',
+  [`sensitivity:${SearchSensitivity.NotChecked}`]: 'frameleaf_search_status_not_checked',
+};
+
 export interface ChipLabelOptions {
   /** Resolves an id to a display name (a person, a pet, a tag, an album). Falls back to the id. */
   nameFor?: (field: string, id: string) => string | undefined;
   locale?: string;
 }
 
-const valueLabel = ($t: MessageFormatter, field: string, value: unknown, options: ChipLabelOptions): string => {
+/** One value of a field as a chip says it. */
+export const chipValueLabel = (
+  $t: MessageFormatter,
+  field: string,
+  value: unknown,
+  options: ChipLabelOptions,
+): string => {
   if (value === null && field !== 'rating') {
     return $t('frameleaf_search_not_set');
   }
@@ -214,6 +249,14 @@ const valueLabel = ($t: MessageFormatter, field: string, value: unknown, options
     }
     case 'takenDecade': {
       return $t('frameleaf_date_decade_option', { values: { decade: String(value) } });
+    }
+    case 'descriptionStatus':
+    case 'sensitivity': {
+      const key = STATUS_LABEL_KEYS[`${field}:${String(value)}`];
+      if (key) {
+        return $t(key);
+      }
+      break;
     }
     case 'mediaKinds': {
       const kind = typeof value === 'string' ? mediaKindInfo(value) : undefined;
@@ -295,7 +338,7 @@ export const describeFilterChips = (
       return {
         field,
         personIds: [],
-        label: `${label}: ${valueLabel($t, field, query.imageEnrichment, options)}`,
+        label: `${label}: ${chipValueLabel($t, field, query.imageEnrichment, options)}`,
       };
     }
 
@@ -361,7 +404,7 @@ export const describeFilterChips = (
       if (operator === 'ne' && value === null) {
         return $t('frameleaf_search_has_value');
       }
-      const format = (item: unknown) => valueLabel($t, field, item, options);
+      const format = (item: unknown) => chipValueLabel($t, field, item, options);
       const joiner = operator === 'all' ? $t('frameleaf_search_join_and') : $t('frameleaf_search_join_or');
       const formatted = Array.isArray(value) ? value.map((item) => format(item)).join(joiner) : format(value);
       return operatorLabel($t, field, operator, formatted);

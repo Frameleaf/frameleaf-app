@@ -23,6 +23,7 @@ import { ICloudSyncRepository } from 'src/repositories/icloud-sync.repository.js
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { SpeechRepository } from 'src/repositories/speech.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { MediaHealthService } from 'src/services/media-health.service.js';
@@ -42,6 +43,7 @@ import {
   QUIET_HOURS_IDLE_MS,
   QUIET_HOURS_NEVER,
   QUIET_HOURS_QUEUES,
+  SPOKEN_WORDS_WORK,
   isHeavyWorkWindow,
   isStepDue,
   keepNight,
@@ -107,6 +109,7 @@ export class OvernightService {
     private queueService: QueueService,
     private mediaHealth: MediaHealthService,
     private trashRepository: TrashRepository,
+    private speechRepository: SpeechRepository,
   ) {
     this.logger.setContext(OvernightService.name);
   }
@@ -304,9 +307,15 @@ export class OvernightService {
       const counts = state.run
         ? []
         : await Promise.all(
-            [...QUIET_HOURS_QUEUES, ...QUIET_HOURS_FEEDERS].map((name) => this.jobRepository.getJobCounts(name)),
+            [...QUIET_HOURS_QUEUES, ...QUIET_HOURS_FEEDERS]
+              .filter((name) => name !== SPOKEN_WORDS_WORK)
+              .map((name) => this.jobRepository.getJobCounts(name)),
           );
-      const idle = !state.run && counts.every(({ active, waiting }) => active + waiting === 0);
+      // FL-2491: only a video being listened to now counts: one waiting for a computer that is off never catches up
+      const idle =
+        !state.run &&
+        counts.every(({ active, waiting }) => active + waiting === 0) &&
+        !(await this.speechRepository.isWorking());
       const { idleSince, ...rest } = quiet;
       if (!idle) {
         quiet = rest;

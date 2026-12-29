@@ -3,9 +3,10 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
+  import Menu from '$lib/components/frameleaf/Menu.svelte';
+  import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import PersonAvatar from '$lib/components/frameleaf/PersonAvatar.svelte';
   import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
-  import CorrectionHistoryPanel from '$lib/components/frameleaf/people/CorrectionHistoryPanel.svelte';
   import FeaturedPhotoDialog from '$lib/components/frameleaf/people/FeaturedPhotoDialog.svelte';
   import FixMatchPanel from '$lib/components/frameleaf/people/FixMatchPanel.svelte';
   import MergePeopleDialog from '$lib/components/frameleaf/people/MergePeopleDialog.svelte';
@@ -13,6 +14,8 @@
   import ResetPeopleDialog from '$lib/components/frameleaf/people/ResetPeopleDialog.svelte';
   import PersonAccountLink from '$lib/components/frameleaf/people/PersonAccountLink.svelte';
   import PersonNameField from '$lib/components/frameleaf/people/PersonNameField.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { ageInYears, isUnnamedPerson, lifespan } from '$lib/frameleaf/people';
   import { personResets } from '$lib/frameleaf/person-resets.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -30,6 +33,7 @@
     mdiFlowerTulipOutline,
     mdiCallMerge,
     mdiCameraOutline,
+    mdiDotsHorizontal,
     mdiEyeOffOutline,
     mdiEyeOutline,
     mdiFaceRecognition,
@@ -70,7 +74,8 @@
   interface Props {
     person: PersonResponseDto;
     statistics: PersonStatisticsResponseDto;
-    onBack: () => void;
+    /** Info beside a list has nowhere to go back to. */
+    onBack?: () => void;
     onPersonChange: (person: PersonResponseDto) => void;
     /** A merge moved this person into `target`; the page follows them. */
     onMergedAway: (target: Pick<PersonResponseDto, 'id' | 'name'>) => void;
@@ -213,6 +218,12 @@
     }
   };
 
+  const cannotReset = $derived((assetCount === 0 && mergedIn === 0) || personResets.isActive(person.id));
+  const openReset = () => {
+    resetting = [{ ...person, assetCount }];
+    resetOpen = true;
+  };
+  const openRecognition = () => (recognition = assetCount === 0 ? 'history' : 'faces');
   const openMerge = () => {
     mergeChoice = null;
     mergeOpen = true;
@@ -222,11 +233,17 @@
 <section class="pd-hero" aria-label={$t('frameleaf_people_details_label', { values: { name } })}>
   <div class="pd-backdrop" style:background-image="url({getPeopleThumbnailUrl(person)})" aria-hidden="true"></div>
   <div class="pd-hero-content">
-    <div class="pd-back">
-      <IconButton variant="default" label={$t('frameleaf_people_back')} onclick={onBack}>
-        <Icon icon={mdiArrowLeft} size="20" aria-hidden="true" />
-      </IconButton>
-    </div>
+    {#if onBack && look.isV2}
+      <button type="button" class="fl2-pp-back" onclick={onBack}>
+        <Icon icon={mdiArrowLeft} size="18" aria-hidden="true" />{$t('back')}
+      </button>
+    {:else if onBack}
+      <div class="pd-back">
+        <IconButton variant="default" label={$t('frameleaf_people_back')} onclick={onBack}>
+          <Icon icon={mdiArrowLeft} size="20" aria-hidden="true" />
+        </IconButton>
+      </div>
+    {/if}
     <button
       type="button"
       class="pd-avatar"
@@ -298,35 +315,71 @@
       <PersonAccountLink {person} {name} {onPersonChange} />
     </div>
     <div class="pd-actions" role="toolbar" aria-label={$t('frameleaf_people_person_actions', { values: { name } })}>
-      <Button onclick={openMerge}>
-        <Icon icon={mdiCallMerge} size={ICON_SIZE.lg} aria-hidden="true" />
-        {$t('merge_people')}
-      </Button>
-      <Button onclick={() => void toggleHidden()}>
-        <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-        {person.isHidden ? $t('frameleaf_people_unhide') : $t('frameleaf_people_hide')}
-      </Button>
-      <Button onclick={() => void toggleFavorite()}>
-        <span class="pd-favorite" class:is-on={person.isFavorite}>
+      {#if look.isV2 && !look.isAdvanced}
+        <Button
+          pressed={person.isFavorite}
+          label={$t(person.isFavorite ? 'unfavorite' : 'favorite')}
+          onclick={() => void toggleFavorite()}
+        >
           <Icon icon={person.isFavorite ? mdiHeart : mdiHeartOutline} size={ICON_SIZE.lg} aria-hidden="true" />
-        </span>
-        {person.isFavorite ? $t('unfavorite') : $t('favorite')}
-      </Button>
-      <!-- With no photos there are no faces to look through, but past changes can still be undone. -->
-      <Button onclick={() => (recognition = assetCount === 0 ? 'history' : 'faces')}>
-        <Icon icon={mdiFaceRecognition} size={ICON_SIZE.lg} aria-hidden="true" />
-        {$t('frameleaf_people_fix_recognition')}
-      </Button>
-      <Button
-        disabled={(assetCount === 0 && mergedIn === 0) || personResets.isActive(person.id)}
-        onclick={() => {
-          resetting = [{ ...person, assetCount }];
-          resetOpen = true;
-        }}
-      >
-        <Icon icon={mdiRestore} size={ICON_SIZE.lg} aria-hidden="true" />
-        {$t('frameleaf_people_reset')}
-      </Button>
+        </Button>
+        <Menu label={$t('frameleaf_people_more_actions_for', { values: { name } })} align="end">
+          {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden="true" />{/snippet}
+          <MenuItem disabled={assetCount === 0} onSelect={() => (featuredOpen = true)}>
+            <Icon icon={mdiCameraOutline} size="18" aria-hidden="true" />{$menuName(
+              'frameleaf_people_select_featured_for',
+              {
+                values: { name },
+              },
+            )}
+          </MenuItem>
+          <MenuItem onSelect={() => (birthdayOpen = true)}>
+            <Icon icon={mdiCakeVariantOutline} size="18" aria-hidden="true" />
+            {$menuName(
+              person.birthDate || person.deathDate ? 'frameleaf_people_dates_change' : 'frameleaf_people_dates_add',
+            )}
+          </MenuItem>
+          <MenuItem onSelect={openMerge}>
+            <Icon icon={mdiCallMerge} size="18" aria-hidden="true" />{$menuName('frameleaf_people_merge_into')}
+          </MenuItem>
+          <MenuItem onSelect={() => void toggleHidden()}>
+            <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size="18" aria-hidden="true" />
+            {$menuName(person.isHidden ? 'frameleaf_people_show_on_people' : 'frameleaf_people_hide')}
+          </MenuItem>
+          <MenuItem onSelect={openRecognition}>
+            <Icon icon={mdiFaceRecognition} size="18" aria-hidden="true" />{$menuName(
+              'frameleaf_people_fix_recognition',
+            )}
+          </MenuItem>
+          <MenuItem disabled={cannotReset} onSelect={openReset}>
+            <Icon icon={mdiRestore} size="18" aria-hidden="true" />{$menuName('frameleaf_people_reset')}
+          </MenuItem>
+        </Menu>
+      {:else}
+        <Button onclick={openMerge}>
+          <Icon icon={mdiCallMerge} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('merge_people')}
+        </Button>
+        <Button onclick={() => void toggleHidden()}>
+          <Icon icon={person.isHidden ? mdiEyeOutline : mdiEyeOffOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          {person.isHidden ? $t('frameleaf_people_unhide') : $t('frameleaf_people_hide')}
+        </Button>
+        <Button onclick={() => void toggleFavorite()}>
+          <span class="pd-favorite" class:is-on={person.isFavorite}>
+            <Icon icon={person.isFavorite ? mdiHeart : mdiHeartOutline} size={ICON_SIZE.lg} aria-hidden="true" />
+          </span>
+          {person.isFavorite ? $t('unfavorite') : $t('favorite')}
+        </Button>
+        <!-- With no photos there are no faces to look through, but past changes can still be undone. -->
+        <Button onclick={openRecognition}>
+          <Icon icon={mdiFaceRecognition} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('frameleaf_people_fix_recognition')}
+        </Button>
+        <Button disabled={cannotReset} onclick={openReset}>
+          <Icon icon={mdiRestore} size={ICON_SIZE.lg} aria-hidden="true" />
+          {$t('frameleaf_people_reset')}
+        </Button>
+      {/if}
     </div>
   </div>
 </section>
@@ -392,15 +445,17 @@
     footerLink={groupsLink}
   />
 {:else if recognition === 'history'}
-  <CorrectionHistoryPanel
-    {person}
-    {onOpenAsset}
-    onChanged={announceFaceChanges}
-    close={() => (recognition = undefined)}
-    title={$t('frameleaf_people_fix_recognition')}
-    tabs={recognitionTabs}
-    footerLink={groupsLink}
-  />
+  {#await import('$lib/components/frameleaf/people/CorrectionHistoryPanel.svelte') then { default: CorrectionHistoryPanel }}
+    <CorrectionHistoryPanel
+      {person}
+      {onOpenAsset}
+      onChanged={announceFaceChanges}
+      close={() => (recognition = undefined)}
+      title={$t('frameleaf_people_fix_recognition')}
+      tabs={recognitionTabs}
+      footerLink={groupsLink}
+    />
+  {/await}
 {/if}
 
 <style>

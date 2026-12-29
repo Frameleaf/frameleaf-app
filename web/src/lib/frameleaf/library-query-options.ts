@@ -1,4 +1,10 @@
-import { AssetTypeEnum, AssetVisibility, type IdsFilter, type SearchFilter } from '@frameleaf/sdk';
+import {
+  AssetTypeEnum,
+  AssetVisibility,
+  type IdsFilter,
+  type SearchFacetsDto,
+  type SearchFilter,
+} from '@frameleaf/sdk';
 import type { DiscoveryQuery } from '$lib/components/discovery/query';
 import { activeFilterFields, discoveryUrl, ENRICHMENT_FIELD, toServerFilter } from '$lib/components/discovery/query';
 import { createLibrarySession, writeLibraryView } from '$lib/frameleaf/library-session';
@@ -134,6 +140,8 @@ const PRESENTATION_OPTIONS = new Set([
   'orderedBy',
   'dateType',
   'withStacked',
+  // only the counts know of partner copies (`libraryCounting`); no search can leave them out
+  'withPartners',
   'withCoordinates',
   'deferInit',
 ]);
@@ -150,6 +158,10 @@ const PRESENTATION_OPTIONS = new Set([
 export const searchQueryForTimeline = (query: DiscoveryQuery, base: TimelineManagerOptions): DiscoveryQuery | null => {
   const result = structuredClone(query);
   const filter = result.filter;
+  if (base.visibility === undefined && !filter.visibility && !filter.or?.some(({ visibility }) => visibility)) {
+    // a timeline that names none shows the archive too, where a search would not
+    filter.visibility = { in: [AssetVisibility.Timeline, AssetVisibility.Archive] };
+  }
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined || PRESENTATION_OPTIONS.has(key)) {
       continue;
@@ -194,6 +206,13 @@ export const searchQueryForTimeline = (query: DiscoveryQuery, base: TimelineMana
   }
   return result;
 };
+
+/** What a page's timeline leaves out of its photos that no filter says, so counts can leave out the same (FL-2484). */
+export type LibraryCounting = Pick<SearchFacetsDto, 'collapseStacks' | 'withPartners'>;
+export const libraryCounting = (options: TimelineManagerOptions | undefined): LibraryCounting => ({
+  ...(options?.withStacked && { collapseStacks: true }),
+  ...(options?.withPartners === false && { withPartners: false }),
+});
 
 /** The Photos page's own timeline options, which a "View in library" link lands on. */
 export const PHOTOS_TIMELINE_OPTIONS: TimelineManagerOptions = {

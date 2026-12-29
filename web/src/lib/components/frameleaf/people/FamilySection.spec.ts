@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, locale, register, waitLocale } from 'svelte-i18n';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
+import { deferredPromise } from '@test-data/deferred';
 import { personFactory } from '@test-data/factories/person-factory';
 import FamilySection from './FamilySection.svelte';
 
@@ -100,7 +101,8 @@ describe('FamilySection (FL-842)', () => {
     const person = personWith({ ...none, siblings: [relative('a', 'Alex')] });
     api.deletePersonRelationship.mockResolvedValue(undefined);
     api.getPersonRelationships.mockResolvedValue(none);
-    render(FamilySection, { person });
+    const onFamilyRead = vi.fn();
+    render(FamilySection, { person, onFamilyRead });
 
     await fireEvent.click(screen.getByRole('button', { name: "Remove Alex as Taylor's sibling" }));
 
@@ -110,6 +112,8 @@ describe('FamilySection (FL-842)', () => {
       ),
     );
     expect(api.deletePersonRelationship).toHaveBeenCalledWith({ id: person.id, relatedPersonId: 'a' });
+    // FL-2486: the page keeps it, for when this section is opened again
+    expect(onFamilyRead).toHaveBeenCalledWith(person.id, none);
   });
 
   it('offers no remove for a sibling who only shares a parent', () => {
@@ -146,6 +150,21 @@ describe('FamilySection (FL-842)', () => {
       id: person.id,
       personRelationshipCreateDto: { relatedPersonId: 'emma', relation: 'parent' },
     });
+  });
+
+  it('gives a late answer to the person it was asked for', async () => {
+    const person = personWith(none);
+    const family = { ...none, parents: [{ person: relative('emma', 'Emma'), parentRole: 'parent' }] };
+    const added = deferredPromise<typeof family>();
+    api.createPersonRelationship.mockReturnValue(added.promise);
+    const onFamilyRead = vi.fn();
+    const view = render(FamilySection, { person, onFamilyRead });
+    await chooseEmmaAsParent();
+
+    await view.rerender({ person: { ...personWith(none), id: 'somebody-else' }, onFamilyRead });
+    added.resolve(family);
+    await waitFor(() => expect(onFamilyRead).toHaveBeenCalledWith(person.id, family));
+    expect(screen.queryByTestId('frameleaf-status-line')).toBeNull();
   });
 
   describe('in German, where nouns keep their capital', () => {

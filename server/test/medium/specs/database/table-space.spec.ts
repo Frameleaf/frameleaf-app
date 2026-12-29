@@ -26,9 +26,10 @@ describe('unused table space (FL-2475)', () => {
   const limits = { minBytes: 1024 ** 2, emptyRatio: 10, lockTimeoutMs: 60_000, snapshotWaitMs: 500 };
   const idle = { active: 0, waiting: 0, paused: 0, completed: 0, failed: 0, delayed: 0 };
 
+  /** The rows alone: an autovacuum at any moment adds a page of its own notes beside them. */
   const diskBytes = async () =>
-    (await sql<{ bytes: number }>`SELECT pg_total_relation_size('system_metadata')::float8 AS bytes`.execute(db))
-      .rows[0].bytes;
+    (await sql<{ bytes: number }>`SELECT pg_relation_size('system_metadata')::float8 AS bytes`.execute(db)).rows[0]
+      .bytes;
   const rows = async () =>
     (
       await sql<{ count: number; digest: string }>`

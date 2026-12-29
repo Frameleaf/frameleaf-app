@@ -69,8 +69,8 @@ type EventMap = {
   ConfigUpdate: [{ newConfig: SystemConfig; oldConfig: SystemConfig }];
   ConfigValidate: [{ newConfig: SystemConfig; oldConfig: SystemConfig }];
 
-  AlbumUpdate: [{ id: string; userIds: string[]; recipientIds: string[]; senderName?: string }];
-  AlbumInvite: [{ id: string; userId: string; senderName: string }];
+  AlbumUpdate: [{ id: string; userIds: string[]; recipientIds: string[]; senderId?: string; senderName?: string }];
+  AlbumInvite: [{ id: string; userId: string; senderId?: string; senderName: string }];
   ItemShare: [
     {
       ownerId: string;
@@ -83,7 +83,7 @@ type EventMap = {
   ];
   AlbumUserRemove: [{ albumId: string; userId: string; removedById: string; viaParent?: boolean }];
 
-  ClusterGroupRequest: [{ clusterGroupId: string; userId: string; senderName: string }];
+  ClusterGroupRequest: [{ clusterGroupId: string; userId: string; senderId?: string; senderName: string }];
 
   SharedSpaceMention: [
     { id: string; assetId: string | null; activityId: string; userIds: string[]; senderName: string },
@@ -173,6 +173,8 @@ type EventMap = {
   CloudBackupKeyUpdate: [BackupKeyUpdate];
 
   AdminNotify: [AdminNotice];
+  /** FL-2491: what administrators were told about works again; every notice whose key starts so goes. */
+  AdminNoticeSettled: [{ dedupeKeys: string[] }];
   PushNotify: [PushNotice];
 
   RestoreDrillFinished: [

@@ -135,7 +135,7 @@ const rawRoutes = {
 
   // partners & people
   viewPartner: ({ id }: { id: string }) => `/partners/${id}`,
-  people: () => '/people',
+  people: (params?: { show?: 'pets' }) => `/people${asQueryString(params)}`,
   viewPerson: ({ id }: { id: string }, params?: { previousRoute?: string; action?: 'merge' }) =>
     `/people/${id}${asQueryString(params)}`,
   familyTree: (params?: { root?: string }) => `/people/family-tree${asQueryString(params)}`,

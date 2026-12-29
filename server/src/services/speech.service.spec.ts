@@ -222,7 +222,10 @@ describe('the automatic speech model (FL-2375)', () => {
       reconcile,
       cleanup: vi.fn().mockResolvedValue(undefined),
     });
-    Object.assign(f.operations, { claimNext: vi.fn().mockResolvedValue(undefined) });
+    Object.assign(f.operations, {
+      canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+      claimNext: vi.fn().mockResolvedValue(undefined),
+    });
     f.ml.transcriptionIdentity.mockResolvedValue(auto);
 
     await f.service.drain();
@@ -347,7 +350,10 @@ it('defers unavailable accounts so they cannot monopolize the bounded scheduler 
     reconcile,
     cleanup: vi.fn(),
   });
-  Object.assign(f.operations, { claimNext: vi.fn().mockResolvedValue(undefined) });
+  Object.assign(f.operations, {
+    canSkipIdlePoll: vi.fn().mockResolvedValue(false),
+    claimNext: vi.fn().mockResolvedValue(undefined),
+  });
   f.ml.transcriptionIdentity.mockRejectedValueOnce(new Error('offline'));
   await f.service.drain();
   expect(defer).toHaveBeenCalledWith(first.ownerId, first.generation);
@@ -487,6 +493,7 @@ describe('cross-process wake and snapshot invalidation', () => {
       wake: vi.fn().mockResolvedValue(undefined),
     };
     const operations = {
+      canSkipIdlePoll: vi.fn().mockResolvedValue(false),
       claimNext: vi.fn().mockResolvedValue(undefined),
       invalidateIdleCache: vi.fn(),
     };
@@ -535,4 +542,51 @@ describe('cross-process wake and snapshot invalidation', () => {
     expect(operations.invalidateIdleCache).toHaveBeenCalledTimes(1);
     expect(operations.claimNext).toHaveBeenCalled();
   });
+});
+
+it.each([
+  { label: 'paused', isPaused: true, closedUntil: null },
+  { label: 'held for the night', isPaused: false, closedUntil: new Date('2026-12-29T00:00:00.000Z') },
+])('starts no video while $label, and tells its owner why (FL-2491)', async ({ isPaused, closedUntil }) => {
+  const f = await setup();
+  const settings = { enabled: true, scope: 'library', albumIds: [], destinationId: null, generation: randomUUID() };
+  const repository = Object.assign(f.repository, {
+    due: vi.fn().mockResolvedValue([]),
+    owners: vi.fn().mockResolvedValue([]),
+    cleanup: vi.fn(),
+    settings: vi.fn().mockResolvedValue(settings),
+    status: vi.fn().mockResolvedValue({ indexed: 1, pending: 2, failed: 0 }),
+  });
+  const claimNext = vi.fn().mockResolvedValue(null);
+  const canSkipIdlePoll = vi.fn().mockResolvedValue(true);
+  const jobs = { getQueueHold: vi.fn().mockResolvedValue({ isPaused, closedUntil }) };
+  const service = new SpeechService(
+    repository as never,
+    { ...f.operations, canSkipIdlePoll, claimNext } as never,
+    f.media as never,
+    {} as never,
+    f.extractor as never,
+    f.ml as never,
+    f.destinations as never,
+    { setContext: vi.fn() } as never,
+    f.websocket as never,
+    undefined,
+    undefined,
+    jobs as never,
+  );
+  // nothing waits: whether it is paused is not asked, every five seconds, on servers that never listen
+  await service.drain();
+  expect(jobs.getQueueHold).not.toHaveBeenCalled();
+
+  canSkipIdlePoll.mockResolvedValue(false);
+  await service.drain();
+  expect(jobs.getQueueHold).toHaveBeenCalledTimes(1);
+  expect(claimNext).not.toHaveBeenCalled();
+  const status = await service.status(factory.auth());
+  expect(status).toMatchObject(isPaused ? { isPaused: true } : { resumesAt: closedUntil!.toISOString() });
+
+  jobs.getQueueHold.mockResolvedValue({ isPaused: false, closedUntil: null });
+  await service.drain();
+  expect(claimNext).toHaveBeenCalledTimes(1);
+  expect(await service.status(factory.auth())).not.toHaveProperty('isPaused');
 });

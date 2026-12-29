@@ -41,6 +41,7 @@ import {
 } from 'src/enum.js';
 import { publishJobResult } from 'src/queue/context.js';
 import { BaseService } from 'src/services/base.service.js';
+import { UNPAUSABLE_QUEUES } from 'src/utils/attention.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import {
@@ -52,7 +53,7 @@ import {
   isSmartSearchEnabled,
   isVideoUnderstandingEnabled,
 } from 'src/utils/misc.js';
-import { overnightCron } from 'src/utils/overnight.js';
+import { PausableWork, SPOKEN_WORDS_WORK, overnightCron } from 'src/utils/overnight.js';
 import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { unfinishedProcessing } from 'src/utils/unfinished-processing.js';
 
@@ -650,34 +651,58 @@ export class QueueService extends BaseService {
    * FL-711 / FL-1265: clears a manual pause and any quiet-hours hold under the overnight lock,
    * then emits QueueResumed so held import work can release.
    */
-  private async resumeAndClearQuietHold(queueName: QueueName): Promise<void> {
+  private async resumeAndClearQuietHold(queueName: PausableWork): Promise<void> {
     await this.databaseRepository.withLock(DatabaseLock.OvernightSequenceRun, async () => {
-      await this.jobRepository.resume(queueName);
       await this.jobRepository.setQueueSchedule(queueName, null);
 
       const overnight = await this.systemMetadataRepository.get(SystemMetadataKey.OvernightSequence);
       const heldQueues = overnight?.quiet?.holding;
-      if (!overnight || !heldQueues?.includes(queueName)) {
-        return;
+      if (overnight && heldQueues?.includes(queueName)) {
+        const updatedQuiet = { ...overnight.quiet, holding: heldQueues.filter((item) => item !== queueName) };
+        await this.systemMetadataRepository.set(SystemMetadataKey.OvernightSequence, {
+          ...overnight,
+          quiet: updatedQuiet,
+        });
       }
 
-      const updatedQuiet = { ...overnight.quiet, holding: heldQueues.filter((item) => item !== queueName) };
-      await this.systemMetadataRepository.set(SystemMetadataKey.OvernightSequence, {
-        ...overnight,
-        quiet: updatedQuiet,
-      });
+      await this.recordPauseTimestamp(queueName, false);
+      // last: when a step before fails it is still paused, so "Resume all" (updateAll) takes it up again
+      await this.jobRepository.resume(queueName);
     });
 
-    await this.recordPauseTimestamp(queueName, false);
-    await this.eventRepository.emit('QueueResumed', { queue: queueName });
+    if (queueName !== SPOKEN_WORDS_WORK) {
+      await this.eventRepository.emit('QueueResumed', { queue: queueName });
+    }
   }
 
-  private async pauseManually(queueName: QueueName): Promise<void> {
+  /**
+   * FL-2491: pauses everything that can pause, or resumes everything that is paused, finding spoken words included, so
+   * that whatever one page paused another page's "Resume all" starts again.
+   */
+  async updateAll(isPaused: boolean): Promise<void> {
+    const paused = await this.jobRepository.getPausedQueues();
+    const works: PausableWork[] = [
+      ...Object.values(QueueName).filter((name) => !UNPAUSABLE_QUEUES.has(name)),
+      SPOKEN_WORDS_WORK,
+    ];
+    for (const name of works) {
+      if (paused.has(name) !== isPaused) {
+        await (isPaused ? this.pauseManually(name) : this.resumeAndClearQuietHold(name));
+      }
+    }
+  }
+
+  /** FL-2491: pauses or resumes finding spoken words for the whole server. A video being listened to is finished. */
+  async updateSpokenWords(isPaused: boolean): Promise<void> {
+    await (isPaused ? this.pauseManually(SPOKEN_WORDS_WORK) : this.resumeAndClearQuietHold(SPOKEN_WORDS_WORK));
+  }
+
+  private async pauseManually(queueName: PausableWork): Promise<void> {
     await this.jobRepository.pause(queueName);
     await this.recordPauseTimestamp(queueName, true);
   }
 
-  private async recordPauseTimestamp(queueName: QueueName, paused: boolean): Promise<void> {
+  private async recordPauseTimestamp(queueName: PausableWork, paused: boolean): Promise<void> {
     const existing = (await this.systemMetadataRepository.get(SystemMetadataKey.QueuePausedAt)) ?? {};
     const { [queueName]: currentTimestamp, ...remaining } = existing;
     const unchanged = paused ? currentTimestamp !== undefined : currentTimestamp === undefined;

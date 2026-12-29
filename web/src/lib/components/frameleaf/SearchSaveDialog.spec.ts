@@ -1,9 +1,11 @@
+import { SearchMatchKind } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery, type DiscoveryQuery } from '$lib/components/discovery/query';
+import { look } from '$lib/frameleaf/look.svelte';
 import SearchSaveDialog from './SearchSaveDialog.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
@@ -192,5 +194,36 @@ describe('SearchSaveDialog', () => {
   it('notes that a smart-text smart album follows its threshold, not the ranking', () => {
     setup({ ...emptyDiscoveryQuery(), mode: 'smart', text: 'sunset' });
     expect(screen.getByRole('button', { name: /Smart album/ })).toHaveTextContent('matches closely enough');
+  });
+
+  describe('in 2.0, for words looked for everywhere (FL-2484 review)', () => {
+    beforeEach(() => vi.spyOn(look, 'isV2', 'get').mockReturnValue(true));
+    afterEach(() => vi.restoreAllMocks());
+    const words = { ...emptyDiscoveryQuery(), mode: 'smart' as const, text: 'beach', foundIn: 'all' as const };
+
+    it('saves exactly the photos found, page by page, never the closest by meaning', async () => {
+      const found = (ids: string[], nextCursor: string | null) =>
+        ({ total: 3, items: ids.map((id) => ({ asset: { id }, matches: [] })), nextCursor }) as never;
+      sdkMock.searchEverywhere
+        .mockResolvedValueOnce(found(['a1', 'a2'], 'next'))
+        .mockResolvedValueOnce(found(['a3'], null));
+      setup(words, 3);
+      await fireEvent.click(screen.getByRole('button', { name: /Album snapshot/ }));
+      expect(await screen.findByText('3 items will be saved in a new album.')).toBeInTheDocument();
+      expect(sdkMock.searchEverywhere.mock.calls[0][0].everywhereSearchDto).toMatchObject({ query: 'beach' });
+      expect(sdkMock.searchEverywhere.mock.calls[1][0].everywhereSearchDto.cursor).toBe('next');
+      expect(sdkMock.searchSmart).not.toHaveBeenCalled();
+    });
+
+    it('offers a smart album only for what a rule can say, and says why not', () => {
+      setup(words);
+      expect(screen.getByRole('button', { name: /Smart album/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Smart album/ })).toHaveTextContent('What It Shows');
+    });
+
+    it('offers one for what photos show', () => {
+      setup({ ...words, foundIn: SearchMatchKind.Shows });
+      expect(screen.getByRole('button', { name: /Smart album/ })).toBeEnabled();
+    });
   });
 });

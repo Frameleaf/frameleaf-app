@@ -306,6 +306,16 @@ import { ScheduleLock } from 'src/utils/schedule-lock.js';
 import { serverTimeZone } from 'src/utils/server-time-zone.js';
 import { isFileRootReachable } from 'src/utils/storage-reach.js';
 
+/**
+ * FL-2491: one key for each thing a restore brings back, and for whom, so that only the same restore working later takes
+ * the notice of its failure away. All are as long, so none is the beginning of another.
+ */
+const restoreNoticeKey = ({ snapshot }: MediaOperation) => {
+  const { owner, scope, assetIds, albumId, paths, folder } = snapshot as CloudBackupRestoreSnapshot;
+  const what = [owner?.ownerId ?? null, scope, assetIds?.toSorted(), albumId, paths?.toSorted(), folder];
+  return `cloud-backup:restore:${createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 32)}`;
+};
+
 const KIND = MediaOperationKind.CloudBackup;
 /** FL-406: the notice template of each failed maintenance task, by its English name. */
 const FAILED_TASK_TEMPLATE = {
@@ -2973,6 +2983,7 @@ export class CloudBackupService {
     const finishedAt = new Date().toISOString();
     const firstBackup = !run.metadata.lastSuccessAt;
     await this.recordRun(operation, result, 'completed');
+    this.settleNotices('cloud-backup:failed', 'cloud-backup:key-locked');
     // FL-1769: recorded complete here, so Cloud must never hear "failed" for this run: a step below that
     // throws is logged, and the run is reported as succeeded before the operation is closed
     run.progress.completed = true;
@@ -3266,7 +3277,8 @@ export class CloudBackupService {
         title: `${what} failed`,
         description: message,
         systemTemplate: { version: 1, key: FAILED_TASK_TEMPLATE[what], args: { error: message } },
-        dedupeKey: `cloud-backup:${operation.kind === RESTORE_KIND ? 'restore' : taskOf(operation)}-failed`,
+        dedupeKey:
+          operation.kind === RESTORE_KIND ? restoreNoticeKey(operation) : `cloud-backup:${taskOf(operation)}-failed`,
         dedupeDays: 1,
         // named so a device can open it; a verification, clean-up or restore is started again from settings
         job: { id: operation.id, type: 'cloud-backup-run', actions: [] },
@@ -3353,6 +3365,8 @@ export class CloudBackupService {
           dedupeKey: `cloud-backup:verify:${operation.id}`,
           dedupeDays: 7,
         });
+      } else {
+        this.settleNotices('cloud-backup:verify');
       }
     } catch (error) {
       if (await this.failTask(operation, claimToken, error, 'Cloud backup check')) {
@@ -3619,6 +3633,7 @@ export class CloudBackupService {
     });
     if (outcome.result === 'passed') {
       await this.databaseBackup.recordDrillVerification(operation.id, operation.ownerId, finishedAt);
+      this.settleNotices('cloud-backup:drill');
     } else {
       const words = DRILL_FAILURE_WORDS[outcome.failedStep ?? 'fetch'];
       this.notify({
@@ -3695,6 +3710,9 @@ export class CloudBackupService {
         },
       }));
       await this.completeTask(operation, claimToken);
+      if (!dryRun) {
+        this.settleNotices('cloud-backup:prune');
+      }
     } catch (error) {
       await this.failTask(operation, claimToken, error, 'Cloud backup clean-up');
     }
@@ -3838,6 +3856,7 @@ export class CloudBackupService {
       }
       await this.recordRestore(operation, snapshot, done, 'completed');
       await this.completeTask(operation, claimToken);
+      this.settleNotices(restoreNoticeKey(operation));
       this.logger.log(
         `Cloud backup restore ${operation.id} (${snapshot.scope}) finished: ${done.files} files, ${done.skipped} already in place, ${done.replaced} moved aside`,
       );
@@ -5552,6 +5571,13 @@ export class CloudBackupService {
         dedupeKey: `cloud-backup-attention/${notice.dedupeKey}`,
       })
       .catch((error) => this.logger.warn(`Could not notify administrators' devices: ${errorMessage(error)}`));
+  }
+
+  /** FL-2491: a run that succeeded takes the notices of the failed ones before it away. */
+  private settleNotices(...dedupeKeys: string[]) {
+    this.eventRepository
+      .emit('AdminNoticeSettled', { dedupeKeys })
+      .catch((error) => this.logger.warn(`Could not clear settled notices: ${errorMessage(error)}`));
   }
 
   /* ------------------------------------------------------------------ */

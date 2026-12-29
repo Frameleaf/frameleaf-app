@@ -44,6 +44,7 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import FrameleafButton from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
+  import type { PeoplePageTools } from '$lib/components/frameleaf/look2/PeoplePage.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import BirthdayDialog from '$lib/components/frameleaf/people/BirthdayDialog.svelte';
@@ -65,6 +66,7 @@
     sortPeopleForGrid,
     type PeopleGridSort,
   } from '$lib/frameleaf/people';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { needsMergeConfirmation, personResets } from '$lib/frameleaf/person-resets.svelte';
   import { categoryColour, personCategories, refreshPersonCategories } from '$lib/frameleaf/person-categories.svelte';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
@@ -81,7 +83,7 @@
   import { withBase } from '$lib/utils/base-path';
   import { handleError } from '$lib/utils/handle-error';
   import type { PageData } from './$types';
-  import PeopleInfiniteScroll from './PeopleInfiniteScroll.svelte';
+  import PeopleInfiniteScroll from '$lib/components/frameleaf/people/PeopleInfiniteScroll.svelte';
   import { PEOPLE_PAGE_SIZE, WAITING_REFRESH_MS } from './people-page';
 
   interface PeoplePageProps {
@@ -253,7 +255,10 @@
       .join(' · '),
   );
 
-  const selectedCards = $derived(displayedCards.filter(({ id }) => checkedIds.includes(id)));
+  const selectedCards = $derived.by(() => {
+    const checked = new Set(checkedIds);
+    return displayedCards.filter(({ id }) => checked.has(id));
+  });
   const visibleUnnamedCards = $derived(displayedCards.filter((item) => isUnnamedPerson(item) && !item.isHidden));
   const cardsEligibleToHide = $derived(selectedCards.filter((item) => !item.isHidden));
 
@@ -786,6 +791,17 @@
     rangeAnchorId = undefined;
   }
 
+  /** Only those an action was about: in 2.0 more may be ticked, on another tab or since. */
+  function leaveSelection(asked: { id: string }[]) {
+    const settled = new Set(asked.map(({ id }) => id));
+    const left = look.isV2 ? checkedIds.filter((id) => !settled.has(id)) : [];
+    if (left.length > 0) {
+      checkedIds = left;
+    } else {
+      exitSelectionMode();
+    }
+  }
+
   function toggleCardSelection(person: PeopleListItemDto, extendRange: boolean) {
     if (bulkHiding) {
       return;
@@ -819,8 +835,9 @@
     return { updated: [...succeededIds], failed: ids.length - succeededIds.size };
   }
 
-  async function hideSelectedPeople() {
-    const targetIds = cardsEligibleToHide.map(({ id }) => id);
+  /** Hides exactly the people given: those the button or the dialog counted. */
+  async function hideSelectedPeople(asked: PeopleListItemDto[] = selectedCards) {
+    const targetIds = asked.filter((item) => !item.isHidden).map(({ id }) => id);
     if (!sessionGuard() || bulkHiding || targetIds.length === 0) {
       return;
     }
@@ -830,7 +847,7 @@
       if (!sessionGuard()) {
         return;
       }
-      exitSelectionMode();
+      leaveSelection(asked);
       if (failed > 0) {
         toastManager.warning($t('frameleaf_people_bulk_hide_failed', { values: { count: failed } }));
       }
@@ -884,8 +901,8 @@
     bulkModalOpen = true;
   }
 
-  async function finishBulkMerge(target: PeopleListItemDto, mergedIds: string[]) {
-    exitSelectionMode();
+  async function finishBulkMerge(target: PeopleListItemDto, mergedIds: string[], asked: PeopleListItemDto[]) {
+    leaveSelection(asked);
     for (const id of mergedIds) {
       forgetSuggestionsAbout(id);
     }
@@ -937,11 +954,123 @@
       }
     }
   }
+
+  /** What the 2.0 page draws and does; the classic markup below reads the same state. */
+  const tools: PeoplePageTools = {
+    get people() {
+      return peopleList;
+    },
+    get sort() {
+      return sortOrder;
+    },
+    set sort(value) {
+      sortOrder = value;
+    },
+    get showHidden() {
+      return revealHidden;
+    },
+    set showHidden(value) {
+      revealHidden = value;
+    },
+    get hasNextPage() {
+      return upcomingPage !== null;
+    },
+    get loading() {
+      return isFetchingNextPage || isRefreshing;
+    },
+    loadNextPage: () => void fetchNextPage(),
+    get selecting() {
+      return selectionMode;
+    },
+    set selecting(value) {
+      selectionMode = value;
+    },
+    get checkedIds() {
+      return checkedIds;
+    },
+    set checkedIds(value) {
+      checkedIds = value;
+    },
+    exitSelection: exitSelectionMode,
+    // One question at a time: suggestions wait while a person needs a look or a reset is being shown.
+    get asking() {
+      return !recognitionDisabled && personResets.shown.length === 0 && personResets.toCheck.length === 0;
+    },
+    get merges() {
+      return mergeQueue;
+    },
+    get splits() {
+      return splitQueue;
+    },
+    get answering() {
+      return mergeBusy || splitBusy;
+    },
+    acceptMerge: acceptMergeSuggestion,
+    answerMerge: submitMergeVerdict,
+    answerSplit: submitSplitVerdict,
+    rename: commitRename,
+    favorite: (person) => updatePersonFavorite(person, !person.isFavorite),
+    saveHidden: batchSetHidden,
+    askAbout: showBulkModal,
+    mergeInto: (person) => showPersonModal('merge', person),
+    dates: (person) => showPersonModal('birthday', person),
+    editCategories: () => (categoriesDialogOpen = true),
+    changed: applyPersonPatch,
+    mergedAway: (id) => {
+      forgetSuggestionsAbout(id);
+      void refreshPeople();
+    },
+    empty: nobodyFound,
+    notice,
+  };
 </script>
 
 <OnEvents onPersonUpdate={applyPersonPatch} onPersonResetFinish={() => void refreshPeople()} />
 
+{#snippet nobodyFound()}
+  {#if recognitionDisabled}
+    <EmptyState
+      icon={mdiAccountOffOutline}
+      title={$t('frameleaf_people_faces_off_title')}
+      message={authManager.user.isAdmin
+        ? $t('frameleaf_people_faces_off_description')
+        : $t('frameleaf_people_faces_off_description_member')}
+      action={authManager.user.isAdmin
+        ? { label: $t('frameleaf_people_faces_off_action'), href: commandCenterUrl('intelligence', 'faces') }
+        : undefined}
+    />
+  {:else if isScanning}
+    <EmptyState
+      icon={mdiAccountSearchOutline}
+      title={scanStatusBanner.title}
+      message={scanStatusBanner.message}
+      action={scanStatusBanner.showQueueLink && canManageQueues
+        ? { label: $t('frameleaf_activity_work_settings'), href: commandCenterUrl('processing', 'queues') }
+        : undefined}
+    />
+  {:else}
+    <EmptyState
+      icon={mdiAccountOutline}
+      title={$t('frameleaf_people_empty_title')}
+      message={$t('frameleaf_people_empty_description')}
+    />
+  {/if}
+{/snippet}
+
+{#snippet notice()}<ResetNotice />{/snippet}
+
 <UserPageLayout use={[[scrollMemory, { routeStartsWith: Route.people() }]]}>
+  {#if look.isV2}
+    {#await import('$lib/components/frameleaf/look2/PeoplePage.svelte') then { default: People2 }}
+      <!-- Somebody who turned People off still has their pets here. -->
+      <People2 page={authManager.preferences.people.enabled ? tools : undefined} bind:search={queryInput} />
+    {/await}
+  {:else}
+    {@render classic()}
+  {/if}
+</UserPageLayout>
+
+{#snippet classic()}
   <section class="pl-page" aria-label={$t('frameleaf_people_library_label')}>
     <header class="pl-header">
       <div class="pl-heading">
@@ -1090,25 +1219,9 @@
         {/snippet}
       </PeopleInfiniteScroll>
     {:else if !upcomingPage && !hasServerSearch && peopleList.length === 0 && recognitionDisabled}
-      <EmptyState
-        icon={mdiAccountOffOutline}
-        title={$t('frameleaf_people_faces_off_title')}
-        message={authManager.user.isAdmin
-          ? $t('frameleaf_people_faces_off_description')
-          : $t('frameleaf_people_faces_off_description_member')}
-        action={authManager.user.isAdmin
-          ? { label: $t('frameleaf_people_faces_off_action'), href: commandCenterUrl('intelligence', 'faces') }
-          : undefined}
-      />
+      {@render nobodyFound()}
     {:else if !upcomingPage && !hasServerSearch && peopleList.length === 0 && isScanning}
-      <EmptyState
-        icon={mdiAccountSearchOutline}
-        title={scanStatusBanner.title}
-        message={scanStatusBanner.message}
-        action={scanStatusBanner.showQueueLink && canManageQueues
-          ? { label: $t('frameleaf_activity_work_settings'), href: commandCenterUrl('processing', 'queues') }
-          : undefined}
-      />
+      {@render nobodyFound()}
     {:else if !upcomingPage && noOneInChosenCategories}
       <EmptyState icon={mdiTagMultipleOutline} message={$t('frameleaf_person_categories_nobody')} />
     {:else if !upcomingPage && queryInput.trim()}
@@ -1116,11 +1229,7 @@
     {:else if !upcomingPage && hiddenTotal > 0}
       <EmptyState icon={mdiEyeOffOutline} message={$t('frameleaf_people_everyone_hidden')} />
     {:else if !upcomingPage}
-      <EmptyState
-        icon={mdiAccountOutline}
-        title={$t('frameleaf_people_empty_title')}
-        message={$t('frameleaf_people_empty_description')}
-      />
+      {@render nobodyFound()}
     {/if}
 
     {#if selectionMode}
@@ -1173,7 +1282,7 @@
       </footer>
     {/if}
   </section>
-</UserPageLayout>
+{/snippet}
 
 <ManageCategoriesDialog
   bind:open={categoriesDialogOpen}
@@ -1188,13 +1297,13 @@
 {#if bulkModal}
   {#key bulkModal}
     {#if bulkModal.type === 'reset'}
-      <ResetPeopleDialog people={bulkModal.people} bind:open={bulkModalOpen} onStarted={exitSelectionMode} />
+      <ResetPeopleDialog people={bulkModal.people} bind:open={bulkModalOpen} onStarted={leaveSelection} />
     {:else}
       <MergeSelectedDialog
         people={bulkModal.people}
         bind:open={bulkModalOpen}
-        onMerged={(target, mergedIds) => void finishBulkMerge(target, mergedIds)}
-        onHide={() => void hideSelectedPeople()}
+        onMerged={(target, mergedIds, asked) => void finishBulkMerge(target, mergedIds, asked)}
+        onHide={() => void hideSelectedPeople(bulkModal?.people)}
       />
     {/if}
   {/key}
