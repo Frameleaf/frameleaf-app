@@ -977,6 +977,7 @@ type MaintenanceAndIntegrityJobItem =
   | OptionalJobEntry<JobName.HlsSessionCleanup>
   | OptionalJobEntry<JobName.TagCleanup>
   | OptionalJobEntry<JobName.DescriptionFillerTagCleanup>
+  | OptionalJobEntry<JobName.AutomaticTagCleanup>
   | JobEntry<JobName.VersionCheck, IBaseJob>
   | JobEntry<JobName.MediaHealthScanMissing, IMediaHealthScanJob>
   | JobEntry<JobName.MediaHealthLocateMissing, IMediaHealthLocateJob>
@@ -1838,6 +1839,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.OverviewDismissed]: { ids: string[] };
   [SystemMetadataKey.FileFixSourceRoots]: string[];
   [SystemMetadataKey.DescriptionFillerTagCleanup]: { completedAt: string; assets: number; deletedTags: number };
+  [SystemMetadataKey.AutomaticTagCleanup]: { completedAt: string; assets: number; deletedTags: number };
 }
 
 // ============================================================================

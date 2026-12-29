@@ -939,6 +939,8 @@ export enum SystemMetadataKey {
   FrameleafSetup = 'frameleaf-setup',
   /** One-time completion record for AI description filler-tag cleanup. */
   DescriptionFillerTagCleanup = 'description-filler-tag-cleanup',
+  /** One-time completion record for removing automatic tags that no longer pass. */
+  AutomaticTagCleanup = 'automatic-tag-cleanup',
   /** Mounted source roots recorded during library import for missing-file recovery. */
   FileFixSourceRoots = 'file-fix-source-roots',
 }
@@ -1884,6 +1886,7 @@ export enum JobName {
   IdenticalFilesCheck = 'IdenticalFilesCheck',
   TagCleanup = 'TagCleanup',
   DescriptionFillerTagCleanup = 'DescriptionFillerTagCleanup',
+  AutomaticTagCleanup = 'AutomaticTagCleanup',
   VersionCheck = 'VersionCheck',
 
   // Frameleaf Cloud, backups, overnight sequences, push & partner sharing
@@ -1960,6 +1963,7 @@ export const JobNameSchema = z
     JobName.AssetVideoFingerprintQueueAll,
     JobName.AssetVideoFingerprint,
     JobName.DescriptionFillerTagCleanup,
+    JobName.AutomaticTagCleanup,
     JobName.LandmarkInfer,
     JobName.PlaceNameBackfill,
     JobName.ContentCredentialsBackfill,

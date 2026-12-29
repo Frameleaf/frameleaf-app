@@ -373,19 +373,44 @@ export class TagRepository {
     return this.db.isTransaction ? run(this.db) : this.db.transaction().execute(run);
   }
 
-  /** Untags an asset from the owner's tags matching any exact value in `values`. */
+  /** Untags an asset from the owner's tags matching any exact value in `values`; returns how many it had. */
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID, [DummyValue.STRING]] })
-  async removeAssetTagValues(assetId: string, userId: string, values: string[]): Promise<void> {
+  async removeAssetTagValues(assetId: string, userId: string, values: string[]): Promise<number> {
     if (values.length === 0) {
-      return;
+      return 0;
     }
 
-    await this.db
+    const { numDeletedRows } = await this.db
       .deleteFrom('tag_asset')
       .where('assetId', '=', assetId)
       .where('tagId', 'in', (eb) =>
         eb.selectFrom('tag').select('tag.id').where('tag.userId', '=', userId).where('tag.value', 'in', values),
       )
+      .executeTakeFirst();
+    return Number(numDeletedRows);
+  }
+
+  /** Pages the photos carrying any tag in `values`, with the visual search embedding they are judged by. */
+  @GenerateSql({ params: [[DummyValue.STRING], DummyValue.UUID, 500] })
+  getTaggedEmbeddings(values: string[], afterAssetId: string | undefined, limit: number) {
+    return this.db
+      .selectFrom('smart_search')
+      .innerJoin('asset', 'asset.id', 'smart_search.assetId')
+      .select(['smart_search.assetId', 'smart_search.embedding', 'asset.ownerId'])
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('tag_asset')
+            .innerJoin('tag', 'tag.id', 'tag_asset.tagId')
+            .select('tag_asset.assetId')
+            .whereRef('tag_asset.assetId', '=', 'smart_search.assetId')
+            .whereRef('tag.userId', '=', 'asset.ownerId')
+            .where('tag.value', '=', (inner) => inner.fn.any(inner.val(values))),
+        ),
+      )
+      .$if(Boolean(afterAssetId), (qb) => qb.where('smart_search.assetId', '>', afterAssetId!))
+      .orderBy('smart_search.assetId')
+      .limit(limit)
       .execute();
   }
 

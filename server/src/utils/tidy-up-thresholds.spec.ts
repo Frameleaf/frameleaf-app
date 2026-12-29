@@ -58,10 +58,25 @@ describe('Tidy up thresholds', () => {
     expect(calibrateVisualThreshold(0.25, SIGLIP)).toBe(0.09);
     expect(calibrateVisualThreshold(0.28, SIGLIP)).toBe(0.11);
     expect(calibrateVisualThreshold(0, SIGLIP)).toBe(0);
-    expect(calibrateVisualThreshold(0.18, SIGLIP)).toBeGreaterThan(0);
-    expect(calibrateVisualThreshold(0.18, SIGLIP)).toBeLessThan(0.07);
-    expect(calibrateVisualThreshold(0.35, SIGLIP)).toBeGreaterThan(0.11);
     expect(calibrateVisualThreshold(0.25, CLIP)).toBe(0.25);
     expect(calibrateVisualThreshold(0.35, CLIP)).toBe(0.35);
+  });
+
+  it('never scales a score down into noise on SigLIP (FL-2507)', () => {
+    // "More tags" stops at the loosest measured score; 1.4.1 took it on down to 0.057
+    expect(calibrateVisualThreshold(0.18, SIGLIP)).toBe(0.07);
+    // hand-set on a SigLIP model before 1.4.1, which then compared 0.10 as 0.032
+    expect(calibrateVisualThreshold(0.1, SIGLIP)).toBe(0.07);
+    expect(calibrateVisualThreshold(0.05, SIGLIP)).toBe(0.05);
+  });
+
+  it('keeps "Fewer, surer" within what a SigLIP model can score, and 1 as nothing at all (FL-2507)', () => {
+    expect(calibrateVisualThreshold(0.35, SIGLIP)).toBe(0.11);
+    expect(calibrateVisualThreshold(1, SIGLIP)).toBe(1);
+  });
+
+  it('never gets looser as the saved score goes up', () => {
+    const scores = Array.from({ length: 101 }, (_, step) => calibrateVisualThreshold(step / 100, SIGLIP));
+    expect(scores).toEqual(scores.toSorted((a, b) => a - b));
   });
 });

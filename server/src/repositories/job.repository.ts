@@ -224,6 +224,7 @@ const IDEMPOTENT_JOBS = new Set<JobName>([
   JobName.SharedSpaceSyncBackfill,
   JobName.SharedSpaceRemoveCopies,
   JobName.DescriptionFillerTagCleanup,
+  JobName.AutomaticTagCleanup,
   JobName.LockedSeal,
   JobName.LockedUnseal,
   JobName.LockedRewrap,
@@ -254,6 +255,7 @@ const SINGLE_ASSET_QUEUES: readonly QueueName[] = [
 const SIMPLE_DEDUP_JOBS = new Set<JobName>([
   JobName.ImageDescriptionQueueAll,
   JobName.DescriptionFillerTagCleanup,
+  JobName.AutomaticTagCleanup,
   JobName.VersionCheck,
   JobName.FrameleafHeartbeat,
   JobName.FrameleafLicenseRefresh,

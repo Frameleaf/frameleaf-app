@@ -19,6 +19,9 @@ import { TIDY_UP_STRICTNESS, TidyUpStrictness } from 'src/dtos/tidy-up.dto.js';
 export const TIDY_UP_THRESHOLDS: Record<TidyUpStrictness, number> = { surer: 0.28, balanced: 0.25, more: 0.22 };
 const SIGLIP_THRESHOLDS: Record<TidyUpStrictness, number> = { surer: 0.11, balanced: 0.09, more: 0.07 };
 
+/** "Fewer, surer" automatic tags, the highest score any preset saves. */
+const STRICTEST_PRESET = 0.35;
+
 export type VisualModelFamily = 'clip' | 'siglip';
 
 /** The family of a visual search model, by its name (`machineLearning.clip.modelName`). */
@@ -30,19 +33,26 @@ export const visualModelFamily = (modelName: string): VisualModelFamily =>
  * the configured visual search model. CLIP models keep the score as-is; SigLIP models map
  * piecewise-linearly through the calibrated anchor points (0.22 -> 0.07, 0.25 -> 0.09, 0.28 -> 0.11)
  * so default zero-shot tagging and visual Smart Album rules keep their meaning across model families.
+ *
+ * FL-2507: it never goes below the loosest measured score. Under about 0.07 a SigLIP model puts almost any phrase
+ * on almost any photo, and a number that low was set by hand for a SigLIP model, so it is not scaled down again. It
+ * also stays at the strictest measured score up to the strictest preset (0.35), as few photos score higher.
  */
 export const calibrateVisualThreshold = (threshold: number, modelName: string): number => {
   if (visualModelFamily(modelName) === 'clip') {
     return threshold;
   }
-  if (threshold <= 0) {
-    return 0;
+  const { more: lowClip, surer: highClip } = TIDY_UP_THRESHOLDS;
+  const { more: low, surer: high } = SIGLIP_THRESHOLDS;
+  if (threshold <= lowClip) {
+    return Math.min(threshold, low);
   }
-  const lowClip = TIDY_UP_THRESHOLDS.more;
-  const lowSiglip = SIGLIP_THRESHOLDS.more;
-  const slope = (SIGLIP_THRESHOLDS.surer - lowSiglip) / (TIDY_UP_THRESHOLDS.surer - lowClip);
-  const raw = threshold <= lowClip ? threshold * (lowSiglip / lowClip) : lowSiglip + (threshold - lowClip) * slope;
-  return Math.min(1, Math.round(raw * 10_000) / 10_000);
+  const between = (from: number, to: number, start: number, end: number) =>
+    Math.round((start + ((threshold - from) / (to - from)) * (end - start)) * 10_000) / 10_000;
+  if (threshold <= highClip) {
+    return between(lowClip, highClip, low, high);
+  }
+  return threshold <= STRICTEST_PRESET ? high : between(STRICTEST_PRESET, 1, high, 1);
 };
 
 /** The score a phrase must reach for this strictness with this model. */
