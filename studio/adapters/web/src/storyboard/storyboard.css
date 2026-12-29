@@ -750,7 +750,7 @@ span.fl-story-hint {
     padding-inline: 8px;
   }
   span.fl-story-hint {
-    max-width: calc(100vw - 180px);
+    max-width: calc(100vw - 208px); font-size: 13px; line-height: 1.2;
   }
   .fl-story-play {
     gap: 2px;
