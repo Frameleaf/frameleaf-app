@@ -35,7 +35,7 @@ describe('offerCover', () => {
 
   it('offers the next picture when one is refused, and does not offer that one again', async () => {
     const refused = new Set<string>();
-    const set = vi.fn(async (assetId: string) => {
+    const set = vi.fn(async (assetId: string | null) => {
       if (assetId === 'frozen') {
         throw refusal(400);
       }
@@ -53,5 +53,12 @@ describe('offerCover', () => {
       expect(set.mock.calls).toEqual([['beach']]);
     }
     expect(refused.size).toBe(0);
+  });
+
+  it('takes the cover away when the last picture is gone, and tries again after an error', async () => {
+    const set = vi.fn().mockRejectedValueOnce(refusal(503)).mockResolvedValue(undefined);
+    await expect(offerCover([], new Set(), set)).resolves.toBeNull();
+    await expect(offerCover([], new Set(), set)).resolves.toBeUndefined();
+    expect(set.mock.calls).toEqual([[null], [null]]);
   });
 });

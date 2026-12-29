@@ -1099,7 +1099,22 @@
       "path": "patches/0240-missing-media-text.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "0ed03f47c25a7d1f31e88b17043a42d2c7b0706834c63b92f26898e53d66af6a"
+    },
+    {
+      "path": "patches/0241-track-names-follow-focus.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "46ee1016476c950143ac57eb230ebe0a0f68f1fc7583bbd3f7061708432609a1"
+    },
+    {
+      "path": "patches/0242-sound-review-stays.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "5fa60a0eb2ee244dca7f24938b5f24e5db39c4baa6aa2368f2ddcbe5d915139f"
+    },
+    {
+      "path": "patches/0243-timeline-tools-alone.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "0c88bbac9395ad0356938e8be372d9f81e4ff674463702d56124ff6d496db537"
     }
   ],
-  "sourceSha256": "cec059b3a29aac09d8746b6eafd13ee8233f75b3aff76ff9d3ba450f2d16e134"
+  "sourceSha256": "1a11198fbcf79ba34e2236417eaafa606c26b1fb0eb0c59678c991c7e3153e67"
 }

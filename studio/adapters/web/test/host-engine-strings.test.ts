@@ -138,8 +138,12 @@ describe('FL-450 host-translated engine messages', () => {
     const read = () => JSON.stringify(i18n.getResourceBundle('en', 'translation'))
     const before = read()
     expect(before).toMatch(/Match colour/)
-    spellAmerican(i18n)
+    spellAmerican(i18n, true)
     expect(read()).not.toMatch(/(?<=": ?"[^"]*)([Cc]olour|tabilis|\b[Cc]entre)/)
     expect(Object.keys(JSON.parse(read()))).toEqual(Object.keys(JSON.parse(before)))
+    // Each later message from the page spells again; the classic look has its own words back.
+    spellAmerican(i18n, true)
+    spellAmerican(i18n, false)
+    expect(read()).toBe(before)
   })
 })

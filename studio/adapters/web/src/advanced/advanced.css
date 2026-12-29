@@ -38,6 +38,7 @@ body:has(.fl-pro) {
   flex-direction: column;
   justify-content: space-between;
   width: 78px;
+  height: 100%;
   padding: 6px;
   gap: 6px;
   overflow: hidden auto;
@@ -137,7 +138,7 @@ body:has(.fl-pro) {
   font-size: 15px;
   font-weight: 600;
 }
-.fl-pro-panel > :not(header, .fl-pro-edge, .fl-pro-fold) {
+.fl-pro-panel > :not(header, .fl-pro-edge, .fl-pro-fold, .fl-pro-note) {
   flex: 1;
   min-height: 0;
 }
@@ -180,7 +181,39 @@ body:has(.fl-pro) {
   overflow: auto;
 }
 .fl-pro-desk > * {
-  min-width: 900px;
+  min-width: 960px;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 3fr) minmax(0, 6fr);
+}
+/* The wheels keep their number fields: in a low timeline the grade scrolls, the keyframes beside it stay. */
+.fl-pro-desk > * > :first-child {
+  overflow-y: auto;
+}
+.fl-pro-desk > * > :first-child > * {
+  height: auto;
+  min-height: 100%;
+}
+.fl-pro-desk > * > :first-child > * > :last-child {
+  flex: 1 0 350px;
+}
+/* Compare and the grade's buttons: one row, or two when it is narrow; no button smaller than its words. */
+.fl-pro-desk div:has(> [role='group'] + .flex-wrap) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.fl-pro-desk [role='group']:has(+ .flex-wrap) {
+  flex: 1 1 230px;
+}
+.fl-pro-desk [role='group'] + .flex-wrap {
+  flex: 1 1 auto;
+}
+.fl-pro-desk [role='group'] + .flex-wrap > button {
+  flex: 1 0 auto;
+  min-width: 0;
+  padding-inline: 8px;
+}
+/* The search field of Keyboard shortcuts shows its whole hint. */
+[role='dialog'] .w-44:has(input) {
+  width: 17rem;
 }
 .fl-pro-fold {
   flex: none;
@@ -200,6 +233,14 @@ body:has(.fl-pro) {
   color: var(--muted-foreground);
   font-size: 14px;
   line-height: 1.45;
+}
+.fl-pro-note {
+  flex: none;
+  margin: 0;
+  padding: 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.5;
 }
 .fl-pro-start button {
   min-height: 38px;

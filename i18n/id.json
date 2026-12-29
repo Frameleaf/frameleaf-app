@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Putar atau pindah ke suatu momen di dalam klip ini terlebih dahulu",
   "frameleaf_story_starts": "Mulai di",
   "frameleaf_story_steady": "Stabilkan",
+  "frameleaf_story_tool_nothing": "Alat ini tidak punya apa pun untuk yang Anda pilih.",
+  "frameleaf_story_track_locked": "Trek yang dikunci menghalanginya. Buka kuncinya terlebih dahulu.",
   "frameleaf_story_transcript": "Edit Berdasarkan Transkrip",
   "frameleaf_story_transition_moved": "Satu transisi kini ada di potongan lain.",
   "frameleaf_story_transition_removed": "Satu transisi dihapus: tidak ada potongan dengan sisa gambar yang cukup untuknya.",

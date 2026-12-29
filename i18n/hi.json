@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "पहले चलाएँ या इस क्लिप के अंदर किसी पल पर जाएँ",
   "frameleaf_story_starts": "शुरुआत",
   "frameleaf_story_steady": "स्थिर करें",
+  "frameleaf_story_tool_nothing": "आपने जो चुना है, उसके लिए इस टूल में कुछ नहीं है।",
+  "frameleaf_story_track_locked": "लॉक किया गया ट्रैक इसे रोक रहा है। पहले उसे अनलॉक करें।",
   "frameleaf_story_transcript": "ट्रांसक्रिप्ट से संपादन",
   "frameleaf_story_transition_moved": "एक ट्रांज़िशन अब दूसरे कट पर है।",
   "frameleaf_story_transition_removed": "एक ट्रांज़िशन हटाया गया: किसी भी कट के पास उसके लिए पर्याप्त अतिरिक्त चित्र नहीं है।",

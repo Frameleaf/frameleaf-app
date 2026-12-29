@@ -924,3 +924,7 @@ span.fl-story-hint {
     forced-color-adjust: none;
   }
 }
+/* The search field of Keyboard shortcuts shows its whole hint. */
+[role='dialog'] .w-44:has(input) {
+  width: 17rem;
+}

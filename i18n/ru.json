@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Сначала воспроизведите или перейдите к моменту внутри этого клипа",
   "frameleaf_story_starts": "Начало",
   "frameleaf_story_steady": "Стабилизация",
+  "frameleaf_story_tool_nothing": "В этом инструменте нет ничего для выбранного.",
+  "frameleaf_story_track_locked": "Мешает заблокированная дорожка. Сначала разблокируйте её.",
   "frameleaf_story_transcript": "Редактирование по расшифровке",
   "frameleaf_story_transition_moved": "Переход теперь находится на другом стыке.",
   "frameleaf_story_transition_removed": "Переход удалён: ни на одной склейке для него не хватает запаса видео.",

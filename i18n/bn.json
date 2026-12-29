@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "আগে চালান বা এই ক্লিপের ভেতরের কোনো মুহূর্তে যান",
   "frameleaf_story_starts": "শুরু",
   "frameleaf_story_steady": "স্থির করুন",
+  "frameleaf_story_tool_nothing": "আপনি যা বেছে নিয়েছেন তার জন্য এই টুলে কিছু নেই।",
+  "frameleaf_story_track_locked": "একটি লক করা ট্র্যাক এতে বাধা দিচ্ছে। আগে এটি আনলক করুন।",
   "frameleaf_story_transcript": "ট্রান্সক্রিপ্ট দিয়ে সম্পাদনা",
   "frameleaf_story_transition_moved": "একটি ট্রানজিশন এখন অন্য কাটে আছে।",
   "frameleaf_story_transition_removed": "একটি ট্রানজিশন সরানো হয়েছে: কোনো কাটে এর জন্য যথেষ্ট বাড়তি ছবি নেই।",

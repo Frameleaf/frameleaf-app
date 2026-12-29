@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Spela upp eller gå först till ett ställe i klippet",
   "frameleaf_story_starts": "Börjar vid",
   "frameleaf_story_steady": "Stabilisera",
+  "frameleaf_story_tool_nothing": "Det här verktyget har inget för det du har valt.",
+  "frameleaf_story_track_locked": "Ett låst spår är i vägen. Lås upp det först.",
   "frameleaf_story_transcript": "Redigera efter transkription",
   "frameleaf_story_transition_moved": "En övergång ligger nu vid ett annat klipp.",
   "frameleaf_story_transition_removed": "En övergång togs bort: inget klippställe har tillräckligt med bild över.",

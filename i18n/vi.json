@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Hãy phát hoặc chuyển đến một thời điểm trong clip này trước",
   "frameleaf_story_starts": "Bắt đầu tại",
   "frameleaf_story_steady": "Chống rung",
+  "frameleaf_story_tool_nothing": "Công cụ này không có gì cho mục bạn đã chọn.",
+  "frameleaf_story_track_locked": "Một rãnh đã khóa đang chặn việc này. Hãy mở khóa trước.",
   "frameleaf_story_transcript": "Chỉnh sửa theo bản chép lời",
   "frameleaf_story_transition_moved": "Một chuyển cảnh hiện nằm ở điểm cắt khác.",
   "frameleaf_story_transition_removed": "Đã gỡ một hiệu ứng chuyển cảnh: không điểm cắt nào còn dư đủ hình cho nó.",

@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Spiele den Clip ab oder gehe zuerst zu einer Stelle darin",
   "frameleaf_story_starts": "Beginnt bei",
   "frameleaf_story_steady": "Stabilisieren",
+  "frameleaf_story_tool_nothing": "Dieses Werkzeug hat nichts für deine Auswahl.",
+  "frameleaf_story_track_locked": "Eine gesperrte Spur verhindert das. Entsperre sie zuerst.",
   "frameleaf_story_transcript": "Nach Transkript bearbeiten",
   "frameleaf_story_transition_moved": "Ein Übergang liegt jetzt an einem anderen Schnitt.",
   "frameleaf_story_transition_removed": "Ein Übergang wurde entfernt: An keinem Schnitt gibt es genug Bild dafür.",

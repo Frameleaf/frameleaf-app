@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Reproduce o ve primero a un momento dentro de este clip",
   "frameleaf_story_starts": "Empieza en",
   "frameleaf_story_steady": "Estabilizar",
+  "frameleaf_story_tool_nothing": "Esta herramienta no tiene nada para lo que has elegido.",
+  "frameleaf_story_track_locked": "Una pista bloqueada lo impide. Desbloquéala primero.",
   "frameleaf_story_transcript": "Editar por transcripción",
   "frameleaf_story_transition_moved": "Una transición está ahora en otro corte.",
   "frameleaf_story_transition_removed": "Se quitó una transición: ningún corte tiene suficiente imagen de sobra para ella.",

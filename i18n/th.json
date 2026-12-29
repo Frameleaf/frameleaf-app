@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "เล่นหรือเลื่อนไปยังช่วงภายในคลิปนี้ก่อน",
   "frameleaf_story_starts": "เริ่มที่",
   "frameleaf_story_steady": "กันสั่น",
+  "frameleaf_story_tool_nothing": "เครื่องมือนี้ไม่มีอะไรสำหรับสิ่งที่คุณเลือก",
+  "frameleaf_story_track_locked": "แทร็กที่ล็อกไว้ขวางอยู่ ปลดล็อกก่อน",
   "frameleaf_story_transcript": "แก้ไขตามข้อความถอดเสียง",
   "frameleaf_story_transition_moved": "ทรานซิชันหนึ่งย้ายไปอยู่ที่รอยตัดอื่นแล้ว",
   "frameleaf_story_transition_removed": "ลบทรานซิชันออกหนึ่งรายการ: ไม่มีรอยตัดใดมีภาพเหลือพอสำหรับทรานซิชันนี้",

@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Afspil, eller gå først til et sted inde i dette klip",
   "frameleaf_story_starts": "Starter ved",
   "frameleaf_story_steady": "Stabiliser",
+  "frameleaf_story_tool_nothing": "Dette værktøj har intet til det, du har valgt.",
+  "frameleaf_story_track_locked": "Et låst spor er i vejen. Lås det op først.",
   "frameleaf_story_transcript": "Rediger efter transskription",
   "frameleaf_story_transition_moved": "En overgang er nu ved et andet klip.",
   "frameleaf_story_transition_removed": "En overgang blev fjernet: der er ikke nok billede til den ved noget klippested.",

@@ -146,7 +146,13 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2496: a place for the 2.0 look's timeline buttons, and names on the media rail, no composition or raster producer.
     sourceSha256 === 'bca108ff220c0197df0f84ed9fe9ebf2cc553ad3aa0933f0264ff236732a229d' ||
     // FL-2496: the missing media dialog says what happened instead of a text key, no composition or raster producer.
-    sourceSha256 === 'cec059b3a29aac09d8746b6eafd13ee8233f75b3aff76ff9d3ba450f2d16e134'
+    sourceSha256 === 'cec059b3a29aac09d8746b6eafd13ee8233f75b3aff76ff9d3ba450f2d16e134' ||
+    // FL-2496: the track names and their tracks stay side by side when a button in the names takes the focus, no composition or raster producer.
+    sourceSha256 === 'ccaeffb38c59a9099c2033b554c4291306eb1ed63e3f99e20d42b7a1b480f735' ||
+    // FL-2496: a running sound review survives a look at another tab with nothing chosen; the clip Color grades can be asked for, no composition or raster producer.
+    sourceSha256 === '51bc440f33b6fe2ac274ee2456285f3670d3061b47b3970a722b27acc8c41718' ||
+    // FL-2496: the timeline's extra buttons are asked for in a module of their own, so its header does not reach the editor's layouts, no composition or raster producer.
+    sourceSha256 === '1a11198fbcf79ba34e2236417eaafa606c26b1fb0eb0c59678c991c7e3153e67'
   )
     return {
       ...COMPOSITION_SOURCES,

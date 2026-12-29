@@ -225,6 +225,19 @@
     inset-inline-end: 78px;
   }
 }
+/* The names in Restore are written like every other name in 2.0. */
+:root[data-look='2'] .fl-studio-restore-body h3 {
+  margin: var(--fl-space-4) 0 var(--fl-space-2);
+  color: var(--fl-text);
+  font-size: var(--fl-font-size);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+
+  &:lang(en) {
+    text-transform: capitalize;
+  }
+}
 /* A tablet held upright: the project's name keeps its room, and the buttons beside it their icons. */
 @media (max-width: 1000px) {
   :root[data-look='2'] .fl-studio-header :is(.fl-studio-label, button:not(.primary) .fl-studio-word) {

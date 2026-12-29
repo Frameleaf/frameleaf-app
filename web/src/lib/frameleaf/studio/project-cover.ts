@@ -32,14 +32,23 @@ export const coverAssetsOf = (graph: unknown): string[] => {
 };
 
 /**
- * Offers them in order until one is accepted, and answers with that one. A refused picture is remembered
+ * Offers them in order until one is accepted, and answers with that one; `undefined` when the film has no
+ * picture any more and the cover was taken away. A refused picture is remembered
  * and not offered again. Anything else that goes wrong stops here, for the next save to try again.
  */
 export const offerCover = async (
   assetIds: readonly string[],
   refused: Set<string>,
-  set: (assetId: string) => Promise<unknown>,
-): Promise<string | null> => {
+  set: (assetId: string | null) => Promise<unknown>,
+): Promise<string | null | undefined> => {
+  if (assetIds.length === 0) {
+    try {
+      await set(null);
+      return undefined;
+    } catch {
+      return null;
+    }
+  }
   for (const assetId of assetIds) {
     if (refused.has(assetId)) {
       continue;

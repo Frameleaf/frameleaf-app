@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Play or move to a moment inside this clip first",
   "frameleaf_story_starts": "Starts at",
   "frameleaf_story_steady": "Steady",
+  "frameleaf_story_tool_nothing": "This tool has nothing for what you chose.",
+  "frameleaf_story_track_locked": "A locked track is in the way. Unlock it first.",
   "frameleaf_story_transcript": "Edit by Transcript",
   "frameleaf_story_transition_moved": "A transition is at another cut now.",
   "frameleaf_story_transition_removed": "A transition was removed: no cut has enough picture to spare for it.",

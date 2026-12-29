@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "I-play o pumunta muna sa isang sandali sa loob ng clip na ito",
   "frameleaf_story_starts": "Nagsisimula sa",
   "frameleaf_story_steady": "Patatagin",
+  "frameleaf_story_tool_nothing": "Walang nakalaan sa tool na ito para sa pinili mo.",
+  "frameleaf_story_track_locked": "May naka-lock na track na humaharang. I-unlock muna ito.",
   "frameleaf_story_transcript": "I-edit ayon sa Transcript",
   "frameleaf_story_transition_moved": "Nasa ibang putol na ang isang transition.",
   "frameleaf_story_transition_removed": "Inalis ang isang transition: walang putol na may sapat na sobrang larawan para rito.",

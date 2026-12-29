@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Lisez le clip ou placez-vous d’abord à un moment de celui-ci",
   "frameleaf_story_starts": "Commence à",
   "frameleaf_story_steady": "Stabiliser",
+  "frameleaf_story_tool_nothing": "Cet outil n’a rien pour ce que vous avez choisi.",
+  "frameleaf_story_track_locked": "Une piste verrouillée l’empêche. Déverrouillez-la d’abord.",
   "frameleaf_story_transcript": "Modifier par la transcription",
   "frameleaf_story_transition_moved": "Une transition se trouve maintenant à une autre coupe.",
   "frameleaf_story_transition_removed": "Une transition a été retirée : aucune coupe n’a assez d’image en réserve pour elle.",

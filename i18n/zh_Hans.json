@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "请先播放或移动到此片段中的某一刻",
   "frameleaf_story_starts": "开始于",
   "frameleaf_story_steady": "防抖",
+  "frameleaf_story_tool_nothing": "此工具没有适用于所选内容的选项。",
+  "frameleaf_story_track_locked": "已锁定的轨道阻止了此操作。请先解锁。",
   "frameleaf_story_transcript": "按文字稿编辑",
   "frameleaf_story_transition_moved": "一个转场现在位于另一个剪切点。",
   "frameleaf_story_transition_removed": "已移除一个转场：没有任何剪切点有足够的多余画面。",

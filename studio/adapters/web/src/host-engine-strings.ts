@@ -113,14 +113,21 @@ export function applyHostEngineStrings(i18n: EngineI18n, strings: StudioHostCont
   }
 }
 
-/** 2.0 spells the editor's own English the American way (FL-2496); the classic look keeps it as it was. */
-export function spellAmerican(i18n: EngineI18n): void {
+const british = new Map<string, string>()
+
+/** 2.0 spells the editor's own English the American way (FL-2496); the classic look has it as it was. */
+export function spellAmerican(i18n: EngineI18n, on: boolean): void {
+  const put = (path: string, text: string) => i18n.addResource('en', 'translation', path, text)
   const walk = (texts: object, path: string) => {
     for (const [key, text] of Object.entries(texts)) {
       if (text && typeof text === 'object') walk(text, `${path}${key}.`)
-      else if (typeof text === 'string' && american(text) !== text)
-        i18n.addResource('en', 'translation', path + key, american(text))
+      else if (typeof text === 'string' && american(text) !== text) {
+        british.set(path + key, text)
+        put(path + key, american(text))
+      }
     }
   }
-  walk((i18n.getResourceBundle('en', 'translation') as object | undefined) ?? {}, '')
+  if (on) return walk((i18n.getResourceBundle('en', 'translation') as object | undefined) ?? {}, '')
+  for (const [path, text] of british) put(path, text)
+  british.clear()
 }

@@ -27,14 +27,3 @@ export const useStudioLayout = (): ComponentType<StudioLayoutProps> | null => {
   const advanced = useStory((state) => state.advanced)
   return story ? StoryboardLayout : advanced ? AdvancedLayout : null
 }
-
-const TimelineTools = lazy(() => import('../advanced/timeline-tools').then((module) => ({ default: module.TimelineTools })))
-const AdvancedTimelineTools: ComponentType = () => (
-  <Suspense fallback={null}>
-    <TimelineTools />
-  </Suspense>
-)
-
-/** Split and the two ways to delete, for a finger; the classic look keeps them as keys and menu items. */
-export const useStudioTimelineTools = (): ComponentType | null =>
-  useStory((state) => state.advanced) ? AdvancedTimelineTools : null

@@ -1448,7 +1448,8 @@
   });
 
   /* FL-2495: in 2.0 a project's cover follows the start of the film when it is saved (project-cover.ts). */
-  let cover = { projectId: '', set: '', refused: new Set<string>() };
+  type Cover = { projectId: string; set: string | null | undefined; refused: Set<string> };
+  let cover: Cover = { projectId: '', set: null, refused: new Set() };
   let coverTurn = Promise.resolve();
   $effect(() => {
     const [saved, status, access] = [sessionState?.lastSavedAt, sessionState?.status, sessionState?.access];
@@ -1459,14 +1460,13 @@
     const pictures = untrack(() => coverAssetsOf(project.graph));
     coverTurn = coverTurn.then(async () => {
       if (cover.projectId !== id) {
-        cover = { projectId: id, set: '', refused: new Set() };
+        cover = { projectId: id, set: null, refused: new Set() };
       }
       const now = cover;
       if (pictures.find((assetId) => !now.refused.has(assetId)) !== now.set) {
-        now.set =
-          (await offerCover(pictures, now.refused, (thumbnailAssetId) =>
-            updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }),
-          )) ?? '';
+        now.set = await offerCover(pictures, now.refused, (thumbnailAssetId) =>
+          updateStudioProject({ id, studioProjectUpdateDto: { thumbnailAssetId } }),
+        );
       }
     });
   });

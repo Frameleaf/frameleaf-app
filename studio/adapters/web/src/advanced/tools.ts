@@ -3,8 +3,10 @@
  * workspace, and the inspector's tab. So the tool is read from there, and whatever in the editor
  * moves them (a shortcut, Edit in Color, opening a composition) moves the tool column too.
  */
+import { findGradeTargetAtFrame } from '@/features/editor/hooks/use-color-playhead-auto-select'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { TimelineItem } from '@/types/timeline'
 
@@ -12,40 +14,50 @@ export type ProTool = 'edit' | 'color' | 'audio' | 'motion' | 'captions' | 'tran
 
 type EditorNow = Pick<ReturnType<typeof useEditorStore.getState>, 'workspace' | 'clipInspectorTab'>
 
-export const toolOf = ({ workspace, clipInspectorTab }: EditorNow): ProTool => {
-  if (workspace !== 'edit' && workspace !== 'audio') return workspace
-  return clipInspectorTab === 'audio' || clipInspectorTab === 'motion' ? clipInspectorTab : 'edit'
-}
+export const toolOf = ({ workspace, clipInspectorTab }: EditorNow): ProTool =>
+  workspace !== 'edit' ? workspace : clipInspectorTab === 'motion' ? 'motion' : 'edit'
 
 const hasSound = (item: TimelineItem) => ['video', 'audio', 'composition'].includes(item.type)
+const isSound = (item: TimelineItem) => item.type === 'audio'
 
-/** The tool for what was just chosen: the open one while it has something for it. */
-export const toolFor = (tool: ProTool, chosen: readonly TimelineItem[], joinOrMarker: boolean): ProTool => {
-  if (joinOrMarker) return 'edit'
-  if (chosen.length === 0 || tool === 'captions' || tool === 'transcript') return tool
-  if (chosen.every((item) => item.type === 'audio')) return 'audio'
-  return tool === 'audio' && !chosen.some(hasSound) ? 'edit' : tool
+/** Whether a tool has something for what is chosen. With nothing chosen, each shows what it has for the film. */
+export const toolHas = (tool: ProTool, chosen: readonly TimelineItem[], joinOrMarker: boolean): boolean => {
+  if (joinOrMarker) return tool === 'edit'
+  if (chosen.length === 0 || tool === 'captions' || tool === 'transcript') return true
+  return tool === 'audio' ? chosen.some(hasSound) : !chosen.every(isSound)
 }
 
-let opening = false
+/** The editor's own actions; while Advanced is on the screen, its tools stand in for them. */
+const { setWorkspace: enterWorkspace, setClipInspectorTab: openTab } = useEditorStore.getState()
 
-/** Open a tool. Only the panel changes: the film keeps playing, and the media keep their place. */
-export function openTool(tool: ProTool): void {
-  const { workspace, clipInspectorTab, setWorkspace } = useEditorStore.getState()
-  opening = true
+/** Go to a motion composition or back. The editor gives each of its workspaces a layout; here there is one. */
+function move(workspace: 'edit' | 'motion'): void {
+  const { propertiesFullColumn, colorScopesOpen, leftSidebarOpen, leftSidebarReopenedByWorkspace } = useEditorStore.getState()
+  enterWorkspace(workspace)
+  useEditorStore.setState({ propertiesFullColumn, colorScopesOpen, leftSidebarOpen, leftSidebarReopenedByWorkspace })
+}
+
+/** Whether the selection opened the tool in use; one the person pressed stays. */
+let led = false
+
+function show(tool: ProTool): void {
+  const { workspace, clipInspectorTab } = useEditorStore.getState()
   // A motion composition has its own preview and timeline; the editor closes it on the way out.
-  if (workspace === 'motion' && tool !== 'motion') setWorkspace('edit')
-  useEditorStore.setState({
-    rightSidebarOpen: true,
-    ...(tool === 'motion'
+  if (workspace === 'motion' && tool !== 'motion') move('edit')
+  useEditorStore.setState(
+    tool === 'motion'
       ? { workspace: workspace === 'motion' ? 'motion' : 'edit', clipInspectorTab: 'motion' }
       : tool === 'audio'
         ? { workspace: 'audio', clipInspectorTab: 'audio' }
-        : tool === 'edit'
-          ? { workspace: 'edit', clipInspectorTab: clipInspectorTab === 'effects' ? 'effects' : 'video' }
-          : { workspace: tool }),
-  })
-  opening = false
+        : { workspace: tool, clipInspectorTab: clipInspectorTab === 'effects' ? 'effects' : 'video' },
+  )
+}
+
+/** Open a tool. Only the panel changes: the film keeps playing, and the media keep their place. */
+export function openTool(tool: ProTool): void {
+  led = false
+  show(tool)
+  useEditorStore.setState({ rightSidebarOpen: true })
 }
 
 /** The preview needs its room: on a tablet either the media or the panel is open. */
@@ -64,7 +76,23 @@ export function followSelection(): () => void {
     if (state.activeTab === 'captions' || state.activeTab === 'transcript') useEditorStore.setState({ activeTab: 'media' })
   }
   settle(useEditorStore.getState())
-  if (useEditorStore.getState().workspace === 'audio') useEditorStore.setState({ clipInspectorTab: 'audio' })
+  led = false
+  const { workspace, clipInspectorTab } = useEditorStore.getState()
+  if (workspace === 'audio' || clipInspectorTab === 'audio')
+    useEditorStore.setState({ clipInspectorTab: workspace === 'audio' ? 'audio' : 'video' })
+  // Whatever in the editor asks for a workspace or a tab (⌥2, Edit in Color, a clip's animation badge)
+  // gets the same as a press on that tool.
+  useEditorStore.setState({
+    setWorkspace: (next) => (next === 'motion' ? move(next) : openTool(next)),
+    setClipInspectorTab: (tab) => {
+      const editor = useEditorStore.getState()
+      const tool = toolOf(editor)
+      if (editor.workspace === 'motion') openTab(tab)
+      else if (tab === 'motion') openTool('motion')
+      // The inspector itself leaves a tab that has nothing for the selection; the tool in use stays.
+      else if (tab !== 'audio' && tool !== 'motion' && tool !== 'audio') openTab(tab)
+    },
+  })
   makeRoom(false)
   const resized = () => makeRoom(false)
   window.addEventListener('resize', resized)
@@ -74,30 +102,48 @@ export function followSelection(): () => void {
       state.selectedTransitionId === before.selectedTransitionId &&
       state.selectedMarkerId === before.selectedMarkerId
     const editor = useEditorStore.getState()
-    if (same || editor.workspace === 'motion') return
+    const tool = toolOf(editor)
+    if (same || editor.workspace === 'motion' || (tool !== 'edit' && !led)) return
     const { itemById } = useItemsStore.getState()
     const chosen = state.selectedItemIds.flatMap((id) => itemById[id] ?? [])
-    const tool = toolOf(editor)
-    const next = toolFor(tool, chosen, state.selectedTransitionId !== null || state.selectedMarkerId !== null)
-    if (next !== tool) openTool(next)
+    const joinOrMarker = state.selectedTransitionId !== null || state.selectedMarkerId !== null
+    if (chosen.length === 0 && !joinOrMarker) return
+    const next = !joinOrMarker && chosen.every(isSound) ? 'audio' : 'edit'
+    if (next !== tool) show(next)
+    led = next !== 'edit'
   })
   const offEditor = useEditorStore.subscribe((state, before) => {
     if (state.leftSidebarOpen && state.rightSidebarOpen) makeRoom(before.leftSidebarOpen)
-    // The editor moved by itself, as ⌥1 does: show that tool, not the tab the inspector was left on.
-    if (state.workspace !== before.workspace && !opening) {
-      const { rightSidebarOpen, clipInspectorTab, workspace } = state
-      if (workspace === 'edit' && (clipInspectorTab === 'audio' || clipInspectorTab === 'motion')) openTool('edit')
-      else if (workspace === 'audio' && clipInspectorTab !== 'audio') openTool('audio')
-      else if (!rightSidebarOpen) useEditorStore.setState({ rightSidebarOpen: true })
-      return settle(useEditorStore.getState())
-    }
     settle(state)
   })
   return () => {
     window.removeEventListener('resize', resized)
     offSelection()
     offEditor()
+    useEditorStore.setState({ setWorkspace: enterWorkspace, setClipInspectorTab: openTab })
   }
+}
+
+/**
+ * Color works on the clip under the playhead: it is chosen when Color opens and when the playhead moves,
+ * but only while nothing is chosen or the choice was made here. What the person chose is never replaced.
+ */
+export function gradeUnderPlayhead(): () => void {
+  let made: readonly string[] | null = null
+  const follow = () => {
+    const { currentFrame, previewFrame } = usePlaybackStore.getState()
+    const { selectedItemIds, selectedTransitionId, selectedMarkerId } = useSelectionStore.getState()
+    if (previewFrame !== null || selectedTransitionId || selectedMarkerId) return
+    if (selectedItemIds.length > 0 && selectedItemIds !== made) return
+    const target = findGradeTargetAtFrame(currentFrame)
+    if (!target || selectedItemIds.includes(target.id)) return
+    useSelectionStore.getState().selectItems([target.id])
+    made = useSelectionStore.getState().selectedItemIds
+  }
+  follow()
+  return usePlaybackStore.subscribe((state, before) => {
+    if (state.currentFrame !== before.currentFrame || state.previewFrame !== before.previewFrame) follow()
+  })
 }
 
 /** The timeline runs under the media here, unless the person has made the media full height themselves. */

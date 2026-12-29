@@ -8,7 +8,7 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { TimelineTools } from '../src/advanced/timeline-tools'
 import { followSelection, openTool, toolOf } from '../src/advanced/tools'
 import { useStory } from '../src/storyboard/story-store'
-import { at, film, load, title } from './story-fixtures'
+import { TRACKS, at, film, load, title } from './story-fixtures'
 
 const { info } = vi.hoisted(() => ({ info: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { info, warning: vi.fn(), dismiss: vi.fn(), error: vi.fn(), success: vi.fn() } }))
@@ -35,46 +35,6 @@ afterEach(() => {
 })
 
 describe('the tool panel', () => {
-  it('opens Audio for a sound, and leaves it for a title', () => {
-    choose('song')
-    expect(tool()).toBe('audio')
-    choose('t')
-    expect(tool()).toBe('edit')
-  })
-
-  it('stays on the tool in use while that has something for what is chosen', () => {
-    for (const id of ['color', 'motion', 'captions', 'transcript'] as const) {
-      openTool(id)
-      choose('a')
-      expect(tool()).toBe(id)
-      choose()
-      expect(tool()).toBe(id)
-    }
-    openTool('audio')
-    choose('a', 'b')
-    expect(tool()).toBe('audio')
-  })
-
-  it('opens Edit for a join and for a marker', () => {
-    openTool('captions')
-    useSelectionStore.getState().selectTransition('join')
-    expect(tool()).toBe('edit')
-    openTool('color')
-    useSelectionStore.getState().selectMarker('marker')
-    expect(tool()).toBe('edit')
-  })
-
-  it("follows the editor's own keys, whatever the inspector was left on", () => {
-    openTool('color')
-    useEditorStore.setState({ clipInspectorTab: 'motion' })
-    useEditorStore.getState().setWorkspace('edit')
-    expect(tool()).toBe('edit')
-    useEditorStore.setState({ rightSidebarOpen: false })
-    useEditorStore.getState().setWorkspace('color')
-    expect(tool()).toBe('color')
-    expect(useEditorStore.getState().rightSidebarOpen).toBe(true)
-  })
-
   it('leaves a motion composition only through its own way out', () => {
     useEditorStore.getState().setWorkspace('motion')
     choose('song')
@@ -97,7 +57,7 @@ describe('the tool panel', () => {
 describe('split and delete in the toolbar', () => {
   const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
   beforeEach(() => {
-    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose' } })
+    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proTrackLocked: 'locked' } })
     render(createElement(TimelineTools))
   })
 
@@ -127,5 +87,23 @@ describe('split and delete in the toolbar', () => {
     const before = useItemsStore.getState().items.length
     press(/^Split/)
     expect(useItemsStore.getState().items.length).toBeGreaterThan(before + 1)
+  })
+  it('says that a track is locked, and keeps the choice', () => {
+    load(film(), TRACKS.map((track) => ({ ...track, locked: track.id === 'sound' })))
+    const before = useItemsStore.getState().items
+    choose('b')
+    goTo(130)
+    press(/^Close/)
+    press(/^Split/)
+    expect(info.mock.calls.flat()).toEqual(['locked', 'locked'])
+    expect(useItemsStore.getState().items).toBe(before)
+    expect(useSelectionStore.getState().selectedItemIds).toEqual(['b'])
+  })
+
+  it('says so when the sound of a clip is not there to be split', () => {
+    load(film().map((item) => (item.id === 'b-sound' ? { ...item, durationInFrames: 20 } : item)).filter((item) => item.id !== 'song'))
+    goTo(150)
+    press(/^Split/)
+    expect(info.mock.calls.flat()).toEqual(['not here'])
   })
 })

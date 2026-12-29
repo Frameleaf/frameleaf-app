@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "Önce oynatın veya bu klibin içindeki bir ana gidin",
   "frameleaf_story_starts": "Başlangıç",
   "frameleaf_story_steady": "Sabitle",
+  "frameleaf_story_tool_nothing": "Bu araçta seçtiğiniz öğe için bir şey yok.",
+  "frameleaf_story_track_locked": "Kilitli bir parça buna engel oluyor. Önce kilidini açın.",
   "frameleaf_story_transcript": "Metne Göre Düzenle",
   "frameleaf_story_transition_moved": "Bir geçiş artık başka bir kesimde.",
   "frameleaf_story_transition_removed": "Bir geçiş kaldırıldı: hiçbir kesimde onun için yeterli yedek görüntü yok.",

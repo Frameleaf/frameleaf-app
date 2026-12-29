@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "先に再生するか、このクリップ内の位置に移動してください",
   "frameleaf_story_starts": "開始位置",
   "frameleaf_story_steady": "手ぶれ補正",
+  "frameleaf_story_tool_nothing": "このツールには、選択したものに使える項目がありません。",
+  "frameleaf_story_track_locked": "ロックされたトラックがあるため実行できません。先にロックを解除してください。",
   "frameleaf_story_transcript": "文字起こしで編集",
   "frameleaf_story_transition_moved": "トランジションが別のカットに移りました。",
   "frameleaf_story_transition_removed": "トランジションを 1 つ削除しました。十分な余りの映像があるカットがありません。",

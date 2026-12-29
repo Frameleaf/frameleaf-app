@@ -1079,7 +1079,7 @@ async function mount(context: StudioHostContext): Promise<void> {
   await i18nReady
   await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
-  if (context.storyboard) spellAmerican(i18n)
+  spellAmerican(i18n, context.storyboard === true)
 
   if (generatedRevoked) throw new Error('Generated media was revoked')
   const workspace = new VirtualWorkspace()
@@ -1260,7 +1260,7 @@ async function update(context: StudioHostContext): Promise<void> {
   if (context.auth.locale !== previous.auth.locale)
     await changeAppLanguage(context.auth.locale).catch(() => undefined)
   applyHostEngineStrings(i18n, context.strings)
-  if (context.storyboard) spellAmerican(i18n)
+  spellAmerican(i18n, context.storyboard === true)
   // An update can resume after dispose, when the finder must not register the view again, or after a
   // newer update ran during the awaits above, so the finder follows the latest context, not this one.
   if (!state.disposed) state.libraryFinder?.update(state.context)

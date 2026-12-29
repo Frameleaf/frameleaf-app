@@ -42,15 +42,15 @@ import { useMaskEditorStore } from '@/features/editor/deps/preview'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
 import { importTimeline } from '@/features/editor/deps/timeline-ui'
-import { useColorPlayheadAutoSelect } from '@/features/editor/hooks/use-color-playhead-auto-select'
 import { closeRestore, requestRestore, restoreAvailable, useRestoreOpen } from '@/features/editor/restore-service'
 import type { StudioLayoutProps } from '@/features/editor/studio-layout'
+import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
 import { useStoryText } from '../storyboard/story-store'
-import { dockMedia, followSelection, openTool, toolOf, type ProTool } from './tools'
+import { dockMedia, followSelection, gradeUnderPlayhead, openTool, toolHas, toolOf, type ProTool } from './tools'
 import './advanced.css'
 
 const Timeline = lazy(() => importTimeline().then((module) => ({ default: module.Timeline })))
@@ -79,12 +79,11 @@ const useTool = (): ProTool => useEditorStore(toolOf)
 /** Every grading control, with the clip's keyframes, in the timeline's place. */
 const useColorDesk = create<{ open: boolean }>(() => ({ open: false }))
 
-function Color() {
+function Color({ idle }: { idle: boolean }) {
   const text = useStoryText()
   const [open, setOpen] = useState(false)
   const desk = useColorDesk((state) => state.open)
   const scopes = useEditorStore((state) => state.colorScopesOpen)
-  useColorPlayheadAutoSelect()
   return (
     <>
       <div className="fl-pro-choices">
@@ -99,9 +98,11 @@ function Color() {
         <summary>{text('proGraded')}</summary>
         {(desk || open) && <GradedClips />}
       </details>
-      {!desk && (
+      {!desk && !idle && (
         <div className="fl-pro-scroll">
-          <ColorGrade />
+          <Suspense fallback={null}>
+            <ColorGrade />
+          </Suspense>
         </div>
       )}
     </>
@@ -158,26 +159,35 @@ function Panel() {
   )
   // A caption's words and look are set in the inspector, under the list of lines.
   const caption = useCaptionChosen()
-  const start = tool === 'motion' && !stage && nothing
-  const own = tool === 'color' || tool === 'captions' || tool === 'transcript' || start
+  // Without a composition the stage has no layers, and the film's own clip is out of sight there.
+  const scene = useCompositionNavigationStore((state) => state.activeCompositionId !== null)
+  const start = tool === 'motion' && (stage ? !scene : nothing)
+  const ids = useSelectionStore((state) => state.selectedItemIds)
+  const joinOrMarker = useSelectionStore((state) => !!state.selectedTransitionId || !!state.selectedMarkerId)
+  // The tool in use stays open and says that it has nothing for what was chosen.
+  const idle = useItemsStore((state) => !toolHas(tool, ids.flatMap((id) => state.itemById[id] ?? []), joinOrMarker)) && !stage
+  const own = tool === 'color' || tool === 'captions' || tool === 'transcript' || start || idle
   const inspector = !own || (tool === 'captions' && caption)
   return (
     <div className="fl-pro-side" data-tool={tool} data-stage={stage ? '' : undefined}>
       {own && open && (
         <OwnPanel title={text(TOOLS.find((entry) => entry.id === tool)!.label)}>
+          {idle && <p className="fl-pro-note" role="status">{text('proNothing')}</p>}
           {tool === 'color' ? (
-            <Color />
+            <Color idle={idle} />
           ) : tool === 'captions' ? (
             <CaptionsPanel />
           ) : tool === 'transcript' ? (
             <Transcript active />
-          ) : (
+          ) : idle ? null : (
             <div className="fl-pro-start">
-              <p>{text('proMotionStart')}</p>
+              {!stage && <p>{text('proMotionStart')}</p>}
               <p>{text('proMotionScenes')}</p>
-              <button type="button" onClick={() => useEditorStore.getState().setWorkspace('motion')}>
-                {text('proMotionOpen')}
-              </button>
+              {!stage && (
+                <button type="button" onClick={() => useEditorStore.getState().setWorkspace('motion')}>
+                  {text('proMotionOpen')}
+                </button>
+              )}
             </div>
           )}
         </OwnPanel>
@@ -270,6 +280,7 @@ export function Advanced({ project }: StudioLayoutProps) {
   })
   useEffect(followSelection, [])
   useEffect(dockMedia, [])
+  useEffect(() => (colorTool ? gradeUnderPlayhead() : undefined), [colorTool])
 
   const locked = (children: ReactNode, className?: string) => (
     <InteractionLockRegion locked={masking} className={className}>
@@ -335,7 +346,7 @@ export function Advanced({ project }: StudioLayoutProps) {
         </ResizablePanel>
       </ResizablePanelGroup>
       {tallPanel && panel}
-      <ToolColumn />
+      {locked(<ToolColumn />)}
     </div>
   )
 }

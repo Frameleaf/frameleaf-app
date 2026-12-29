@@ -23395,6 +23395,8 @@
   "frameleaf_story_split_hint": "شغّل الفيلم أو انتقل إلى لحظة داخل هذا المقطع أولًا",
   "frameleaf_story_starts": "يبدأ عند",
   "frameleaf_story_steady": "تثبيت",
+  "frameleaf_story_tool_nothing": "لا شيء في هذه الأداة لما اخترته.",
+  "frameleaf_story_track_locked": "مسار مقفل يمنع ذلك. افتح قفله أولًا.",
   "frameleaf_story_transcript": "التعديل حسب النص",
   "frameleaf_story_transition_moved": "انتقل أحد الانتقالات إلى موضع قطع آخر.",
   "frameleaf_story_transition_removed": "أزيل انتقال: لا توجد صورة كافية حول أي قطع له.",
