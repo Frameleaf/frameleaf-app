@@ -556,6 +556,10 @@
   .frs-avatars {
     align-items: center;
   }
+  /* A code squeezed beside its words can't be scanned. */
+  .frs-mobile > :first-child {
+    flex: none;
+  }
   .frs-mobile .button {
     justify-self: start;
     margin-top: var(--fl-space-2);
@@ -645,6 +649,12 @@
     }
     .frs-link-card {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .frs-mobile {
+      flex-wrap: wrap;
+    }
+    .frs-mobile > div:last-child {
+      flex: 1 1 180px;
     }
   }
 }

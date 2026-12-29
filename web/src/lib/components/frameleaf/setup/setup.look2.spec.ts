@@ -7,8 +7,8 @@ import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import AccountSetupTool from '$lib/components/frameleaf/setup/AccountSetupTool.svelte';
 import FirstRunSetup from '$lib/components/frameleaf/setup/FirstRunSetup.svelte';
 import { createSetup, flowSteps, type SetupFlow, type SetupStepId } from '$lib/frameleaf/first-run-setup';
-import { look } from '$lib/frameleaf/look.svelte';
 import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
@@ -92,7 +92,7 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     const lost = [...classic.texts].filter((text) => !everything.includes(text.replaceAll(' and ', ' & ')));
     // The welcome's one line became a heading and a sentence of its own; the counter is drawn as the bars.
     const reworded = new Set([
-      en.frameleaf_setup_tagline.toLowerCase(),
+      en.frameleaf_setup_tagline_new.toLowerCase(),
       en.frameleaf_setup_tagline_existing.toLowerCase(),
     ]);
     expect(lost.filter((text) => !reworded.has(text))).toEqual([]);
@@ -110,8 +110,10 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
   it('says at the field why an administrator cannot go on, and nothing about whether the account exists', async () => {
     draw('existing', 'admin-sign-in', { accountCreated: false }, false);
     await fireEvent.submit(document.querySelector('.frs-gate form')!);
-    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveFocus());
-    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(en.frameleaf_setup_error_email);
+    await waitFor(() => expect(screen.getByLabelText(en.frameleaf_setup_gate_email)).toHaveFocus());
+    expect(screen.getByLabelText(en.frameleaf_setup_gate_email)).toHaveAccessibleDescription(
+      en.frameleaf_setup_error_email,
+    );
     expect(screen.getByText(en.frameleaf_auth_error_password_required)).toBeInTheDocument();
     expect(sdkMock.login).not.toHaveBeenCalled();
   });
@@ -158,7 +160,9 @@ describe('setup in Frameleaf 2.0 (FL-2497)', () => {
     const everything = [...two.texts].join('\n').replaceAll(' and ', ' & ');
     // the ring drew "0/5" over the same words
     expect(
-      [...classic.texts].filter((text) => !everything.includes(text.replaceAll(' and ', ' & ')) && !/^0\/?5?$/.test(text)),
+      [...classic.texts].filter(
+        (text) => !everything.includes(text.replaceAll(' and ', ' & ')) && !/^0\/?5?$/.test(text),
+      ),
     ).toEqual([]);
     expect(two.controls).toEqual(expect.arrayContaining(classic.controls));
     expect(screen.getByRole('button', { name: en.copy_link })).toBeInTheDocument();
