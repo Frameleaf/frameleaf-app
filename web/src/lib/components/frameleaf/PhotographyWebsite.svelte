@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { withBase } from '$lib/utils/base-path';
   import { appOrigin } from '$lib/utils/base-path';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -75,6 +77,8 @@
     /** The workspace header's actions: Publish, Open, the save state and Save go there (approved design, 2026-11-04). */
     headerActions?: HTMLElement;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   /** Moves the action row into the page header while there is one; it stays in the page otherwise. */
   const inHeader = (node: HTMLElement, target: HTMLElement | undefined) => {
     const home = node.parentElement;
@@ -493,7 +497,7 @@
 
         <div class="sse-body" role="tabpanel">
           {#if tab === 'design'}
-            <h2>{$t('frameleaf_studio_site_template')}</h2>
+            <h2>{heading('frameleaf_studio_site_template')}</h2>
             <div class="sse-templates">
               {#each siteTemplates as template (template.id)}
                 <div class="sse-template" data-selected={draft.template === template.id || undefined}>
@@ -513,7 +517,7 @@
             </div>
             <p class="sse-help">{$t(`frameleaf_studio_site_template_${draft.template}_about`)}</p>
             <fieldset class="sse-choice">
-              <legend>{$t('frameleaf_studio_site_colours')}</legend>
+              <legend>{heading('frameleaf_studio_site_colours')}</legend>
               <label
                 ><input type="radio" name="sse-colours" value="template" bind:group={draft.colours} />{$t(
                   'frameleaf_studio_site_colours_template',
@@ -531,7 +535,7 @@
                   >{/if}</small
               >
             </fieldset>
-            <h2>{$t('frameleaf_studio_site_cover')}</h2>
+            <h2>{heading('frameleaf_studio_site_cover')}</h2>
             {#if items.length > 0}
               <div class="sse-cover-pick">
                 {#each items as item, index (siteItemKey(item))}
@@ -561,7 +565,7 @@
               /><small>{$t('frameleaf_studio_site_keep_in_view_hint')}</small></label
             >
           {:else if tab === 'sections'}
-            <h2>{$t('frameleaf_studio_site_sections')}</h2>
+            <h2>{heading('frameleaf_studio_site_sections')}</h2>
             <p class="sse-help">{$t('frameleaf_studio_site_sections_hint')}</p>
             <ol class="sse-sections">
               {#each rows as section, index (section.id)}
@@ -621,7 +625,7 @@
               </p>
             {/if}
           {:else if tab === 'work'}
-            <h2>{$t('frameleaf_studio_site_collections')}</h2>
+            <h2>{heading('frameleaf_studio_site_collections')}</h2>
             <p class="sse-help">{$t('frameleaf_studio_site_collections_hint')}</p>
             <div class="sse-collection-list">
               {#each draft.collections as item (item.id)}
@@ -727,7 +731,7 @@
                 bind:value={draft.contact}></textarea></label
             >
             <div class="sse-row">
-              <h2>{$t('frameleaf_studio_site_services')}</h2>
+              <h2>{heading('frameleaf_studio_site_services')}</h2>
               <Button
                 disabled={draft.packages.length >= 12}
                 onclick={() => {
@@ -766,7 +770,7 @@
               </div>
             {/each}
             <div class="sse-row">
-              <h2>{$t('frameleaf_studio_site_kind_words')}</h2>
+              <h2>{heading('frameleaf_studio_site_kind_words')}</h2>
               <Button
                 disabled={draft.testimonials.length >= 12}
                 onclick={() => {
@@ -798,7 +802,7 @@
               </div>
             {/each}
             <div class="sse-row">
-              <h2>{$t('frameleaf_studio_site_questions')}</h2>
+              <h2>{heading('frameleaf_studio_site_questions')}</h2>
               <Button
                 disabled={draft.faq.length >= 20}
                 onclick={() => {
@@ -839,7 +843,7 @@
               >
             {/if}
           {:else if tab === 'address'}
-            <h2>{$t('frameleaf_studio_site_address')}</h2>
+            <h2>{heading('frameleaf_studio_site_address')}</h2>
             <label class="sse-field"
               ><span>{$t('frameleaf_studio_site_frameleaf_address')}</span><input
                 value={draft.slug}
@@ -866,7 +870,7 @@
             {#if stored?.site.enabled && stored.site.domain && draft.domain === stored.site.domain}
               <StudioDomainStatus domain={stored.site.domain} />
             {/if}
-            <h2>{$t('frameleaf_studio_site_search_sharing')}</h2>
+            <h2>{heading('frameleaf_studio_site_search_sharing')}</h2>
             <label class="sse-field"
               ><span>{$t('frameleaf_studio_site_page_title')}</span><input
                 maxlength="120"

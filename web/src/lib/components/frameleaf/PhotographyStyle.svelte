@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { forgetDevelopStyle, getDevelopStyle, learnDevelopStyle, type DevelopStyleDto } from '@frameleaf/sdk';
 
   let { onChanged }: { onChanged: (learned: boolean) => void } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let style = $state<DevelopStyleDto>();
   let working = $state(true);
   let failed = $state(false);
@@ -25,7 +29,7 @@
 </script>
 
 <section class="phw-brand-main my-style" aria-busy={working}>
-  <h2>{$t('frameleaf_photography_style_learn')}</h2>
+  <h2>{heading('frameleaf_photography_style_learn')}</h2>
   <p>{$t('frameleaf_photography_style_lead')}</p>
   {#if style && style.learnedEdits !== null}
     <p>{$t('frameleaf_photography_style_learned', { values: { count: style.learnedEdits } })}</p>

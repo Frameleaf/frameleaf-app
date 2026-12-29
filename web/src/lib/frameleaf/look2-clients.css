@@ -61,6 +61,10 @@
     color: var(--fl-muted);
   }
 }
+/* links and buttons alike: the classic page's links have a smaller gap */
+.fl2-clients .fl2-cl-side .fl2-cl-link {
+  gap: var(--fl-space-2h);
+}
 .fl2-cl-link:not(:disabled, [aria-current='page']):hover {
   background: var(--fl-raised);
 }
@@ -88,7 +92,7 @@
 
 /* ---- The top of a page and of a shoot ---- */
 :root[data-look='2'] .fl2-clients .phw-header {
-  align-items: flex-end;
+  align-items: flex-start;
   padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-4h);
   border-bottom: 0;
   background: none;
@@ -121,12 +125,21 @@
 .fl2-cl-back:not(:disabled):hover {
   color: var(--fl-text);
 }
+/* The buttons sit on the line of the title, not of the words under it. */
+:root[data-look='2'] .fl2-clients .phw-header-actions,
+.fl2-cl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fl-space-3);
+  min-height: 44px;
+}
 .fl2-cl-title {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--fl-space-3);
 
-  > div {
+  > div:first-child {
     flex: 1;
     min-width: 0;
   }
@@ -232,12 +245,27 @@
   color: var(--fl-muted);
 }
 .fl2-cl-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fl-space-3);
   margin: 0 0 var(--fl-space-4);
   padding: var(--fl-space-3) var(--fl-space-4);
   border-radius: var(--fl-shape-choice);
   background: var(--fl-raised);
 }
-.fl2-cl-note[role='alert'] {
+.fl2-cl-note > p {
+  margin: 0;
+}
+/* the first order's line kept touching the field above it */
+:root[data-look='2'] .fl2-clients .phd-card > label + .phd-order {
+  margin-top: var(--fl-space-5);
+}
+:root[data-look='2'] .fl2-clients .fl2-cl-note > .fl-control {
+  background: var(--fl-panel);
+}
+.fl2-cl-note > [role='alert'] {
   color: var(--fl-danger);
 }
 
@@ -257,8 +285,23 @@
   }
   /* the pages about the business start where their heading does */
   :is(.bookings, .inquiries, .links, .payments, .contracts, .invoices, .campaigns, .pb-store) {
+    max-width: 960px;
     margin: 0;
-    padding-inline: 0;
+    padding: 0;
+  }
+  /* an empty one is a card as wide as the list would be */
+  :is(.contracts, .invoices, .campaigns) > .fl-empty-state {
+    border-radius: var(--fl-shape-card);
+    background: var(--fl-panel);
+  }
+  .pb-notice.is-info {
+    border-color: transparent;
+    border-radius: var(--fl-shape-choice);
+    background: var(--fl-raised);
+
+    > svg {
+      color: var(--fl-muted);
+    }
   }
   :is(
     .phd-card,
@@ -346,7 +389,7 @@
   .fl2-cl-title {
     flex-wrap: wrap;
 
-    > div {
+    > div:first-child {
       flex-basis: 100%;
     }
   }

@@ -88,3 +88,33 @@ export type NextAction = { label: string; icon: string; section: ClientsSection;
 
 export const isShootSection = (value: ClientsSection): value is ShootSection =>
   shootPages.some(({ id }) => id === value);
+
+/** Where in Clients somebody is. A shoot's page needs its shoot. */
+export type ClientsPlace = { shoot?: string; section: ClientsSection; part?: OrdersPart };
+
+/**
+ * The page an address opens. `inquiries`, `galleries`, `payments` and `booking-types` are in emails and notifications;
+ * `website` is too, from before Inquiries had a page of its own, so the Website page is `studio-website`.
+ */
+export const clientsPlace = (query: Pick<URLSearchParams, 'get'>): ClientsPlace => {
+  const shoot = query.get('shoot') ?? undefined;
+  const name = query.get('section');
+  if (name === 'edit' || name === 'deliver') {
+    return shoot ? { shoot, section: 'orders', part: name } : { section: 'shoots' };
+  }
+  const id = name === 'website' ? 'inquiries' : name === 'studio-website' ? 'website' : name;
+  const section = [...studioPages, ...shootPages].find((page) => page.id === id)?.id ?? 'shoots';
+  return isShootSection(section) && !shoot ? { section: 'shoots' } : { shoot, section };
+};
+
+/** The other way round, as 2.0 writes it. */
+export const clientsQuery = ({ shoot, section, part = 'edit' }: ClientsPlace) => {
+  const query = new URLSearchParams();
+  if (shoot && studioPages.every(({ id }) => id !== section)) {
+    query.set('shoot', shoot);
+  }
+  if (section !== 'shoots') {
+    query.set('section', section === 'orders' ? part : section === 'website' ? 'studio-website' : section);
+  }
+  return query.toString();
+};

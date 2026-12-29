@@ -5,7 +5,7 @@
   import { isShootSection, studioPages, type ClientsSection } from '$lib/frameleaf/photography/pages';
   import { Route } from '$lib/route';
   import { Icon } from '@frameleaf/ui';
-  import { mdiArrowLeft, mdiCameraOutline, mdiClose, mdiRaw } from '@mdi/js';
+  import { mdiArrowLeft, mdiCameraOutline, mdiClose, mdiFileImageOutline } from '@mdi/js';
   import type { Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -66,7 +66,8 @@
   <div class="fl2-cl-foot">
     <p class="fl2-cl-group">{$t('more')}</p>
     <a class="fl2-cl-link" href={Route.rawSupport()}
-      ><Icon icon={mdiRaw} size="18" aria-hidden /><span>{$menuName('frameleaf_photography_raw_compatibility')}</span
+      ><Icon icon={mdiFileImageOutline} size="18" aria-hidden /><span
+        >{$menuName('frameleaf_photography_raw_compatibility')}</span
       ></a
     >
     {#if onRemoveFromTopBar}

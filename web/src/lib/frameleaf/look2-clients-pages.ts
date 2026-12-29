@@ -49,3 +49,9 @@ export const stepAt = (section: ClientsSection, part: OrdersPart) =>
   shootSteps.find(({ pages, ...step }) =>
     section === 'orders' ? step.part === part : pages.some((page) => page.section === section),
   );
+
+/** What a page of a shoot is called while the shoot itself is still being read. */
+export const shootPageName = (section: ClientsSection, part: OrdersPart): Translations =>
+  section === 'shoots'
+    ? 'frameleaf_photography_shoots'
+    : (stepAt(section, part)?.pages.find((page) => page.section === section)?.name ?? 'frameleaf_photography_shoots');

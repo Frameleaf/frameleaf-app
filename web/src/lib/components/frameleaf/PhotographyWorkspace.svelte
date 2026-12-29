@@ -21,7 +21,8 @@
    */
   import { developFileUrl } from '$lib/frameleaf/develop-api';
   import { newRequestKey } from '$lib/frameleaf/request-key';
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { Icon, toastManager } from '@frameleaf/ui';
   import {
@@ -121,9 +122,11 @@
   import { isRawName } from '$lib/frameleaf/library-care';
   import { openClientPreview } from '$lib/frameleaf/photography/client-preview';
   import {
+    clientsQuery,
     isShootSection,
     shootPages,
     studioPages,
+    type ClientsPlace,
     type ClientsSection,
     type NextAction,
     type OrdersPart,
@@ -155,29 +158,31 @@
   let {
     initialShoot,
     initialSection,
+    initialPart,
     onRemoveFromTopBar,
     removing = false,
   }: {
     /** A shoot to open first: the RAW develop editor's way back (FL-420). */
     initialShoot?: string;
     /** `galleries`: the editor's Proof opens the shoot's galleries; `inquiries`: an inquiry notice's link (FL-2116). */
-    initialSection?: 'galleries' | 'inquiries' | 'payments' | 'booking-types';
+    initialSection?: ClientsSection;
+    /** The half of Orders and Delivery to open in 2.0. */
+    initialPart?: OrdersPart;
     /** Stop using Clients (the page shows its introduction again); omitted, the rail offers no such action. */
     onRemoveFromTopBar?: () => void;
     /** Removing is being saved. */
     removing?: boolean;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
 
   // svelte-ignore state_referenced_locally
   let section = $state<ClientsSection>(
-    initialSection && initialSection !== 'galleries'
-      ? initialSection
-      : initialShoot && initialSection === 'galleries'
-        ? 'galleries'
-        : 'shoots',
+    initialSection && (initialShoot || !isShootSection(initialSection)) ? initialSection : 'shoots',
   );
   /** Which half of Orders and Delivery is open in 2.0. The page stays the same one, with what was typed on it. */
-  let part = $state<OrdersPart>('edit');
+  // svelte-ignore state_referenced_locally
+  let part = $state<OrdersPart>(initialPart ?? 'edit');
   let shootFilter = $state<ShootFilter>('all');
   let workspace = $state<Workspace>({ revision: null, shoots: [] });
   let workflowSummaries = $state<WorkflowSummary[]>([]);
@@ -447,15 +452,6 @@
   );
   const aboutShoot = (shoot: Shoot) => `${shoot.client} · ${$t(shootTypeKeys[shoot.type])} · ${dateLabel(shoot.date)}`;
   const lead = $derived([...studioPages, ...shootPages].find(({ id }) => id === section));
-  const subtitle = $derived(
-    lead
-      ? 'lead' in lead
-        ? $t(lead.lead)
-        : ''
-      : active
-        ? aboutShoot(active)
-        : $t('frameleaf_photography_shoots_lead'),
-  );
   const summaryFor = (id: string) => workflowSummaries.find((row) => row.shootId === id);
   /** The shoot whose pages the rail lists: the open one, else the one opened last, else the newest. */
   const railShoot = $derived(
@@ -615,15 +611,17 @@
    * FL-2116: publishing, inviting and delivering on a shoot's pages move its stage and the counters above the
    * shoots. Reads them again behind what is on screen; anything newer (a save, a full reload) wins.
    */
+  let progressRequest = 0;
   async function refreshProgress() {
     if (busy) {
       return;
     }
+    const request = ++progressRequest;
     const current = generation;
     const save = persistRequest;
     try {
       const [stored, summaries] = await Promise.all([loadWorkspace(), loadWorkflowSummaries()]);
-      if (disposed || busy || current !== generation || save !== persistRequest) {
+      if (disposed || busy || request !== progressRequest || current !== generation || save !== persistRequest) {
         return;
       }
       const before = active?.stage;
@@ -682,6 +680,7 @@
   }
 
   async function openShoot(id: string) {
+    previewNote = null;
     activeId = id;
     const shoot = workspace.shoots.find((shoot) => shoot.id === id);
     if (!shoot) {
@@ -806,7 +805,7 @@
 
   /** The Client preview button in 2.0's shoot head; what it says when there is nothing to open. */
   let previewing = $state(false);
-  let previewNote = $state<{ text: string; failed: boolean } | null>(null);
+  let previewNote = $state<{ shoot: string; text: string; failed: boolean } | null>(null);
   async function preview(shoot: Shoot) {
     if (previewing) {
       return;
@@ -815,7 +814,7 @@
     previewNote = null;
     const say = (text: string, failed: boolean) => {
       if (!disposed && activeId === shoot.id) {
-        previewNote = { text, failed };
+        previewNote = { shoot: shoot.id, text, failed };
       }
     };
     try {
@@ -841,8 +840,64 @@
     }
   });
   const v2 = $derived(look.isV2 ? parts : undefined);
+  const subtitle = $derived(
+    v2 && section === 'orders'
+      ? $t(part === 'edit' ? 'frameleaf_clients2_edit_lead' : 'frameleaf_clients2_deliver_lead')
+      : lead
+        ? 'lead' in lead
+          ? $t(lead.lead)
+          : ''
+        : active
+          ? aboutShoot(active)
+          : $t('frameleaf_photography_shoots_lead'),
+  );
   /** The shoot whose own page is open in 2.0. */
   const v2Shoot = $derived(v2 && active && (section === 'shoots' || isShootSection(section)) ? active : undefined);
+
+  /**
+   * In 2.0 every page of Clients has its own address: opening one adds to the history, so Back and Reload work. A shoot
+   * that is gone leaves none. `shown` is the address of the page on screen, `asked` the last one opened from outside.
+   */
+  const here = $derived(clientsQuery({ shoot: activeId ?? undefined, section, part }));
+  // svelte-ignore state_referenced_locally
+  let shown = here;
+  // svelte-ignore state_referenced_locally
+  let asked = here;
+  let writing = $state(0);
+  $effect(() => {
+    if (!look.isV2 || here === shown) {
+      return;
+    }
+    const last = new URLSearchParams(shown).get('shoot');
+    const gone = !!last && untrack(() => workspace.shoots.every(({ id }) => id !== last));
+    shown = here;
+    untrack(() => writing++);
+    const done = () => writing--;
+    void goto(`${Route.photography()}${here && `?${here}`}`, { reset: false, replace: gone }).then(done, done);
+  });
+  // Back, Forward and a notification: the page follows the address. Not while this page's own is still on its way.
+  $effect(() => {
+    const next = clientsQuery({ shoot: initialShoot, section: initialSection ?? 'shoots', part: initialPart });
+    if (writing > 0 || next === asked) {
+      return;
+    }
+    asked = next;
+    if (look.isV2 && next !== shown) {
+      shown = next;
+      untrack(() => follow({ shoot: initialShoot, section: initialSection ?? 'shoots', part: initialPart }));
+    }
+  });
+  function follow(place: ClientsPlace) {
+    previewNote = null;
+    if (place.shoot && place.shoot !== activeId) {
+      void openShootAt(place.shoot, place.section, place.part);
+    } else if (place.shoot || place.section !== 'shoots') {
+      part = place.part ?? 'edit';
+      section = place.section;
+    } else {
+      closeShoot();
+    }
+  }
 
   function startShoot() {
     draft = emptyDraft(availableAlbums[0]?.id ?? '');
@@ -1247,7 +1302,7 @@
     {#if !v2Shoot}<header class="phw-header">
         <div>
           {#if !v2}<span class="phw-breadcrumb">{$t('frameleaf_photography')}</span>{/if}
-          <h1>{v2 ? $menuName(studioPage?.name ?? 'frameleaf_photography_shoots') : title}</h1>
+          <h1>{v2 ? $menuName(studioPage?.name ?? v2.shootPageName(section, part)) : title}</h1>
           {#if subtitle || !v2}<p>{subtitle}</p>{/if}
         </div>
         <div class="phw-header-actions" bind:this={headerActions}>
@@ -1292,21 +1347,21 @@
           {section}
           {part}
           lead={lead ? subtitle : undefined}
-          next={v2Shoot.unavailable ? null : nextAction(v2Shoot)}
+          next={v2Shoot.unavailable || summaryFailed ? null : nextAction(v2Shoot)}
           {busy}
           {previewing}
           status={saveStatus}
           onBack={closeShoot}
-          onChoose={(id) => {
-            previewNote = null;
-            void openShoot(id);
-          }}
+          onChoose={openShoot}
           onGo={go}
           onPreview={() => preview(v2Shoot)}
         />
-        {#if previewNote}<p class="fl2-cl-note" role={previewNote.failed ? 'alert' : 'status'}>
-            {previewNote.text}
-          </p>{/if}
+        {#if previewNote?.shoot === v2Shoot.id}<div class="fl2-cl-note">
+            <p role={previewNote.failed ? 'alert' : 'status'}>{previewNote.text}</p>
+            {#if !previewNote.failed && section !== 'galleries'}<Button onclick={() => go('galleries')}
+                >{$t('frameleaf_photography_section_gallery')}</Button
+              >{/if}
+          </div>{/if}
       {/if}
       {#if section === 'settings'}<PhotographyStyle onChanged={(learned) => (styleAvailable = learned)} />
       {:else if section === 'branding'}<PhotographyBranding
@@ -1361,7 +1416,11 @@
               onSection={openTab}
               onGalleries={() => (section = 'galleries')}
               onWatermarks={() => (section = 'watermarks')}
-              onProgress={v2 && (() => void refreshProgress())}
+              onProgress={v2 &&
+                (() => {
+                  previewNote = null;
+                  void refreshProgress();
+                })}
               onSaveBrief={(brief) =>
                 persist(workspace.shoots.map((shoot) => (shoot.id === active.id ? { ...shoot, ...brief } : shoot)))}
             />{/key}
@@ -1632,7 +1691,7 @@
                 {#if inspecting?.eyes}{@render eyeBoxToggle()}{#if eyeBoxes}<p class="phw-small">
                       {eyeFaceList(inspecting.eyes)}
                     </p>{/if}{/if}
-                <h2>{$t('frameleaf_photography_shoot_details')}</h2>
+                <h2>{heading('frameleaf_photography_shoot_details')}</h2>
                 <form onsubmit={saveDetails}>
                   <label class="phw-field"
                     ><span>{$t('frameleaf_photography_shoot_name')}</span><input
@@ -1712,7 +1771,7 @@
                       compact
                       message={versionError}
                       onRetry={() => inspect(inspecting!)}
-                    />{:else if versions}<h3>{$t('frameleaf_photography_saved_versions')}</h3>
+                    />{:else if versions}<h3>{heading('frameleaf_photography_saved_versions')}</h3>
                     {#if versions.revisions.length === 0}<p>
                         {$t('frameleaf_photography_no_versions')}
                       </p>{/if}{#each versions.revisions as version (version.revision)}<p>
@@ -1729,7 +1788,7 @@
                           alt={$t('frameleaf_photography_style_label')}
                         />{/if}{/each}{/if}{/if}
                 <p class="phw-small">
-                  {$t('frameleaf_photography_inspector_hint')}
+                  {$t(v2 ? 'frameleaf_clients2_inspector_hint' : 'frameleaf_photography_inspector_hint')}
                 </p>
               </div>
             </aside>

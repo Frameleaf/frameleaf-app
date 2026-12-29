@@ -74,10 +74,12 @@
         {about} · <span title={$t('frameleaf_photography_shoot_progress')}>{stage}</span>
       </p>
     </div>
-    {@render status()}
-    <Button disabled={previewing || shoot.unavailable} onclick={onPreview}
-      ><Icon icon={mdiEyeOutline} size="18" aria-hidden />{$t('frameleaf_photography_client_preview')}</Button
-    >
+    <div class="fl2-cl-actions">
+      {@render status()}
+      <Button disabled={previewing || shoot.unavailable} onclick={onPreview}
+        ><Icon icon={mdiEyeOutline} size="18" aria-hidden />{$t('frameleaf_photography_client_preview')}</Button
+      >
+    </div>
   </div>
   {#if next}
     <button type="button" class="fl2-cl-next" disabled={busy} onclick={() => onGo(next.section, next.part)}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { openClientPreview } from '$lib/frameleaf/photography/client-preview';
   import type { OrdersPart } from '$lib/frameleaf/photography/pages';
   import { publicUrl } from '$lib/utils/base-path';
@@ -95,6 +97,8 @@
     /** The gallery got further here, so what the shoot needs next can be another thing. */
     onProgress?: () => void;
   } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let briefNotes = $state(shoot.notes ?? '');
   let briefTarget = $state(shoot.deliveryTarget ?? '');
   let defaultArtist = $state(shoot.defaultArtist ?? '');
@@ -461,6 +465,31 @@
     progress = now;
   });
 
+  /** 2.0 follows a gallery being prepared until it is done, or its progress and the shoot's next step stand still. */
+  const preparing = $derived(!!onProgress && ['queued', 'rendering'].includes(stored?.publication?.status ?? ''));
+  $effect(() => {
+    if (preparing) {
+      const timer = setInterval(() => void readPublication(), 5000);
+      return () => clearInterval(timer);
+    }
+  });
+  async function readPublication() {
+    const current = requestGeneration;
+    if (busy || document.hidden) {
+      return;
+    }
+    try {
+      const { publication } = await workflowRequest<Workflow>(shoot.id);
+      if (!disposed && current === requestGeneration && stored && draft) {
+        // Only this: typed settings stay. The server keeps the revision while it prepares, so they can still be saved.
+        stored.publication = publication;
+        draft.publication = structuredClone(publication);
+      }
+    } catch {
+      // The next one may answer.
+    }
+  }
+
   async function reload() {
     const current = ++requestGeneration;
     busy = true;
@@ -798,7 +827,7 @@
         <section class="phd-card">
           <div class="phd-row">
             <div>
-              <h3>{$t('frameleaf_photography_intake_title')}</h3>
+              <h3>{heading('frameleaf_photography_intake_title')}</h3>
               <p>
                 {$t('frameleaf_photography_intake_body')}
               </p>
@@ -865,7 +894,7 @@
                 )}</span
               >
             </div>
-            <h3>{$t('frameleaf_metadata_default_credits')}</h3>
+            <h3>{heading('frameleaf_metadata_default_credits')}</h3>
             <p>{$t('frameleaf_metadata_default_credits_help')}</p>
             <label>{$t('frameleaf_metadata_artist')}<input bind:value={defaultArtist} maxlength="500" /></label>
             <label>{$t('frameleaf_metadata_copyright')}<input bind:value={defaultCopyright} maxlength="500" /></label>
@@ -886,7 +915,7 @@
       <section class="phd-card">
         <div class="phd-row">
           <div>
-            <h3>{$t('frameleaf_photography_chapters_title')}</h3>
+            <h3>{heading('frameleaf_photography_chapters_title')}</h3>
             <p>{$t('frameleaf_photography_chapters_body')}</p>
           </div>
           <div class="phd-actions">
@@ -953,7 +982,7 @@
         ><span>{$t('frameleaf_photography_capture_count', { values: { count: filtered.length } })}</span>
       </div>
       <div class="phd-card">
-        <h3>{$t('frameleaf_photography_assemble_title')}</h3>
+        <h3>{heading('frameleaf_photography_assemble_title')}</h3>
         <p>{$t('frameleaf_photography_assemble_body')}</p>
         <div class="phd-fields">
           <label
@@ -1124,7 +1153,7 @@
       </section>
       <div class="phx-two-column">
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_package_title')}</h3>
+          <h3>{heading('frameleaf_photography_package_title')}</h3>
           <label
             >{$t('frameleaf_photography_proof_collection')}<select
               value={draft.config.proofCollection ?? 'eligible'}
@@ -1228,7 +1257,7 @@
               bind:value={draft.config.terms}></textarea></label
           >
           <div class="phd-row">
-            <h4>{$t('frameleaf_photography_bundles')}</h4>
+            <h4>{heading('frameleaf_photography_bundles')}</h4>
             <Button
               disabled={busy || draft.config.bundles.length >= 20}
               onclick={() => {
@@ -1260,7 +1289,7 @@
             </div>{/each}
         </section>
         <section class="phd-card phx-protection">
-          <h3>{$t('frameleaf_photography_protection_title')}</h3>
+          <h3>{heading('frameleaf_photography_protection_title')}</h3>
           <label
             >{$t('frameleaf_photography_gallery_expiry')}<input
               type="date"
@@ -1271,7 +1300,7 @@
             /></label
           >
           <div class="phx-protection-part">
-            <h4>{$t('frameleaf_photography_proof_protection')}</h4>
+            <h4>{heading('frameleaf_photography_proof_protection')}</h4>
             <p>{$t('frameleaf_photography_proof_protection_body')}</p>
             <details>
               <summary>{$t('frameleaf_photography_adjust_watermark')}</summary>
@@ -1279,7 +1308,7 @@
             </details>
           </div>
           <div class="phx-protection-part">
-            <h4>{$t('frameleaf_photography_web_previews')}</h4>
+            <h4>{heading('frameleaf_photography_web_previews')}</h4>
             <label
               ><input
                 type="checkbox"
@@ -1295,7 +1324,7 @@
               </details>{/if}
           </div>
           <div class="phx-protection-part">
-            <h4>{$t('frameleaf_photography_final_downloads')}</h4>
+            <h4>{heading('frameleaf_photography_final_downloads')}</h4>
             <p>
               {$t('frameleaf_photography_final_downloads_body')}
             </p>
@@ -1326,7 +1355,7 @@
         </section>
       </div>
       <section class="phd-card">
-        <h3>{$t('frameleaf_photography_outputs_title')}</h3>
+        <h3>{heading('frameleaf_photography_outputs_title')}</h3>
         <p>
           {$t('frameleaf_photography_outputs_body')}
         </p>
@@ -1400,7 +1429,7 @@
           >{/if}
       </section>
       {#if brand?.brand.watermarkPresets?.length}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_watermark_presets')}</h3>
+          <h3>{heading('frameleaf_photography_watermark_presets')}</h3>
           {#each brand.brand.watermarkPresets as preset (preset.id)}<div class="phd-row">
               <span>{preset.name} · v{preset.version}</span>
               <div class="phd-actions">
@@ -1486,7 +1515,7 @@
         >
       </div>
       <section class="phd-card">
-        <h3>{$t('frameleaf_photography_presets_title')}</h3>
+        <h3>{heading('frameleaf_photography_presets_title')}</h3>
         <p>
           {$t('frameleaf_photography_presets_body')}
         </p>
@@ -1560,7 +1589,7 @@
       </section>
       <div class="phx-two-column phx-presentation">
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_cover_pacing')}</h3>
+          <h3>{heading('frameleaf_photography_cover_pacing')}</h3>
           <label
             >{$t('frameleaf_photography_cover_photograph')}<select bind:value={draft.config.presentation.coverCaptureId}
               ><option value={null}>{$t('frameleaf_photography_cover_first')}</option
@@ -1600,7 +1629,7 @@
           >
         </section>
         <section class="phd-card">
-          <h3>{$t('frameleaf_photography_identity_finishing')}</h3>
+          <h3>{heading('frameleaf_photography_identity_finishing')}</h3>
           <label
             >{$t('frameleaf_photography_gallery_typography')}<select bind:value={draft.config.presentation.font}
               ><option value="editorial">{$t('frameleaf_photography_font_editorial')}</option><option value="modern"
@@ -1627,7 +1656,7 @@
         </section>
       </div>
       <section class="phd-card">
-        <h3>{$t('frameleaf_photography_story_blocks')}</h3>
+        <h3>{heading('frameleaf_photography_story_blocks')}</h3>
         <p>
           {$t('frameleaf_photography_story_blocks_body')}
         </p>
@@ -1773,7 +1802,7 @@
       {#if draft.config.downloadOutputs?.length && (!part || (draft.config.mode === 'edited-delivery') === (part === 'deliver'))}<section
           class="phd-card"
         >
-          <h3>{$t('frameleaf_photography_next_order_versions')}</h3>
+          <h3>{heading('frameleaf_photography_next_order_versions')}</h3>
           <p>
             {$t('frameleaf_photography_next_order_versions_body')}
           </p>
@@ -1806,7 +1835,7 @@
         </section>{/if}
 
       {#if draft.config.mode === 'edited-delivery' && part !== 'edit'}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_mode_edited')}</h3>
+          <h3>{heading('frameleaf_photography_mode_edited')}</h3>
           <p>
             {$t('frameleaf_photography_edited_delivery_body')}
           </p>
@@ -1833,7 +1862,7 @@
       {#if part !== 'deliver'}<section class="phd-card">
           <div class="phd-row">
             <div>
-              <h3>{$t('frameleaf_photography_selection_rounds')}</h3>
+              <h3>{heading('frameleaf_photography_selection_rounds')}</h3>
               <p>
                 {$t('frameleaf_photography_selection_rounds_body')}
               </p>
@@ -1901,7 +1930,7 @@
             </article>{:else}<EmptyState compact message={$t('frameleaf_photography_no_selections')} />{/each}
         </section>{/if}
       {#if part !== 'edit'}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_orders_title')}</h3>
+          <h3>{heading('frameleaf_photography_orders_title')}</h3>
           <label
             >{$t('frameleaf_photography_payment_reference')}<input
               maxlength="200"
@@ -1959,7 +1988,7 @@
             >{/each}
         </section>{/if}
       {#if part !== 'deliver'}<section class="phd-card">
-          <h3>{$t('frameleaf_photography_approve_versions')}</h3>
+          <h3>{heading('frameleaf_photography_approve_versions')}</h3>
           <label
             ><input type="checkbox" bind:checked={clientApproval} />{$t(
               'frameleaf_photography_request_client_approval',
@@ -2043,7 +2072,7 @@
           </ul>
           <div class="phw-section-heading">
             <div>
-              <h3>{$t('frameleaf_photography_client_selections')}</h3>
+              <h3>{heading('frameleaf_photography_client_selections')}</h3>
               <p>
                 {draft.config.maxSelections
                   ? $t('frameleaf_photography_selected_of', {
@@ -2079,7 +2108,7 @@
             {/each}
           </ul>
           <section class="phd-card">
-            <h3>{$t('frameleaf_photography_client_collection_title')}</h3>
+            <h3>{heading('frameleaf_photography_client_collection_title')}</h3>
             <p>
               {$t('frameleaf_photography_publish_body')}
               {#if clientReads}{$t('frameleaf_photography_publish_terms', {
@@ -2117,7 +2146,7 @@
             </div>
           </section>
           <section class="phd-card">
-            <h3>{$t('frameleaf_photography_recipient_access')}</h3>
+            <h3>{heading('frameleaf_photography_recipient_access')}</h3>
             {#each draft.recipients as row (row.id)}<div class="phd-order">
                 <div class="phd-row">
                   <strong
@@ -2169,8 +2198,8 @@
         </div>
         <aside class="phw-inspector" aria-labelledby="phx-gallery-settings">
           <div class="phw-inspector-body">
-            <h2 id="phx-gallery-settings">{$t('frameleaf_photography_gallery_settings')}</h2>
-            <h3>{$t('frameleaf_photography_invite_title')}</h3>
+            <h2 id="phx-gallery-settings">{heading('frameleaf_photography_gallery_settings')}</h2>
+            <h3>{heading('frameleaf_photography_invite_title')}</h3>
             <p>{$t('frameleaf_photography_invite_body')}</p>
             <div class="phd-fields">
               <label
@@ -2239,7 +2268,7 @@
                 >{$t('frameleaf_photography_invitation_once')}<input readonly value={invitation} /></label
               ><Button onclick={copyInvitation}>{$t('frameleaf_photography_copy_invitation')}</Button>{/if}
 
-            <h3>{$t('frameleaf_photography_gallery_wide')}</h3>
+            <h3>{heading('frameleaf_photography_gallery_wide')}</h3>
             <label
               >{$t('frameleaf_photography_gallery_expiry')}<input
                 type="date"

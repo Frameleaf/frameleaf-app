@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { onDestroy } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
   import { getAssetDevelop } from '@frameleaf/sdk';
@@ -14,6 +16,8 @@
   import { Route } from '$lib/route';
   import Button from './Button.svelte';
   let { photos, assetIds }: { photos: Photo[]; assetIds: string[] } = $props();
+  /** Names of sections take capitals in 2.0. */
+  const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
   let sourceId = $state('');
   let source = $state<NativeRecipe | null>(null);
   let fields = $state<NativeSyncField[]>([
@@ -180,7 +184,7 @@
 <section class="phd-card phd" aria-label={$t('frameleaf_photography_batch_raw')} aria-busy={busy}>
   <div class="phd-row">
     <div>
-      <h3>{$t('frameleaf_photography_batch_raw')}</h3>
+      <h3>{heading('frameleaf_photography_batch_raw')}</h3>
       <p>
         {$t('frameleaf_photography_sync_body')}
       </p>
