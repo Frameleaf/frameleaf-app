@@ -16,8 +16,11 @@
  * - what lay over a deleted clip stays in the project at its time, and the result names it;
  * - what would land on something else on its track goes to another track instead of moving in time,
  *   and pictures that overlap keep their stacking order;
- * - a transition goes with the clip it leads into, or to another cut with enough room. The result
- *   names one that had to be shortened or removed;
+ * - a transition goes with the clip it leads into, or to another cut of one of its two clips. The
+ *   result names one that joins another pair now, or had to be shortened or removed;
+ * - a trim takes the captions of the part it cuts off, and linked sound that ends in it. Without its
+ *   first clip, or with less of it, the film cannot start with sound from before it: that much is cut
+ *   off the sound. The result names both;
  * - nothing on a locked track moves. An edit that cannot be made in full is refused with a reason and
  *   changes nothing: not the project, not its unsaved mark, not the undo steps.
  */
@@ -39,7 +42,7 @@ import {
   isMediaItem,
 } from '@/features/timeline/utils/source-calculations'
 import { clampTrimAmount } from '@/features/timeline/utils/trim-utils'
-import { belongingsOf, captionedClipId, endOf, filmClipsOf, type Timeline } from './story-film'
+import { belongingsOf, captionedClipId, endOf, filmClipsOf, keepFilmTrack, type Timeline } from './story-film'
 import { planStory, type StoryPlan, type StoryRefusal } from './story-plan'
 
 export type { StoryRefusal } from './story-plan'
@@ -53,6 +56,14 @@ export type StoryResult =
       removedTransitions?: string[]
       /** Transitions (ids) that are shorter now, for the same reason. */
       shortenedTransitions?: string[]
+      /** Transitions (ids) that join another pair of clips now. */
+      movedTransitions?: string[]
+      /** Captions and subtitles (item ids) that lost text, or time to read it, in a trim. */
+      removedCaptions?: string[]
+      /** Linked sound (item ids) that went although its clip stayed, or lost its start to the project's. */
+      cutSound?: string[]
+      /** Items (ids) that became too short for all their keyframes. */
+      removedKeyframes?: string[]
     }
   | { status: 'unchanged' }
   | { status: 'refused'; reason: StoryRefusal }
@@ -98,28 +109,54 @@ type StoryEdit = {
   gaps: 'close' | 'keep'
   stretched?: string
   starts?: ReadonlyMap<string, number>
+  /** Cut linked sound that would start before the project does, instead of refusing. */
+  cutEarly?: boolean
   /** What happens to the clip itself, before everything finds its place. */
-  change?: () => StoryRefusal | void
+  change?: (lost: Lost) => StoryRefusal | void
 }
+type Lost = Record<'removedCaptions' | 'cutSound' | 'removedKeyframes', Set<string>>
 
-const edit = ({ type, payload, trackId, order, gaps, stretched, starts, change }: StoryEdit): StoryResult =>
+const edit = ({ type, payload, trackId, order, gaps, stretched, starts, cutEarly, change }: StoryEdit): StoryResult =>
   oneStep(type, payload, () => {
     const before = timelineNow()
-    const reason = change?.()
+    const lost: Lost = { removedCaptions: new Set(), cutSound: new Set(), removedKeyframes: new Set() }
+    const reason = change?.(lost)
     if (reason) {
       return refused(reason)
     }
-    const plan = planStory({ before, now: timelineNow(), trackId, order, gaps, stretched, starts, fps: timelineFps() })
+    const makePlan = () =>
+      planStory({ before, now: timelineNow(), trackId, order, gaps, stretched, starts, fps: timelineFps() })
+    let plan = makePlan()
+    if (cutEarly && typeof plan !== 'string' && 'early' in plan) {
+      for (const [id, frames] of plan.early) {
+        cutPart(useItemsStore.getState().itemById[id]!, 'start', frames, lost)
+        if (captionedClipId(before.items.find((item) => item.id === id)!) === undefined) {
+          lost.cutSound.add(id)
+        }
+      }
+      plan = makePlan()
+    }
     if (typeof plan === 'string') {
       return refused(plan)
     }
+    if ('early' in plan) {
+      return refused('before-start')
+    }
     applyPlan(plan)
-    const some = (ids: string[]) => (ids.length > 0 ? ids : undefined)
+    keepFilmTrack(trackId)
+    const some = (ids: Iterable<string>) => {
+      const list = [...ids]
+      return list.length > 0 ? list : undefined
+    }
     return {
       status: 'done',
       left: some(plan.left),
       removedTransitions: some(plan.removed),
       shortenedTransitions: some(plan.shortened),
+      movedTransitions: some(plan.elsewhere),
+      removedCaptions: some(lost.removedCaptions),
+      cutSound: some(lost.cutSound),
+      removedKeyframes: some(lost.removedKeyframes),
     }
   })
 
@@ -151,7 +188,7 @@ const clipWithParts = (clipId: string) => {
   return {
     clip,
     parts,
-    locked: parts.some((item) => locked.has(item.trackId)),
+    locked: (item: TimelineItem) => locked.has(item.trackId),
     order: filmClipsOf(now.items, clip.trackId).map((item) => item.id),
   }
 }
@@ -159,6 +196,42 @@ const clipWithParts = (clipId: string) => {
 const removeParts = (ids: string[]) => {
   useItemsStore.getState()._removeItems(ids)
   useKeyframesStore.getState()._removeKeyframesForItems(ids)
+}
+
+/**
+ * Trim one item, positive to make it longer. Not the editor's own trim: the neighbour is in its way,
+ * and it leaves subtitles and sound of another length alone.
+ */
+const trimPart = (id: string, edge: 'start' | 'end', longer: number) => {
+  const store = useItemsStore.getState()
+  if (edge === 'start') {
+    store._trimItemStart(id, -longer, { skipAdjacentClamp: true })
+  } else {
+    store._trimItemEnd(id, longer, { skipAdjacentClamp: true })
+  }
+}
+
+/** What a subtitle segment says, and for how long; how it is cut into frames does not matter. */
+const saidBy = (item: TimelineItem | undefined) =>
+  item?.type === 'subtitle'
+    ? item.cues.map((cue) => `${cue.text}|${Math.round((cue.endSeconds - cue.startSeconds) * 1000)}`).join('\n')
+    : undefined
+
+/** Cut frames off one item of a clip, all of it if need be, and note text or sound that is lost. */
+const cutPart = (part: TimelineItem, edge: 'start' | 'end', frames: number, lost: Lost) => {
+  const gone = frames >= part.durationInFrames
+  if (gone) {
+    removeParts([part.id])
+  } else {
+    trimPart(part.id, edge, -frames)
+  }
+  if (captionedClipId(part) === undefined) {
+    if (gone) {
+      lost.cutSound.add(part.id)
+    }
+  } else if (part.type !== 'subtitle' || saidBy(part) !== (saidBy(useItemsStore.getState().itemById[part.id]) ?? '')) {
+    lost.removedCaptions.add(part.id)
+  }
 }
 
 /** What a trim that makes the clip `shorter` cuts off a part, so that it hangs out no further than it did. */
@@ -186,16 +259,8 @@ export function clampStoryTrim(clipId: string, edge: 'start' | 'end', longer: nu
   const { clip, parts } = found
   const sign = edge === 'start' ? -1 : 1
   let amount = Math.round(longer) * sign
-  if (longer < 0) {
-    // A trim stops where linked sound would be gone altogether. Captions may go.
-    for (const part of parts) {
-      if (captionedClipId(part) === undefined) {
-        const most = insideOf(part, clip, edge) + part.durationInFrames - 1
-        amount = Math.max(-most, amount * sign) * sign
-      }
-    }
-  }
-  for (const part of atEdge(parts, clip, edge)) {
+  // Linked sound may go altogether, as captions do, so only the clip itself says how short it can be.
+  for (const part of longer < 0 ? [clip] : atEdge(parts, clip, edge)) {
     amount = clampTrimAmount(part, edge, amount, timelineFps()).clampedAmount
   }
   const by = amount * sign
@@ -215,45 +280,28 @@ export function trimStoryClip(clipId: string, edge: 'start' | 'end', longer: num
   if (by === 0) {
     return { status: 'unchanged' }
   }
-  if (locked) {
+  const growing = by > 0 ? atEdge(parts, clip, edge) : []
+  // Its locked sound may stay as it is when the trim does not reach it.
+  if (growing.concat(by < 0 ? parts.filter((part) => cutOf(part, clip, edge, -by) > 0) : []).some(locked)) {
     return refused('locked')
   }
-  const growing = by > 0 ? atEdge(parts, clip, edge) : []
   const result = edit({
     type: 'STORY_TRIM',
     payload: { id: clipId, edge, by },
     trackId: clip.trackId,
     order,
     gaps: 'keep',
+    cutEarly: true,
     starts: new Map(edge === 'start' ? growing.map((part) => [part.id, part.from - by]) : []),
-    change: () => {
-      const store = useItemsStore.getState()
-      // Not the editor's own trim: the neighbour is in its way, and it leaves subtitles and sound of
-      // another length alone.
-      const trim = (part: TimelineItem, longerBy: number) => {
-        if (edge === 'start') {
-          store._trimItemStart(part.id, -longerBy, { skipAdjacentClamp: true })
-        } else {
-          store._trimItemEnd(part.id, longerBy, { skipAdjacentClamp: true })
-        }
+    change: (lost) => {
+      for (const part of growing) {
+        trimPart(part.id, edge, by)
       }
-      if (by > 0) {
-        for (const part of growing) {
-          trim(part, by)
-        }
-        return
-      }
-      const gone: string[] = []
-      for (const part of parts) {
+      for (const part of by < 0 ? parts : []) {
         const cut = cutOf(part, clip, edge, -by)
-        if (cut >= part.durationInFrames) {
-          gone.push(part.id)
-        } else if (cut > 0) {
-          trim(part, -cut)
+        if (cut > 0) {
+          cutPart(part, edge, cut, lost)
         }
-      }
-      if (gone.length > 0) {
-        removeParts(gone)
       }
     },
   })
@@ -281,7 +329,7 @@ export function setStorySpeed(clipId: string, speed: number): StoryResult {
   if (length === clip.durationInFrames) {
     return { status: 'unchanged' }
   }
-  if (locked) {
+  if (parts.some(locked)) {
     return refused('locked')
   }
   const scale = length / clip.durationInFrames
@@ -292,29 +340,100 @@ export function setStorySpeed(clipId: string, speed: number): StoryResult {
     order,
     gaps: 'keep',
     stretched: clipId,
-    change: () => {
+    change: (lost) => {
       const store = useItemsStore.getState()
-      const place = (frame: number) => clip.from + Math.round((frame - clip.from) * scale)
+      const place = (frame: number) => Math.round((frame - clip.from) * scale)
       for (const part of parts) {
-        const from = place(part.from)
-        const duration = Math.max(1, place(endOf(part)) - from)
+        // From the source where that is possible, so that going back is exact.
+        const own = sourcePlace(part, clip, normal / length, fps)
+        let start = own?.start ?? place(part.from)
+        if (clip.from + start < 0 && part.from >= clip.from && start * speed >= -2) {
+          // Trims cut whole frames of each source, so sound that starts with its picture can be a frame off.
+          start = -clip.from
+        }
+        const from = clip.from + start
+        const duration = Math.max(1, (own?.end ?? place(endOf(part))) - start)
         if (from < 0) {
           return 'before-start'
         }
         if (isMediaItem(part)) {
-          // Lengths are whole frames, so two that play together may differ by that much in speed.
-          if (Math.abs((part.speed || 1) / current - 1) * part.durationInFrames > 2) {
+          // Lengths and sources are whole frames, so two that play together may differ by a few of those.
+          // Repeated trims at high speed add up, but what starts and ends with the picture stays with it.
+          const frame = fps / Math.min(clip.sourceFps ?? fps, part.sourceFps ?? fps) / current
+          const together = part.from === clip.from && part.durationInFrames === clip.durationInFrames
+          if (!together && Math.abs((part.speed || 1) / current - 1) * part.durationInFrames > 1 + 2 * frame) {
             return 'unsynchronized'
           }
-          store._rateStretchItem(part.id, from, duration, speed)
+          store._rateStretchItem(part.id, from, duration, (speed * (part.speed || 1)) / current)
         } else {
           store._updateItem(part.id, { from, durationInFrames: duration, ...stretchedCues(part, duration) })
         }
-        useKeyframesStore.getState()._scaleKeyframesForItem(part.id, part.durationInFrames, duration)
+        if (!scaleKeyframes(part.id, part.durationInFrames, duration)) {
+          lost.removedKeyframes.add(part.id)
+        }
       }
     },
   })
   return warmed(result, clipId)
+}
+
+type Sourced = { mediaId?: string; sourceStart?: number; sourceEnd?: number; sourceFps?: number; speed?: number; isReversed?: boolean }
+
+/**
+ * Where linked sound of the same media starts and ends in its clip at a speed, in frames from the clip's
+ * start, worked out from what both play. Null when it is not in step with the picture to begin with.
+ */
+const sourcePlace = (part: TimelineItem, clip: TimelineItem, speed: number, fps: number) => {
+  const [a, b] = [part as Sourced, clip as Sourced]
+  if (!a.mediaId || a.mediaId !== b.mediaId || !a.isReversed !== !b.isReversed || a.sourceEnd === undefined || b.sourceEnd === undefined) {
+    return null
+  }
+  const seconds = ({ sourceStart = 0, sourceEnd, sourceFps = fps, isReversed }: Sourced) =>
+    (isReversed ? [-sourceEnd!, -sourceStart] : [sourceStart, sourceEnd!]).map((frame) => frame / sourceFps) as [number, number]
+  const [start, end] = seconds(a).map((second) => (second - seconds(b)[0]) * fps) as [number, number]
+  const inStep = Math.abs(start / (b.speed || 1) - (part.from - clip.from)) <= 0.51
+  return inStep ? { start: Math.round(start / speed), end: Math.round(end / speed) } : null
+}
+
+/**
+ * Keyframes keep their share of the clip. The editor's own scaling drops those that land on one frame;
+ * here they move apart as long as there are frames enough. False when some had to go.
+ */
+const scaleKeyframes = (itemId: string, oldLength: number, newLength: number): boolean => {
+  const store = useKeyframesStore.getState()
+  const own = store.keyframesByItemId[itemId]
+  if (!own || oldLength === newLength) {
+    return true
+  }
+  let fits = true
+  const scale = <T extends { frame: number }>(keyframes: T[]): T[] => {
+    const sorted = [...keyframes].sort((a, b) => a.frame - b.frame)
+    // Those past the end of a trimmed clip stay past it.
+    const inside = sorted.filter((keyframe) => keyframe.frame < oldLength).length
+    fits &&= inside <= newLength
+    const frames = sorted.map(({ frame }) => Math.round((frame * newLength) / oldLength))
+    for (let i = inside - 1, last = newLength - 1; i >= 0; i--) {
+      last = frames[i] = Math.min(frames[i]!, last)
+      last--
+    }
+    for (let i = 0; i < frames.length; i++) {
+      frames[i] = Math.max(frames[i]!, i === inside ? newLength : 0, i > 0 ? frames[i - 1]! + 1 : 0)
+    }
+    return sorted.map((keyframe, index) => ({ ...keyframe, frame: frames[index]! }))
+  }
+  const scaled = {
+    ...own,
+    properties: own.properties.map((property) => ({ ...property, keyframes: scale(property.keyframes) })),
+    ...(own.vectorProperties && {
+      vectorProperties: own.vectorProperties.map((property) => ({ ...property, keyframes: scale(property.keyframes) })),
+    }),
+  }
+  if (fits) {
+    store.setKeyframes(store.keyframes.map((entry) => (entry.itemId === itemId ? scaled : entry)))
+  } else {
+    store._scaleKeyframesForItem(itemId, oldLength, newLength)
+  }
+  return fits
 }
 
 const stretchedCues = (item: TimelineItem, duration: number): Partial<TimelineItem> => {
@@ -353,6 +472,7 @@ export function removeStoryClips(clipIds: readonly string[]): StoryResult {
     trackId,
     order: filmClipsOf(now.items, trackId).flatMap((clip) => (gone.has(clip.id) ? [] : [clip.id])),
     gaps: 'keep',
+    cutEarly: true,
     change: () => {
       removeParts(parts.map((part) => part.id))
       const { tracks, items, setTracks } = useItemsStore.getState()

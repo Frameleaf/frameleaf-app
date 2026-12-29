@@ -466,10 +466,10 @@ describe('what an edit must not do to the rest of the project', () => {
     const cues = [{ id: '1', startSeconds: 0, endSeconds: 0.5, text: 'early' }, { id: '2', startSeconds: 1, endSeconds: 2, text: 'late' }]
     const load_ = () => load([...film(), subtitles('a-words', 0, 100, 'a', cues), subtitles('b-words', 100, 60, 'b-sound', cues)], [...above('captions'), ...TRACKS])
     load_()
-    expect(trimStoryClip('b', 'start', -20)).toEqual({ status: 'done' })
+    expect(trimStoryClip('b', 'start', -20)).toEqual({ status: 'done', removedCaptions: ['b-words'] })
     expect([at('b-words'), lengthOf('b-words')]).toEqual([100, 40])
     expect(useItemsStore.getState().itemById['b-words']).toMatchObject({ cues: [{ id: '2', startSeconds: 1 - 20 / 30, endSeconds: 2 - 20 / 30 }] })
-    expect(trimStoryClip('a', 'start', -20)).toEqual({ status: 'done' })
+    expect(trimStoryClip('a', 'start', -20)).toEqual({ status: 'done', removedCaptions: ['a-words'] })
     expect([at('a-words'), lengthOf('a-words')]).toEqual([0, 80])
     expect(trimStoryClip('a', 'end', -40)).toEqual({ status: 'done' })
     expect(lengthOf('a-words')).toBe(40)
@@ -489,10 +489,10 @@ describe('what an edit must not do to the rest of the project', () => {
     expect(buildTimelineFromStores()).toEqual(before)
     load([...spare(none), picture('d', 240, 50)], TRACKS, [join('t', 'a', 'b')])
     // c>b has no room, but b>d has.
-    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done' })
+    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done', movedTransitions: ['t'] })
     expect(joins()).toEqual(['b>d'])
     load(spare({ sourceStart: 3, sourceEnd: 83, sourceDuration: 86 }), TRACKS, [join('t', 'a', 'b')])
-    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done', shortenedTransitions: ['t'] })
+    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done', shortenedTransitions: ['t'], movedTransitions: ['t'] })
     expect(useTransitionsStore.getState().transitions[0]!.durationInFrames).toBeLessThan(20)
   })
 
@@ -550,7 +550,134 @@ describe('what an edit must not do to the rest of the project', () => {
   })
 })
 
+describe('what an edit has to tell', () => {
+  const item = (id: string) => useItemsStore.getState().itemById[id]
+  const lengthOf = (id: string) => item(id)!.durationInFrames
+  const undo = () => useTimelineCommandStore.getState().undo()
+  const added = () => [picture('new', 0, 50)]
+  const withCaptions = [track('captions', 'video', -1), ...TRACKS]
+  const caption = (id: string, from: number, duration: number, clipId: string) =>
+    title(id, from, duration, 'captions', { textRole: 'caption', captionSource: { type: 'transcript', clipId, mediaId: 'm' } })
+
+  it('leaves music that covers a whole clip at its time, and takes a recorded voice-over along', () => {
+    const take = 'voiceover-2026-12-29_10-11-12.webm'
+    for (const [label, from] of [['song.mp3', 0], [take, 50], ['voiceover-mine.webm', 0]] as const) {
+      load([picture('a', 0, 200, { sourceEnd: 260 }), sound('under', 'music', 0, 200, { label })])
+      expect(insertStoryClips(added(), ['new'], 0)).toEqual({ status: 'done' })
+      expect([at('a'), at('under')], label).toEqual([50, from])
+      load([picture('a', 0, 200, { sourceEnd: 260 }), picture('b', 200, 100), sound('under', 'music', 0, 200, { label })])
+      reorderStoryClip('b', 0)
+      expect(at('under'), label).toBe(from * 2)
+    }
+    // Two clips covered, one of them deleted: still the music.
+    load(film().filter((one) => one.id !== 'c' && one.id !== 'c-sound'))
+    removeStoryClips(['b'])
+    insertStoryClips(added(), ['new'], 0)
+    expect(at('song')).toBe(0)
+    // A take that covers several clips belongs to none of them.
+    load([...film(), sound('long', 'voices', 0, 170, { label: take })], [...TRACKS, track('voices', 'audio', 4)])
+    reorderStoryClip('c', 0)
+    expect(at('long')).toBe(0)
+  })
+
+  it('gives linked sound of the same media back exactly after any speed', () => {
+    const inStep = () => film().map((one) => (one.id === 'b-sound' ? { ...one, mediaId: 'media-b', from: 107, durationInFrames: 45, sourceStart: 67, sourceEnd: 112 } as TimelineItem : one))
+    for (const speed of [16, 7, 4, 3, 2, 0.3, 0.1]) {
+      load(inStep())
+      expect(setStorySpeed('b', speed)).toEqual({ status: 'done' })
+      expect(setStorySpeed('b', 1)).toEqual({ status: 'done' })
+      expect([at('b-sound'), lengthOf('b-sound'), at('b'), lengthOf('b')], String(speed)).toEqual([107, 45, 100, 60])
+      expect(item('b-sound')).toMatchObject({ speed: 1, sourceStart: 67, sourceEnd: 112 })
+    }
+    // Backwards the picture starts at the end of its source.
+    load(inStep().map((one) => (one.id.startsWith('b') ? { ...one, isReversed: true, ...(one.id === 'b-sound' && { from: 108 }) } as TimelineItem : one)))
+    setStorySpeed('b', 16)
+    setStorySpeed('b', 1)
+    expect([at('b-sound'), lengthOf('b-sound')]).toEqual([108, 45])
+    // Moved against its picture on purpose, it stays that far apart.
+    load(inStep().map((one) => (one.id === 'b-sound' ? { ...one, from: 112 } as TimelineItem : one)))
+    setStorySpeed('b', 2)
+    expect(at('b-sound')).toBe(106)
+  })
+
+  it('keeps every keyframe while the clip has frames for them, and says when it has not', () => {
+    const keys = (...frames: number[]) => useKeyframesStore.getState().setKeyframes([
+      { itemId: 'b', properties: [{ property: 'opacity', keyframes: frames.map((frame) => ({ id: `k${frame}`, frame, value: frame, easing: 'linear' })) }] },
+    ] as never)
+    const now = () => useKeyframesStore.getState().keyframesByItemId['b']!.properties[0]!.keyframes.map((k) => [k.value, k.frame])
+    load(film())
+    keys(0, 2, 4, 59, 70)
+    expect(setStorySpeed('b', 10)).toEqual({ status: 'done' })
+    // The one a trim had left past the end stays past it.
+    expect(now()).toEqual([[0, 0], [2, 1], [4, 2], [59, 5], [70, 7]])
+    load(film())
+    keys(56, 57, 58, 59)
+    setStorySpeed('b', 10)
+    expect(now()).toEqual([[56, 2], [57, 3], [58, 4], [59, 5]])
+    load(film())
+    keys(1, 2, 3, 4, 5, 6, 7)
+    const before = buildTimelineFromStores()
+    expect(setStorySpeed('b', 10)).toEqual({ status: 'done', removedKeyframes: ['b'] })
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+  })
+
+  it('never puts a transition on a cut away from both its clips', () => {
+    const full = (id: string, from: number, tail = 0) => picture(id, from, 50, { sourceStart: 0, sourceEnd: 50, sourceDuration: 50 + tail })
+    load([picture('a', 0, 50), full('b', 50), full('c', 100), full('d', 150), picture('e', 200, 50), picture('f', 250, 50)], TRACKS, [join('t', 'a', 'b')])
+    expect(reorderStoryClip('b', 2)).toEqual({ status: 'done', removedTransitions: ['t'] })
+    // Nothing to spare in what came between: the cut after it, and the result says so.
+    load(film(), TRACKS, [join('t', 'a', 'b')])
+    expect(insertStoryClips([full('new', 0)], ['new'], 1)).toEqual({ status: 'done', movedTransitions: ['t'] })
+    expect(joins()).toEqual(['b>c'])
+  })
+
+  it('names captions a trim removes or shortens', () => {
+    load([...film(), caption('gone', 105, 10, 'b'), caption('cut', 115, 20, 'b'), caption('whole', 140, 10, 'b')], withCaptions)
+    expect(trimStoryClip('b', 'start', -20)).toEqual({ status: 'done', removedCaptions: ['gone', 'cut'] })
+    expect([item('gone'), at('cut'), lengthOf('cut'), at('whole')]).toEqual([undefined, 100, 15, 120])
+  })
+
+  it('trims a clip past the end of its short sound, which goes and is named', () => {
+    load(film().map((one) => (one.id === 'a-sound' ? { ...one, durationInFrames: 20, sourceEnd: 80 } as TimelineItem : one)))
+    const before = buildTimelineFromStores()
+    expect(trimStoryClip('a', 'start', -50)).toEqual({ status: 'done', cutSound: ['a-sound'] })
+    expect([lengthOf('a'), item('a-sound'), at('b')]).toEqual([50, undefined, 50])
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+  })
+
+  it('deletes and trims the first clip when the next sound starts early, cutting what is before the start', () => {
+    const early = () => film().map((one) => (one.id === 'b-sound' ? { ...one, trackId: 'early', from: 90, durationInFrames: 70, sourceStart: 50, sourceEnd: 120 } as TimelineItem : one))
+    const tracks = [...TRACKS, track('early', 'audio', 4)]
+    load(early(), tracks)
+    const before = buildTimelineFromStores()
+    expect(removeStoryClips(['a'])).toEqual({ status: 'done', cutSound: ['b-sound'] })
+    expect([at('b'), at('b-sound'), lengthOf('b-sound'), at('c'), at('song')]).toEqual([0, 0, 60, 60, 0])
+    expect(item('b-sound')).toMatchObject({ sourceStart: 60, sourceEnd: 120 })
+    expect(steps()).toBe(1)
+    undo()
+    expect(buildTimelineFromStores()).toEqual(before)
+    expect(trimStoryClip('a', 'end', -96)).toEqual({ status: 'done', cutSound: ['b-sound'] })
+    expect([lengthOf('a'), at('b'), at('b-sound'), lengthOf('b-sound')]).toEqual([4, 4, 0, 64])
+    // Moving it to the front would cut it too, and moving it back would not give it back: refused.
+    load(early(), tracks)
+    expect(reorderStoryClip('b', 0)).toEqual({ status: 'refused', reason: 'before-start' })
+    load(early(), tracks.map((one) => (one.id === 'early' ? { ...one, locked: true } : one)))
+    expect(removeStoryClips(['a'])).toEqual({ status: 'refused', reason: 'locked' })
+  })
+})
+
 describe('the track the storyboard shows', () => {
+  it('stays the film when its last clip is deleted, whatever lies on another track', () => {
+    const tracks = [track('over', 'video', 0), track('main', 'video', 1)]
+    load([picture('p', 0, 10, { trackId: 'over' }), picture('a', 0, 100, { trackId: 'main' })], tracks)
+    expect(removeStoryClips(['a'])).toEqual({ status: 'done', left: ['p'] })
+    expect(filmTrackOf(useItemsStore.getState())!.id).toBe('main')
+    // Another project's lowest picture is its film.
+    expect(filmTrackOf({ items: [picture('p', 0, 10, { trackId: 'x' })], tracks: [track('x', 'video', 0), track('y', 'video', 1)] })!.id).toBe('x')
+  })
+
   it('is the film inside a layer group, not the picture in picture above it', () => {
     const tracks = [track('pip', 'video', 0), track('group', 'video', 1, { isGroup: true }), track('film', 'video', 2, { parentTrackId: 'group' })]
     const items = [picture('p', 0, 10, { trackId: 'pip' }), picture('a', 0, 100)]

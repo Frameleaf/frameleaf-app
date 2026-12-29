@@ -1,13 +1,14 @@
 /**
  * What becomes of the transitions after a storyboard edit (FL-2495). One goes with the clip it leads
- * into, or to another cut with enough room; what had to be shortened or removed is named.
+ * into, or to another cut of one of its two clips; what went to another pair, or had to be shortened or
+ * removed, is named.
  */
 import type { TimelineItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { getMaxTransitionDurationForHandles, isTransitionPair } from '@/features/timeline/utils/transition-utils'
 import { endOf, type Timeline } from './story-film'
 
-export type TransitionPlan = { transitions: Transition[]; removed: string[]; shortened: string[] }
+export type TransitionPlan = { transitions: Transition[]; removed: string[]; shortened: string[]; elsewhere: string[] }
 
 const SHAPE = ['durationInFrames', 'sourceStart', 'sourceEnd', 'speed'] as const
 const shapeOf = (item: TimelineItem) => SHAPE.map((key) => item[key as keyof TimelineItem]).join('|')
@@ -94,7 +95,7 @@ export function planTransitions({
     const [leftAt, rightAt] = [filmIndex.get(leftClipId), filmIndex.get(rightClipId)]
     const into = (at: number): [string | undefined, string | undefined] => [order[at - 1], order[at]]
     if (leftAt !== undefined && rightAt !== undefined) {
-      return [into(rightAt), into(leftAt), into(rightAt + 1), ...order.map((_, index) => into(index))]
+      return [into(rightAt), into(leftAt), into(rightAt + 1), into(leftAt + 1)]
     }
     if (rightAt !== undefined) {
       return [into(rightAt)]
@@ -110,6 +111,7 @@ export function planTransitions({
 
   const removed: string[] = []
   const shortened: string[] = []
+  const elsewhere: string[] = []
   const next = transitions.flatMap((transition): Transition[] => {
     if (untouched(transition)) {
       return [onTrack(transition, byId)]
@@ -132,6 +134,9 @@ export function planTransitions({
       return []
     }
     taken.add(best.right)
+    if (best.right !== transition.rightClipId && !(best.left === transition.rightClipId && best.right === transition.leftClipId)) {
+      elsewhere.push(transition.id)
+    }
     const placed = onTrack({ ...transition, leftClipId: best.left, rightClipId: best.right }, byId)
     if (best.room >= transition.durationInFrames) {
       return [placed]
@@ -139,7 +144,7 @@ export function planTransitions({
     shortened.push(transition.id)
     return [{ ...placed, durationInFrames: best.room }]
   })
-  return { transitions: next, removed, shortened }
+  return { transitions: next, removed, shortened, elsewhere }
 }
 
 const onTrack = (transition: Transition, byId: ReadonlyMap<string, TimelineItem>): Transition => {

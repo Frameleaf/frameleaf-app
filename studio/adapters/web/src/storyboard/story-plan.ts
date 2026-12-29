@@ -8,7 +8,7 @@ import { planTransitions } from './story-transitions'
 
 /**
  * Why an edit was not made. `missing`: there is no such clip. `locked`: it, or something that would
- * have to move with it, is on a locked track. `before-start`: its sound would start before the film.
+ * have to move with it, is on a locked track. `before-start`: linked sound would start before the project does.
  * `speed`: not a speed this clip can take. `unsynchronized`: something linked to it plays at another
  * speed, so changing both would put them out of step.
  */
@@ -22,7 +22,11 @@ export type StoryPlan = {
   left: string[]
   removed: string[]
   shortened: string[]
+  /** Transitions that now join another pair. */
+  elsewhere: string[]
 }
+/** Linked sound and captions that would start before the project does, and by how many frames. */
+export type StoryEarly = { early: Map<string, number> }
 
 type Span = { start: number; end: number }
 const spanOf = (items: readonly TimelineItem[]): Span => ({
@@ -56,7 +60,7 @@ export function planStory({
   stretched?: string
   starts?: ReadonlyMap<string, number>
   fps: number
-}): StoryPlan | StoryRefusal {
+}): StoryPlan | StoryEarly | StoryRefusal {
   const nowById = new Map(now.items.map((item) => [item.id, item]))
   const beforeById = new Map(before.items.map((item) => [item.id, item]))
   const oldFilm = filmClipsOf(before.items, trackId)
@@ -105,6 +109,7 @@ export function planStory({
   const startOf = (item: TimelineItem) => starts.get(item.id) ?? item.from
   const target = new Map(now.items.map((item) => [item.id, item.from]))
   const bound = new Set<string>()
+  const early = new Map<string, number>()
   for (const item of now.items) {
     const clip = nowById.get(owners.get(item.id) ?? '')
     const from = clip ? startOf(item) + filmFrom.get(clip.id)! - startOf(clip) : item.from
@@ -117,10 +122,13 @@ export function planStory({
       return 'locked'
     }
     if (from < 0) {
-      return 'before-start'
+      early.set(item.id, -from)
     }
     target.set(item.id, from)
     bound.add(item.id)
+  }
+  if (early.size > 0) {
+    return { early }
   }
 
   // 3. What only lies over a clip goes with it, in its own order.

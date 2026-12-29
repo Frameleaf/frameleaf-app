@@ -15,15 +15,35 @@ const PICTURES = new Set<TimelineItem['type']>(['video', 'image', 'composition',
 export const endOf = (item: Pick<TimelineItem, 'from' | 'durationInFrames'>) => item.from + item.durationInFrames
 export const overlap = (aFrom: number, aEnd: number, bFrom: number, bEnd: number) =>
   Math.min(aEnd, bEnd) - Math.max(aFrom, bFrom)
+/** The name the editor gives a microphone take, in every language; the item keeps it in the saved project. */
+const RECORDED = /^voiceover-\d{4}(-\d\d){2}_\d\d(-\d\d){2}\.(webm|ogg|m4a)$/
+export const isRecordedVoice = (item: TimelineItem) => item.type === 'audio' && RECORDED.test(item.label)
+
 const byStart = (a: TimelineItem, b: TimelineItem) => a.from - b.from || a.id.localeCompare(b.id)
 
 /** The track the storyboard shows: the lowest video track with a picture on it, else the lowest one. */
-export const filmTrackOf = ({ items, tracks }: Pick<Timeline, 'items' | 'tracks'>): TimelineTrack | null => {
+const lowestFilmTrack = ({ items, tracks }: Pick<Timeline, 'items' | 'tracks'>): TimelineTrack | null => {
   const videos = tracks
     .filter((track) => !track.isGroup && getTrackKind(track) !== 'audio')
     .sort((a, b) => b.order - a.order)
   const withPictures = new Set(items.filter((item) => PICTURES.has(item.type)).map((item) => item.trackId))
   return videos.find((track) => withPictures.has(track.id)) ?? videos[0] ?? null
+}
+
+/** Tracks the storyboard showed as the film since the editor was opened. */
+const filmTracks = new Set<string>()
+export const keepFilmTrack = (trackId: string): void => void filmTracks.add(trackId)
+
+/**
+ * The film's track. Once it was shown or edited it stays the film while the project is open, also when
+ * its last clip is gone: an overlay above it never becomes the film.
+ */
+export const filmTrackOf = (timeline: Pick<Timeline, 'items' | 'tracks'>): TimelineTrack | null => {
+  const film = timeline.tracks.find((track) => filmTracks.has(track.id)) ?? lowestFilmTrack(timeline)
+  if (film && timeline.items.some((item) => item.trackId === film.id && PICTURES.has(item.type))) {
+    keepFilmTrack(film.id)
+  }
+  return film
 }
 
 /** The film track's clips, first to last. */
@@ -124,7 +144,10 @@ export const belongingsOf = ({ items, transitions }: Timeline, trackId: string):
   return { owners, units: [...new Set(groupOf.values())] }
 }
 
-/** The film clip a loose title, overlay or sound lies over, or null when it lies over several. */
+/**
+ * The film clip a loose title, overlay or sound lies over, or null when it lies over several. Sound that
+ * covers a whole clip is music and stays too, unless it was recorded as a voice-over.
+ */
 export const hostOf = (unit: readonly TimelineItem[], film: readonly TimelineItem[]): TimelineItem | null => {
   const pictures = unit.filter((item) => item.type !== 'audio')
   const lead = pictures.length > 0 ? pictures : unit
@@ -142,7 +165,8 @@ export const hostOf = (unit: readonly TimelineItem[], film: readonly TimelineIte
   if (!host || most < (end - from) * (pictures.length > 0 ? OVERLAY_SHARE : SOUND_SHARE)) {
     return null
   }
-  return film.some((clip) => clip !== host && from <= clip.from && end >= endOf(clip)) ? null : host
+  const music = pictures.length === 0 && !unit.every(isRecordedVoice)
+  return film.some((clip) => (music || clip !== host) && from <= clip.from && end >= endOf(clip)) ? null : host
 }
 
 export const push = <T>(map: Map<string, T[]>, key: string, value: T) => {
