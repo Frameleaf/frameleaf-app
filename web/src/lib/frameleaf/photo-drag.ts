@@ -4,6 +4,8 @@
  */
 let selection: (() => string[] | undefined) | undefined;
 let refused: (() => void) | undefined;
+/** Files what the grid holds besides photos (Boards' saved links) into an album. */
+let filer: ((keys: string[], albumId: string) => Promise<void>) | undefined;
 let dragged: string[] | null = null;
 /** A month or a year being dragged: what is in it is asked for only when it lands on an album. */
 let period: (() => Promise<string[]>) | null = null;
@@ -12,13 +14,19 @@ let period: (() => Promise<string[]>) | null = null;
 const tellPage = () => setTimeout(() => holdsPhotos() && (document.documentElement.dataset.photosHeld = ''), 0);
 
 /** The grid on screen says what is selected; returns its undo, for when it leaves. */
-export const providePhotoSelection = (get: () => string[] | undefined, onRefused?: () => void) => {
+export const providePhotoSelection = (
+  get: () => string[] | undefined,
+  onRefused?: () => void,
+  file?: (keys: string[], albumId: string) => Promise<void>,
+) => {
   selection = get;
   refused = onRefused;
+  filer = file;
   return () => {
     if (selection === get) {
       selection = undefined;
       refused = undefined;
+      filer = undefined;
     }
   };
 };
@@ -64,5 +72,8 @@ export const holdsPhotos = () => !!dragged || !!period;
 
 /** Everything held, read from the server first for a whole period. */
 export const heldPhotos = async (): Promise<string[]> => dragged ?? (await period?.()) ?? [];
+
+/** The grid's own way to put these into an album, when photos alone are not all there is. */
+export const heldFiler = (keys: string[]) => (keys.some((key) => key.startsWith('bookmark:')) ? filer : undefined);
 
 export const draggedPhotos = () => dragged;

@@ -3,6 +3,7 @@
   import type AlbumActions from '$lib/components/frameleaf/AlbumActions.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import { canEdit, canMerge, canTransfer, isOwner } from '$lib/frameleaf/album-directory';
   import { look } from '$lib/frameleaf/look.svelte';
   import { workspaceHref } from '$lib/frameleaf/search-context';
@@ -17,7 +18,7 @@
     getAlbumInfo,
     type AlbumRailItemDto,
     type AlbumResponseDto,
-    type LibraryViewScope,
+    LibraryViewScope,
     SidebarSection,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
@@ -51,7 +52,7 @@
     mdiUpload,
   } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The sidebar's right-click menu (approved design, 2026-11-04, RailAlbumMenu.jsx): on an album,
@@ -206,7 +207,9 @@
       {#if editor && !space}
         <MenuItem onSelect={() => run((loaded) => loaded.create(AlbumKind.Album, album.id))}>
           <Icon icon={mdiPlus} size="18" aria-hidden={true} />
-          {$t('frameleaf_albums_new_album_in', { values: { name: nameOf(album) } })}
+          {boards2.parts && libraryScope === LibraryViewScope.Design
+            ? $t('frameleaf_boards_new_collection_inside')
+            : $t('frameleaf_albums_new_album_in', { values: { name: nameOf(album) } })}
         </MenuItem>
         {#if album.kind === AlbumKind.Collection}
           <MenuItem onSelect={() => run((loaded) => loaded.create(AlbumKind.Album, album.id, true))}>
@@ -229,6 +232,11 @@
         <Icon icon={isPinned ? mdiPinOff : mdiPin} size="18" aria-hidden={true} />
         {isPinned ? $t('frameleaf_albums_unpin') : $t('frameleaf_albums_pin')}
       </MenuItem>
+    {/snippet}
+    {#snippet inLibrary()}
+      {#if boards2.parts && owner && !space && libraryScope === LibraryViewScope.Design}
+        <boards2.parts.BoardsLibraryItem target={{ collectionId: album.id }} name={nameOf(album)} />
+      {/if}
     {/snippet}
     {#snippet appearance()}
       {#if editor && !space}
@@ -365,6 +373,7 @@
           </MenuItem>
         {/each}
       {/if}
+      {@render inLibrary()}
       <div class="menu-separator" role="separator"></div>
       {#if editor}
         {@render rename()}

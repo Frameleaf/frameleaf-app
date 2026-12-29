@@ -36,6 +36,15 @@ export const AREAS = {
   prints: ['(user)/prints'],
 };
 
+/**
+ * Files (under src) that only ever load after their area's messages have been asked for, whatever page asks: the words
+ * only they name travel with the area, though a page of the core shell can load them.
+ */
+export const AREA_CHUNKS = {
+  // `$lib/frameleaf/boards2.svelte.ts` loads both together, from the sidebar and from a collection's page.
+  boards: ['lib/frameleaf/look2-boards.ts'],
+};
+
 /** Every bundle a language can have, in the order the app asks for them. */
 export const BUNDLES = ['core', ...Object.keys(AREAS), 'rest'];
 
@@ -204,12 +213,17 @@ export const analyse = ({ src, keys }) => {
     }
     return 'core';
   };
+  const chunks = new Set(
+    Object.values(AREA_CHUNKS)
+      .flat()
+      .map((file) => path.join(src, file)),
+  );
   const reach = (entries) => {
     const seen = new Set(entries);
     const queue = [...entries];
     while (queue.length > 0) {
       for (const target of imports.get(queue.pop()) ?? []) {
-        if (!seen.has(target)) {
+        if (!seen.has(target) && !chunks.has(target)) {
           seen.add(target);
           queue.push(target);
         }
@@ -220,7 +234,9 @@ export const analyse = ({ src, keys }) => {
   const isLoad = (file) => /\/\+(page|layout)(\.server)?\.ts$/.test(file);
   const entries = { core: [] };
   for (const area of Object.keys(AREAS)) {
-    entries[area] = [];
+    entries[area] = (AREA_CHUNKS[area] ?? [])
+      .map((file) => path.join(src, file))
+      .filter((file) => files.includes(file));
   }
   const loadFiles = new Set();
   for (const file of files) {

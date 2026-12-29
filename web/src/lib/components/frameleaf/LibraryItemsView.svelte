@@ -7,12 +7,18 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { websocketEvents } from '$lib/stores/websocket';
   import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { DiscoveryQuery, DiscoveryFilterSection } from '$lib/components/discovery/query';
   import type { IdsFilter } from '@frameleaf/sdk';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
   import BoardsGrid from '$lib/components/frameleaf/BoardsGrid.svelte';
   import { boardsView } from '$lib/frameleaf/boards-view.svelte';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
+  import type { BoardsBar } from '$lib/frameleaf/boards2-bar';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { providePhotoSelection } from '$lib/frameleaf/photo-drag';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { isFontName } from '$lib/frameleaf/boards-fonts';
   import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
   import { creatorsHref } from '$lib/frameleaf/creators';
@@ -204,6 +210,13 @@
   });
   /** Boards (`/pro` and a Boards collection): the prototype's own toolbar, grid and Details. */
   const isBoards = $derived(workspace === 'design');
+  /** 2.0's Boards (FL-2493) once it has loaded: the same items, filters and actions, drawn its own way. */
+  const two = $derived(isBoards ? boards2.parts : undefined);
+  $effect(() => {
+    if (isBoards && look.isV2) {
+      void boards2.load();
+    }
+  });
   /** Boards opens its own save-link and extension dialogs unless the host passes its own. */
   let linkDialog = $state<{ url?: string } | null>(null);
   let extensionOpen = $state(false);
@@ -264,9 +277,13 @@
   /** Boards acts on every selection with its own bar; elsewhere it takes over only for saved links. */
   const boardsBar = $derived(session.selection.length > 0 && (workspace === 'design' || mixedSelected));
   const selectionKeys = $derived(new Set(session.selection));
-  const selectedAssetIds = $derived(assets.filter((asset) => selectionKeys.has(asset.id)).map(({ id }) => id));
+  /** 2.0: the item whose menu was opened, where it is not part of the selection. The actions are then about it. */
+  let target = $state.raw<string[] | null>(null);
+  const acting = $derived(target ?? session.selection);
+  const actingKeys = $derived(new Set(acting));
+  const selectedAssetIds = $derived(assets.filter((asset) => actingKeys.has(asset.id)).map(({ id }) => id));
   const ownsSelection = $derived(
-    authManager.authenticated && ownsLibrarySelection(results.items, session.selection, authManager.user.id),
+    authManager.authenticated && ownsLibrarySelection(results.items, acting, authManager.user.id),
   );
   const sortChoice = $derived(effectiveLibraryItemSort(session.query, sort));
   const colorText = $derived(colorFilterText(session.query.filter.color));
@@ -338,7 +355,7 @@
       results.items.every(
         (item) =>
           item.kind === LibraryAssetItemKind.Asset ||
-          !selectionKeys.has(`bookmark:${item.bookmark.id}`) ||
+          !actingKeys.has(`bookmark:${item.bookmark.id}`) ||
           item.bookmark.ownerId === authManager.user.id,
       ),
   );
@@ -791,7 +808,8 @@
   const runSelection = async (
     change: (keys: string[], owner: string, current: () => boolean) => Promise<void>,
     done?: (count: number) => void,
-    keys = [...session.selection],
+    keys = [...acting],
+    ofSelection = !target,
   ) => {
     const owner = authManager.user.id;
     const current = authManager.captureSession();
@@ -804,7 +822,9 @@
     try {
       await change(keys, owner, stillAllowed);
       if (stillAllowed()) {
-        session.clearSelection();
+        if (ofSelection) {
+          session.clearSelection();
+        }
         done?.(keys.length);
         reload();
       }
@@ -822,7 +842,8 @@
   const organize = async (payload: BulkPayload, operation: 'add' | 'remove' = 'add') => {
     const name = collectionName;
     const targets = operation === 'add' ? (payload.albumIds ?? (payload.albumId ? [payload.albumId] : [])) : [];
-    const keys = [...session.selection];
+    const keys = [...acting];
+    const ofSelection = !target;
     // FL-2107: a locked album locks what is added to it
     if (targets.length > 0) {
       const current = authManager.captureSession();
@@ -856,6 +877,7 @@
         ? (count) => toastManager.primary($t('frameleaf_boards_removed_from', { values: { count, name } }))
         : undefined,
       keys,
+      ofSelection,
     );
   };
   const rate = (rating: number | null) =>
@@ -863,8 +885,7 @@
   const setScope = (scope: LibraryScope) =>
     runSelection((keys, owner, current) => setLibraryItemsScope(results.items, keys, owner, scope, current));
   const trash = () => {
-    const only =
-      session.selection.length === 1 ? results.items.find((row) => keyOf(row) === session.selection[0]) : undefined;
+    const only = acting.length === 1 ? results.items.find((row) => keyOf(row) === acting[0]) : undefined;
     let moved: Awaited<ReturnType<typeof trashLibraryItems>> | undefined;
     return runSelection(
       async (keys, owner, current) => {
@@ -874,9 +895,7 @@
     );
   };
   const downloadName = $derived(album?.albumName || 'frameleaf');
-  const selectedBookmarkIds = $derived(
-    session.selection.filter((key) => key.startsWith('bookmark:')).map((key) => key.slice(9)),
-  );
+  const selectedBookmarkIds = $derived(acting.filter((key) => key.startsWith('bookmark:')).map((key) => key.slice(9)));
   /** Boards asks what goes in the .zip (FL-660); elsewhere a download starts at once. */
   const download = () => {
     if (selectedAssetIds.length === 0) {
@@ -899,6 +918,156 @@
       bookmarkIds: [...selectedBookmarkIds],
       includeLibrary,
     });
+  /* ---- 2.0's Boards (FL-2493) ---- */
+  let itemMenu = $state<{ x: number; y: number } | null>(null);
+  /** What the open menu is about, as it was when it opened, so it does not change while it closes. */
+  let menuItems = $state.raw<LibraryItemDto[]>([]);
+  let annotate = $state<string | null>(null);
+  /** The item the menu was opened on, or null for the selection. The menu has closed by the time a choice runs. */
+  let menuTarget: string[] | null = null;
+  const forMenu = (act: () => void) => () => {
+    target = menuTarget;
+    act();
+  };
+  $effect(() => {
+    if (target && !itemMenu && !dialog) {
+      target = null;
+    }
+  });
+  const openItemMenu = (key: string, at: { x: number; y: number }) => {
+    target = menuTarget = selectionKeys.has(key) ? null : [key];
+    menuItems = results.items.filter((item) => actingKeys.has(keyOf(item)));
+    itemMenu = at;
+  };
+  const menuKey = $derived(menuItems.length === 1 ? keyOf(menuItems[0]) : '');
+  /** Dropping saved links on a collection: the sidebar files photos by itself, but not these. */
+  const fileInto = async (keys: string[], albumId: string) => {
+    const owner = authManager.user.id;
+    const current = authManager.captureSession();
+    const version = accessVersion;
+    if (!(await mayAddToAlbums([albumId]))) {
+      return;
+    }
+    await organizeLibraryItems(
+      results.items,
+      keys,
+      owner,
+      { albumId },
+      () => current() && accessVersion === version,
+      'add',
+    );
+    if (current() && accessVersion === version) {
+      toastManager.primary($t('frameleaf_creators_added_to_collection'));
+      reload();
+    }
+  };
+  $effect(() => (two ? providePhotoSelection(() => session.selection, undefined, fileInto) : undefined));
+  const onKeydown = (event: KeyboardEvent) => {
+    if (
+      !two ||
+      event.defaultPrevented ||
+      shouldIgnoreEvent(event) ||
+      assetViewerManager.isViewing ||
+      document.querySelector('dialog[open], [role="menu"], .fl2-pop')
+    ) {
+      return;
+    }
+    if (event.key === 'Escape' && session.selection.length > 0) {
+      event.preventDefault();
+      session.clearSelection();
+    } else if (
+      event.key.toLowerCase() === 'a' &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      session.selectAll(orderedKeys);
+    }
+  };
+  /** Everyday's first page: the collections, the people you follow, then everything. */
+  const isHome = $derived(!!two && !look.isAdvanced && !album && !narrowed && typeChoice === 'all');
+  /** What the page is called: Everyday's Boards has no list of kinds to be "All items" in. */
+  const heading = $derived(
+    two && !look.isAdvanced && !album && session.query.filter.hasAlbums?.eq !== false
+      ? $t('frameleaf_pro_title')
+      : title,
+  );
+  const setSort = (chosen: string) => (sort = LIBRARY_ITEM_SORTS.find((value) => value === chosen) ?? sort);
+  /** The toolbar's state and what it does, for 2.0's own buttons. */
+  const bar: BoardsBar = {
+    get query() {
+      return session.query;
+    },
+    setQuery: (next) => {
+      if (sort === 'color' && !next.filter.color) {
+        sort = 'added';
+      }
+      session.setQuery(next);
+    },
+    get scopeFields() {
+      return scopeFields;
+    },
+    get kinds() {
+      return effectiveKinds;
+    },
+    types: BOARDS_TYPES,
+    get type() {
+      return typeChoice;
+    },
+    setType: (id) => setType(id as BoardsType),
+    get rating() {
+      return ratingChoice;
+    },
+    setRating,
+    get tags() {
+      return tagChoices;
+    },
+    get tag() {
+      return tagChoice;
+    },
+    setTag,
+    setColor: applyColor,
+    setFilter,
+    get narrowed() {
+      return narrowed;
+    },
+    clear: () => {
+      clearNarrowing();
+      if (typeChoice === 'link') {
+        setType('all');
+      }
+      if (sort === 'color') {
+        sort = 'added';
+      }
+    },
+    save: () => (dialog = 'save'),
+    get sort() {
+      return sortChoice;
+    },
+    setSort,
+    get thumbnailSize() {
+      return preferences.thumbnailSize;
+    },
+    set thumbnailSize(size) {
+      preferences.thumbnailSize = size;
+    },
+    get showFileNames() {
+      return preferences.showFileNames;
+    },
+    set showFileNames(show) {
+      preferences.showFileNames = show;
+    },
+    get select() {
+      return orderedKeys.length > 0 && session.selection.length === 0 ? startSelecting : undefined;
+    },
+    get countCapped() {
+      return results.countCapped;
+    },
+    get textFallback() {
+      return results.textFallback;
+    },
+  };
   const closeBookmark = () => {
     const key = selectedBookmark ? `bookmark:${selectedBookmark}` : undefined;
     activeBookmark = null;
@@ -909,8 +1078,12 @@
   };
 </script>
 
-<svelte:window onpaste={onPaste} />
+<svelte:window onpaste={onPaste} onkeydown={onKeydown} />
 
+{#snippet headTools()}
+  {#if two}<two.BoardsTools {bar} />{/if}
+  {@render addMenu()}
+{/snippet}
 {#snippet addMenu()}
   <!-- Boards' Add menu (prototype screen 33): upload, save a link, a new collection, Eagle, the extension. -->
   <!-- Prototype ProWorkspace.jsx: Add is the page's one primary action. -->
@@ -946,12 +1119,13 @@
   bind:this={viewElement}
   class="frameleaf fl-items-view"
   class:is-boards={isBoards}
+  class:fl2-boards={!!two}
   data-theme={themeManager.value === AppTheme.Dark ? 'dark' : 'light'}
   aria-label={title}
 >
   <div class="fl-items-main" bind:this={mainElement}>
     <header class="fl-items-heading" class:has-header={!!header}>
-      {#if header}{@render header(narrowed ? results.count : null, isBoards ? addMenu : undefined)}{:else}<div>
+      {#if header}{@render header(narrowed ? results.count : null, isBoards ? headTools : undefined)}{:else}<div>
           {#if isBoards}
             <!-- Phones: the rail is the "Collections and filters" sheet (prototype `.pro-browse`, screen 22). -->
             <button
@@ -967,16 +1141,16 @@
               <Icon icon={mdiChevronDown} size="16" aria-hidden={true} />
             </button>
           {/if}
-          <h1>{title}</h1>
+          <h1>{$headingName(heading)}</h1>
           <!-- Prototype screen 01: the count is the title's subtitle (FL-670). -->
           <p class="fl-items-description" aria-live="polite" data-testid="frameleaf-items-count">
-            {results.count === null ? '' : $t('items_count', { values: { count: results.count } })}
+            {results.count === null || isHome ? '' : $t('items_count', { values: { count: results.count } })}
           </p>
         </div>{/if}
       {#if !(isBoards && header)}
         <div class="fl-items-heading-actions">
           {#if isBoards}
-            {@render addMenu()}
+            {@render headTools()}
           {:else}
             <LibraryLayoutSwitch {session} />
           {/if}
@@ -988,7 +1162,10 @@
     One row under the heading, in the page's gutter (prototype screens 01 and 02): the filters and sort,
     then Filter and the details toggle. The count is in the heading, or the collection header's summary.
   -->
-    {#if isBoards}
+    {#if two}
+      <two.BoardsLabels {bar} />
+      <two.BoardsLibraryUpdating />
+    {:else if isBoards}
       {@render boardsToolbar()}
     {:else}<div class="fl-items-toolbar">
         <ResultsToolbar
@@ -1277,13 +1454,7 @@
           aria-label={$t('frameleaf_library_sort')}
           value={sortChoice}
           disabled={session.query.mode === 'smart'}
-          onchange={(event) => {
-            const chosen = event.currentTarget.value;
-            const next = LIBRARY_ITEM_SORTS.find((value) => value === chosen);
-            if (next) {
-              sort = next;
-            }
-          }}
+          onchange={(event) => setSort(event.currentTarget.value)}
         >
           <option value="added">{$t('frameleaf_boards_sort_added')}</option>
           <option value="name">{$t('frameleaf_boards_sort_name')}</option>
@@ -1304,6 +1475,17 @@
       />{/if}
     <div class="fl-items-panes">
       <div class="fl-items-scroll">
+        {#if two && isHome}
+          <two.BoardsCovers heading={$t('frameleaf_boards_collections')} />
+          <two.BoardsFollowing />
+          {#if results.items.length > 0}
+            <h2 class="fl2-bd-everything">
+              {$t('frameleaf_search2_in_everything')}{#if results.count !== null}<span
+                  >{$t('items_count', { values: { count: results.count } })}</span
+                >{/if}
+            </h2>
+          {/if}
+        {/if}
         {#if failed}<InlineError
             message={$t(request ? 'frameleaf_pro_load_failed' : 'frameleaf_pro_filter_unavailable')}
             onRetry={request ? load : undefined}
@@ -1381,6 +1563,8 @@
             layout={boardsView.layout}
             tileSize={preferences.thumbnailSize}
             showNames={preferences.showFileNames}
+            showStars={!two || (look.isAdvanced && boardsView.stars)}
+            onMenu={two ? openItemMenu : undefined}
             activeKey={inspectorOpen ? (activeAsset ?? (activeBookmark ? `bookmark:${activeBookmark}` : null)) : null}
             onOpen={openInDetails}
             onOpenLarge={openLarge}
@@ -1515,10 +1699,35 @@
         onClose={() => (isBoards ? closeDetails() : (inspectorOpen = false))}
         onTrash={isBoards ? (asset) => trashOne(asset.id) : undefined}
         onChooseColor={chooseColor}
+        {annotate}
+        onAnnotating={() => (annotate = null)}
       />
     </div>
   {/if}
 </section>
+{#if two}
+  <two.BoardsItemMenu
+    bind:at={itemMenu}
+    items={menuItems}
+    selected={selectionKeys.has(menuKey)}
+    collection={bulkContext?.albumId ? collectionName : undefined}
+    mayOrganize={canOrganize && !organizing}
+    owns={ownsSelection && !organizing}
+    onDetails={() => openInDetails(menuKey)}
+    onOpen={() => openLarge({ id: menuKey })}
+    onAnnotate={() => {
+      openInDetails(menuKey);
+      annotate = menuKey;
+    }}
+    onSelect={() => session.select(menuKey)}
+    onAdd={forMenu(() => (dialog = 'album'))}
+    onRemove={forMenu(() => void organize({ albumId: bulkContext!.albumId! }, 'remove'))}
+    onSimilar={applyColor}
+    onScope={(scope) => forMenu(() => void setScope(scope))()}
+    onDownload={forMenu(download)}
+    onTrash={forMenu(() => void trash())}
+  />
+{/if}
 {#if dialog === 'album'}<BulkAlbumDialog
     libraryScope={workspace === 'design' ? LibraryViewScope.Design : undefined}
     bind:open={
@@ -1529,7 +1738,7 @@
         }
       }
     }
-    count={session.selection.length}
+    count={acting.length}
     onSubmit={(payload) => void organize(payload)}
   />{/if}
 {#if dialog === 'tags'}<BulkTagDialog
@@ -1541,7 +1750,7 @@
         }
       }
     }
-    count={session.selection.length}
+    count={acting.length}
     onSubmit={(payload) => void organize(payload)}
   />{/if}
 {#if dialog === 'save'}{#await import('$lib/components/frameleaf/SearchSaveDialog.svelte') then { default: SearchSaveDialog }}<SearchSaveDialog
@@ -1594,7 +1803,7 @@
           }
         }
       }
-      count={session.selection.length}
+      count={acting.length}
       name={album ? collectionName : title}
       {libraryAvailable}
       onDownload={downloadSelection}

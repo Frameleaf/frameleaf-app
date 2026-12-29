@@ -8,7 +8,7 @@
    * "Only the main colour" is a high minimum coverage (`COLOR_MAIN_MIN_WEIGHT`).
    */
   import { ColorTolerance, type ColorFilter as ColorCondition } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import {

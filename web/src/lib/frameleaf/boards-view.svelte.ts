@@ -9,6 +9,17 @@ export type BoardsLayout = 'board' | 'grid';
 
 export const BOARDS_LAYOUT_STORAGE_KEY = 'frameleaf-boards-layout';
 
+/** 2.0's Advanced view: "Show Stars" on the tiles, off until somebody asks for them (FL-2493). */
+export const BOARDS_STARS_STORAGE_KEY = 'frameleaf-boards-stars';
+
+const readStars = () => {
+  try {
+    return browser && localStorage.getItem(BOARDS_STARS_STORAGE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+};
+
 const read = (): BoardsLayout => {
   if (!browser) {
     return 'board';
@@ -22,6 +33,20 @@ const read = (): BoardsLayout => {
 
 class BoardsView {
   #layout = $state<BoardsLayout>(read());
+  #stars = $state(readStars());
+
+  get stars() {
+    return this.#stars;
+  }
+
+  set stars(value: boolean) {
+    this.#stars = value;
+    try {
+      localStorage.setItem(BOARDS_STARS_STORAGE_KEY, value ? 'on' : 'off');
+    } catch {
+      // As for the layout: the choice still holds for this visit.
+    }
+  }
 
   get layout() {
     return this.#layout;

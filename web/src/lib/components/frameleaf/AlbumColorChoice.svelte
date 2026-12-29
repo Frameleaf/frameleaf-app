@@ -2,7 +2,7 @@
   import { ALBUM_COLORS, type AlbumColor } from '$lib/frameleaf/album-tree';
   import { Icon } from '@frameleaf/ui';
   import { mdiCancel, mdiCheck } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * "No colour" and the eight album colours as one radio group (prototype `ColourChoice`). Each

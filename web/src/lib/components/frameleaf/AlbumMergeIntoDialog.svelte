@@ -1,7 +1,8 @@
 <script lang="ts">
   import AlbumDestinationPicker from '$lib/components/frameleaf/AlbumDestinationPicker.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
-  import type { AlbumResponseDto } from '@frameleaf/sdk';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
+  import { LibraryScope, type AlbumResponseDto } from '@frameleaf/sdk';
   import { t } from 'svelte-i18n';
 
   /**
@@ -33,6 +34,15 @@
   /** What actually merges: the chosen albums other than the target. */
   const others = $derived(merging.filter(({ id }) => id !== selected));
   const name = $derived(target?.albumName || $t('unnamed_album'));
+  /** The Boards collections among them, whose items may leave the Library with the merge: 2.0 says so. */
+  const fromBoards = $derived(
+    target ? others.filter(({ libraryScope }) => libraryScope && libraryScope !== LibraryScope.Personal) : [],
+  );
+  $effect(() => {
+    if (fromBoards.length > 0) {
+      void boards2.load();
+    }
+  });
 </script>
 
 <Dialog
@@ -63,6 +73,9 @@
           ? $t('frameleaf_albums_merge_into_note', { values: { count: others.length, name } })
           : $t('frameleaf_albums_merge_into_nothing')}
       </p>
+      {#if boards2.parts}
+        {#each fromBoards as album (album.id)}<boards2.parts.BoardsMergeNote stays={target} goes={album} />{/each}
+      {/if}
     {/if}
     <div class="buttons">
       <button type="button" onclick={() => (open = false)}>{$t('cancel')}</button>

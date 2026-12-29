@@ -38,6 +38,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { locale, t, type Translations } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import EmptyRow from '$lib/components/frameleaf/EmptyRow.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
@@ -585,6 +586,10 @@
       {/if}
     </div>
   </div>
+  {#if boards2.parts}
+    <boards2.parts.BoardsLibrarySwitch target={{ creatorId: creator.id }} name={creator.name} />
+    <boards2.parts.BoardsLibraryUpdating />
+  {/if}
   {#if error && !settings}
     <div class="cr-settings"><InlineError compact message={$t(error)} /></div>
   {/if}
