@@ -4,6 +4,7 @@ import {
   getStudioRestoredVersion,
   type StudioRestoredVersionDto,
 } from '@frameleaf/sdk';
+import { look } from '$lib/frameleaf/look.svelte';
 import { libraryAssetIdsIn, resolveStudioAssets } from '$lib/frameleaf/studio/assets';
 import { parseStudioHandoff } from '$lib/frameleaf/studio/handoff';
 import { authenticate } from '$lib/utils/auth';
@@ -26,6 +27,10 @@ import type { PageLoad } from './$types';
  */
 export const load = (async ({ url }) => {
   await authenticate(url);
+  // The 2.0 page is drawn at once, never the classic one first.
+  if (look.isV2) {
+    await import('$lib/frameleaf/look2-studio.css').catch(() => {});
+  }
 
   const handoff = parseStudioHandoff(url.searchParams);
   const $t = await getFormatter();

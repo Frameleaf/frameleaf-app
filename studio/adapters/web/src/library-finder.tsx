@@ -41,6 +41,9 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useProjectStore } from '@/features/projects/stores/project-store'
 import type { MediaMetadata } from '@/types/storage'
+import { addMediaToFilm, nextFilmIndex } from './storyboard/story-add'
+import { reportStory } from './storyboard/story-report'
+import { useStory } from './storyboard/story-store'
 
 /** How long a typed search waits for the person to stop typing. */
 export const LIBRARY_SEARCH_DEBOUNCE_MS = 300
@@ -358,6 +361,13 @@ export function LibraryFinderPanel({ host, className }: { host: LibraryFinderHos
       setAdding(asset.id)
       try {
         const media = await adopt(asset)
+        if (useStory.getState().on) {
+          // The storyboard's order is the film's, not the playhead's (FL-2495).
+          if (reportStory(await addMediaToFilm(media, asset.name, nextFilmIndex()))) {
+            toast.success(libraryText(strings, 'libraryAdded', { name: asset.name }))
+          }
+          return
+        }
         if (await placeAtPlayhead(media, asset.name)) {
           toast.success(libraryText(strings, 'libraryAdded', { name: asset.name }))
         } else {

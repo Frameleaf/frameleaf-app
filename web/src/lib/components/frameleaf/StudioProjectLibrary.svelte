@@ -706,16 +706,17 @@
               {$t(STUDIO_LIBRARY_SORTS.find((option) => option.id === sort)!.labelKey)}
             {/snippet}
             {#each STUDIO_LIBRARY_SORTS as option (option.id)}
-              <MenuItem checked={option.id === sort} onSelect={() => (sort = option.id)}>{$t(option.labelKey)}</MenuItem>
+              <MenuItem checked={option.id === sort} onSelect={() => (sort = option.id)}>{$t(option.labelKey)}</MenuItem
+              >
             {/each}
           </Menu>
         {:else}
-        <SegmentedControl
-          label={$t('frameleaf_studio_library_sort')}
-          options={STUDIO_LIBRARY_SORTS.map((option) => ({ value: option.id, label: $t(option.labelKey) }))}
-          value={sort}
-          onChange={(next) => (sort = next as StudioLibrarySort)}
-        />
+          <SegmentedControl
+            label={$t('frameleaf_studio_library_sort')}
+            options={STUDIO_LIBRARY_SORTS.map((option) => ({ value: option.id, label: $t(option.labelKey) }))}
+            value={sort}
+            onChange={(next) => (sort = next as StudioLibrarySort)}
+          />
         {/if}
         {#if shelf === 'trashed' && items.length > 0}
           <Button onclick={() => (confirmEmptyOpen = true)}>{$t('frameleaf_studio_library_empty_trash')}</Button>
@@ -792,7 +793,12 @@
     {/if}
   {:else}
     <!-- While a new order or search is on its way the cards dim rather than vanish. -->
-    <ul class="grid" class:stale={loading} class:has-lead={shelf === 'active' && sort !== 'name' && !query.trim() && items.length > 2} aria-busy={loading}>
+    <ul
+      class="grid"
+      class:stale={loading}
+      class:has-lead={shelf === 'active' && sort !== 'name' && !query.trim() && items.length > 2}
+      aria-busy={loading}
+    >
       {#each items as project, index (project.id)}
         {@const poster = posterUrl(project)}
         {@const days = studioDaysUntilPurge(project)}

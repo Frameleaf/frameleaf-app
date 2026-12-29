@@ -28,6 +28,7 @@
   import StudioSendToEditorDialog from '$lib/components/frameleaf/StudioSendToEditorDialog.svelte';
   import StudioHost from '$lib/components/frameleaf/StudioHost.svelte';
   import NavigationBar from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';

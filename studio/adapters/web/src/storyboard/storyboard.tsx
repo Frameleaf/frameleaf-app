@@ -42,7 +42,6 @@ import { useMediaPosterUrls } from '@/features/editor/components/mini-timeline/u
 import { PreviewArea } from '@/features/editor/components/preview-area'
 import { SettingsDialog } from '@/features/editor/components/settings-dialog'
 import { ShortcutsDialog } from '@/features/editor/components/shortcuts-dialog'
-import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
 import { useMaskEditorStore } from '@/features/editor/deps/preview'
 import { requestRestore, restoreAvailable } from '@/features/editor/restore-service'
 import type { StudioLayoutProps } from '@/features/editor/studio-layout'
@@ -60,7 +59,8 @@ import { useSelectionStore } from '@/shared/state/selection'
 import type { TimelineItem } from '@/types/timeline'
 import { Cards } from './cards'
 import { ToolPanel } from './panels'
-import { addMediaToFilm, addTitleOver, nextFilmIndex } from './story-add'
+import { waitForBinMedia } from '../library-finder'
+import { addMediaToFilm, addMusic, addTitleOver, nextFilmIndex } from './story-add'
 import { reorderStoryClip } from './story-edit'
 import { reportStory } from './story-report'
 import { removeChosen, useStoryShortcuts } from './story-shortcuts'
@@ -318,9 +318,13 @@ export function Storyboard({ project }: StudioLayoutProps) {
     async (mediaIds: string[], index: number) => {
       let at = index
       for (const id of mediaIds) {
-        const media = useMediaLibraryStore.getState().mediaById[id]
-        if (!media) continue
         try {
+          // A library picture dragged here is still on its way into the project.
+          const media = await waitForBinMedia(id)
+          if (media.mimeType.startsWith('audio/')) {
+            await addMusic(media, media.fileName)
+            continue
+          }
           if (!reportStory(await addMediaToFilm(media, media.fileName, at))) return
           at += 1
         } catch {

@@ -1078,7 +1078,11 @@
           <IconButton label={$t('undo')} disabled={!history.canUndo} onclick={() => stepHistory('undo')}>
             <Icon icon={mdiUndo} size={ICON_SIZE.md} />
           </IconButton>
-          <IconButton label={$t('redo')} disabled={!history.canRedo} onclick={() => stepHistory('redo')}>
+          <IconButton
+            label={$t('frameleaf_studio_timeline_redo')}
+            disabled={!history.canRedo}
+            onclick={() => stepHistory('redo')}
+          >
             <Icon icon={mdiRedo} size={ICON_SIZE.md} />
           </IconButton>
         </span>
@@ -1378,7 +1382,10 @@
           {#if blocked === 'load' && onReload}
             <Button variant="primary" onclick={onReload}>{$t('frameleaf_studio_retry')}</Button>
           {/if}
-          <Button variant={(blocked === 'load' && onReload) || (blocked === 'narrow' && v2) ? 'quiet' : 'primary'} onclick={onBack}>
+          <Button
+            variant={(blocked === 'load' && onReload) || (blocked === 'narrow' && v2) ? 'quiet' : 'primary'}
+            onclick={onBack}
+          >
             <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />
             {$t('frameleaf_studio_state_back_to_projects')}
           </Button>
