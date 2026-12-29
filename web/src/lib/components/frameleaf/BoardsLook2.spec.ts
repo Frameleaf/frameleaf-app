@@ -101,7 +101,7 @@ const open = (props: Record<string, unknown> = {}) =>
   renderWithTooltips(LibraryItemsView, { title: 'title', query, onQueryChange: vi.fn(), ...props } as never);
 const tile = async (name = 'poster.png') => {
   await screen.findByTestId('boards-grid');
-  return screen.getByTestId('boards-grid').querySelector<HTMLElement>(`[data-asset-id="${name}"]`)!;
+  return screen.getByTestId('boards-grid').querySelector<HTMLElement>(`[data-asset-id="${CSS.escape(name)}"]`)!;
 };
 /** In a browser the menu closes, and Svelte catches up, before the pressed choice runs. */
 const choose = async (role: string, name: string | RegExp) => {
@@ -215,7 +215,7 @@ describe('Boards in Frameleaf 2.0', () => {
       expect(in2.every((words) => words.has('frameleaf_search_remove_filter'))).toBe(true);
     }
     for (const words of in2) {
-      expect([...today].filter((key) => !words.has(key) && !(key in ELSEWHERE)).sort()).toEqual([]);
+      expect([...today].filter((key) => !words.has(key) && !Object.hasOwn(ELSEWHERE, key)).sort()).toEqual([]);
     }
   });
 

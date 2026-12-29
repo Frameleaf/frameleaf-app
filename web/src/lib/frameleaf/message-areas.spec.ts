@@ -67,7 +67,8 @@ describe('messages split by area (FL-1797)', () => {
   });
 
   it('sends the words only the chunk of 2.0’s Boards names with the area, though the sidebar can load it (FL-2493)', () => {
-    for (const key of Object.keys(en).filter((key) => key.startsWith('frameleaf_boards2_'))) {
+    const keys = Object.keys(en).filter((key) => key.startsWith('frameleaf_boards2_'));
+    for (const key of keys) {
       expect(areaOf[key], key).toBe('boards');
     }
     const loader = readFileSync('src/lib/frameleaf/boards2.svelte.ts', 'utf8');

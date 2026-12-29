@@ -25,14 +25,15 @@
   const list = $derived(
     records.filter((album) => (album.parentId && ids.has(album.parentId) ? album.parentId : null) === parentId),
   );
-  const inside = $derived(
-    records.reduce((counts, { parentId }) => {
+  const inside = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const { parentId } of records) {
       if (parentId) {
         counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
       }
-      return counts;
-    }, new Map<string, number>()),
-  );
+    }
+    return counts;
+  });
 
   const PAGE = 60;
   let shown = $state(PAGE);

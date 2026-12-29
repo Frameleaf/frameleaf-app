@@ -830,12 +830,12 @@ describe('LibraryRail in Boards', () => {
       creatorsStore.reset();
       const [today, everyday, advanced] = said;
       expect(today.size).toBeGreaterThan(8);
-      const kinds = ['all items', 'images', 'videos', 'links'];
+      const kinds = new Set(['all items', 'images', 'videos', 'links']);
       // Everyday has the kinds in Filter.
-      expect([...today].filter((text) => !everyday.has(text) && !(text in ELSEWHERE) && !kinds.includes(text))).toEqual(
-        [],
-      );
-      expect([...today].filter((text) => !advanced.has(text) && !(text in ELSEWHERE))).toEqual([]);
+      expect(
+        [...today].filter((text) => !everyday.has(text) && !Object.hasOwn(ELSEWHERE, text) && !kinds.has(text)),
+      ).toEqual([]);
+      expect([...today].filter((text) => !advanced.has(text) && !Object.hasOwn(ELSEWHERE, text))).toEqual([]);
     },
   );
 

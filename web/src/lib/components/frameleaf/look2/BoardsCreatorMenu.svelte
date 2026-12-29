@@ -27,7 +27,7 @@
       return;
     }
     const asked = holder.dataset.creatorMenu ?? '';
-    if (asked && !creatorsStore.creators.some((item) => item.id === asked)) {
+    if (asked && creatorsStore.creators.every((item) => item.id !== asked)) {
       return;
     }
     event.preventDefault();
