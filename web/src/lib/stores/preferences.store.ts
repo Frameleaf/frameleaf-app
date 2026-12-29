@@ -19,6 +19,9 @@ export interface MapSettings {
   onlyFavorites: boolean;
   showAssetPanel: boolean;
   loadAllItems: boolean;
+  /** Frameleaf 2.0 only (FL-2489): the outlines of parks, and pins for attractions close by. On unless turned off. */
+  hideOutlines?: boolean;
+  hideNearby?: boolean;
 }
 
 export interface AlbumViewSettings {

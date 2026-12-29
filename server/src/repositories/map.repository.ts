@@ -28,6 +28,7 @@ import {
   getPlace,
   getPlaceHighlights,
   getThenAndNow,
+  getTowns,
 } from 'src/repositories/internal/place-queries.js';
 import {
   LandmarkPassState,
@@ -819,6 +820,11 @@ export class MapRepository {
   @GenerateSql({ params: [DummyValue.UUID, {}, { city: DummyValue.STRING, country: DummyValue.STRING }] })
   getPlace(ownerId: string, options: HiddenContentQueryOptions, scope: PlaceScope, parts?: PlaceParts) {
     return getPlace(this.db, ownerId, options, scope, parts);
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, {}] })
+  getTowns(ownerId: string, options: HiddenContentQueryOptions) {
+    return getTowns(this.db, ownerId, options);
   }
 
   @GenerateSql({ params: ['Q1'] })

@@ -12,6 +12,7 @@ import {
   MapPlaceResponseDto,
   MapThenAndNowDto,
   MapThenAndNowResponseDto,
+  MapTownResponseDto,
 } from 'src/dtos/map-place.dto.js';
 import {
   MapClusterDto,
@@ -111,12 +112,24 @@ export class MapController {
     return this.mapService.getHighlights(auth);
   }
 
+  @Get('towns')
+  @Authenticated({ permission: Permission.MapRead })
+  @Endpoint({
+    summary: 'Retrieve towns and communities',
+    description:
+      'Retrieve every town the caller has photos in, and every community inside one, with how many photos and videos, a cover and when the last was taken. Most photographed first.',
+    history: new HistoryBuilder().added('v3.5.0'),
+  })
+  getMapTowns(@Auth() auth: AuthDto): Promise<MapTownResponseDto[]> {
+    return this.mapService.getTowns(auth);
+  }
+
   @Get('place')
   @Authenticated({ permission: Permission.MapRead })
   @Endpoint({
     summary: 'Retrieve one place',
     description:
-      'Retrieve what one attraction, town or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.',
+      'Retrieve what one attraction, town, community or named place holds: visits by date, who was there, the towns and attractions inside it, and how high it goes. An API key needs person.read for people, asset.read for businesses (each list is empty without it) and user.read for a named place, which is not found without it.',
     history: new HistoryBuilder().added('v3.5.0'),
   })
   getMapPlace(@Auth() auth: AuthDto, @Query() query: MapPlaceDto): Promise<MapPlaceResponseDto> {

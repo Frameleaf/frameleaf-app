@@ -92,7 +92,8 @@ const rawRoutes = {
 
   // explore & places
   explore: () => '/explore',
-  places: () => '/places',
+  /** `place` opens one place's own page (Frameleaf 2.0). */
+  places: (params?: { place?: string }) => `/places${asQueryString(params)}`,
 
   // frame mode (FL-848)
   frame: () => '/frame',
