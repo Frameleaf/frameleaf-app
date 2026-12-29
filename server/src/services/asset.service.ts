@@ -38,6 +38,7 @@ import {
   AssetMetadataBulkUpsertDto,
   AssetMetadataResponseDto,
   AssetMetadataUpsertDto,
+  AssetNoteDto,
   AssetStatsDto,
   UpdateAssetDto,
   isReservedMetadataKey,
@@ -1415,6 +1416,17 @@ export class AssetService extends BaseService {
     await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.SidecarWrite, data: { id } })));
   }
 
+  /** FL-2490: the owner's private note. Update access is the owner's alone, and needs the PIN for a Locked item. */
+  async getNote(auth: AuthDto, id: string): Promise<AssetNoteDto> {
+    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
+    return { note: await this.assetRepository.getNote(id) };
+  }
+
+  async updateNote(auth: AuthDto, id: string, { note }: AssetNoteDto): Promise<void> {
+    await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
+    await this.assetRepository.setNote(id, note);
+  }
+
   async copy(auth: AuthDto, dto: AssetCopyDto): Promise<void> {
     const {
       sourceId,
@@ -1454,6 +1466,7 @@ export class AssetService extends BaseService {
     if (sidecar) {
       await this.copySidecar({ sourceAsset: source, targetAsset: target });
     }
+    await this.assetRepository.carryNotes([sourceId], [targetId]);
   }
 
   private async copyStack(

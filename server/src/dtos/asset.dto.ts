@@ -213,6 +213,13 @@ export const AssetIdsSchema = z
   })
   .meta({ id: 'AssetIdsDto' });
 
+const AssetNoteSchema = z
+  .object({
+    // the web's field stops at 20,000; several merged notes may be longer, and must still be possible to edit
+    note: z.string().max(100_000).describe('The note; empty when there is none, or to remove it'),
+  })
+  .meta({ id: 'AssetNoteDto' });
+
 const AssetCopySchema = z
   .object({
     sourceId: z.uuidv4().describe('Source asset ID'),
@@ -492,6 +499,7 @@ export class AssetMetadataBulkUpsertDto extends createZodDto(AssetMetadataBulkUp
 export class AssetMetadataBulkDeleteDto extends createZodDto(AssetMetadataBulkDeleteSchema) {}
 export class AssetMetadataResponseDto extends createZodDto(AssetMetadataResponseSchema) {}
 export class AssetMetadataBulkResponseDto extends createZodDto(AssetMetadataBulkResponseSchema) {}
+export class AssetNoteDto extends createZodDto(AssetNoteSchema) {}
 export class AssetCopyDto extends createZodDto(AssetCopySchema) {}
 export class AssetDownloadOriginalDto extends createZodDto(AssetDownloadOriginalSchema) {}
 export class AssetInfoBatchDto extends createZodDto(AssetInfoBatchSchema) {}

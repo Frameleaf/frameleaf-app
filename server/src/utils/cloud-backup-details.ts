@@ -38,6 +38,8 @@ export type DetailChanges = {
     latitude?: number;
     longitude?: number;
   };
+  /** FL-2490: the owner's private note. A backup without one never removes the note an item has. */
+  note?: string;
   clearLocation?: true;
   /** Tags to add (fill), or every tag the item should have (replace). */
   tags?: { values: string[]; exact: boolean };
@@ -83,6 +85,9 @@ export const detailChanges = (
   }
   if (replace ? current.description !== backup.description : !current.description && !!backup.description) {
     exif.description = backup.description;
+  }
+  if (backup.note && (replace ? current.note !== backup.note : !current.note)) {
+    changes.note = backup.note;
   }
   if (replace ? current.rating !== backup.rating : current.rating === null && backup.rating !== null) {
     exif.rating = backup.rating;

@@ -605,6 +605,8 @@ export class DuplicateService extends BaseService {
     }
 
     if (trashAssetIds.length > 0) {
+      // whichever copies stay, a note on one that goes is not lost with it
+      await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds);
       const { trash } = await this.getConfig({ withCache: true });
       const forceDelete = !trash.enabled;
       const now = new Date();

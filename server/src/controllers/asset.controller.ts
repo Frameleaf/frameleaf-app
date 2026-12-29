@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -38,6 +39,7 @@ import {
   AssetMetadataResponseDto,
   AssetMetadataRouteParams,
   AssetMetadataUpsertDto,
+  AssetNoteDto,
   AssetStatsDto,
   AssetStatsResponseDto,
   UpdateAssetDto,
@@ -445,6 +447,31 @@ export class AssetController {
   @Endpoint({ summary: 'Get original and sidecar metadata', history: new HistoryBuilder().added('v3') })
   getAssetAllMetadata(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetAllMetadataResponseDto> {
     return this.assetService.getAllMetadata(auth, params.id);
+  }
+
+  @Get(':id/note')
+  @Header('Cache-Control', 'private, no-store')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Read your private note on an asset',
+    description:
+      'Only the owner of the asset can read its note. It is never part of any other answer, and never written into the file or its sidecar.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  getAssetNote(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<AssetNoteDto> {
+    return this.assetService.getNote(auth, params.id);
+  }
+
+  @Put(':id/note')
+  @Authenticated({ permission: Permission.AssetUpdate })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Endpoint({
+    summary: 'Write your private note on an asset',
+    description: 'Only the owner of the asset can write its note. An empty note removes it.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  updateAssetNote(@Auth() auth: AuthDto, @Param() params: UUIDParamDto, @Body() payload: AssetNoteDto): Promise<void> {
+    return this.assetService.updateNote(auth, params.id, payload);
   }
 
   @Get(':id/metadata')

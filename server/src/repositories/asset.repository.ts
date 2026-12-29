@@ -23,6 +23,7 @@ import type { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import type { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import type { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import type { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
+import type { NoteTables } from 'src/schema/tables/asset-note.table.js';
 import type { AssetTable } from 'src/schema/tables/asset.table.js';
 import type { FontFacts } from 'src/utils/font-file.js';
 import type { HiddenContentFilter, HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
@@ -1111,6 +1112,57 @@ export class AssetRepository {
   @GenerateSql()
   getFileSamples() {
     return this.db.selectFrom('asset_file').select(['assetId', 'path']).limit(sql.lit(3)).execute();
+  }
+
+  /** FL-2490: the owner's private note, or ''. The caller has checked that the reader is the owner. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async getNote(id: string): Promise<string> {
+    const row = await this.db
+      .withTables<NoteTables>()
+      .selectFrom('asset_note')
+      .select('note')
+      .where('assetId', '=', asUuid(id))
+      .executeTakeFirst();
+    return row?.note ?? '';
+  }
+
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
+  async setNote(id: string, note: string): Promise<void> {
+    const db = this.db.withTables<NoteTables>();
+    if (!note.trim()) {
+      await db.deleteFrom('asset_note').where('assetId', '=', asUuid(id)).execute();
+      return;
+    }
+    await db
+      .insertInto('asset_note')
+      .values({ assetId: id, note })
+      .onConflict((oc) => oc.column('assetId').doUpdateSet({ note }))
+      .execute();
+  }
+
+  /** Adds the notes of `fromIds` below those of `toIds`, each once. All of them belong to one owner. */
+  @GenerateSql({ params: [[DummyValue.UUID], [DummyValue.UUID]] })
+  async carryNotes(fromIds: string[], toIds: string[]): Promise<void> {
+    const rows = await this.db
+      .withTables<NoteTables>()
+      .selectFrom('asset_note')
+      .selectAll()
+      .where('assetId', '=', anyUuid([...fromIds, ...toIds]))
+      .execute();
+    const notes = new Map(rows.map(({ assetId, note }) => [assetId, note]));
+    for (const id of toIds) {
+      const own = notes.get(id) ?? '';
+      let merged = own;
+      for (const fromId of fromIds) {
+        const note = notes.get(fromId);
+        if (note && !`\n\n${merged}\n\n`.includes(`\n\n${note}\n\n`)) {
+          merged = merged ? `${merged}\n\n${note}` : note;
+        }
+      }
+      if (merged !== own) {
+        await this.setNote(id, merged);
+      }
+    }
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

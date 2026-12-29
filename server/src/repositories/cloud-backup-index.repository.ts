@@ -3,6 +3,7 @@ import { Kysely, Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { IntegrityRepository } from 'src/repositories/integrity.repository.js';
+import type { NoteTables } from 'src/schema/tables/asset-note.table.js';
 import type { SystemMetadata } from 'src/types.js';
 import type { OwnerBackupState } from 'src/utils/cloud-backup-owner.js';
 import type {
@@ -964,8 +965,10 @@ export class CloudBackupIndexRepository {
     }
     const [assets, tags, albums, faces, edits] = await Promise.all([
       this.db
+        .withTables<NoteTables>()
         .selectFrom('asset')
         .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+        .leftJoin('asset_note', 'asset_note.assetId', 'asset.id')
         .leftJoin('stack', 'stack.id', 'asset.stackId')
         .select([
           'asset.id',
@@ -983,6 +986,7 @@ export class CloudBackupIndexRepository {
           'stack.primaryAssetId',
           'asset_exif.rating',
           'asset_exif.description',
+          'asset_note.note',
           'asset_exif.dateTimeOriginal',
           'asset_exif.timeZone',
           'asset_exif.latitude',
@@ -1074,6 +1078,7 @@ export class CloudBackupIndexRepository {
             }) as CloudBackupAssetDetails['visibility'],
             rating: asset.rating ?? null,
             description: asset.description ?? '',
+            ...(asset.note && { note: asset.note }),
             dateTimeOriginal: iso(asset.dateTimeOriginal),
             timeZone: asset.timeZone ?? null,
             latitude: asset.latitude ?? null,

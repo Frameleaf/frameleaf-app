@@ -310,7 +310,7 @@ export class CloudBackupDetailsService extends BaseService {
         if (stack && stack.ownerId !== context.ownerId) throw new Error('Owner restore stack unavailable');
       }
     }
-    const { isFavorite, visibility, exif, clearLocation, tags, albums, faces, stack, edits } = changes;
+    const { isFavorite, visibility, exif, note, clearLocation, tags, albums, faces, stack, edits } = changes;
 
     if (visibility === 'locked') {
       await repositories.asset.lock([assetId], AssetLockReason.Marked, ownerId);
@@ -325,6 +325,10 @@ export class CloudBackupDetailsService extends BaseService {
         ...(visibility && visibility !== 'locked' && { visibility: visibility as AssetVisibility }),
         ...(stackId && { stackId }),
       });
+    }
+
+    if (note) {
+      await repositories.asset.setNote(assetId, note);
     }
 
     let sidecar = false;
