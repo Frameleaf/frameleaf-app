@@ -140,6 +140,7 @@ export async function restoreDuplicateUndoMetadata(
         exif.description = was.description;
         fields.push(AssetOriginField.Description);
       }
+      if (left.note && was.note?.hash !== left.note.hash) await assets.restoreNote(id, was.note ?? null, left.note);
       const moved =
         now.latitude === left.latitude &&
         now.longitude === left.longitude &&

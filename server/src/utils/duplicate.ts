@@ -164,3 +164,7 @@ export const suggestDuplicateKeepAssetIds = (
   const selected = suggestDuplicate(assets, options);
   return selected ? [selected.id] : [];
 };
+
+/** Why a copy's details are not merged or copied (FL-2490). */
+export const LOCKED_NOTE_REASON = 'A Locked copy has a private note';
+export const LOCKED_NOTE_REASON_KEY = 'frameleaf_bulk_reason_group_locked_note';

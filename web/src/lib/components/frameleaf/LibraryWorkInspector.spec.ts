@@ -663,6 +663,26 @@ describe('LibraryWorkInspector', () => {
       expect(screen.getByRole('heading', { name: 'frameleaf_look_name_people_pets' })).toBeInTheDocument();
     });
 
+    it.each([
+      { view: LookView.Advanced, ownerId: 'owner', shown: true },
+      { view: LookView.Everyday, ownerId: 'owner', shown: false },
+      { view: LookView.Advanced, ownerId: 'partner', shown: false },
+    ])('reads the private note in $view for an item of $ownerId: $shown', async ({ view, ownerId, shown }) => {
+      const look = { design: LookDesign.V2, view, used: [] } as unknown as LookResponse;
+      authManager.setPreferences({ ...preferencesFactory.build(), look });
+      const asset = timelineAssetFactory.build({ ownerId });
+      sdkMock.getAssetInfo.mockResolvedValue(detailOf(asset.id, { ownerId }));
+      sdkMock.getAssetNote.mockResolvedValue({ note: 'Only mine' });
+      render(LibraryWorkInspector, { asset, onOpen: vi.fn(), onClose: vi.fn() });
+      await screen.findByText('frameleaf_info2_file_camera');
+      if (shown) {
+        expect(await screen.findByDisplayValue('Only mine')).toBeInTheDocument();
+        await fireEvent.click(screen.getByRole('tab', { name: 'frameleaf_look_name_people_pets' }));
+      }
+      expect(screen.queryByDisplayValue('Only mine')).toBeNull();
+      expect(sdkMock.getAssetNote).toHaveBeenCalledTimes(shown ? 1 : 0);
+    });
+
     it('opens the item with the face tagger to add a person', async () => {
       const asset = timelineAssetFactory.build({ ownerId: 'owner' });
       sdkMock.getAssetInfo.mockResolvedValue(detailOf(asset.id, { ownerId: 'owner' }));

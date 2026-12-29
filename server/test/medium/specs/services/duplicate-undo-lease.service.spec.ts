@@ -287,6 +287,32 @@ describe('recorded duplicate Undo lease', () => {
     await f.worker.onShutdown();
   });
 
+  it.each([
+    { was: 'Print this', now: 'Print this\n\nAsk Nora 🚤', undone: 'Print this' },
+    { was: '', now: 'Ask Nora', undone: '' },
+    { was: 'Print this', now: 'Print this', undone: 'Print this' },
+    { was: 'Print this', now: 'Print this\n\nAsk Nora', later: 'Asked her', undone: 'Asked her' },
+  ])(
+    'takes what the merge added off the private note again: $now, then $later',
+    async ({ was, now, later, undone }) => {
+      const f = await fixture(true);
+      const [keeper] = f.members;
+      const assets = f.ctx.get(AssetRepository);
+      const mark = async (note: string) => {
+        await assets.setNote(keeper, note);
+        return Object.fromEntries(await f.decisions.getKeeperStates([keeper]));
+      };
+      const state = { before: await mark(was), after: await mark(now) };
+      expect(JSON.stringify(state)).not.toMatch(/Print|Nora/);
+      await db.updateTable('duplicate_decision').set({ state }).where('id', '=', f.recorded.id).execute();
+      if (later) {
+        await assets.setNote(keeper, later);
+      }
+      await f.restore();
+      await expect(assets.getNote(keeper)).resolves.toBe(undone);
+    },
+  );
+
   it('atomically restores keeper motion, EXIF, visibility, albums and tags while preserving newer edits', async () => {
     const f = await fixture(true),
       keeper = f.members[0];
