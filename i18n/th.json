@@ -13602,6 +13602,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "ตรวจสอบว่าถึงกำหนดยืนยันข้อมูลสำรอง Frameleaf Cloud หรือไม่",
   "frameleaf_jobs_name_cloud_ml_description_batch": "อธิบายรูปภาพด้วย Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "เตรียมการค้นหาอัจฉริยะและค้นหาใบหน้าด้วย Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "อ่านรายละเอียดที่ขาดหายไปจากไฟล์รูปภาพ",
   "frameleaf_jobs_name_database_backup": "สำรองข้อมูลฐานข้อมูล",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "ดำเนินการล้างรายการซ้ำให้เสร็จสิ้น",
   "frameleaf_jobs_name_facial_recognition": "จดจำใบหน้า",

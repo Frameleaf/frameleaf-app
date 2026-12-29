@@ -13602,6 +13602,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Frameleaf Cloud బ్యాకప్ ధృవీకరణ సమయం అయిందో లేదో తనిఖీ చేయండి",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Frameleaf Cloudతో ఫోటోలను వివరించండి",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Frameleaf Cloudతో స్మార్ట్ శోధనను సిద్ధం చేయండి మరియు ముఖాలను కనుగొనండి",
+  "frameleaf_jobs_name_content_credentials_backfill": "ఫోటో ఫైళ్ల నుండి లేని వివరాలను చదవండి",
   "frameleaf_jobs_name_database_backup": "డేటాబేస్‌ను బ్యాకప్ చేయండి",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "నకిలీల శుభ్రతను పూర్తి చేయండి",
   "frameleaf_jobs_name_facial_recognition": "ముఖాన్ని గుర్తించండి",

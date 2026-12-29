@@ -13,6 +13,9 @@ import type { AssetRepository } from 'src/repositories/asset.repository.js';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { JobOf, SystemMetadata } from 'src/types.js';
 import {
+  CAMERA_DETAILS_PAUSED_DELAY_MS,
+  CAMERA_DETAILS_PAUSE_MS,
+  CAMERA_DETAILS_SLICE,
   COMMUNITY_MATCH_SLICE,
   CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS,
   CONTENT_CREDENTIALS_BACKFILL_SLICE,
@@ -56,6 +59,11 @@ import { APPLE_GAIN_MAP_UNREAD, processingSetAsideOverride } from 'src/queue/pro
 import { SharpResourceLimitError } from 'src/queue/sharp-protocol.js';
 import { assertPublicationSource, lockLivePhotoPairing } from 'src/queue/transaction.js';
 import { ContentCredentialRepository } from 'src/repositories/content-credential.repository.js';
+import {
+  CAMERA_DETAILS_TRIES,
+  type CameraDetailsCandidate,
+  type CameraDetailsRead,
+} from 'src/repositories/internal/camera-details.js';
 import { ReverseGeocodeResult } from 'src/repositories/map.repository.js';
 import { ImmichTags, SidecarTags } from 'src/repositories/metadata.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -65,7 +73,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { getAssetFiles } from 'src/utils/asset.util.js';
 import { AUTO_STACK_VERSION } from 'src/utils/auto-stack.js';
 import { resolveCameraIdentification } from 'src/utils/camera-identification.js';
-import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, captureDetails } from 'src/utils/capture-details.js';
+import { PHOTOGRAPHY_INTAKE_CREDITS_KEY, SAME_POSITION_DEGREES, captureDetails } from 'src/utils/capture-details.js';
 import {
   CONTENT_CREDENTIALS_READ_VERSION,
   contentCredentialsMimeType,
@@ -77,13 +85,14 @@ import { isFireworksPng } from 'src/utils/design-preview.js';
 import { DJI_SRT_READ_BYTES, getDjiSrtCandidates, parseDjiSrtLocation } from 'src/utils/dji-srt.js';
 import { executionSignal } from 'src/utils/execution-signal.js';
 import { boxIou, fractionBox, normalizedBox } from 'src/utils/face-anchor.js';
-import { rewriteThroughPlainCopy, withPlainCopy } from 'src/utils/locked-read.js';
+import { isLockedPath, rewriteThroughPlainCopy, withPlainCopy } from 'src/utils/locked-read.js';
 import { isLockedRow } from 'src/utils/locked.js';
 import { isUndecodableError } from 'src/utils/media-decode.js';
 import { isPathWithin } from 'src/utils/media-health-roots.js';
 import { detectMediaKinds } from 'src/utils/media-kinds.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { isFaceImportEnabled } from 'src/utils/misc.js';
+import { nightWork } from 'src/utils/night-work.js';
 import { isHeavyWorkWindow, nextOvernightStart } from 'src/utils/overnight.js';
 import { photoGpsAccuracy } from 'src/utils/photo-locations.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -129,6 +138,8 @@ const FLIP_Y_ORIENTATIONS = new Set<number>([
 
 const RECOGNIZED_IMAGE_INSPECTION_ERRORS = new Set(['CORRUPT_IMAGE', 'INVALID_GAIN_MAP', 'UNSUPPORTED_IMAGE_CODEC']);
 const SIDECAR_TAG_FIELDS = ['TagsList', 'HierarchicalSubject', 'Subject', 'Keywords'] as const;
+/** What belongs to the position it was recorded at, and is wrong once the photo is moved. */
+const MOVED_WITH_POSITION = ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'] as const;
 const EXIF_TIMEZONE_FIELDS = ['zone', 'tz', 'tzSource'] as const;
 
 const HEIF_ROTATION_TO_ORIENTATION: Readonly<Record<number, ExifOrientation>> = {
@@ -309,6 +320,7 @@ export class MetadataService extends BaseService {
 
       await this.queuePlaceNameBackfill();
       await this.queueContentCredentialsBackfill();
+      await this.queueCameraDetails();
 
       this.logger.log('Initialized local reverse geocoder');
     } catch (error: Error | any) {
@@ -384,7 +396,7 @@ export class MetadataService extends BaseService {
    * Returns milliseconds until the next overnight window when quiet hours hold low-priority backfill
    * work, `-1` when no schedule exists, or `null` when backfill may execute immediately.
    */
-  private async contentCredentialsQuietHoursDelayMs(): Promise<number | null> {
+  private async quietHoursDelayMs(): Promise<number | null> {
     const config = await this.getConfig({ withCache: true });
     const quietHours =
       config.nightlyTasks.quietHours && this.configRepository.getEnv().environment !== FrameleafEnvironment.Testing;
@@ -408,7 +420,13 @@ export class MetadataService extends BaseService {
    * honouring quiet hours before every candidate and keeping unreadable/offline files for nightly retry.
    */
   @OnJob({ name: JobName.ContentCredentialsBackfill, queue: QueueName.BackgroundTask })
-  async handleContentCredentialsBackfill(): Promise<JobStatus> {
+  async handleContentCredentialsBackfill({
+    cameraDetails,
+  }: JobOf<JobName.ContentCredentialsBackfill> = {}): Promise<JobStatus> {
+    if (cameraDetails) {
+      // FL-2502: the same kind of work, so it shares the job: a job name of its own needs a schema catalog change
+      return this.fillCameraDetails();
+    }
     const repository = this.contentCredentialRepository;
     if (!repository) {
       return JobStatus.Skipped;
@@ -433,7 +451,7 @@ export class MetadataService extends BaseService {
 
     const pausedForQuietHours = async (): Promise<boolean> => {
       jobSignal()?.throwIfAborted();
-      const delay = await this.contentCredentialsQuietHoursDelayMs();
+      const delay = await this.quietHoursDelayMs();
       if (delay === null) {
         return false;
       }
@@ -532,6 +550,137 @@ export class MetadataService extends BaseService {
       }
 
       await sleep(CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS);
+    }
+  }
+
+  private async queueCameraDetails(delay?: number): Promise<void> {
+    const pass = await this.assetJobRepository.getCameraDetailsPass();
+    if (pass?.done && !(await this.assetJobRepository.hasCameraDetailsRetries(pass.since))) {
+      return;
+    }
+    await this.jobRepository.queue({
+      name: JobName.ContentCredentialsBackfill,
+      data: { cameraDetails: true, ...(delay && { delay }) },
+    });
+  }
+
+  @OnEvent({ name: 'NightlyDatabaseCleanup', workers: [FrameleafWorker.Microservices] })
+  async onNightlyCameraDetails(): Promise<void> {
+    // not part of the night's tidy-up, which waits for the work it started
+    await nightWork.exit(() => this.queueCameraDetails());
+  }
+
+  /** How long the pass must wait before it reads another file (-1: until it is asked for again), or null to go on. */
+  private async cameraDetailsDelayMs(): Promise<number | null> {
+    const quietHours = await this.quietHoursDelayMs();
+    if (quietHours !== null) {
+      return quietHours;
+    }
+    // the queue this runs in cannot be paused; reading metadata can, by itself or with everything else
+    return (await this.jobRepository.isPaused(QueueName.MetadataExtraction)) ? CAMERA_DETAILS_PAUSED_DELAY_MS : null;
+  }
+
+  private async deferCameraDetails(delay: number): Promise<JobStatus> {
+    if (delay > 0) {
+      await this.queueCameraDetails(delay);
+    }
+    return JobStatus.Skipped;
+  }
+
+  /**
+   * FL-2502: before 1.4.14 the scan of an uploaded photo left altitude, direction and fourteen camera details out of
+   * its row. This reads those files once more, one at a time in quiet hours, and writes only what is missing. A photo
+   * is behind the cursor once it was looked at, whether its file had details or not; only a file that could not be
+   * read is tried again, on a later night.
+   */
+  private async fillCameraDetails(): Promise<JobStatus> {
+    const { since, ...pass } =
+      (await this.assetJobRepository.getCameraDetailsPass()) ??
+      (await this.assetJobRepository.startCameraDetailsPass());
+    let retries = pass.done;
+    let afterId = pass.done ? null : pass.afterId;
+
+    for (;;) {
+      let delay = await this.cameraDetailsDelayMs();
+      if (delay !== null) {
+        return this.deferCameraDetails(delay);
+      }
+      const slice = await this.assetJobRepository.getCameraDetailsSlice({
+        since,
+        afterId,
+        retries,
+        limit: CAMERA_DETAILS_SLICE,
+      });
+      const reads: CameraDetailsRead[] = [];
+      for (const candidate of slice) {
+        jobSignal()?.throwIfAborted();
+        delay = await this.cameraDetailsDelayMs();
+        if (delay !== null) {
+          break;
+        }
+        reads.push(await this.readCameraDetails(candidate));
+        afterId = candidate.id;
+        advanceJobProgress(1);
+      }
+      // a stopped job may not write any longer; the next one reads this slice once more
+      jobSignal()?.throwIfAborted();
+      const isLast = reads.length === slice.length && slice.length < CAMERA_DETAILS_SLICE;
+      await this.assetJobRepository.saveCameraDetails(reads, retries ? undefined : { afterId, done: isLast });
+
+      if (delay !== null) {
+        return this.deferCameraDetails(delay);
+      }
+      if (slice.length < CAMERA_DETAILS_SLICE) {
+        if (retries) {
+          return JobStatus.Success;
+        }
+        retries = true;
+        afterId = null;
+        continue;
+      }
+      await sleep(CAMERA_DETAILS_PAUSE_MS);
+    }
+  }
+
+  /** What the scan would keep, except for a video's details that are only in the tracks it recorded along the way. */
+  private async readCameraDetails(candidate: CameraDetailsCandidate): Promise<CameraDetailsRead> {
+    const { originalPath, sidecarPath, attempts, isAway } = candidate;
+    // an encrypted Locked file is not opened for this: it is read when it has left Locked
+    if (isAway || (await isLockedPath(originalPath)) || (sidecarPath && (await isLockedPath(sidecarPath)))) {
+      return { ...candidate, result: 'away' };
+    }
+    try {
+      const fileTags = await this.metadataRepository.readTags(originalPath, { embeddedTracks: false });
+      // what a sidecar says goes before the file, so one that cannot be read holds the photo back, but not for ever
+      const isLastTry = attempts >= CAMERA_DETAILS_TRIES - 1;
+      const sidecarTags = sidecarPath
+        ? await this.metadataRepository.readTags(sidecarPath).catch((error) => {
+            if (isLastTry) {
+              return null;
+            }
+            throw error;
+          })
+        : null;
+      this.dropMovedAltitude(fileTags, sidecarTags);
+      // Before FL-2502 a photo moved here kept the altitude of its old place in a sidecar from other software. So the
+      // sidecar's is used only where the file has no position, or the same one. That leaves two things: a photo that
+      // other software placed elsewhere than its file says goes without, and where the file has no position, an old
+      // altitude beside a moved one cannot be told from a good one and is kept.
+      if (sidecarTags && this.hasGeo(fileTags)) {
+        this.dropMovedAltitude(sidecarTags, fileTags);
+      }
+      const tags = { ...fileTags, ...sidecarTags } as ImmichTags;
+      return {
+        ...candidate,
+        result: 'read',
+        details: captureDetails(tags as Record<string, unknown>),
+        position: this.hasGeo(tags)
+          ? { latitude: Number(tags.GPSLatitude), longitude: Number(tags.GPSLongitude) }
+          : null,
+      };
+    } catch {
+      const isThere = await this.storageRepository.checkFileExists(originalPath, constants.R_OK);
+      return { ...candidate, result: isThere ? 'unreadable' : 'away' };
     }
   }
 
@@ -962,6 +1111,7 @@ export class MetadataService extends BaseService {
       const keepsSize =
         current.isEdited || ((await this.assetRepository.getSavedDevelops([asset.id]))?.length ?? 0) > 0;
 
+      let isOutdated = false;
       const tasks: Array<() => Promise<unknown>> = [
         () =>
           this.assetRepository.update({
@@ -977,7 +1127,7 @@ export class MetadataService extends BaseService {
             height: editedSize?.height ?? (!keepsSize || current.height === null ? assetHeight : undefined),
           }),
         async () => {
-          await this.assetRepository.upsertExif({
+          const isWritten = await this.assetRepository.upsertExif({
             exif: exifData,
             cameraEvidence: cameraLocked ? undefined : cameraEvidence,
             audio: audioData,
@@ -987,6 +1137,10 @@ export class MetadataService extends BaseService {
             // FL-202: atomic revision guard prevents stale reads from clobbering concurrent edits.
             expectedUpdateId: previous?.updateId ?? null,
           });
+          if (isWritten === false) {
+            isOutdated = true;
+            return;
+          }
           await this.applyTagList(asset, previous?.tags ?? []);
         },
       ];
@@ -1001,6 +1155,12 @@ export class MetadataService extends BaseService {
       }
 
       await Promise.all(tasks.map((task) => task()));
+      if (isOutdated) {
+        // FL-2502: nothing of this scan was kept, so it is not recorded either; the queue tries it once more, and a
+        // photo that was changed during that scan as well is a failed one. The end of this message keeps the photo
+        // from being counted as damaged (see `recordProcessingFailure`).
+        throw new Error('The details of this photo or its source changed before publication');
+      }
 
       if (exifData.livePhotoCID && !imported) {
         await this.linkLivePhotos(asset, exifData);
@@ -1503,7 +1663,12 @@ export class MetadataService extends BaseService {
       await this.storageRepository.copyFile(copySource, sidecarPath);
     }
     // FL-721: edit sealed sidecars via a plain copy; re-sealing happens after lock release.
-    await rewriteThroughPlainCopy(sidecarPath, (path) => this.metadataRepository.writeTags(path, tagsToWrite));
+    await rewriteThroughPlainCopy(sidecarPath, async (path) =>
+      this.metadataRepository.writeTags(path, {
+        ...tagsToWrite,
+        ...(await this.getMovedAltitudeTags(path, tagsToWrite)),
+      }),
+    );
 
     if (!sidecarFile || sidecarFile.path !== sidecarPath) {
       await this.assetRepository.upsertFile({ assetId: id, type: AssetFileType.Sidecar, path: sidecarPath }, kysely);
@@ -1835,12 +2000,7 @@ export class MetadataService extends BaseService {
       }
     }
 
-    // A pin moved by hand is in the sidecar: the file's altitude and direction belong to where it was before.
-    if (sidecarTags && this.hasGeo(sidecarTags) && !this.isSamePosition(sidecarTags, mediaTags)) {
-      for (const tag of ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'] as const) {
-        delete mediaTags[tag];
-      }
-    }
+    this.dropMovedAltitude(mediaTags, sidecarTags);
 
     // Prefer probed duration for video/GIF and strip spurious durations on static images.
     if (videoResult || (!shouldProbe && !mimeTypes.isPossiblyAnimatedImage(asset.originalPath))) {
@@ -2377,9 +2537,31 @@ export class MetadataService extends BaseService {
     return !Number.isNaN(lat) && !Number.isNaN(lng) && (lat !== 0 || lng !== 0);
   }
 
-  /** Within about a metre: a sidecar keeps fewer decimals than the database. */
+  /** A pin moved by hand is in the sidecar: the file's altitude and direction belong to where it was before. */
+  private dropMovedAltitude(mediaTags: ImmichTags, sidecarTags: ImmichTags | null) {
+    if (sidecarTags && this.hasGeo(sidecarTags) && !this.isSamePosition(sidecarTags, mediaTags)) {
+      for (const tag of MOVED_WITH_POSITION) {
+        delete mediaTags[tag];
+      }
+    }
+  }
+
+  /** FL-2502: what to clear in a sidecar whose position is moved or removed: other software's values of the old place. */
+  private async getMovedAltitudeTags(path: string, tags: SidecarTags): Promise<SidecarTags | undefined> {
+    if (!('GPSLatitude' in tags || 'GPSLongitude' in tags) || !(await this.storageRepository.checkFileExists(path))) {
+      return;
+    }
+    const before = await this.metadataRepository.readTags(path);
+    const after = { ...before, ...tags } as ImmichTags;
+    const isKept = this.hasGeo(before) ? this.isSamePosition(before, after) : !this.hasGeo(after);
+    // the prefix makes null remove the tag (see `writeTags`)
+    return isKept ? undefined : Object.fromEntries(MOVED_WITH_POSITION.map((tag) => [`XMP-exif:${tag}`, null]));
+  }
+
   private isSamePosition(a: ImmichTags, b: ImmichTags) {
-    return (['GPSLatitude', 'GPSLongitude'] as const).every((tag) => Math.abs(Number(a[tag]) - Number(b[tag])) < 1e-5);
+    return (['GPSLatitude', 'GPSLongitude'] as const).every(
+      (tag) => Math.abs(Number(a[tag]) - Number(b[tag])) < SAME_POSITION_DEGREES,
+    );
   }
 
   private getAutoStackId(tags: ImmichTags | null): string | null {

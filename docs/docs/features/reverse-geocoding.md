@@ -41,3 +41,5 @@ Apps can ask the server for more about places. Every answer covers your own libr
 | `GET /api/memories/{id}/stops` | The places a trip in Memories went through, in order, each with its position and a photo.                                                                                                                                    |
 
 Outlines, attractions and landmarks need reverse geocoding to be on. Photo and map answers also carry `altitude` (metres above sea level) and `imageDirection` (degrees clockwise from north) when the file records them.
+
+Frameleaf reads both, together with camera details such as the lens maker and flash, when a photo arrives. For photos uploaded before version 1.4.14 that have none of these details, it reads the files once more in the background: during quiet hours when those are on, or straight away when they are off. A large library can take several nights. For videos it fills in only what is recorded for the whole video, not what the camera recorded along the way. A photo you moved, or whose location you removed, does not get the altitude and direction of the place in its file.

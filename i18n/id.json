@@ -13602,6 +13602,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Periksa apakah verifikasi cadangan Frameleaf Cloud sudah waktunya",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Deskripsikan foto dengan Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Siapkan pencarian cerdas dan temukan wajah dengan Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "Baca detail yang belum ada dari file foto",
   "frameleaf_jobs_name_database_backup": "Cadangkan basis data",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "Selesaikan pembersihan duplikat",
   "frameleaf_jobs_name_facial_recognition": "Kenali wajah",

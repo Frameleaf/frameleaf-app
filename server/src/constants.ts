@@ -103,6 +103,10 @@ export const PLACE_NAME_BACKFILL_PAUSE_MS = 250;
 export const COMMUNITY_MATCH_SLICE = 500;
 export const CONTENT_CREDENTIALS_BACKFILL_SLICE = 50;
 export const CONTENT_CREDENTIALS_BACKFILL_PAUSE_MS = 250;
+export const CAMERA_DETAILS_SLICE = 50;
+export const CAMERA_DETAILS_PAUSE_MS = 250;
+/** How soon a pass that stopped for an administrator's pause looks whether it may go on: resuming does not wake it. */
+export const CAMERA_DETAILS_PAUSED_DELAY_MS = 30 * 60_000;
 export const EXTERNAL_SCAN_CHECKSUM = 'external-scan';
 
 // Database & vector indexing

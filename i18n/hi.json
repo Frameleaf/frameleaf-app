@@ -13602,6 +13602,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "जांचें कि क्या Frameleaf Cloud बैकअप सत्यापन देय है",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Frameleaf Cloud से फ़ोटो का विवरण तैयार करें",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Frameleaf Cloud के साथ स्मार्ट खोज तैयार करें और चेहरे खोजें",
+  "frameleaf_jobs_name_content_credentials_backfill": "फ़ोटो फ़ाइलों से छूटे हुए विवरण पढ़ें",
   "frameleaf_jobs_name_database_backup": "डेटाबेस का बैकअप लें",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "डुप्लिकेट सफ़ाई पूरी करें",
   "frameleaf_jobs_name_facial_recognition": "चेहरा पहचानें",

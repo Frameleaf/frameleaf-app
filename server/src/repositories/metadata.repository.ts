@@ -213,8 +213,10 @@ export class MetadataRepository {
     return this.exiftool.readRaw(path, { readArgs: ['-api', 'largefilesupport=1', '-G1:4', '-a', '-u'] });
   }
 
-  async readTags(path: string): Promise<ImmichTags> {
-    const readOptions: ReadTaskOptions | undefined = mimeTypes.isVideo(path) ? { readArgs: ['-ee'] } : undefined;
+  /** Without `embeddedTracks`, a video's own tags are read but not what it recorded along the way. */
+  async readTags(path: string, { embeddedTracks = true } = {}): Promise<ImmichTags> {
+    const readOptions: ReadTaskOptions | undefined =
+      embeddedTracks && mimeTypes.isVideo(path) ? { readArgs: ['-ee'] } : undefined;
     try {
       const tags = await this.exiftool.read(path, readOptions).catch((error) => {
         if (!readOptions || (error as Error)?.name !== 'TaskTimeoutError') {

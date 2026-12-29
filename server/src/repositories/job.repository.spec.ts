@@ -327,6 +327,15 @@ describe(JobRepository.name, () => {
     ]);
   });
 
+  it('keeps the camera details pass apart from the content credentials pass, one of each (FL-2502)', async () => {
+    await sut.queue({ name: JobName.ContentCredentialsBackfill, data: {} });
+    await sut.queue({ name: JobName.ContentCredentialsBackfill, data: { cameraDetails: true, delay: 60_000 } });
+    expect(enqueue.mock.calls.map(([items]) => items[0].options)).toEqual([
+      { deduplication: { id: 'ContentCredentialsBackfill', keepLastIfActive: true } },
+      { delay: 60_000, deduplication: { id: 'ContentCredentialsBackfill:camera-details', keepLastIfActive: true } },
+    ]);
+  });
+
   it('lets a copy job ask for a later try of itself while it runs', async () => {
     const partner = { sourceAssetId: 'asset', targetOwnerId: 'bob', partnerSharedById: 'alice' };
     const space = { sourceAssetId: 'asset', targetOwnerId: 'bob', spaceId: 'space' };

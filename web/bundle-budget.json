@@ -1173,6 +1173,17 @@
     },
     {
       "added": 0,
+      "bytes": 14117,
+      "date": "2026-12-29",
+      "raised": 1,
+      "reason": "FL-2502: the name of a background job was added to the words Prints loads up front, and the page had no room left; the same limit as FL-2490 sets",
+      "removed": 0,
+      "routes": {
+        "/(user)/prints": 14117
+      }
+    },
+    {
+      "added": 0,
       "bytes": 103356,
       "date": "2026-12-28",
       "raised": 11,

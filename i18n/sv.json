@@ -13602,6 +13602,7 @@
   "frameleaf_jobs_name_cloud_backup_verify": "Kontrollera om en verifiering av en säkerhetskopia i Frameleaf Cloud är aktuell",
   "frameleaf_jobs_name_cloud_ml_description_batch": "Beskriv bilder med Frameleaf Cloud",
   "frameleaf_jobs_name_cloud_ml_library_batch": "Förbered smart sökning och hitta ansikten med Frameleaf Cloud",
+  "frameleaf_jobs_name_content_credentials_backfill": "Läs saknade detaljer från bildfiler",
   "frameleaf_jobs_name_database_backup": "Säkerhetskopiera databasen",
   "frameleaf_jobs_name_duplicate_resolution_lifecycle": "Slutför dubblettrensning",
   "frameleaf_jobs_name_facial_recognition": "Känn igen ett ansikte",
