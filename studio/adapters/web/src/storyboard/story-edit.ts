@@ -326,7 +326,7 @@ export function setStorySpeed(clipId: string, speed: number): StoryResult {
       ? clip.durationInFrames * current
       : calculateSpeed(clip.sourceEnd - (clip.sourceStart ?? 0), 1, clip.sourceFps ?? fps, fps)
   const length = Math.max(1, Math.round(normal / speed))
-  if (length === clip.durationInFrames) {
+  if (length === clip.durationInFrames || speed === current) {
     return { status: 'unchanged' }
   }
   if (parts.some(locked)) {
@@ -343,16 +343,25 @@ export function setStorySpeed(clipId: string, speed: number): StoryResult {
     change: (lost) => {
       const store = useItemsStore.getState()
       const place = (frame: number) => Math.round((frame - clip.from) * scale)
+      const stored = Math.min(MAX_SPEED, Math.max(MIN_SPEED, normal / length))
+      // Sound of another recording is as long as its own source, or whole frames at a high speed add up.
+      const endAt = (part: TimelineItem, start: number) => {
+        const { sourceStart = 0, sourceEnd, sourceFps = fps } = part as Sourced
+        return isMediaItem(part) && sourceEnd !== undefined
+          ? start + Math.round((((sourceEnd - sourceStart) / sourceFps) * fps) / stored)
+          : place(endOf(part))
+      }
       for (const part of parts) {
-        // From the source where that is possible, so that going back is exact.
-        const own = sourcePlace(part, clip, normal / length, fps)
+        // From the source where that is possible, so that going back is exact, at the speed the editor stores.
+        const own = sourcePlace(part, clip, stored, fps)
         let start = own?.start ?? place(part.from)
         if (clip.from + start < 0 && part.from >= clip.from && start * speed >= -2) {
           // Trims cut whole frames of each source, so sound that starts with its picture can be a frame off.
           start = -clip.from
         }
         const from = clip.from + start
-        const duration = Math.max(1, (own?.end ?? place(endOf(part))) - start)
+        const together = part.from === clip.from && part.durationInFrames === clip.durationInFrames
+        const duration = Math.max(1, (own?.end ?? (together ? length : endAt(part, start))) - start)
         if (from < 0) {
           return 'before-start'
         }
@@ -360,7 +369,6 @@ export function setStorySpeed(clipId: string, speed: number): StoryResult {
           // Lengths and sources are whole frames, so two that play together may differ by a few of those.
           // Repeated trims at high speed add up, but what starts and ends with the picture stays with it.
           const frame = fps / Math.min(clip.sourceFps ?? fps, part.sourceFps ?? fps) / current
-          const together = part.from === clip.from && part.durationInFrames === clip.durationInFrames
           if (!together && Math.abs((part.speed || 1) / current - 1) * part.durationInFrames > 1 + 2 * frame) {
             return 'unsynchronized'
           }
@@ -476,7 +484,8 @@ export function removeStoryClips(clipIds: readonly string[]): StoryResult {
     change: () => {
       removeParts(parts.map((part) => part.id))
       const { tracks, items, setTracks } = useItemsStore.getState()
-      const kept = pruneEmptyLayerGroupHierarchy(tracks, items)
+      // The film's track stays when its last clip goes, in a layer group too.
+      const kept = pruneEmptyLayerGroupHierarchy(tracks, [...items, { trackId }])
       if (kept !== tracks) {
         setTracks(kept)
       }

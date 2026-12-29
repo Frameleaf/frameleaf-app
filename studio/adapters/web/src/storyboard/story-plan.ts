@@ -37,7 +37,8 @@ const spanOf = (items: readonly TimelineItem[]): Span => ({
 /**
  * `before` is the timeline the person was looking at: what lies over what is read from it. `now` is
  * the timeline to change, which differs when a clip was just trimmed, stretched, added or removed.
- * `gaps: 'close'` puts the clips end to end; `'keep'` leaves empty space where it already was.
+ * `gaps: 'close'` puts the clips end to end; `'keep'` leaves empty space where it already was, on both
+ * sides of a deleted clip too.
  * `stretched` names a clip whose speed changed, so that what lies over it keeps its place in it.
  * `starts` says where a longer clip and its sound start when that is before 0, which the editor
  * cannot store.
@@ -77,17 +78,29 @@ export function planStory({
   // 1. The film track, from where it started.
   const oldIndex = new Map(oldFilm.map((clip, index) => [clip.id, index]))
   const filmFrom = new Map<string, number>()
+  const stays = new Set(order)
+  /** The empty space since the clip before that is still there. */
+  const spaceBefore = (at: number) => {
+    let space = 0
+    for (let i = at; i > 0; i--) {
+      space += Math.max(0, oldFilm[i]!.from - endOf(oldFilm[i - 1]!))
+      if (stays.has(oldFilm[i - 1]!.id)) {
+        break
+      }
+    }
+    return space
+  }
   let cursor = oldFilm[0]?.from ?? film[0]?.from ?? 0
   for (const [index, clip] of film.entries()) {
     const at = oldIndex.get(clip.id)
-    if (index > 0 && at !== undefined && at > 0) {
+    if (at !== undefined && at > 0) {
       const previous = oldFilm[at - 1]!
       const space = oldFilm[at]!.from - endOf(previous)
+      if (gaps === 'keep') {
+        cursor += spaceBefore(at)
+      }
       // Older projects overlap two clips under a transition; that pair keeps its overlap.
-      const together = previous.id === film[index - 1]!.id
-      if (space > 0 && gaps === 'keep') {
-        cursor += space
-      } else if (space < 0 && together) {
+      if (space < 0 && previous.id === film[index - 1]?.id) {
         // Never over a third clip, however short the one between them became.
         const third = film[index - 2]
         cursor = Math.max(

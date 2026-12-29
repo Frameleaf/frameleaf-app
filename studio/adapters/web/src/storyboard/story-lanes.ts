@@ -32,6 +32,8 @@ export function planLanes({
   for (const item of now.items) {
     push(lanes, item.trackId, item)
   }
+  /** On one track the later in the list is drawn in front. */
+  const drawn = new Map(now.items.map((item, index) => [item.id, index]))
   let tracks = now.tracks
   const lane = new Map<string, string>()
 
@@ -64,8 +66,8 @@ export function planLanes({
       })
   }
 
-  /** What has to stay on one track: a pair under a transition, and what already lay over each other. */
-  const clustersOf = (items: readonly TimelineItem[]) => {
+  /** What has to do with each other on one track: a pair under a transition and, if asked, what lies over what. */
+  const clustersOf = (items: readonly TimelineItem[], overlaps = true) => {
     const clusterOf = new Map(items.map((item) => [item.id, [item]]))
     const unite = (a: string, b: string) => {
       const [one, two] = [clusterOf.get(a), clusterOf.get(b)]
@@ -84,11 +86,9 @@ export function planLanes({
       }
     }
     const sorted = [...items].sort((a, b) => startOf(a) - startOf(b))
-    for (const [index, item] of sorted.entries()) {
+    for (const [index, item] of overlaps ? sorted.entries() : []) {
       for (let next = index + 1; next < sorted.length && shared(item, sorted[next]!) > 0; next++) {
-        if (alreadyLay(item, sorted[next]!)) {
-          unite(item.id, sorted[next]!.id)
-        }
+        unite(item.id, sorted[next]!.id)
       }
     }
     const order = (cluster: TimelineItem[]) => Math.min(...cluster.map(rank))
@@ -96,7 +96,40 @@ export function planLanes({
     return [...new Set(clusterOf.values())].sort((a, b) => order(a) - order(b) || start(a) - start(b))
   }
 
-  const freeTrack = (source: TimelineTrack, items: readonly TimelineItem[]): TimelineTrack | undefined => {
+  /**
+   * Things that lie over each other, split into what can share a track: only what already lay like that.
+   * Who did not move comes first, but of two pictures that already showed at once the one in front stays
+   * in front, so it goes to the track above.
+   */
+  const layersOf = (cluster: TimelineItem[]): TimelineItem[][] => {
+    if (!cluster.some((item, index) => clash([item], cluster.slice(index + 1)))) {
+      return [cluster]
+    }
+    const behind = (one: TimelineItem, two: TimelineItem) => {
+      const [a, b] = [beforeById.get(one.id), beforeById.get(two.id)]
+      return (
+        one.type !== 'audio' &&
+        drawn.get(one.id)! < drawn.get(two.id)! &&
+        shared(one, two) > 0 &&
+        a?.trackId === b?.trackId &&
+        a !== undefined &&
+        b !== undefined &&
+        overlap(a.from, endOf(a), b.from, endOf(b)) > 0
+      )
+    }
+    const layers: TimelineItem[][] = []
+    const left = clustersOf(cluster, false)
+    while (left.length > 0) {
+      const next = left.findIndex((items) => !left.some((others) => others !== items && others.some((other) => items.some((item) => behind(other, item)))))
+      const [items] = left.splice(Math.max(0, next), 1) as [TimelineItem[]]
+      const under = layers.findLastIndex((layer) => items.some((item) => layer.some((other) => shared(item, other) > 0)))
+      const at = under === -1 ? 0 : clash(items, layers[under]!) ? under + 1 : under
+      layers[at] = [...(layers[at] ?? []), ...items]
+    }
+    return layers
+  }
+
+  const freeTrack = (source: TimelineTrack, items: readonly TimelineItem[], over: readonly TimelineItem[]): TimelineTrack | undefined => {
     const settings = trackSettings(source)
     const fits = (track: TimelineTrack) =>
       track.id !== trackId && trackSettings(track) === settings && !clash(items, lanes.get(track.id) ?? [])
@@ -105,12 +138,13 @@ export function planLanes({
         .filter((track) => track.id !== source.id && getTrackKind(track) === 'audio' && fits(track))
         .sort((a, b) => Math.abs(a.order - source.order) - Math.abs(b.order - source.order))[0]
     }
-    // A picture goes up, never past one it lies over or under: that would change which one shows.
+    // A picture goes up, never past one that it, or what still has to go above it, lies over or under:
+    // that would change which one shows.
     const above = tracks
       .filter((track) => !track.isGroup && getTrackKind(track) !== 'audio' && track.order < source.order)
       .sort((a, b) => b.order - a.order)
     for (const track of above) {
-      if (clash(items, lanes.get(track.id) ?? [])) {
+      if (clash([...items, ...over], lanes.get(track.id) ?? [])) {
         return undefined
       }
       if (fits(track)) {
@@ -126,26 +160,35 @@ export function planLanes({
     }
     const placed: TimelineItem[] = []
     for (const cluster of clustersOf(items)) {
-      if (cluster.every((item) => rank(item) === 0) || !clash(cluster, placed)) {
+      if (cluster.every((item) => rank(item) === 0)) {
         placed.push(...cluster)
         continue
       }
-      const source = tracks.find((track) => track.id === id)!
-      let to = freeTrack(source, cluster)
-      if (!to) {
-        const sound = getTrackKind(source) === 'audio'
-        to = {
-          ...source,
-          id: `track-${crypto.randomUUID()}`,
-          name: getNextClassicTrackName(tracks, sound ? 'audio' : 'video'),
-          order: getAdjacentTrackOrder(tracks, source, sound ? 'below' : 'above'),
-          items: [],
+      // Each layer goes above the one before it.
+      let source = tracks.find((track) => track.id === id)!
+      const layers = layersOf(cluster)
+      for (const [index, layer] of layers.entries()) {
+        if (index === 0) {
+          placed.push(...layer)
+          continue
         }
-        tracks = [...tracks, to].sort((a, b) => a.order - b.order)
-      }
-      for (const item of cluster) {
-        lane.set(item.id, to.id)
-        push(lanes, to.id, item)
+        const sound = getTrackKind(source) === 'audio'
+        let to = freeTrack(source, layer, layers.slice(index + 1).flat())
+        if (!to) {
+          to = {
+            ...source,
+            id: `track-${crypto.randomUUID()}`,
+            name: getNextClassicTrackName(tracks, sound ? 'audio' : 'video'),
+            order: getAdjacentTrackOrder(tracks, source, sound ? 'below' : 'above'),
+            items: [],
+          }
+          tracks = [...tracks, to].sort((a, b) => a.order - b.order)
+        }
+        for (const item of layer) {
+          lane.set(item.id, to.id)
+          push(lanes, to.id, item)
+        }
+        source = to
       }
     }
     lanes.set(id, placed)

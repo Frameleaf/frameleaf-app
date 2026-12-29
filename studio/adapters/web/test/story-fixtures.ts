@@ -58,12 +58,14 @@ export const filmOrder = () => filmClipsOf(useItemsStore.getState().items, 'film
 export const contents = () =>
   useItemsStore.getState().items.map(({ from: _from, trackId: _track, ...rest }) => rest).sort((a, b) => a.id.localeCompare(b.id))
 
-/** What lies over what, on one track, as "id>id". */
-export const overlaps = () => {
+/** What lies over what on one track, as "id>id", and for how long. */
+export const overlapping = () => {
   const { items, tracks } = useItemsStore.getState()
-  return tracks.flatMap(({ id }) => {
+  const end = (item: TimelineItem) => item.from + item.durationInFrames
+  return new Map(tracks.flatMap(({ id }) => {
     const lane = filmClipsOf(items, id)
     return lane.flatMap((item, index) =>
-      lane.slice(index + 1).filter((other) => other.from < item.from + item.durationInFrames).map((other) => `${item.id}>${other.id}`))
-  })
+      lane.slice(index + 1).filter((other) => other.from < end(item)).map((other): [string, number] => [`${item.id}>${other.id}`, Math.min(end(item), end(other)) - other.from]))
+  }))
 }
+export const overlaps = () => [...overlapping().keys()]

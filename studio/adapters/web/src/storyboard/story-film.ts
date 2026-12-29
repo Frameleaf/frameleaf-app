@@ -1,6 +1,8 @@
 /** The film the storyboard shows (FL-2495): its track, its clips, and what belongs to each of them. */
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
+import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { getTrackKind } from '@/features/timeline/utils/classic-tracks'
 
 export type Timeline = { items: TimelineItem[]; tracks: TimelineTrack[]; transitions: Transition[] }
@@ -30,9 +32,26 @@ const lowestFilmTrack = ({ items, tracks }: Pick<Timeline, 'items' | 'tracks'>):
   return videos.find((track) => withPictures.has(track.id)) ?? videos[0] ?? null
 }
 
-/** Tracks the storyboard showed as the film since the editor was opened. */
+/** Tracks the storyboard showed as the film since the project was opened. */
 const filmTracks = new Set<string>()
 export const keepFilmTrack = (trackId: string): void => void filmTracks.add(trackId)
+
+let stopWaiting: (() => void) | null = null
+/**
+ * Another project opens in the same frame, and its tracks may have the same ids. Until it has loaded the
+ * stores still hold the one before, so nothing is remembered in between.
+ */
+export const forgetFilmTracks = (): void => {
+  filmTracks.clear()
+  stopWaiting?.()
+  stopWaiting = useTimelineSettingsStore.subscribe((now, was) => {
+    if (was.isTimelineLoading && !now.isTimelineLoading) {
+      stopWaiting?.()
+      stopWaiting = null
+      filmTrackOf(useItemsStore.getState())
+    }
+  })
+}
 
 /**
  * The film's track. Once it was shown or edited it stays the film while the project is open, also when
@@ -40,7 +59,7 @@ export const keepFilmTrack = (trackId: string): void => void filmTracks.add(trac
  */
 export const filmTrackOf = (timeline: Pick<Timeline, 'items' | 'tracks'>): TimelineTrack | null => {
   const film = timeline.tracks.find((track) => filmTracks.has(track.id)) ?? lowestFilmTrack(timeline)
-  if (film && timeline.items.some((item) => item.trackId === film.id && PICTURES.has(item.type))) {
+  if (film && !stopWaiting && timeline.items.some((item) => item.trackId === film.id && PICTURES.has(item.type))) {
     keepFilmTrack(film.id)
   }
   return film

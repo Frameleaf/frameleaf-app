@@ -15,7 +15,7 @@ import {
   trimStoryClip,
   type StoryResult,
 } from '../src/storyboard/story-edit'
-import { base, join, load, overlaps, picture, sound, title, track } from './story-fixtures'
+import { base, join, load, overlapping, picture, sound, title, track } from './story-fixtures'
 
 /**
  * Any film, any changes one after the other (FL-2495). The film is random; what is checked after each
@@ -55,7 +55,17 @@ const isLength = (length: number, item: TimelineItem, speed: number) => Math.abs
 /** How much more of its source an item can show at one side, in frames of the timeline. */
 const spare = (item: TimelineItem, edge: 'start' | 'end') => {
   const { sourceStart = 0, sourceEnd, sourceDuration, sourceFps = FPS, speed = 1 } = item as Media
-  return sourceEnd === undefined ? Infinity : (((edge === 'start' ? sourceStart : sourceDuration! - sourceEnd) / sourceFps) * FPS) / speed
+  if (sourceEnd === undefined) {
+    return Infinity
+  }
+  // The end is counted from the start, as a clip's length is a whole frame and its source is not.
+  return edge === 'start' ? ((sourceStart / sourceFps) * FPS) / speed : (((sourceDuration! - sourceStart) / sourceFps) * FPS) / speed - item.durationInFrames
+}
+/** How much longer a clip can get at one side, with the sound that starts or ends with it there. */
+const mostLonger = ({ items }: State, clip: TimelineItem, edge: 'start' | 'end') => {
+  const at = (item: TimelineItem) => (edge === 'start' ? item.from : endOf(item))
+  const along = [...items.values()].filter((item) => isSound(item) && partOf(item.id) === clip.id && at(item) === at(clip))
+  return Math.min(...[clip, ...along].map((item) => spare(item, edge)))
 }
 type Keyed = { id: string; frame: number; value: number }
 const keyframesOf = () =>
@@ -80,12 +90,12 @@ const randomFilm = (random: (below: number) => number) => {
   const keyframes: object[] = []
   const lengths = 2 + random(5)
   const free = new Map<string, number>()
-  /** Room on a track from here on; nothing starts out lying on something else. */
+  /** Room on a track from here on; only now and then something starts out lying on something else. */
   const put = (item: TimelineItem) => {
     if (item.from < (free.get(item.trackId) ?? 0)) {
       return false
     }
-    free.set(item.trackId, endOf(item))
+    free.set(item.trackId, random(6) === 0 ? item.from + 5 : endOf(item))
     items.push(item)
     return true
   }
@@ -207,8 +217,12 @@ const randomChange = (random: (below: number) => number, film: TimelineItem[], r
 const isMusic = (item: TimelineItem, film: TimelineItem[]) =>
   isSound(item) && !partOf(item.id) && item.label !== TAKE && film.some((clip) => shared(item, clip) === clip.durationInFrames)
 
+/** Whether one picture is drawn over another: on a higher track, or later on the same one. */
+const inFront = (a: TimelineItem, b: TimelineItem, order: ReadonlyMap<string, number>, drawn: string[]) =>
+  (order.get(a.trackId)! - order.get(b.trackId)! || drawn.indexOf(b.id) - drawn.indexOf(a.id)) < 0
+
 /** Every rule of the storyboard, looked at from outside. */
-const check = (before: State, after: State, change: Change, result: StoryResult & { status: 'done' }, known: ReadonlySet<string>) => {
+const check = (before: State, after: State, change: Change, result: StoryResult & { status: 'done' }, known: ReadonlyMap<string, number>) => {
   const { kind, clip: edited } = change
   const [oldFilm, film] = [filmOf(before), filmOf(after)]
   const order = new Map(after.tracks.map((t) => [t.id, t.order]))
@@ -298,9 +312,7 @@ const check = (before: State, after: State, change: Change, result: StoryResult 
       expect(by).toBeGreaterThan(0)
       expect(by).toBeLessThanOrEqual(asked)
       if (by < asked) {
-        const edge = (item: TimelineItem) => (kind === 'start' ? item.from : endOf(item))
-        const grew = [...before.items.values()].filter((item) => (item.id === edited || (isSound(item) && partOf(item.id) === edited)) && edge(item) === edge(oldClip!))
-        expect(Math.min(...grew.map((item) => spare(item, kind as 'start' | 'end'))) - by, 'as far as the source goes').toBeLessThan(2.1)
+        expect(mostLonger(before, oldClip!, kind as 'start' | 'end') - by, 'as far as the source goes').toBeLessThan(1.001)
       }
     }
     // The other edge shows the picture it showed.
@@ -317,13 +329,19 @@ const check = (before: State, after: State, change: Change, result: StoryResult 
   } else {
     const names = (clips: TimelineItem[]) => clips.map((clip) => clip.id).filter((id) => id !== edited)
     expect(names(film)).toEqual(names(oldFilm))
-    // Empty space before a clip stays as long as it was.
-    const spaces = (clips: TimelineItem[]) => new Map(clips.slice(1).map((one, index) => [one.id, one.from - endOf(clips[index]!)]))
-    const old = spaces(oldFilm)
-    for (const [id, space] of spaces(film)) {
-      const was = Math.max(0, old.get(id) ?? 0)
-      expect(Math.max(0, space), `the space before ${id}`).toBe(was)
+    // Empty space stays as long as it was, that on both sides of a deleted clip in one.
+    const spaces = (clips: TimelineItem[]) => clips.map((one, index) => ({ id: one.id, space: index === 0 ? one.from - (oldFilm[0]?.from ?? 0) : Math.max(0, one.from - endOf(clips[index - 1]!)) }))
+    const old: ReturnType<typeof spaces> = []
+    let gone = 0
+    for (const { id, space } of spaces(oldFilm)) {
+      if (kind === 'delete' && id === edited) {
+        gone = space
+      } else {
+        old.push({ id, space: space + gone })
+        gone = 0
+      }
     }
+    expect(spaces(film).filter(({ id }) => kind !== 'add' || id !== edited)).toEqual(old)
   }
 
   // Sound, captions and subtitles say what they said at the same moment of the picture.
@@ -342,7 +360,7 @@ const check = (before: State, after: State, change: Change, result: StoryResult 
       }
       // It starts no earlier in the picture than it did, give or take the whole frames of its place and source.
       const early = Math.max(0, oldClip.from - was.from)
-      const most = kind === 'speed' ? ((early && early + 0.51) * (oldClip as Media).speed! + 2) / (clip as Media).speed! + 1 : early
+      const most = kind === 'speed' ? ((early + 0.51) * (oldClip as Media).speed! + 2) / (clip as Media).speed! + 1 : early
       expect(item.from, id).toBeGreaterThanOrEqual(clip.from - most)
     } else if (item.type === 'text') {
       // The start is where it was in the picture, or at the edge the trim made.
@@ -419,14 +437,14 @@ const check = (before: State, after: State, change: Change, result: StoryResult 
     for (const b of pictures.slice(index + 1)) {
       const [x, y] = [after.items.get(a.id)!, after.items.get(b.id)!]
       if (shared(a, b) > 0 && shared(x, y) > 0) {
-        expect(Math.sign(order.get(x.trackId)! - order.get(y.trackId)!), `${a.id} and ${b.id}`).toBe(
-          Math.sign(oldTracks.get(a.trackId)!.order - oldTracks.get(b.trackId)!.order),
+        expect(inFront(x, y, order, [...after.items.keys()]), `${a.id} and ${b.id}`).toBe(
+          inFront(a, b, new Map(before.tracks.map((t) => [t.id, t.order])), [...before.items.keys()]),
         )
       }
     }
   }
-  // Nothing new lies on something else on its own track.
-  expect(overlaps().filter((pair) => !known.has(pair))).toEqual([])
+  // Nothing lies on something else on its own track that did not, or for longer than it did.
+  expect([...overlapping()].filter(([pair, frames]) => frames > (known.get(pair) ?? 0))).toEqual([])
 
   // Every transition is still there and as long as it was, or the result names it; and it joins two
   // clips that meet.
@@ -467,6 +485,9 @@ const needsLocked = (before: State, change: Change) => {
   const now = new Map(items.map((item) => [item.id, item]))
   return [...before.items.values()].some((item) => {
     const locked = before.tracks.find((one) => one.id === item.trackId)!.locked
+    if (locked && change.kind === 'speed' && partOf(item.id) === change.clip) {
+      return true
+    }
     return locked && (item.trackId === 'film' || partOf(item.id) !== undefined) && JSON.stringify(now.get(item.id)) !== JSON.stringify(item)
   })
 }
@@ -489,7 +510,7 @@ it('does all of it or none of it, says which, and undoes and redoes exactly', ()
       }
       const saved = buildTimelineFromStores()
       const savedKeyframes = useKeyframesStore.getState().keyframes
-      const known = new Set(overlaps())
+      const known = overlapping()
       const change = randomChange(random, film, `${round}x${step}`)
       const undos = useTimelineCommandStore.getState().undoStack.length
       useTimelineSettingsStore.getState().markClean()
@@ -508,8 +529,8 @@ it('does all of it or none of it, says which, and undoes and redoes exactly', ()
           // Only when there was nothing to do.
           const none = {
             move: () => film[change.index!]!.id === change.clip,
-            speed: () => isLength(lengthOf(clip), clip!, change.speed!),
-            trim: () => change.by === 0 || (change.by! < 0 ? lengthOf(clip) === 1 : true),
+            speed: () => change.speed === ((clip as Media).speed ?? 1) || isLength(lengthOf(clip), clip!, change.speed!),
+            trim: () => change.by === 0 || (change.by! < 0 ? lengthOf(clip) === 1 : mostLonger(before, clip!, change.kind as 'start' | 'end') < 1.001),
           }[change.kind === 'start' || change.kind === 'end' ? 'trim' : (change.kind as 'move' | 'speed')]
           expect(none?.(), where).toBe(true)
         } else if (result.reason === 'locked') {

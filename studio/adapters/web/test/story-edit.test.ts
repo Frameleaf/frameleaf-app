@@ -16,13 +16,17 @@ import {
   setStorySpeed,
   trimStoryClip,
 } from '../src/storyboard/story-edit'
-import { filmTrackOf } from '../src/storyboard/story-film'
+import { filmTrackOf, forgetFilmTracks } from '../src/storyboard/story-film'
 import { TRACKS, at, base, contents, film, filmOrder, join, joins, load, on, picture, sound, steps, title, track } from './story-fixtures'
 
 /**
  * FL-2495: the storyboard reorders the timeline Advanced edits. First what the editor's own moves
  * do today, which is why they cannot be used for it, then the storyboard's move.
  */
+
+const item = (id: string) => useItemsStore.getState().itemById[id]
+const lengthOf = (id: string) => item(id)!.durationInFrames
+const undo = () => useTimelineCommandStore.getState().undo()
 
 beforeEach(() => {
   useEditorStore.setState({ linkedSelectionEnabled: true })
@@ -211,8 +215,6 @@ describe('moving a clip in the storyboard', () => {
 })
 
 describe('changing a clip in the storyboard', () => {
-  const lengthOf = (id: string) => useItemsStore.getState().itemById[id]!.durationInFrames
-  const undo = () => useTimelineCommandStore.getState().undo()
 
   it('trims with the sound, closes up, keeps the music and what lies over each clip', () => {
     load([...film(), title('on-b', 120, 30), title('on-c', 170, 40)], TRACKS, [join('t', 'b', 'c')])
@@ -361,8 +363,6 @@ describe('changing a clip in the storyboard', () => {
 })
 
 describe('what an edit must not do to the rest of the project', () => {
-  const lengthOf = (id: string) => useItemsStore.getState().itemById[id]!.durationInFrames
-  const undo = () => useTimelineCommandStore.getState().undo()
   const caption = (id: string, from: number, duration: number, clipId: string) =>
     title(id, from, duration, 'captions', { textRole: 'caption', captionSource: { type: 'transcript', clipId, mediaId: 'm' } })
   const subtitles = (id: string, from: number, duration: number, clipId: string, cues: object[]) =>
@@ -551,9 +551,6 @@ describe('what an edit must not do to the rest of the project', () => {
 })
 
 describe('what an edit has to tell', () => {
-  const item = (id: string) => useItemsStore.getState().itemById[id]
-  const lengthOf = (id: string) => item(id)!.durationInFrames
-  const undo = () => useTimelineCommandStore.getState().undo()
   const added = () => [picture('new', 0, 50)]
   const withCaptions = [track('captions', 'video', -1), ...TRACKS]
   const caption = (id: string, from: number, duration: number, clipId: string) =>
@@ -668,6 +665,68 @@ describe('what an edit has to tell', () => {
   })
 })
 
+describe('empty space, overlaps and cuts after an edit', () => {
+  it('keeps every empty space when a clip is deleted, the first one too', () => {
+    const spaced = () => [picture('a', 0, 50), picture('b', 60, 40), picture('c', 120, 30)]
+    load(spaced())
+    expect(removeStoryClips(['a'])).toEqual({ status: 'done' })
+    expect([at('b'), at('c')]).toEqual([10, 70])
+    load(spaced())
+    removeStoryClips(['b'])
+    expect([at('a'), at('c')]).toEqual([0, 80])
+    load(spaced())
+    removeStoryClips(['a', 'b'])
+    expect(at('c')).toBe(30)
+  })
+
+  it('moves a title apart that comes to lie on another, also when a long one lies over both', () => {
+    const titles = () => ({ long: title('long', 0, 100), early: title('early', 0, 10), late: title('late', 20, 10) })
+    const clips = [picture('a', 0, 20), picture('b', 20, 80)]
+    for (const names of [['long', 'early', 'late'], ['late', 'early', 'long'], ['early', 'long', 'late']] as const) {
+      load([...clips, ...names.map((name) => titles()[name])])
+      expect(trimStoryClip('a', 'end', -15), names.join()).toEqual({ status: 'done' })
+      expect([at('long'), at('early'), at('late')]).toEqual([0, 0, 5])
+      expect(on('early')).not.toBe(on('late'))
+      // What was in front of the long one, or behind it, still is; the two short ones never showed at once.
+      const depth = (id: string) => useItemsStore.getState().tracks.find((one) => one.id === on(id))!.order
+      const front = (a: string, b: string) => depth(a) < depth(b) || (depth(a) === depth(b) && useItemsStore.getState().items.findIndex((one) => one.id === a) > useItemsStore.getState().items.findIndex((one) => one.id === b))
+      for (const short of ['early', 'late'] as const) {
+        expect(front('long', short), `long over ${short} of ${names.join()}`).toBe(names.indexOf('long') > names.indexOf(short))
+      }
+    }
+  })
+
+  it('takes a transition to the other cut of the clip that stays when one of its two is deleted', () => {
+    load(film(), TRACKS, [join('t', 'a', 'b')])
+    expect(removeStoryClips(['a'])).toEqual({ status: 'done', movedTransitions: ['t'] })
+    expect(joins()).toEqual(['b>c'])
+    load(film(), TRACKS, [join('t', 'b', 'c')])
+    expect(removeStoryClips(['c'])).toEqual({ status: 'done', movedTransitions: ['t'] })
+    expect(joins()).toEqual(['a>b'])
+  })
+
+  it('tries the cuts beside it before a transition goes whose own cut has no room left', () => {
+    // Made longer at its end, a has nothing to spare there; b has, at the cut after it.
+    const spare = (id: string, from: number, tail: number) => picture(id, from, 50, { sourceStart: 100, sourceEnd: 150, sourceDuration: 150 + tail })
+    load([spare('a', 0, 30), spare('b', 50, 100), spare('c', 100, 100)], TRACKS, [join('t', 'a', 'b')])
+    expect(trimStoryClip('a', 'end', 30)).toEqual({ status: 'done', movedTransitions: ['t'] })
+    expect(joins()).toEqual(['b>c'])
+  })
+
+  it('places linked sound by the speed the editor stores, so that going back is exact', () => {
+    const short = () => [
+      picture('a', 0, 100),
+      picture('b', 100, 55, { sourceStart: 0, sourceEnd: 55 }),
+      sound('b-sound', 'sound', 145, 8, { linkedGroupId: 'link-b', mediaId: 'media-b', sourceStart: 45, sourceEnd: 53 }),
+    ]
+    load(short())
+    expect(setStorySpeed('b', 16)).toEqual({ status: 'done' })
+    expect(item('b')).toMatchObject({ durationInFrames: 3, speed: 16 })
+    expect(setStorySpeed('b', 1)).toEqual({ status: 'done' })
+    expect([at('b'), lengthOf('b'), at('b-sound'), lengthOf('b-sound')]).toEqual([100, 55, 145, 8])
+  })
+})
+
 describe('the track the storyboard shows', () => {
   it('stays the film when its last clip is deleted, whatever lies on another track', () => {
     const tracks = [track('over', 'video', 0), track('main', 'video', 1)]
@@ -676,6 +735,33 @@ describe('the track the storyboard shows', () => {
     expect(filmTrackOf(useItemsStore.getState())!.id).toBe('main')
     // Another project's lowest picture is its film.
     expect(filmTrackOf({ items: [picture('p', 0, 10, { trackId: 'x' })], tracks: [track('x', 'video', 0), track('y', 'video', 1)] })!.id).toBe('x')
+  })
+
+  it('stays in its layer group when its last clip is deleted', () => {
+    const tracks = [track('pip', 'video', 0), track('group', 'video', 1, { isGroup: true }), track('inner', 'video', 2, { parentTrackId: 'group' })]
+    load([picture('p', 0, 10, { trackId: 'pip' }), picture('a', 0, 100, { trackId: 'inner' })], tracks)
+    expect(removeStoryClips(['a'])).toEqual({ status: 'done', left: ['p'] })
+    expect(filmTrackOf(useItemsStore.getState())!.id).toBe('inner')
+    undo()
+    expect(filmTrackOf(useItemsStore.getState())!.id).toBe('inner')
+  })
+
+  it('is found again in another project whose tracks have the same ids', () => {
+    const tracks = [track('v2', 'video', 0), track('v1', 'video', 1)]
+    load([picture('a', 0, 100, { trackId: 'v1' })], tracks)
+    expect(filmTrackOf(useItemsStore.getState())!.id).toBe('v1')
+    const settings = useTimelineSettingsStore.getState()
+    forgetFilmTracks()
+    // The project before is still there, and is asked about, until the next one has loaded.
+    filmTrackOf(useItemsStore.getState())
+    settings.setTimelineLoading(true)
+    load([picture('b', 0, 100, { trackId: 'v2' })], tracks)
+    filmTrackOf(useItemsStore.getState())
+    settings.setTimelineLoading(false)
+    expect(filmTrackOf(useItemsStore.getState())!.id).toBe('v2')
+    // And that one is remembered from then on, though nobody asked while it had a clip.
+    load([picture('p', 0, 10, { trackId: 'v1' })], tracks)
+    expect(filmTrackOf(useItemsStore.getState())!.id).toBe('v2')
   })
 
   it('is the film inside a layer group, not the picture in picture above it', () => {

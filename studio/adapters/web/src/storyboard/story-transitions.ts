@@ -98,10 +98,10 @@ export function planTransitions({
       return [into(rightAt), into(leftAt), into(rightAt + 1), into(leftAt + 1)]
     }
     if (rightAt !== undefined) {
-      return [into(rightAt)]
+      return [into(rightAt), into(rightAt + 1)]
     }
     if (leftAt !== undefined) {
-      return [into(leftAt + 1)]
+      return [into(leftAt + 1), into(leftAt)]
     }
     return [
       ...(right ? laneOf(right).filter((item) => Math.abs(gap(item, right)) <= 1).map((item): [string, string] => [item.id, right.id]) : []),
@@ -116,9 +116,11 @@ export function planTransitions({
     if (untouched(transition)) {
       return [onTrack(transition, byId)]
     }
-    const cuts: Array<[string | undefined, string | undefined]> = kept.has(transition)
-      ? [[transition.leftClipId, transition.rightClipId]]
-      : cutsFor(transition).filter(([left, right]) => left && right && !taken.has(right))
+    // Its own cut, however short it has to be there, and only then the ones beside it.
+    const cuts: Array<[string | undefined, string | undefined]> =
+      kept.has(transition) && room(transition, transition.leftClipId, transition.rightClipId) > 1
+        ? [[transition.leftClipId, transition.rightClipId]]
+        : cutsFor(transition).filter(([left, right]) => left && right && !taken.has(right))
     let best: { left: string; right: string; room: number } | undefined
     for (const [left, right] of cuts) {
       const space = room(transition, left, right)
