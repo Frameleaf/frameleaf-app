@@ -23,6 +23,7 @@ import {
   visibility,
   withThumbnails,
 } from '../src/mounts.js';
+import { offlineProbes } from './probes.js';
 
 const project = 'frameleaf-' + 'a'.repeat(12);
 const image = (c: string) => `ghcr.io/frameleaf/frameleaf-server@sha256:${c.repeat(64)}`;
@@ -319,6 +320,7 @@ async function restoreFixture(
       [root],
       { validate: async () => ({}), allocate: async () => join(root, 'new-db'), verify: async () => {} } as unknown as PostgresStorage,
     );
+    operations.probes = offlineProbes();
     try {
       await run({ root, store, operations, prior, photos, composeCalls });
     } finally {

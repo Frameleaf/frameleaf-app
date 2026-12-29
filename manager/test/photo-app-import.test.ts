@@ -18,6 +18,7 @@ import type { PostgresStorage } from '../src/postgres-storage.js';
 import type { Releases } from '../src/releases.js';
 import type { Backups } from '../src/backups.js';
 import { Store } from '../src/store.js';
+import { offlineProbes } from './probes.js';
 
 const serverImage = `ghcr.io/frameleaf/frameleaf-server@sha256:${'a'.repeat(64)}`;
 const source = {
@@ -292,6 +293,7 @@ async function photoAppFixture(t: TestContext) {
     validate: async () => ({ root: join(root, 'databases') }),
   } as unknown as PostgresStorage);
   operations.restoreReadyDelayMs = 0;
+  operations.probes = offlineProbes();
   const internal = operations as unknown as {
     fencing: {
       stop(): Promise<void>;

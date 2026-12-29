@@ -12,6 +12,7 @@ import type { Releases, VerifiedRelease } from '../src/releases.js';
 import type { Backups } from '../src/backups.js';
 import type { PostgresStorage } from '../src/postgres-storage.js';
 import { fileHash } from '../src/files.js';
+import { offlineProbes } from './probes.js';
 
 for (const restoredAgain of [false, true])
   for (const mode of ['empty', 'installed', 'cancel']) {
@@ -151,6 +152,7 @@ for (const restoredAgain of [false, true])
           verify: async () => {},
         } as unknown as PostgresStorage,
       );
+      operations.probes = offlineProbes();
       try {
         await mkdir(prior.mounts[0].source);
         await mkdir(prior.databasePath);
