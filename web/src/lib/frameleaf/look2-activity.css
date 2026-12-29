@@ -284,7 +284,10 @@
   :is(.fw3-name small, .fw3-name details, .fw3-where, .fw3-tag) {
     font-size: var(--fl-font-callout);
   }
-  .fw3-feature > .fl-control {
+  .fw3-end {
+    display: grid;
+  }
+  :is(.fw3-feature, .fw3-end) > .fl-control {
     border: 0;
     background: var(--fl-raised);
   }

@@ -908,7 +908,7 @@
   padding: 6px; /* fl-tokens-allow: where the tile's badges stand */
   box-sizing: border-box;
 
-  .fl-tile-image {
+  :is(.fl-tile-image, [data-broken-asset]) {
     position: absolute;
     inset: 0;
   }

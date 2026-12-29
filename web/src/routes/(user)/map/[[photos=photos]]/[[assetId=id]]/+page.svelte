@@ -45,7 +45,7 @@
     const stops = getMemoryStops({ id }, { signal: request.signal });
     // The map says so when it has the answer; without the map there is nothing to say.
     stops.catch(() => {});
-    return { stops, request };
+    return { id, stops, request };
   };
   const early = askEarly();
   // Its photos may have been locked since; the map then asks again.
