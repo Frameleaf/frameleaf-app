@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Máy chủ không thể hoàn thành mục này",
   "frameleaf_bulk_reason_group_changed": "Nhóm đã thay đổi sau khi bạn xem xét. Hãy xem xét lại.",
   "frameleaf_bulk_reason_group_deleted": "Bản sao đã gỡ bỏ đã bị xóa vĩnh viễn, nên quyết định này không thể hoàn tác được nữa",
+  "frameleaf_bulk_reason_group_locked_note": "Một bản sao bị khóa có ghi chú riêng tư. Hãy giữ cả bản sao đó, hoặc chỉ giữ một bản sao.",
   "frameleaf_bulk_reason_group_undo_changed": "Những ảnh này đã thay đổi sau khi quyết định, nên việc hoàn tác sẽ ghi đè các thay đổi mới hơn",
   "frameleaf_bulk_reason_group_undone": "Quyết định này đã được hoàn tác rồi",
   "frameleaf_bulk_reason_interrupted": "Máy chủ đã dừng khi đang thay đổi mục này. Hãy kiểm tra trước khi thay đổi lại.",

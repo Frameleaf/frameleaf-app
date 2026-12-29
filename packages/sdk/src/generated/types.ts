@@ -10806,6 +10806,11 @@ export type AssetAllMetadataResponseDto = {
   truncated: boolean;
 };
 
+export type AssetNoteDto = {
+  /** The note; empty when there is none, or to remove it */
+  note: string;
+};
+
 export type AssetOcrResponseDto = {
   assetId: string;
   /** Confidence score for text detection box */

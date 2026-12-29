@@ -78,6 +78,7 @@ import type {
   AssetMetadataBulkUpsertDto,
   AssetMetadataResponseDto,
   AssetMetadataUpsertDto,
+  AssetNoteDto,
   AssetOcrResponseDto,
   AssetPaletteDto,
   AssetResponseDto,
@@ -1650,6 +1651,34 @@ export function deleteAssetMetadata({
     ...opts,
     method: "DELETE",
   }));
+}
+
+/** Read your private note on an asset */
+export function getAssetNote({
+  id,
+}: {
+  id: string;
+}, opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: AssetNoteDto;
+  }>(`/assets/${encodeURIComponent(id)}/note`, {
+    ...opts,
+  }));
+}
+
+/** Write your private note on an asset */
+export function updateAssetNote({
+  id, assetNoteDto,
+}: {
+  id: string;
+  assetNoteDto: AssetNoteDto;
+}, opts?: RequestOpts) {
+  return unwrap(fetchText(`/assets/${encodeURIComponent(id)}/note`, jsonRequest({
+    ...opts,
+    method: "PUT",
+    body: assetNoteDto,
+  })));
 }
 
 /** Retrieve asset OCR data */

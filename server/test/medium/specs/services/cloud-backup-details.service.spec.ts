@@ -479,11 +479,13 @@ describe(CloudBackupDetailsService.name, () => {
     await ctx.newExif({ assetId: asset.id, description: 'Edited later', rating: null });
     const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Summer' }, []);
     const current = (await index.getAssetDetails([asset.id])).get(asset.id)!;
+    expect(current.details).not.toHaveProperty('note');
     const backup = {
       ...current.details,
       isFavorite: true,
       visibility: 'archive' as const,
       rating: 5,
+      note: 'Ask Nora',
       description: 'Lake morning',
       tags: ['Trips/Lake'],
       albums: [{ id: album.id, name: 'Summer' }],
@@ -505,6 +507,7 @@ describe(CloudBackupDetailsService.name, () => {
       isFavorite: true,
       visibility: 'timeline',
       rating: 5,
+      note: 'Ask Nora',
       description: 'Edited later',
       tags: ['Trips/Lake'],
       albums: [{ id: album.id, name: 'Summer' }],

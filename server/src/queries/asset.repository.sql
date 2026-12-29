@@ -463,6 +463,41 @@ from
 limit
   3
 
+-- AssetRepository.getNote
+select
+  "note"
+from
+  "asset_note"
+where
+  "assetId" = $1::uuid
+
+-- AssetRepository.setNote
+insert into
+  "asset_note" ("assetId", "note")
+values
+  ($1, $2)
+on conflict ("assetId") do update
+set
+  "note" = $3
+
+-- AssetRepository.carryNotes
+select
+  "asset"."id",
+  "asset_note"."note",
+  exists (
+    select
+      1
+    from
+      asset_lock
+    where
+      asset_lock."assetId" = "asset"."id"
+  ) as "isLocked"
+from
+  "asset"
+  left join "asset_note" on "asset_note"."assetId" = "asset"."id"
+where
+  "asset"."id" = any ($1::uuid[])
+
 -- AssetRepository.getForCopy
 select
   "id",

@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Pelayan tidak dapat melengkapkan item ini",
   "frameleaf_bulk_reason_group_changed": "Kumpulan ini berubah selepas anda menyemaknya. Semak semula.",
   "frameleaf_bulk_reason_group_deleted": "Salinan yang dialih keluar telah dipadamkan secara kekal, maka keputusan ini tidak lagi boleh dibuat asal",
+  "frameleaf_bulk_reason_group_locked_note": "Salinan Dikunci mempunyai nota peribadi. Simpan salinan itu juga, atau simpan satu salinan sahaja.",
   "frameleaf_bulk_reason_group_undo_changed": "Foto-foto ini berubah selepas keputusan dibuat, maka membuat asal akan menulis ganti perubahan yang lebih baharu",
   "frameleaf_bulk_reason_group_undone": "Keputusan ini sudah dibuat asal",
   "frameleaf_bulk_reason_interrupted": "Pelayan terhenti semasa mengubah item ini. Semak item ini sebelum mengubahnya semula.",

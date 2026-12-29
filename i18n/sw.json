@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Seva haikuweza kukamilisha hiki",
   "frameleaf_bulk_reason_group_changed": "Kikundi kilibadilika baada ya kukikagua. Kikague tena.",
   "frameleaf_bulk_reason_group_deleted": "Nakala iliyoondolewa ilifutwa kabisa, kwa hivyo uamuzi huu hauwezi kutenduliwa tena",
+  "frameleaf_bulk_reason_group_locked_note": "Nakala iliyofungwa ina dokezo la faragha. Weka nakala hiyo pia, au weka nakala moja tu.",
   "frameleaf_bulk_reason_group_undo_changed": "Picha hizi zilibadilika baada ya uamuzi, kwa hivyo kuutendua kungefuta mabadiliko mapya zaidi",
   "frameleaf_bulk_reason_group_undone": "Uamuzi huu tayari umetenduliwa",
   "frameleaf_bulk_reason_interrupted": "Seva ilisimama wakati ikibadilisha hiki. Kikague kabla ya kukibadilisha tena.",

@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Il server non è riuscito a completare questo elemento",
   "frameleaf_bulk_reason_group_changed": "Il gruppo è cambiato dopo la tua revisione. Rivedilo di nuovo.",
   "frameleaf_bulk_reason_group_deleted": "Una copia rimossa è stata eliminata definitivamente, quindi questa decisione non può più essere annullata",
+  "frameleaf_bulk_reason_group_locked_note": "Una copia Bloccata ha una nota privata. Conserva anche quella copia oppure conservane solo una.",
   "frameleaf_bulk_reason_group_undo_changed": "Queste foto sono cambiate dopo la decisione, quindi annullarla sovrascriverebbe modifiche più recenti",
   "frameleaf_bulk_reason_group_undone": "Questa decisione è già stata annullata",
   "frameleaf_bulk_reason_interrupted": "Il server si è interrotto durante la modifica di questo elemento. Controllalo prima di modificarlo di nuovo.",

@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "De server kon dit item niet voltooien",
   "frameleaf_bulk_reason_group_changed": "De groep is gewijzigd nadat je hem had bekeken. Bekijk hem opnieuw.",
   "frameleaf_bulk_reason_group_deleted": "Een verwijderde kopie is definitief verwijderd, dus deze beslissing kan niet meer ongedaan worden gemaakt",
+  "frameleaf_bulk_reason_group_locked_note": "Een vergrendelde kopie heeft een privénotitie. Bewaar die kopie ook, of bewaar maar één kopie.",
   "frameleaf_bulk_reason_group_undo_changed": "Deze foto's zijn gewijzigd na de beslissing, dus ongedaan maken zou nieuwere wijzigingen overschrijven",
   "frameleaf_bulk_reason_group_undone": "Deze beslissing is al ongedaan gemaakt",
   "frameleaf_bulk_reason_interrupted": "De server stopte tijdens het wijzigen van dit item. Controleer het voordat je het opnieuw wijzigt.",

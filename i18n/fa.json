@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "سرور نتوانست این مورد را تکمیل کند",
   "frameleaf_bulk_reason_group_changed": "این گروه پس از بررسی شما تغییر کرده است. دوباره آن را بررسی کنید.",
   "frameleaf_bulk_reason_group_deleted": "یک نسخه حذف‌شده برای همیشه پاک شده است، بنابراین این تصمیم دیگر قابل واگرد نیست",
+  "frameleaf_bulk_reason_group_locked_note": "یک کپی قفل‌شده یادداشت خصوصی دارد. آن کپی را هم نگه دارید، یا فقط یک کپی را نگه دارید.",
   "frameleaf_bulk_reason_group_undo_changed": "این عکس‌ها پس از این تصمیم تغییر کرده‌اند، بنابراین واگرد آن باعث بازنویسی تغییرات جدیدتر می‌شود",
   "frameleaf_bulk_reason_group_undone": "این تصمیم از قبل واگرد شده است",
   "frameleaf_bulk_reason_interrupted": "سرور هنگام تغییر این مورد متوقف شد. پیش از تغییر دوباره، آن را بررسی کنید.",

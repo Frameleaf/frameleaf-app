@@ -31,7 +31,7 @@ import {
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
-import { DuplicateService } from 'src/services/duplicate.service.js';
+import { DuplicateService, LOCKED_NOTE_MESSAGE } from 'src/services/duplicate.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { TagService } from 'src/services/tag.service.js';
 import { TrashService } from 'src/services/trash.service.js';
@@ -117,6 +117,8 @@ export const DuplicateDecisionReason = {
   Deleted: 'frameleaf_bulk_reason_group_deleted',
   /** The decision is already undone, or another undo is working on it. */
   Undone: 'frameleaf_bulk_reason_group_undone',
+  /** A Locked copy's private note could go to no copy that stays. */
+  LockedNote: 'frameleaf_bulk_reason_group_locked_note',
   NotOwner: 'frameleaf_bulk_reason_not_owner',
   NoPermission: 'frameleaf_bulk_reason_no_permission',
   NotFound: 'frameleaf_bulk_reason_not_found',
@@ -142,7 +144,12 @@ const answer = (ids: readonly string[], status: MediaOperationItemStatus, reason
 const ok = (ids: readonly string[]) => answer(ids, MediaOperationItemStatus.Ok);
 const skipped = (ids: readonly string[], reasonKey: string) => answer(ids, MediaOperationItemStatus.Skipped, reasonKey);
 const failed = (ids: readonly string[], message: string) =>
-  answer(ids, MediaOperationItemStatus.Failed, DuplicateDecisionReason.Failed, message);
+  answer(
+    ids,
+    MediaOperationItemStatus.Failed,
+    message === LOCKED_NOTE_MESSAGE ? DuplicateDecisionReason.LockedNote : DuplicateDecisionReason.Failed,
+    message,
+  );
 const refusedAll = (ids: readonly string[], error: unknown) => {
   const { status, reasonKey } = classifyBulkError(error);
   return answer(ids, status, reasonKey, bulkErrorMessage(error));

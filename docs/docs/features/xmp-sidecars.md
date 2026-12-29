@@ -49,6 +49,19 @@ When both `IMG_0001.jpg.xmp` and `IMG_0001.xmp` exist beside the same asset, Fra
 If an external library volume is mounted `:ro`, Frameleaf cannot persist edits to either the `.xmp` file or the database—metadata changes will fail silently without an error prompt.
 :::
 
+## Private notes
+
+In the Frameleaf 2.0 look, choose **Advanced**, open the **Work** layout and select a photo or video: **Note** at the end of **Info** holds a note that only you can read. It saves as you type. Someone you share the photo with, a partner, an album member or a person with a link never receives it, and neither does another account's search or the assistant.
+
+- **Never in a file.** A note is not written into the photo or its `.xmp` file, and is not in a downloaded archive or a phone's library, so it can't leave with a photo you hand on.
+- **Locked.** The note of a Locked item can be read only while Locked is open.
+- **Duplicates.** When you resolve duplicates, the notes of the copies you put in the trash are added below the note of each copy you keep. A copy you take back from the trash still has its own. If a copy you put in the trash is Locked and has a note, keep that copy too, or keep only one copy: a Locked note never moves to a photo that opens without the PIN.
+- **Versions and stacks.** Edited versions of a photo share its note. Photos in a stack each have their own.
+- **Trash.** A note stays with an item in the trash, and is deleted for good with it.
+- **Backup.** Database backups, Cloud Backup and Buddy Backup include notes. Bringing back a backup from before a note was written leaves the note as it is.
+
+Apps use `GET` and `PUT /assets/{id}/note`. An API key needs `asset.read` to read notes and `asset.update` to write them.
+
 ## Administrator sidecar jobs
 
 Manage sidecar indexing from **Settings → Computers & background work → Background work** under the **Photo detail files** queue:

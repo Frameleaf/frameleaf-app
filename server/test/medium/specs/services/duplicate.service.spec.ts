@@ -714,6 +714,64 @@ describe(DuplicateService.name, () => {
         expect(updated?.exifInfo?.description?.split('\n').sort()).toEqual(['from keeper', 'from trashed']);
       });
 
+      it('keeps every private note, on each copy that stays (FL-2490)', async () => {
+        const { sut, ctx } = createDuplicateHarness();
+        const { user } = await ctx.newUser();
+        const duplicateId = factory.uuid();
+        const entry = { ownerId: user.id, duplicateId };
+        const [first, second, third, fourth] = [
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, entry),
+        ];
+        const assets = ctx.get(AssetRepository);
+        await assets.setNote(first.id, 'Print this');
+        await assets.setNote(third.id, 'Ask Nora');
+        await assets.setNote(fourth.id, 'Print this');
+
+        const auth = factory.auth({ user: { id: user.id } });
+        const keepAssetIds = [first.id, second.id];
+        const trashAssetIds = [third.id, fourth.id];
+        assertGroupResolved(
+          await sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds, trashAssetIds }] }),
+          duplicateId,
+        );
+
+        await expect(assets.getNote(first.id)).resolves.toBe('Print this\n\nAsk Nora');
+        await expect(assets.getNote(second.id)).resolves.toContain('Ask Nora');
+        // a copy taken back out of the trash still has its own
+        await expect(assets.getNote(third.id)).resolves.toBe('Ask Nora');
+      });
+
+      it('never moves the note of a Locked copy to one that opens without the PIN (FL-2490)', async () => {
+        const { sut, ctx } = createDuplicateHarness();
+        const { user } = await ctx.newUser();
+        const duplicateId = factory.uuid();
+        const entry = { ownerId: user.id, duplicateId };
+        const [first, second, locked] = [
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, { ...entry, visibility: AssetVisibility.Locked }),
+        ];
+        const assets = ctx.get(AssetRepository);
+        await assets.setNote(locked.id, 'Ask Nora');
+        const auth = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
+        const resolve = (keepAssetIds: string[], trashAssetIds: string[]) =>
+          sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds, trashAssetIds }] });
+
+        await expect(resolve([first.id, second.id], [locked.id])).resolves.toEqual([
+          expect.objectContaining({ success: false, error: BulkIdErrorReason.VALIDATION }),
+        ]);
+        await expect(assets.getNote(first.id)).resolves.toBe('');
+        await expect(assets.getById(locked.id)).resolves.toMatchObject({ deletedAt: null });
+
+        // one kept copy becomes Locked itself
+        assertGroupResolved(await resolve([first.id], [second.id, locked.id]), duplicateId);
+        await expect(assets.getNote(first.id)).resolves.toBe('Ask Nora');
+        await expect(assets.getById(first.id)).resolves.toMatchObject({ visibility: AssetVisibility.Locked });
+      });
+
       it('copies coordinates onto the keeper when no conflicting location exists', async () => {
         const { sut, ctx } = createDuplicateHarness();
         const { user } = await ctx.newUser();

@@ -164,6 +164,10 @@ const hasLifecycleWork = (effects: JobOf<JobName.DuplicateResolutionLifecycle>):
   effects.trashIds.length > 0 ||
   (effects.placed ?? []).length > 0;
 
+/** Why a merge that keeps several copies is refused (FL-2490); the review page has it in its own words. */
+export const LOCKED_NOTE_MESSAGE =
+  'A Locked copy has a private note. Keep that copy too, or keep only one copy';
+
 @Injectable()
 export class DuplicateService extends BaseService {
   async getDuplicates(
@@ -586,6 +590,17 @@ export class DuplicateService extends BaseService {
       };
     }
 
+    // Whichever copies stay, a private note on one that goes is not lost with it. A single kept copy takes on the
+    // strictest visibility below, so it may have a Locked one's note; several stay as they are.
+    if (!(await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds, keepAssetIds.length === 1))) {
+      return {
+        id: duplicateId,
+        success: false,
+        error: BulkIdErrorReason.VALIDATION,
+        errorMessage: LOCKED_NOTE_MESSAGE,
+      };
+    }
+
     if (motionTransferId) {
       const updatable = await this.checkAccess({
         auth,
@@ -605,8 +620,6 @@ export class DuplicateService extends BaseService {
     }
 
     if (trashAssetIds.length > 0) {
-      // whichever copies stay, a note on one that goes is not lost with it
-      await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds);
       const { trash } = await this.getConfig({ withCache: true });
       const forceDelete = !trash.enabled;
       const now = new Date();

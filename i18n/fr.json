@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Le serveur n’a pas pu traiter cet élément",
   "frameleaf_bulk_reason_group_changed": "Le groupe a changé depuis votre examen. Examinez-le à nouveau.",
   "frameleaf_bulk_reason_group_deleted": "Une copie retirée a été supprimée définitivement : cette décision ne peut plus être annulée",
+  "frameleaf_bulk_reason_group_locked_note": "Une copie verrouillée contient une note privée. Conservez aussi cette copie, ou n’en conservez qu’une seule.",
   "frameleaf_bulk_reason_group_undo_changed": "Ces photos ont changé depuis la décision : l’annulation écraserait des modifications plus récentes",
   "frameleaf_bulk_reason_group_undone": "Cette décision est déjà annulée",
   "frameleaf_bulk_reason_interrupted": "Le serveur s’est arrêté pendant la modification de cet élément. Vérifiez-le avant de le modifier à nouveau.",

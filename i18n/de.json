@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Der Server konnte dieses Element nicht abschließen",
   "frameleaf_bulk_reason_group_changed": "Die Gruppe hat sich geändert, nachdem du sie geprüft hast. Prüfe sie erneut.",
   "frameleaf_bulk_reason_group_deleted": "Eine entfernte Kopie wurde endgültig gelöscht, daher kann diese Entscheidung nicht mehr rückgängig gemacht werden",
+  "frameleaf_bulk_reason_group_locked_note": "Eine gesperrte Kopie hat eine private Notiz. Behalte auch diese Kopie oder behalte nur eine einzige Kopie.",
   "frameleaf_bulk_reason_group_undo_changed": "Diese Fotos haben sich nach der Entscheidung geändert, daher würde das Rückgängigmachen neuere Änderungen überschreiben",
   "frameleaf_bulk_reason_group_undone": "Diese Entscheidung wurde bereits rückgängig gemacht",
   "frameleaf_bulk_reason_interrupted": "Der Server wurde beim Ändern dieses Elements gestoppt. Prüfe es, bevor du es erneut änderst.",

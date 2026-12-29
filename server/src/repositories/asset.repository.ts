@@ -1140,29 +1140,44 @@ export class AssetRepository {
       .execute();
   }
 
-  /** Adds the notes of `fromIds` below those of `toIds`, each once. All of them belong to one owner. */
+  /**
+   * Adds the notes of `fromIds` below those of `toIds`, each once. All of them belong to one owner. A Locked item's
+   * note may go only to Locked items, unless `includeLocked`: false, with nothing written, when it has nowhere to go.
+   */
   @GenerateSql({ params: [[DummyValue.UUID], [DummyValue.UUID]] })
-  async carryNotes(fromIds: string[], toIds: string[]): Promise<void> {
+  async carryNotes(fromIds: string[], toIds: string[], includeLocked = false): Promise<boolean> {
+    if (toIds.length === 0) {
+      return true;
+    }
     const rows = await this.db
       .withTables<NoteTables>()
-      .selectFrom('asset_note')
-      .selectAll()
-      .where('assetId', '=', anyUuid([...fromIds, ...toIds]))
+      .selectFrom('asset')
+      .leftJoin('asset_note', 'asset_note.assetId', 'asset.id')
+      .select(['asset.id', 'asset_note.note'])
+      .select(isLocked('asset').as('isLocked'))
+      .where('asset.id', '=', anyUuid([...fromIds, ...toIds]))
       .execute();
-    const notes = new Map(rows.map(({ assetId, note }) => [assetId, note]));
-    for (const id of toIds) {
-      const own = notes.get(id) ?? '';
+    const items = new Map(rows.map((row) => [row.id, row]));
+    const goesTo = (from: string, to: string) =>
+      includeLocked || !items.get(from)?.isLocked || !!items.get(to)?.isLocked;
+    const sources = fromIds.filter((id) => items.get(id)?.note);
+    if (sources.some((from) => !toIds.some((to) => goesTo(from, to)))) {
+      return false;
+    }
+    for (const to of toIds) {
+      const own = items.get(to)?.note ?? '';
       let merged = own;
-      for (const fromId of fromIds) {
-        const note = notes.get(fromId);
-        if (note && !`\n\n${merged}\n\n`.includes(`\n\n${note}\n\n`)) {
+      for (const from of sources) {
+        const note = items.get(from)!.note!;
+        if (goesTo(from, to) && !`\n\n${merged}\n\n`.includes(`\n\n${note}\n\n`)) {
           merged = merged ? `${merged}\n\n${note}` : note;
         }
       }
       if (merged !== own) {
-        await this.setNote(id, merged);
+        await this.setNote(to, merged);
       }
     }
+    return true;
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "服务器无法完成此项",
   "frameleaf_bulk_reason_group_changed": "该分组在你审核后发生了变化，请重新审核。",
   "frameleaf_bulk_reason_group_deleted": "被移除的副本已被永久删除，因此无法再撤销此决定",
+  "frameleaf_bulk_reason_group_locked_note": "一份已锁定的副本有私人备注。请同时保留该副本，或只保留一份副本。",
   "frameleaf_bulk_reason_group_undo_changed": "这些照片在作出决定后发生过更改，撤销将会覆盖较新的更改",
   "frameleaf_bulk_reason_group_undone": "此决定已撤销",
   "frameleaf_bulk_reason_interrupted": "服务器在更改此项时停止。再次更改前请先检查。",

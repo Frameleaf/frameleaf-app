@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "Servern kunde inte slutföra det här",
   "frameleaf_bulk_reason_group_changed": "Gruppen ändrades efter att du granskade den. Granska den igen.",
   "frameleaf_bulk_reason_group_deleted": "En borttagen kopia raderades permanent, så det här beslutet kan inte längre ångras",
+  "frameleaf_bulk_reason_group_locked_note": "En Låst kopia har en privat anteckning. Behåll även den kopian, eller behåll bara en kopia.",
   "frameleaf_bulk_reason_group_undo_changed": "De här bilderna ändrades efter beslutet, så att ångra det skulle skriva över nyare ändringar",
   "frameleaf_bulk_reason_group_undone": "Det här beslutet är redan ångrat",
   "frameleaf_bulk_reason_interrupted": "Servern stannade medan det här ändrades. Kontrollera det innan du ändrar det igen.",

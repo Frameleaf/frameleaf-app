@@ -244,6 +244,27 @@ describe(AssetController.name, () => {
     });
   });
 
+  describe('/assets/:id/note', () => {
+    it.each([
+      ['get', Permission.AssetRead],
+      ['put', Permission.AssetUpdate],
+    ] as const)('%s asks for %s, never takes a shared link', async (method, permission) => {
+      await client()[method](`/assets/${factory.uuid()}/note`).send({ note: 'x' });
+      expect(ctx.authenticate).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ permission, sharedLinkRoute: false }) }),
+      );
+    });
+
+    it('keeps the answer out of every cache, and refuses a note without end', async () => {
+      const route = `/assets/${factory.uuid()}/note`;
+      expect((await client().get(route)).headers['cache-control']).toBe('private, no-store');
+      const long = await client()
+        .put(route)
+        .send({ note: 'x'.repeat(100_001) });
+      expect(long.status).toBe(400);
+    });
+  });
+
   describe('PUT /assets/copy', () => {
     it('requires both sourceId and targetId', async () => {
       const res = await client().put('/assets/copy').send({});

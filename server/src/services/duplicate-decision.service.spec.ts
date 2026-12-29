@@ -10,6 +10,7 @@ import {
   MediaOperationItemStatus,
 } from 'src/enum.js';
 import { DuplicateDecisionReason, DuplicateDecisionService } from 'src/services/duplicate-decision.service.js';
+import { LOCKED_NOTE_MESSAGE } from 'src/services/duplicate.service.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { newUuid, newUuidV7 } from 'test/small.factory.js';
 
@@ -562,6 +563,18 @@ describe(DuplicateDecisionService.name, () => {
       });
       expect(repository.markApplied).toHaveBeenCalled();
       expect(outcomes).toEqual(members.map((id) => ({ id, status: MediaOperationItemStatus.Ok })));
+    });
+
+    it('says what to do when a Locked copy’s private note has nowhere to go (FL-2490)', async () => {
+      grantAll();
+      repository.getGroupMembers.mockResolvedValue(groupMembers(members));
+      duplicates.resolve.mockResolvedValue([
+        { id: duplicateId, success: false, error: 'validation', errorMessage: LOCKED_NOTE_MESSAGE },
+      ]);
+      const outcomes = await sut.applyGroup(owner, operationId, group());
+      const reasonKey = 'frameleaf_bulk_reason_group_locked_note';
+      expect(outcomes).toEqual(members.map((id) => expect.objectContaining({ id, status: 'failed', reasonKey })));
+      expect(repository.markApplied).not.toHaveBeenCalled();
     });
 
     it('skips a group whose photos changed after the owner reviewed it', async () => {

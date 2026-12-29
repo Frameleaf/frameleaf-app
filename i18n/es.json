@@ -5708,6 +5708,7 @@
   "frameleaf_bulk_reason_failed": "El servidor no pudo completar este",
   "frameleaf_bulk_reason_group_changed": "El grupo cambió después de que lo revisaras. Revísalo de nuevo.",
   "frameleaf_bulk_reason_group_deleted": "Se eliminó definitivamente una copia retirada, así que esta decisión ya no se puede deshacer",
+  "frameleaf_bulk_reason_group_locked_note": "Una copia Bloqueada tiene una nota privada. Conserva también esa copia o conserva solo una.",
   "frameleaf_bulk_reason_group_undo_changed": "Estas fotos cambiaron después de la decisión, así que deshacerla sobrescribiría cambios más recientes",
   "frameleaf_bulk_reason_group_undone": "Esta decisión ya está deshecha",
   "frameleaf_bulk_reason_interrupted": "El servidor se detuvo al cambiar este. Compruébalo antes de volver a cambiarlo.",

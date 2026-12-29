@@ -24542,6 +24542,111 @@
         "x-frameleaf-state": "Stable"
       }
     },
+    "/assets/{id}/note": {
+      "get": {
+        "description": "Only the owner of the asset can read its note. It is never part of any other answer, and never written into the file or its sidecar.",
+        "operationId": "getAssetNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetNoteDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Read your private note on an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "asset.read"
+      },
+      "put": {
+        "description": "Only the owner of the asset can write its note. An empty note removes it.",
+        "operationId": "updateAssetNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Write your private note on an asset",
+        "tags": [
+          "Assets"
+        ],
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          }
+        ],
+        "x-frameleaf-permission": "asset.update"
+      }
+    },
     "/assets/{id}/ocr": {
       "get": {
         "description": "Retrieve all OCR (Optical Character Recognition) data associated with the specified asset.",
@@ -110761,6 +110866,19 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "AssetNoteDto": {
+        "properties": {
+          "note": {
+            "description": "The note; empty when there is none, or to remove it",
+            "maxLength": 100000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
