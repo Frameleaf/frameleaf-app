@@ -63,8 +63,12 @@
   .auth-field textarea {
     padding-block: var(--fl-space-3);
   }
-  :is(input, textarea)[aria-invalid='true'] {
+  :is(.auth-field, .auth-password) > :is(input, select, textarea)[aria-invalid='true'] {
     border-color: var(--fl-danger);
+  }
+  :is(.auth-field, .auth-password) > :is(input, select, textarea):focus-visible {
+    border-color: var(--fl-accent);
+    outline: 1px solid var(--fl-accent);
   }
   .auth-password > input {
     padding-inline-end: 52px; /* fl-tokens-allow: clear of the button that shows the password */

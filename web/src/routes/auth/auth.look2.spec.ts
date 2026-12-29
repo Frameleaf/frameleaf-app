@@ -1,0 +1,100 @@
+import { LookDesign, LookView } from '@frameleaf/sdk';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { addMessages } from 'svelte-i18n';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import en from '$i18n/en.json';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import TwoStepCodeStep from '$lib/components/frameleaf/TwoStepCodeStep.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
+import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
+import AuthShellHarness from '$test-data/frameleaf/AuthShellHarness.svelte';
+import ChangePassword from './change-password/+page.svelte';
+import Login from './login/+page.svelte';
+import RequestAccount from './request-account/+page.svelte';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
+vi.mock('$lib/managers/server-config-manager.svelte', () => ({
+  serverConfigManager: { value: { isInitialized: true, serverName: '', serverLogo: '' }, loadServerConfig: vi.fn() },
+}));
+
+const twoStep = { email: 'jamie@example.test', twoFactorToken: 'made-up', onSignedIn: vi.fn(), onBack: vi.fn() };
+const wear = (design: LookDesign) => look.set({ design, view: LookView.Everyday });
+
+describe('sign in and the pages like it in Frameleaf 2.0 (FL-2497)', () => {
+  beforeAll(() => addMessages('dev', en));
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    Element.prototype.scrollIntoView = vi.fn();
+    await wear(LookDesign.V2);
+    await look2Pages.loadSignIn();
+  });
+
+  it('wears the 2.0 logo, and the classic one without the 2.0 files', async () => {
+    const { container, unmount } = render(AuthShellHarness);
+    expect(container.querySelector('.auth-brand .fl2-logo')).not.toBeNull();
+    expect(screen.getByRole('img', { name: 'Frameleaf' })).toBeInTheDocument();
+    unmount();
+    const missing = vi.spyOn(look2Pages, 'signIn', 'get').mockReturnValue(undefined);
+    const plain = render(AuthShellHarness);
+    expect(plain.container.querySelector('.auth-brand .fl2-logo')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    missing.mockRestore();
+    plain.unmount();
+    await wear(LookDesign.Classic);
+    expect(render(AuthShellHarness).container.querySelector('.auth-brand .fl2-logo')).toBeNull();
+  });
+
+  it('says what a two-step code is missing; the classic look keeps its button off', async () => {
+    const { unmount } = render(TwoStepCodeStep, twoStep);
+    await fireEvent.submit(document.querySelector('form')!);
+    const code = screen.getByLabelText(en.frameleaf_two_step_code_label);
+    await waitFor(() => expect(code).toHaveFocus());
+    expect(code).toHaveAccessibleDescription(en.frameleaf_signin2_code_missing);
+    expect(sdkMock.loginTwoFactor).not.toHaveBeenCalled();
+    unmount();
+    await wear(LookDesign.Classic);
+    render(TwoStepCodeStep, twoStep);
+    expect(document.querySelector('button[type="submit"]')).toBeDisabled();
+  });
+
+  it('puts the focus in the first field an account request is missing', async () => {
+    render(RequestAccount, { data: { meta: { title: 'Ask' } } } as never);
+    await fireEvent.submit(document.querySelector('form')!);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-invalid'));
+  });
+
+  it('says at the field what signing in is missing, and one general line for what the server refuses', async () => {
+    sdkMock.login.mockRejectedValue(new Error('Incorrect email or password'));
+    render(Login, { data: { meta: { title: 'Sign in' }, continueUrl: '/photos' } } as never);
+    const email = await screen.findByLabelText(en.frameleaf_auth_email_or_username);
+    await fireEvent.submit(email.closest('form')!);
+    await waitFor(() => expect(email).toHaveFocus());
+    expect(email).toHaveAccessibleDescription();
+    await fireEvent.input(email, { target: { value: 'nobody@example.test' } });
+    await fireEvent.submit(email.closest('form')!);
+    const password = screen.getByLabelText('Password');
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveAccessibleDescription(en.frameleaf_auth_error_password_required);
+    await fireEvent.input(password, { target: { value: 'made-up-words' } });
+    await fireEvent.submit(email.closest('form')!);
+    expect(await screen.findByText(en.errors.incorrect_email_or_password)).toHaveClass('auth-error');
+    // the same line whichever of the two was wrong
+    expect(document.querySelector('.auth-field-problem')).toBeNull();
+  });
+
+  it('says what a new password is missing', async () => {
+    render(ChangePassword, { data: { meta: { title: 'Change' } } } as never);
+    const submit = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit).toBeEnabled();
+    const [next, again] = ['new-password', 'confirm-password'].map((id) => document.getElementById(id)!);
+    await fireEvent.submit(submit.closest('form')!);
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(screen.getByText(en.frameleaf_setup_error_password)).toBeInTheDocument();
+    await fireEvent.input(next, { target: { value: 'four made up words' } });
+    await fireEvent.submit(submit.closest('form')!);
+    await waitFor(() => expect(again).toHaveFocus());
+    expect(screen.getByText(en.frameleaf_setup_error_confirm)).toBeInTheDocument();
+    expect(sdkMock.changePassword).not.toHaveBeenCalled();
+  });
+});

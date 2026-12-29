@@ -122,6 +122,15 @@
     white-space: nowrap;
   }
 
+  /* What is wrong with a field is a line under it; only the summary over the form is a panel. */
+  .auth-error.frs-field-error {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--fl-danger);
+    font-weight: 500;
+  }
+
   /* ---- the photo, the height of the window however long the step gets ---- */
   .su2-photo {
     position: sticky;
@@ -586,6 +595,15 @@
     .su2-top {
       gap: var(--fl-space-5);
       padding-top: var(--fl-space-3);
+    }
+    .su2-brand:has(.frs-language) {
+      flex-wrap: nowrap;
+    }
+    .su2-logo .fl2-logo {
+      width: 140px;
+    }
+    .frs-language {
+      min-width: 0;
     }
     /* Five names don't fit on a phone: the bars stay, and the one you are in is named. */
     .su2-chapters li:not([data-now]) button > span {
