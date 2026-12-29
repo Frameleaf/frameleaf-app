@@ -3,6 +3,7 @@ import {
   AlbumKind,
   AlbumUserRole,
   LookDesign,
+  LookView,
   MediaConnectionStatus,
   MediaSubscriptionState,
   type AlbumRailItemDto,
@@ -15,6 +16,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
 import { careAttention } from '$lib/frameleaf/care-attention.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
@@ -753,6 +755,150 @@ describe('LibraryRail in Boards', () => {
     expect(links[1]).toHaveTextContent('9');
     expect(sdkMock.searchLibraryItems).toHaveBeenCalledWith({
       libraryItemSearchDto: { filter: { libraryScope: LibraryViewScope.Design }, limit: 1, kinds: ['bookmark'] },
+    });
+  });
+
+  /** What today's sidebar says that 2.0's leaves to another place. */
+  const ELSEWHERE: Record<string, string> = {
+    free: 'the page’s title in the sidebar is gone; that Boards costs nothing is still said by the first row',
+    items: 'the row Boards, or All Items',
+    boards: 'the phone menu’s row for where you are already: the list right below it is Boards',
+    'boards items': 'the same rows, in the list called Boards areas',
+    'import from eagle…': 'Add on the page',
+    home: 'the row Creators, or All Creators',
+  };
+  it.each(['/pro', '/pro?area=creators'])(
+    'says and offers on %s in 2.0 all that it does today (FL-2493)',
+    async (path) => {
+      app.page.url = new URL(`http://localhost${path}`);
+      sdkMock.getMyPreferences.mockResolvedValue({
+        savedSearches: [
+          { name: 'my films', query: { version: 1, filter: { libraryScope: 'design', type: { eq: 'VIDEO' } } } },
+        ],
+        revision: 'r1',
+      } as never);
+      await savedSearchesStore.load(true);
+      sdkMock.getMediaCapabilities.mockResolvedValue({ available: true, authentication: [], reason: null } as never);
+      sdkMock.getMediaConnections.mockResolvedValue({ connections: [] } as never);
+      sdkMock.getMediaCreators.mockResolvedValue({
+        creators: [
+          creatorFixture({ name: 'mara ellis', newCount: 2 }),
+          creatorFixture({ id: 'other', name: 'Kiln & co', parentAlbumId: 'brand' }),
+        ],
+      });
+      creatorsStore.reset();
+      await creatorsStore.ensure();
+      sdkMock.getBoardsLibrary.mockResolvedValue({
+        collections: [],
+        creators: [],
+        allCreators: false,
+        updating: false,
+      });
+      sdkMock.getPartners.mockResolvedValue([]);
+      authManager.setPreferences(preferencesFactory.build());
+      sdkMock.updateMyPreferences.mockImplementation((({ userPreferencesUpdateDto }: never) =>
+        Promise.resolve({ ...authManager.preferences, ...(userPreferencesUpdateDto as object) })) as never);
+      const said: Set<string>[] = [];
+      for (const choice of [
+        { design: LookDesign.Classic },
+        { design: LookDesign.V2, view: LookView.Everyday },
+        { design: LookDesign.V2, view: LookView.Advanced },
+      ]) {
+        await look.set(choice);
+        await boards2.load();
+        expect(!!boards2.parts).toBe(choice.design === LookDesign.V2);
+        const { container, unmount } = render(LibraryRail);
+        await screen.findAllByText('Brand refresh');
+        const rail = container.querySelector('.fl-rail')!.parentElement!;
+        const found = new Set<string>();
+        for (const element of rail.querySelectorAll('*')) {
+          const own = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+          for (const text of [
+            ...own.map((node) => node.textContent),
+            ...['aria-label', 'title', 'placeholder'].map((name) => element.getAttribute(name)),
+          ]) {
+            if (text && /[a-z]/i.test(text)) {
+              found.add(text.trim().toLowerCase());
+            }
+          }
+        }
+        said.push(found);
+        // Names people typed are never changed.
+        expect(rail).toHaveTextContent(path === '/pro' ? 'my films' : 'mara ellis');
+        unmount();
+      }
+      await look.set({ design: LookDesign.Classic });
+      creatorsStore.reset();
+      const [today, everyday, advanced] = said;
+      expect(today.size).toBeGreaterThan(8);
+      const kinds = new Set(['all items', 'images', 'videos', 'links']);
+      // Everyday has the kinds in Filter.
+      expect(
+        [...today].filter((text) => !everyday.has(text) && !Object.hasOwn(ELSEWHERE, text) && !kinds.has(text)),
+      ).toEqual([]);
+      expect([...today].filter((text) => !advanced.has(text) && !Object.hasOwn(ELSEWHERE, text))).toEqual([]);
+    },
+  );
+
+  describe('in 2.0 (FL-2493)', () => {
+    const films = { version: 1, filter: { libraryScope: 'design', type: { eq: 'VIDEO' } } };
+    beforeEach(async () => {
+      sdkMock.getMyPreferences.mockResolvedValue({
+        savedSearches: [{ name: 'my films', query: films }],
+        revision: 'r1',
+      } as never);
+      await savedSearchesStore.load(true);
+      authManager.setPreferences(preferencesFactory.build());
+      sdkMock.updateMyPreferences.mockImplementation((({ userPreferencesUpdateDto }: never) =>
+        Promise.resolve({ ...authManager.preferences, ...(userPreferencesUpdateDto as object) })) as never);
+      await look.set({ design: LookDesign.V2, view: LookView.Advanced });
+      await boards2.load();
+    });
+    afterEach(async () => {
+      await look.set({ design: LookDesign.Classic });
+    });
+    const lit = (container: HTMLElement) =>
+      [...container.querySelectorAll(':scope [aria-current="page"] .fl-label')].map((label) => label.textContent);
+
+    it('lights only one row: Videos, or the smart collection with the same address once that is opened', async () => {
+      app.page.url = new URL(discoveryUrl(films as never), 'http://localhost');
+      const { container } = render(LibraryRail);
+      const smart = await screen.findByRole('link', { name: 'my films' });
+      expect(lit(container)).toEqual(['Videos']);
+      await fireEvent.click(smart);
+      await waitFor(() => expect(lit(container)).toEqual(['my films']));
+      await fireEvent.click(screen.getByRole('link', { name: /^Videos/ }));
+      await waitFor(() => expect(lit(container)).toEqual(['Videos']));
+    });
+
+    it('gives a smart collection a button for its menu, for touch', async () => {
+      render(LibraryRail);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Actions for my films' }));
+      expect(await screen.findByRole('menuitem', { name: /Rename/ })).toBeInTheDocument();
+    });
+
+    it('says so when a deleted smart collection could not be put back', async () => {
+      const warned = vi.spyOn(toastManager, 'warning').mockReturnValue(undefined as never);
+      const restored = vi.spyOn(savedSearchesStore, 'restore').mockResolvedValue(false);
+      const show = vi.spyOn(toastManager, 'show').mockReturnValue(undefined as never);
+      const removed = vi.spyOn(savedSearchesStore, 'remove').mockResolvedValue(true);
+      render(LibraryRail);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Actions for my films' }));
+      await fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      await waitFor(() => expect(show).toHaveBeenCalled());
+      const [toast] = show.mock.lastCall as unknown as [{ button: { onclick: () => unknown } }];
+      await toast.button.onclick();
+      await waitFor(() => expect(warned).toHaveBeenCalledExactlyOnceWith('That couldn’t be changed. Try again.'));
+      for (const spy of [warned, restored, removed, show]) {
+        spy.mockRestore();
+      }
+    });
+
+    it('keeps Connected sites in the sidebar folded to icons', async () => {
+      app.page.url = new URL('http://localhost/pro?area=creators');
+      sidebarCollapsed.set(true);
+      render(LibraryRail);
+      expect(await screen.findByRole('button', { name: 'Connected sites' })).toBeInTheDocument();
     });
   });
 

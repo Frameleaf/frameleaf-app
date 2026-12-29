@@ -24,7 +24,7 @@
   import { AlbumKind, createAlbum, getRecentlyAddedAlbums, LibraryScope, LibraryViewScope } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiMagnify, mdiPlus } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * Add to album. The dialog reads its own destinations (every album and shared space the signed-in

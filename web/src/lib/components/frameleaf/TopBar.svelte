@@ -12,6 +12,7 @@
   import SearchEntry from '$lib/components/frameleaf/SearchEntry.svelte';
   import TabBar from '$lib/components/frameleaf/TabBar.svelte';
   import SkipLink from '$lib/elements/SkipLink.svelte';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import { helpPanel } from '$lib/frameleaf/help-panel.svelte';
   import { libraryUploadScope } from '$lib/frameleaf/search-context';
   import {
@@ -170,7 +171,10 @@
   let unlockDialogOpen = $state(false);
   // Matches the drag-and-drop overlay's own defaults (FL-45): uploads made from an album
   // page join that album, and uploads made from the Locked area stay locked.
-  const uploadAlbumId = $derived(isAlbumsRoute(page.route?.id) ? page.params.albumId : undefined);
+  const pageAlbumId = $derived(isAlbumsRoute(page.route?.id) ? page.params.albumId : undefined);
+  /** 2.0: a collection the person may only look at takes nothing, so uploads go to their own Boards. */
+  const viewOnly = $derived(boards2.parts?.viewOnly(pageAlbumId));
+  const uploadAlbumId = $derived(viewOnly ? undefined : pageAlbumId);
   const uploadIsLocked = $derived(isLockedFolderRoute(page.route?.id));
 
   onMount(() => {
@@ -394,6 +398,7 @@
           libraryScope={proContext ? LibraryScope.Design : undefined}
           defaultAlbumId={uploadAlbumId}
           isLockedAssets={uploadIsLocked}
+          note={viewOnly && $t(viewOnly)}
         />
       {/if}
 

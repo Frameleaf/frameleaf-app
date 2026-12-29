@@ -130,10 +130,16 @@ export class VirtualGridWindow {
     }
     const scroller = scrollParentOf(element);
     const frame = scroller ?? document.documentElement;
-    // Returned as well as stored: reading reactive state here would re-run the caller's effect on every scroll.
-    const readScroll = () => (this.#scrollTop = scroller ? scroller.scrollTop : scrollY);
+    // Only writes: reading reactive state here would re-run the caller's effect on every scroll.
+    const readScroll = () => {
+      const scrolled = (this.#scrollTop = scroller ? scroller.scrollTop : scrollY);
+      // The grid's own top, without the room it leaves for the rows above the window. Read each time: what stands
+      // above the grid may have grown without a change here.
+      const frameTop = scroller ? scroller.getBoundingClientRect().top : 0;
+      this.#rowsOffset = element.getBoundingClientRect().top - frameTop + scrolled;
+    };
     const measure = () => {
-      const scrolled = readScroll();
+      readScroll();
       const style = getComputedStyle(element);
       const tracks = style.gridTemplateColumns.trim();
       const columns = tracks && tracks !== 'none' ? tracks.split(/\s+/).filter(Boolean).length : 0;
@@ -159,9 +165,6 @@ export class VirtualGridWindow {
         this.#measured = false;
         return;
       }
-      const frameTop = scroller ? scroller.getBoundingClientRect().top : 0;
-      // The grid's own top, without the room it leaves for the rows above the window.
-      this.#rowsOffset = element.getBoundingClientRect().top - frameTop + scrolled;
       const next: MeasuredGrid = {
         columns,
         gap: Number(style.rowGap.replace('px', '')) || 0,
@@ -187,6 +190,7 @@ export class VirtualGridWindow {
     observer?.observe(frame);
     observer?.observe(element);
     const target: HTMLElement | typeof globalThis = scroller ?? globalThis;
+    // eslint-disable-next-line unicorn/prefer-observer-apis -- which rows are on screen changes with every step of the scroll
     target.addEventListener('scroll', readScroll, { passive: true });
     return () => {
       observer?.disconnect();

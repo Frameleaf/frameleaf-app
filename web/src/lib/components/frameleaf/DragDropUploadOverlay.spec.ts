@@ -1,7 +1,9 @@
 import { getAlbumInfo, LibraryScope, LibraryViewScope } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { page } from '$app/state';
+import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import { clearPrivateBrowserState } from '$lib/frameleaf/private-browser-state';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { fileUploadHandler } from '$lib/utils/file-uploader';
@@ -56,6 +58,34 @@ it('announces the album destination and sends dropped files to that album', asyn
     albumId: 'target-album',
     isLockedAssets: false,
   });
+});
+
+it('keeps files out of a collection the person may only look at, and says where they go (FL-2493)', async () => {
+  const viewOnly = { id: 'frameleaf_boards2_library_view_only', values: { name: 'Theirs' } };
+  const parts = vi
+    .spyOn(boards2, 'parts', 'get')
+    .mockReturnValue({ viewOnly: () => viewOnly, wordOf: () => {} } as never);
+  const said = vi.spyOn(toastManager, 'primary').mockReturnValue(undefined as never);
+  const sentence = 'You can only view “Theirs”, so uploads go to your own Boards.';
+  render(DragDropUploadOverlay);
+  const dataTransfer = new DataTransfer();
+  const file = new File(['photo'], 'dropped.png', { type: 'image/png' });
+  dataTransfer.items.add(file);
+  Object.defineProperty(dataTransfer, 'types', { value: ['Files'] });
+  await fireEvent.dragEnter(document.body, { dataTransfer });
+  expect(screen.getByRole('status')).toHaveTextContent('Drop to add to Boards');
+  expect(screen.getByRole('status')).toHaveTextContent(sentence);
+  await fireEvent.drop(document.body, { dataTransfer });
+  await waitFor(() => expect(fileUploadHandler).toHaveBeenCalledOnce());
+  expect(said).not.toHaveBeenCalled();
+  await fireEvent.paste(document.body, { clipboardData: dataTransfer });
+  await waitFor(() => expect(fileUploadHandler).toHaveBeenCalledTimes(2));
+  expect(said).toHaveBeenCalledExactlyOnceWith(sentence);
+  for (const [upload] of vi.mocked(fileUploadHandler).mock.calls) {
+    expect(upload).toMatchObject({ files: [file], albumId: undefined });
+  }
+  parts.mockRestore();
+  said.mockRestore();
 });
 
 it('ignores internal drags without admitting an upload', async () => {

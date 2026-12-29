@@ -417,6 +417,41 @@ describe('capturing and restoring', () => {
     expect(fake.drawn[0]).toMatchObject({ sw: 2000, sh: 1600, dh: 1600 });
     expect(fake.driver.restore).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    // Measured in Chromium at 300% zoom: the page's own size is rounded to whole CSS px.
+    ['a zoomed page on a sharp screen', 253, 157, 1520, 946, 'done'],
+    ['a zoomed page at a display scale of 1.5', 253, 157, 1140, 710, 'done'],
+    ['a picture of another size', 1280, 1000, 1280, 913, 'resized'],
+  ])(
+    'compares the first picture with the page: %s',
+    async (_, innerWidth, innerHeight, width, height, expected) => {
+      const fake = fakePage();
+      const size = {
+        innerWidth,
+        innerHeight,
+        clientWidth: innerWidth,
+        clientHeight: innerHeight,
+        pageHeight: innerHeight,
+      };
+      const { start, step, prepare } = fake.driver;
+      fake.driver.start = async () => ({ ...(await start()), ...size });
+      fake.driver.step = async (...args) => ({
+        ...(await step(...args)),
+        ...size,
+      });
+      fake.driver.prepare = async () => ({ ...(await prepare()), ...size });
+      fake.driver.capture = async () => new FakeFrame(width, height);
+      const outcome = await captureWholePage(
+        fake.driver,
+        () => fake.stitcher,
+        signal(),
+      ).then(
+        () => 'done',
+        (error: WholePageFailure) => error.reason,
+      );
+      expect(outcome).toBe(expected);
+    },
+  );
   it('restores the page when cancelled from the page', async () => {
     const fake = fakePage({ cancelAt: 2 });
     await expect(

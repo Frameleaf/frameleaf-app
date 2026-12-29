@@ -52,7 +52,8 @@
     mdiPencilOutline,
   } from '@mdi/js';
   import { tick, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
+  import { locale } from 'svelte-i18n';
   import HouseholdMemberRows from '$lib/components/frameleaf/households/HouseholdMemberRows.svelte';
   import HouseholdSharePicker from '$lib/components/frameleaf/households/HouseholdSharePicker.svelte';
   import { HouseholdShareState } from '$lib/components/frameleaf/households/household-share.svelte';

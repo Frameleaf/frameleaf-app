@@ -9,7 +9,8 @@
     type ColorFilter,
   } from '@frameleaf/sdk';
   import { onDestroy, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { authManager } from '$lib/managers/auth-manager.svelte';

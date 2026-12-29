@@ -375,7 +375,7 @@ export const AlbumResponseSchema = z
       .max(BOARDS_COVER_PICTURES)
       .optional()
       .describe(
-        'Up to four pictures for the cover of a Boards collection: one from each collection directly inside it first, then its own newest. Never a Locked, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design.',
+        'Up to four pictures for the cover of a Boards collection: its own cover first, one from each collection directly inside it, then its own newest. Never a Locked, sensitive, trashed or hidden item. Populated by GET /albums/tree and GET /albums/hierarchy with libraryScope=design.',
       ),
     shared: z.boolean().describe('Is shared album'),
     albumUsers: z

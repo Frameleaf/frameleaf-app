@@ -13,9 +13,10 @@
   import { isAlbumsRoute, isLockedFolderRoute } from '$lib/utils/navigation';
   import { rememberDroppedPath } from '$lib/utils/xmp-pairing';
   import { getAlbumInfo, type AlbumResponseDto } from '@frameleaf/sdk';
-  import { Icon, Theme as AppTheme, themeManager } from '@frameleaf/ui';
+  import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
   import { mdiCloudUploadOutline, mdiShieldLockOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
+  import { t } from '$lib/frameleaf/boards-words';
 
   // Display destination feedback during external file drags across library, album, Boards, and locked views.
   const isBoardsRoute = $derived(/^\/pro(?:\/|$)/.test(appPath(page.url.pathname)));
@@ -28,9 +29,12 @@
     return scopedIds?.length === 1 ? scopedIds[0] : undefined;
   });
 
-  const targetAlbumId = $derived(
+  const pageAlbumId = $derived(
     isAlbumsRoute(page.route?.id) ? page.params.albumId : isBoardsRoute ? activeBoardsCollectionId : undefined,
   );
+  /** 2.0: a collection the person may only look at takes nothing, so files go to their own Boards. */
+  const viewOnly = $derived(boards2.parts?.viewOnly(pageAlbumId));
+  const targetAlbumId = $derived(viewOnly ? undefined : pageAlbumId);
   const inLockedView = $derived(isLockedFolderRoute(page.route.id));
   const colorScheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 
@@ -72,7 +76,7 @@
         ? $t('frameleaf_transfer_drop_title_album', { values: { album: destinationAlbumName } })
         : $t('frameleaf_transfer_drop_title_this_album');
     }
-    if (isBoardsRoute) {
+    if (isBoardsRoute || viewOnly) {
       return $t('frameleaf_boards_drop_title');
     }
     return $t('frameleaf_transfer_drop_title');
@@ -84,6 +88,9 @@
     }
     if (targetAlbumId) {
       return $t('frameleaf_transfer_drop_hint_album');
+    }
+    if (viewOnly) {
+      return $t(viewOnly);
     }
     if (isBoardsRoute) {
       return $t('frameleaf_boards_drop_hint');
@@ -196,7 +203,7 @@
     return [...directFiles, ...nestedFiles];
   };
 
-  const dispatchTransferUpload = async (transfer?: DataTransfer | null) => {
+  const dispatchTransferUpload = async (transfer?: DataTransfer | null, pasted = false) => {
     if (!transfer) {
       return;
     }
@@ -207,6 +214,8 @@
     const viaSharedLink = authManager.isSharedLink;
     const { key: shareKey, slug: shareSlug } = authManager.params;
     const destinationAlbum = targetAlbumId;
+    // The overlay has said it for a drop; a paste shows none.
+    const notice = pasted && viewOnly;
     const scope = libraryUploadScope(
       new URL(page.url.href),
       (page.data as { album?: AlbumResponseDto } | undefined)?.album,
@@ -233,6 +242,9 @@
       return;
     }
 
+    if (notice && files.length > 0) {
+      toastManager.primary($t(notice));
+    }
     await fileUploadHandler({
       files,
       albumId: destinationAlbum,
@@ -245,7 +257,7 @@
     if (shouldIgnoreEvent(event)) {
       return;
     }
-    return dispatchTransferUpload(event.clipboardData);
+    return dispatchTransferUpload(event.clipboardData, true);
   };
 
   const handleDragStart = () => {
