@@ -453,9 +453,18 @@ await page.route('**/manager-api/**', async (route) => {
 });
 const button = (name) => page.getByRole('button', { name, exact: true });
 const mainButton = (name) => page.locator('main').getByRole('button', { name, exact: true });
+// A step that can't go on says what is missing beside it, and nothing is sent.
+const stopped = async (control, words) => {
+  const before = requests.length;
+  await control.click();
+  await page.locator('[data-missed] > .missed-note', { hasText: words }).waitFor();
+  assert.equal(await page.locator('.missed-note').count(), 1);
+  assert.equal(requests.length, before);
+};
+const BOX = 'Check the box to continue.';
 const nav = async (name) => {
   // A menu item may carry a count badge (Updates · 1).
-  await page.getByRole('navigation', { name: 'Manager' }).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) }).click();
+  await page.getByRole('navigation', { name: 'Manager' }).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`, 'i') }).click();
   await page.locator('main[aria-busy="false"]').waitFor();
   if (page.viewportSize().width <= 760) {
     await page.waitForFunction(() => {
@@ -468,10 +477,10 @@ const refresh = async () => {
   await button('Refresh Manager').click();
   await page.locator('main[aria-busy="false"]').waitFor();
 };
-// Before anything is installed, setup runs in its own shell; its rail returns to the chooser.
+// Before anything is installed, setup runs in its own shell; its chapters return to the chooser.
 const chooser = async () => {
-  if (!(await page.locator('.setup-rail').count())) return nav('Set up Frameleaf');
-  await page.locator('.setup-rail').getByRole('button', { name: 'Choose how to begin', exact: true }).click();
+  if (!(await page.locator('.setup-chapters').count())) return nav('Set up Frameleaf');
+  await page.locator('.setup-chapters').getByRole('button', { name: 'Choose How to Begin', exact: true }).click();
   await page.locator('main[aria-busy="false"]').waitFor();
 };
 const check = async (name, action) => {
@@ -613,7 +622,7 @@ try {
     await page.getByRole('dialog', { name: 'Choose a bigger drive' }).getByRole('button', { name: '/fixture/new-drive' }).click();
     const review = page.getByRole('dialog', { name: 'Move photos and videos' });
     await review.getByText('4 KB to copy').waitFor();
-    assert.equal(await review.getByRole('button', { name: 'Move the library' }).isDisabled(), true);
+    await stopped(review.getByRole('button', { name: 'Move the library' }), BOX);
     await review.getByRole('checkbox', { name: /I have a separate backup/ }).check();
     await review.getByRole('button', { name: 'Move the library' }).click();
     await mainButton('Stop safely').waitFor();
@@ -738,11 +747,11 @@ try {
     snapshots = [snapshot];
     await mainButton('Keep thumbnails with your photos').click();
     await mainButton('Review restore').click();
-    assert.equal(await mainButton('Restore database').isDisabled(), true);
+    await stopped(mainButton('Restore database'), BOX);
     await page.getByRole('checkbox').check();
     assert.equal(await mainButton('Restore database').isEnabled(), true);
     await screenshot('restore-review');
-    assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Recovery points');
+    assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Recovery Points');
   });
   await check('a problem the library check found after the update leads with going back, on Updates and Overview', async () => {
     // FL-973 with FL-954: the server's library check after the update found a drive away and fewer photos.
@@ -786,7 +795,7 @@ try {
     assert.ok(text.includes('2 albums made and 1 name given to a face since the update'), text);
     assert.ok(!/immich/i.test(text));
     const go = sheet.getByRole('button', { name: 'Go back to 3.1.9', exact: true });
-    assert.equal(await go.isDisabled(), true);
+    await stopped(go, 'Type “go back” to continue.');
     await page.waitForTimeout(500); // the sheet's opening animation
     await screenshot('rollback-review');
     await sheet.getByRole('textbox').fill('go back');
@@ -947,7 +956,7 @@ try {
     await mainButton('Review import').click();
     await page.getByRole('heading', { name: 'Manager can’t read this Noodle Gallery release yet' }).waitFor();
     await page.getByText('Release v5.9.0 stores its library in a way Manager doesn’t know.', { exact: false }).waitFor();
-    assert.equal(await mainButton('Review library & settings').isDisabled(), true);
+    await stopped(mainButton('Review library & settings'), 'Manager can’t read this release yet');
     await screenshot('import-gallery-unreadable');
     sources = [{ ...source, version: 'v5.11.1', gallery }];
     await mainButton('Check again').click();
@@ -989,7 +998,7 @@ try {
     assert.doesNotMatch(await page.locator('main').innerText(), /Immich/u);
     await mainButton('Review library & settings').click();
     await page.getByRole('heading', { name: 'Your library, in the same place' }).waitFor();
-    assert.equal(await page.locator('.setup-rail ul li').count(), 4);
+    assert.equal(await page.locator('.setup-chapters ul li').count(), 4);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByLabel('Library name', { exact: true }).fill('Family library');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
@@ -999,7 +1008,7 @@ try {
     await mainButton('Review the switch').click();
     await page.getByText('Preflight passed', { exact: true }).waitFor();
     assert.doesNotMatch(await page.locator('main').innerText(), /Immich/u);
-    assert.equal(await mainButton('Start import').isDisabled(), true);
+    await stopped(mainButton('Start import'), BOX);
     await page.getByRole('checkbox').check();
     await screenshot('import-cutover');
     await chooser();
@@ -1011,7 +1020,7 @@ try {
     await page.getByRole('radio').last().check();
     await mainButton('Review library & settings').click();
     await page.getByRole('heading', { name: 'Your library, in the same place' }).waitFor();
-    assert.equal(await page.locator('.setup-rail ul li').count(), 5);
+    assert.equal(await page.locator('.setup-chapters ul li').count(), 5);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await mainButton('Review database backup').click();
@@ -1026,7 +1035,7 @@ try {
     assert.match(await editor.inputValue(), /\[unchanged\]/);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
-    assert.equal(await page.locator('.wizard-footer .button.primary').isDisabled(), true);
+    await stopped(page.locator('.wizard-footer .button.primary'), 'Remove or rename the settings Frameleaf doesn’t recognize');
     await editor.fill('{"oauth":{"clientSecret":"[unchanged]"}}');
     await mainButton('Save settings').click();
     await page.getByText('Advanced settings · edited').waitFor();
@@ -1293,17 +1302,17 @@ try {
     await page.getByText('This account uses two-step sign-in in Lychee.', { exact: true }).waitFor();
     await page.getByLabel(/^Media location/).selectOption('/fixture/media');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, BOX);
     await page.getByRole('checkbox', { name: 'I understand these details won’t come across to Frameleaf.' }).check();
     await page.getByText('Enter an email address for this account.', { exact: true }).waitFor();
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, 'Check the box to import this account.');
     await page.getByLabel('Email for Bo').fill('ANN@example.test');
     await page.getByText('Each account needs its own email address.', { exact: true }).first().waitFor();
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, 'Check the box to import this account.');
     await page.getByLabel('Email for Bo').fill('not-an-email');
     await page.getByText('Enter a valid email address, like name@example.com.', { exact: true }).waitFor();
     await page.getByLabel('Email for Bo').fill('bo@example.test');
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, 'Check the box to import this account.');
     await page.getByRole('checkbox', { name: 'Import Bo’s account anyway' }).check();
     assert.equal(await reviewButton.isEnabled(), true);
     assert.doesNotMatch(await page.locator('main').innerText(), /fence|snapshot|manifest|loss code|LYCHEE_/iu);
@@ -1327,7 +1336,7 @@ try {
     // The prepared review is the same card every common import uses.
     await page.getByRole('heading', { name: 'Review library import', exact: true }).waitFor();
     await page.locator('main .badge', { hasText: 'Lychee 5.0.0' }).waitFor();
-    assert.equal(await mainButton('Start import').isDisabled(), true);
+    await stopped(mainButton('Start import'), BOX);
     await page.getByRole('checkbox', { name: 'I’ve reviewed the transfer and recovery information.' }).check();
     await screenshot('photo-app-start');
     await mainButton('Start import').click();
@@ -1378,7 +1387,7 @@ try {
     assert.match(await picker.innerText(), /inside \/fixture\/media or \/fixture\/new-drive/u);
     assert.equal(await picker.getByRole('button', { name: /^Copy: /u }).count(), 2);
     const next = picker.getByRole('button', { name: 'Continue', exact: true });
-    assert.equal(await next.isDisabled(), true);
+    await stopped(next, 'Enter the folder that holds your export.');
     assert.doesNotMatch(await picker.innerText(), /fence|snapshot|manifest/iu);
     await screenshot('ente-steps');
     // A folder Manager can't reach says what to do, in words.

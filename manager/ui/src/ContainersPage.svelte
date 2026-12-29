@@ -225,7 +225,7 @@
     {#if managed.facts.length}
       <section class="card" aria-labelledby="cs-run-title">
         <div class="card-header spread">
-          <div><h2 id="cs-run-title">How Manager runs it</h2><p class="meta">Set up by Manager for {label}. Shown so you know what’s already there before adding anything.</p></div>
+          <div><h2 id="cs-run-title">How Manager Runs It</h2><p class="meta">Set up by Manager for {label}. Shown so you know what’s already there before adding anything.</p></div>
           <button class="button quiet" onclick={() => (composeOpen = true)}><Icon name="document" />View in compose.json</button>
         </div>
         <div class="cs-facts">
@@ -244,7 +244,7 @@
     {#if open.length}
       <section class="card cs-suggest" aria-labelledby="cs-suggest-title">
         <div class="card-header">
-          <div class="cs-head-icon"><Icon name="bulb" /><div><h2 id="cs-suggest-title">Suggested for this server</h2><p class="meta">Manager found {host!.cores} cores and {host!.memoryGb} GB{host!.gpu === 'intel' ? ', Intel graphics' : host!.gpu === 'nvidia' ? ', an NVIDIA card' : ''}. {open.length === 1 ? 'This setting suits it' : 'These settings suit it'} better than the defaults.</p></div></div>
+          <div class="cs-head-icon"><Icon name="bulb" /><div><h2 id="cs-suggest-title">Suggested for This Server</h2><p class="meta">Manager found {host!.cores} cores and {host!.memoryGb} GB{host!.gpu === 'intel' ? ', Intel graphics' : host!.gpu === 'nvidia' ? ', an NVIDIA card' : ''}. {open.length === 1 ? 'This setting suits it' : 'These settings suit it'} better than the defaults.</p></div></div>
         </div>
         {#each open as s (s.name)}
           {@const entry = catalogEntry(s.name)!}
@@ -443,7 +443,7 @@
 {#if adding}
   <dialog use:modal class="cs-dialog wide" aria-labelledby="cs-add-title" oncancel={(e) => { e.preventDefault(); adding = false; }}>
     <div class="modal-body">
-      <h2 id="cs-add-title">Add a setting</h2>
+      <h2 id="cs-add-title">Add a Setting</h2>
       <button class="button quiet modal-close" aria-label="Close" onclick={() => (adding = false)}><Icon name="close" /></button>
       <!-- Owner rule: a picker opens with the cursor in its search field. showModal() honours autofocus. -->
       <!-- svelte-ignore a11y_autofocus -->
@@ -463,7 +463,7 @@
           {/if}
         {/each}
         {#if elsewhere.length}
-          <h3>On another page</h3>
+          <h3>On Another Page</h3>
           {#each elsewhere as item (item.label)}
             <button class="cs-catalog-item" onclick={() => leaveFor(item.page)}>
               <span><strong>{item.label}</strong><code>{item.names[0]}</code><small>{item.about}</small></span>
@@ -473,7 +473,7 @@
         {/if}
         {#if !offered.length && !elsewhere.length}<p class="meta">No listed setting matches “{query}”. You can still add it below.</p>{/if}
       </div>
-      <h3>A variable that isn’t listed</h3>
+      <h3>A Variable That Isn’t Listed</h3>
       <div class="cs-custom">
         <input aria-label="Variable name" placeholder="NAME" spellcheck="false" value={customName} oninput={(e) => (customName = e.currentTarget.value.toUpperCase().replace(/\s/g, '_'))} />
         <span>=</span>
@@ -521,7 +521,7 @@
 {#if leaving}
   <dialog use:modal aria-labelledby="cs-leave-title" oncancel={(e) => { e.preventDefault(); leaving = null; }}>
     <div class="modal-body">
-      <h2 id="cs-leave-title">Leave without saving?</h2>
+      <h2 id="cs-leave-title">Leave Without Saving?</h2>
       <p>Your changes to the container settings will be lost.</p>
     </div>
     <div class="modal-footer">
@@ -556,10 +556,10 @@
 
 <style>
   .cs { display: grid; gap: 16px; padding-bottom: 80px; }
-  .cs code, dialog code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .cs code, dialog code { font-family: inherit; }
   .cs-tabs { flex-wrap: wrap; }
   .cs-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
-  .cs-tabs button[aria-selected='true'] { background: var(--raised); color: var(--text); box-shadow: 0 1px 4px #0002; }
+  .cs-tabs button[aria-selected='true'] { background: var(--raised); color: var(--text); }
   .cs-tabs :global(svg) { width: 16px; height: 16px; }
   .cs-count { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: 11px; line-height: 20px; text-align: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
   .card-header h2 { font-size: 16px; }
@@ -647,7 +647,7 @@
   .cs-catalog-item .cs-suggested { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); }
   .cs-catalog-item :global(svg) { width: 16px; height: 16px; }
   .cs-custom { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-  .cs-custom input { font-family: ui-monospace, SFMono-Regular, monospace; }
+  .cs-custom input { font-family: inherit; }
   .cs-review-head { margin-top: 20px !important; }
   .cs-review { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
   .cs-review li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; font-size: 14px; }

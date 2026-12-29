@@ -2,6 +2,7 @@
   // FL-973 (frameleaf-prototype ManagerRollback, FL-773): what goes back, what stays and what was done since the
   // update and will be undone, then a typed confirmation. Going back itself runs as a Manager operation.
   import Icon from './Icon.svelte';
+  import { blocked } from './point';
 
   type Since = { uploads: number; libraryFiles: number; albums: number; names: number } | null;
   let { review, busy, confirm, cancel }: {
@@ -38,9 +39,9 @@
 
 <dialog bind:this={dialog} class="rollback-sheet" aria-labelledby="rollback-title" oncancel={(event) => { event.preventDefault(); if (!busy) cancel(); }}>
   <div class="modal-body">
-    <h2 id="rollback-title">Go back to Frameleaf {version(review.to)}?</h2>
+    <h2 id="rollback-title">Go Back to Frameleaf {version(review.to)}?</h2>
     <section>
-      <h3>What goes back</h3>
+      <h3>What Goes Back</h3>
       <ul>
         <li><Icon name="restore" />Frameleaf {version(review.to)}, as it was before the update</li>
         <li><Icon name="restore" />Your settings as they were at {at}</li>
@@ -48,27 +49,27 @@
       </ul>
     </section>
     <section>
-      <h3>What stays</h3>
+      <h3>What Stays</h3>
       <ul>
         <li><Icon name="check" />Every photo and video file, including new ones</li>
         <li><Icon name="check" />Your drives and folders</li>
       </ul>
     </section>
     <section class="is-lost">
-      <h3>Done since the update, which will be undone</h3>
+      <h3>Done Since the Update, Which Will Be Undone</h3>
       <ul>
         {#each lost as line (line)}<li><Icon name="warning" />{line}</li>{/each}
       </ul>
     </section>
     <p class="rollback-time">Frameleaf is closed for about 5 minutes while this happens.</p>
-    <label class="field">
+    <label class="field" data-need="typed">
       <span>Type <strong>{CONFIRM}</strong> to confirm</span>
       <input bind:value={typed} autocomplete="off" spellcheck="false" />
     </label>
   </div>
   <div class="modal-footer">
     <button class="button quiet" disabled={busy} onclick={cancel}>Cancel</button>
-    <button class="button primary" disabled={busy || !ready} onclick={confirm}>Go back to {version(review.to)}</button>
+    <button class="button primary" disabled={busy} onclick={() => { if (!blocked([!ready, '[data-need=typed]', `Type “${CONFIRM}” to continue.`])) confirm(); }}>Go back to {version(review.to)}</button>
   </div>
 </dialog>
 

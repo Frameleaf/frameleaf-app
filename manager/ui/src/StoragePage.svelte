@@ -71,6 +71,7 @@
   import DriveLine from './DriveLine.svelte';
   import DriveSuggestion from './DriveSuggestion.svelte';
   import Icon from './Icon.svelte';
+  import { blocked } from './point';
   import { startKey } from './request-key';
   import { folderOverlap, formatBytes, readable } from './presentation';
   import { driveHint, fastFolderIssue, gigabytes, type Drive, type Suggestion } from './drives';
@@ -396,7 +397,7 @@
     {/if}
   </ul>
   <section class="sp-also" aria-labelledby="sp-also-title">
-    <h2 id="sp-also-title">Also on this server</h2>
+    <h2 id="sp-also-title">Also on This Server</h2>
     {#if backupRoot}
       <div class="sp-also-row"><Icon name="shield" /><div><strong>Recovery points</strong><p>{backupRoot}</p>{@render hint(backupRoot)}<p>Encrypted copies of the database. Your photos aren’t copied here.</p></div><button type="button" class="button quiet" onclick={() => goTo('backups')}>Recovery points</button></div>
     {/if}
@@ -470,7 +471,7 @@
     {/if}
     <footer>
       <button type="button" class="button quiet" disabled={starting} onclick={close}>Cancel</button>
-      <button type="button" class="button primary" disabled={disabled || starting || !review || (!!move.accept && !accepted) || waitsForPause(moving.kind)} onclick={confirm}>{moving.kind === 'thumbs' && moving.fresh ? 'Start fresh' : move.confirm}</button>
+      <button type="button" class="button primary" disabled={disabled || starting || !review || waitsForPause(moving.kind)} onclick={() => { if (!blocked([move.accept && !accepted, '.sp-check', 'Check the box to continue.'])) void confirm(); }}>{moving.kind === 'thumbs' && moving.fresh ? 'Start fresh' : move.confirm}</button>
     </footer>
   </dialog>
 {/if}
@@ -610,7 +611,6 @@
     max-width: none;
     padding: 24px;
     border-radius: 12px;
-    box-shadow: 0 24px 80px #00000080;
   }
   .sp-move header {
     margin-bottom: 24px;

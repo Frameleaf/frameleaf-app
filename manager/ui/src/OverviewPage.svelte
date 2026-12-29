@@ -156,7 +156,7 @@
 
 <div class="two-cols mt16">
   <section class="card"><div class="card-body">
-    <div class="row mb16"><Icon name="shield" /><h2>Recovery points</h2></div>
+    <div class="row mb16"><Icon name="shield" /><h2>Recovery Points</h2></div>
     <p class="muted">{latest ? `${snapshots.length} ${snapshots.length === 1 ? 'recovery point' : 'recovery points'}, the newest from ${when(latest.time).replace(/^(Last|Today|Yesterday)/, (w) => w.toLowerCase())}.` : 'None yet.'} They hold the database: albums, people, edits and settings. Your photos stay where they are.</p>
     <button class="text-button mt16" onclick={() => go('backups')}>Open Recovery points</button>
   </div></section>
