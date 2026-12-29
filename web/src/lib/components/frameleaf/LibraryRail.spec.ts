@@ -3,6 +3,7 @@ import {
   AlbumKind,
   AlbumUserRole,
   LookDesign,
+  LookView,
   MediaConnectionStatus,
   MediaSubscriptionState,
   type AlbumRailItemDto,
@@ -15,6 +16,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
 import { careAttention } from '$lib/frameleaf/care-attention.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
@@ -755,6 +757,87 @@ describe('LibraryRail in Boards', () => {
       libraryItemSearchDto: { filter: { libraryScope: LibraryViewScope.Design }, limit: 1, kinds: ['bookmark'] },
     });
   });
+
+  /** What today's sidebar says that 2.0's leaves to another place. */
+  const ELSEWHERE: Record<string, string> = {
+    free: 'the page’s title in the sidebar is gone; that Boards costs nothing is still said by the first row',
+    items: 'the row Boards, or All Items',
+    'boards items': 'the same rows, in the list called Boards areas',
+    'import from eagle…': 'Add on the page',
+    home: 'the row Creators, or All Creators',
+  };
+  it.each(['/pro', '/pro?area=creators'])(
+    'says and offers on %s in 2.0 all that it does today (FL-2493)',
+    async (path) => {
+      app.page.url = new URL(`http://localhost${path}`);
+      sdkMock.getMyPreferences.mockResolvedValue({
+        savedSearches: [
+          { name: 'my films', query: { version: 1, filter: { libraryScope: 'design', type: { eq: 'VIDEO' } } } },
+        ],
+        revision: 'r1',
+      } as never);
+      await savedSearchesStore.load(true);
+      sdkMock.getMediaCapabilities.mockResolvedValue({ available: true, authentication: [], reason: null } as never);
+      sdkMock.getMediaConnections.mockResolvedValue({ connections: [] } as never);
+      sdkMock.getMediaCreators.mockResolvedValue({
+        creators: [
+          creatorFixture({ name: 'mara ellis', newCount: 2 }),
+          creatorFixture({ id: 'other', name: 'Kiln & co', parentAlbumId: 'brand' }),
+        ],
+      });
+      creatorsStore.reset();
+      await creatorsStore.ensure();
+      sdkMock.getBoardsLibrary.mockResolvedValue({
+        collections: [],
+        creators: [],
+        allCreators: false,
+        updating: false,
+      });
+      sdkMock.getPartners.mockResolvedValue([]);
+      authManager.setPreferences(preferencesFactory.build());
+      sdkMock.updateMyPreferences.mockImplementation((({ userPreferencesUpdateDto }: never) =>
+        Promise.resolve({ ...authManager.preferences, ...(userPreferencesUpdateDto as object) })) as never);
+      const said: Set<string>[] = [];
+      for (const choice of [
+        { design: LookDesign.Classic },
+        { design: LookDesign.V2, view: LookView.Everyday },
+        { design: LookDesign.V2, view: LookView.Advanced },
+      ]) {
+        await look.set(choice);
+        await boards2.load();
+        expect(!!boards2.parts).toBe(choice.design === LookDesign.V2);
+        const { container, unmount } = render(LibraryRail);
+        await screen.findAllByText('Brand refresh');
+        const rail = container.querySelector('.fl-rail')!.parentElement!;
+        const found = new Set<string>();
+        for (const element of rail.querySelectorAll('*')) {
+          const own = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+          for (const text of [
+            ...own.map((node) => node.textContent),
+            ...['aria-label', 'title', 'placeholder'].map((name) => element.getAttribute(name)),
+          ]) {
+            if (text && /[a-z]/i.test(text)) {
+              found.add(text.trim().toLowerCase());
+            }
+          }
+        }
+        said.push(found);
+        // Names people typed are never changed.
+        expect(rail).toHaveTextContent(path === '/pro' ? 'my films' : 'mara ellis');
+        unmount();
+      }
+      await look.set({ design: LookDesign.Classic });
+      creatorsStore.reset();
+      const [today, everyday, advanced] = said;
+      expect(today.size).toBeGreaterThan(8);
+      const kinds = ['all items', 'images', 'videos', 'links'];
+      // Everyday has the kinds in Filter.
+      expect([...today].filter((text) => !everyday.has(text) && !(text in ELSEWHERE) && !kinds.includes(text))).toEqual(
+        [],
+      );
+      expect([...today].filter((text) => !advanced.has(text) && !(text in ELSEWHERE))).toEqual([]);
+    },
+  );
 
   it('marks Links current from the kinds parameter', () => {
     app.page.url = new URL('http://localhost/pro?kinds=bookmark');

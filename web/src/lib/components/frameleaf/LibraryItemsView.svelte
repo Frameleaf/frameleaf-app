@@ -558,6 +558,10 @@
       session.clearSelection();
       activeBookmark = null;
       dialog = null;
+      itemMenu = null;
+      menuItems = [];
+      menuTarget = null;
+      annotate = null;
       generation++;
     }),
   );
@@ -875,7 +879,10 @@
       },
       operation === 'remove'
         ? (count) => toastManager.primary($t('frameleaf_boards_removed_from', { values: { count, name } }))
-        : undefined,
+        : targets.length > 0 && !ofSelection
+          ? // From an item's own menu there is no selection to clear, so the page says it.
+            () => toastManager.primary($t('frameleaf_creators_added_to_collection'))
+          : undefined,
       keys,
       ofSelection,
     );

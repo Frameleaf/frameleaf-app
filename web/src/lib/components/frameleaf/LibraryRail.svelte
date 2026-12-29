@@ -1726,7 +1726,9 @@
   >
     <Icon icon={mdiAccountKeyOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
     {#if !iconOnly}
-      <span class="fl-label">{(two ? $menuName : $t)('frameleaf_boards_media_connections')}</span>
+      <span class="fl-label"
+        >{two ? $menuName('frameleaf_boards_media_connections') : $t('frameleaf_boards_media_connections')}</span
+      >
       {#if creatorsStore.connected.length > 0}
         <small class="fl-count">{creatorsStore.connected.length}</small>
       {/if}

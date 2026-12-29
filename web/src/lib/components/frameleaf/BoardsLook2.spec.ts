@@ -25,6 +25,7 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import LibraryItemsView from './LibraryItemsView.svelte';
+import BoardsMergeNote from './look2/BoardsMergeNote.svelte';
 
 vi.mock('$app/navigation', async (original) => ({
   ...(await original<typeof import('$app/navigation')>()),
@@ -296,10 +297,10 @@ describe('Boards in Frameleaf 2.0', () => {
     expect(link.querySelector('.bg-check')).toHaveAttribute('aria-checked', 'true');
     // The bar below is about the selection again, not about the item of the menu.
     await waitFor(() => expect(screen.getByText('frameleaf_boards_move_to_trash')).toBeEnabled());
-    sdkMock.deleteBookmark.mockResolvedValue(undefined as never);
+    sdkMock.trashBookmark.mockResolvedValue(undefined as never);
     sdkMock.deleteAssets.mockResolvedValue(undefined as never);
     await fireEvent.click(screen.getByText('frameleaf_boards_move_to_trash'));
-    await waitFor(() => expect(sdkMock.deleteBookmark).toHaveBeenCalledExactlyOnceWith({ id: 'book' }));
+    await waitFor(() => expect(sdkMock.trashBookmark).toHaveBeenCalledExactlyOnceWith({ id: 'book' }));
     expect(sdkMock.deleteAssets).not.toHaveBeenCalled();
   });
 
@@ -334,6 +335,21 @@ describe('Boards in Frameleaf 2.0', () => {
     await fireEvent.dragEnd(photo);
     await fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(document.querySelectorAll('.bg-check[aria-checked="true"]')).toHaveLength(0));
+  });
+
+  it('says before a merge that items leave the Library, and only then', async () => {
+    sdkMock.getBoardsLibrary.mockResolvedValue({
+      collections: [{ id: 'brand', shown: true }],
+      creators: [],
+      allCreators: false,
+      updating: false,
+    });
+    const [brand, other] = [collection('brand'), collection('other')];
+    const { unmount } = renderWithTooltips(BoardsMergeNote, { goes: brand, stays: other });
+    expect(await screen.findByRole('note')).toHaveTextContent('frameleaf_boards2_merge_leaves');
+    unmount();
+    renderWithTooltips(BoardsMergeNote, { goes: other, stays: brand });
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('leaves the classic look without any of it', async () => {
