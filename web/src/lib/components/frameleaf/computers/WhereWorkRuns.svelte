@@ -115,19 +115,21 @@
   /** FL-456: the processing order; null on a server without one, which then shows no order. */
   let processing = $state<MlProcessingOrderResponseDto | null>(null);
   let loadError = $state(false);
-  let unread = $state(false);
+  type Reading = 'inventory' | 'cloud' | 'order' | 'other';
+  /** The readings that failed; what depends on another one is still known. */
+  let unread = $state<Reading[]>([]);
   /** FL-1484: each person's own choice of whether their photos may use Frameleaf Cloud. */
   let people = $state<PersonCloudChoice[]>([]);
   const homeOnly = $derived(keptHome(people));
 
   let loadGeneration = 0;
   /** A reading the page can do without: unreadable is null, and the page says so. */
-  const read = async <T,>(request: () => Promise<T>, generation = loadGeneration) => {
+  const read = async <T,>(request: () => Promise<T>, reading: Reading = 'other', generation = loadGeneration) => {
     try {
       return (await request()) ?? null;
     } catch {
       if (generation === loadGeneration) {
-        unread = true;
+        unread = [...unread, reading];
       }
       return null;
     }
@@ -135,18 +137,18 @@
   const load = async () => {
     const generation = ++loadGeneration;
     loadError = false;
-    unread = false;
+    unread = [];
     try {
       const [places, saved] = await Promise.all([listMlDestinations(), getMlWorkloadRoutes()]);
       if (generation !== loadGeneration) {
         return;
       }
       const [nextInventory, nextCompatibility, nextHardware, nextCloud, nextProcessing] = await Promise.all([
-        read(getWorkerInventory, generation),
-        read(getRenderWorkerCompatibility, generation),
-        read(getHardwareCheck, generation),
-        read(getCloudMlStatus, generation),
-        read(getMlProcessingOrder, generation),
+        read(getWorkerInventory, 'inventory', generation),
+        read(getRenderWorkerCompatibility, 'other', generation),
+        read(getHardwareCheck, 'other', generation),
+        read(getCloudMlStatus, 'cloud', generation),
+        read(getMlProcessingOrder, 'order', generation),
       ]);
       if (generation !== loadGeneration) {
         return;
@@ -215,8 +217,8 @@
     /** Advanced only: the page's own rows at the top of Connections, before the order to try. */
     connections?: Snippet;
   } = $props();
-  // svelte-ignore state_referenced_locally (the page hands over one draft for the life of this part)
-  const work = draft ?? new WorkRunsDraft();
+  const ownDraft = new WorkRunsDraft();
+  const work = $derived(draft ?? ownDraft);
   // svelte-ignore state_referenced_locally (only reload when the parent increments refreshKey after mount)
   let seenRefresh = refreshKey;
   let refreshPending = false;
@@ -304,13 +306,23 @@
   const whenUnavailable = $derived<MlUnavailableMode>(work.when ?? savedWhen);
   const whenChanged = $derived(!!processing && work.when !== undefined && work.when !== savedWhen);
 
-  /** Kept choices the last reading could not check: they are not shown as changes, and a save would drop them. */
-  const unchecked = $derived(
-    unread &&
-      (Object.keys(work.picked).some((kind) => kind !== 'locked' && picked[kind as Routed] === undefined) ||
-        Object.keys(work.followers).some((id) => followers[id as Follower] === undefined) ||
-        (!processing && !!(work.order || work.when || work.lockedAffinity))),
+  /** Kept choices the last reading could not check: the rows cannot show them, and a save would drop them. */
+  const orderUnread = $derived(!processing && unread.includes('order'));
+  /** The records with everything a failed reading may have held, to tell a choice it hides from one that is gone. */
+  const possible = $derived<RouteFacts>({
+    ...facts,
+    cloudOn: cloudOn || (unread.includes('cloud') && !!savedCloudMl?.enabled),
+    ownOrders: facts.ownOrders ?? (orderUnread ? [] : undefined),
+    desktopHelpers: facts.desktopHelpers || (orderUnread || unread.includes('inventory') ? 1 : 0),
+  });
+  const uncheckedRows = $derived(
+    ROUTED.filter((kind) => {
+      const kept = kind === 'locked' ? undefined : work.picked[kind];
+      return kept !== undefined && picked[kind] === undefined && choicesFor(kind, possible).includes(kept);
+    }),
   );
+  const uncheckedOrder = $derived(orderUnread && !!(work.order || work.when || work.lockedAffinity));
+  const unchecked = $derived(uncheckedRows.length > 0 || uncheckedOrder);
   const dirty = $derived(hasWrites(writes) || suggestChanged || orderChanged || whenChanged || lockedAffinityChanged);
   $effect(() => {
     // Until the saved choices are read there is nothing to compare with.
@@ -397,7 +409,7 @@
         : $t('frameleaf_workruns_save_failed_unknown');
       // What was saved before the failure stays saved; read it back so the rows are true.
       routes = (await read(getMlWorkloadRoutes))?.routes ?? routes;
-      processing = (await read(getMlProcessingOrder)) ?? processing;
+      processing = (await read(getMlProcessingOrder, 'order')) ?? processing;
     } finally {
       saving = false;
       if (refreshPending) {
@@ -657,8 +669,7 @@
     };
   });
 
-  const changeWords = (kind: Routed) => {
-    const to = choice(kind);
+  const changeWords = (kind: Routed, to = choice(kind)) => {
     const name = workName(kind);
     return to === NONE
       ? $t('frameleaf_workruns_change_off', { values: { name } })
@@ -688,17 +699,23 @@
   {#if failed}
     <p class="failed" role="alert">{failed}</p>
   {/if}
-  <!-- Not before the saved choices are read: a save then would clear the kept ones it could not write. -->
-  {#if dirty && destinations && !loadError}
+  <!-- Whenever something is kept, so nobody is asked about changes they cannot see or undo. Save waits for what a
+    kept choice is compared with: a save before that would clear the ones it could not write. -->
+  {#if work.dirty && (destinations || loadError)}
     <div class="save-bar" role="region" aria-label={$t('frameleaf_workruns_unsaved')}>
       <p>
-        <strong>{$t('frameleaf_workruns_changes', { values: { count: changedRows.length || 1 } })}</strong>
+        <strong
+          >{$t('frameleaf_workruns_changes', {
+            values: { count: changedRows.length + uncheckedRows.length || 1 },
+          })}</strong
+        >
         <span>
           {[
-            orderChanged
+            orderChanged || (orderUnread && work.order)
               ? $t('frameleaf_order_changed', { values: { names: list(order.map((source) => sourceName(source))) } })
               : '',
             ...changedRows.map((kind) => changeWords(kind)),
+            ...uncheckedRows.map((kind) => changeWords(kind, work.picked[kind])),
             suggestChanged ? $t('frameleaf_workruns_change_suggest') : '',
           ]
             .filter(Boolean)
@@ -706,7 +723,7 @@
         </span>
       </p>
       <Button disabled={saving} onclick={undo}>{$t('frameleaf_workruns_undo')}</Button>
-      <Button variant="primary" disabled={saving || unchecked} onclick={() => void save()}
+      <Button variant="primary" disabled={saving || unchecked || loadError} onclick={() => void save()}
         >{$t('frameleaf_workruns_save')}</Button
       >
     </div>
@@ -716,6 +733,7 @@
 {#snippet body()}
   {#if loadError}
     <InlineError message={$t('frameleaf_workruns_unread')} onRetry={load} />
+    {#if part !== 'both'}{@render saveBar()}{/if}
   {:else if !destinations}
     <div class="loading" role="status" aria-busy="true">
       <span class="sr-only">{$t('loading')}</span>
@@ -723,7 +741,7 @@
       <Skeleton variant="block" height="420px" />
     </div>
   {:else}
-    {#if unread}
+    {#if unread.length > 0}
       <InlineError compact message={$t('frameleaf_workruns_unread')} onRetry={load} />
     {/if}
     {#if said}

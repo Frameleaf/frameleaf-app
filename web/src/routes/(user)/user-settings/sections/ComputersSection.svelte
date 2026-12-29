@@ -25,7 +25,10 @@
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import MlDestinationsPanel from '$lib/components/frameleaf/MlDestinationsPanel.svelte';
   import Figure from '$lib/components/frameleaf/settings/intelligence/Figure.svelte';
-  import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
+  import {
+    askedForAll,
+    ownPreferencesPending,
+  } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
@@ -365,9 +368,18 @@
   const everydayDraft = new WorkRunsDraft();
   const classicAdvancedDraft = new WorkRunsDraft();
   const advancedDraft = $derived(look.isV2 ? everydayDraft : classicAdvancedDraft);
+  $effect.pre(() => {
+    if (look.isV2) {
+      untrack(() => everydayDraft.take(classicAdvancedDraft));
+    }
+  });
   const unsaved = $derived(everydayDraft.dirty || classicAdvancedDraft.dirty);
+  const passes = askedForAll();
   beforeNavigate(({ cancel, from, to, type }) => {
     if (type === 'leave' || !to || !unsaved || (from && settingsPageOf(from.url) === settingsPageOf(to.url))) {
+      return;
+    }
+    if (passes({ from, to })) {
       return;
     }
     cancel();
@@ -381,10 +393,10 @@
       danger: true,
     });
     if (discard) {
-      // with nothing left to save the guard above lets this through
+      await ownPreferencesPending.discardWith(() => goto(destination));
+      // only now: a navigation that did not go through keeps the choices
       everydayDraft.clear();
       classicAdvancedDraft.clear();
-      await goto(destination);
     }
   };
   $effect(() => {

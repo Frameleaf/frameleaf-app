@@ -10,6 +10,7 @@ import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
 import { sidebarCollapsed } from '$lib/stores/preferences.store';
 import en from '../../../../../../i18n/en.json';
 import MockText from '../../../../test-data/components/MockText.svelte';
+import UnsavedField from '../../../../test-data/components/UnsavedField.svelte';
 import SettingsHost from './SettingsHost.svelte';
 
 /**
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   goto: vi.fn(),
   user: { id: 'me', name: 'Ada', isAdmin: true },
   draft: undefined as unknown,
+  guards: [] as (() => void)[],
 }));
 vi.mock('$app/state', () => ({
   page: {
@@ -29,7 +31,12 @@ vi.mock('$app/state', () => ({
     },
   },
 }));
-vi.mock('$app/navigation', () => ({ goto: state.goto, beforeNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({
+  goto: state.goto,
+  beforeNavigate: (guard: () => void) => {
+    state.guards.push(guard);
+  },
+}));
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: {
     captureSession: () => () => true,
@@ -323,6 +330,42 @@ describe('Settings in Frameleaf 2.0', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(document.querySelector('#setting-computers')).toBe(page);
   });
+
+  it.each([LookDesign.V2, LookDesign.Classic])(
+    'keeps a page with unsaved changes while searching, out of sight and reach (%s)',
+    async (design) => {
+      await look.set({ design, view: LookView.Everyday });
+      state.url = new SvelteURL('http://localhost/user-settings?area=storage&section=trash');
+      state.user = { id: 'me', name: 'Ada', isAdmin: true };
+      render(SettingsHost, {
+        sections: everySection.map((section) => ({ ...section, component: UnsavedField })),
+      });
+      const user = userEvent.setup();
+      const search = await screen.findByRole('searchbox', { name: /search/i });
+
+      // nothing unsaved: a page is taken away as before, with any keys it listens to
+      await user.type(search, 'server');
+      expect(screen.queryByLabelText('Nickname')).toBeNull();
+      await user.clear(search);
+
+      const field = await screen.findByLabelText('Nickname');
+      await user.type(field, 'Ada');
+      await user.type(search, 'server');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Search results');
+      expect(field).toBeInTheDocument();
+      expect(field).not.toBeVisible();
+      expect(field.closest('[inert]')).not.toBeNull();
+
+      // Leaving asks its question on the page, so the page is there to ask it.
+      for (const guard of state.guards) {
+        guard();
+      }
+      await waitFor(() => expect(search).toHaveValue(''));
+      expect(screen.getByLabelText('Nickname')).toBe(field);
+      expect(field).toBeVisible();
+      expect(field).toHaveValue('Ada');
+    },
+  );
 
   it('narrows its sidebar only in Advanced on a wide page, with the "Viewing" choice above the page', async () => {
     const wide = vi.spyOn(mediaQueryManager, 'isFullSidebar', 'get').mockReturnValue(true);

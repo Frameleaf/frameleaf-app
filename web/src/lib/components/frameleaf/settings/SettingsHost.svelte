@@ -54,7 +54,7 @@
    * page together. "Change history" lists the saved settings changes the server recorded.
    */
   import { searchShortcutHintKey } from '$lib/frameleaf/search-shortcuts';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { gotoWithFocusAndScroll } from '$lib/utils/navigation';
   import { page } from '$app/state';
   import { BACKUP_PLACE_COPY } from '$lib/components/frameleaf/backup/backup-places';
@@ -952,6 +952,13 @@
     observer.observe(main, { childList: true, subtree: true });
   };
 
+  // The question about unsaved changes is asked on the page that holds them, so the search gives way to it.
+  beforeNavigate(() => {
+    if (ownPreferencesPending.dirty) {
+      query = '';
+    }
+  });
+
   /** Opens an area, or one of its sections, keeping the "Viewing" scope. */
   const navigate = async (next?: SettingsAreaId, section?: string, params: Record<string, string> = {}) => {
     sidebarStore.isOpen = false;
@@ -1339,8 +1346,12 @@
         {#if libraryScopeOwner && addressArea === 'processing' && selected?.key === 'queues'}
           <p class="cc-subtle">{$t('frameleaf_cc_library_scope_note', { values: { name: libraryScopeOwner } })}</p>
         {/if}
+      {/if}
+      <!-- A page with changes of its own stays while searching, out of sight and reach, so they are not lost. Other
+        pages go: some act on keys pressed anywhere. -->
+      {#if !searching || ownPreferencesPending.dirty}
         {#key pageKey}
-          <div class="cc-page" in:reveal>
+          <div class="cc-page" hidden={searching} inert={searching} in:reveal>
             {#if area === 'analytics'}
               <!-- As in the template, Library analytics carries its own heading instead of the area's. -->
               <Lazy load={loadAnalytics} props={{ initialScopes: scopes.length > 0 ? scopes : undefined }} />

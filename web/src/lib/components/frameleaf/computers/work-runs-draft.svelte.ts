@@ -29,6 +29,18 @@ export class WorkRunsDraft {
   /** Whether a choice here differs from what is saved, as the table last drawn over it found. */
   dirty = $state(false);
 
+  /** Moves another draft's choices into this one, for the look that shows both parts together. */
+  take(other: WorkRunsDraft) {
+    this.picked = { ...this.picked, ...other.picked };
+    this.followers = { ...this.followers, ...other.followers };
+    this.order = other.order ?? this.order;
+    this.when = other.when ?? this.when;
+    this.suggest = other.suggest ?? this.suggest;
+    this.lockedAffinity = other.lockedAffinity ?? this.lockedAffinity;
+    this.dirty ||= other.dirty;
+    other.clear();
+  }
+
   clear() {
     this.picked = {};
     this.followers = {};

@@ -3,7 +3,9 @@ import {
   LookDesign,
   LookView,
   MlDestinationKind,
+  MlProcessingSource,
   MlWorkerReadiness,
+  MlWhenUnavailable,
   MlWorkload,
   WorkerInventorySource,
 } from '@frameleaf/sdk';
@@ -23,6 +25,7 @@ const state = vi.hoisted(() => ({
   goto: vi.fn(),
   guard: undefined as undefined | ((navigation: object) => void),
   confirm: vi.fn(),
+  serverDraft: undefined as unknown,
 }));
 vi.mock('$app/state', () => ({
   page: {
@@ -39,6 +42,10 @@ vi.mock('$app/navigation', () => ({
 }));
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { value: { configFile: false } },
+}));
+vi.mock('$lib/frameleaf/system-config-draft.svelte', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/frameleaf/system-config-draft.svelte')>()),
+  getSystemConfigDraft: () => state.serverDraft,
 }));
 vi.mock('$lib/frameleaf/confirm', () => ({ confirmFrameleaf: state.confirm }));
 // The operator managers have specs of their own.
@@ -101,6 +108,8 @@ describe('Computers in Frameleaf 2.0', () => {
   beforeAll(() => addMessages('dev', en));
   beforeEach(() => {
     vi.clearAllMocks();
+    state.goto.mockReset();
+    state.serverDraft = undefined;
     sdkMock.listMlDestinations.mockResolvedValue(destinations as never);
     sdkMock.getMlWorkloadRoutes.mockResolvedValue({
       routes: WORK.map((workload) => ({ workload, destinationId: 'srv' })),
@@ -157,6 +166,58 @@ describe('Computers in Frameleaf 2.0', () => {
     state.confirm.mockResolvedValue(true);
     await leave('/user-settings?area=storage');
     await waitFor(() => expect(state.goto).toHaveBeenCalledTimes(1));
-    expect(await chosen()).toBe('This server');
+    await waitFor(async () => expect(await chosen()).toBe('This server'));
   });
+
+  it('keeps the choices until the navigation really goes through', async () => {
+    await open({ design: LookDesign.V2, view: LookView.Everyday });
+    await choose();
+    state.confirm.mockResolvedValue(true);
+    let arrive = () => {};
+    state.goto.mockReturnValue(new Promise<void>((resolve) => (arrive = resolve)));
+    await leave('/user-settings?area=storage');
+    await waitFor(() => expect(state.goto).toHaveBeenCalledTimes(1));
+    expect(await chosen()).toBe('office pc');
+    // the navigation the answer started is not asked about again
+    expect(await leave('/user-settings?area=storage')).not.toHaveBeenCalled();
+    arrive();
+    await waitFor(async () => expect(await chosen()).toBe('This server'));
+  });
+
+  it('leaves the question to the settings bar when server settings are unsaved too', async () => {
+    state.serverDraft = { dirty: true, changes: [], draft: {}, baseline: {} };
+    await open({ design: LookDesign.V2, view: LookView.Everyday });
+    await choose();
+    expect(await leave('/photos')).not.toHaveBeenCalled();
+    expect(state.confirm).not.toHaveBeenCalled();
+    // another settings page keeps the server's changes, so only these are asked about
+    state.confirm.mockResolvedValue(false);
+    expect(await leave('/user-settings?area=storage')).toHaveBeenCalled();
+  });
+
+  it.each([LookView.Everyday, LookView.Advanced])(
+    "shows what was chosen in the classic Advanced part when the look becomes 2.0's %s",
+    async (view) => {
+      sdkMock.getMlProcessingOrder.mockResolvedValue({
+        order: [MlProcessingSource.Desktops, MlProcessingSource.Local],
+        workloads: [],
+        sources: [MlProcessingSource.Desktops, MlProcessingSource.Local].map((source) => ({
+          source,
+          state: 'ready',
+          names: [],
+        })),
+        whenUnavailable: MlWhenUnavailable.Wait,
+      } as never);
+      await open({ design: LookDesign.Classic, view: LookView.Everyday }, '&view=advanced');
+      await fireEvent.click((await screen.findAllByRole('button', { name: /^Move .* up$/ }))[1]);
+      expect(await screen.findByRole('button', { name: en.frameleaf_workruns_undo })).toBeInTheDocument();
+      await look.set({ design: LookDesign.V2, view });
+      state.url.searchParams.delete('view');
+      await waitFor(() => expect(screen.getAllByRole('button', { name: en.frameleaf_workruns_undo })).toHaveLength(1));
+      await picker();
+      await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_workruns_undo }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: en.frameleaf_workruns_undo })).toBeNull());
+      expect(await leave('/user-settings?area=storage')).not.toHaveBeenCalled();
+    },
+  );
 });
