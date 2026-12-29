@@ -3,9 +3,18 @@ import { Insertable } from 'kysely';
 import type { DesktopClipReadGuard } from 'src/repositories/desktop-clip-index.repository.js';
 import type { MlSelection } from 'src/repositories/machine-learning.repository.js';
 import { SystemConfig } from 'src/config.js';
-import { CLIP_ZERO_SHOT_LABELS, CLIP_ZERO_SHOT_PROMPT } from 'src/constants/clip-zero-shot-labels.js';
+import {
+  CLIP_ANIMAL_LABELS,
+  CLIP_ANIMAL_RIVAL_LABELS,
+  CLIP_PEOPLE_PROMPTS,
+  CLIP_PET_LABELS,
+  CLIP_ZERO_SHOT_LABELS,
+  CLIP_ZERO_SHOT_PROMPT,
+} from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
-import { afterJobCommit, publishJobResult, queueExecution } from 'src/queue/context.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
+import { FrameleafWorker, JobName, JobStatus, QueueName, SystemMetadataKey } from 'src/enum.js';
+import { advanceJobProgress, afterJobCommit, jobSignal, publishJobResult, queueExecution } from 'src/queue/context.js';
 import { JobDependencyUnavailable, deferJobUntilDependency } from 'src/queue/dependency.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -15,14 +24,25 @@ import { upsertTags } from 'src/utils/tag.js';
 import { calibrateVisualThreshold } from 'src/utils/tidy-up-thresholds.js';
 
 type LabelEmbedding = { label: string; embedding: Float32Array };
+type Vocabulary = { labels: LabelEmbedding[]; people: Float32Array[] };
+
+const ANIMALS: ReadonlySet<string> = new Set(CLIP_ANIMAL_LABELS);
+const PETS: ReadonlySet<string> = new Set(CLIP_PET_LABELS);
+const ANIMAL_RIVALS: ReadonlySet<string> = new Set(CLIP_ANIMAL_RIVAL_LABELS);
+
+const tagValue = (label: string) => `${ZERO_SHOT_TAG_NAMESPACE}/${label}`;
+const ALL_TAG_VALUES = CLIP_ZERO_SHOT_LABELS.map((label) => tagValue(label));
+
+/** Photos read and rechecked per page. */
+const CLEANUP_PAGE_SIZE = 500;
 
 // One cache entry per CLIP model name. We memoize the promise so concurrent
 // callers share a single ML round-trip during cold start.
-const QUEUE_VOCABULARY = new Map<string, LabelEmbedding[]>();
+const QUEUE_VOCABULARY = new Map<string, Vocabulary>();
 // One encode in flight per queue key, with the signal of the job that started it (FL-2361): without it every
 // smart-search job running after a start sent its own 304 text requests at once and held its queue slot meanwhile.
-const QUEUE_ENCODING = new Map<string, { promise: Promise<LabelEmbedding[]>; owner?: AbortSignal }>();
-const VOCABULARY_CACHE = new Map<string, Promise<LabelEmbedding[]>>();
+const QUEUE_ENCODING = new Map<string, { promise: Promise<Vocabulary>; owner?: AbortSignal }>();
+const VOCABULARY_CACHE = new Map<string, Promise<Vocabulary>>();
 
 /** Waits for a shared encode while still answering to this job's own cancellation. */
 const waitOwnSignal = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
@@ -65,25 +85,20 @@ export class ZeroShotTaggingService extends BaseService {
       if (!vector) {
         return;
       }
-      const labels = await this.getVocabularyEmbeddings(machineLearning.clip);
-      if (labels.length === 0) {
+      const vocabulary = await this.getVocabularyEmbeddings(machineLearning.clip);
+      if (!isComplete(vocabulary)) {
         return;
       }
-      const scored = scoreLabels(vector, labels, {
-        ...settings,
-        minSimilarity: calibrateVisualThreshold(settings.minSimilarity, machineLearning.clip.modelName),
-      });
-      if (scored.length === 0) {
-        return;
-      }
+      const tags = chooseTags(vector, vocabulary, machineLearning.clip);
       await publishJobResult(async () => {
-        const inserted = await read.publish(() =>
-          this.applyTags(
-            assetId,
-            ownerId,
-            scored.map((entry) => `${ZERO_SHOT_TAG_NAMESPACE}/${entry.label}`),
-          ),
-        );
+        const { inserted, removed } = await read.publish(async () => {
+          const removed = await this.removeOtherTags(assetId, ownerId, tags);
+          const inserted = await this.applyTags(assetId, ownerId, tags);
+          // After both writes: a file read or sidecar write takes the photo's tags from this copy.
+          if (removed) await this.assetRepository.updateTagsForAssets([assetId]);
+          return { removed, inserted };
+        });
+        if (removed) await afterJobCommit(() => this.eventRepository.emit('AssetUntag', { assetId }));
         if (inserted) await afterJobCommit(() => this.eventRepository.emit('AssetTag', { assetId, userId: ownerId }));
       });
     } catch (error) {
@@ -94,7 +109,94 @@ export class ZeroShotTaggingService extends BaseService {
     }
   }
 
-  private async getVocabularyEmbeddings(clip: SystemConfig['machineLearning']['clip']): Promise<LabelEmbedding[]> {
+  @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
+  async onBootstrap() {
+    if (!(await this.isCleanupComplete())) {
+      await this.jobRepository.queue({ name: JobName.AutomaticTagCleanup, data: {} });
+    }
+  }
+
+  /**
+   * FL-2507: 1.4.1 to 1.4.11 put automatic tags on photos that barely matched them. This runs once after the upgrade and
+   * takes away the ones that no longer pass, from the embeddings already stored: no photo is read again and no
+   * tag is added. It also runs with automatic tags turned off, the only way there was to stop the bad ones.
+   * Tags without the `auto/` prefix, from descriptions or people, are never touched.
+   */
+  @OnJob({ name: JobName.AutomaticTagCleanup, queue: QueueName.BackgroundTask })
+  async handleAutomaticTagCleanup(): Promise<JobStatus> {
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    // Without visual search there is nothing to judge a tag by; the next start tries again.
+    if ((await this.isCleanupComplete()) || !isSmartSearchEnabled(machineLearning)) {
+      return JobStatus.Skipped;
+    }
+
+    const read = await this.machineLearningRepository.captureClipRead();
+    let vocabulary: Vocabulary | undefined;
+    let assets = 0;
+    let deletedTags = 0;
+    let afterAssetId: string | undefined;
+    for (;;) {
+      const page = await this.tagRepository.getTaggedEmbeddings(ALL_TAG_VALUES, afterAssetId, CLEANUP_PAGE_SIZE);
+      if (page.length === 0) {
+        break;
+      }
+      afterAssetId = page.at(-1)!.assetId;
+      vocabulary ??= await this.getVocabularyEmbeddings(machineLearning.clip);
+      if (!isComplete(vocabulary)) {
+        this.logger.warn('Automatic tags were not checked: the search model did not return every label');
+        return JobStatus.Failed;
+      }
+
+      const owners = new Set<string>();
+      for (const { assetId, ownerId, embedding } of page) {
+        jobSignal()?.throwIfAborted();
+        const vector = parseEmbedding(embedding);
+        if (!vector) {
+          continue;
+        }
+        const tags = chooseTags(vector, vocabulary, machineLearning.clip);
+        const removed = await read.publish(async () => {
+          if (!(await this.removeOtherTags(assetId, ownerId, tags))) return false;
+          await this.assetRepository.updateTagsForAssets([assetId]);
+          return true;
+        });
+        if (removed) {
+          // The removal is already committed and a retry will not find it again, so neither this event nor the work it
+          // queues may wait for the whole job to succeed.
+          await queueExecution.exit(() => this.eventRepository.emit('AssetUntag', { assetId }));
+          owners.add(ownerId);
+          assets++;
+        }
+      }
+      for (const ownerId of owners) {
+        deletedTags += await this.tagRepository.deleteUnusedTagValues(ownerId, ALL_TAG_VALUES);
+      }
+      advanceJobProgress(page.length);
+    }
+
+    jobSignal()?.throwIfAborted();
+    await this.systemMetadataRepository.set(SystemMetadataKey.AutomaticTagCleanup, {
+      completedAt: new Date().toISOString(),
+      assets,
+      deletedTags,
+    });
+    this.logger.log(`Removed wrong automatic tags from ${assets} photos and deleted ${deletedTags} unused tags`);
+    return JobStatus.Success;
+  }
+
+  private async isCleanupComplete() {
+    const state = await this.systemMetadataRepository.get(SystemMetadataKey.AutomaticTagCleanup);
+    return !!state?.completedAt;
+  }
+
+  /** Takes every automatic tag but `tags` off a photo. The caller refreshes the photo's stored copy of its tags. */
+  private async removeOtherTags(assetId: string, ownerId: string, tags: string[]): Promise<boolean> {
+    const keep = new Set(tags);
+    const others = ALL_TAG_VALUES.filter((value) => !keep.has(value));
+    return !!(await this.tagRepository.removeAssetTagValues(assetId, ownerId, others));
+  }
+
+  private async getVocabularyEmbeddings(clip: SystemConfig['machineLearning']['clip']): Promise<Vocabulary> {
     const producer = await this.machineLearningRepository.clipCacheKey(clip.modelName);
     // Queue requests keep their own destination and cancellation: they share one in-flight encode per key, and a
     // waiter whose encode was cancelled with the job that started it starts its own instead of failing.
@@ -120,6 +222,8 @@ export class ZeroShotTaggingService extends BaseService {
         }
       }
       const promise = this.encodeVocabulary(clip, selection).then((encoded) => {
+        // An incomplete answer is not kept, so the next photo asks again.
+        if (!isComplete(encoded)) return encoded;
         if (QUEUE_VOCABULARY.size >= 16) QUEUE_VOCABULARY.clear();
         QUEUE_VOCABULARY.set(key, encoded);
         return encoded;
@@ -137,11 +241,16 @@ export class ZeroShotTaggingService extends BaseService {
     if (cached) {
       return cached;
     }
-    const promise = this.encodeVocabulary(clip).catch((error) => {
-      // Drop the failed promise so the next call retries.
-      VOCABULARY_CACHE.delete(cacheKey);
-      throw error;
-    });
+    const promise = this.encodeVocabulary(clip)
+      .then((encoded) => {
+        if (!isComplete(encoded)) VOCABULARY_CACHE.delete(cacheKey);
+        return encoded;
+      })
+      .catch((error) => {
+        // Drop the failed promise so the next call retries.
+        VOCABULARY_CACHE.delete(cacheKey);
+        throw error;
+      });
     VOCABULARY_CACHE.set(cacheKey, promise);
     return promise;
   }
@@ -149,21 +258,26 @@ export class ZeroShotTaggingService extends BaseService {
   private async encodeVocabulary(
     clip: SystemConfig['machineLearning']['clip'],
     admitted?: MlSelection,
-  ): Promise<LabelEmbedding[]> {
+  ): Promise<Vocabulary> {
     this.logger.log(`Encoding ${CLIP_ZERO_SHOT_LABELS.length} zero-shot labels for model ${clip.modelName}`);
-    const results: LabelEmbedding[] = [];
+    const labels: LabelEmbedding[] = [];
     const selection = admitted ?? (await this.selectClipTextDestination());
-    const prompts = CLIP_ZERO_SHOT_LABELS.map((label) => CLIP_ZERO_SHOT_PROMPT(label));
+    const prompts = [...CLIP_ZERO_SHOT_LABELS.map((label) => CLIP_ZERO_SHOT_PROMPT(label)), ...CLIP_PEOPLE_PROMPTS];
     const encoded = await this.machineLearningRepository.encodeTextBatch(selection, prompts, {
       modelName: clip.modelName,
     });
     for (const [index, label] of CLIP_ZERO_SHOT_LABELS.entries()) {
       const parsed = parseEmbedding(encoded[index]);
       if (parsed) {
-        results.push({ label, embedding: l2Normalize(parsed) });
+        labels.push({ label, embedding: l2Normalize(parsed) });
       }
     }
-    return results;
+    const people = encoded
+      .slice(CLIP_ZERO_SHOT_LABELS.length)
+      .map((embedding) => parseEmbedding(embedding))
+      .filter((embedding) => !!embedding)
+      .map((embedding) => l2Normalize(embedding));
+    return { labels, people };
   }
 
   private async applyTags(assetId: string, ownerId: string, tags: string[]): Promise<boolean> {
@@ -177,21 +291,64 @@ export class ZeroShotTaggingService extends BaseService {
   }
 }
 
+/** A label with no vector would look like one that does not match, and lose its tags; people prompts guard animals. */
+const isComplete = ({ labels, people }: Vocabulary) =>
+  labels.length === CLIP_ZERO_SHOT_LABELS.length && people.length === CLIP_PEOPLE_PROMPTS.length;
+
+/** The tag values a photo with this embedding gets under the saved settings. */
+const chooseTags = (
+  assetEmbedding: Float32Array,
+  { labels, people }: Vocabulary,
+  { modelName, zeroShotTagging }: SystemConfig['machineLearning']['clip'],
+): string[] => {
+  const vector = l2Normalize(assetEmbedding);
+  // cosine on unit vectors
+  const scores = labels.map(({ label, embedding }) => ({ label, score: dot(vector, embedding) }));
+  const peopleScore = Math.max(-1, ...people.map((embedding) => dot(vector, embedding)));
+  return pickLabels(scores, peopleScore, {
+    maxTags: zeroShotTagging.maxTags,
+    minSimilarity: calibrateVisualThreshold(zeroShotTagging.minSimilarity, modelName),
+  }).map(({ label }) => tagValue(label));
+};
+
 type Scored = { label: string; score: number };
 
-export const scoreLabels = (
-  assetEmbedding: Float32Array,
-  labels: LabelEmbedding[],
+/** How far below the photo's best match a label may score and still be a tag. */
+const LABEL_MARGIN = 0.03;
+/** Animals this close to the best animal are the same guess; a pet among them is the likelier one. */
+const ANIMAL_MARGIN = 0.01;
+
+/**
+ * FL-2507: the labels a photo is tagged with. A score over the bar is not enough on its own, as many labels pass it on
+ * one photo: they compete. An animal has to be the photo's best animal, and a wild one has to beat the people and
+ * scenes it is mistaken for (a long-haired teenager is not a lion). Then only labels close to the best one stay.
+ *
+ * `peopleScore` is the photo's best score against `CLIP_PEOPLE_PROMPTS`.
+ * ponytail: the margins were measured on about 400 photos with the default model and the large SigLIP 2 one; CLIP
+ * models share them unmeasured.
+ */
+export const pickLabels = (
+  scores: Scored[],
+  peopleScore: number,
   options: { minSimilarity: number; maxTags: number },
 ): Scored[] => {
-  const normalized = l2Normalize(assetEmbedding);
-  const scored: Scored[] = [];
-  for (const { label, embedding } of labels) {
-    const score = dot(normalized, embedding); // cosine on unit vectors
-    if (score >= options.minSimilarity) {
-      scored.push({ label, score });
-    }
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, options.maxTags);
+  const best = (labels: ReadonlySet<string>) =>
+    Math.max(-1, ...scores.filter(({ label }) => labels.has(label)).map(({ score }) => score));
+  const animalBar = best(ANIMALS) - ANIMAL_MARGIN;
+  // Also when the pet itself is under the bar: a wild animal that close to a pet is a guess, so neither is tagged.
+  const petIsLikely = best(PETS) >= animalBar;
+  const rival = Math.max(peopleScore, best(ANIMAL_RIVALS));
+
+  const kept = scores
+    .filter(({ label, score }) => {
+      if (score < options.minSimilarity) {
+        return false;
+      }
+      if (!ANIMALS.has(label)) {
+        return true;
+      }
+      return score >= animalBar && (petIsLikely ? PETS.has(label) : score > rival);
+    })
+    .toSorted((a, b) => b.score - a.score);
+  return kept.filter(({ score }) => score >= kept[0].score - LABEL_MARGIN).slice(0, options.maxTags);
 };

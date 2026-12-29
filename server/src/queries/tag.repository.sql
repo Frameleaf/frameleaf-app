@@ -286,6 +286,32 @@ where
       and "tag"."value" in ($3)
   )
 
+-- TagRepository.getTaggedEmbeddings
+select
+  "smart_search"."assetId",
+  "smart_search"."embedding",
+  "asset"."ownerId"
+from
+  "smart_search"
+  inner join "asset" on "asset"."id" = "smart_search"."assetId"
+where
+  exists (
+    select
+      "tag_asset"."assetId"
+    from
+      "tag_asset"
+      inner join "tag" on "tag"."id" = "tag_asset"."tagId"
+    where
+      "tag_asset"."assetId" = "smart_search"."assetId"
+      and "tag"."userId" = "asset"."ownerId"
+      and "tag"."value" = any ($1)
+  )
+  and "smart_search"."assetId" > $2
+order by
+  "smart_search"."assetId"
+limit
+  $3
+
 -- TagRepository.replaceAssetTags
 begin
 delete from "tag_asset"
