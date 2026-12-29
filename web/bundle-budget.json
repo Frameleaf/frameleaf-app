@@ -1354,11 +1354,11 @@
       }
     },
     {
-      "date": "2026-12-28",
-      "reason": "FL-2497: the 2.0 sign in, setup, supporter and error pages",
-      "raised": 2,
-      "bytes": 25282,
       "added": 0,
+      "bytes": 25282,
+      "date": "2026-12-28",
+      "raised": 2,
+      "reason": "FL-2497: the 2.0 sign in, setup, supporter and error pages",
       "removed": 0,
       "routes": {
         "/auth/onboarding": 12127,
