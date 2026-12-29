@@ -111,7 +111,7 @@
     "messages/automations": 16734,
     "messages/boards": 5449,
     "messages/clients": 30324,
-    "messages/core": 255803,
+    "messages/core": 260979,
     "messages/prints": 9985,
     "messages/rest": 45509,
     "messages/settings": 334734,
@@ -1269,6 +1269,17 @@
         "/admin/users/[id]/edit": 9891,
         "/link": 9985,
         "/studio/[id]": 10575
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 5176,
+      "date": "2026-12-28",
+      "raised": 1,
+      "reason": "FL-2491: the words every page loads now include both the 2.0 search and the bell",
+      "removed": 0,
+      "routes": {
+        "messages/core": 5176
       }
     }
   ]
