@@ -36,6 +36,8 @@ const lit = () => document.querySelector<HTMLElement>('.fl-pro-rail [aria-presse
 const says = () => screen.queryByText('nothing for this') !== null
 const inspecting = () => document.querySelector('.fl-pro-inspector:not([hidden])') !== null
 
+// The classic look's own choice. 2.0 starts from the other one.
+const classicMedia = true
 let mounted: ReturnType<typeof render>
 beforeEach(async () => {
   vi.stubGlobal('innerWidth', 1440)
@@ -47,7 +49,7 @@ beforeEach(async () => {
   useSelectionStore.getState().clearSelection()
   usePlaybackStore.getState().setCurrentFrame(0)
   editor().setWorkspace('edit')
-  useEditorStore.setState({ clipInspectorTab: 'video', leftSidebarOpen: true, rightSidebarOpen: true, propertiesFullColumn: false })
+  useEditorStore.setState({ clipInspectorTab: 'video', leftSidebarOpen: true, rightSidebarOpen: true, propertiesFullColumn: false, mediaFullColumn: classicMedia })
   mounted = render(createElement(TooltipProvider, null, createElement(Advanced, { project: { id: 'p' } } as never)))
   await settle()
 })
@@ -165,12 +167,44 @@ describe('Color after a clip is gone or chosen again', () => {
   })
 })
 
+describe('Graded clips', () => {
+  const part = (id: string) => document.querySelector(`.fl-pro-fold [data-testid="${id}"]`)!
+
+  it('leaves the choice to Color when the heading is pressed or its ruler is dragged', async () => {
+    await press('color')
+    expect(chosen()).toEqual(['a'])
+    const fold = document.querySelector<HTMLDetailsElement>('.fl-pro-fold')!
+    fireEvent.pointerDown(fold.querySelector('summary')!)
+    act(() => { fold.open = true; fireEvent(fold, new Event('toggle')) })
+    await vi.waitFor(() => expect(part('color-timeline-scrub-surface')).toBeTruthy())
+    fireEvent.pointerDown(part('color-timeline-scrub-surface'))
+    await goTo(120)
+    expect(chosen()).toEqual(['b'])
+  })
+
+  it('takes a press on a clip there for the person’s choice', async () => {
+    await press('color')
+    const fold = document.querySelector<HTMLDetailsElement>('.fl-pro-fold')!
+    act(() => { fold.open = true; fireEvent(fold, new Event('toggle')) })
+    await vi.waitFor(() => expect(part('color-timeline-mini-clip')).toBeTruthy())
+    const clip = document.querySelector('.fl-pro-fold [data-testid="color-timeline-mini-clip"][aria-label="a"]')!
+    fireEvent.pointerDown(clip)
+    fireEvent.click(clip)
+    await settle()
+    await goTo(120)
+    expect(chosen()).toEqual(['a'])
+  })
+})
+
 describe('the classic look', () => {
-  const kept = () => Object.fromEntries(Object.keys(localStorage).filter((key) => /^editor:(workspace|properties)/.test(key)).sort().map((key) => [key, localStorage.getItem(key)]))
-  const layout = () => { const { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn } = editor(); return { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn } }
+  const kept = () => Object.fromEntries(Object.keys(localStorage).filter((key) => /^editor:(workspace|properties|media)/.test(key)).sort().map((key) => [key, localStorage.getItem(key)]))
+  const layout = () => { const { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn, mediaFullColumn } = editor(); return { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn, mediaFullColumn } }
 
   it('keeps its own layouts, whatever is done here', async () => {
     const before = kept()
+    // Under the timeline until the person makes the media full height here.
+    expect(editor().mediaFullColumn).toBe(false)
+    act(() => editor().toggleMediaFullColumn())
     await press('color')
     await choose('a')
     act(() => { editor().setActiveTab('text'); editor().toggleColorScopesOpen(); editor().toggleColorScopesOpen(); editor().togglePropertiesFullColumn() })
@@ -179,12 +213,12 @@ describe('the classic look', () => {
     act(() => editor().setClipInspectorTab('effects'))
     await press('color')
     const mine = layout()
-    expect(mine).toMatchObject({ workspace: 'color', activeTab: 'text', propertiesFullColumn: true })
+    expect(mine).toMatchObject({ workspace: 'color', activeTab: 'text', propertiesFullColumn: true, mediaFullColumn: true })
     expect(kept()).toEqual(before)
 
     mounted.unmount()
     await settle()
-    expect(layout()).toMatchObject({ workspace: 'edit', activeTab: 'media', clipInspectorTab: 'video', colorScopesOpen: false, propertiesFullColumn: false })
+    expect(layout()).toMatchObject({ workspace: 'edit', activeTab: 'media', clipInspectorTab: 'video', colorScopesOpen: false, propertiesFullColumn: false, mediaFullColumn: classicMedia })
     act(() => editor().setWorkspace('color'))
     expect(layout()).toMatchObject({ activeTab: 'effects', colorScopesOpen: true, propertiesFullColumn: true })
     act(() => editor().setWorkspace('edit'))

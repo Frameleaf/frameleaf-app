@@ -1134,7 +1134,12 @@
       "path": "patches/0247-own-section-keys.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "0f573306db7cdb96c334fc510dcde88c3c30c548567d5a6a6ec0c063133346c0"
+    },
+    {
+      "path": "patches/0248-heights-of-another-look.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "97e6ab381d1e48a819af62b446388c4d9f704f7ca41165c8a79991deca12eb3e"
     }
   ],
-  "sourceSha256": "0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c"
+  "sourceSha256": "cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab"
 }

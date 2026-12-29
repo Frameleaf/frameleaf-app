@@ -8,13 +8,13 @@ import { setSavesWorkspaceLayouts } from '@/shared/state/editor/store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import './own-layout.css'
 
-type Layout = EditorWorkspaceLayout & { workspace: EditorWorkspaceId }
+type Layout = EditorWorkspaceLayout & { workspace: EditorWorkspaceId; mediaFullColumn: boolean }
 
 const KEY = 'frameleaf:advanced:layout'
 
 const now = (): Layout => {
-  const { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn } = useEditorStore.getState()
-  return { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn }
+  const { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn, mediaFullColumn } = useEditorStore.getState()
+  return { workspace, activeTab, clipInspectorTab, colorScopesOpen, propertiesFullColumn, mediaFullColumn }
 }
 
 const to = (layout: Partial<Layout>) => {
@@ -26,14 +26,15 @@ const to = (layout: Partial<Layout>) => {
   useEditorStore.setState(layout)
 }
 
+// The timeline runs under the media here, until the person makes the media full height.
 const read = (): Partial<Layout> => {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (!stored) return {}
+    if (!stored) return { mediaFullColumn: false }
     const workspace = normalizeEditorWorkspaceId(stored.workspace)
-    return { workspace, ...normalizeEditorWorkspaceLayout(stored, workspace) }
+    return { workspace, ...normalizeEditorWorkspaceLayout(stored, workspace), mediaFullColumn: stored.mediaFullColumn === true }
   } catch {
-    return {}
+    return { mediaFullColumn: false }
   }
 }
 

@@ -160,7 +160,9 @@ export function compositionSourcesFor(sourceSha256) {
     // a sound audition stops when its panel goes out of sight, no composition or raster producer.
     sourceSha256 === '4f15139ee5ea25646a2a16e3366c80fa2e06438233c8be9c84ee432de14b5842' ||
     // two sections of the inspector no longer share a key, no composition or raster producer.
-    sourceSha256 === '0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c'
+    sourceSha256 === '0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c' ||
+    // another layout of the editor leaves the classic timeline and media heights alone, no composition or raster producer.
+    sourceSha256 === 'cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab'
   )
     return {
       ...COMPOSITION_SOURCES,

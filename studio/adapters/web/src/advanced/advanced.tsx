@@ -52,7 +52,7 @@ import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
 import { useStoryText } from '../storyboard/story-store'
-import { dockMedia, followSelection, gradeUnderPlayhead, openTool, toolHas, toolOf, type ProTool } from './tools'
+import { followSelection, gradeUnderPlayhead, openTool, toolHas, toolOf, type ProTool } from './tools'
 import './advanced.css'
 
 const Timeline = lazy(() => importTimeline().then((module) => ({ default: module.Timeline })))
@@ -285,7 +285,6 @@ export function Advanced({ project }: StudioLayoutProps) {
   })
   // Before anything inside can move a tab.
   useLayoutEffect(followSelection, [])
-  useEffect(dockMedia, [])
   useEffect(() => (colorTool ? gradeUnderPlayhead() : undefined), [colorTool])
 
   const locked = (children: ReactNode, className?: string) => (

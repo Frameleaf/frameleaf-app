@@ -117,7 +117,7 @@ export function followSelection(): () => void {
   const resized = () => makeRoom(false)
   window.addEventListener('resize', resized)
   const pressed = (event: PointerEvent) => {
-    if (event.target instanceof Element && event.target.closest('[data-item-id], .fl-pro-fold')) made = null
+    if (event.target instanceof Element && event.target.closest('[data-item-id], .fl-pro-fold button')) made = null
   }
   window.addEventListener('pointerdown', pressed, true)
   const offSelection = useSelectionStore.subscribe((state, before) => {
@@ -168,25 +168,4 @@ export function gradeUnderPlayhead(): () => void {
   return usePlaybackStore.subscribe((state, before) => {
     if (state.currentFrame !== before.currentFrame || state.previewFrame !== before.previewFrame) follow()
   })
-}
-
-/** The timeline runs under the media here, unless the person has made the media full height themselves. */
-export function dockMedia(): () => void {
-  const before = useEditorStore.getState().mediaFullColumn
-  let chosen = false
-  try {
-    chosen = localStorage.getItem('editor:mediaFullColumn') !== null
-  } catch {
-    // Without storage nothing was chosen before.
-  }
-  if (chosen) return () => undefined
-  useEditorStore.setState({ mediaFullColumn: false })
-  return () => {
-    try {
-      if (localStorage.getItem('editor:mediaFullColumn') !== null) return
-    } catch {
-      // Same as above.
-    }
-    useEditorStore.setState({ mediaFullColumn: before })
-  }
 }
