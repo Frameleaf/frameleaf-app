@@ -272,6 +272,13 @@
       }
     }
   };
+  const goWithoutDesktop = () => {
+    setup = setDesktop(setup, 'hold');
+    if (look.isV2) {
+      // This button is gone now: on to the two ways it opened.
+      void tick().then(() => document.querySelector<HTMLElement>('.frs-desktop-skip input:checked')?.focus());
+    }
+  };
   const checkStep = () => {
     const check = validateStep(setup, current.id, context);
     if (!look.isV2 || current.id !== 'admin-sign-in' || signedIn) {
@@ -1071,7 +1078,7 @@
               {#each WHATS_NEW as [icon, title, body] (title)}
                 <li>
                   <Icon {icon} size="22" aria-hidden={true} />
-                  <div><strong>{$t(title)}</strong><span>{$t(body)}</span></div>
+                  <div><strong>{$headingName($t(title))}</strong><span>{$t(body)}</span></div>
                 </li>
               {/each}
             </ul>
@@ -1903,7 +1910,7 @@
                 <button
                   type="button"
                   class="button"
-                  onclick={() => (setup = setDesktop(setup, 'hold'))}
+                  onclick={goWithoutDesktop}
                   disabled={busy}
                 >
                   {$t('frameleaf_setup_desktop_continue_without')}

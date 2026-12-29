@@ -25,6 +25,7 @@
   /* ---- the top ---- */
   .su2-top {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--fl-space-8);
     padding: var(--fl-space-6) var(--su2-side) 0;
   }
@@ -602,8 +603,16 @@
     .su2-logo .fl2-logo {
       width: 140px;
     }
-    .frs-language {
+    .frs-language,
+    .frs-language select {
       min-width: 0;
+    }
+    .su2-corner {
+      gap: var(--fl-space-3);
+    }
+    /* Beside "Sign out" there is no room for its symbol; the choice still has its name. */
+    .su2-corner .auth-link + .frs-language svg {
+      display: none;
     }
     /* Five names don't fit on a phone: the bars stay, and the one you are in is named. */
     .su2-chapters li:not([data-now]) button > span {
