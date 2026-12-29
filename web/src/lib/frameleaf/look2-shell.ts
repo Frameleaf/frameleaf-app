@@ -3,6 +3,7 @@
  * The classic components read it through `look.shell`, which is undefined in the classic look.
  */
 import '$lib/frameleaf/look2-library.css';
+import '$lib/frameleaf/look2-people.css';
 import '$lib/frameleaf/look2-sharing.css';
 import '$lib/frameleaf/look2-shell.css';
 import '$lib/frameleaf/look2-viewer.css';

@@ -26,6 +26,7 @@
   import PetReviewPanel from '$lib/components/frameleaf/pets/PetReviewPanel.svelte';
   import WildlifeChips from '$lib/components/frameleaf/wildlife/WildlifeChips.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { PetsPage } from '$lib/frameleaf/pets-page.svelte';
   import { filterPetsByName, petsSummary, sortPets } from '$lib/frameleaf/pets';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
@@ -50,6 +51,13 @@
   let sort = $state<'name' | 'count'>('name');
   let showHidden = $state(false);
   let editingId = $state<string | null>(null);
+
+  // Frameleaf 2.0 has pets on the People and Pets page; somebody who turns it on here is taken there.
+  $effect(() => {
+    if (look.isV2) {
+      void goto(Route.people({ show: 'pets' }), { replaceState: true });
+    }
+  });
 
   const named = $derived(sortPets(filterPetsByName(page.pets, search)).filter((pet) => showHidden || !pet.isHidden));
   // DISCOVERY-P8: the People summary line, for pets: how many, their confirmed photos, and how many are hidden.
