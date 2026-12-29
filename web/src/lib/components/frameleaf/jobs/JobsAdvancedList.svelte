@@ -105,6 +105,7 @@
     onEnrichment,
     onCreate,
     onChanged,
+    spokenPaused = false,
     simple = false,
     page,
   }: {
@@ -135,6 +136,8 @@
     onCreate: () => void;
     /** After Try again or Stop trying: the queues' counts changed. */
     onChanged: () => void;
+    /** Listening to videos is paused; it has no queue, so no row, but Resume starts it too (FL-2491). */
+    spokenPaused?: boolean;
     /** 2.0's Everyday: a problem says what it is and what to do, not which tasks or what the server said. */
     simple?: boolean;
     /** 2.0 lays the page out itself, from the same parts. */
@@ -377,6 +380,7 @@
   const busy = $derived(tasks.filter((task) => hasWork(task) && matches(task)));
   const idle = $derived(tasks.filter((task) => !hasWork(task) && matches(task)));
   const yours = $derived(rows.filter(({ queue, definition }) => queue.isPaused && definition.canPause));
+  const resumable = $derived(yours.length + (spokenPaused ? 1 : 0));
   const pausable = $derived(rows.filter(({ queue, definition }) => !queue.isPaused && definition.canPause));
   const sum = (key: 'active' | 'pending' | 'done') => tasks.reduce((total, task) => total + task.counts[key], 0);
 
@@ -701,10 +705,10 @@
         </div>
       </div>
       <div class="ja-head-actions">
-        {#if yours.length > 0}
+        {#if resumable > 0}
           <Button disabled={pressed} onclick={onResumeAll}>
             <Icon icon={mdiPlay} size="1rem" aria-hidden={true} />
-            {$t('frameleaf_jobs_adv_resume_yours', { values: { count: yours.length } })}
+            {$t('frameleaf_jobs_adv_resume_yours', { values: { count: resumable } })}
           </Button>
         {/if}
         {#if pausable.length > 0}

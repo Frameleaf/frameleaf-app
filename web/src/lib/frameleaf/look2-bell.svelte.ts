@@ -12,33 +12,47 @@ import {
 import { untrack } from 'svelte';
 import { householdInviteShareId } from '$lib/frameleaf/linked-households';
 import { bellCount, bellItems, type BellItem, type BellSources } from '$lib/frameleaf/look2-bell';
+import { Turns } from '$lib/frameleaf/turns';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { notificationManager } from '$lib/stores/notification-manager.svelte';
 
 const EMPTY: BellSources = { notifications: [], spaces: [], households: [], approvals: [] };
 
+/** A change on its way to the server; `null` takes the notification away. */
+type Change = (item: NotificationDto) => NotificationDto | null;
+
 /**
  * What the 2.0 bell shows (FL-2491): every notification, read or not, with the invitations and automations still
- * waiting for an answer. `notificationManager` says when the server sent something; a change made here shows at once
- * and is taken back when the server refuses it.
+ * waiting for an answer. `notificationManager` says when the server sent something; a change made here is laid over the
+ * server's list at once, and lifted off again when the server refuses it, whatever else was changed meanwhile.
  */
 class Look2Bell {
   #sources = $state.raw<BellSources>(EMPTY);
+  #changes = $state.raw<readonly Change[]>([]);
   loaded = $state(false);
-  items = $derived(bellItems(this.#sources));
+  /** Some of it could not be read the last time, so what is shown may be old. */
+  incomplete = $state(false);
+  items = $derived.by(() => {
+    let { notifications } = this.#sources;
+    for (const change of this.#changes) {
+      notifications = this.#apply(notifications, change);
+    }
+    return bellItems({ ...this.#sources, notifications });
+  });
   count = $derived(this.loaded ? bellCount(this.items) : notificationManager.notifications.length);
-  /** Changes when something here was written or the account changed: an answer read before that is old. */
-  #generation = 0;
+  #turns = new Turns();
 
   constructor() {
     eventManager.on({ AuthLogout: () => this.clear() });
   }
 
   clear() {
-    this.#generation++;
+    this.#turns.forget();
     this.#sources = EMPTY;
+    this.#changes = [];
     this.loaded = false;
+    this.incomplete = false;
   }
 
   /** Reads again whenever the unread list does: at sign-in, after a reconnect and on each notification. */
@@ -53,51 +67,53 @@ class Look2Bell {
     if (!authManager.authenticated) {
       return;
     }
-    const mine = ++this.#generation;
+    const isNews = this.#turns.take();
     const isCurrentSession = authManager.captureSession();
+    let incomplete = false;
+    /** What cannot be read stays as it was. */
+    const read = <T>(ask: Promise<T>, last: () => T) =>
+      ask.catch(() => {
+        incomplete = true;
+        return last();
+      });
     try {
       const notifications = await getNotifications({});
       // Asked for only when something says there is one: most accounts have neither.
       const [spaces, households, approvals] = await Promise.all([
         notifications.some(({ type }) => type === NotificationType.AlbumInvite)
-          ? getSharedSpaceInvitations().catch(() => [])
+          ? read(getSharedSpaceInvitations(), () => this.#sources.spaces)
           : [],
-        notifications.some(({ data }) => householdInviteShareId(data)) ? getHouseholdShares().catch(() => []) : [],
-        getWorkflowApprovals().catch(() => []),
+        notifications.some(({ data }) => householdInviteShareId(data))
+          ? read(getHouseholdShares(), () => this.#sources.households)
+          : [],
+        read(getWorkflowApprovals(), () => this.#sources.approvals),
       ]);
-      if (mine === this.#generation && isCurrentSession()) {
+      if (isCurrentSession() && isNews()) {
         this.#sources = { notifications, spaces, households: households ?? [], approvals };
         this.loaded = true;
+        this.incomplete = incomplete;
       }
     } catch {
-      // The last list stays; `notificationManager` says when notifications cannot be read.
+      if (isCurrentSession() && isNews()) {
+        this.incomplete = true;
+      }
     }
   }
 
-  /** Changes these notifications now (`null` takes one away) and puts them back as they were if the server refuses. */
-  async #write(
-    ids: readonly string[],
-    change: (item: NotificationDto) => NotificationDto | null,
-    send: () => Promise<unknown>,
-  ) {
-    this.#generation++;
-    const mine = (item: NotificationDto) => ids.includes(item.id);
-    const before = this.#sources.notifications.filter((item) => mine(item));
-    const isCurrentSession = authManager.captureSession();
-    this.#sources = {
-      ...this.#sources,
-      notifications: this.#sources.notifications.flatMap((item) => (mine(item) ? (change(item) ?? []) : [item])),
-    };
+  #apply = (list: readonly NotificationDto[], change: Change) => list.flatMap((item) => change(item) ?? []);
+
+  async #write(ids: readonly string[], change: Change, send: () => Promise<unknown>) {
+    const mine: Change = (item) => (ids.includes(item.id) ? change(item) : item);
+    this.#changes = [...this.#changes, mine];
     try {
       await send();
-    } catch (error) {
-      if (isCurrentSession()) {
-        // reading the list again cannot do this: without a connection it stays as it is here
-        const others = this.#sources.notifications.filter((item) => !mine(item));
-        this.#sources = { ...this.#sources, notifications: [...others, ...before] };
+      // signing out dropped it, with the list it was for
+      if (this.#changes.includes(mine)) {
+        this.#sources = { ...this.#sources, notifications: this.#apply(this.#sources.notifications, mine) };
+        this.#turns.forget();
       }
-      throw error;
     } finally {
+      this.#changes = this.#changes.filter((item) => item !== mine);
       await notificationManager.refresh();
     }
   }
@@ -130,7 +146,7 @@ class Look2Bell {
   /** Answered: the row goes, with the notifications it came as. With only some photos answered, it stays for the rest. */
   async answered(item: BellItem, approvalIds: string[] = []) {
     const approvals = this.#sources.approvals.filter(({ id }) => !approvalIds.includes(id));
-    this.#generation++;
+    this.#turns.forget();
     this.#sources = { ...this.#sources, approvals };
     const left = approvals.some(({ workflowId }) => workflowId === item.approval?.id);
     const ids = item.notification ? [item.notification.id] : left ? [] : (item.asked ?? []);

@@ -4,6 +4,7 @@
   import { focusTrap } from '$lib/actions/focus-trap';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
+  import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
@@ -174,12 +175,16 @@
   };
   const answerApproval = async (item: BellItem, value: WorkflowApprovalAnswer) => {
     const ids = item.approval!.requests.map(({ id }) => id);
+    const isCurrentSession = authManager.captureSession();
     await change(
       item,
       async () => {
         const results = await Promise.allSettled(
           ids.map((id) => answerWorkflowApproval({ id, workflowApprovalAnswerDto: { answer: value } })),
         );
+        if (!isCurrentSession()) {
+          return;
+        }
         // 400: somebody answered it already, here or on the Automations page.
         const done = ids.filter((_, index) => {
           const result = results[index];
@@ -295,12 +300,19 @@
     change(item, () => look2Bell.setRead([item.id], read), $t('errors.failed_to_update_notification_status'));
   const readAll = async () => {
     const ids = unread.map(({ id }) => id);
+    const isCurrentSession = authManager.captureSession();
     // the button goes once nothing is new, and Escape needs the focus in here
     panel?.focus();
     try {
       await look2Bell.setRead(ids, true);
+      if (!isCurrentSession()) {
+        return;
+      }
       said($t('marked_all_as_read'), () => look2Bell.setRead(ids, false));
     } catch (error) {
+      if (!isCurrentSession()) {
+        return;
+      }
       handleError(error, $t('errors.failed_to_update_notification_status'));
     }
   };
@@ -309,6 +321,13 @@
     if (await change(item, () => look2Bell.dismiss([item.id]), $t('errors.frameleaf_notification_dismiss_failed'))) {
       said($t('frameleaf_bell_dismissed'), () => look2Bell.restore([item.id]));
     }
+  };
+
+  let retrying = $state(false);
+  const tryAgain = async () => {
+    retrying = true;
+    await look2Bell.load();
+    retrying = false;
   };
 
   const openMenu = (event: MouseEvent | KeyboardEvent, item: BellItem) => {
@@ -438,7 +457,10 @@
     </div>
   {/if}
   <div class="fl2-bell-body">
-    {#if parts.length === 0}
+    {#if look2Bell.incomplete}
+      <InlineError compact message={$t('frameleaf_bell_incomplete')} {retrying} onRetry={tryAgain} />
+    {/if}
+    {#if parts.length === 0 && !look2Bell.incomplete}
       <div class="fl2-bell-none">
         <Icon icon={mdiBellOutline} size="32" aria-hidden />
         <h3>{$t('frameleaf_notifications_empty')}</h3>

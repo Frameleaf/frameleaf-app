@@ -20,6 +20,7 @@ import {
   QueueJobWorkerKind,
   QueueName,
   getQueueOwnerStatistics,
+  getRunningJobs,
   retryFailedQueueJobs,
   retryQueueJob,
   runQueueOnOne,
@@ -33,6 +34,7 @@ import {
   updateQueue,
   updateQueues,
   type QueueResponseDto,
+  type RunningJobsResponseDto,
 } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -65,6 +67,7 @@ vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   runQueueCommandLegacy: vi.fn(),
   updateQueue: vi.fn(),
   updateQueues: vi.fn(),
+  getRunningJobs: vi.fn(),
   emptyQueue: vi.fn(),
   getQueue: vi.fn(),
   createJob: vi.fn(),
@@ -136,6 +139,14 @@ const queue = (name: QueueName, statistics: Partial<QueueResponseDto['statistics
   statistics: { active: 0, completed: 0, delayed: 0, failed: 0, paused: 0, waiting: 0, ...statistics },
 });
 
+const jobs = (spokenPaused = false): RunningJobsResponseDto => ({
+  operations: [],
+  memoryExports: [],
+  queues: [],
+  canManageQueues: true,
+  spokenWords: { done: 1, waiting: 4, failed: 0, perHour: 0, isPaused: spokenPaused },
+});
+
 const at = (search: string) => {
   state.url = new URL(`https://example.test/user-settings?area=processing&section=queues${search}`);
 };
@@ -160,6 +171,7 @@ beforeEach(() => {
     queue(QueueName.Ocr, {}, true),
     queue(QueueName.BackgroundTask, { active: 1 }),
   ];
+  vi.mocked(getRunningJobs).mockResolvedValue(jobs());
   vi.mocked(getQueueJobs).mockResolvedValue([]);
   vi.mocked(getQueueInternalJobs).mockResolvedValue([]);
   vi.mocked(getQueueOverview).mockResolvedValue({ problems: [], tasks: [] });
@@ -882,6 +894,30 @@ describe('Background work › Everyday (approved design, 2026-11-04)', () => {
     await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }));
     expect(updateQueue).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['Everyday', '', 'Resume'],
+    ['Advanced', '&view=advanced', 'Resume the one you paused'],
+  ])(
+    'offers Resume in %s when only spoken words are paused, until the server says they run (FL-2491)',
+    async (_, view, name) => {
+      at(view);
+      queues.list = [queue(QueueName.ThumbnailGeneration)];
+      render(JobsManager);
+      await waitFor(() => expect(getRunningJobs).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name })).toBeNull();
+      cleanup();
+
+      vi.mocked(getRunningJobs).mockResolvedValue(jobs(true));
+      render(JobsManager);
+      await fireEvent.click(await screen.findByRole('button', { name }));
+      vi.mocked(getRunningJobs).mockResolvedValue(jobs());
+      const dialog = await screen.findByRole('dialog');
+      await fireEvent.click(within(dialog).getByRole('button', { name: /^Resume/ }));
+      await waitFor(() => expect(updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } }));
+      await waitFor(() => expect(screen.queryByRole('button', { name })).toBeNull());
+    },
+  );
 
   it('pauses one feature’s tasks after one review', async () => {
     at('');

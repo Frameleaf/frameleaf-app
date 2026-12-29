@@ -45,7 +45,7 @@
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import '$lib/frameleaf/tokens.css';
-  import { buildWorkAnswer } from '$lib/frameleaf/work-answer';
+  import { besideArrivals, buildWorkAnswer } from '$lib/frameleaf/work-answer';
   import type { WorkFeature } from '$lib/frameleaf/work-features';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { downloadManager } from '$lib/managers/download-manager.svelte';
@@ -186,10 +186,18 @@
   const finishedCount = $derived(buildFinishedRows(items.filter((item) => !isProgressStage(item.stage))).length);
   /** A read failed, so "up to date" would be a guess about numbers that may be old. */
   const stale = $derived(
-    activitySession.unreachable || runningJobsSession.unreachable || (isAdmin && cloudWorkSession.unreachable),
+    activitySession.unreachable ||
+      runningJobsSession.unreachable ||
+      !!two?.spokenWordsSession.unread ||
+      (isAdmin && cloudWorkSession.unreachable),
   );
   /** 2.0: everybody's for an administrator, otherwise the viewer's own. The classic page has its own panel for it. */
   const spokenWords = $derived(two ? (runningJobsSession.summary.spokenWords ?? two.spokenWordsSession.own) : null);
+  /** The classic page only needs to know that it is paused: Pause all paused it, so Resume has to be there. */
+  const classicSpoken = $derived.by(() => {
+    const work = two ? null : runningJobsSession.summary.spokenWords;
+    return work?.isPaused ? work : null;
+  });
   const spokenBusy = $derived(!!spokenWords && spokenWords.waiting > 0);
   /**
    * How the work is going, in one sentence, and the rows behind it (`work-answer.ts`; the 2.0 ring says the same).
@@ -203,14 +211,14 @@
         items,
         cloudWork,
         stale,
-        spokenWords,
+        spokenWords: spokenWords ?? classicSpoken,
         spokenLooks: two?.spokenWordsSession.looks,
       },
       $t,
       $locale ?? undefined,
     ),
   );
-  const { serverWork, features, stuckRows, otherWork, work, status } = $derived(answer);
+  const { serverWork, features, stuckRows, otherWork, status } = $derived(answer);
   const busyServer = $derived(serverWork.length + cloudWork.length);
   /** FL-1459: the same work by what came in: an upload from a phone, a folder scan, an import. */
   const arrivals = $derived(buildArrivals(runningJobsSession.summary));
@@ -288,7 +296,7 @@
    */
   const shownFeatures = $derived.by(() => {
     if (!two) {
-      return serverWork.length > 0 ? features : [];
+      return serverWork.length > 0 ? features.filter(({ feature }) => feature.id !== 'spoken') : [];
     }
     if (serverWork.length > 0 && !everyday) {
       return features;
@@ -296,7 +304,7 @@
     return features.filter(({ state }) => state !== 'idle' && !(everyday && state === 'stuck'));
   });
   /** The answer above counts every feature's work, so what is not part of anything that came in is listed below it. */
-  const besideArrivals = $derived(two ? two.besideArrivals(shownFeatures, arrivals) : []);
+  const besides = $derived(two ? besideArrivals(shownFeatures, arrivals) : []);
   const timeLeft = $derived(
     two &&
       ((row: (typeof features)[number]) => {
@@ -322,7 +330,7 @@
   const showsWork = $derived(
     showServerWork &&
       (workView === 'arrival'
-        ? arrivals.length + besideArrivals.length > 0
+        ? arrivals.length + besides.length > 0
         : shownFeatures.length + otherWork.length + cloudWork.length > 0),
   );
 
@@ -360,7 +368,7 @@
       handleError(error, $t('errors.something_went_wrong'));
     } finally {
       pausing = false;
-      await runningJobsSession.refresh();
+      await runningJobsSession.refreshAfterChange();
     }
   };
   const pauseAll = (isPaused: boolean) =>
@@ -798,7 +806,7 @@
       </div>
       {#if canManage}
         <div class="fw3-status-actions">
-          {#if status === 'paused' && (work.state === 'all-paused' || work.paused.length > 0)}
+          {#if answer.canResume}
             <Button variant="primary" disabled={pausing} onclick={() => pauseAll(false)}>
               <Icon icon={mdiPlay} size="1.125rem" aria-hidden={true} />{$t('resume')}
             </Button>
@@ -1059,7 +1067,7 @@
         {/if}
       </div>
       {#if showServerWork && workView === 'arrival'}
-        {#if arrivals.length > 0 || besideArrivals.length === 0}
+        {#if arrivals.length > 0 || besides.length === 0}
           <ActivityWorkArrivals
             {arrivals}
             viewerId={authManager.authenticated ? authManager.user.id : null}
@@ -1067,9 +1075,9 @@
             simple={everyday}
           />
         {/if}
-        {#if besideArrivals.length > 0 || (two && otherWork.length + cloudWork.length > 0)}
+        {#if besides.length > 0 || (two && otherWork.length + cloudWork.length > 0)}
           <ActivityWorkFeatures
-            rows={besideArrivals}
+            rows={besides}
             others={otherWork}
             cloudStatus={isAdmin ? cloudWorkSession.status : null}
             canPause={canManage}

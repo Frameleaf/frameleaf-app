@@ -44,13 +44,21 @@ describe('the 2.0 bell (FL-2491)', () => {
   it('shows an automation that asks first once, as the row with its answers', () => {
     const asks = notice('asks', {
       type: NotificationType.Custom,
-      data: { kind: 'automation', workflowId: 'w1' },
+      data: { kind: 'automation', workflowId: 'w1', asksFirst: true },
     });
     const approval = { id: 'p1', workflowId: 'w1', workflowName: 'Tidy', askedAt: '2026-12-28T09:00:00.000Z' };
     const items = from({ notifications: [asks], approvals: [approval as never] });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: 'approval', needs: true, asked: ['asks'] });
     expect(from({ notifications: [asks] })).toHaveLength(1);
+  });
+
+  it('keeps an automation’s own messages, and older notices that do not say what they are, beside its question', () => {
+    const own = notice('own', { type: NotificationType.Custom, data: { kind: 'automation', workflowId: 'w1' } });
+    const approval = { id: 'p1', workflowId: 'w1', workflowName: 'Tidy', askedAt: '2026-12-28T09:00:00.000Z' };
+    const items = from({ notifications: [own], approvals: [approval as never] });
+    expect(items.map(({ id }) => id)).toEqual(['own', 'approval:w1']);
+    expect(items[1].asked).toEqual([]);
   });
 
   it('separates people from the server', () => {

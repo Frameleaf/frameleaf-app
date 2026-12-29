@@ -2,6 +2,7 @@
   import WorkBar from '$lib/components/frameleaf/look2/WorkBar.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import {
+    ACTIVITY_STAGE_KEYS,
     buildActivityList,
     formatActivityDuration,
     isShownAsCloudWork,
@@ -15,7 +16,7 @@
   import { setAllWorkPaused } from '$lib/frameleaf/pause-work';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { spokenWordsSession } from '$lib/frameleaf/spoken-words-session.svelte';
-  import { arrivalLine, buildWorkAnswer, featureEtaSeconds } from '$lib/frameleaf/work-answer';
+  import { arrivalLine, besideArrivals, buildWorkAnswer, featureEtaSeconds } from '$lib/frameleaf/work-answer';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { downloadManager } from '$lib/managers/download-manager.svelte';
   import { Route } from '$lib/route';
@@ -75,7 +76,9 @@
         items,
         cloudWork,
         stale:
-          activitySession.unreachable || (isAdmin && (runningJobsSession.unreachable || cloudWorkSession.unreachable)),
+          activitySession.unreachable ||
+          spokenWordsSession.unread ||
+          (isAdmin && (runningJobsSession.unreachable || cloudWorkSession.unreachable)),
         spokenWords,
         spokenLooks: spokenWordsSession.looks,
       },
@@ -115,8 +118,16 @@
         line: arrivalLine(arrival, summary, $t, $locale ?? undefined),
         progress: arrivalProgress(arrival),
       })),
-      ...answer.features
-        .filter((row) => row.state === 'running' && (arrivals.length === 0 || row.feature.id === 'spoken'))
+      ...cloudWork
+        .filter((row) => row.stage === 'running')
+        .map((row) => ({
+          id: row.id,
+          title: $t(row.titleKey),
+          line: $t(ACTIVITY_STAGE_KEYS.running),
+          progress: row.progress,
+        })),
+      ...besideArrivals(answer.features, arrivals)
+        .filter((row) => row.state === 'running')
         .map((row) => ({
           id: row.feature.id as string,
           title: $t(`frameleaf_work_feature_${row.feature.id}` as Translations),
@@ -128,14 +139,11 @@
     ].slice(0, 3);
   });
   const ring = $derived(
-    activityIndicatorState(items, answer.serverWork).progress ??
+    activityIndicatorState(items, [...answer.serverWork, ...cloudWork]).progress ??
       rows.find(({ progress }) => progress !== null)?.progress,
   );
 
   const backedUp = $derived(isAdmin ? cloudWorkSession.status?.lastSuccessAt : null);
-  const paused = $derived(
-    answer.status === 'paused' && (answer.work.state === 'all-paused' || answer.work.pausedLeft > 0),
-  );
   const pauseAll = async (isPaused: boolean) => {
     pausing = true;
     try {
@@ -144,7 +152,7 @@
       handleError(error, $t('errors.something_went_wrong'));
     } finally {
       pausing = false;
-      await runningJobsSession.refresh();
+      await runningJobsSession.refreshAfterChange();
     }
   };
 
@@ -244,7 +252,7 @@
           : $t('frameleaf_status_safe_sub')}
       </p>
       <footer>
-        {#if summary.canManageQueues && paused}
+        {#if summary.canManageQueues && answer.canResume}
           <Button variant="primary" disabled={pausing} onclick={() => void pauseAll(false)}>
             <Icon icon={mdiPlay} size="18" aria-hidden />{$t('frameleaf_bgwork_resume_everything')}
           </Button>

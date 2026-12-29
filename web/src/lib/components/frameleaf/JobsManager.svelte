@@ -292,10 +292,12 @@
 
   // ---- 2.0 (FL-2491): the server's own summary, for the time left and for listening to videos ------
 
-  $effect(() => (look.isV2 ? runningJobsSession.watch() : undefined));
+  $effect(() => runningJobsSession.watch());
   const summary = $derived(look.isV2 && owner === 'all' ? runningJobsSession.summary : null);
   /** Listening to videos has no queue: the server reports it, and pauses it, on its own. */
   const spokenWords = $derived(summary?.spokenWords ?? null);
+  /** Pause all pauses it too, so both looks count it among what can be resumed, whichever account's counts show. */
+  const spokenPaused = $derived(!!runningJobsSession.summary.spokenWords?.isPaused);
   const workAnswer = $derived(
     summary && !runningJobsSession.loading
       ? buildWorkAnswer(
@@ -325,7 +327,7 @@
       error = getServerErrorMessage(error_) ?? $t('errors.something_went_wrong');
     } finally {
       spokenBusy = false;
-      await runningJobsSession.refresh();
+      await runningJobsSession.refreshAfterChange();
     }
   };
   /** In 2.0 pausing and starting work are one press, as in Activity; everything else is still reviewed. */
@@ -436,6 +438,7 @@
     },
   ]);
   const pausedQueues = $derived(rows.filter(({ queue, definition }) => queue.isPaused && definition.canPause));
+  const pausedCount = $derived(pausedQueues.length + (spokenPaused ? 1 : 0));
   /** What "Pause everything" pauses: every kind that can be paused and is not already. */
   const pausable = $derived(rows.filter(({ queue, definition }) => !queue.isPaused && definition.canPause));
 
@@ -718,7 +721,7 @@
       'resume-all': {
         title: $t('frameleaf_jobs_review_resume_all_title'),
         detail: $t('frameleaf_jobs_review_resume_all'),
-        affected: pausedQueues.length,
+        affected: pausedCount,
         dangerous: false,
       },
       manual: {
@@ -959,7 +962,7 @@
       reviewOpen = false;
     } finally {
       working = false;
-      await Promise.all([queueManager.refresh(), look.isV2 ? runningJobsSession.refresh() : undefined]);
+      await Promise.all([queueManager.refresh(), runningJobsSession.refreshAfterChange()]);
       jobsReload++;
     }
   };
@@ -1251,9 +1254,9 @@
     },
     { title: $t('frameleaf_jobs_enrichment_tasks'), icon: mdiImageSearchOutline, onAction: openEnrichmentTasks },
     {
-      title: $t('frameleaf_jobs_resume_paused', { values: { count: pausedQueues.length } }),
+      title: $t('frameleaf_jobs_resume_paused', { values: { count: pausedCount } }),
       icon: mdiPlay,
-      $if: () => pausedQueues.length > 0,
+      $if: () => pausedCount > 0,
       onAction: () => request('resume-all'),
     },
   ]);
@@ -1421,7 +1424,7 @@
     onRetry={() => void queueManager.refresh()}
     simple={view === 'everyday'}
     answer={parts ? workAnswer : undefined}
-    spokenPaused={spokenWords?.isPaused}
+    spokenPaused={look.isV2 && spokenWords ? spokenWords.isPaused : spokenPaused || undefined}
     onAtOnce={() => (concurrencyOpen = true)}
     bar={parts && workAnswer?.tone === 'busy' ? overall : undefined}
     {list}
@@ -1450,6 +1453,7 @@
         {busy}
         onPauseAll={() => request('pause-all')}
         onResumeAll={() => request('resume-all')}
+        {spokenPaused}
         onConcurrency={() => (concurrencyOpen = true)}
         onEnrichment={openEnrichmentTasks}
         onCreate={() => (createOpen = true)}
@@ -1571,10 +1575,10 @@
               </Button>
             </span>
           {/if}
-          {#if pausedQueues.length > 0}
+          {#if pausedCount > 0}
             <Button disabled={busy} onclick={() => request('resume-all')}>
               <Icon icon={mdiPlay} size="1rem" aria-hidden={true} />
-              {$t('frameleaf_jobs_resume_paused', { values: { count: pausedQueues.length } })}
+              {$t('frameleaf_jobs_resume_paused', { values: { count: pausedCount } })}
             </Button>
           {/if}
           {#if draft}

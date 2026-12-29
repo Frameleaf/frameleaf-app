@@ -771,6 +771,29 @@ describe('Frameleaf Activity page', () => {
     }
   });
 
+  it('offers Resume when only spoken words are paused, and otherwise leaves them to their own panel (FL-2491)', async () => {
+    const jobs = (isPaused: boolean) => ({
+      operations: [],
+      memoryExports: [],
+      canManageQueues: true,
+      allPaused: false,
+      queues: [],
+      spokenWords: { done: 1, waiting: 4, failed: 0, perHour: 0, isPaused },
+    });
+    sdkMock.getRunningJobs.mockResolvedValue(jobs(true));
+    try {
+      await mount([]);
+      const resume = await screen.findByRole('button', { name: 'Resume' });
+      sdkMock.getRunningJobs.mockResolvedValue(jobs(false));
+      await fireEvent.click(resume);
+      expect(sdkMock.updateQueues).toHaveBeenCalledWith({ queueUpdateAllDto: { isPaused: false } });
+      expect(await screen.findByText('Everything is up to date')).toBeInTheDocument();
+      expect(screen.queryByText('Spoken Words')).toBeNull();
+    } finally {
+      runningJobsSession.summary = idle;
+    }
+  });
+
   it('names a held import and opens Background work, never a queue page it does not have (FL-1177)', async () => {
     sdkMock.getRunningJobs.mockResolvedValue({
       operations: [],

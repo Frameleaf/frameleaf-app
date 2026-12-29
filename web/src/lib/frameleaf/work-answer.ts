@@ -105,6 +105,17 @@ export const arrivalLine = (
     : $t('frameleaf_activity_time_left', { values: { time: formatActivityDuration(eta, locale) } });
 };
 
+/**
+ * The features at work that what came in is not shown to explain (Activity and the ring): more is in their queues than
+ * the arrivals have there, or the queues could not be read. When in doubt the feature has a row of its own.
+ */
+export const besideArrivals = (rows: readonly WorkFeatureRow[], arrivals: readonly Arrival[]) =>
+  rows.filter(({ feature, state, statusKey, left, pausedLeft }) => {
+    const steps = arrivals.flatMap((arrival) => arrival.steps).filter((step) => step.feature.id === feature.id);
+    const queued = steps.reduce((sum, step) => sum + step.queued, 0);
+    return state !== 'idle' && (statusKey === 'frameleaf_activity_bg_unreadable' || left + pausedLeft > queued);
+  });
+
 export type WorkAnswerInput = {
   summary: DurableRunningJobs;
   /** The viewer's own jobs, uploads and downloads. */
@@ -113,7 +124,7 @@ export type WorkAnswerInput = {
   cloudWork: readonly { stage: string }[];
   /** A read failed, so "up to date" would be a guess about numbers that may be old. */
   stale: boolean;
-  /** 2.0 only: the classic page has a panel of its own for it. */
+  /** The classic page, which has a panel of its own for it, passes it only while it is paused, to offer Resume. */
   spokenWords?: SpokenWordsWork | null;
   /** What needs a look about the viewer's own spoken words; 2.0 only. */
   spokenLooks?: number;
@@ -281,6 +292,8 @@ export const buildWorkAnswer = (
     stuckRows,
     leftOver,
     otherWork,
+    /** Everything left waits on a pause, so Resume is offered in place of Pause all. */
+    canResume: status === 'paused' && (work.state === 'all-paused' || features.some((row) => row.pausedLeft > 0)),
     /** How many things need a look, whatever the sentence is about. */
     look: failed + stuckRows.length,
   };

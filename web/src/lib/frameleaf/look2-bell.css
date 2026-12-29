@@ -15,8 +15,11 @@
   background: var(--fl-overlay);
   color: var(--fl-text);
   box-shadow: var(--fl-shadow-3);
-  outline: none;
 
+  &:focus-visible {
+    outline: var(--fl-focus-ring);
+    outline-offset: -2px;
+  }
   h2,
   h3,
   p,

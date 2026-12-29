@@ -4,6 +4,7 @@ import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import Bell from '$lib/components/frameleaf/look2/Bell.svelte';
 import BellPanel from '$lib/components/frameleaf/look2/BellPanel.svelte';
 import { look2Bell } from '$lib/frameleaf/look2-bell.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -67,17 +68,86 @@ describe('the 2.0 notification panel (FL-2491)', () => {
   });
 
   it('dismisses with an Undo that brings it back', async () => {
-    await mount([notice('1')]);
-    sdkMock.deleteNotifications.mockResolvedValue(undefined as never);
-    sdkMock.restoreNotifications.mockResolvedValue(undefined as never);
-    await fireEvent.click(screen.getByRole('button', { name: /^Dismiss/ }));
+    const all = [notice('1')];
+    let kept = all;
+    sdkMock.deleteNotifications.mockImplementation(() => Promise.resolve((kept = [])) as never);
+    sdkMock.restoreNotifications.mockImplementation(() => Promise.resolve((kept = all)) as never);
+    // in the bell itself, which is what reads the list again
+    sdkMock.getNotifications.mockImplementation(() => Promise.resolve([...kept]));
+    render(Bell);
+    await fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Dismiss/ }));
     expect(sdkMock.deleteNotifications).toHaveBeenCalledWith({ notificationDeleteAllDto: { ids: ['1'] } });
     // the toast is outside the panel, where Tab does not go: the panel has the same button
     const undo = await screen.findByRole('button', { name: 'Undo' });
     expect(toast.undo).toHaveBeenCalledWith('Notification dismissed', expect.any(Function));
+    expect(screen.queryByText('Title 1')).toBeNull();
     await fireEvent.click(undo);
     expect(sdkMock.restoreNotifications).toHaveBeenCalledWith({ notificationRestoreDto: { ids: ['1'] } });
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(await screen.findByText('Title 1')).toBeInTheDocument();
+  });
+
+  it('keeps what it read before when a part cannot be read, says so, and tries again', async () => {
+    const approval = { id: 'p1', workflowId: 'w1', workflowName: 'Tidy', askedAt: '2026-12-28T09:00:00.000Z' };
+    sdkMock.getWorkflowApprovals.mockResolvedValue([approval] as never);
+    await mount([]);
+    sdkMock.getWorkflowApprovals.mockRejectedValue(new TypeError('Failed to fetch'));
+    await look2Bell.load();
+    expect(look2Bell.count).toBe(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t be read/);
+    sdkMock.getWorkflowApprovals.mockResolvedValue([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(look2Bell.count).toBe(0);
+  });
+
+  it('never says there is nothing when it could not look', async () => {
+    sdkMock.getNotifications.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(BellPanel, { props: { onClose: vi.fn() } });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/anything that needs you show up here/)).toBeNull();
+  });
+
+  it('does not bring back a row dismissed while marking all as read was refused', async () => {
+    await mount([notice('1'), notice('2')]);
+    let refuse = (_: Error) => {};
+    sdkMock.updateNotifications.mockReturnValue(new Promise((_, reject) => (refuse = reject)) as never);
+    sdkMock.deleteNotifications.mockResolvedValue(undefined as never);
+    sdkMock.getNotifications.mockRejectedValue(new TypeError('Failed to fetch'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Dismiss Title 1' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    refuse(new TypeError('Failed to fetch'));
+    await waitFor(() => expect(look2Bell.items.map(({ id, read }) => [id, read])).toEqual([['2', false]]));
+  });
+
+  it('changes nothing for the next account when an answer or a read comes back late', async () => {
+    let isCurrent = true;
+    const session = vi.spyOn(authManager, 'captureSession').mockReturnValue(() => isCurrent);
+    const approval = { id: 'p1', workflowId: 'w1', workflowName: 'Tidy', askedAt: '2026-12-28T09:00:00.000Z' };
+    sdkMock.getWorkflowApprovals.mockResolvedValue([approval] as never);
+    const asks = { type: NotificationType.Custom, data: { kind: 'automation', workflowId: 'w1', asksFirst: true } };
+    await mount([notice('asks', asks), notice('new')]);
+    const late: (() => void)[] = [];
+    const wait = () =>
+      new Promise<void>((resolve) => {
+        late.push(resolve);
+      }) as never;
+    sdkMock.answerWorkflowApproval.mockImplementation(wait);
+    sdkMock.updateNotifications.mockImplementation(wait);
+    await fireEvent.click(screen.getByRole('button', { name: 'Yes to all' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+    isCurrent = false;
+    for (const resolve of late) {
+      resolve();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(late).toHaveLength(2);
+    expect(sdkMock.deleteNotifications).not.toHaveBeenCalled();
+    expect(toast.undo).not.toHaveBeenCalled();
+    expect(toast.primary).not.toHaveBeenCalled();
+    session.mockRestore();
   });
 
   it('puts a row back when it could not be dismissed', async () => {
@@ -126,7 +196,7 @@ describe('the 2.0 notification panel (FL-2491)', () => {
     sdkMock.getWorkflowApprovals.mockResolvedValue([request('p1'), request('p2')] as never);
     sdkMock.deleteNotifications.mockResolvedValue(undefined as never);
     view.isAdvanced = true;
-    const asks = { type: NotificationType.Custom, data: { kind: 'automation', workflowId: 'w1' } };
+    const asks = { type: NotificationType.Custom, data: { kind: 'automation', workflowId: 'w1', asksFirst: true } };
     await mount([notice('asks1', asks), notice('asks2', asks)]);
     expect(look2Bell.count).toBe(1);
 

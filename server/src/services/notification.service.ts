@@ -548,6 +548,8 @@ export class NotificationService extends BaseService {
       title,
       message,
     }: { channel: 'notify' | 'email'; workflowId: string; title: string; message?: string },
+    /** FL-2491: the message only says photos wait for an answer, so the 2.0 bell shows the answers in its place. */
+    { asksFirst = false } = {},
   ): Promise<{ sent: boolean }> {
     const subject = title.trim().slice(0, 200) || 'Automation';
     const body = (message ?? '').trim().slice(0, 2000);
@@ -563,7 +565,7 @@ export class NotificationService extends BaseService {
         level: NotificationLevel.Info,
         title: subject,
         description: body || undefined,
-        data: { kind: 'automation', workflowId, dedupeKey },
+        data: { kind: 'automation', workflowId, dedupeKey, ...(asksFirst && { asksFirst }) },
       });
       this.websocketRepository.clientSend('on_notification', auth.user.id, mapNotification(item));
       return { sent: true };

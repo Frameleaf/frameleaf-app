@@ -58,8 +58,9 @@ export const bellItems = ({ notifications, spaces, households, approvals }: Bell
   const asked = new Map<unknown, string[]>(groups.map(({ id }) => [id, []]));
   const items = notifications.flatMap((notification): BellItem[] => {
     const facts = factsOf(notification);
-    // "X is asking first" is the row with its answers instead.
-    const row = facts.kind === 'automation' && asked.get(facts.workflowId);
+    // "X is asking first" is the row with its answers instead. An automation's own messages, and older notices that do
+    // not say which they are, stay.
+    const row = facts.asksFirst === true && asked.get(facts.workflowId);
     if (row) {
       row.push(notification.id);
       return [];

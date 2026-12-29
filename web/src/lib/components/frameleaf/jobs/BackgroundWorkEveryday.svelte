@@ -123,7 +123,7 @@
     simple?: boolean;
     /** The same sentence as Activity and the ring beside the bell. */
     answer?: { tone: string; icon: string; title: string; body: string };
-    /** Listening to videos, which has no queue: undefined when nobody uses it. */
+    /** Listening to videos, which has no queue: undefined when nobody uses it, or today's look has nothing to resume. */
     spokenPaused?: boolean;
     bar?: Snippet;
     onAtOnce?: () => void;

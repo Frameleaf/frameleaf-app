@@ -6,12 +6,15 @@ import {
   type SpeechStatusDto,
 } from '@frameleaf/sdk';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+import { Turns } from '$lib/frameleaf/turns';
 import type { SpokenWordsWork } from '$lib/frameleaf/work-answer';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 
 /** While the page is open and videos are waiting; the server says when the index changes, this is the safeguard. */
 const POLL_MS = 5000;
+/** Elsewhere only a failed read is asked again. */
+const RETRY_MS = 30_000;
 
 /**
  * The viewer's own spoken words, for 2.0's Activity and the ring beside the bell (FL-2491): how far it has got, and
@@ -22,8 +25,10 @@ class SpokenWordsSession {
   status = $state.raw<SpeechStatusDto>();
   failures = $state.raw<SpeechFailedResponseDto['items']>([]);
   retrying = $state(false);
+  /** The last read failed: nothing is known, which is not the same as nothing to do. */
+  unread = $state(false);
 
-  #epoch = 0;
+  #turns = new Turns();
   #watching = 0;
   #stop: (() => void) | undefined;
 
@@ -47,9 +52,10 @@ class SpokenWordsSession {
   looks = $derived((this.failures.length > 0 ? 1 : 0) + (this.asleep ? 1 : 0));
 
   clear() {
-    this.#epoch++;
+    this.#turns.forget();
     this.status = undefined;
     this.failures = [];
+    this.unread = false;
   }
 
   async refresh() {
@@ -57,19 +63,22 @@ class SpokenWordsSession {
       this.clear();
       return;
     }
-    const epoch = this.#epoch;
+    const isNews = this.#turns.take();
     const isCurrentSession = authManager.captureSession();
     try {
       const status = await getSpeechStatus();
       const failures = status.enabled && status.failed > 0 ? (await getSpeechFailures()).items : [];
-      if (epoch === this.#epoch && isCurrentSession()) {
+      if (isCurrentSession() && isNews()) {
         this.status = status;
         this.failures = failures;
+        this.unread = false;
       }
     } catch {
-      // A server without spoken words shows nothing about it; a failed read keeps nothing old.
-      if (epoch === this.#epoch && isCurrentSession()) {
-        this.clear();
+      // A failed read keeps nothing old, and says so.
+      if (isCurrentSession() && isNews()) {
+        this.status = undefined;
+        this.failures = [];
+        this.unread = true;
       }
     }
   }
@@ -112,13 +121,14 @@ class SpokenWordsSession {
       };
     }
     void this.refresh();
-    const timer = poll
-      ? setInterval(() => {
-          if ((this.status?.pending ?? 0) > 0 && !document.hidden) {
-            void this.refresh();
-          }
-        }, POLL_MS)
-      : undefined;
+    const timer = setInterval(
+      () => {
+        if ((this.unread || (poll && (this.status?.pending ?? 0) > 0)) && !document.hidden) {
+          void this.refresh();
+        }
+      },
+      poll ? POLL_MS : RETRY_MS,
+    );
     return () => {
       clearInterval(timer);
       if (--this.#watching === 0) {

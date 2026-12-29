@@ -23,8 +23,6 @@
     busy: boolean;
     onPauseAll: (paused: boolean) => void;
   } = $props();
-
-  const held = $derived(answer.features.some((row) => row.pausedLeft > 0));
 </script>
 
 <header class="fl2-ac-head">
@@ -40,7 +38,7 @@
   {/if}
   {#if canManage}
     <div class="fl2-ac-tools">
-      {#if answer.status === 'paused' && (answer.work.state === 'all-paused' || held)}
+      {#if answer.canResume}
         <Button variant="primary" disabled={busy} onclick={() => onPauseAll(false)}>
           <Icon icon={mdiPlay} size="18" aria-hidden />{$t('resume')}
         </Button>

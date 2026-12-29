@@ -24,6 +24,8 @@ export type ArrivalStep = {
   done: number;
   total: number;
   failed: number;
+  /** Tasks that are in the queue for certain: a blocked one may wait there, or may have ended. */
+  queued: number;
 };
 
 export type Arrival = {
@@ -93,6 +95,7 @@ export const arrivalSteps = (steps: ReadonlyArray<DurableJobCounts & { queue: Qu
         done: counts.completed + failed + counts.cancelled,
         total: counts.total,
         failed,
+        queued: counts.active + counts.retrying + counts.waiting + counts.delayed + counts.paused,
       },
     ];
   });

@@ -1,6 +1,13 @@
 import { QueueName, type DurableQueueRun, type DurableRunningJobs } from '@frameleaf/sdk';
 import { describe, expect, it } from 'vitest';
-import { buildWorkAnswer, featureEtaSeconds, spokenWordsRow, type SpokenWordsWork } from '$lib/frameleaf/work-answer';
+import { arrivalSteps, type Arrival } from '$lib/frameleaf/arrivals';
+import {
+  besideArrivals,
+  buildWorkAnswer,
+  featureEtaSeconds,
+  spokenWordsRow,
+  type SpokenWordsWork,
+} from '$lib/frameleaf/work-answer';
 
 const $t = ((key: string, { values }: { values?: object } = {}) =>
   values ? `${key} ${JSON.stringify(values)}` : key) as never;
@@ -65,6 +72,24 @@ describe('the one answer about background work (FL-2491)', () => {
     const held = spoken({ heldForNight: true, resumesAt: '2026-12-29T00:00:00.000Z' });
     expect(answer({ spokenWords: held }).status).toBe('tonight');
     expect(featureEtaSeconds(spokenWordsRow(held), summary(), held)).toBeNull();
+  });
+
+  it('offers Resume when only spoken words are paused', () => {
+    expect(answer({ spokenWords: spoken({ isPaused: true }) }).canResume).toBe(true);
+    expect(answer({ spokenWords: spoken() }).canResume).toBe(false);
+  });
+
+  it.each([
+    ['all of it is what came in', { active: 1, waiting: 4 }, { active: 1, waiting: 4 }, false],
+    ['more is waiting than came in', { active: 1, waiting: 5 }, { active: 1, waiting: 4 }, true],
+    ['what came in may not even be in the queue', { active: 5 }, { blocked: 100 }, true],
+    ['the queue could not be read', { active: 1, unavailable: true }, { active: 1 }, true],
+  ])('gives a feature its own row beside what came in when %s', (_, inQueue, cameIn, shown) => {
+    const zero = { completed: 0, failed: 0, needsAttention: 0, cancelled: 0, active: 0, retrying: 0 };
+    const counts = { ...zero, delayed: 0, paused: 0, waiting: 0, blocked: 0, total: 105, ...cameIn };
+    const arrival = { steps: arrivalSteps([{ queue: QueueName.Ocr, ...counts }]) } as Arrival;
+    const { features } = answer({ summary: summary({ queues: [queue(QueueName.Ocr, inQueue)] }) });
+    expect(besideArrivals(features, [arrival]).map(({ feature }) => feature.id)).toEqual(shown ? ['text'] : []);
   });
 
   it('counts videos that failed as one thing to look at', () => {
