@@ -209,17 +209,13 @@ describe(AssetService.name, () => {
         allowUpload: true,
         assetIds: [asset.id],
       });
-      const readers = [
-        factory.auth({ user: partner }),
-        factory.auth({ user: other }),
-        factory.auth({ user: stranger }),
-        factory.auth({ user: { id: owner.id }, sharedLink: link }),
-      ];
-      for (const [index, reader] of readers.entries()) {
-        if (index !== 2) {
-          const seen = await service.get(reader, asset.id);
-          expect(JSON.stringify(seen)).not.toContain('Ask Nora');
-        }
+      // a partner sees copies in their own library, which nothing gives the note, never the owner's item itself
+      const mayNotOpen = [factory.auth({ user: partner }), factory.auth({ user: stranger })];
+      const mayOpen = [factory.auth({ user: other }), factory.auth({ user: { id: owner.id }, sharedLink: link })];
+      for (const reader of mayOpen) {
+        expect(JSON.stringify(await service.get(reader, asset.id))).not.toContain('Ask Nora');
+      }
+      for (const reader of [...mayOpen, ...mayNotOpen]) {
         await expect(service.getNote(reader, asset.id)).rejects.toThrow('no asset.update access');
         await expect(service.updateNote(reader, asset.id, { note: 'Mine' })).rejects.toThrow('no asset.update access');
       }

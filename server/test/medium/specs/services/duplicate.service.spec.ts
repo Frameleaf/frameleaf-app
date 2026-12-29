@@ -769,7 +769,12 @@ describe(DuplicateService.name, () => {
         // one kept copy becomes Locked itself
         assertGroupResolved(await resolve([first.id], [second.id, locked.id]), duplicateId);
         await expect(assets.getNote(first.id)).resolves.toBe('Ask Nora');
-        await expect(assets.getById(first.id)).resolves.toMatchObject({ visibility: AssetVisibility.Locked });
+        const locks = await ctx.database
+          .selectFrom('asset_lock')
+          .select('assetId')
+          .where('assetId', 'in', [first.id, second.id])
+          .execute();
+        expect(locks).toEqual([{ assetId: first.id }]);
       });
 
       it('copies coordinates onto the keeper when no conflicting location exists', async () => {
