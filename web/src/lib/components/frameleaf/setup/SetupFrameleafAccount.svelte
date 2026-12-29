@@ -17,6 +17,10 @@
     type FrameleafAccountForm,
     type FrameleafAccountMode,
   } from '$lib/frameleaf/first-run-setup';
+  import { forgetMessages } from '$lib/frameleaf/forget-messages.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { placePath } from '$lib/frameleaf/place-path';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { dataRegionKey } from '$lib/frameleaf/cloud';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
@@ -69,6 +73,35 @@
   const regionName = (region: string | null) => {
     const key = region ? dataRegionKey(region) : null;
     return key ? $t(key) : null;
+  };
+
+  forgetMessages(
+    () => ({
+      name: [form.name, errors.name],
+      email: [form.email, errors.email],
+      password: [form.password, errors.password],
+      code: [code, codeError],
+    }),
+    (field) => {
+      if (field === 'code') {
+        codeError = '';
+      } else {
+        errors[field] = '';
+      }
+    },
+  );
+
+  /** Frameleaf 2.0: the message is at the field, or over the form; the focus goes to what it is about. */
+  const pointToProblem = () => {
+    if (look.isV2) {
+      void pointTo(
+        codeError || Object.values(errors).some(Boolean)
+          ? '.frs-cloud-form [aria-invalid="true"]'
+          : offeredRegion
+            ? '.frs-cloud-region'
+            : '.frs-cloud-form > .auth-error',
+      );
+    }
   };
 
   const loadConsents = async () => {
@@ -169,10 +202,12 @@
     const check = validateFrameleafAccount(form);
     errors = Object.fromEntries(Object.entries(check.errors).map(([key, value]) => [key, $t(value as never)]));
     if (!check.ok) {
+      pointToProblem();
       return;
     }
     if (form.mode === 'create' && !consents) {
       formError = $t('frameleaf_setup_frameleaf_consents_unavailable');
+      pointToProblem();
       void loadConsents();
       return;
     }
@@ -205,6 +240,9 @@
       formError = getServerErrorMessage(error) || $t('frameleaf_setup_cloud_unreachable_body');
     } finally {
       busy = false;
+      if (formError || codeError || Object.values(errors).some(Boolean)) {
+        pointToProblem();
+      }
     }
   };
 
@@ -215,6 +253,7 @@
     }
     if (!code.trim()) {
       codeError = $t('frameleaf_setup_frameleaf_code_required');
+      pointToProblem();
       return;
     }
     busy = true;
@@ -225,6 +264,9 @@
       codeError = getServerErrorMessage(error) || $t('frameleaf_setup_cloud_unreachable_body');
     } finally {
       busy = false;
+      if (formError || codeError || Object.values(errors).some(Boolean)) {
+        pointToProblem();
+      }
     }
   };
 </script>
@@ -237,7 +279,19 @@
 {#if approving || unreachable}
   <SetupFrameleafLink mode="link" {linked} {onLinked} />
   {#if linked || status?.state === 'linked'}
-    <p class="auth-note">{$t('frameleaf_setup_frameleaf_account_either')}</p>
+    <p class="auth-note">
+      {look.isV2
+        ? $t('frameleaf_setup2_account_either', {
+            values: {
+              place: $placePath(
+                'settings',
+                'frameleaf_settings_area_security',
+                'frameleaf_cc_section_frameleaf_signin',
+              ),
+            },
+          })
+        : $t('frameleaf_setup_frameleaf_account_either')}
+    </p>
   {/if}
 {:else if challenge}
   <form class="frs-form frs-cloud-form" novalidate onsubmit={(event) => void verify(event)}>

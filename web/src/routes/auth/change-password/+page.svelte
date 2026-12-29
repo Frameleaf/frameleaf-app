@@ -6,6 +6,8 @@
   import AuthShell from '$lib/components/frameleaf/AuthShell.svelte';
   import { passwordStrength } from '$lib/frameleaf/auth-password';
   import { preservePreferenceForPasswordChange } from '$lib/frameleaf/auth-session-preference';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
@@ -28,6 +30,17 @@
   const hasMismatch = $derived(confirmPassword.length > 0 && nextPassword !== confirmPassword);
   const canSubmit = $derived(passwordStrength(nextPassword).acceptable && nextPassword === confirmPassword);
 
+  /** Frameleaf 2.0: the button answers before the form is ready, and says what is missing at its field. */
+  let tried = $state(false);
+  const passwordProblem = $derived(
+    look.isV2 && tried && !passwordStrength(nextPassword).acceptable ? $t('frameleaf_setup_error_password') : '',
+  );
+  const confirmProblem = $derived(
+    look.isV2 && tried && !passwordProblem && nextPassword !== confirmPassword
+      ? $t('frameleaf_setup_error_confirm')
+      : '',
+  );
+
   const headingTitle = $derived(
     $t(data.local ? 'frameleaf_auth_local_password_title' : 'frameleaf_auth_change_password_title'),
   );
@@ -42,6 +55,11 @@
 
   const handleSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (look.isV2 && !canSubmit && !isSubmitting) {
+      tried = true;
+      void pointTo(passwordProblem ? '#new-password' : '#confirm-password');
+      return;
+    }
     if (!canSubmit || isSubmitting) {
       return;
     }
@@ -120,6 +138,7 @@
         autofocus
         bind:value={nextPassword}
         describedBy={showInsecureHttpNote ? 'http-password-warning new-password-quality' : 'new-password-quality'}
+        error={passwordProblem}
       />
 
       <AuthPasswordQuality id="new-password-quality" password={nextPassword} />
@@ -129,10 +148,11 @@
         label={$t('frameleaf_auth_confirm_new_password')}
         bind:value={confirmPassword}
         invalid={hasMismatch}
-        describedBy={hasMismatch ? 'new-password-match' : undefined}
+        describedBy={hasMismatch && !confirmProblem ? 'new-password-match' : undefined}
+        error={confirmProblem}
       />
 
-      {#if hasMismatch}
+      {#if hasMismatch && !confirmProblem}
         <span class="auth-field-hint" id="new-password-match">
           {$t('frameleaf_auth_passwords_mismatch_hint')}
         </span>
@@ -141,7 +161,7 @@
       <button
         type="submit"
         class="button primary auth-submit"
-        disabled={!canSubmit || isSubmitting}
+        disabled={(!canSubmit && !look.isV2) || isSubmitting}
         aria-describedby={showInsecureHttpNote ? 'http-password-warning' : undefined}
       >
         {submitLabel}

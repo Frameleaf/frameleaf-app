@@ -310,11 +310,45 @@ const canonicalJsonReplacer = (_key: string, value: unknown): unknown => {
   return value;
 };
 
+/**
+ * Puts text on the clipboard, or throws. Browsers offer it to a page only on https and localhost, so a home server at
+ * a plain http address copies the old way: from a field nobody sees, in the open dialog if there is one, which would
+ * take the focus back from anywhere else.
+ */
+export const writeToClipboard = async (text: string) => {
+  let refusal: unknown;
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch (error) {
+    refusal = error;
+  }
+  const focused = document.activeElement as HTMLElement | null;
+  const dialog =
+    focused?.closest('dialog, [role="dialog"], [role="alertdialog"]') ??
+    [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].at(-1);
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = 'position: fixed; inset: 0 auto auto 0; opacity: 0;';
+  (dialog ?? document.body).append(field);
+  try {
+    field.focus({ preventScroll: true });
+    field.select();
+    if (!document.execCommand('copy')) {
+      throw refusal;
+    }
+  } finally {
+    field.remove();
+    focused?.focus({ preventScroll: true });
+  }
+};
+
 export const copyToClipboard = async (secret: string | unknown): Promise<boolean> => {
   const translate = get(t);
   try {
     const serialized = typeof secret === 'string' ? secret : JSON.stringify(secret, canonicalJsonReplacer, 2);
-    await navigator.clipboard.writeText(serialized);
+    await writeToClipboard(serialized);
     toastManager.info(translate('copied_to_clipboard'));
     return true;
   } catch (error) {

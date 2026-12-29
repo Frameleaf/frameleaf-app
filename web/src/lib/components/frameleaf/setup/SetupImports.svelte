@@ -3,7 +3,10 @@
    * "Bring everything together" (FL-176): where Google Photos and iCloud Photos imports live, as
    * pointers only. Neutral icons, no service logos; nothing starts during setup.
    */
-  import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
+  import FrameleafSymbol from '$lib/components/frameleaf/setup/FrameleafSymbol.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
+  import { placePath } from '$lib/frameleaf/place-path';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiArrowRightThin,
@@ -41,19 +44,29 @@
   {#each sources as source (source.id)}
     <article class="frs-import {source.id}">
       <div class="frs-import-art" aria-hidden="true">
-        {#each [0, 1, 2, 3, 4, 5] as tile (tile)}
-          <span class="frs-import-tile" style:--i={tile}></span>
-        {/each}
+        {#if look2Pages.setup}
+          {#each look2Pages.setup.importPhotos[source.id] as photo, index (photo)}
+            <img class="su2-import-photo" src={photo} alt="" style:--i={index} />
+          {/each}
+        {:else}
+          {#each [0, 1, 2, 3, 4, 5] as tile (tile)}
+            <span class="frs-import-tile" style:--i={tile}></span>
+          {/each}
+        {/if}
         <span class="frs-import-badge"><Icon icon={source.icon} size="26" /></span>
         <span class="frs-import-arrow"><Icon icon={mdiArrowRightThin} size="28" /></span>
-        <span class="frs-import-target"><img src={symbolUrl} alt="" /></span>
+        <span class="frs-import-target"><FrameleafSymbol /></span>
       </div>
       <div class="frs-import-copy">
         <h2>{$t(source.title)} <small>{$t(source.via)}</small></h2>
         <p>{$t(source.body)}</p>
         <!-- Plain text: until setup finishes, any link out of it only leads back here. -->
         <p class="frs-later">
-          <Icon icon={mdiClockOutline} size="14" aria-hidden={true} />{$t(source.where)}
+          <Icon icon={mdiClockOutline} size="14" aria-hidden={true} />{look.isV2
+            ? $t('frameleaf_setup2_import_where', {
+                values: { place: $placePath('settings', 'frameleaf_settings2_page_import', source.title) },
+              })
+            : $t(source.where)}
         </p>
       </div>
     </article>

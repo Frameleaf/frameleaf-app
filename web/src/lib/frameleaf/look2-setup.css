@@ -1,0 +1,686 @@
+/*
+ * Frameleaf 2.0's first-run setup and account setup (FL-2497), over first-run-setup.css: one column of words beside
+ * one photo, like sign in. No glows, no gradients, no card around a card. The steps are the classic ones under their
+ * own class names, so nothing in them can go missing. Loaded by look2-setup.ts when the look is on.
+ */
+:root[data-look='2'] .frs.su2 {
+  /* The classic teal ticks and its smallest type, set once for every step. */
+  --fl-teal: var(--fl-accent-strong);
+  --fl-font-micro: 14px;
+  --fl-font-small: 14px;
+  --su2-surface: 20px 20px 20px 6px;
+  --su2-side: calc(var(--fl-space-10) + var(--fl-space-4));
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 36vw);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  background: var(--fl-canvas);
+
+  > :is(.su2-top, .frs-main, .frs-stage, .frs-tool) {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  /* ---- the top ---- */
+  .su2-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--fl-space-8);
+    padding: var(--fl-space-6) var(--su2-side) 0;
+  }
+  .su2-brand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-2) var(--fl-space-4);
+    min-height: 44px;
+  }
+  .su2-logo {
+    display: block;
+    transform-origin: 0 50%;
+  }
+  .su2-corner {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-4);
+    min-width: 0;
+  }
+  .frs-language select {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+    background-color: var(--fl-raised);
+    font-size: var(--fl-font-callout);
+  }
+  .su2-chapters {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+
+    ol {
+      display: grid;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      gap: var(--fl-space-2);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    button {
+      display: grid;
+      gap: var(--fl-space-2);
+      align-content: start;
+      width: 100%;
+      min-height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: var(--fl-radius-xs);
+      background: none;
+      color: var(--fl-muted);
+      font-size: var(--fl-font-callout);
+      text-align: start;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 1;
+    }
+    button:not(:disabled):hover,
+    [data-now] button {
+      color: var(--fl-text);
+    }
+    [data-now] button {
+      font-weight: 600;
+    }
+    i {
+      display: block;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--fl-raised);
+    }
+    b {
+      display: block;
+      height: 100%;
+      border-radius: 2px;
+      background: var(--fl-accent);
+      transition: width var(--fl-motion-slow) var(--fl-ease);
+    }
+  }
+  /* The bars show it; these say it. */
+  .su2-said,
+  .frs-head .frs-eyebrow {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* What is wrong with a field is a line under it; only the summary over the form is a panel. */
+  .auth-error.frs-field-error {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--fl-danger);
+    font-weight: 500;
+  }
+
+  /* ---- the photo, the height of the window however long the step gets ---- */
+  .su2-photo {
+    position: sticky;
+    top: var(--fl-space-4);
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    height: calc(100dvh - var(--fl-space-8));
+    margin: var(--fl-space-4);
+    margin-inline-start: 0;
+    overflow: hidden;
+    border-radius: 40px 40px 40px 8px;
+    background: var(--fl-panel);
+  }
+  .su2-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: su2-in var(--fl-motion-slow) var(--fl-ease);
+  }
+
+  /* ---- the step ---- */
+  h1 {
+    margin: 0;
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .frs-main {
+    --frs-column: 720px;
+    min-height: 0;
+    padding: var(--fl-space-8) var(--su2-side);
+  }
+  .frs-main[data-width='form'] {
+    --frs-column: 480px;
+  }
+  .frs-main > :is(.frs-step, .frs-nav, .frs-foot) {
+    width: 100%;
+    margin-inline: auto;
+  }
+  .frs-lead {
+    max-width: 60ch;
+    margin: 0;
+    font-size: 16px;
+  }
+  .frs-stage {
+    display: block;
+    place-self: center stretch;
+    padding: var(--fl-space-8) var(--su2-side);
+  }
+  :is(.frs-gate, .su2-welcome) {
+    width: 100%;
+    margin-inline: auto;
+  }
+  .frs-gate {
+    max-width: 400px;
+    justify-items: stretch;
+  }
+  .frs-gate-note svg {
+    color: var(--fl-text);
+  }
+  code {
+    font-family: inherit;
+  }
+
+  /* One kind of surface: a flat panel with the leaf corner. */
+  :is(
+    .frs-panel,
+    .frs-change,
+    .frs-choice,
+    .frs-radio,
+    .frs-hardware,
+    .frs-health,
+    .frs-health-card,
+    .frs-compare-card,
+    .frs-desktop-steps,
+    .frs-desktop-done,
+    .frs-desktop-skip,
+    .frs-cloud-backup,
+    .frs-found,
+    .frs-ready,
+    .frs-import,
+    .frs-icloud-tip,
+    .frs-people-preview,
+    .frs-people-list li,
+    .frs-link-card,
+    .frs-link-unavailable,
+    .frs-link-result,
+    .frs-region-mismatch,
+    .frs-tool-card,
+    .frs-estimate,
+    .frs-handoff,
+    .frs-linked,
+    .frs-device,
+    .frs-unreachable,
+    .frs-gate-note,
+    .fl-switch-row
+  ) {
+    border: 0;
+    border-radius: var(--su2-surface);
+    background: var(--fl-panel);
+    box-shadow: none;
+  }
+  .frs-change-summary {
+    border-radius: var(--su2-surface);
+  }
+  .frs-warning {
+    border-radius: 14px;
+  }
+  .fl-switch-row {
+    padding: var(--fl-space-4);
+  }
+  /* A choice inside an open panel is a row on it, not a second card. */
+  :is(.frs-change-body, .frs-desktop-skip) .frs-radio {
+    border-radius: 14px;
+    background: none;
+  }
+  :is(.frs-choice, .frs-radio) {
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+  }
+  .frs-choice {
+    padding: var(--fl-space-5);
+  }
+  :is(.frs-choice, .frs-radio):not(.disabled):hover {
+    background: var(--fl-raised);
+  }
+  :is(.frs-choice, .frs-radio).checked {
+    outline-color: var(--fl-accent);
+    background: var(--fl-raised);
+  }
+  :is(.frs-choice, .frs-radio):has(input:focus-visible) {
+    outline-color: var(--fl-text);
+  }
+  .frs-choice-icon {
+    width: 24px;
+    height: 24px;
+    background: none;
+    color: var(--fl-text);
+  }
+  .frs-choice-head {
+    min-height: 24px;
+    padding-inline-end: var(--fl-space-8);
+  }
+  .frs-choice-mark {
+    top: 20px;
+  }
+  :is(.frs-choice:not(.checked) .frs-choice-mark, .frs-radio:not(.checked) .frs-radio-dot) {
+    border-color: var(--fl-border-strong);
+  }
+  .frs-choice-head .frs-recommended {
+    flex-basis: 100%;
+  }
+  .frs-recommended {
+    padding: 0;
+    background: none;
+    color: var(--fl-accent-strong);
+    font-size: var(--fl-font-callout);
+    font-weight: 500;
+  }
+  .frs-recommended svg {
+    display: none;
+  }
+  .frs-eyebrow {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .frs-change-link {
+    color: var(--fl-accent-strong);
+  }
+
+  /* ---- the welcome ---- */
+  .su2-welcome {
+    display: grid;
+    gap: var(--fl-space-6);
+    max-width: 720px;
+  }
+  .su2-welcome h1 {
+    font-size: clamp(40px, 5vw, 64px);
+  }
+  .su2-welcome > p {
+    max-width: 46ch;
+    margin: 0;
+    color: var(--fl-muted);
+    font-size: 18px;
+  }
+  .su2-welcome > p strong {
+    display: block;
+    color: var(--fl-text);
+    font-weight: 600;
+  }
+  .su2-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-3) var(--fl-space-6);
+  }
+  .su2-start .button.primary {
+    min-height: 52px;
+    padding-inline: var(--fl-space-6);
+    border-radius: var(--fl2-shape-send);
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .frs-stats {
+    grid-template-columns: repeat(4, auto);
+    justify-content: start;
+    gap: var(--fl-space-4) var(--fl-space-10);
+    width: auto;
+  }
+  .frs-stat {
+    justify-items: start;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .frs-stat svg {
+    display: none;
+  }
+  .frs-stat strong {
+    font-size: 28px;
+    letter-spacing: -0.02em;
+  }
+  .su2-new {
+    display: grid;
+    gap: var(--fl-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .su2-new li {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: var(--fl-space-3h);
+  }
+  :is(.su2-new li > div, .su2-view > div:first-child) {
+    display: grid;
+    gap: var(--fl-space-half);
+  }
+  :is(.su2-new, .su2-view) span {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+  }
+
+  /* ---- pieces ---- */
+  .su2-check-again {
+    justify-self: start;
+  }
+  .frs-health-card svg {
+    align-self: start;
+    margin-top: var(--fl-space-1h);
+  }
+  .frs-health-ring::before {
+    background: var(--fl-accent);
+  }
+  .frs-hardware header {
+    flex-wrap: wrap;
+  }
+  .frs-hardware header > svg {
+    color: var(--fl-text);
+  }
+  .frs-compare-card > strong {
+    color: var(--fl-text);
+  }
+  .frs-compare-card.best > strong {
+    color: var(--fl-accent-strong);
+  }
+  .frs-desktop-steps > li:not(.frs-desktop-wait)::before {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+  .frs-desktop-skip {
+    padding: var(--fl-space-5);
+  }
+  .frs-desktop-address {
+    border-radius: 10px;
+    background: var(--fl-raised);
+  }
+  .frs-found-icon {
+    background: none;
+  }
+  .frs-import-art {
+    background: var(--fl-raised);
+  }
+  .frs-import-art > .frs-import-tile {
+    border: 0;
+    background: var(--fl-hover);
+    box-shadow: none;
+  }
+  .su2-import-photo {
+    position: absolute;
+    inset-block-start: calc(28px + var(--i) * 18px);
+    inset-inline-start: calc(20px + var(--i) * 40px);
+    width: 96px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: 14px;
+  }
+  /* The way goes from the photos to the symbol, from either side. */
+  .frs-import-badge {
+    inset-inline: 20px auto;
+    border: 0;
+    background: var(--fl-panel);
+    box-shadow: none;
+  }
+  .frs-import-arrow {
+    inset-inline: auto 104px;
+  }
+  .frs-import-arrow:dir(rtl) {
+    transform: translateY(-50%) scaleX(-1);
+  }
+  .frs-import-target {
+    inset-inline: auto 24px;
+  }
+  .frs-import-copy h2 small {
+    display: block;
+  }
+  .frs-later {
+    padding: 0;
+    background: none;
+    color: var(--fl-accent-strong);
+  }
+  .frs-ready strong {
+    font-weight: 500;
+  }
+  .frs-ready-check {
+    background: none;
+    color: var(--fl-accent-strong);
+  }
+  .frs-done-chip {
+    padding: 0;
+    background: none;
+    color: var(--fl-accent-strong);
+  }
+  .frs-theme label {
+    min-height: 44px;
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+    background: var(--fl-raised);
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+  }
+  .frs-theme label.checked {
+    outline-color: var(--fl-accent);
+  }
+  .frs-theme label:has(input:focus-visible) {
+    outline-color: var(--fl-text);
+  }
+  .su2-view {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fl-space-6);
+  }
+  .su2-view .fl2-switch {
+    flex: none;
+    width: 220px;
+  }
+
+  /* ---- getting on ---- */
+  .frs-nav {
+    padding-top: 0;
+    border: 0;
+  }
+  .frs-nav .button.primary svg:last-child:not(.frs-spin) {
+    display: none;
+  }
+  .frs-main .frs-foot {
+    margin-top: auto;
+    padding-top: var(--fl-space-10);
+  }
+
+  /* ---- account setup ---- */
+  .frs-tool {
+    max-width: calc(720px + 2 * var(--su2-side));
+    padding: var(--fl-space-8) var(--su2-side);
+  }
+  .frs-tool-head {
+    display: grid;
+    gap: var(--fl-space-4);
+  }
+  .frs-tool-head > div:first-child {
+    display: grid;
+    gap: var(--fl-space-3);
+  }
+  .frs-tool-head p {
+    max-width: 60ch;
+    font-size: 16px;
+  }
+  .su2-progress {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-4);
+    font-size: var(--fl-font-callout);
+  }
+  .su2-progress progress {
+    flex: 1;
+    min-width: 0;
+    height: 4px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 2px;
+    background: var(--fl-raised);
+    appearance: none;
+  }
+  .su2-progress progress::-webkit-progress-bar {
+    background: var(--fl-raised);
+  }
+  .su2-progress progress::-webkit-progress-value {
+    background: var(--fl-accent);
+  }
+  .su2-progress progress::-moz-progress-bar {
+    background: var(--fl-accent);
+  }
+  .frs-link-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .frs-link-art {
+    display: none;
+  }
+  .frs-tool-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .frs-tool-card > header svg {
+    color: var(--fl-text);
+  }
+  .frs-tool-card .fl-switch-row {
+    padding: var(--fl-space-2) 0;
+    background: none;
+  }
+  .frs-avatars {
+    align-items: center;
+  }
+  /* A code squeezed beside its words can't be scanned. */
+  .frs-mobile > :first-child {
+    flex: none;
+  }
+  .frs-mobile .button {
+    justify-self: start;
+    margin-top: var(--fl-space-2);
+  }
+  .frs-tool-foot {
+    padding-top: var(--fl-space-4);
+    border: 0;
+  }
+}
+@keyframes su2-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The note about the secure home address, over the page's own words and not over the photo. */
+:root[data-look='2'] .local-https-note.is-floating {
+  inset-inline: var(--fl-space-4) auto;
+  max-width: 60ch;
+  padding: var(--fl-space-3) var(--fl-space-4);
+  border-radius: 14px;
+  background: var(--fl-panel);
+  text-align: start;
+}
+
+@media (max-width: 1100px) {
+  :root[data-look='2'] .frs.su2 {
+    grid-template-columns: minmax(0, 1fr);
+
+    .su2-photo {
+      display: none;
+    }
+  }
+}
+@media (max-width: 700px) {
+  :root[data-look='2'] .frs.su2 {
+    --su2-side: var(--fl-space-4);
+
+    .su2-top {
+      gap: var(--fl-space-5);
+      padding-top: var(--fl-space-3);
+    }
+    .su2-brand:has(.frs-language) {
+      flex-wrap: nowrap;
+    }
+    .su2-logo .fl2-logo {
+      width: 140px;
+    }
+    .frs-language,
+    .frs-language select {
+      min-width: 0;
+    }
+    .su2-corner {
+      gap: var(--fl-space-3);
+    }
+    /* Beside "Sign out" there is no room for its symbol; the choice still has its name. */
+    .su2-corner .auth-link + .frs-language svg {
+      display: none;
+    }
+    /* Five names don't fit on a phone: the bars stay, and the one you are in is named. */
+    .su2-chapters li:not([data-now]) button > span {
+      opacity: 0;
+    }
+    .su2-chapters button > span {
+      white-space: nowrap;
+    }
+    h1,
+    .su2-welcome h1 {
+      font-size: 32px;
+    }
+    .frs-main {
+      padding-block: var(--fl-space-5) var(--fl-space-6);
+    }
+    .frs-stage {
+      align-self: start;
+      padding-block: var(--fl-space-6);
+    }
+    .frs-stats {
+      grid-template-columns: repeat(2, auto);
+    }
+    .su2-view {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--fl-space-3);
+    }
+    .su2-view .fl2-switch {
+      width: 100%;
+    }
+    .frs-link-card {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .frs-mobile {
+      flex-wrap: wrap;
+    }
+    .frs-mobile > div:last-child {
+      flex: 1 1 180px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look='2'] .frs.su2 :is(.su2-photo img, .su2-chapters b) {
+    animation: none;
+    transition: none;
+  }
+}

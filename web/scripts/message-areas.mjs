@@ -34,6 +34,7 @@ export const AREAS = {
   boards: ['(user)/pro'],
   automations: ['(user)/automations'],
   prints: ['(user)/prints'],
+  setup: ['auth/onboarding', 'auth/register'],
 };
 
 /**

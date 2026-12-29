@@ -1,0 +1,243 @@
+/*
+ * Frameleaf 2.0's sign in and the pages like it (FL-2497), over auth.css: two-step, passwords, the PIN, asking for
+ * an account, allowing an app, signing out and maintenance. One column of words and fields beside one photo, with no
+ * card around the form and no shade over the photo. Loaded by look2-signin.ts when the look is on; without it the
+ * pages keep their classic layout in the 2.0 colours.
+ */
+:root[data-look='2'] .auth-screen {
+  --fl2-shape-send: 20px 20px 20px 6px;
+
+  &.split {
+    grid-template-columns: minmax(400px, 520px) minmax(0, 1fr);
+  }
+  .auth-pane {
+    gap: var(--fl-space-8);
+    padding: var(--fl-space-6) calc(var(--fl-space-10) + var(--fl-space-4));
+  }
+  .auth-pane-body {
+    gap: var(--fl-space-6);
+  }
+  .auth-brand {
+    margin: 0;
+  }
+  .fl2-logo {
+    display: block;
+    width: 178px;
+    height: auto;
+    font-family: 'Instrument Sans', var(--fl-family-ui);
+    fill: var(--fl-text);
+  }
+  .fl2-logo-leaf {
+    fill: var(--fl-brand-leaf);
+  }
+  .auth-heading h1,
+  .result h1 {
+    font-size: 44px;
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .auth-heading p {
+    font-size: 16px;
+  }
+  .auth-card,
+  .auth-card.ts-card {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .auth-field {
+    font-size: var(--fl-font-callout);
+    font-weight: 500;
+  }
+  :is(.auth-field, .auth-password) > :is(input, select, textarea) {
+    min-height: 48px;
+    padding-inline: var(--fl-space-3h);
+    border: 1px solid transparent;
+    border-radius: 14px;
+    background-color: var(--fl-raised);
+    font-size: 16px;
+  }
+  .auth-field textarea {
+    padding-block: var(--fl-space-3);
+  }
+  :is(.auth-field, .auth-password) > :is(input, select, textarea):focus-visible {
+    border-color: var(--fl-accent);
+    outline: 1px solid var(--fl-accent);
+  }
+  :is(.auth-field, .auth-password) > :is(input, select, textarea)[aria-invalid='true'] {
+    border-color: var(--fl-danger);
+    outline-color: var(--fl-danger);
+  }
+  .auth-password > input {
+    padding-inline-end: 52px; /* fl-tokens-allow: clear of the button that shows the password */
+  }
+  .auth-password > button {
+    inset-inline: auto 6px;
+    width: 36px;
+    height: 36px;
+    min-height: 0;
+    border-radius: 10px;
+  }
+  .auth-check {
+    color: var(--fl-text);
+  }
+  :is(
+    .auth-row,
+    .auth-check,
+    .auth-link,
+    .auth-server,
+    .auth-server code,
+    .auth-info,
+    .auth-error,
+    .auth-note,
+    .auth-field-hint,
+    .auth-field-problem,
+    .auth-checks,
+    .auth-checks-hint,
+    .auth-strength-label,
+    .auth-lan span,
+    .auth-foot,
+    .maint-status,
+    .maint-reason,
+    .maint-tasks span
+  ) {
+    font-size: var(--fl-font-callout);
+  }
+  :is(.auth-info, .auth-error, .auth-passkey-wait, .maint-reason, .maint-error, .ts-who) {
+    border-radius: 14px;
+    background: var(--fl-panel);
+  }
+  .maint-actions,
+  .result-actions {
+    justify-content: flex-start;
+  }
+  /* A page that only tells something reads from the start, like sign in; the PIN alone is in the middle. */
+  .result {
+    justify-items: start;
+    text-align: start;
+  }
+  .maint-reason {
+    border-inline-start: 0;
+  }
+  .auth-error {
+    background: color-mix(in srgb, var(--fl-danger), transparent 86%);
+  }
+  .auth-lan {
+    border-radius: var(--fl2-shape-send);
+    background: var(--fl-panel);
+  }
+  .auth-divider {
+    font-size: var(--fl-font-callout);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .button {
+    min-height: 44px;
+    border-color: transparent;
+    border-radius: var(--fl-shape-choice);
+    font-size: var(--fl-font-size);
+    corner-shape: round;
+  }
+  .button:not(.primary) {
+    background: var(--fl-raised);
+  }
+  .button:not(.primary):hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+  .button:is(.auth-submit, .auth-oauth, .auth-frameleaf) {
+    min-height: 48px;
+    border: 0;
+    border-radius: var(--fl2-shape-send);
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .auth-theme-toggle {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  /* The photo stays the height of the window, however long the form gets. */
+  .auth-hero {
+    position: sticky;
+    top: var(--fl-space-4);
+    min-height: 0;
+    height: calc(100dvh - var(--fl-space-8));
+    margin: var(--fl-space-4);
+    margin-inline-start: 0;
+    border-radius: 40px 40px 40px 8px;
+  }
+  .auth-hero::after {
+    content: none;
+  }
+  .auth-hero figcaption {
+    inset: auto auto var(--fl-space-4) var(--fl-space-4);
+    padding: var(--fl-space-2h) var(--fl-space-4);
+    border-radius: 16px 16px 16px 5px;
+    background: var(--fl-canvas);
+    color: var(--fl-text);
+  }
+  .auth-hero figcaption strong {
+    font-size: var(--fl-font-size);
+    letter-spacing: 0;
+  }
+  .auth-hero figcaption span {
+    color: var(--fl-muted);
+  }
+
+  /* The PIN, two-step and the pages of one question: their mark is the symbol alone, not a tile. */
+  .pin-card {
+    justify-items: center;
+  }
+  .pin-card .auth-form {
+    text-align: start;
+  }
+  :is(.pin-mark, .ts-mark) {
+    width: auto;
+    height: auto;
+    margin: 0;
+    background: none;
+    justify-content: start;
+  }
+  .pin-cell {
+    border-color: transparent;
+    border-radius: 14px;
+  }
+  .pin-keypad button:not(.pin-key-soft) {
+    border-radius: 20px;
+  }
+  .auth-field input.ts-code {
+    min-height: 60px;
+    font-size: var(--fl-font-headline);
+  }
+  /* What an app or the extension may do: the account and the buttons lie on the page, not on a card. */
+  .actions {
+    padding-block: var(--fl-space-3);
+    background: var(--fl-canvas);
+  }
+}
+@media (max-width: 1000px) {
+  :root[data-look='2'] .auth-screen {
+    &.split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+@media (max-width: 700px) {
+  :root[data-look='2'] .auth-screen {
+    .auth-pane {
+      padding: var(--fl-space-4) var(--fl-space-4) var(--fl-space-6);
+    }
+    .auth-pane-body {
+      justify-content: flex-start;
+    }
+    .auth-heading h1,
+    .result h1 {
+      font-size: 36px;
+    }
+  }
+}

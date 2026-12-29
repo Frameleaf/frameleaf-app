@@ -7,7 +7,15 @@ import {
   setDevelopPlaybackRevision,
 } from '$lib/frameleaf/playback-revision.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
-import { AbortError, cancelUploadRequests, getAssetUrl, getAssetUrls, semverToName, uploadRequest } from '$lib/utils';
+import {
+  AbortError,
+  cancelUploadRequests,
+  copyToClipboard,
+  getAssetUrl,
+  getAssetUrls,
+  semverToName,
+  uploadRequest,
+} from '$lib/utils';
 import { assetFactory as assetBuilder } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { sharedLinkFactory as sharedLinkBuilder } from '@test-data/factories/shared-link-factory';
@@ -300,3 +308,58 @@ function frameleafUtilsSuite() {
 describe('Frameleaf web utilities', frameleafUtilsSuite);
 describe('getAssetUrl media endpoint selection', assetUrlSuite);
 describe('semverToName formatting', semverFormattingSuite);
+
+describe('copying text', () => {
+  const clipboard = (writeText?: () => Promise<void>) =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: writeText && { writeText } });
+  let copied: string | undefined;
+  let within: Element | null | undefined;
+
+  beforeEach(() => {
+    copied = within = undefined;
+    document.body.innerHTML = '<button id="page">x</button><div role="dialog"><button id="dialog">x</button></div>';
+    document.execCommand = vi.fn(() => {
+      const field = document.activeElement as HTMLTextAreaElement;
+      copied = field.value.slice(field.selectionStart, field.selectionEnd);
+      within = field.closest('[role="dialog"]');
+      return true;
+    });
+  });
+  afterEach(() => {
+    clipboard();
+    document.body.replaceChildren();
+    Reflect.deleteProperty(document, 'execCommand');
+  });
+
+  it('uses the browser clipboard where there is one', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard(writeText);
+    expect(await copyToClipboard('a link')).toBe(true);
+    expect(writeText).toHaveBeenCalledWith('a link');
+    expect(document.execCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is missing, as on plain http', undefined],
+    ['refuses', () => Promise.reject(new Error('denied'))],
+  ])('copies from a hidden field when the clipboard %s, and gives the focus back', async (_, writeText) => {
+    clipboard(writeText);
+    for (const id of ['page', 'dialog']) {
+      const button = document.querySelector<HTMLElement>(`#${id}`)!;
+      button.focus();
+      expect(await copyToClipboard('two\nlines')).toBe(true);
+      expect(copied).toBe('two\nlines');
+      // a dialog holds the focus, so the field has to be in it
+      expect(Boolean(within)).toBe(id === 'dialog');
+      expect(button).toHaveFocus();
+    }
+    expect(document.querySelector('textarea')).toBeNull();
+  });
+
+  it('says so only when neither way works', async () => {
+    clipboard();
+    document.execCommand = vi.fn(() => false);
+    expect(await copyToClipboard('a link')).toBe(false);
+    expect(document.querySelector('textarea')).toBeNull();
+  });
+});

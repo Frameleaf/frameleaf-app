@@ -12,6 +12,7 @@
     autofocus = false,
     invalid = false,
     describedBy,
+    error,
   }: {
     id: string;
     label: string;
@@ -20,6 +21,8 @@
     autofocus?: boolean;
     invalid?: boolean;
     describedBy?: string;
+    /** Frameleaf 2.0: what is wrong with this field, said under it. */
+    error?: string;
   } = $props();
   let visible = $state(false);
 </script>
@@ -34,8 +37,8 @@
       bind:value
       {autocomplete}
       {autofocus}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
+      aria-invalid={invalid || !!error || undefined}
+      aria-describedby={error ? [`${id}-error`, describedBy].filter(Boolean).join(' ') : describedBy}
     />
     <button
       type="button"
@@ -46,4 +49,5 @@
       <Icon icon={visible ? mdiEyeOffOutline : mdiEyeOutline} size="18" />
     </button>
   </span>
+  {#if error}<span class="auth-field-problem" id="{id}-error" role="alert">{error}</span>{/if}
 </div>

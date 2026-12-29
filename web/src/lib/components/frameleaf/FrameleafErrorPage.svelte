@@ -2,6 +2,7 @@
   import { withBase } from '$lib/utils/base-path';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import type { ErrorPageAction } from '$lib/frameleaf/error-page';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import '$lib/frameleaf/tokens.css';
   import { Icon, Theme as AppTheme, themeManager } from '@frameleaf/ui';
@@ -65,7 +66,8 @@
 {#if standalone}
   <main class="frameleaf fl-error-shell" data-theme={appTheme}>
     <a class="fl-error-brand" href={withBase('/photos')} aria-label={$t('frameleaf_error_go_photos')}>
-      <Brand />
+      <!-- The 2.0 logo comes with the 2.0 shell; an error page never waits for a file, or fails without one. -->
+      {#if look.shell}<look.shell.Look2Logo />{:else}<Brand />{/if}
     </a>
     {@render card()}
   </main>
@@ -170,6 +172,42 @@
     margin: var(--fl-space-1) 0 0;
     color: var(--fl-muted);
     font: var(--fl-type-caption);
+  }
+  /* Frameleaf 2.0: flat, with the leaf corner. Here and not in a file of its own, because that file may be what failed. */
+  :global([data-look='2']) .fl-error-card {
+    gap: var(--fl-space-4);
+    width: min(32rem, 100%);
+    padding: var(--fl-space-10) var(--fl-space-8);
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    box-shadow: none;
+    corner-shape: round;
+  }
+  :global([data-look='2']) h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  :global([data-look='2']) .fl-error-message {
+    font-size: 1rem;
+  }
+  :global([data-look='2']) .fl-error-action {
+    min-height: 44px;
+    border-color: transparent;
+    border-radius: var(--fl-shape-choice);
+    corner-shape: round;
+  }
+  :global([data-look='2']) .fl-error-brand :global(.fl2-logo) {
+    display: block;
+    width: 178px;
+    height: auto;
+    font-family: 'Instrument Sans', var(--fl-family-ui);
+    fill: var(--fl-text);
+  }
+  :global([data-look='2']) .fl-error-brand :global(.fl2-logo-leaf) {
+    fill: var(--fl-brand-leaf);
   }
   @media (max-width: 480px) {
     .fl-error-actions {
