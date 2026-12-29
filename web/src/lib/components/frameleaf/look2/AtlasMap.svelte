@@ -9,7 +9,7 @@
   import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import AtlasLayers from '$lib/components/frameleaf/look2/AtlasLayers.svelte';
   import MapScreen, { type MapLook2 } from '$lib/components/frameleaf/MapScreen.svelte';
-  import { daysWords, distanceWords, type AtlasItem } from '$lib/frameleaf/atlas';
+  import { daysWords, distanceWords, spotOf, type AtlasItem } from '$lib/frameleaf/atlas';
   import { atlas } from '$lib/frameleaf/atlas.svelte';
   import { landmarkKind } from '$lib/frameleaf/landmarks';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
@@ -59,7 +59,9 @@
 
   /** How long a trip rests at a stop. */
   const STOP_MS = 2600;
+  /** The land around a stop, and no closer than a neighborhood when all the stops lie in one city. */
   const TRIP_ZOOM = 9;
+  const TRIP_CLOSEST = 14;
 
   let screen = $state<ReturnType<typeof MapScreen>>();
   let pickedId = $state<string>();
@@ -119,7 +121,7 @@
     playing = play;
     const at = trip?.stops[next];
     if (at) {
-      look({ ...at, zoom: TRIP_ZOOM });
+      look({ ...at, zoom: Math.max(TRIP_ZOOM, spotOf(trip!.stops, TRIP_CLOSEST)?.zoom ?? 0) });
     }
   };
   $effect(() => {

@@ -628,6 +628,12 @@ button.fl2-al-twist {
 }
 
 /* ---- What can be done with the albums chosen ---- */
+/* On a phone the bar stands higher over the tabs than a photo selection does. */
+@media (max-width: 700px) {
+  :root[data-look='2'] .fl-panel-dock.is-lifted {
+    --fl-dock-lift: 5rem;
+  }
+}
 .fl2-al-picked {
   position: fixed;
   bottom: 24px;

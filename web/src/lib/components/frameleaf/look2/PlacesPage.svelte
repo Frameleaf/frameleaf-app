@@ -476,6 +476,7 @@
       src={getAssetMediaUrl({ id: item.coverId, size })}
       alt=""
       loading="lazy"
+      onload={({ currentTarget }) => ((currentTarget as HTMLImageElement).dataset.shown = '')}
       onerror={({ currentTarget }) => ((currentTarget as HTMLImageElement).style.visibility = 'hidden')}
     />
   {:else}

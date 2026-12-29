@@ -184,6 +184,19 @@
         height: auto;
       }
 
+      .stencil-look2 {
+        fill: #2a845e;
+      }
+
+      .dark .stencil-look2 {
+        fill: #3da87a;
+      }
+
+      html:not([data-look='2']) .stencil-look2,
+      html[data-look='2'] #stencil svg:not(.stencil-look2) {
+        display: none;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         #stencil {
           animation: 0s linear 0.3s forwards delayedVisibility;
@@ -245,6 +258,14 @@
           </g>
         </defs>
         <use xlink:href="#stencil-symbol-color" transform="translate(8 8) scale(1)" />
+      </svg>
+      <!-- The symbol of Frameleaf 2.0 (Look2Logo.svelte), in one color. -->
+      <svg class="stencil-look2" viewBox="20 28 72 72" role="img" aria-label="Frameleaf">
+        <path
+          fill-rule="evenodd"
+          transform="translate(8 16) scale(0.75)"
+          d="M46 16 H106 Q112 16 112 22 V82 A30 30 0 0 1 82 112 H22 Q16 112 16 106 V46 A30 30 0 0 1 46 16 Z M91 35 C62 31 35 48 35 80 C35 86 37 91 40 94 C47 79 58 67 74 58 A3.2 3.2 0 1 1 77.2 63.6 C63 72 53 82 47 95 C52 96 58 96 64 95 C88 90 98 66 95 40 Q94.5 35.5 91 35 Z"
+        />
       </svg>
     </div>
     <div>%sveltekit.body%</div>

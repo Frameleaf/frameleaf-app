@@ -5,3 +5,9 @@
  * frame of a photo grid scroll re-styled the whole sidebar.
  */
 export const dockLift = $state({ selections: 0 });
+
+/** `use:` for a selection bar of a page's own: the dock stands above it while it is there. */
+export const liftsDock = () => {
+  dockLift.selections++;
+  return { destroy: () => void dockLift.selections-- };
+};

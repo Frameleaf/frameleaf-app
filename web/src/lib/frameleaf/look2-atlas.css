@@ -212,6 +212,14 @@
     opacity: 1;
   }
 }
+/* Until the photo is here: the color of every empty tile, not the black it fades into. */
+.fl2-pl-photo:has(img:not([data-shown])) {
+  background: var(--fl-raised);
+
+  > :is(a, button):not(.fl2-al-more) > span:last-child {
+    color: var(--fl-text);
+  }
+}
 @media (hover: none) {
   .fl2-pl-photo > .fl2-al-more {
     opacity: 1;
@@ -672,6 +680,7 @@
 }
 /* Pins and bubbles stay under the map's own buttons and cards. */
 .fl2-map .fl-map-canvas {
+  background: var(--fl-raised);
   isolation: isolate;
 }
 .fl2-pl-card {

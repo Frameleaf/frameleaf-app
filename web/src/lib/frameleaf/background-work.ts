@@ -10,7 +10,7 @@ import { ACTIVITY_STAGE_KEYS } from '$lib/frameleaf/activity';
 import { UPLOAD_ORIGINS } from '$lib/frameleaf/arrivals';
 import { formatDate, formatTime } from '$lib/frameleaf/date-format';
 import { isImportRunKind, isRunSettled, runStateKey, settledItems } from '$lib/frameleaf/durable-runs';
-import { JOB_QUEUES } from '$lib/frameleaf/job-queues';
+import { JOB_QUEUES, jobQueue } from '$lib/frameleaf/job-queues';
 import { leftOver } from '$lib/frameleaf/run-failures';
 import { runHeadline } from '$lib/frameleaf/run-headline';
 import { WORK_FEATURES, type WorkFeature } from '$lib/frameleaf/work-features';
@@ -319,6 +319,8 @@ export type WorkFeatureRow = {
   pausedLeft: number;
   /** FL-711: when quiet hours start its saved work again (the earliest of its tasks). */
   tonight?: { startsAt: string | null };
+  /** None of its tasks with work can be paused (the server's own housekeeping), so a pause would change nothing. */
+  cannotPause?: true;
 };
 
 const featureOfCard = (card: BackgroundWorkCard) =>
@@ -366,6 +368,7 @@ export const buildWorkFeatureRows = (cards: readonly BackgroundWorkCard[]): Work
       left: leftOf(moving),
       pausedLeft: leftOf(own.filter((card) => card.stage === 'paused')),
       ...(state === 'tonight' && { tonight: { startsAt: starts[0] ?? null } }),
+      ...(own.every((card) => !jobQueue(card.queueName)?.canPause) && { cannotPause: true }),
     };
   });
 

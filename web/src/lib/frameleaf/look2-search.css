@@ -230,7 +230,7 @@
   display: flex;
   align-items: center;
   gap: var(--fl-space-2);
-  margin: 0 var(--fl-space-3) var(--fl-space-2);
+  margin: var(--fl-space-2) var(--fl-space-3);
   padding: 0 var(--fl-space-3);
   border-radius: var(--fl-shape-chip);
   background: var(--fl-raised);
@@ -913,6 +913,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
+}
+/* the stars and the badges stand above it */
+.fl-tile .fl-tile-overlay:has(.fl2-why) ~ :is(.fl-tile-rating, .fl-tile-badges) {
+  bottom: calc(var(--fl-space-3) + 26px); /* fl-tokens-allow: the tag's own height and place */
 }
 .fl2-phone-labels {
   display: none;

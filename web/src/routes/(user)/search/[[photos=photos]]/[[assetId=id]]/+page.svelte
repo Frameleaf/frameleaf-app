@@ -1373,8 +1373,8 @@
   {#if hasStructuredOrLegacyQuery && discovery?.mode !== 'speech' && !isEmptyResultState}
     <div class="frameleaf search-status" data-theme={activeTheme}>
       <LibraryStatusBar
-        count={assets.length}
-        more={moreResultsAvailable}
+        count={look2Count?.total ?? assets.length}
+        more={look2Count ? look2Count.capped : moreResultsAvailable}
         selected={librarySession.selection.length}
         saved
         hidden={librarySession.selection.length > 0}

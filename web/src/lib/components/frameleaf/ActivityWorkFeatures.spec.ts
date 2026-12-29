@@ -71,6 +71,14 @@ describe('ActivityWorkFeatures', () => {
     expect(onPause).toHaveBeenCalledWith(expect.objectContaining({ id: 'upkeep' }), false);
   });
 
+  it('offers no pause for work that cannot be paused', async () => {
+    const rows = (cannotPause?: true) => [row('upkeep', { state: 'waiting', left: 1, cannotPause })];
+    const { rerender } = render(ActivityWorkFeatures, { rows: rows(), canPause: true, onPause: vi.fn() });
+    expect(screen.getByRole('button', { name: /Pause/ })).toBeInTheDocument();
+    await rerender({ rows: rows(true) });
+    expect(screen.queryByRole('button', { name: /Pause/ })).toBeNull();
+  });
+
   it('says Up to date for a feature that is on', () => {
     flags.smartSearch = true;
     render(ActivityWorkFeatures, { rows: [row('search')] });

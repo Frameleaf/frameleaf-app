@@ -49,6 +49,7 @@
   import { pollAlbumStats } from '$lib/frameleaf/album-stats-poll.svelte';
   import { albumColorStyle } from '$lib/frameleaf/album-tree';
   import { railSession } from '$lib/frameleaf/rail-session.svelte';
+  import { liftsDock } from '$lib/frameleaf/panel-dock.svelte';
   import { pendingPins, recentAlbumIds, togglePinned } from '$lib/frameleaf/pinned-albums';
   import { canRevealNearby, createNearbyReveal } from '$lib/frameleaf/reveal-near';
   import { toastUndo } from '$lib/frameleaf/toast';
@@ -1265,7 +1266,7 @@
 
 {#snippet bulkBar2()}
   {@render bulkMenu()}
-  <div class="fl2-al-picked" role="toolbar" aria-label={$t('frameleaf_albums_bulk_actions')}>
+  <div class="fl2-al-picked" role="toolbar" aria-label={$t('frameleaf_albums_bulk_actions')} use:liftsDock>
     <strong role="status">{$t('frameleaf_albums_selected_count', { values: { count: selectedAlbums.length } })}</strong>
     <button type="button" onclick={toggleAll} disabled={visibleSelectable.length === 0}>
       {allVisibleSelected ? $t('frameleaf_albums_select_none') : $t('select_all')}

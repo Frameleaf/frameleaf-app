@@ -263,7 +263,7 @@
           >
         {/if}
       </div>
-      {#if canPause && row.state !== 'idle' && pausable(row.feature)}
+      {#if canPause && row.state !== 'idle' && !row.cannotPause && pausable(row.feature)}
         <IconButton
           variant="default"
           disabled={busy}

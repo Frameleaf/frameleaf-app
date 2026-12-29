@@ -166,7 +166,11 @@
 
   const handleCopyPhoto = async () => {
     const img = assetViewerManager.imgRef;
-    if (!canCopyImageToClipboard() || !img) {
+    if (!img) {
+      return;
+    }
+    if (!canCopyImageToClipboard()) {
+      toastManager.info($t('errors.unable_to_copy_to_clipboard'));
       return;
     }
 

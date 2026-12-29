@@ -349,6 +349,9 @@
     background: #0b1115; /* fl-tokens-allow: the histogram is drawn in light, so its well is dark in every theme */
 
     :is(.ed-histogram-source, .ed-histogram-note) {
+      padding: 0 var(--fl-space-1);
+      border-radius: var(--fl-space-1);
+      background: rgb(11 17 21 / 0.72); /* fl-tokens-allow: the well above, over a tall graph */
       color: rgb(255 255 255 / 0.8); /* fl-tokens-allow: on the well above, which is dark in every theme */
     }
   }
@@ -603,6 +606,12 @@
   }
 }
 
+/* "Synced to 3 photos" and other messages stand above the strip and its Sync button. */
+@media (min-width: 701px) {
+  .fl2-has-strip .fl-toast-panel:not(.hidden) {
+    bottom: calc(var(--fl-space-16) * 2);
+  }
+}
 @media (hover: none) {
   :root[data-look='2'] .fl2-strip nav input {
     opacity: 1;
