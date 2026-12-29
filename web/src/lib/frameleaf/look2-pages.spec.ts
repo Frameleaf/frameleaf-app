@@ -10,7 +10,7 @@ const file = vi.hoisted(() => {
 });
 vi.mock('$lib/frameleaf/look2-setup', async () => {
   await file.late;
-  return { SetupPhoto: {}, SetupTop: {}, SetupView: {} };
+  return new Proxy({ SetupTop: {} } as Record<PropertyKey, unknown>, { has: () => true });
 });
 
 it('leaves a setup page that is already drawn alone when its 2.0 file comes late, and uses it on the next one', async () => {
