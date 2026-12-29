@@ -85,6 +85,24 @@ describe('atlas', () => {
     expect(spotOf([{ latitude: null, longitude: null }])).toBeNull();
   });
 
+  it('looks at stops within one city from closer than at a country', () => {
+    const paris = [
+      { latitude: 48.876, longitude: 2.359 },
+      { latitude: 48.833, longitude: 2.355 },
+    ];
+    expect(spotOf(paris)!.zoom).toBe(11);
+    expect(spotOf(paris, 14)!.zoom).toBeGreaterThan(11);
+    expect(
+      spotOf(
+        [
+          { latitude: 48, longitude: 2 },
+          { latitude: 43, longitude: 5 },
+        ],
+        14,
+      )!.zoom,
+    ).toBeLessThan(10);
+  });
+
   it('writes distances and days', () => {
     expect(distanceWords(850, 'en')).toBe('850 m');
     expect(distanceWords(4200, 'en')).toBe('4.2 km');

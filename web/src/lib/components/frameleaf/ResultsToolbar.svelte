@@ -30,6 +30,7 @@
   import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import type { LibraryViewMenuOptions } from '$lib/frameleaf/library-view';
   import type { LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import { look } from '$lib/frameleaf/look.svelte';
   import type { LibraryGrouping, LibrarySort } from '$lib/frameleaf/library-session';
   import {
@@ -562,13 +563,13 @@
 {#snippet viewLead()}
   {#if sortInMenu && sorts}
     <label class="fl2-view-row">
-      <span>{$t('frameleaf_library_sort')}</span>
+      <span>{$menuName('frameleaf_library_sort')}</span>
       <select value={sort ?? session.state.sort} onchange={onSort}>{@render sortChoices()}</select>
     </label>
   {/if}
   {#if everyday && view && onViewChange}
     <div class="fl2-view-row">
-      <span id="fl2-show-as">{$t('frameleaf_library_show_as')}</span>
+      <span id="fl2-show-as">{$menuName('frameleaf_library_show_as')}</span>
       <div class="fl-view-segmented" role="group" aria-labelledby="fl2-show-as">
         <button type="button" aria-pressed={view === 'grid'} onclick={() => onViewChange('grid')}>{$t('photos')}</button
         >
@@ -578,7 +579,7 @@
   {/if}
   {#if look2?.grouping && look2.onGroupingChange}
     <label class="fl2-view-row">
-      <span>{$t('frameleaf_library_view_group_by')}</span>
+      <span>{$menuName('frameleaf_library_view_group_by')}</span>
       <select
         value={look2.grouping}
         onchange={(event) => look2?.onGroupingChange?.(event.currentTarget.value as LibraryGrouping)}
@@ -599,7 +600,7 @@
         popoverOpen = true;
       }}
     >
-      <span>{$t('frameleaf_library_filter_photos')}</span>
+      <span>{$menuName('frameleaf_library_filter_photos')}</span>
       <Icon icon={mdiChevronRight} size="18" aria-hidden />
     </button>
   {/if}

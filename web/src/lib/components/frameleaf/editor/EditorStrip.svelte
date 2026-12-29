@@ -37,6 +37,11 @@
 
   let applied = $state(0);
   onMount(() => eventManager.on({ AssetEditsApplied: () => applied++ }));
+  onMount(() => {
+    // messages stand above the strip (look2-editor.css)
+    document.documentElement.classList.add('fl2-has-strip');
+    return () => document.documentElement.classList.remove('fl2-has-strip');
+  });
 
   let strip = $state<HTMLElement>();
   $effect(() => {

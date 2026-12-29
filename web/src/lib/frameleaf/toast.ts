@@ -73,12 +73,12 @@ export const toastUndo = (message: string, onUndo: () => unknown, timeout = TOAS
   toastAction(message, { label: get(t)('undo'), onAction: onUndo, timeout });
 
 /**
- * A toast that stays until it is closed, and the function that closes it. It is handed over as the
+ * A toast that stays until it is closed, or for `timeout`, and the function that closes it. It is handed over as the
  * Frameleaf `Toast` itself: `installFrameleafToasts` wraps a plain toast in a new object, so the
  * close the toast manager attaches would land on that wrapper and never reach the caller.
  */
-export const stickyToast = (item: ToastShow): (() => void) => {
+export const stickyToast = (item: ToastShow, timeout = 0): (() => void) => {
   const toast = { component: Toast, props: { ...item } as ToastShow & { onClose?: () => void } };
-  toastManager.open(toast as unknown as ToastItem, { timeout: 0, closable: true });
+  toastManager.open(toast as unknown as ToastItem, { timeout, closable: true });
   return () => toast.props.onClose?.();
 };

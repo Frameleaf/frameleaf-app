@@ -25,7 +25,7 @@
   import { openNotification } from '$lib/frameleaf/notification-open';
   import { runningJobsSession } from '$lib/frameleaf/running-jobs-session.svelte';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
-  import { toastUndo } from '$lib/frameleaf/toast';
+  import { stickyToast, TOAST_ACTION_TIMEOUT_MS } from '$lib/frameleaf/toast';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
@@ -153,6 +153,7 @@
     const offer = {
       words,
       undo: () => {
+        closeToast();
         if (undoable === offer) {
           undoable = undefined;
           panel?.focus();
@@ -163,7 +164,11 @@
       },
     };
     undoable = offer;
-    toastUndo(words, offer.undo);
+    // taken back in the panel, it is not offered again in the toast
+    const closeToast = stickyToast(
+      { description: words, color: 'primary', button: { label: $t('undo'), onclick: offer.undo } },
+      TOAST_ACTION_TIMEOUT_MS,
+    );
   };
 
   const answer = async (item: BellItem, run: () => Promise<unknown>, words: string, failed: string) => {

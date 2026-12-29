@@ -380,6 +380,14 @@ describe('buildWorkFeatureRows (FL-1388)', () => {
     expect(row(rows, 'search').state).toBe('idle');
   });
 
+  it('knows when none of the work of a feature can be paused', () => {
+    const housekeeping = queue(QueueName.BackgroundTask, { waiting: 1, total: 1 });
+    expect(row(rowsOf({ queues: [housekeeping] }), 'upkeep')).toMatchObject({ left: 1, cannotPause: true });
+    // one task that can be paused is enough
+    const both = rowsOf({ queues: [housekeeping, queue(QueueName.DuplicateDetection, { waiting: 3, total: 3 })] });
+    expect(row(both, 'upkeep').cannotPause).toBeUndefined();
+  });
+
   it('says paused only when nothing of the feature is moving or waiting its turn', () => {
     const paused = rowsOf({
       queues: [

@@ -230,7 +230,7 @@
   display: flex;
   align-items: center;
   gap: var(--fl-space-2);
-  margin: 0 var(--fl-space-3) var(--fl-space-2);
+  margin: var(--fl-space-2) var(--fl-space-3);
   padding: 0 var(--fl-space-3);
   border-radius: var(--fl-shape-chip);
   background: var(--fl-raised);
@@ -896,12 +896,39 @@
     opacity: 0.7;
   }
 }
+/* On the photo's bottom line the tag gives way to the badges and the stars. Where even a short piece of it has no room
+   beside them, they stand on a line directly above it. */
+.fl-tile .fl-tile-media:has(.fl2-why) {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  align-content: flex-start;
+  justify-content: flex-end;
+  gap: var(--fl-space-1);
+  padding: 6px; /* fl-tokens-allow: where the tile's badges stand */
+  box-sizing: border-box;
+
+  :is(.fl-tile-image, [data-broken-asset]) {
+    position: absolute;
+    inset: 0;
+  }
+  .fl-tile-overlay {
+    display: contents;
+  }
+  .fl-tile-badges,
+  .fl-tile-rating {
+    position: relative;
+    inset: auto;
+    max-width: 100%;
+  }
+}
 .fl2-why {
-  position: absolute;
+  position: relative;
   z-index: 2;
-  bottom: 8px;
-  inset-inline-start: 8px;
-  max-width: calc(100% - 16px);
+  flex: 1 1 3.5rem;
+  min-width: 0;
+  max-width: max-content;
+  margin-inline-end: auto;
   box-sizing: border-box;
   padding: 3px var(--fl-space-2); /* fl-tokens-allow: a small tag on a photo */
   overflow: hidden;
