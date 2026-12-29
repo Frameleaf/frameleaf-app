@@ -332,7 +332,14 @@ export async function captureWholePage<F extends Frame>(
         if (index === 0) {
           plan = measure(frame.width / first.innerWidth);
           frameSize = { width: frame.width, height: frame.height };
-          if (Math.abs(frame.height - first.innerHeight * plan.pixelRatio) > 2)
+          // The page reports whole CSS px, so on a zoomed page or a sharp screen its size can be
+          // off by a part of one, and each of those is several pixels of the picture.
+          const rounding =
+            plan.pixelRatio * (1 + first.innerHeight / first.innerWidth);
+          if (
+            Math.abs(frame.height - first.innerHeight * plan.pixelRatio) >
+            Math.max(2, rounding)
+          )
             throw new WholePageFailure('resized');
           canvas = stitcher(plan);
         } else if (

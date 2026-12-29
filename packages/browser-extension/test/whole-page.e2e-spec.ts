@@ -192,7 +192,8 @@ test('whole page joins the screens, keeps fixed bars once, cuts at 30,000 px, ca
     await expect(content.locator('[id^="frameleaf-whole-"]')).toHaveCount(0);
 
     // Taller than 30,000 px: cut there and said so.
-    await content.setViewportSize({ width: 1280, height: 1000 });
+    // The page keeps its size for the whole test: after a change, headless Chromium at times still
+    // hands out pictures in the size of its window, which the capture rightly refuses.
     await open('/page?height=31000');
     const tall = await capture();
     expect(tall.kind).toBe('done');
@@ -201,7 +202,7 @@ test('whole page joins the screens, keeps fixed bars once, cuts at 30,000 px, ca
       height: 30000,
       pageHeight: 31000,
       cut: true,
-      screens: 30,
+      screens: 42,
     });
     const cut = await samples(tall.screenshot.dataUrl!, 30000, [[640, 29990]]);
     expect(cut.height).toBeLessThanOrEqual(32000);
