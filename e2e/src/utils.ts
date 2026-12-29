@@ -61,6 +61,7 @@ import {
   updateLibrary,
   updateMyPreferences,
   updateRemoteAccess,
+  updateUserPreferencesAdmin,
   upsertTags,
   validate,
   viewAsset,
@@ -1414,6 +1415,13 @@ export const utils = {
 
   queueCommand: async (accessToken: string, name: QueueName, queueCommandDto: QueueCommandDto) =>
     runQueueCommandLegacy({ name, queueCommandDto }, { headers: asBearerAuth(accessToken) }),
+
+  /** The same for an account that signs in through the form instead of `setAuthCookies`. */
+  useClassicLook: (adminAccessToken: string, userId: string) =>
+    updateUserPreferencesAdmin(
+      { id: userId, userPreferencesUpdateDto: { look: { design: LookDesign.Classic } } },
+      { headers: asBearerAuth(adminAccessToken) },
+    ),
 
   setAuthCookies: async (context: BrowserContext, accessToken: string, domain = playwrightHost) => {
     // FL-2499: the browser tests describe the classic look (see `classicLook` in playwright.config.ts).
