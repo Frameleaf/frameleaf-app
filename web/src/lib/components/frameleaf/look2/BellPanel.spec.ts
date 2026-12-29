@@ -150,6 +150,24 @@ describe('the 2.0 notification panel (FL-2491)', () => {
     session.mockRestore();
   });
 
+  it('says nothing to the next account when the answered notices are put away late', async () => {
+    let isCurrent = true;
+    const session = vi.spyOn(authManager, 'captureSession').mockReturnValue(() => isCurrent);
+    const approval = { id: 'p1', workflowId: 'w1', workflowName: 'Tidy', askedAt: '2026-12-28T09:00:00.000Z' };
+    sdkMock.getWorkflowApprovals.mockResolvedValue([approval] as never);
+    const asks = { type: NotificationType.Custom, data: { kind: 'automation', workflowId: 'w1', asksFirst: true } };
+    await mount([notice('asks', asks)]);
+    let putAway = () => {};
+    sdkMock.deleteNotifications.mockReturnValue(new Promise<void>((resolve) => (putAway = resolve)) as never);
+    await fireEvent.click(screen.getByRole('button', { name: 'Yes to all' }));
+    await waitFor(() => expect(sdkMock.deleteNotifications).toHaveBeenCalled());
+    isCurrent = false;
+    putAway();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(toast.primary).not.toHaveBeenCalled();
+    session.mockRestore();
+  });
+
   it('puts a row back when it could not be dismissed', async () => {
     await mount([notice('1'), notice('2')]);
     sdkMock.deleteNotifications.mockRejectedValue(new TypeError('Failed to fetch'));

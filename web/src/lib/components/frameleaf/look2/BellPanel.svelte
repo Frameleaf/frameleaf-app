@@ -176,7 +176,7 @@
   const answerApproval = async (item: BellItem, value: WorkflowApprovalAnswer) => {
     const ids = item.approval!.requests.map(({ id }) => id);
     const isCurrentSession = authManager.captureSession();
-    await change(
+    const answered = await change(
       item,
       async () => {
         const results = await Promise.allSettled(
@@ -194,11 +194,13 @@
         if (done.length < ids.length) {
           throw new Error($t('automation_approvals_failed'));
         }
-        said($t('automation_approvals_answered'));
-        panel?.focus();
       },
       $t('automation_approvals_failed'),
     );
+    if (answered) {
+      said($t('automation_approvals_answered'));
+      panel?.focus();
+    }
   };
 
   const answersOf = (item: BellItem): Answer[] => {
