@@ -12,6 +12,7 @@
   import symbolUrl from '$lib/assets/frameleaf/frameleaf-symbol.svg?url';
   import FrameleafAccountSection from '$lib/components/frameleaf/access/FrameleafAccountSection.svelte';
   import AvatarEditorDialog from '$lib/components/frameleaf/AvatarEditorDialog.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import QrCode from '$lib/components/frameleaf/QrCode.svelte';
   import SetupSwitch from '$lib/components/frameleaf/setup/SetupSwitch.svelte';
   import UserAvatar from '$lib/components/shared-components/UserAvatar.svelte';
@@ -27,10 +28,14 @@
   import '$lib/frameleaf/auth.css';
   import '$lib/frameleaf/first-run-setup.css';
   import '$lib/frameleaf/tokens.css';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { saveNotificationLanguage } from '$lib/frameleaf/notification-language';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Route } from '$lib/route';
   import { lang } from '$lib/stores/preferences.store';
+  import { copyToClipboard } from '$lib/utils';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import { convertBCP47, languageChoices, languageCodeFor, setLanguage } from '$lib/utils/i18n';
   import { getFrameleafAccountLink, setUserOnboarding, updateMyPreferences, updateMyUser } from '@frameleaf/sdk';
@@ -55,6 +60,10 @@
   }
 
   const { continueTo }: Props = $props();
+
+  /** Frameleaf 2.0 (FL-2497): the same parts in one column beside one photo. */
+  $effect(() => void look2Pages.loadSetup());
+  const two = $derived(look2Pages.setup);
 
   const user = authManager.user;
   const preferences = authManager.preferences;
@@ -105,13 +114,21 @@
     }
   });
 
+  /** Frameleaf 2.0: a part that could not be saved is said where the page can show it, and brought into view. */
+  const fail = (reason: unknown) => {
+    error = getServerErrorMessage(reason) || $t('frameleaf_setup_error_generic');
+    if (look.isV2) {
+      void pointTo('.frs-tool > .auth-error');
+    }
+  };
+
   const save = async (id: AccountSectionId, call: () => Promise<unknown>) => {
     error = '';
     try {
       await call();
       done(id);
     } catch (error_) {
-      error = getServerErrorMessage(error_) || $t('frameleaf_setup_error_generic');
+      fail(error_);
     }
   };
 
@@ -159,7 +176,7 @@
       themeManager.setPreference(theme === 'light' ? ThemePreference.Light : ThemePreference.Dark);
       await goto(continueTo ?? Route.photos(), { invalidateAll: true });
     } catch (error_) {
-      error = getServerErrorMessage(error_) || $t('frameleaf_setup_error_generic');
+      fail(error_);
     } finally {
       finishing = false;
     }
@@ -170,7 +187,7 @@
   <section class="frs-tool-card" class:done={isDone(id)} aria-labelledby="frs-tool-{id}" data-section={id}>
     <header>
       <Icon icon={icons[id]} size="20" aria-hidden={true} />
-      <h2 id="frs-tool-{id}">{$t(accountToolSections.find((entry) => entry.id === id)!.title)}</h2>
+      <h2 id="frs-tool-{id}">{$headingName($t(accountToolSections.find((entry) => entry.id === id)!.title))}</h2>
       {#if isDone(id)}
         <span class="frs-done-chip"
           ><Icon icon={mdiCheck} size="12" aria-hidden={true} /> {$t('frameleaf_setup_tool_done')}</span
@@ -221,6 +238,7 @@
     {/each}
   </div>
   <p class="auth-note">{$t('frameleaf_setup_tool_theme_note')}</p>
+  {#if two}<two.SetupView />{/if}
   <div class="auth-field">
     <label for="frs-tool-language">{$t('language')}</label>
     <select id="frs-tool-language" bind:value={language} disabled={savingAppearance}>
@@ -268,35 +286,50 @@
     <div>
       <strong>{$t('frameleaf_setup_tool_mobile_title')}</strong>
       <span>{$t('frameleaf_setup_tool_mobile_body')}</span>
+      {#if two}
+        <button type="button" class="button" onclick={() => void copyToClipboard(globalThis.location?.origin ?? '')}
+          >{$t('copy_link')}</button
+        >
+      {/if}
     </div>
   </div>
 {/snippet}
 
 <section class="frameleaf auth-screen frs-tool-root" data-theme={SETUP_THEME}>
-  <div class="frs frs-tool-screen">
+  <div class="frs frs-tool-screen" class:su2={two}>
+    {#if two}<two.SetupTop />{/if}
     <div class="frs-tool">
       <header class="frs-tool-head">
-        <img src={logoDarkUrl} alt="Frameleaf" />
+        {#if !two}<img src={logoDarkUrl} alt="Frameleaf" />{/if}
         <div>
-          <h1>{$t('frameleaf_setup_tool_title')}</h1>
+          <h1>{$headingName($t('frameleaf_setup_tool_title'))}</h1>
           <p>{$t('frameleaf_setup_tool_lead')}</p>
         </div>
-        <div
-          class="frs-tool-progress"
-          aria-label={$t('frameleaf_setup_tool_progress', { values: { done: progress.done, total: progress.total } })}
-        >
-          <svg viewBox="0 0 36 36" aria-hidden="true">
-            <circle cx="18" cy="18" r="15.5" />
-            <circle
-              cx="18"
-              cy="18"
-              r="15.5"
-              pathLength="1"
-              style:stroke-dashoffset={1 - progress.done / progress.total}
-            />
-          </svg>
-          <span>{progress.done}/{progress.total}</span>
-        </div>
+        {#if two}
+          <div class="su2-progress">
+            <progress value={progress.done} max={progress.total} aria-labelledby="frs-tool-progress"></progress>
+            <span id="frs-tool-progress"
+              >{$t('frameleaf_setup_tool_progress', { values: { done: progress.done, total: progress.total } })}</span
+            >
+          </div>
+        {:else}
+          <div
+            class="frs-tool-progress"
+            aria-label={$t('frameleaf_setup_tool_progress', { values: { done: progress.done, total: progress.total } })}
+          >
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <circle cx="18" cy="18" r="15.5" />
+              <circle
+                cx="18"
+                cy="18"
+                r="15.5"
+                pathLength="1"
+                style:stroke-dashoffset={1 - progress.done / progress.total}
+              />
+            </svg>
+            <span>{progress.done}/{progress.total}</span>
+          </div>
+        {/if}
       </header>
 
       {#if linkOffered}
@@ -338,6 +371,7 @@
         </button>
       </footer>
     </div>
+    {#if two}<two.SetupPhoto chapter="tool" />{/if}
   </div>
 </section>
 

@@ -17,6 +17,8 @@
     type FrameleafAccountForm,
     type FrameleafAccountMode,
   } from '$lib/frameleaf/first-run-setup';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { dataRegionKey } from '$lib/frameleaf/cloud';
   import { ICON_SIZE } from '$lib/frameleaf/tokens';
   import { cloudManager } from '$lib/managers/cloud-manager.svelte';
@@ -69,6 +71,17 @@
   const regionName = (region: string | null) => {
     const key = region ? dataRegionKey(region) : null;
     return key ? $t(key) : null;
+  };
+
+  /** Frameleaf 2.0: the message is at the field, or over the form; the focus goes to what it is about. */
+  const pointToProblem = () => {
+    if (look.isV2) {
+      void pointTo(
+        codeError || Object.keys(errors).length > 0
+          ? '.frs-cloud-form [aria-invalid="true"]'
+          : '.frs-cloud-form > .auth-error',
+      );
+    }
   };
 
   const loadConsents = async () => {
@@ -169,10 +182,12 @@
     const check = validateFrameleafAccount(form);
     errors = Object.fromEntries(Object.entries(check.errors).map(([key, value]) => [key, $t(value as never)]));
     if (!check.ok) {
+      pointToProblem();
       return;
     }
     if (form.mode === 'create' && !consents) {
       formError = $t('frameleaf_setup_frameleaf_consents_unavailable');
+      pointToProblem();
       void loadConsents();
       return;
     }
@@ -205,6 +220,9 @@
       formError = getServerErrorMessage(error) || $t('frameleaf_setup_cloud_unreachable_body');
     } finally {
       busy = false;
+      if (formError || codeError || Object.keys(errors).length > 0) {
+        pointToProblem();
+      }
     }
   };
 
@@ -215,6 +233,7 @@
     }
     if (!code.trim()) {
       codeError = $t('frameleaf_setup_frameleaf_code_required');
+      pointToProblem();
       return;
     }
     busy = true;
@@ -225,6 +244,9 @@
       codeError = getServerErrorMessage(error) || $t('frameleaf_setup_cloud_unreachable_body');
     } finally {
       busy = false;
+      if (formError || codeError || Object.keys(errors).length > 0) {
+        pointToProblem();
+      }
     }
   };
 </script>

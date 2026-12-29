@@ -16,6 +16,7 @@
   import AuthPasswordQuality from '$lib/components/frameleaf/AuthPasswordQuality.svelte';
   import Brand from '$lib/components/frameleaf/Brand.svelte';
   import CountUp from '$lib/components/frameleaf/CountUp.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Logo from '$lib/components/frameleaf/Logo.svelte';
   import SetupChange from '$lib/components/frameleaf/setup/SetupChange.svelte';
   import SetupChoiceCard from '$lib/components/frameleaf/setup/SetupChoiceCard.svelte';
@@ -71,6 +72,9 @@
     type SetupState,
     readableModelName,
   } from '$lib/frameleaf/first-run-setup';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { saveNotificationLanguage } from '$lib/frameleaf/notification-language';
   import { formatCount as formatNumber } from '$lib/frameleaf/number-format';
@@ -101,6 +105,7 @@
     getWorkerInventory,
     HardwareBackend,
     login,
+    LookDesign,
     markCloudTourSeen,
     QueueCommand,
     QueueName,
@@ -147,6 +152,7 @@
     mdiMoonWaningCrescent,
     mdiMovieEditOutline,
     mdiPauseCircleOutline,
+    mdiRefresh,
     mdiServerOutline,
     mdiShieldCheck,
     mdiShieldCheckOutline,
@@ -160,6 +166,12 @@
   import { onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
+  const WHATS_NEW = [
+    [mdiMovieEditOutline, 'frameleaf_setup_new_studio', 'frameleaf_setup_new_studio_body'],
+    [mdiShieldCheckOutline, 'frameleaf_setup_new_care', 'frameleaf_setup_new_care_body'],
+    [mdiCloudOutline, 'frameleaf_setup_new_cloud', 'frameleaf_setup_new_cloud_body'],
+  ] as const;
+
   /** After a failed Continue on the administrator form: the first field that needs attention. */
   const focusFirstInvalid = () =>
     document.querySelector<HTMLElement>('#frs-account-form [aria-invalid="true"]')?.focus();
@@ -169,6 +181,10 @@
     const parts = (text.match(/[^.!?。！？]+[.!?。！？]*/gu) ?? []).map((part) => part.trim()).filter(Boolean);
     return parts.length > 0 ? parts : [text];
   };
+
+  /** Frameleaf 2.0 (FL-2497): one column of words beside one photo. The steps themselves are the same. */
+  $effect(() => void look2Pages.loadSetup());
+  const two = $derived(look2Pages.setup);
 
   type Props = { initial: SetupState; authenticated: boolean };
   const { initial, authenticated }: Props = $props();
@@ -228,6 +244,49 @@
   );
   const last = $derived(setup.step === steps.length - 1);
   const blocked = $derived(!validateStep(setup, current.id, context).ok);
+
+  /** Frameleaf 2.0: the folder's permissions were put right, so look again without starting over. */
+  let storageChecking = $state(false);
+  const checkStorage = async () => {
+    storageChecking = true;
+    try {
+      storage = await getFrameleafSetupStorage();
+    } catch (error) {
+      formError = getServerErrorMessage(error) || $t('frameleaf_setup_error_generic');
+    } finally {
+      storageChecking = false;
+    }
+  };
+
+  /** Frameleaf 2.0: why Continue did not go on, at the part that holds it up. */
+  const pointToProblem = () => {
+    switch (current.id) {
+      case 'admin-sign-in': {
+        return pointTo(errors.email ? '#frs-gate-email' : '#frs-gate-password');
+      }
+      case 'library': {
+        return pointTo('.frs-location');
+      }
+      default: {
+        return pointTo('#frs-account-form [aria-invalid="true"]');
+      }
+    }
+  };
+  const checkStep = () => {
+    const check = validateStep(setup, current.id, context);
+    if (!look.isV2 || current.id !== 'admin-sign-in' || signedIn) {
+      return check;
+    }
+    // One message for each empty field, in place of one line for both.
+    const problems: Record<string, string> = {};
+    if (!secrets.email.trim()) {
+      problems.email = 'frameleaf_setup_error_email';
+    }
+    if (!secrets.password.trim()) {
+      problems.password = 'frameleaf_auth_error_password_required';
+    }
+    return { ok: Object.keys(problems).length === 0, errors: problems };
+  };
 
   const loadServerData = async () => {
     serverLoading = true;
@@ -446,6 +505,12 @@
     if (current.id === 'account' && setup.flow === 'new' && !choices.accountCreated) {
       const email = choices.adminEmail.trim();
       busyWith = 'account';
+      // The new account starts out in the classic look: setup begun in 2.0 stays in 2.0, and so does the server's
+      // first administrator afterwards.
+      const chosen = look.isV2 ? { design: LookDesign.V2, view: look.view } : undefined;
+      if (chosen) {
+        void look.set(chosen);
+      }
       await signUpAdmin({
         signUpDto: {
           email,
@@ -481,6 +546,9 @@
       // The server config first: the redrawn page reads it to send this administrator on to setup.
       await serverConfigManager.loadServerConfig();
       await authManager.load();
+      if (chosen) {
+        void look.set(chosen);
+      }
       await loadServerData();
       return false;
     }
@@ -492,9 +560,13 @@
       return;
     }
     if (target > setup.step) {
-      const check = validateStep(setup, current.id, context);
+      const check = checkStep();
       if (!check.ok) {
         errors = translateErrors(check.errors);
+        if (look.isV2) {
+          void pointToProblem();
+          return;
+        }
         // One announcement (the summary), and focus on the first field that needs attention.
         void tick().then(focusFirstInvalid);
         return;
@@ -506,6 +578,9 @@
         }
       } catch (error) {
         formError = getServerErrorMessage(error) || $t('frameleaf_setup_error_generic');
+        if (look.isV2) {
+          void pointTo(current.id === 'admin-sign-in' ? '#frs-gate-password' : '.frs-body > .auth-error');
+        }
         return;
       } finally {
         busy = false;
@@ -536,6 +611,10 @@
       direction = -1;
       setup = { ...setup, step: invalid };
       errors = translateErrors(validateStep(setup, steps[invalid].id, context).errors);
+      if (look.isV2) {
+        // after the step's own move of the focus to its heading
+        void tick().then(pointToProblem);
+      }
       return;
     }
     busy = true;
@@ -595,7 +674,7 @@
       await serverConfigManager.loadServerConfig();
       // The hand-off: the stage fades with the logo growing a touch, then the app crossfades the
       // library in. The theme changes behind the always-dark stage, so the flip is never seen.
-      await stageOut(stage, stage?.querySelector('.frs-rail-logo'));
+      await stageOut(stage, stage?.querySelector('.frs-rail-logo, .su2-logo'));
       themeManager.setPreference(
         themeAfterSetup(choices.theme) === 'light' ? ThemePreference.Light : ThemePreference.Dark,
       );
@@ -607,6 +686,9 @@
     } catch (error) {
       showStage();
       formError = getServerErrorMessage(error) || $t('frameleaf_setup_error_generic');
+      if (look.isV2) {
+        void pointTo('.frs-body > .auth-error');
+      }
       finishPhase = '';
       choicesSaved = false;
     } finally {
@@ -818,6 +900,11 @@
   </label>
 {/snippet}
 
+{#snippet welcomeCorner()}
+  {#if signedIn}<a class="auth-link" href={Route.logout()}>{$t('frameleaf_setup_sign_out')}</a>{/if}
+  {@render languagePicker()}
+{/snippet}
+
 {#snippet continueLabel()}
   {#if busy}
     <Icon icon={mdiLoading} size={ICON_SIZE.md} class="frs-spin" aria-hidden={true} />
@@ -904,10 +991,11 @@
 
 <section class="frameleaf auth-screen frs-root" data-theme={SETUP_THEME} data-flow={setup.flow}>
   {#if current.id === 'admin-sign-in'}
-    <div class="frs frs-stage-screen">
+    <div class="frs frs-stage-screen" class:su2={two}>
+      {#if two}<two.SetupTop corner={languagePicker} />{/if}
       <div class="frs-stage">
         <div class="frs-gate">
-          <Brand surface="dark" size="small" arrive />
+          {#if !two}<Brand surface="dark" size="small" arrive />{/if}
           <div class="frs-gate-note">
             <Icon icon={mdiDatabaseCheckOutline} size="20" aria-hidden={true} />
             <span>{$t('frameleaf_setup_gate_note')}</span>
@@ -924,20 +1012,33 @@
               <h1 bind:this={heading} tabindex="-1">{$t('frameleaf_setup_gate_title')}</h1>
               <p>{$t('frameleaf_setup_gate_body')}</p>
             </div>
-            {#if errors.password || formError}
+            {#if (errors.password && !look.isV2) || formError}
               <p class="auth-error" role="alert">
-                <Icon icon={mdiAlertCircleOutline} size="16" /><span>{errors.password || formError}</span>
+                <Icon icon={mdiAlertCircleOutline} size="16" /><span
+                  >{(!look.isV2 && errors.password) || formError}</span
+                >
               </p>
             {/if}
             <div class="auth-field">
               <label for="frs-gate-email">{$t('frameleaf_setup_gate_email')}</label>
-              <input id="frs-gate-email" type="email" autocomplete="username" bind:value={secrets.email} />
+              <input
+                id="frs-gate-email"
+                type="email"
+                autocomplete="username"
+                bind:value={secrets.email}
+                aria-invalid={errors.email ? true : undefined}
+                aria-describedby={errors.email ? 'frs-gate-email-error' : undefined}
+              />
+              {#if errors.email}
+                <span class="auth-field-problem" id="frs-gate-email-error" role="alert">{errors.email}</span>
+              {/if}
             </div>
             <AuthPasswordField
               id="frs-gate-password"
               label={$t('frameleaf_auth_password')}
               autocomplete="current-password"
               bind:value={secrets.password}
+              error={look.isV2 ? errors.password : undefined}
             />
             <button type="submit" class="button primary auth-submit" disabled={busy}>
               {#if busy}
@@ -950,13 +1051,48 @@
           </form>
         </div>
       </div>
+      {#if two}<two.SetupPhoto chapter="welcome" />{/if}
+    </div>
+  {:else if current.id === 'welcome' && two}
+    <div class="frs frs-stage-screen su2" data-flow={setup.flow} bind:this={stage}>
+      <two.SetupTop corner={welcomeCorner} />
+      <div class="frs-stage">
+        <div class="su2-welcome">
+          <h1 bind:this={heading} tabindex="-1">{$t('frameleaf_setup2_welcome')}</h1>
+          {#if existing}
+            <p><strong>{$t('frameleaf_setup_safe_title')}</strong> <span>{$t('frameleaf_setup_safe_note')}</span></p>
+            <div class="frs-stats" role="group" aria-label={$t('frameleaf_setup_your_library')}>
+              {@render stat(mdiImageMultipleOutline, library?.items, $t('frameleaf_setup_stat_items'), 0)}
+              {@render stat(mdiAccountMultipleOutline, library?.people, $t('frameleaf_setup_stat_people'), 0)}
+              {@render stat(mdiImageAlbum, library?.albums, $t('frameleaf_setup_stat_albums'), 0)}
+              {@render stat(mdiHarddisk, library?.bytes, $t('frameleaf_setup_stat_originals'), 0, formatSize)}
+            </div>
+            <ul class="su2-new">
+              {#each WHATS_NEW as [icon, title, body] (title)}
+                <li>
+                  <Icon {icon} size="22" aria-hidden={true} />
+                  <div><strong>{$t(title)}</strong><span>{$t(body)}</span></div>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p>{$t('frameleaf_setup2_welcome_body')}</p>
+          {/if}
+          <div class="su2-start">
+            <button type="button" class="button primary" onclick={() => void next()}
+              >{$t('frameleaf_setup_continue_setup')}</button
+            >
+            {#if !existing && !signedIn}<SetupRestoreBackup />{/if}
+          </div>
+        </div>
+      </div>
+      <two.SetupPhoto chapter="welcome" />
     </div>
   {:else if current.id === 'welcome'}
     <div class="frs frs-stage-screen" data-flow={setup.flow}>
       <div class="frs-stage">
         <div class="frs-stage-corner">
-          {#if signedIn}<a class="auth-link" href={Route.logout()}>{$t('frameleaf_setup_sign_out')}</a>{/if}
-          {@render languagePicker()}
+          {@render welcomeCorner()}
         </div>
         {#if !existing}
           <SetupLogoIntro onSettled={() => (introReady = true)}>
@@ -1006,7 +1142,7 @@
               </p>
             </div>
             <div class="frs-whatsnew" data-intro>
-              {#each [[mdiMovieEditOutline, 'frameleaf_setup_new_studio', 'frameleaf_setup_new_studio_body'], [mdiShieldCheckOutline, 'frameleaf_setup_new_care', 'frameleaf_setup_new_care_body'], [mdiCloudOutline, 'frameleaf_setup_new_cloud', 'frameleaf_setup_new_cloud_body']] as const as [icon, title, body] (title)}
+              {#each WHATS_NEW as [icon, title, body] (title)}
                 <article>
                   <Icon {icon} size="22" aria-hidden={true} />
                   <strong>{$t(title)}</strong>
@@ -1030,40 +1166,47 @@
     </div>
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="frs frs-flow" data-flow={setup.flow} {onkeydown} bind:this={stage}>
-      <aside class="frs-rail">
-        <Logo variant="lockup" surface="dark" size="tiny" class="frs-rail-logo" />
-        <nav aria-label={$t('frameleaf_setup_chapters')}>
-          <ol style:--frs-progress={railProgress}>
-            {#each setupChapters as chapter, position (chapter.id)}
-              {@const first = steps.findIndex((entry) => entry.chapter === chapter.id)}
-              {@const reachable = first >= 0 && first <= setup.reached}
-              {@const status = position < chapterAt ? 'done' : position === chapterAt ? 'current' : 'todo'}
-              <li data-status={status}>
-                <button
-                  type="button"
-                  aria-current={status === 'current' ? 'step' : undefined}
-                  disabled={!reachable || status === 'current'}
-                  onclick={() => void go(first)}
-                >
-                  <span class="frs-rail-dot" aria-hidden="true">
-                    {#if status === 'done'}<Icon icon={mdiCheck} size="13" />{:else}{position + 1}{/if}
-                  </span>
-                  <span>{$t(chapter.label)}</span>
-                </button>
-                {#if status === 'current'}
-                  <ul>
-                    {#each steps.filter((entry) => entry.chapter === chapter.id && entry.id !== 'welcome' && entry.id !== 'admin-sign-in') as entry (entry.id)}
-                      <li aria-current={entry.id === current.id ? 'true' : undefined}>{$t(entry.title)}</li>
-                    {/each}
-                  </ul>
-                {/if}
-              </li>
-            {/each}
-          </ol>
-        </nav>
-        {@render languagePicker()}
-      </aside>
+    <div class="frs frs-flow" class:su2={two} data-flow={setup.flow} {onkeydown} bind:this={stage}>
+      {#if two}
+        <two.SetupTop
+          corner={languagePicker}
+          way={{ steps, step: setup.step, reached: setup.reached, go: (step) => void go(step) }}
+        />
+      {:else}
+        <aside class="frs-rail">
+          <Logo variant="lockup" surface="dark" size="tiny" class="frs-rail-logo" />
+          <nav aria-label={$t('frameleaf_setup_chapters')}>
+            <ol style:--frs-progress={railProgress}>
+              {#each setupChapters as chapter, position (chapter.id)}
+                {@const first = steps.findIndex((entry) => entry.chapter === chapter.id)}
+                {@const reachable = first >= 0 && first <= setup.reached}
+                {@const status = position < chapterAt ? 'done' : position === chapterAt ? 'current' : 'todo'}
+                <li data-status={status}>
+                  <button
+                    type="button"
+                    aria-current={status === 'current' ? 'step' : undefined}
+                    disabled={!reachable || status === 'current'}
+                    onclick={() => void go(first)}
+                  >
+                    <span class="frs-rail-dot" aria-hidden="true">
+                      {#if status === 'done'}<Icon icon={mdiCheck} size="13" />{:else}{position + 1}{/if}
+                    </span>
+                    <span>{$t(chapter.label)}</span>
+                  </button>
+                  {#if status === 'current'}
+                    <ul>
+                      {#each steps.filter((entry) => entry.chapter === chapter.id && entry.id !== 'welcome' && entry.id !== 'admin-sign-in') as entry (entry.id)}
+                        <li aria-current={entry.id === current.id ? 'true' : undefined}>{$t(entry.title)}</li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          </nav>
+          {@render languagePicker()}
+        </aside>
+      {/if}
       <main class="frs-main" data-width={formWidth ? 'form' : undefined}>
         {#key current.id}
           <div class="frs-step" use:stepIn={direction}>
@@ -1073,7 +1216,7 @@
                   values: { chapter: $t(counter.chapter), step: counter.position, count: counter.count },
                 })}
               </span>
-              <h1 bind:this={heading} tabindex="-1">{headingText}</h1>
+              <h1 bind:this={heading} tabindex="-1">{$headingName(headingText)}</h1>
               {#if showsRequired(setup, current.id)}
                 <span class="frs-tags"><span class="frs-required">{$t('frameleaf_setup_required')}</span></span>
               {/if}
@@ -1268,10 +1411,10 @@
                   <p
                     id="frs-storage-check"
                     class="frs-check"
-                    data-status={storage ? (storage.writable ? 'ok' : 'error') : 'checking'}
+                    data-status={storage && !storageChecking ? (storage.writable ? 'ok' : 'error') : 'checking'}
                     aria-live="polite"
                   >
-                    {#if !storage}
+                    {#if !storage || storageChecking}
                       <Icon icon={mdiLoading} size="16" class="frs-spin" aria-hidden={true} />{$t(
                         'frameleaf_setup_storage_checking',
                       )}
@@ -1285,6 +1428,17 @@
                       )}
                     {/if}
                   </p>
+                  {#if look.isV2 && storage && !storage.writable}
+                    <button
+                      type="button"
+                      class="button su2-check-again"
+                      aria-describedby="frs-storage-check"
+                      disabled={storageChecking}
+                      onclick={() => void checkStorage()}
+                    >
+                      <Icon icon={mdiRefresh} size="18" aria-hidden={true} />{$t('frameleaf_dupes_check_again')}
+                    </button>
+                  {/if}
                   <p class="frs-location-note">{$t('frameleaf_setup_storage_note')}</p>
                 </section>
                 <SetupChange>
@@ -1692,6 +1846,7 @@
                     </label>
                   {/each}
                 </div>
+                {#if two}<two.SetupView />{/if}
               {/if}
             </div>
           </div>
@@ -1723,6 +1878,10 @@
                         ? $t('frameleaf_setup_finish_starting')
                         : $t('frameleaf_setup_finish_opening')}
                   </span>
+                {:else if look.isV2 && serverLoading}
+                  <!-- Why it can't be pressed yet: the server is still being read. -->
+                  <Icon icon={mdiLoading} size={ICON_SIZE.md} class="frs-spin" aria-hidden={true} />
+                  <span role="status">{$t('frameleaf_setup_working')}</span>
                 {:else}
                   {$t('frameleaf_setup_open')}<Icon icon={mdiArrowRight} size="16" aria-hidden={true} />
                 {/if}
@@ -1781,6 +1940,7 @@
           {/if}
         </footer>
       </main>
+      {#if two}<two.SetupPhoto chapter={current.chapter} />{/if}
     </div>
   {/if}
 </section>

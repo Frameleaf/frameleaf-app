@@ -1,5 +1,6 @@
 import { getFrameleafSetup, type FrameleafSetupResponseDto } from '@frameleaf/sdk';
 import { redirect } from '@sveltejs/kit';
+import { look2Pages } from '$lib/frameleaf/look2-pages.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
 import { Route } from '$lib/route';
@@ -10,6 +11,7 @@ import type { PageLoad } from './$types';
 export const load = (async ({ parent, url }) => {
   await parent();
   await authenticate(url, { public: true });
+  await look2Pages.loadSetup();
 
   const $t = await getFormatter();
   const config = serverConfigManager.value;

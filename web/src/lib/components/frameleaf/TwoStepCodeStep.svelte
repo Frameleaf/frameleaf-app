@@ -31,6 +31,8 @@
     triesLeft,
     twoStepRefusal,
   } from '$lib/frameleaf/two-step';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { getAuthStatus, loginTwoFactor, type LoginResponseDto } from '@frameleaf/sdk';
   import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -59,6 +61,8 @@
   let busy = $state(false);
   let lost = $state(false);
   let failed = $state('');
+  /** Frameleaf 2.0: Continue pressed before the code is complete. */
+  let missing = $state(false);
   let lockedUntil = $state(0);
   let now = $state(Date.now());
   let signedIn: LoginResponseDto | undefined;
@@ -83,6 +87,11 @@
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (look.isV2 && !busy && !valid) {
+      missing = true;
+      void pointTo(`[id="${ids}-code"]`);
+      return;
+    }
     if (busy || !valid) {
       return;
     }
@@ -135,6 +144,9 @@
           failed = $t('frameleaf_two_step_failed');
         }
       }
+      if (look.isV2) {
+        void pointTo(`[id="${ids}-code"]`);
+      }
     } finally {
       if (alive) {
         busy = false;
@@ -146,6 +158,7 @@
     const value = event.currentTarget.value;
     code = recovery ? cleanRecoveryCode(value) : cleanCode(value);
     event.currentTarget.value = code;
+    missing = false;
   };
 
   const switchKind = () => {
@@ -153,6 +166,7 @@
     code = '';
     wrong = 0;
     failed = '';
+    missing = false;
   };
 
   const triesText = $derived.by(() => {
@@ -267,11 +281,16 @@
           spellcheck={false}
           placeholder={recovery ? 'xxxxx-xxxxx' : '000000'}
           value={code}
-          aria-invalid={(wrong > 0 && !code) || undefined}
-          aria-describedby={wrong > 0 || failed ? `${ids}-error` : undefined}
+          aria-invalid={missing || (wrong > 0 && !code) || undefined}
+          aria-describedby={missing ? `${ids}-missing` : wrong > 0 || failed ? `${ids}-error` : undefined}
           oninput={onInput}
         />
       {/key}
+      {#if missing}
+        <span class="auth-field-problem" id="{ids}-missing" role="alert"
+          >{recovery ? $t('frameleaf_signin2_recovery_missing') : $t('frameleaf_signin2_code_missing')}</span
+        >
+      {/if}
     </div>
     <label class="auth-check ts-trust">
       <input type="checkbox" bind:checked={trust} />
@@ -280,7 +299,7 @@
         <small>{$t('frameleaf_two_step_trust_hint')}</small>
       </span>
     </label>
-    <button type="submit" class="button primary auth-submit" disabled={!valid || busy}
+    <button type="submit" class="button primary auth-submit" disabled={(!valid && !look.isV2) || busy}
       >{busy ? $t('frameleaf_two_step_checking') : $t('frameleaf_two_step_continue')}</button
     >
     <div class="ts-switch">

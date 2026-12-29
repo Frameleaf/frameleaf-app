@@ -26,7 +26,9 @@
     takeHandoffCode,
     VERIFIED_PARAM,
   } from '$lib/frameleaf/frameleaf-sign-in';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { passkeysInThisBrowser } from '$lib/frameleaf/passkeys';
+  import { pointTo } from '$lib/frameleaf/point-to';
   import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
@@ -119,6 +121,14 @@
   const relayHostLabel = $derived(frameleafAuth.relayHost ?? new URL(data.serverUrl).host);
   const hasAnyExternalMethod = $derived(publicSettings.oauth.enabled || offerFrameleafLocally);
   const hasNoSignInMethods = $derived(!publicSettings.passwordLogin.enabled && !hasAnyExternalMethod);
+
+  /** Frameleaf 2.0: what is missing is said at its field, and the focus goes there. */
+  const missingAt = (field: 'email' | 'password') => (look.isV2 && invalidTarget === field ? formError : '');
+  const pointToProblem = (selector: string) => {
+    if (look.isV2) {
+      void pointTo(selector);
+    }
+  };
 
   const resolveContinueUrl = () => (oauth.isCallback(location) ? getOAuthContinue(data.continueUrl) : data.continueUrl);
 
@@ -353,11 +363,13 @@
     if (!trimmedCredential) {
       formError = $t('frameleaf_auth_error_email_or_username_required');
       invalidTarget = 'email';
+      pointToProblem('#auth-email');
       return;
     }
     if (!secret) {
       formError = $t('frameleaf_auth_error_password_required');
       invalidTarget = 'password';
+      pointToProblem('#auth-password');
       return;
     }
     if (!setRememberMePreference(keepSignedIn)) {
@@ -397,7 +409,11 @@
       formError = getServerErrorMessage(error) || $t('errors.incorrect_email_or_password');
       invalidTarget = 'both';
       secret = '';
-      shakeCard = true;
+      if (look.isV2) {
+        pointToProblem('#auth-password');
+      } else {
+        shakeCard = true;
+      }
     } finally {
       if (mounted) {
         isSubmitting = false;
@@ -577,7 +593,7 @@
             </p>
           {/if}
 
-          {#if formError}
+          {#if formError && !missingAt('email') && !missingAt('password')}
             <p class="auth-error" role="alert">
               <Icon icon={mdiAlertCircleOutline} size="16" />
               <span>{formError}</span>
@@ -599,8 +615,12 @@
               bind:value={credential}
               aria-invalid={(Boolean(formError) && (invalidTarget === 'email' || invalidTarget === 'both')) ||
                 undefined}
+              aria-describedby={missingAt('email') ? 'auth-email-error' : undefined}
               placeholder={$t('frameleaf_auth_email_or_username_placeholder')}
             />
+            {#if missingAt('email')}
+              <span class="auth-field-problem" id="auth-email-error" role="alert">{missingAt('email')}</span>
+            {/if}
           </div>
 
           <AuthPasswordField
@@ -609,6 +629,7 @@
             autocomplete="current-password"
             bind:value={secret}
             invalid={Boolean(formError) && (invalidTarget === 'password' || invalidTarget === 'both')}
+            error={missingAt('password')}
           />
 
           <div class="auth-row">
