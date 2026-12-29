@@ -26,10 +26,13 @@
     defaultAlbumId,
     isLockedAssets = false,
     libraryScope,
+    note,
   }: {
     defaultAlbumId?: string;
     isLockedAssets?: boolean;
     libraryScope?: LibraryScope;
+    /** Where the files go, when that is not the page's own album. */
+    note?: string;
   } = $props();
 
   // Follows the page's album; a pick in the menu overrides it until the page's album changes.
@@ -105,6 +108,7 @@
       <span class="upload-label" aria-hidden="true">{$t('upload')}</span>
     {/snippet}
 
+    {#if note && !target}<p class="note">{note}</p>{/if}
     <MenuItem onSelect={() => pick(false)}>
       <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden="true" />
       <span class="item-text">
@@ -214,6 +218,13 @@
     padding: var(--fl-space-3) 0.625rem var(--fl-space-2);
     margin-top: var(--fl-space-2);
     border-top: 1px solid var(--fl-border);
+    font-size: 0.75rem;
+    color: var(--fl-muted);
+  }
+  .note {
+    max-width: 18rem;
+    margin: 0;
+    padding: var(--fl-space-2) 0.625rem;
     font-size: 0.75rem;
     color: var(--fl-muted);
   }

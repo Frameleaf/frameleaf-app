@@ -2,12 +2,16 @@
  * What only 2.0's Boards draws (FL-2493): one chunk, with its words in the `boards` messages. Loaded by
  * `boards2.load()`; a file named here never loads another way.
  */
-import type { AlbumResponseDto } from '@frameleaf/sdk';
-import type { Translations } from 'svelte-i18n';
+import { LibraryViewScope, type AlbumResponseDto } from '@frameleaf/sdk';
+import { t, type Translations } from 'svelte-i18n';
+import { get } from 'svelte/store';
 import { page } from '$app/state';
+import { canEdit } from '$lib/frameleaf/album-directory';
 import '$lib/frameleaf/look2-boards.css';
 import '$lib/frameleaf/look2-search.css';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { libraryUploadScope } from '$lib/frameleaf/search-context';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 
 export { default as BoardsCoverDrag } from '$lib/components/frameleaf/look2/BoardsCoverDrag.svelte';
 export { default as BoardsCovers } from '$lib/components/frameleaf/look2/BoardsCovers.svelte';
@@ -29,6 +33,7 @@ export const COLLECTION_WORDS: Record<string, Translations | undefined> = {
   album_cover_updated: 'frameleaf_boards2_words_cover_updated',
   album_info_updated: 'frameleaf_boards2_words_info_updated',
   album_with_link_access: 'frameleaf_boards2_words_link_access',
+  album_search_not_found: 'no_results',
   albums: 'frameleaf_boards_collections',
   all_albums: 'frameleaf_boards_collections',
   assets_added_to_album_count: 'frameleaf_boards2_words_added',
@@ -49,7 +54,9 @@ export const COLLECTION_WORDS: Record<string, Translations | undefined> = {
   'errors.unable_to_update_album_info': 'frameleaf_boards2_words_error_info',
   frameleaf_album_access_can_edit: 'frameleaf_boards2_words_can_edit',
   frameleaf_album_access_view_only: 'frameleaf_boards2_words_view_only',
+  frameleaf_album_cleanup_find_album: 'frameleaf_boards_find_collection',
   frameleaf_album_delete_body: 'frameleaf_boards2_words_delete',
+  frameleaf_album_delete_collection_keep: 'frameleaf_boards2_words_delete_keep',
   frameleaf_album_kind_album: 'frameleaf_album_kind_collection',
   frameleaf_album_lock_body: 'frameleaf_boards2_words_locking',
   frameleaf_album_menu_settings: 'settings',
@@ -87,10 +94,14 @@ export const COLLECTION_WORDS: Record<string, Translations | undefined> = {
   frameleaf_bulk_album_none: 'frameleaf_boards_no_collections',
   frameleaf_bulk_album_search_or_new: 'frameleaf_boards2_words_search_or_new',
   frameleaf_bulk_album_show_more: 'frameleaf_library_show_more',
+  frameleaf_look_drop_collection: 'frameleaf_boards2_words_drop_collection',
+  frameleaf_look_drop_smart: 'frameleaf_boards2_words_drop_smart',
   'frameleaf_sharing.delete_link_body': 'frameleaf_boards2_words_link_delete',
   'frameleaf_sharing.include_sub_albums': 'frameleaf_boards2_words_inside',
   'frameleaf_sharing.include_sub_albums_description': 'frameleaf_boards2_words_inside_help',
   'frameleaf_sharing.preview_album': 'frameleaf_boards2_words_link_preview',
+  frameleaf_transfer_drop_hint_album: 'frameleaf_boards_drop_hint',
+  frameleaf_transfer_drop_title_this_album: 'frameleaf_boards_drop_title',
   'frameleaf_upload_link.upload_only_description': 'frameleaf_boards2_words_link_upload',
   new_album: 'frameleaf_boards_new_collection',
   set_as_album_cover: 'frameleaf_boards2_words_set_cover',
@@ -98,10 +109,27 @@ export const COLLECTION_WORDS: Record<string, Translations | undefined> = {
   view_album: 'open',
 };
 
+const pageAlbum = () => (page.data as { album?: AlbumResponseDto } | undefined)?.album;
+const inBoards = () => page.url && libraryUploadScope(new URL(page.url.href), pageAlbum()) === 'design';
+
 /** The word for one of those while the page is in Boards, read again when it changes. */
-export const wordOf = (key: string) =>
-  page.url &&
-  libraryUploadScope(new URL(page.url.href), (page.data as { album?: AlbumResponseDto } | undefined)?.album) ===
-    'design'
-    ? COLLECTION_WORDS[key]
+export const wordOf = (key: string) => {
+  const words = COLLECTION_WORDS[key];
+  return words && inBoards() ? words : undefined;
+};
+
+/** What to say when files would go to a collection the person may only look at: they go to their own Boards. */
+export const viewOnly = (id: string | undefined) => {
+  if (!id || !authManager.authenticated || !inBoards()) {
+    return;
+  }
+  const open = pageAlbum();
+  const album =
+    open?.id === id ? open : railSession.albums[LibraryViewScope.Design]?.records.find((record) => record.id === id);
+  return album && !canEdit(album, authManager.user.id)
+    ? {
+        id: 'frameleaf_boards2_library_view_only' as const,
+        values: { name: album.albumName || get(t)('frameleaf_boards2_words_unnamed') },
+      }
     : undefined;
+};

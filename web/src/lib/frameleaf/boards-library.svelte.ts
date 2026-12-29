@@ -8,6 +8,7 @@ import {
   type BoardsLibraryResponseDto,
   type BoardsLibraryUpdateDto,
 } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
@@ -33,6 +34,8 @@ class BoardsLibrary {
   partners = $state(false);
   /** Every read and every choice takes the next number: an answer older than the newest choice is dropped. */
   #version = 0;
+  /** The newest choice sent, for an Undo pressed while it is on its way. */
+  #last: Promise<BoardsLibraryResponseDto | undefined> = Promise.resolve(undefined);
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
@@ -152,11 +155,25 @@ class BoardsLibrary {
     }
   }
 
+  /** The server puts back what was there, with what was taken out or put in by hand. */
+  async #undo(target: BoardsTarget, shown: boolean, changedAt: string | undefined) {
+    await this.#last;
+    // Changed again since: that later choice stands.
+    if (this.shown(target) !== shown) {
+      return;
+    }
+    const answer = await (this.#last = this.#save({ ...target, shown: !shown, undo: changedAt }));
+    // The server leaves it when something in or around it was chosen since: say so, as it may still be shown to others.
+    if (answer && this.shown(target, answer) === shown) {
+      toastManager.warning(get(t)('frameleaf_boards2_library_undo_late'));
+    }
+  }
+
   async show(target: BoardsTarget, shown: boolean, name: string) {
     if (!this.ready) {
       return;
     }
-    const answer = await this.#save({ ...target, shown });
+    const answer = await (this.#last = this.#save({ ...target, shown }));
     if (!answer) {
       return;
     }
@@ -166,11 +183,7 @@ class BoardsLibrary {
         ? say(shown ? 'frameleaf_boards2_every_shown' : 'frameleaf_boards2_every_hidden')
         : say(shown ? 'frameleaf_boards2_library_shown' : 'frameleaf_boards2_library_hidden', { values: { name } });
     toastUndo(shown && this.partners ? `${said} ${say('frameleaf_boards2_library_partners')}` : said, () => {
-      // Changed again since: that later choice stands.
-      if (!this.#saving && this.shown(target) === shown) {
-        // The server puts back what was there, with what was taken out or put in by hand.
-        void this.#save({ ...target, shown: !shown, undo: answer.changedAt });
-      }
+      void this.#undo(target, shown, answer.changedAt);
     });
   }
 }

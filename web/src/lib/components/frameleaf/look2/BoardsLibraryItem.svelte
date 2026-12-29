@@ -12,19 +12,16 @@
   onMount(() => void boardsLibrary.refresh());
 </script>
 
-{#if boardsLibrary.unread}
-  <MenuItem keepOpen onSelect={() => void boardsLibrary.refresh()}>
-    <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden />
-    <span class="fl2-bd-unread">
-      {$t('frameleaf_boards2_show_in_library')}<small>{$t('frameleaf_boards2_library_unread')}</small>
-    </span>
-  </MenuItem>
-{:else}
-  <MenuItem
-    checked={shown}
-    disabled={!boardsLibrary.ready}
-    onSelect={() => void boardsLibrary.show(target, !shown, name)}
-  >
-    <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden />{$t('frameleaf_boards2_show_in_library')}
-  </MenuItem>
-{/if}
+<!-- One item in both states, so the keyboard keeps its place when a second try works. -->
+<MenuItem
+  checked={boardsLibrary.unread ? undefined : shown}
+  keepOpen={boardsLibrary.unread}
+  disabled={!boardsLibrary.ready && !boardsLibrary.unread}
+  onSelect={() => void (boardsLibrary.unread ? boardsLibrary.refresh() : boardsLibrary.show(target, !shown, name))}
+>
+  <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden />
+  <span class="fl2-bd-unread">
+    {$t('frameleaf_boards2_show_in_library')}
+    {#if boardsLibrary.unread}<small>{$t('frameleaf_boards2_library_unread')}</small>{/if}
+  </span>
+</MenuItem>

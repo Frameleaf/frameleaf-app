@@ -67,7 +67,12 @@
     }
     toastUndo(
       $t('frameleaf_search_saved_deleted', { values: { name: entry.name } }),
-      () => void savedSearchesStore.restore(entry, index),
+      () =>
+        void savedSearchesStore.restore(entry, index).then((back) => {
+          if (!back) {
+            toastManager.warning($t('frameleaf_boards2_library_failed'));
+          }
+        }),
     );
   };
 </script>

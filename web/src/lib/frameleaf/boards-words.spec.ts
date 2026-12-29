@@ -1,11 +1,12 @@
-import { LibraryScope, LookDesign } from '@frameleaf/sdk';
+import { AlbumUserRole, LibraryScope, LibraryViewScope, LookDesign } from '@frameleaf/sdk';
 import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import { t } from '$lib/frameleaf/boards-words';
-import { COLLECTION_WORDS } from '$lib/frameleaf/look2-boards';
+import { COLLECTION_WORDS, viewOnly } from '$lib/frameleaf/look2-boards';
 import { look } from '$lib/frameleaf/look.svelte';
+import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -50,6 +51,33 @@ describe('the words of Boards (FL-2493)', () => {
     expect(already()).toContain('collection');
     await look.set({ design: LookDesign.Classic });
     expect(already()).toContain('album');
+    authManager.reset();
+  });
+
+  it('knows a collection the person may only look at, open by itself or as a filter of Boards', () => {
+    const user = userAdminFactory.build();
+    authManager.setUser(user);
+    authManager.setPreferences(preferencesFactory.build());
+    const theirs = (role: AlbumUserRole) => ({
+      album: { id: 'one', albumName: 'Theirs', libraryScope: LibraryScope.Design, albumUsers: [{ user, role }] },
+    });
+    app.page.url = new URL('http://localhost/albums/one');
+    app.page.data = theirs(AlbumUserRole.Viewer);
+    const said = { id: 'frameleaf_boards2_library_view_only', values: { name: 'Theirs' } };
+    expect(viewOnly('one')).toEqual(said);
+    app.page.data = theirs(AlbumUserRole.Editor);
+    expect(viewOnly('one')).toBeUndefined();
+    // An album of the Library stays as it is.
+    app.page.data = { album: { ...theirs(AlbumUserRole.Viewer).album, libraryScope: LibraryScope.Personal } };
+    expect(viewOnly('one')).toBeUndefined();
+    app.page.data = {};
+    app.page.url = new URL('http://localhost/pro');
+    railSession.albums[LibraryViewScope.Design] = {
+      records: [{ id: 'one', albumName: 'Theirs', role: AlbumUserRole.Viewer }],
+    } as never;
+    expect(viewOnly('one')).toEqual(said);
+    expect(viewOnly('other')).toBeUndefined();
+    delete railSession.albums[LibraryViewScope.Design];
     authManager.reset();
   });
 });

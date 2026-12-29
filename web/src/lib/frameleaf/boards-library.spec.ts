@@ -1,4 +1,5 @@
 import { AlbumKind, AlbumUserRole, LibraryViewScope, type BoardsLibraryResponseDto } from '@frameleaf/sdk';
+import { toastManager } from '@frameleaf/ui';
 import { waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { boardsLibrary, LIBRARY_POLL_MS } from '$lib/frameleaf/boards-library.svelte';
@@ -85,6 +86,7 @@ describe('boardsLibrary (FL-2493)', () => {
       await boardsLibrary.show({ collectionId: 'brand' }, shown, 'Brand');
       await waitFor(() => expect(boardsLibrary.ready).toBe(true));
       undo();
+      await waitFor(() => expect(saved()).toHaveLength(2));
       expect(saved()).toEqual([
         { collectionId: 'brand', shown },
         { collectionId: 'brand', shown: !shown, undo: 'then' },
@@ -121,8 +123,56 @@ describe('boardsLibrary (FL-2493)', () => {
     sdkMock.getBoardsLibrary.mockResolvedValue(answer());
     await boardsLibrary.show({ allCreators: true }, false, 'Creators');
     first();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saved()).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'a collection, then the one inside it',
+      { collectionId: 'brand' },
+      { collectionId: 'spring' },
+      answer({ collections: [{ id: 'brand', shown: true }] }),
+      answer({
+        collections: [
+          { id: 'brand', shown: true },
+          { id: 'spring', shown: false },
+        ],
+      }),
+    ],
+    [
+      'every creator, then one creator',
+      { allCreators: true as const },
+      { creatorId: 'ana' },
+      answer({ allCreators: true }),
+      answer({ allCreators: true, creators: [{ id: 'ana', shown: false }] }),
+    ],
+  ])('says so when Undo can not take it back: %s', async (_, whole, part, first, second) => {
+    const warned = vi.spyOn(toastManager, 'warning').mockReturnValue(undefined as never);
+    const settled = () => waitFor(() => expect(boardsLibrary.ready).toBe(true));
+    sdkMock.getBoardsLibrary.mockResolvedValue(answer());
+    await boardsLibrary.refresh();
+    sdkMock.getBoardsLibrary.mockResolvedValue(first);
+    sdkMock.updateBoardsLibrary.mockResolvedValueOnce({ ...first, changedAt: 'then' });
+    await boardsLibrary.show(whole, true, 'Whole');
+    const undoWhole = vi.mocked(toastUndo).mock.lastCall![1];
+    await settled();
+    // Undo is pressed while the later choice is still being saved: it waits for it, and the server then changes nothing.
+    sdkMock.getBoardsLibrary.mockResolvedValue(second);
+    sdkMock.updateBoardsLibrary.mockResolvedValue(second);
+    void boardsLibrary.show(part, false, 'Part');
+    undoWhole();
+    await waitFor(() => expect(warned).toHaveBeenCalledExactlyOnceWith('frameleaf_boards2_library_undo_late'));
+    expect(saved().at(-1)).toEqual({ ...whole, shown: false, undo: 'then' });
+    expect(saved()).toHaveLength(3);
+    // One that is taken back says nothing.
+    await settled();
+    sdkMock.updateBoardsLibrary.mockResolvedValue(answer());
+    sdkMock.getBoardsLibrary.mockResolvedValue(answer());
+    undoWhole();
+    await waitFor(() => expect(boardsLibrary.shown(whole)).toBe(false));
+    expect(warned).toHaveBeenCalledOnce();
+    warned.mockRestore();
   });
 
   it('drops an answer from before the choice, and takes one choice at a time', async () => {

@@ -17,6 +17,7 @@
   } from '$lib/components/discovery/query';
   import { fromSavedSearch } from '$lib/frameleaf/search-palette';
   import { eagleImportUi, eaglePercent } from '$lib/frameleaf/eagle/eagle-import-status.svelte';
+  import { t as words } from '$lib/frameleaf/boards-words';
   import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
   import {
@@ -625,7 +626,7 @@
   const refusesPhotos = (id: string) => refusing.has(id);
   /** 2.0 says why an album did not take the photos, where the classic look only refuses the drop. */
   const refusal = (album: RailAlbum) =>
-    $t(
+    $words(
       album.isSmart
         ? 'frameleaf_look_drop_smart'
         : album.kind === AlbumKind.Collection

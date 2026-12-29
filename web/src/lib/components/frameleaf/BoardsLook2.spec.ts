@@ -16,6 +16,7 @@ import { flushSync } from 'svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { boards2 } from '$lib/frameleaf/boards2.svelte';
+import { boardsLibrary } from '$lib/frameleaf/boards-library.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
 import { endPhotoDrag, heldFiler, heldPhotos, startPhotoDrag } from '$lib/frameleaf/photo-drag';
@@ -27,6 +28,8 @@ import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import LibraryItemsView from './LibraryItemsView.svelte';
 import BoardsCoverDrag from './look2/BoardsCoverDrag.svelte';
+import BoardsLibraryItem from './look2/BoardsLibraryItem.svelte';
+import BoardsLibrarySwitch from './look2/BoardsLibrarySwitch.svelte';
 import BoardsMergeNote from './look2/BoardsMergeNote.svelte';
 
 vi.mock('$app/navigation', async (original) => ({
@@ -423,6 +426,30 @@ describe('Boards in Frameleaf 2.0', () => {
     expect(onItems).toHaveBeenCalledOnce();
     endPhotoDrag();
     covers.remove();
+  });
+
+  it('keeps the keyboard where it was when a second try reads the choices', async () => {
+    const read = { collections: [], creators: [], allCreators: false, updating: false };
+    boardsLibrary.reset();
+    sdkMock.getPartners.mockResolvedValue([]);
+    sdkMock.getBoardsLibrary.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(read);
+    renderWithTooltips(BoardsLibrarySwitch, { target: { allCreators: true }, name: 'Creators' });
+    const again = await screen.findByRole('button', { name: 'frameleaf_boards2_library_unread' });
+    again.focus();
+    await fireEvent.click(again);
+    await waitFor(() => expect(screen.getByRole('switch')).toHaveFocus());
+    cleanup();
+
+    boardsLibrary.reset();
+    sdkMock.getBoardsLibrary.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(read);
+    renderWithTooltips(BoardsLibraryItem, { target: { allCreators: true }, name: 'Creators' });
+    const item = await screen.findByRole('menuitem', { name: /frameleaf_boards2_library_unread/ });
+    item.focus();
+    await fireEvent.click(item);
+    await waitFor(() => expect(item).toHaveAttribute('role', 'menuitemcheckbox'));
+    expect(item).toHaveFocus();
+    expect(item).not.toHaveAttribute('data-keep-open');
+    boardsLibrary.reset();
   });
 
   it('says how many dropped items were there already', async () => {

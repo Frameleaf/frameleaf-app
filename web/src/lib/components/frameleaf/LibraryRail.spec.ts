@@ -877,6 +877,23 @@ describe('LibraryRail in Boards', () => {
       expect(await screen.findByRole('menuitem', { name: /Rename/ })).toBeInTheDocument();
     });
 
+    it('says so when a deleted smart collection could not be put back', async () => {
+      const warned = vi.spyOn(toastManager, 'warning').mockReturnValue(undefined as never);
+      const restored = vi.spyOn(savedSearchesStore, 'restore').mockResolvedValue(false);
+      const show = vi.spyOn(toastManager, 'show').mockReturnValue(undefined as never);
+      const removed = vi.spyOn(savedSearchesStore, 'remove').mockResolvedValue(true);
+      render(LibraryRail);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Actions for my films' }));
+      await fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      await waitFor(() => expect(show).toHaveBeenCalled());
+      const [toast] = show.mock.lastCall as unknown as [{ button: { onclick: () => unknown } }];
+      await toast.button.onclick();
+      await waitFor(() => expect(warned).toHaveBeenCalledExactlyOnceWith('That couldn’t be changed. Try again.'));
+      for (const spy of [warned, restored, removed, show]) {
+        spy.mockRestore();
+      }
+    });
+
     it('keeps Connected sites in the sidebar folded to icons', async () => {
       app.page.url = new URL('http://localhost/pro?area=creators');
       sidebarCollapsed.set(true);
