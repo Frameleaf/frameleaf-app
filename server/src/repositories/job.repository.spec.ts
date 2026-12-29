@@ -4,7 +4,7 @@ import { Kysely } from 'kysely';
 import type { JobItem } from 'src/types.js';
 import { JobName, JobStatus, QueueName } from 'src/enum.js';
 import { QUEUE_EXECUTION_CAPACITY, queueAdmission } from 'src/queue/admission.js';
-import { queueExecution } from 'src/queue/context.js';
+import { ReadAgainError, queueExecution } from 'src/queue/context.js';
 import { onJobSettled } from 'src/queue/settled.js';
 import { QUEUE_TIMING, QueueClaim, QueueExecution } from 'src/queue/types.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
@@ -822,6 +822,37 @@ describe(JobRepository.name, () => {
     },
   );
 
+  it('reads a changed photo again, but not once the worker stops during the pause before it', async () => {
+    vi.spyOn(attemptEvidence, 'recordStoppedAttempt').mockResolvedValue(undefined);
+    const claim = {
+      ...context().claim,
+      name: JobName.AssetExtractMetadata,
+      queue: QueueName.MetadataExtraction,
+      attempt: 1,
+      data: { id: 'asset' },
+      startedAt: new Date(),
+      safeToRetry: true,
+    };
+    const run = (sut['eventRepository'].emit = vi.fn().mockResolvedValue(undefined));
+    sut['store'].fail = vi.fn().mockResolvedValue(true);
+    const complete = (sut['store'].complete = vi.fn().mockRejectedValueOnce(new ReadAgainError('changed')));
+    complete.mockResolvedValue(true);
+    await sut['execute'](claim, new AbortController());
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(sut['store'].fail).not.toHaveBeenCalled();
+
+    run.mockClear();
+    const worker = new AbortController();
+    complete.mockImplementationOnce(() => {
+      // the pause has begun by the time this runs
+      setTimeout(() => worker.abort(new Error('Worker stopped')), 20);
+      return Promise.reject(new ReadAgainError('changed'));
+    });
+    await sut['execute'](claim, worker);
+    expect(run).toHaveBeenCalledOnce();
+    expect(sut['store'].fail).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['Prepared output source changed', 'prepared_output_source_changed'],
     ['Thumbnail source changed before publication', 'thumbnail_source_changed'],
@@ -829,6 +860,7 @@ describe(JobRepository.name, () => {
     ['video_version_invalid_paths', 'video_version_invalid_paths'],
     ['Edit operation lost its claim before publication', 'edit_operation_claim_lost'],
     ['Publication lease expired before commit', 'publication_lease_expired'],
+    ['The details of this photo or its source changed before publication', 'photo_changed_during_scan'],
     ['private-fixture-value', 'other_error'],
     ['Prepared output source changed: private-fixture-value', 'other_error'],
     ['toString', 'other_error'],
