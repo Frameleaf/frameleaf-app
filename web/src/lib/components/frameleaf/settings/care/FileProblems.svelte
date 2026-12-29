@@ -297,7 +297,7 @@
   <div class="tabbed">
     <Section title={$t(SECTION[tab].title)} description={$t(SECTION[tab].description)}>
       {#snippet action()}
-        <div data-filter>
+        <div class="contents" data-filter>
           <SegmentedControl label={$t('frameleaf_files_show')} options={tabs} bind:value={tab} />
         </div>
       {/snippet}
