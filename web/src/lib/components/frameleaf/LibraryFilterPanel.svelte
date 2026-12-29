@@ -10,7 +10,6 @@
    * over the photos from the end edge rather than squeezing them.
    */
   import FilterPanel from '$lib/components/frameleaf/FilterPanel.svelte';
-  import SearchSaveDialog from '$lib/components/frameleaf/SearchSaveDialog.svelte';
   import type { DiscoveryFilterSection, DiscoveryQuery } from '$lib/components/discovery/query';
   import { look } from '$lib/frameleaf/look.svelte';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
@@ -285,7 +284,10 @@
 </div>
 
 {#if saving}
-  <SearchSaveDialog bind:open={saving} query={countQuery} defaultName={scopeLabel} {count} {results} />
+  <!-- Only when saving: every photo page loads this panel up front. -->
+  {#await import('$lib/components/frameleaf/SearchSaveDialog.svelte') then { default: SearchSaveDialog }}
+    <SearchSaveDialog bind:open={saving} query={countQuery} defaultName={scopeLabel} {count} {results} />
+  {/await}
 {/if}
 
 <style>
