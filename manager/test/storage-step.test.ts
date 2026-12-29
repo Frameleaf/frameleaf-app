@@ -14,6 +14,7 @@ import type { Docker } from '../src/docker.js';
 import type { Releases, VerifiedRelease } from '../src/releases.js';
 import type { Backups } from '../src/backups.js';
 import type { PostgresStorage } from '../src/postgres-storage.js';
+import { offlineProbes } from './probes.js';
 
 const GB = 1024 ** 3;
 const drive = (path: string, speed: Drive['speed'], free: number, extra: Partial<Drive> = {}): Drive => ({
@@ -62,6 +63,7 @@ async function fixture(report?: (root: string) => DriveReport) {
   } as unknown as PostgresStorage;
   const backups = { relocate: async () => undefined } as unknown as Backups;
   const operations = new Operations(store, docker, releases, backups, [root], storage);
+  operations.probes = offlineProbes();
   if (report) operations.driveReport = async () => report(root);
   const input = ReviewInput.parse({
     kind: 'install',
