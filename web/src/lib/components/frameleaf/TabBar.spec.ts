@@ -1,4 +1,4 @@
-import { LookDesign } from '@frameleaf/sdk';
+import { LibraryScope, LookDesign } from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { look } from '$lib/frameleaf/look.svelte';
@@ -12,7 +12,7 @@ import en from '../../../../../i18n/en.json';
 import TabBar from './TabBar.svelte';
 
 const app = vi.hoisted(() => ({
-  page: { url: new URL('http://localhost/photos'), params: {} },
+  page: { url: new URL('http://localhost/photos'), params: {}, data: {} as object },
   flags: { search: true },
   media: { isFullSidebar: false, maxMd: true, pointerCoarse: true, reducedMotion: false },
 }));
@@ -67,6 +67,23 @@ describe('TabBar', () => {
 
     expect(screen.getByRole('link', { name: 'Albums' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Library' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('lights no tab in an open Boards collection in 2.0, as Boards is none of them (FL-2493)', async () => {
+    const lit = () => {
+      const { container, unmount } = render(TabBar, { theme: 'dark' });
+      const count = container.querySelectorAll('[aria-current]').length;
+      unmount();
+      return count;
+    };
+    app.page.data = { album: { libraryScope: LibraryScope.Design } };
+    at('/albums/brand');
+    const today = lit();
+    await look.set({ design: LookDesign.V2 });
+    expect([today, lit()]).toEqual([1, 0]);
+    app.page.data = {};
+    expect(lit()).toBe(1);
+    await look.set({ design: LookDesign.Classic });
   });
 
   it('stays on Trash in the 2.0 look only, and on no other settings page', async () => {

@@ -181,6 +181,33 @@ describe('showing Boards collections and creators in the Library', () => {
     expect(await scope(one)).toBe(Design);
   });
 
+  it('puts back exactly what was there when hiding is undone, for a collection, a creator and every creator', async () => {
+    const { sut, user, shelf, item, creator, from, settle, scope, setOwn } = await setup();
+    const album = await shelf();
+    const mara = await creator();
+    const targets = [
+      (shown: boolean, undo?: string) => sut.chooseCollection(user.id, album, shown, undo),
+      (shown: boolean, undo?: string) => sut.chooseCreator(user.id, mara, shown, undo),
+      (shown: boolean, undo?: string) => sut.chooseCreator(user.id, ALL_CREATORS, shown, undo),
+    ];
+    for (const choose of targets) {
+      const [stays, takenOut] = [await item([album]), await item([album])];
+      for (const id of [stays, takenOut]) await from(mara, id);
+      const { collections, creators } = await choose(true);
+      await settle();
+      await setOwn(takenOut, Design);
+      const { changedAt } = await choose(false);
+      await settle();
+      expect([await scope(stays), await scope(takenOut)]).toEqual([Design, Design]);
+
+      expect(await choose(true, changedAt)).toMatchObject({ collections, creators });
+      await settle();
+      expect([await scope(stays), await scope(takenOut)]).toEqual([Both, Design]);
+      await choose(false);
+      await settle();
+    }
+  });
+
   it('brings an item back that was taken out when the collection inside is chosen again', async () => {
     const { shelf, item, show, scope, setOwn } = await setup();
     const top = await shelf();
@@ -507,6 +534,12 @@ describe('the pictures of a cover', () => {
     expect(pictures).toEqual(new Map([[top, [newest, middle, oldest]]]));
     expect((await albums.getNewestPictureIds([top], 2)).get(top)).toEqual([newest, middle]);
     expect(await albums.getNewestPictureIds([], 4)).toEqual(new Map());
+    const coversOf = async (cover: string) => (await albums.getNewestPictureIds([top], 3, undefined, [cover])).get(top);
+    expect(await coversOf(oldest)).toEqual([oldest, newest, middle]);
+    // One from a collection inside it, and one that may not be shown.
+    const deeper = await item([]);
+    expect(await coversOf(deeper)).toEqual([deeper, newest, middle]);
+    expect(await coversOf(sensitive)).toEqual([newest, middle, oldest]);
   });
 
   it("leaves out what the viewer's own rules hide, also in somebody else's photo", async () => {

@@ -123,6 +123,19 @@ class SavedSearchesStore {
     return this.#write((list) => list.map((item) => (item.name === name ? { ...item, pinned } : item)));
   }
 
+  /** Gives one another name, in its place and still pinned. */
+  rename(name: string, next: string) {
+    return this.#write((list) => list.map((item) => (item.name === name ? { ...item, name: next } : item)));
+  }
+
+  /** Puts a deleted one back where it was. */
+  restore(entry: SavedSearch, index: number) {
+    return this.#write((list) => {
+      const others = removeSavedSearch(list, entry.name);
+      return [...others.slice(0, index), entry, ...others.slice(index)];
+    });
+  }
+
   remove(name: string) {
     return this.#write((list) => removeSavedSearch(list, name));
   }

@@ -26,13 +26,13 @@ import { mdiImageOutline, mdiUpload } from '@mdi/js';
 import type { MessageFormatter } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import type { AlbumDetailsDraft } from '$lib/frameleaf/album-directory';
+import { getWords } from '$lib/frameleaf/collection-words';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { Route } from '$lib/route';
 import { downloadArchive } from '$lib/utils/asset-utils';
 import { openFileUploadDialog } from '$lib/utils/file-uploader';
 import { handleError } from '$lib/utils/handle-error';
-import { getFormatter } from '$lib/utils/i18n';
 
 const LOCAL_LEAVE_TTL_MS = 60_000;
 const recentSelfLeaves = new Map<string, number>();
@@ -65,7 +65,7 @@ const captureAuthAuthority = (): AuthAuthoritySnapshot => {
   };
 };
 
-const showSingleAlbumAddToast = (
+export const showSingleAlbumAddToast = (
   $t: MessageFormatter,
   albumId: string,
   totalCount: number,
@@ -137,7 +137,7 @@ const showMultiAlbumAddToast = (
 };
 
 const updateAlbumCover = async (album: AlbumResponseDto, assetId: string) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     const updated = await updateAlbumInfo({
@@ -184,7 +184,7 @@ export const addAssetsToAlbums = async (
   { notify }: { notify: boolean },
 ): Promise<boolean> => {
   const authority = captureAuthAuthority();
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   // Confirm locked-album authorization before adding when triggered interactively.
   if (notify && authority.ownerId && !authority.isSharedLink) {
@@ -247,7 +247,7 @@ export const handleUpdateUserAlbumRole = async ({
   role: AlbumUserRole;
   includeSubAlbums?: boolean;
 }) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     await updateAlbumUser({
@@ -262,7 +262,7 @@ export const handleUpdateUserAlbumRole = async ({
 };
 
 export const handleAddUsersToAlbum = async (album: AlbumResponseDto, users: UserResponseDto[]) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     await addUsersToAlbum({
@@ -282,7 +282,7 @@ export const handleInviteAlbumUsers = async (
   albumUsers: AlbumUserCreateDto[],
   options?: { includeSubAlbums?: boolean },
 ): Promise<boolean> => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     await addUsersToAlbum({
@@ -305,7 +305,7 @@ export const handleRemoveUserFromAlbum = async (
   album: AlbumResponseDto,
   albumUser: UserResponseDto,
 ): Promise<boolean> => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     await removeUserFromAlbum({ id: album.id, userId: albumUser.id });
@@ -325,7 +325,7 @@ export const leftLocally = (albumId: string, now = Date.now()): boolean => {
 
 /** Leave an album, collection, or shared space as the current user. */
 export const handleLeaveAlbum = async (album: AlbumResponseDto): Promise<boolean> => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   recentSelfLeaves.set(album.id, Date.now());
   try {
@@ -345,7 +345,7 @@ export const handleUpdateAlbumInfo = async (
   dto: UpdateAlbumDto,
   options?: { message?: string },
 ): Promise<AlbumResponseDto | undefined> => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     const updated = await updateAlbumInfo({ id, updateAlbumDto: dto });
@@ -360,7 +360,7 @@ export const handleUpdateAlbumInfo = async (
 };
 
 export const handleUpdateAlbum = async ({ id }: { id: string }, dto: UpdateAlbumDto) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     const updated = await updateAlbumInfo({ id, updateAlbumDto: dto });
@@ -383,7 +383,7 @@ export const handleEditAlbumDetails = async (
   album: AlbumResponseDto,
   draft: AlbumDetailsDraft,
 ): Promise<AlbumResponseDto | undefined> => {
-  const $t = await getFormatter();
+  const $t = await getWords();
   const { parentId, ...metadata } = draft;
 
   let persisted: AlbumResponseDto;
@@ -420,7 +420,7 @@ export const isStaleDirectoryError = (error: unknown): boolean =>
 
 /** Move an album into or out of a collection, returning `'stale'` on 409 conflict. */
 export const handleMoveAlbumToCollection = async (album: AlbumResponseDto, collectionId: string | null) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     const moved = await moveAlbumToCollection({
@@ -439,7 +439,7 @@ export const handleMoveAlbumToCollection = async (album: AlbumResponseDto, colle
 
 /** Persist custom album ordering within a parent group, returning `'stale'` on 409 conflict. */
 export const handleSetAlbumOrder = async (parentId: string | null, albumIds: string[]) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     await setAlbumOrder({ albumOrderDto: { parentId, albumIds, hierarchy: true } });
@@ -455,7 +455,7 @@ export const handleSetAlbumOrder = async (parentId: string | null, albumIds: str
 
 /** Create a new album, collection, or shared space entry. */
 export const handleCreateAlbumEntry = async (dto: CreateAlbumDto) => {
-  const $t = await getFormatter();
+  const $t = await getWords();
 
   try {
     const created = await createAlbum({ createAlbumDto: dto });
@@ -468,7 +468,7 @@ export const handleCreateAlbumEntry = async (dto: CreateAlbumDto) => {
 
 /** Delete an album, collection, or shared space after caller confirmation. */
 export const handleDeleteAlbum = async (album: AlbumResponseDto, options?: { notify?: boolean }): Promise<boolean> => {
-  const $t = await getFormatter();
+  const $t = await getWords();
   const notify = options?.notify ?? true;
 
   try {

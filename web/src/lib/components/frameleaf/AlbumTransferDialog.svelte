@@ -14,7 +14,7 @@
     type UserAvatarColor,
   } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   /**
    * FL-846 "Transfer ownership…" (prototype `TransferAlbumDialog`, AlbumMoveTransfer.jsx): the owner

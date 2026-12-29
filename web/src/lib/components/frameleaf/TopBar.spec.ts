@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import ConfirmDialog from '$lib/components/frameleaf/ConfirmDialog.svelte';
+import { boards2 } from '$lib/frameleaf/boards2.svelte';
 import {
   sessionAccess,
   setSessionLockPending,
@@ -71,6 +72,19 @@ it('loads the notifications panel when the bell is first pressed (FL-2116)', asy
   await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true));
   await fireEvent.click(bell);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('says that uploads from a collection the person may only look at go to their own Boards (FL-2493)', async () => {
+  sdkMock.getAuthStatus.mockResolvedValue(authStatus(false) as never);
+  sdkMock.getAlbumRail.mockResolvedValue({ albums: [] } as never);
+  const viewOnly = { id: 'frameleaf_boards2_library_view_only', values: { name: 'Theirs' } };
+  const parts = vi
+    .spyOn(boards2, 'parts', 'get')
+    .mockReturnValue({ viewOnly: () => viewOnly, wordOf: () => {} } as never);
+  render(TopBarTestHarness, { onUploadClick: vi.fn() });
+  await fireEvent.click(screen.getByRole('button', { name: en.upload }));
+  expect(await screen.findByText('You can only view “Theirs”, so uploads go to your own Boards.')).toBeInTheDocument();
+  parts.mockRestore();
 });
 
 describe('TopBar session privacy', () => {

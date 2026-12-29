@@ -17,6 +17,8 @@
   } from '$lib/components/discovery/query';
   import { fromSavedSearch } from '$lib/frameleaf/search-palette';
   import { eagleImportUi, eaglePercent } from '$lib/frameleaf/eagle/eagle-import-status.svelte';
+  import { t as words } from '$lib/frameleaf/boards-words';
+  import { boards2 } from '$lib/frameleaf/boards2.svelte';
   import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
   import {
     creatorPlatform,
@@ -95,7 +97,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import { dropZone, planKeyMove, planRailMove, type RailDrop, type RailMove } from '$lib/frameleaf/rail-moves';
   import { canEdit, isOwner } from '$lib/frameleaf/album-directory';
-  import { endPhotoDrag, heldPhotos, holdsPhotos } from '$lib/frameleaf/photo-drag';
+  import { endPhotoDrag, heldFiler, heldPhotos, holdsPhotos } from '$lib/frameleaf/photo-drag';
   import { look } from '$lib/frameleaf/look.svelte';
   import { toastUndo } from '$lib/frameleaf/toast';
   import {
@@ -106,6 +108,7 @@
     LibraryScope,
     LibraryViewScope,
     type LookFeature,
+    type MediaCreatorResponseDto,
     getAlbumInfo,
     setAlbumOrder,
     type AlbumResponseDto,
@@ -125,6 +128,7 @@
     mdiChevronUp,
     mdiClose,
     mdiFilterVariant,
+    mdiFormatFont,
     mdiHelpCircleOutline,
     mdiHomeOutline,
     mdiImageOutline,
@@ -597,7 +601,7 @@
     ) {
       return;
     }
-    const id = event.target.closest<HTMLElement>('a[data-album-id]')?.dataset.albumId;
+    const id = event.target.closest<HTMLElement>('a[data-album-id], [data-board-cover]')?.dataset.albumId;
     return id ? albumRecords.find((record) => record.id === id) : undefined;
   };
   /** 2.0: pausing on a folded album while something is held opens it, to drop inside. */
@@ -622,7 +626,7 @@
   const refusesPhotos = (id: string) => refusing.has(id);
   /** 2.0 says why an album did not take the photos, where the classic look only refuses the drop. */
   const refusal = (album: RailAlbum) =>
-    $t(
+    $words(
       album.isSmart
         ? 'frameleaf_look_drop_smart'
         : album.kind === AlbumKind.Collection
@@ -661,7 +665,14 @@
     }
     event.preventDefault();
     void held
-      .then((assetIds) => assetIds.length > 0 && addAssetsToAlbums([album.id], assetIds, { notify: true }))
+      .then(async (ids) => {
+        const file = heldFiler(ids);
+        if (file) {
+          await file(ids, album.id);
+        } else if (ids.length > 0) {
+          await addAssetsToAlbums([album.id], ids, { notify: true });
+        }
+      })
       .then(() => refreshAlbums())
       .catch((error: unknown) => handleError(error, $t('errors.frameleaf_unable_to_load_albums')));
   };
@@ -1107,7 +1118,14 @@
   const boards = $derived(workspaceScope === LibraryViewScope.Design);
   /** The phone menu's current section (Boards here, also on a Boards collection). */
   const currentSection = $derived(currentPrimaryDestination(appPath(pathname), boards));
-  type BoardsItemId = 'all' | 'images' | 'videos' | 'links' | 'unfiled';
+  /** 2.0's Boards sidebar and menus (FL-2493), once they have loaded. */
+  const two = $derived(boards ? boards2.parts : undefined);
+  $effect(() => {
+    if (boards && look.isV2) {
+      void boards2.load();
+    }
+  });
+  type BoardsItemId = 'all' | 'images' | 'videos' | 'links' | 'fonts' | 'unfiled';
   /** The parameter Boards' Links view sets: the server's `kinds` on library item search. */
   const BOARDS_KINDS_PARAMETER = 'kinds';
   const boardsFilter = (filter: SearchFilter = {}): SearchFilter => ({
@@ -1155,6 +1173,15 @@
       kinds: [LibraryItemSearchKind.Bookmark],
     },
     {
+      // 2.0's Advanced view; the classic look has this in the Type menu.
+      id: 'fonts',
+      labelKey: 'frameleaf_boards_fonts',
+      icon: mdiFormatFont,
+      href: boardsHref({ type: { eq: AssetTypeEnum.Other } }),
+      filter: { type: { eq: AssetTypeEnum.Other } },
+      kinds: [LibraryItemSearchKind.Asset],
+    },
+    {
       id: 'unfiled',
       labelKey: 'frameleaf_pro_unfiled',
       icon: mdiInboxOutline,
@@ -1163,6 +1190,14 @@
     },
   ];
 
+  const boardsLinks = $derived(
+    two
+      ? BOARDS_ITEMS.filter(({ id }) => look.isAdvanced || id === 'all' || id === 'unfiled')
+      : BOARDS_ITEMS.filter(({ id }) => id !== 'fonts'),
+  );
+
+  /** How many items each collection holds: Everyday's covers say so instead. */
+  const treeCounts = $derived(boards && (!two || look.isAdvanced));
   const onBoardsPage = $derived(/^\/pro(?:\/|$)/.test(appPath(pathname)));
   /** Which of All items, Images, Videos, Links and Unfiled `/pro` is showing, if one. */
   const boardsCurrent = $derived.by((): BoardsItemId | undefined => {
@@ -1181,6 +1216,9 @@
     if (type === AssetTypeEnum.Video) {
       return 'videos';
     }
+    if (two && look.isAdvanced && type === AssetTypeEnum.Other) {
+      return 'fonts';
+    }
     if (filter.hasAlbums?.eq === false) {
       return 'unfiled';
     }
@@ -1197,7 +1235,7 @@
     const version = ++countsRequest;
     const current = authManager.captureSession();
     const results = await Promise.all(
-      BOARDS_ITEMS.map(async (item) => {
+      boardsLinks.map(async (item) => {
         try {
           const response = await searchLibraryItems({
             libraryItemSearchDto: {
@@ -1223,6 +1261,7 @@
   }, 1000);
   $effect(() => {
     if (boards) {
+      void boardsLinks;
       untrack(() => void refreshBoardsCounts());
     } else {
       countsRequest++;
@@ -1422,7 +1461,7 @@
         </small>
       {:else if !iconOnly && badge}
         <small class="fl-count">{badge}</small>
-      {:else if boards && typeof icon !== 'string' && !iconOnly}
+      {:else if treeCounts && typeof icon !== 'string' && !iconOnly}
         <small class="fl-count">{icon.itemCount}</small>
       {/if}
     </a>
@@ -1494,7 +1533,7 @@
           >
             <AlbumMark icon={node.icon} color={node.color} size="1.25em" class="fl-icon" />
             <span class="fl-label" title={node.name}>{node.name}</span>
-            {#if boards}<small class="fl-count">{node.itemCount}</small>{/if}
+            {#if treeCounts}<small class="fl-count">{node.itemCount}</small>{/if}
           </a>
         {/if}
       </div>
@@ -1610,7 +1649,7 @@
   {/if}
 {/snippet}
 
-{#snippet boardsList()}
+{#snippet boardsSheetHead()}
   <!-- Narrower screens: the drawer is the "Collections and filters" sheet, with its own close. -->
   <div class="fl-boards-sheet-head">
     <h2>{$t('frameleaf_boards_collections_and_filters')}</h2>
@@ -1618,6 +1657,9 @@
       <Icon icon={mdiClose} size="18" aria-hidden={true} />
     </button>
   </div>
+{/snippet}
+
+{#snippet boardsList()}
   <!-- Boards' two areas (prototype `AreaTabs`): Items is everything Boards had; Creators is FL-1448. -->
   {#if iconOnly}
     <nav class="fl-section" aria-label={$t('frameleaf_creators_areas')}>
@@ -1640,6 +1682,56 @@
   {:else}
     {@render boardsItems()}
   {/if}
+{/snippet}
+
+{#snippet creatorRow(creator: MediaCreatorResponseDto)}
+  {@const current = creatorsWhere.creator === creator.id}
+  <a
+    href={creatorsHref({ creator: creator.id })}
+    data-creator-menu={creator.id}
+    class="fl-link fl-creator"
+    class:fl-current={current}
+    aria-current={current ? 'page' : undefined}
+    title={creator.name}
+    aria-label={iconOnly ? creator.name : undefined}
+  >
+    <CreatorAvatar {creator} size={24} />
+    {#if !iconOnly}
+      <span class="fl-label">{creator.name}</span>
+      <PlatformMark platform={creatorPlatform(creator.provider, creator.url)} provider={creator.provider} size={13} />
+      {#if creatorState(creator) === 'attention'}
+        <span class="fl-creator-warn">
+          <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
+          <span class="sr-only">{$t('frameleaf_creators_needs_you')}</span>
+        </span>
+      {:else if creator.newCount > 0}
+        <small class="fl-count fl-creator-new">
+          <span aria-hidden="true">{creator.newCount}</span>
+          <span class="sr-only">{$t('frameleaf_creators_new_count', { values: { count: creator.newCount } })}</span>
+        </small>
+      {/if}
+    {/if}
+  </a>
+{/snippet}
+
+{#snippet connectedSites(label = $t('frameleaf_boards_media_connections'))}
+  <button
+    type="button"
+    class="fl-link"
+    title={iconOnly ? label : undefined}
+    aria-label={iconOnly ? label : undefined}
+    aria-haspopup="dialog"
+    disabled={creatorsStore.status !== 'ready'}
+    onclick={() => (creatorsStore.connectionsOpen = true)}
+  >
+    <Icon icon={mdiAccountKeyOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
+    {#if !iconOnly}
+      <span class="fl-label">{label}</span>
+      {#if creatorsStore.connected.length > 0}
+        <small class="fl-count">{creatorsStore.connected.length}</small>
+      {/if}
+    {/if}
+  </button>
 {/snippet}
 
 {#snippet creatorsList()}
@@ -1707,38 +1799,7 @@
     {/if}
     <nav class="fl-section" aria-label={name}>
       {#each group.creators as creator (creator.id)}
-        {@const current = creatorsWhere.creator === creator.id}
-        <a
-          href={creatorsHref({ creator: creator.id })}
-          class="fl-link fl-creator"
-          class:fl-current={current}
-          aria-current={current ? 'page' : undefined}
-          title={creator.name}
-          aria-label={iconOnly ? creator.name : undefined}
-        >
-          <CreatorAvatar {creator} size={24} />
-          {#if !iconOnly}
-            <span class="fl-label">{creator.name}</span>
-            <PlatformMark
-              platform={creatorPlatform(creator.provider, creator.url)}
-              provider={creator.provider}
-              size={13}
-            />
-            {#if creatorState(creator) === 'attention'}
-              <span class="fl-creator-warn">
-                <Icon icon={mdiAlertCircleOutline} size="16" aria-hidden={true} />
-                <span class="sr-only">{$t('frameleaf_creators_needs_you')}</span>
-              </span>
-            {:else if creator.newCount > 0}
-              <small class="fl-count fl-creator-new">
-                <span aria-hidden="true">{creator.newCount}</span>
-                <span class="sr-only"
-                  >{$t('frameleaf_creators_new_count', { values: { count: creator.newCount } })}</span
-                >
-              </small>
-            {/if}
-          {/if}
-        </a>
+        {@render creatorRow(creator)}
       {/each}
     </nav>
   {/each}
@@ -1746,7 +1807,7 @@
 
 {#snippet boardsItems()}
   <nav class="fl-section" aria-label={$t('frameleaf_boards_items')}>
-    {#each BOARDS_ITEMS as item (item.id)}
+    {#each boardsLinks as item (item.id)}
       {@const current = boardsCurrent === item.id}
       <a
         href={item.href}
@@ -1844,7 +1905,7 @@
     class:is-boards={boards}
     data-theme={appTheme}
   >
-    {#if !iconOnly && boards}
+    {#if !iconOnly && boards && !shell}
       <!-- Boards' rail title with its "Free" badge (prototype .pro-rail-title). -->
       <span class="fl-rail-title fl-rail-text fl-boards-title">
         <span aria-hidden="true">{$t('frameleaf_pro_title')}</span>
@@ -1880,6 +1941,34 @@
   </div>
 {/snippet}
 
+{#snippet eagleStatus(run: NonNullable<typeof eagleRunning>)}
+  {@const percent = eaglePercent(run)}
+  <button
+    type="button"
+    class="fl-link fl-eagle-status"
+    title={iconOnly ? $t('frameleaf_eagle_status_running') : undefined}
+    aria-label={iconOnly ? $t('frameleaf_eagle_status_running') : undefined}
+    aria-haspopup="dialog"
+    onclick={() => eagleImportUi.show()}
+  >
+    <Icon icon={mdiImport} size="1.25em" aria-hidden={true} class="fl-icon" />
+    {#if !iconOnly}
+      <span class="fl-label fl-eagle-label">
+        {$t('frameleaf_eagle_status_running')}
+        <span
+          class="fl-eagle-bar"
+          role="progressbar"
+          aria-label={$t('frameleaf_eagle_status_label')}
+          aria-valuenow={percent}
+          aria-valuemin={0}
+          aria-valuemax={100}><span style:width="{percent}%"></span></span
+        >
+      </span>
+      <small class="fl-count">{percent}%</small>
+    {/if}
+  </button>
+{/snippet}
+
 {#snippet railFooter()}
   <div
     class="frameleaf fl-rail-footer"
@@ -1906,7 +1995,12 @@
         </button>
       </div>
     {/if}
-    {#if creatorsArea}
+    {#if two}
+      <!-- 2.0 has Add from the web, Import and the extension in the page's Add menu, and Connected sites above, where
+        the sidebar is not folded to icons. -->
+      {#if eagleRunning}{@render eagleStatus(eagleRunning)}{/if}
+      {#if iconOnly && creatorsArea}{@render connectedSites()}{/if}
+    {:else if creatorsArea}
       <a
         href={creatorsHref()}
         class="fl-link"
@@ -1917,50 +2011,10 @@
         <Icon icon={mdiLinkVariantPlus} size="1.25em" aria-hidden={true} class="fl-icon" />
         {#if !iconOnly}<span class="fl-label">{$t('frameleaf_creators_add_from_web')}</span>{/if}
       </a>
-      <button
-        type="button"
-        class="fl-link"
-        title={iconOnly ? $t('frameleaf_boards_media_connections') : undefined}
-        aria-label={iconOnly ? $t('frameleaf_boards_media_connections') : undefined}
-        aria-haspopup="dialog"
-        disabled={creatorsStore.status !== 'ready'}
-        onclick={() => (creatorsStore.connectionsOpen = true)}
-      >
-        <Icon icon={mdiAccountKeyOutline} size="1.25em" aria-hidden={true} class="fl-icon" />
-        {#if !iconOnly}
-          <span class="fl-label">{$t('frameleaf_boards_media_connections')}</span>
-          {#if creatorsStore.connected.length > 0}
-            <small class="fl-count">{creatorsStore.connected.length}</small>
-          {/if}
-        {/if}
-      </button>
+      {@render connectedSites()}
     {:else if boards}
       {#if eagleRunning}
-        {@const percent = eaglePercent(eagleRunning)}
-        <button
-          type="button"
-          class="fl-link fl-eagle-status"
-          title={iconOnly ? $t('frameleaf_eagle_status_running') : undefined}
-          aria-label={iconOnly ? $t('frameleaf_eagle_status_running') : undefined}
-          aria-haspopup="dialog"
-          onclick={() => eagleImportUi.show()}
-        >
-          <Icon icon={mdiImport} size="1.25em" aria-hidden={true} class="fl-icon" />
-          {#if !iconOnly}
-            <span class="fl-label fl-eagle-label">
-              {$t('frameleaf_eagle_status_running')}
-              <span
-                class="fl-eagle-bar"
-                role="progressbar"
-                aria-label={$t('frameleaf_eagle_status_label')}
-                aria-valuenow={percent}
-                aria-valuemin={0}
-                aria-valuemax={100}><span style:width="{percent}%"></span></span
-              >
-            </span>
-            <small class="fl-count">{percent}%</small>
-          {/if}
-        </button>
+        {@render eagleStatus(eagleRunning)}
       {/if}
       <button
         type="button"
@@ -2014,11 +2068,12 @@
     {#if !iconOnly}
       <div class="fl-phone-sections" role="group" aria-label={$t('frameleaf_primary_navigation')}>
         {#if places}
-          {#each places.phone as destination (destination.id)}
+          <!-- Boards' own list starts with Boards, so it is not here a second time. -->
+          {#each places.phone.filter(({ id }) => !two || id !== 'boards') as destination (destination.id)}
             {@render destinationLink(destination)}
           {/each}
         {:else}
-          {#each phoneSections as section (section.id)}
+          {#each phoneSections.filter(({ id }) => !two || id !== 'pro') as section (section.id)}
             {@render railLink($t(section.labelKey), section.icon, section.href, currentSection === section.id, false)}
           {/each}
         {/if}
@@ -2029,7 +2084,27 @@
       </div>
     {/if}
     {#if boards}
-      {@render boardsList()}
+      {@render boardsSheetHead()}
+      {#if two && !iconOnly}
+        <two.BoardsRail
+          link={railLink}
+          branch={albumBranch}
+          {creatorRow}
+          connected={connectedSites}
+          items={boardsLinks}
+          counts={boardsCounts}
+          current={boardsCurrent}
+          roots={albumRoots}
+          topLevel={topLevelAttrs()}
+          {creatorsArea}
+          where={creatorsWhere}
+          groups={creatorGroups}
+          smart={smartCollections}
+          {smartCurrent}
+        />
+      {:else}
+        {@render boardsList()}
+      {/if}
     {:else}
       {#each listSections as section (section.id)}
         {#if section.labelKey && iconOnly}
@@ -2132,6 +2207,24 @@
 />
 
 {#if shell}<shell.RailPageMenu {iconOnly} />{/if}
+{#if two}
+  <two.BoardsCreatorMenu />
+  <two.BoardsSmartMenu />
+  <two.BoardsCoverDrag
+    bind:dragId
+    accepts={(id) => !!dragId && !!planRailMove(albumRecords, dragId, id, 'into', authManager.user.id)}
+    onMove={(id) => {
+      const moving = dragId;
+      dragId = null;
+      drop = null;
+      void (moving && applyMove(moving, planRailMove(albumRecords, moving, id, 'into', authManager.user.id)));
+    }}
+    takes={(id) => !refusesPhotos(id)}
+    onItemsOver={onRailDragOver}
+    onItemsOut={() => (photoDropId = null)}
+    onItems={onPhotoDrop}
+  />
+{/if}
 
 {#if extensionOpen}{#await import('$lib/components/frameleaf/BoardsExtensionDialog.svelte') then { default: BoardsExtensionDialog }}
     <BoardsExtensionDialog bind:open={extensionOpen} />

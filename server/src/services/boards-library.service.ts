@@ -54,8 +54,8 @@ export class BoardsLibraryService {
   async update(auth: AuthDto, dto: BoardsLibraryUpdateDto): Promise<BoardsLibraryResponseDto> {
     const ownerId = auth.user.id;
     const choices = dto.collectionId
-      ? await this.repository.chooseCollection(ownerId, dto.collectionId, dto.shown)
-      : await this.repository.chooseCreator(ownerId, dto.creatorId ?? ALL_CREATORS, dto.shown);
+      ? await this.repository.chooseCollection(ownerId, dto.collectionId, dto.shown, dto.undo)
+      : await this.repository.chooseCreator(ownerId, dto.creatorId ?? ALL_CREATORS, dto.shown, dto.undo);
     await this.applyBatch(ownerId, await this.repository.getPending(ownerId, BATCH));
     return this.map(ownerId, choices);
   }
@@ -150,6 +150,7 @@ export class BoardsLibraryService {
       collections: listed(choices.collections),
       creators: listed(choices.creators),
       allCreators: choices.creators[ALL_CREATORS]?.shown ?? false,
+      changedAt: choices.changedAt,
       updating: (await this.repository.getPending(ownerId, 1)).length > 0,
     };
   }

@@ -75,9 +75,23 @@
     onTrash?: (asset: TimelineAsset) => void;
     /** Set by the font viewer: the font's facts (null while they load). The viewer has its own close and download. */
     font?: AssetFontResponseDto | null;
+    /** Boards' menu asked to annotate this picture: its id, until `onAnnotating` says the viewer opens. */
+    annotate?: string | null;
+    onAnnotating?: () => void;
   };
 
-  let { asset, selectedCount = 0, onOpen, onClose, onChooseColor, boards = false, onTrash, font }: Props = $props();
+  let {
+    asset,
+    selectedCount = 0,
+    onOpen,
+    onClose,
+    onChooseColor,
+    boards = false,
+    onTrash,
+    font,
+    annotate = null,
+    onAnnotating,
+  }: Props = $props();
   const fontMode = $derived(font !== undefined);
   const weightAxis = $derived(font?.axes.find((axis) => axis.tag === 'wght'));
   /** The licence link a font file carries is shown only when it is a web address. */
@@ -248,6 +262,13 @@
     });
     annotations = next;
     return () => void releaseAnnotations(next);
+  });
+  // Boards' menu asked to annotate this picture: once its details are read, the viewer opens for that.
+  $effect(() => {
+    if (annotate && annotatedId && annotatedId === annotate) {
+      viewer = 'annotate';
+      onAnnotating?.();
+    }
   });
 
   const rate = async (next: number | null) => {

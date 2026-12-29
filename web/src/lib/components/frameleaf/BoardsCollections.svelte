@@ -23,7 +23,7 @@
   import { getAllAlbums, type AlbumResponseDto, type LibraryViewScope } from '@frameleaf/sdk';
   import { modalManager } from '@frameleaf/ui';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/boards-words';
 
   let {
     assetId,
