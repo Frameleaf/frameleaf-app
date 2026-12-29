@@ -52,9 +52,13 @@ export const load = (async ({ url }) => {
   const unread = new Set(assetIds.filter((id) => !readable.has(id)));
   if (handoff.projectId && stored && unread.size > 0) {
     const chosen = new Set(handoff.assetIds.map((id) => id.toLowerCase()));
-    for (const { id } of await getStudioProjectImports({ id: handoff.projectId }).catch(() => [])) {
-      if (!chosen.has(id.toLowerCase())) {
-        unread.delete(id.toLowerCase());
+    // Without the list none of them is known to be gone, so only what was chosen now is counted.
+    const own = await getStudioProjectImports({ id: handoff.projectId })
+      .then((files) => files.map(({ id }) => id.toLowerCase()))
+      .catch(() => [...unread]);
+    for (const id of own) {
+      if (!chosen.has(id)) {
+        unread.delete(id);
       }
     }
   }

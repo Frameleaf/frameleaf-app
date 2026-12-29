@@ -537,7 +537,10 @@
         // The dock spans the window at this width (PanelDock), so a drawer cannot be stepped around.
         stretched: typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches,
         hostBottom: host.getBoundingClientRect().bottom,
-        drawerWidth: drawer?.offsetWidth ?? 0,
+        // In Advanced it stands beside the tools, not at the edge.
+        drawerWidth: drawer
+          ? drawer.offsetWidth + (Number(getComputedStyle(drawer).insetInlineEnd.replace('px', '')) || 0)
+          : 0,
         // Layout sizes, not the painted box: the panel is scaled while it pops in.
         panelReach: panel && body ? body.offsetHeight - panel.offsetTop : 0,
         footTop: foot ? foot.getBoundingClientRect().top : null,
@@ -557,6 +560,8 @@
     const mutations = drawer && typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
     if (drawer) {
       mutations?.observe(drawer, { childList: true, subtree: true });
+      // Everyday and Advanced put it in different places.
+      mutations?.observe(document.documentElement, { attributeFilter: ['data-view'] });
     }
     return () => {
       observer?.disconnect();

@@ -128,6 +128,9 @@ export function spellAmerican(i18n: EngineI18n, on: boolean): void {
     }
   }
   if (on) return walk((i18n.getResourceBundle('en', 'translation') as object | undefined) ?? {}, '')
-  for (const [path, text] of british) put(path, text)
+  for (const [path, text] of british) {
+    // The page may have sent another text since.
+    if (i18n.getResource('en', 'translation', path) === american(text)) put(path, text)
+  }
   british.clear()
 }

@@ -1,0 +1,62 @@
+diff --git a/src/features/editor/components/properties-sidebar/index.test.tsx b/src/features/editor/components/properties-sidebar/index.test.tsx
+--- a/src/features/editor/components/properties-sidebar/index.test.tsx
++++ b/src/features/editor/components/properties-sidebar/index.test.tsx
+@@ -1,4 +1,4 @@
+-import { render, screen, waitFor } from '@testing-library/react'
++import { act, render, screen, waitFor } from '@testing-library/react'
+ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+ import {
+   useCompositionNavigationStore,
+@@ -127,6 +127,18 @@
+     expect(screen.queryByText('Canvas Panel')).not.toBeInTheDocument()
+   })
+ 
++  it('keeps the sound of the film waiting while a clip is selected (FL-2496)', () => {
++    resetStores([CLIP_A], [])
++    useEditorStore.setState({ workspace: 'audio' })
++    render(<PropertiesSidebar />)
++    const review = screen.getByText('Voice and Music open')
++
++    act(() => useSelectionStore.getState().selectItems([CLIP_A.id]))
++    expect(review).not.toBeVisible()
++    act(() => useSelectionStore.getState().clearSelection())
++    expect(review).toBeVisible()
++  })
++
+   it('identifies the active composition when Motion has no layer selection', () => {
+     resetStores([], [])
+     useEditorStore.setState({ workspace: 'motion' })
+diff --git a/src/features/editor/components/properties-sidebar/index.tsx b/src/features/editor/components/properties-sidebar/index.tsx
+--- a/src/features/editor/components/properties-sidebar/index.tsx
++++ b/src/features/editor/components/properties-sidebar/index.tsx
+@@ -408,19 +408,18 @@
+                       <LazyClipPanel />
+                     </Suspense>
+                   </div>
+-                  {!hasClipSelection && (
+-                    <div className="space-y-3">
+-                      {/* With nothing selected, the film's caption warnings stay reachable; the
+-                          panel hides itself when the film has no captions. */}
+-                      <CaptionQualityPanel />
+-                      {/* Audio is about the film's sound, so its tab opens on that, not the canvas.
+-                          It stays mounted, so a running sound review survives a look at another tab. */}
+-                      <div hidden={workspace !== 'audio'}>
+-                        <VoiceMusicPanel defaultOpen />
+-                      </div>
+-                      {workspace !== 'audio' && <CanvasPanel />}
++                  <div className="space-y-3" hidden={hasClipSelection}>
++                    {/* With nothing selected, the film's caption warnings stay reachable; the
++                        panel hides itself when the film has no captions. */}
++                    {!hasClipSelection && <CaptionQualityPanel />}
++                    {/* Audio is about the film's sound, so its tab opens on that, not the canvas.
++                        It stays mounted, so a sound review survives a look at another tab, and a
++                        clip that Color selects by itself. */}
++                    <div hidden={workspace !== 'audio'}>
++                      <VoiceMusicPanel defaultOpen />
+                     </div>
+-                  )}
++                    {!hasClipSelection && workspace !== 'audio' && <CanvasPanel />}
++                  </div>
+                 </>
+               )}
+             </div>

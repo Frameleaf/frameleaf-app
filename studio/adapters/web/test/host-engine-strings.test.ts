@@ -146,4 +146,16 @@ describe('FL-450 host-translated engine messages', () => {
     spellAmerican(i18n, false)
     expect(read()).toBe(before)
   })
+
+  it('FL-2496: a text the page changed meanwhile stays when the classic look is back', async () => {
+    await changeAppLanguage('en')
+    const key = 'timeline.track.lockedTrackRefused'
+    const was = i18n.getResource('en', 'translation', key) as string
+    i18n.addResource('en', 'translation', key, 'Match colour')
+    spellAmerican(i18n, true)
+    applyHostEngineStrings(i18n, { lockedTrackRefused: 'Another text' } as never)
+    spellAmerican(i18n, false)
+    expect(i18n.getResource('en', 'translation', key)).toBe('Another text')
+    i18n.addResource('en', 'translation', key, was)
+  })
 })

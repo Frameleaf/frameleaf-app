@@ -221,8 +221,11 @@
 }
 /* Advanced has its tools at the right edge, in every language: Review and Restore open beside them, not over them. */
 @media (min-width: 701px) {
-  :root[data-look='2'][data-view='advanced']:dir(ltr) .fl-studio-drawer {
-    inset-inline-end: 78px;
+  :root[data-look='2'][data-view='advanced']:dir(ltr) .fl-studio-body {
+    --fl-studio-drawer-offset: 78px;
+  }
+  :root[data-look='2'] .fl-studio-drawer {
+    inset-inline-end: var(--fl-studio-drawer-offset, 0);
   }
 }
 /* The names in Restore are written like every other name in 2.0. */
@@ -241,7 +244,11 @@
 /* A tablet held upright: the project's name keeps its room, and the buttons beside it their icons. */
 @media (max-width: 1000px) {
   :root[data-look='2'] .fl-studio-header :is(.fl-studio-label, button:not(.primary) .fl-studio-word) {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   :root[data-look='2'] .fl-studio-header:has(.fl-studio-job) {
     .fl2-switch {

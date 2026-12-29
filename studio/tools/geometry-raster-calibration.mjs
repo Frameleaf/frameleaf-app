@@ -420,7 +420,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '0295f47343b2ef26c48930ce9521f94a4cc79df5325796ef65f36279dc4d953c' ||
           // another layout of the editor leaves the classic timeline and media heights alone; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab')),
+            'cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab' ||
+          // FL-2496: a sound review started with nothing selected waits while a clip is selected; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a')),
     'SOURCE_BROWSER',
   )
   check(

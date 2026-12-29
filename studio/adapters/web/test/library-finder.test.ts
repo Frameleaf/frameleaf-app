@@ -299,6 +299,22 @@ describe('FL-636 adopting a library result', () => {
     }
   })
 
+  it('brings nothing in when the answer comes after it gave up', async () => {
+    vi.useFakeTimers()
+    try {
+      let answer: (assets: StudioAssetRef[]) => void = () => {}
+      host.addLibraryAssets.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      const refused = expect(createAdopter(host as unknown as LibraryFinderHost)(BEACH)).rejects.toThrow('LIBRARY_ADOPT_TIMEOUT')
+      await vi.advanceTimersByTimeAsync(LIBRARY_ADOPT_TIMEOUT_MS)
+      await refused
+      answer([BEACH])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(host.seed).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('fails when the host no longer offers the item, and asks again next time', async () => {
     host.addLibraryAssets.mockResolvedValueOnce([])
     const adopt = createAdopter(host as unknown as LibraryFinderHost)
