@@ -1,5 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { AssetController } from 'src/controllers/asset.controller.js';
+import { MetadataKey } from 'src/enum.js';
 
 /**
  * FL-2490: the owner's private note lives in a table of its own, so that nothing can hand it on by selecting an item.
@@ -30,5 +32,20 @@ describe('private notes', () => {
 
   it('leave the repository only through the owner’s own routes', () => {
     expect(naming(/\.getNote\(/)).toEqual(['controllers/asset.controller.ts', 'services/asset.service.ts']);
+    // the other read that hands it on: the details of an item for its owner's backup
+    expect(naming(/\.getAssetDetails\(/)).toEqual([
+      'services/buddy-backup-capture.service.ts',
+      'services/buddy-backup-restore.service.ts',
+      'services/cloud-backup-run.ts',
+      'services/cloud-backup.service.ts',
+      'utils/cloud-backup-owner-restore.ts',
+    ]);
+  });
+
+  it('are for a signed-in person: no API key or connected app reaches them', () => {
+    for (const handler of ['getAssetNote', 'updateAssetNote'] as const) {
+      const options = Reflect.getMetadata(MetadataKey.AuthRoute, AssetController.prototype[handler]);
+      expect(options).toMatchObject({ sessionOnly: true });
+    }
   });
 });

@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "วันที่ สถานที่ และรายละเอียดกล้อง",
   "frameleaf_work_migration": "กำลังย้ายไฟล์",
   "frameleaf_work_migration_does": "ย้ายไฟล์แสดงตัวอย่างไปยังตำแหน่งที่ถูกต้องหลังการอัปเดต",
+  "frameleaf_work_note_full": "โน้ตนี้เต็มแล้ว ย่อให้สั้นลงเพื่อเพิ่มข้อความ",
+  "frameleaf_work_note_private": "มีเพียงคุณเท่านั้นที่อ่านข้อความนี้ได้",
   "frameleaf_work_notifications": "กำลังส่งการแจ้งเตือน",
   "frameleaf_work_notifications_does": "อีเมลและการแจ้งเตือน",
   "frameleaf_work_nsfw_detection": "กำลังแนะนำรูปภาพส่วนตัว",

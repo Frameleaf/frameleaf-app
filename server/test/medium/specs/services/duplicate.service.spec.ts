@@ -1,7 +1,7 @@
 import { Kysely, sql } from 'kysely';
 import { AssetDevelopRevisionStatus } from 'src/dtos/asset-develop.dto.js';
 import { BulkIdErrorReason, BulkIdResponseDto } from 'src/dtos/asset-ids.response.dto.js';
-import { AssetStatus, AssetType, AssetVisibility } from 'src/enum.js';
+import { AssetStatus, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetDevelopRepository } from 'src/repositories/asset-develop.repository.js';
@@ -775,6 +775,47 @@ describe(DuplicateService.name, () => {
           .where('assetId', 'in', [first.id, second.id])
           .execute();
         expect(locks).toEqual([{ assetId: first.id }]);
+      });
+
+      it('counts a copy hidden by a person marked Locked as Locked, whoever asks (FL-2490)', async () => {
+        const { sut, ctx } = createDuplicateHarness();
+        const { user } = await ctx.newUser();
+        const duplicateId = factory.uuid();
+        const entry = { ownerId: user.id, duplicateId };
+        const [first, second, hidden] = [
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, entry),
+          await seedDuplicateEntry(ctx, entry),
+        ];
+        const { person } = await ctx.newPerson({ ownerId: user.id });
+        const personIds = [person.personGroupId!];
+        await ctx.newAssetFace({ assetId: hidden.id, personGroupId: person.personGroupId });
+        await ctx.database
+          .insertInto('user_metadata')
+          .values({
+            userId: user.id,
+            key: UserMetadataKey.Preferences,
+            value: { privacy: { suppression: { tagIds: [], personIds, petIds: [], scope: 'owned' } } },
+          } as never)
+          .execute();
+        const assets = ctx.get(AssetRepository);
+        await assets.setNote(hidden.id, 'Ask Nora');
+        // as the background job asks: the PIN's rights, and no word of the owner's rules
+        const auth = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
+        const resolve = (keepAssetIds: string[], trashAssetIds: string[]) =>
+          sut.resolve(auth, { groups: [{ duplicateId, keepAssetIds, trashAssetIds }] });
+
+        await expect(resolve([first.id, second.id], [hidden.id])).resolves.toEqual([
+          expect.objectContaining({ success: false, errorMessage: expect.stringContaining('private note') }),
+        ]);
+        await expect(assets.getNote(first.id)).resolves.toBe('');
+
+        // the one kept copy has not that person in it: it is locked before it takes the note
+        assertGroupResolved(await resolve([first.id], [second.id, hidden.id]), duplicateId);
+        await expect(assets.getNote(first.id)).resolves.toBe('Ask Nora');
+        await expect(
+          ctx.database.selectFrom('asset_lock').select('assetId').where('assetId', '=', first.id).execute(),
+        ).resolves.toHaveLength(1);
       });
 
       it('copies coordinates onto the keeper when no conflicting location exists', async () => {

@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "Tanggal, tempat, dan detail kamera.",
   "frameleaf_work_migration": "Memindahkan file",
   "frameleaf_work_migration_does": "Memindahkan pratinjau ke lokasi yang semestinya setelah pembaruan.",
+  "frameleaf_work_note_full": "Catatan ini sudah penuh. Persingkat untuk menambahkan lagi.",
+  "frameleaf_work_note_private": "Hanya Anda yang dapat membaca ini",
   "frameleaf_work_notifications": "Mengirim notifikasi",
   "frameleaf_work_notifications_does": "Email dan peringatan.",
   "frameleaf_work_nsfw_detection": "Menyarankan foto pribadi",

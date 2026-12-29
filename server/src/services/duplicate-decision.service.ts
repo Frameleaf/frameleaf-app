@@ -45,6 +45,7 @@ import {
   parseDuplicateGroups,
   reviewKindOf,
 } from 'src/utils/duplicate-review.js';
+import { LOCKED_NOTE_REASON_KEY } from 'src/utils/duplicate.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { isActiveMediaOperation } from 'src/utils/media-operation.js';
 
@@ -118,7 +119,7 @@ export const DuplicateDecisionReason = {
   /** The decision is already undone, or another undo is working on it. */
   Undone: 'frameleaf_bulk_reason_group_undone',
   /** A Locked copy's private note could go to no copy that stays. */
-  LockedNote: 'frameleaf_bulk_reason_group_locked_note',
+  LockedNote: LOCKED_NOTE_REASON_KEY,
   NotOwner: 'frameleaf_bulk_reason_not_owner',
   NoPermission: 'frameleaf_bulk_reason_no_permission',
   NotFound: 'frameleaf_bulk_reason_not_found',
@@ -947,6 +948,9 @@ export class DuplicateDecisionService {
       ) {
         update.latitude = was.latitude;
         update.longitude = was.longitude;
+      }
+      if (left.note && was.note?.hash !== left.note.hash) {
+        await this.repository.restoreNote(id, was.note ?? null, left.note);
       }
       if (Object.keys(update).length > 0) {
         await this.assets.updateAll(auth, { ids: [id], ...update } as AssetBulkUpdateDto);

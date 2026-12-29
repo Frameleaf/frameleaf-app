@@ -212,9 +212,6 @@
       margin-block: 0;
     }
   }
-  .fl-info:has(+ .note) {
-    padding-block-end: 0;
-  }
   .part h3 {
     font-size: var(--fl-font-callout);
     font-weight: 550;

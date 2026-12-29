@@ -54,13 +54,15 @@ If an external library volume is mounted `:ro`, Frameleaf cannot persist edits t
 In the Frameleaf 2.0 look, choose **Advanced**, open the **Work** layout and select a photo or video: **Note** at the end of **Info** holds a note that only you can read. It saves as you type. Someone you share the photo with, a partner, an album member or a person with a link never receives it, and neither does another account's search or the assistant.
 
 - **Never in a file.** A note is not written into the photo or its `.xmp` file, and is not in a downloaded archive or a phone's library, so it can't leave with a photo you hand on.
-- **Locked.** The note of a Locked item can be read only while Locked is open.
-- **Duplicates.** When you resolve duplicates, the notes of the copies you put in the trash are added below the note of each copy you keep. A copy you take back from the trash still has its own. If a copy you put in the trash is Locked and has a note, keep that copy too, or keep only one copy: a Locked note never moves to a photo that opens without the PIN.
+- **Locked.** The note of a Locked item can be read only while Locked is open. An item hidden by a person, pet or tag you marked Locked counts as Locked here too.
+- **Two windows.** When a note was changed in another window, or by resolving duplicates, while you were typing, both texts are kept in the note.
+- **Length.** You can type up to 20,000 characters. Notes merged from duplicates can be longer: shorten such a note before you add to it.
+- **Duplicates.** When you resolve duplicates, the notes of the copies you put in the trash are added below the note of each copy you keep. A copy you take back from the trash still has its own. If a copy you put in the trash is Locked and has a note, keep that copy too, or keep only one copy: a Locked note never moves to a photo that opens without the PIN. If you keep only one copy, that copy becomes Locked. Undoing the decision takes the added notes off again, unless you changed the note since.
 - **Versions and stacks.** Edited versions of a photo share its note. Photos in a stack each have their own.
 - **Trash.** A note stays with an item in the trash, and is deleted for good with it.
-- **Backup.** Database backups, Cloud Backup and Buddy Backup include notes. Bringing back a backup from before a note was written leaves the note as it is.
+- **Backup.** Database backups, Cloud Backup and Buddy Backup include notes. Bringing back a backup from before a note was written leaves the note as it is. The note of an item that was Locked comes back only to an item that is Locked.
 
-Apps use `GET` and `PUT /assets/{id}/note`. An API key needs `asset.read` to read notes and `asset.update` to write them.
+Only you, signed in, can read or write a note. The API has `GET` and `PUT /assets/{id}/note` for apps you sign in to with your account; an API key or a connected app is refused, whatever its permissions.
 
 ## Administrator sidecar jobs
 

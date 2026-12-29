@@ -114,6 +114,8 @@ describe('putting details back (FL-164)', () => {
     expect(detailChanges(EMPTY_DETAILS, noted, 'fill')).toEqual({ note: 'Ask Nora' });
     expect(detailChanges(own, noted, 'fill')).toEqual({});
     expect(detailChanges(own, noted, 'replace')).toEqual({ note: 'Ask Nora' });
+    const locked = { ...noted, visibility: 'locked' as const };
+    expect(detailChanges(EMPTY_DETAILS, locked, 'fill')).toEqual({ note: 'Ask Nora', noteLocked: true });
     expect(detailChanges(own, EMPTY_DETAILS, 'replace')).toEqual({});
   });
 

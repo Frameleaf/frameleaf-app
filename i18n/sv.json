@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "Datum, platser och kameradetaljer.",
   "frameleaf_work_migration": "Flyttar filer",
   "frameleaf_work_migration_does": "Flyttar förhandsvisningar dit de hör hemma efter en uppdatering.",
+  "frameleaf_work_note_full": "Den här anteckningen är full. Korta den för att lägga till mer.",
+  "frameleaf_work_note_private": "Bara du kan läsa detta",
   "frameleaf_work_notifications": "Skickar aviseringar",
   "frameleaf_work_notifications_does": "E-postmeddelanden och varningar.",
   "frameleaf_work_nsfw_detection": "Föreslår privata bilder",

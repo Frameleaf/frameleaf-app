@@ -33,7 +33,7 @@ import { AlbumOriginField } from 'src/repositories/partner-origin.repository.js'
 import { BaseService } from 'src/services/base.service.js';
 import { recordAlbumContents } from 'src/services/partner-copy.service.js';
 import { duplicateDisposalReasons, reviewKindOf } from 'src/utils/duplicate-review.js';
-import { type SuggestDuplicateOptions, suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
+import { LOCKED_NOTE_REASON, type SuggestDuplicateOptions, suggestDuplicateKeepAssetIds } from 'src/utils/duplicate.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { effectiveVisibilityOf } from 'src/utils/locked.js';
 import { isDuplicateDetectionEnabled } from 'src/utils/misc.js';
@@ -165,7 +165,7 @@ const hasLifecycleWork = (effects: JobOf<JobName.DuplicateResolutionLifecycle>):
   (effects.placed ?? []).length > 0;
 
 /** Why a merge that keeps several copies is refused (FL-2490); the review page has it in its own words. */
-export const LOCKED_NOTE_MESSAGE = 'A Locked copy has a private note. Keep that copy too, or keep only one copy';
+export const LOCKED_NOTE_MESSAGE = `${LOCKED_NOTE_REASON}. Keep that copy too, or keep only one copy`;
 
 @Injectable()
 export class DuplicateService extends BaseService {
@@ -589,9 +589,9 @@ export class DuplicateService extends BaseService {
       };
     }
 
-    // Whichever copies stay, a private note on one that goes is not lost with it. A single kept copy takes on the
-    // strictest visibility below, so it may have a Locked one's note; several stay as they are.
-    if (!(await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds, keepAssetIds.length === 1))) {
+    // Whichever copies stay, a private note on one that goes is not lost with it. Several stay as they are, so a note
+    // that needs the PIN may have nowhere to go; nothing has been changed yet then.
+    if (keepAssetIds.length > 1 && !(await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds))) {
       return {
         id: duplicateId,
         success: false,
@@ -614,6 +614,13 @@ export class DuplicateService extends BaseService {
 
     if (keepAssetIds.length === 1 && trashAssetIds.length > 0) {
       await this.mergeMetadataIntoKeeper(auth, existingGroup.assets, [...memberIds], keepAssetIds, lifecycleJob);
+      // The keeper is Locked by now when a copy was. A copy only hidden by a Locked rule may have left it open: then
+      // the keeper is locked, as for any other Locked copy, before it takes the note.
+      if (!(await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds))) {
+        await this.assetRepository.updateAll(keepAssetIds, { visibility: AssetVisibility.Locked });
+        lifecycleJob.lockedIds = keepAssetIds;
+        await this.assetRepository.carryNotes(trashAssetIds, keepAssetIds);
+      }
     } else if (keepAssetIds.length > 0) {
       await this.assetRepository.updateAll(keepAssetIds, { duplicateId: null });
     }

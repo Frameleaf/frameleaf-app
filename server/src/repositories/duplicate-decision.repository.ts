@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Insertable, Kysely, Selectable, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { AssetStatus, AssetVisibility, MediaOperationBulkAction, MediaOperationKind } from 'src/enum.js';
+import { AssetRepository, type NoteMark } from 'src/repositories/asset.repository.js';
 import { lockDuplicateOwner } from 'src/repositories/duplicate.repository.js';
 import { DB } from 'src/schema/index.js';
 import { DuplicateDecisionTable } from 'src/schema/tables/duplicate-decision.table.js';
@@ -47,6 +48,8 @@ export type DuplicateKeeperState = {
   visibility: AssetVisibility;
   rating: number | null;
   description: string;
+  /** FL-2490: never the note itself, only what recognises it. Absent without one, and in older decisions. */
+  note?: NoteMark;
   latitude: number | null;
   longitude: number | null;
   albumIds: string[];
@@ -244,10 +247,12 @@ export class DuplicateDecisionRepository {
       .where('asset.id', '=', anyUuid(assetIds))
       .execute();
 
+    const notes = await new AssetRepository(this.db).getNoteMarks(assetIds);
     return new Map(
       rows.map((row) => [
         row.id,
         {
+          ...(notes.has(row.id) && { note: notes.get(row.id) }),
           isFavorite: row.isFavorite,
           visibility: row.visibility,
           livePhotoVideoId: row.livePhotoVideoId,
@@ -260,6 +265,11 @@ export class DuplicateDecisionRepository {
         },
       ]),
     );
+  }
+
+  /** Take what a merge added off a kept photo's note, unless the note was changed since. */
+  restoreNote(...args: Parameters<AssetRepository['restoreNote']>): Promise<void> {
+    return new AssetRepository(this.db).restoreNote(...args);
   }
 
   /** Undo an added still reference only; the restored original must still protect its motion. */

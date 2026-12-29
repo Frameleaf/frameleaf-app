@@ -260,6 +260,8 @@ export const cloudBackupAssetDetailsSchema = z.object({
   description: z.string(),
   /** FL-2490: the owner's private note. Absent when there is none, and in older backups. */
   note: z.string().optional(),
+  /** The note needed the PIN: it comes back only to an item that needs the PIN too. */
+  noteLocked: z.boolean().optional(),
   dateTimeOriginal: isoText.nullable(),
   timeZone: z.string().max(64).nullable(),
   latitude: z.number().min(-90).max(90).nullable(),

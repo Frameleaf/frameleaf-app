@@ -24,7 +24,7 @@ import {
 } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { bucketRef } from 'src/utils/cloud-backup.js';
-import { isMotionOfLockedStill, withHiddenContentFilter } from 'src/utils/database.js';
+import { isMotionOfLockedStill, needsPin, withHiddenContentFilter } from 'src/utils/database.js';
 import { effectiveVisibilityOf, isLocked, isNotLocked } from 'src/utils/locked.js';
 import { backupPersonProfile } from 'src/utils/person-profile-backup.js';
 
@@ -993,6 +993,7 @@ export class CloudBackupIndexRepository {
           'asset_exif.longitude',
         ])
         .select(isLocked('asset').as('isLocked'))
+        .select(sql<boolean>`asset_note.note is not null and ${needsPin('asset')}`.as('noteLocked'))
         .where('asset.id', '=', sql<string>`any(${ids}::uuid[])`)
         .execute(),
       this.db
@@ -1078,7 +1079,7 @@ export class CloudBackupIndexRepository {
             }) as CloudBackupAssetDetails['visibility'],
             rating: asset.rating ?? null,
             description: asset.description ?? '',
-            ...(asset.note && { note: asset.note }),
+            ...(asset.note && { note: asset.note, ...(asset.noteLocked && { noteLocked: true }) }),
             dateTimeOriginal: iso(asset.dateTimeOriginal),
             timeZone: asset.timeZone ?? null,
             latitude: asset.latitude ?? null,

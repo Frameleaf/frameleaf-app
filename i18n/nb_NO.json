@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "Datoer, steder og kameradetaljer.",
   "frameleaf_work_migration": "Flytter filer",
   "frameleaf_work_migration_does": "Flytter forhåndsvisninger dit de hører hjemme etter en oppdatering.",
+  "frameleaf_work_note_full": "Dette notatet er fullt. Forkort det for å legge til mer.",
+  "frameleaf_work_note_private": "Bare du kan lese dette",
   "frameleaf_work_notifications": "Sender notifikasjoner",
   "frameleaf_work_notifications_does": "E-poster og varsler.",
   "frameleaf_work_nsfw_detection": "Foreslår private bilder",

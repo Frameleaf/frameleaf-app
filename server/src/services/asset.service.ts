@@ -39,10 +39,12 @@ import {
   AssetMetadataResponseDto,
   AssetMetadataUpsertDto,
   AssetNoteDto,
+  AssetNoteUpdateDto,
   AssetStatsDto,
   UpdateAssetDto,
   isReservedMetadataKey,
   mapStats,
+  MAX_NOTE_LENGTH,
 } from 'src/dtos/asset.dto.js';
 import { AssetContentCredentialsDetailDto } from 'src/dtos/content-credentials.dto.js';
 import {
@@ -97,6 +99,7 @@ import { collectAllMetadata } from 'src/utils/all-metadata.js';
 import { getAssetFiles, getDimensions, getLivePhotoMotion, isPanorama } from 'src/utils/asset.util.js';
 import { updateLockedColumns } from 'src/utils/database.js';
 import { extractTimeZone, getAssetDateTimeUpdates, withApproximateDate, withDateTimeOffset } from 'src/utils/date.js';
+import { LOCKED_NOTE_REASON } from 'src/utils/duplicate.js';
 import { EditOperationTracker } from 'src/utils/edit-operation-tracker.js';
 import { EditOperationEdit } from 'src/utils/edit-operation.js';
 import { fontFactsFromName, isBrowserFont } from 'src/utils/font-file.js';
@@ -1422,9 +1425,16 @@ export class AssetService extends BaseService {
     return { note: await this.assetRepository.getNote(id) };
   }
 
-  async updateNote(auth: AuthDto, id: string, { note }: AssetNoteDto): Promise<void> {
+  async updateNote(auth: AuthDto, id: string, { note, from }: AssetNoteUpdateDto): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
-    await this.assetRepository.setNote(id, note);
+    if (note.length > MAX_NOTE_LENGTH && note.length >= (await this.assetRepository.getNote(id)).length) {
+      throw new BadRequestException(`A note can have at most ${MAX_NOTE_LENGTH} characters`);
+    }
+    if (from === undefined) {
+      await this.assetRepository.setNote(id, note);
+    } else if (!(await this.assetRepository.replaceNote(id, note, from))) {
+      throw new ConflictException('The note was changed in the meantime');
+    }
   }
 
   async copy(auth: AuthDto, dto: AssetCopyDto): Promise<void> {
@@ -1451,6 +1461,10 @@ export class AssetService extends BaseService {
       throw new BadRequestException('Source and target id must be distinct');
     }
 
+    // first: a note with nowhere to go refuses the whole copy, since the source may be deleted after it
+    if (!(await this.assetRepository.carryNotes([sourceId], [targetId]))) {
+      throw new BadRequestException(LOCKED_NOTE_REASON);
+    }
     if (albums) {
       await this.albumRepository.copyAlbums({ sourceAssetId: sourceId, targetAssetId: targetId });
     }
@@ -1466,7 +1480,6 @@ export class AssetService extends BaseService {
     if (sidecar) {
       await this.copySidecar({ sourceAsset: source, targetAsset: target });
     }
-    await this.assetRepository.carryNotes([sourceId], [targetId]);
   }
 
   private async copyStack(

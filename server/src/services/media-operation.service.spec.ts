@@ -10,6 +10,7 @@ import {
   Permission,
 } from 'src/enum.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
+import { LOCKED_NOTE_MESSAGE } from 'src/services/duplicate.service.js';
 import { MediaOperationService, mapOperation, studioWorkOf } from 'src/services/media-operation.service.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { newUuid } from 'test/small.factory.js';
@@ -553,6 +554,26 @@ describe(MediaOperationService.name, () => {
 
       expect(items[0]).toEqual(expect.objectContaining({ assetId: null, resultAssetId: visibleId }));
       expect(repository.getLockedAssetIds).toHaveBeenCalledWith(authStub.user1.user.id, [lockedId, visibleId]);
+    });
+
+    it('tells only an unlocked session that a Locked copy’s private note stopped a merge (FL-2490)', async () => {
+      const reasonKey = 'frameleaf_bulk_reason_group_locked_note';
+      const told = { id: visibleId, status: MediaOperationItemStatus.Failed, reasonKey, message: LOCKED_NOTE_MESSAGE };
+      const items = [told, { ...told, id: lockedId }];
+      const operation = operationStub({ kind: MediaOperationKind.Bulk, result: { items } } as never);
+      vi.mocked(repository.getForOwner).mockResolvedValue(operation);
+      // even with nothing hidden from it any more
+      vi.mocked(repository.getLockedAssetIds).mockResolvedValue(new Set());
+      const ordinary = await sut.get(authStub.user1, operation.id);
+      expect(JSON.stringify(ordinary)).not.toMatch(/locked.?note|private note/i);
+      expect(ordinary.bulkItems[0]).toEqual({
+        ...told,
+        reasonKey: 'frameleaf_bulk_reason_failed',
+        message: null,
+      });
+      const session = { id: 'session-id', hasElevatedPermission: true };
+      const elevated = await sut.get({ ...authStub.user1, session } as never, operation.id);
+      expect(elevated.bulkItems).toEqual(items);
     });
 
     it('leaves Locked items out of a bulk job’s detail and names them again once unlocked', async () => {

@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "Ngày tháng, địa điểm và thông số máy ảnh.",
   "frameleaf_work_migration": "Di chuyển tệp",
   "frameleaf_work_migration_does": "Di chuyển bản xem trước về đúng vị trí sau khi cập nhật.",
+  "frameleaf_work_note_full": "Ghi chú này đã đầy. Hãy rút ngắn để thêm nội dung.",
+  "frameleaf_work_note_private": "Chỉ bạn mới đọc được nội dung này",
   "frameleaf_work_notifications": "Gửi thông báo",
   "frameleaf_work_notifications_does": "Email và cảnh báo.",
   "frameleaf_work_nsfw_detection": "Gợi ý ảnh riêng tư",

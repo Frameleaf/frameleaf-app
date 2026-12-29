@@ -40,6 +40,8 @@ export type DetailChanges = {
   };
   /** FL-2490: the owner's private note. A backup without one never removes the note an item has. */
   note?: string;
+  /** The note needed the PIN, so it may go only to an item that needs the PIN once its other details are back. */
+  noteLocked?: true;
   clearLocation?: true;
   /** Tags to add (fill), or every tag the item should have (replace). */
   tags?: { values: string[]; exact: boolean };
@@ -88,6 +90,9 @@ export const detailChanges = (
   }
   if (backup.note && (replace ? current.note !== backup.note : !current.note)) {
     changes.note = backup.note;
+    if (backup.noteLocked || backup.visibility === 'locked') {
+      changes.noteLocked = true;
+    }
   }
   if (replace ? current.rating !== backup.rating : current.rating === null && backup.rating !== null) {
     exif.rating = backup.rating;

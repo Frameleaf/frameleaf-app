@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "তারিখ, স্থান এবং ক্যামেরার বিবরণ।",
   "frameleaf_work_migration": "ফাইল সরানো হচ্ছে",
   "frameleaf_work_migration_does": "আপডেটের পর প্রিভিউগুলোকে সেগুলোর নির্ধারিত স্থানে সরিয়ে নেয়।",
+  "frameleaf_work_note_full": "এই নোটটি পূর্ণ। আরও যোগ করতে এটি ছোট করুন।",
+  "frameleaf_work_note_private": "শুধু আপনিই এটি পড়তে পারেন",
   "frameleaf_work_notifications": "বিজ্ঞপ্তি পাঠানো হচ্ছে",
   "frameleaf_work_notifications_does": "ইমেইল এবং সতর্কবার্তা।",
   "frameleaf_work_nsfw_detection": "ব্যক্তিগত ছবির পরামর্শ দেওয়া হচ্ছে",

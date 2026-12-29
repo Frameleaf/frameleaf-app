@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "Dates, places and camera details.",
   "frameleaf_work_migration": "Moving files",
   "frameleaf_work_migration_does": "Moves previews to where they belong after an update.",
+  "frameleaf_work_note_full": "This note is full. Shorten it to add more.",
+  "frameleaf_work_note_private": "Only you can read this",
   "frameleaf_work_notifications": "Sending notifications",
   "frameleaf_work_notifications_does": "Emails and alerts.",
   "frameleaf_work_nsfw_detection": "Suggesting private photos",

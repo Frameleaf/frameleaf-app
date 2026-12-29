@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "日期、地点和相机详细信息。",
   "frameleaf_work_migration": "移动文件",
   "frameleaf_work_migration_does": "在更新后将预览文件移至其应处的位置。",
+  "frameleaf_work_note_full": "此备注已满。请缩短后再添加。",
+  "frameleaf_work_note_private": "只有你能看到此内容",
   "frameleaf_work_notifications": "发送通知",
   "frameleaf_work_notifications_does": "电子邮件与提醒。",
   "frameleaf_work_nsfw_detection": "推荐私密照片",

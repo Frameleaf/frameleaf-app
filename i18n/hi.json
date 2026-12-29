@@ -26176,6 +26176,8 @@
   "frameleaf_work_metadata_extraction_does": "तिथियाँ, स्थान और कैमरे का विवरण।",
   "frameleaf_work_migration": "फ़ाइलें ले जाई जा रही हैं",
   "frameleaf_work_migration_does": "अपडेट के बाद प्रीव्यू को उनके सही स्थान पर ले जाता है।",
+  "frameleaf_work_note_full": "यह नोट भर गया है। और जोड़ने के लिए इसे छोटा करें।",
+  "frameleaf_work_note_private": "इसे केवल आप पढ़ सकते हैं",
   "frameleaf_work_notifications": "सूचनाएँ भेजी जा रही हैं",
   "frameleaf_work_notifications_does": "ईमेल और अलर्ट।",
   "frameleaf_work_nsfw_detection": "निजी फ़ोटो सुझाई जा रही हैं",

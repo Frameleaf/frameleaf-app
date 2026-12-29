@@ -2,14 +2,17 @@
   /**
    * The owner's private note, after everything else in Work's Info (FL-2490, prototype `MorphingInspector`). It
    * saves as it is typed. Escape puts back the note as it was when typing began. One component per item (`{#key}`).
+   * When another window changed the note, both texts are kept, in the field.
    */
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
-  import { readNote, saveNote, typeNote } from '$lib/frameleaf/private-note';
+  import { readNote, saveNote, typeNote, watchNote } from '$lib/frameleaf/private-note';
   import { toastManager } from '@frameleaf/ui';
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   let { assetId }: { assetId: string } = $props();
+
+  const MAX_LENGTH = 20_000;
 
   // Captured: a prop stays live after the component is gone.
   const id = untrack(() => assetId);
@@ -21,6 +24,7 @@
   let before = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
+  let field = $state<HTMLTextAreaElement>();
 
   const read = async () => {
     busy = true;
@@ -34,6 +38,22 @@
       failed = 'read';
     } finally {
       busy = false;
+    }
+  };
+
+  /** Coming back to the field or the window: the note may have been changed in another. Quiet, so a failure is too. */
+  const refresh = async () => {
+    if (text === null || failed) {
+      return;
+    }
+    try {
+      const note = await readNote(id);
+      if (!gone && note.isSaved) {
+        text = note.text;
+        before = note.text;
+      }
+    } catch {
+      // the text on screen is still the last one read; a save from it is checked by the server
     }
   };
 
@@ -58,14 +78,23 @@
     timer = setTimeout(() => void save(), 800);
   };
 
-  onMount(() => void read());
+  onMount(() => {
+    void read();
+    return watchNote(id, async (merged, theirs) => {
+      const caret = field?.selectionStart ?? 0;
+      text = merged;
+      before = theirs;
+      await tick();
+      field?.setSelectionRange(caret, caret);
+    });
+  });
   onDestroy(() => {
     gone = true;
     void save();
   });
 </script>
 
-<svelte:document onvisibilitychange={() => document.hidden && void save()} />
+<svelte:document onvisibilitychange={() => void (document.hidden ? save() : refresh())} />
 
 <section class="note">
   <h3><label for={fieldId}>{$t('frameleaf_boards_note')}</label></h3>
@@ -73,10 +102,15 @@
     <textarea
       id={fieldId}
       rows="2"
-      maxlength="20000"
+      bind:this={field}
+      maxlength={MAX_LENGTH}
+      aria-describedby="{fieldId}-private"
       placeholder={$t('frameleaf_person_notes_add')}
       bind:value={() => text, (value) => type(value ?? '')}
-      onfocus={() => (before = text ?? '')}
+      onfocus={() => {
+        before = text ?? '';
+        void refresh();
+      }}
       onblur={() => void save()}
       onkeydown={(event) => {
         if (event.key === 'Escape' && !event.isComposing) {
@@ -87,6 +121,10 @@
           event.currentTarget.blur();
         }
       }}></textarea>
+    {#if text.length >= MAX_LENGTH}
+      <p role="status">{$t('frameleaf_work_note_full')}</p>
+    {/if}
+    <p id="{fieldId}-private">{$t('frameleaf_work_note_private')}</p>
   {/if}
   {#if failed}
     <div class="fl-scope">
@@ -101,6 +139,9 @@
 </section>
 
 <style>
+  :global(:root[data-look='2'] .fl2-work-info .fl-info:has(+ .note)) {
+    padding-block-end: 0;
+  }
   .note {
     padding-block: var(--fl-space-4);
   }
@@ -128,6 +169,11 @@
     line-height: 1.6;
     field-sizing: content;
     resize: none;
+  }
+  p {
+    margin: var(--fl-space-1) 0 0;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
   }
   textarea::placeholder {
     color: var(--fl-muted);

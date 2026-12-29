@@ -213,12 +213,24 @@ export const AssetIdsSchema = z
   })
   .meta({ id: 'AssetIdsDto' });
 
+/** The web's field stops at 20,000; several merged notes may be longer than this, and can then only be shortened. */
+export const MAX_NOTE_LENGTH = 100_000;
+
 const AssetNoteSchema = z
-  .object({
-    // the web's field stops at 20,000; several merged notes may be longer, and must still be possible to edit
-    note: z.string().max(100_000).describe('The note; empty when there is none, or to remove it'),
-  })
+  .object({ note: z.string().describe('The note; empty when there is none') })
   .meta({ id: 'AssetNoteDto' });
+
+const AssetNoteUpdateSchema = z
+  .object({
+    note: z
+      .string()
+      .describe('The note; empty to remove it. At most 100,000 characters, or shorter than the note there is'),
+    from: z
+      .string()
+      .optional()
+      .describe('The note this one was made from. When the note is another by now, nothing is saved (409)'),
+  })
+  .meta({ id: 'AssetNoteUpdateDto' });
 
 const AssetCopySchema = z
   .object({
@@ -500,6 +512,7 @@ export class AssetMetadataBulkDeleteDto extends createZodDto(AssetMetadataBulkDe
 export class AssetMetadataResponseDto extends createZodDto(AssetMetadataResponseSchema) {}
 export class AssetMetadataBulkResponseDto extends createZodDto(AssetMetadataBulkResponseSchema) {}
 export class AssetNoteDto extends createZodDto(AssetNoteSchema) {}
+export class AssetNoteUpdateDto extends createZodDto(AssetNoteUpdateSchema) {}
 export class AssetCopyDto extends createZodDto(AssetCopySchema) {}
 export class AssetDownloadOriginalDto extends createZodDto(AssetDownloadOriginalSchema) {}
 export class AssetInfoBatchDto extends createZodDto(AssetInfoBatchSchema) {}

@@ -243,6 +243,63 @@ describe(AssetService.name, () => {
       await expect(service.getNote(auth, target.id)).resolves.toEqual({ note: 'Print this\n\nAsk Nora' });
       await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: 'Ask Nora' });
     });
+
+    it('is not overwritten from an older text', async () => {
+      const { service, asset, auth } = await seed();
+      const save = (from: string, note: string) => service.updateNote(auth, asset.id, { from, note });
+      const conflict = 'changed in the meantime';
+      await save('', 'One');
+      await expect(save('', 'Other')).rejects.toThrow(conflict);
+      await save('One', 'Two');
+      await save('One', 'Two'); // sent again: its answer was lost
+      await expect(save('One', 'Mine')).rejects.toThrow(conflict);
+      await expect(save('One', '')).rejects.toThrow(conflict);
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: 'Two' });
+      await save('Two', ' ');
+      await save('Two', '');
+      await expect(save('Two', 'Mine')).rejects.toThrow(conflict);
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: '' });
+    });
+
+    it('can be shortened, and only shortened, when merged notes made it longer than the limit', async () => {
+      const { service, ctx, asset, auth } = await seed();
+      const long = 'n'.repeat(150_000);
+      await expect(service.updateNote(auth, asset.id, { note: long })).rejects.toThrow('at most 100000');
+      await ctx.get(AssetRepository).setNote(asset.id, long);
+      await expect(service.updateNote(auth, asset.id, { note: `${long}n` })).rejects.toThrow('at most 100000');
+      await service.updateNote(auth, asset.id, { note: long.slice(1), from: long });
+      await expect(service.getNote(auth, asset.id)).resolves.toEqual({ note: long.slice(1) });
+    });
+
+    it.each(['Locked', 'hidden by a Locked tag'])(
+      'refuses to copy anything from an item that is %s to one that opens without the PIN',
+      async (kind) => {
+        const { service, ctx, owner, asset } = await seed();
+        const visibility = kind === 'Locked' ? AssetVisibility.Locked : AssetVisibility.Timeline;
+        const { asset: source } = await ctx.newAsset({ ownerId: owner.id, visibility, isFavorite: true });
+        const { tag } = await ctx.newTag({ userId: owner.id, value: 'Private' });
+        if (kind !== 'Locked') {
+          await ctx.newTagAsset({ tagIds: [tag.id], assetIds: [source.id] });
+          await ctx.database
+            .insertInto('user_metadata')
+            .values({
+              userId: owner.id,
+              key: UserMetadataKey.Preferences,
+              value: { privacy: { suppression: { tagIds: [tag.id], personIds: [], petIds: [], scope: 'owned' } } },
+            } as never)
+            .execute();
+        }
+        const open = factory.auth({ user: owner, session: { hasElevatedPermission: true } });
+        const copy = () => service.copy(open, { sourceId: source.id, targetId: asset.id });
+        await service.updateNote(open, source.id, { note: 'Ask Nora' });
+        await expect(copy()).rejects.toThrow('A Locked copy has a private note');
+        await expect(service.getNote(open, asset.id)).resolves.toEqual({ note: '' });
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: false });
+        await service.updateNote(open, source.id, { note: '' });
+        await copy();
+        await expect(ctx.get(AssetRepository).getById(asset.id)).resolves.toMatchObject({ isFavorite: true });
+      },
+    );
   });
 
   describe('copying asset metadata and relations (copy)', () => {
