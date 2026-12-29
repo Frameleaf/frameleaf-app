@@ -1080,12 +1080,25 @@ describe('a photo edited while it is scanned (FL-2502)', () => {
     expect(photo).toEqual({ make: 'Nikon', description: 'Edit 1', metadataExtractedAt: expect.any(Date) });
   });
 
-  it('is left to the retry of the queue when it is edited during three reads in a row', async () => {
+  it('is read in the same job when it is edited several times within half a second', async () => {
+    let end = 0;
+    const { job, photo } = await scan(async (_read, edit) => {
+      end ||= Date.now() + 500;
+      if (Date.now() < end) {
+        await edit();
+      }
+    });
+
+    expect(job).toMatchObject({ state: 'completed', attempt: 1 });
+    expect(photo).toMatchObject({ make: 'Nikon', metadataExtractedAt: expect.any(Date) });
+  });
+
+  it('is left to the retry of the queue when it is edited during every read', async () => {
     const { reads, job, photo, failures } = await scan((_read, edit) => edit());
 
-    expect(reads).toBe(3);
+    expect(reads).toBe(5);
     expect(job).toEqual({ state: 'pending', attempt: 1, waits: true });
-    expect(photo).toMatchObject({ make: null, description: 'Edit 3' });
+    expect(photo).toMatchObject({ make: null, description: 'Edit 5' });
     expect(photo.metadataExtractedAt ?? null).toBeNull();
     expect(failures).toEqual([]);
   });
