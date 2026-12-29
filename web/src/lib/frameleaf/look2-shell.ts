@@ -8,6 +8,7 @@ import '$lib/frameleaf/look2-sharing.css';
 import '$lib/frameleaf/look2-shell.css';
 import '$lib/frameleaf/look2-viewer.css';
 
+export { default as AllFilters } from '$lib/components/frameleaf/look2/AllFilters.svelte';
 export { default as BarPopover } from '$lib/components/frameleaf/look2/BarPopover.svelte';
 export { default as Bell } from '$lib/components/frameleaf/look2/Bell.svelte';
 export { default as LayoutIcons } from '$lib/components/frameleaf/look2/LayoutIcons.svelte';
@@ -20,3 +21,5 @@ export { default as ToolsLayout } from '$lib/components/frameleaf/look2/ToolsLay
 export { default as ViewSwitch } from '$lib/components/frameleaf/look2/ViewSwitch.svelte';
 export { default as WorkRing } from '$lib/components/frameleaf/look2/WorkRing.svelte';
 export { look2Places } from '$lib/frameleaf/look2-places.svelte';
+export { default as SearchBox } from '$lib/components/frameleaf/look2/SearchBox.svelte';
+export { default as SearchHead } from '$lib/components/frameleaf/look2/SearchHead.svelte';

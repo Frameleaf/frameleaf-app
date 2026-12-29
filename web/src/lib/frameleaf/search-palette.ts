@@ -6,6 +6,7 @@ import {
   MediaKind,
   type ClassificationRuleCreateDto,
   SearchFacetField,
+  SearchMatchKind,
   type SavedSearch,
   type SearchFacetsResponseDto,
   type SearchFilter,
@@ -17,6 +18,7 @@ import {
   parseDiscoveryQuery,
   structuredSearchRequest,
   toSearchDto,
+  type DiscoveryFoundIn,
   type DiscoveryQuery,
   type DiscoverySearchDto,
   type DiscoveryTextField,
@@ -1664,9 +1666,13 @@ export const removeSavedSearch = (list: SavedSearch[], name: string): SavedSearc
 
 export type SmartAlbumCriteria = Omit<ClassificationRuleCreateDto, 'albumName'>;
 
-/** Save the same structured predicate; semantic phrases keep the existing rule threshold. */
+/**
+ * Save the same structured predicate; semantic phrases keep the existing rule threshold. `foundIn` is where 2.0
+ * looked for the words: a rule knows what a photo shows and what its description says, and no other place.
+ */
 export const smartAlbumCriteria = (
   query: DiscoveryQuery,
+  foundIn?: DiscoveryFoundIn,
 ): { ok: true; criteria: SmartAlbumCriteria } | { ok: false; fields: string[] } => {
   const blocked: string[] = [];
   if (query.imageEnrichment) {
@@ -1674,6 +1680,9 @@ export const smartAlbumCriteria = (
   }
   if (query.queryAssetId) {
     blocked.push('queryAssetId');
+  }
+  if (foundIn && foundIn !== SearchMatchKind.Shows && foundIn !== SearchMatchKind.Description) {
+    blocked.push('foundIn');
   }
   const text = query.text.trim();
   if (blocked.length > 0 || (!text && Object.keys(query.filter).length === 0 && !query.spaceId)) {

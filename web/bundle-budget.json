@@ -23,7 +23,7 @@
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 669156,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
-    "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 1009989,
+    "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 1010373,
     "/(user)/people/family-tree": 662434,
     "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
@@ -1190,6 +1190,51 @@
         "/photography/invoice/[token]": 9346,
         "/photography/pay/[slug]": 9378,
         "/photography/sign/[token]": 9280
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 30942,
+      "date": "2026-12-29",
+      "raised": 2,
+      "reason": "FL-2484: the 2.0 search box, results heading, All Filters and the save dialog load on demand; what remains is the filter panel counting only its open sections, and the search entry's switch between the looks",
+      "removed": 0,
+      "routes": {
+        "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 20757,
+        "/studio/[id]": 10185
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 218179,
+      "date": "2026-12-29",
+      "raised": 23,
+      "reason": "FL-2484: the start-up code every page shares grew by a few bytes and these pages had no room left; the same limits as FL-2491 sets",
+      "removed": 0,
+      "routes": {
+        "/": 9902,
+        "/admin": 9893,
+        "/admin/jobs-status": 9895,
+        "/admin/library-management/(list)": 9887,
+        "/admin/library-management/(list)/new": 9891,
+        "/admin/library-management/[id]": 9894,
+        "/admin/library-management/[id]/edit": 9894,
+        "/admin/maintenance": 9906,
+        "/admin/maintenance/integrity-report/[type]": 9910,
+        "/admin/physical-deduplication": 9885,
+        "/admin/processing-destinations": 9888,
+        "/admin/queues": 9886,
+        "/admin/queues/[name]": 9888,
+        "/admin/render-workers": 9885,
+        "/admin/server-status": 9901,
+        "/admin/system-settings": 9949,
+        "/admin/user-management": 9896,
+        "/admin/users/(list)": 9885,
+        "/admin/users/(list)/new": 9886,
+        "/admin/users/[id]": 9892,
+        "/admin/users/[id]/edit": 9891,
+        "/link": 9985,
+        "/studio/[id]": 390
       }
     },
     {
