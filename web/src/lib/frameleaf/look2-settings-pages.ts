@@ -28,8 +28,9 @@ import {
   mdiWeatherNight,
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
-import { isBackupSection, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
+import { commandCenterUrl, isBackupSection, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
 import { isImportTool } from '$lib/frameleaf/utilities';
+import { Route } from '$lib/route';
 
 export type SettingsPageId =
   | 'home'
@@ -158,6 +159,23 @@ export const settingsPage = (id: SettingsPageId): SettingsPage => ({ id, ...PAGE
 export const SETTINGS_PAGES: readonly SettingsPage[] = (Object.keys(PAGES) as SettingsPageId[]).map((id) =>
   settingsPage(id),
 );
+
+/** The address a row leads to, with the "Viewing" scope a plain click keeps, so a new tab shows the same. */
+export const settingsPageUrl = (
+  { id, area, section }: SettingsPage,
+  at: { searchParams: Pick<URLSearchParams, 'get'> },
+) =>
+  id === 'automations'
+    ? Route.automations()
+    : commandCenterUrl(area, section, { scope: at.searchParams.get('scope') ?? undefined });
+
+/** Opens a row's page without leaving Settings; Automations is outside it, and a click with a modifier opens a tab. */
+export const openHere = (event: MouseEvent, page: SettingsPage, onOpen: (page: SettingsPage) => void) => {
+  if (page.id !== 'automations' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    onOpen(page);
+  }
+};
 
 type Group = { id: string; name: Translations; pages: readonly SettingsPageId[] };
 const YOU: Group = {

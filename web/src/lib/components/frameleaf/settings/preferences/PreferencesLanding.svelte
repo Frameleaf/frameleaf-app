@@ -7,6 +7,7 @@
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Links, { type LinkRow } from '$lib/components/frameleaf/settings/kit/Links.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { commandCenterUrl, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -89,7 +90,7 @@
 
 <KitPage>
   <Section
-    title={$t('frameleaf_prefs_landing_everyday')}
+    title={$t(look.isV2 ? 'frameleaf_settings2_look_tools' : 'frameleaf_prefs_landing_everyday')}
     description={$t('frameleaf_prefs_landing_everyday_description')}
   >
     <Links stacked rows={rows(false)} />

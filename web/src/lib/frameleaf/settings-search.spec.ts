@@ -73,6 +73,35 @@ describe('Settings search (FL-2110)', () => {
   });
 
   // FL-2244: "No settings found" never suggests a word that finds nothing for this account
+  // Words a person might type (FL-2492): each finds a page, whatever the page calls it.
+  it.each([
+    'pin code',
+    'thumbnail quality',
+    'trash days',
+    'dark mode',
+    'change password',
+    'forgot password',
+    'delete after',
+    'two factor',
+    'email',
+    'storage full',
+    'disk space',
+    'slow video',
+    'who can see',
+    'profile picture',
+    'delete account',
+    'log out',
+    'language',
+    'hide photos',
+    'download zip',
+    'restore',
+    'duplicates',
+    'compress',
+    'child',
+  ])('finds something for "%s"', (query) => {
+    expect(search(query)).not.toEqual([]);
+  });
+
   it.each([true, false])('suggests only words that find a page (administrator: %s)', (isAdmin) => {
     const listed = pages(isAdmin, false);
     const words = searchHintWords(get(t), listed, isAdmin);
@@ -178,8 +207,10 @@ describe('Settings search (FL-2110)', () => {
       ),
     );
     expect(missing).toEqual([]);
-    const listed = Object.keys(SETTINGS_SEARCH_WORDS).map((key) => key.split('/').at(-1)!);
-    expect(listed.filter((section) => !sections.has(section))).toEqual([]);
+    const areas = new Set(SETTINGS_AREAS.map(({ id }) => `${id}/`));
+    expect(
+      Object.keys(SETTINGS_SEARCH_WORDS).filter((key) => !areas.has(key) && !sections.has(key.split('/').at(-1)!)),
+    ).toEqual([]);
     const messages = en as Record<string, unknown>;
     const keys = Object.values(SETTINGS_SEARCH_WORDS).flatMap((list) =>
       list.flatMap(({ name, words }) => [name, words]),

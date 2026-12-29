@@ -37,7 +37,7 @@ export const searchWordsFor = (area: SettingsAreaId, section: string | undefined
   // A backup page is listed by its old address and drawn at its place under Backup.
   const backupPage = area === 'backups' ? undefined : backupPageFor(area, section);
   return [
-    ...(SETTINGS_SEARCH_WORDS[`${area}/${section}`] ?? SETTINGS_SEARCH_WORDS[section ?? ''] ?? []),
+    ...(SETTINGS_SEARCH_WORDS[`${area}/${section ?? ''}`] ?? SETTINGS_SEARCH_WORDS[section ?? ''] ?? []),
     ...(LABELLED.get(backupPage ? `backups/${backupPage}` : `${area}/${section ?? ''}`) ?? []),
   ].filter(({ server }) => isAdmin || !server);
 };

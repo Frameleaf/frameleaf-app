@@ -18,8 +18,10 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
+  import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import AnalyticsChart from '$lib/components/frameleaf/analytics/AnalyticsChart.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Hero from '$lib/components/frameleaf/settings/kit/Hero.svelte';
   import Item from '$lib/components/frameleaf/settings/kit/Item.svelte';
   import ItemList from '$lib/components/frameleaf/settings/kit/ItemList.svelte';
@@ -55,6 +57,8 @@
   import { attentionView, type AttentionSayings, type Words } from '$lib/frameleaf/attention';
   import { CloudCheckin, checkinKey, lastHeard } from '$lib/frameleaf/cloud-checkin.svelte';
   import { libraryMove } from '$lib/frameleaf/library-move.svelte';
+  import { look } from '$lib/frameleaf/look.svelte';
+  import { motionScrollBehavior } from '$lib/frameleaf/motion';
   import { cloudGlance, gpuStudioState, mlEndpointState } from '$lib/frameleaf/overview-readiness';
   import { formatBytes } from '$lib/frameleaf/format-bytes';
   import { phonesBehind } from '$lib/components/frameleaf/settings/overview/overview';
@@ -123,10 +127,10 @@
     mdiShieldCheckOutline,
     mdiWeatherNight,
   } from '@mdi/js';
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
 
-  /** 2.0's Everyday view: the page is its answer, what needs someone and the list of pages (FL-2492). */
+  /** 2.0's Everyday view: the answer, what needs someone, the list of pages, then what was checked (FL-2492). */
   let { pages }: { pages?: Snippet<[Record<string, { tone: KitTone; words: string }>]> } = $props();
 
   let attention = $state<AttentionResponseDto | null>(null);
@@ -157,6 +161,14 @@
    * the checks draw from the quick readings, and the library's size and growth fill in when it arrives.
    */
   let reportLoading = $state(true);
+  /** The library is counted for the figures alone, so 2.0's Everyday view asks only once they are opened. */
+  let reportDue = $state(false);
+  $effect(() => {
+    if (reportDue && (!pages || checkedOpen)) {
+      reportDue = false;
+      void loadReport();
+    }
+  });
   let loadRead = 0;
   let reportRead = 0;
   const loadReport = async () => {
@@ -176,6 +188,7 @@
   const load = async () => {
     const read = ++loadRead;
     ++reportRead;
+    reportDue = false;
     loading = true;
     reportLoading = true;
     const results = await Promise.allSettled([
@@ -220,10 +233,10 @@
     loading = false;
     // Defer the library summary/growth query until the critical checks have landed so it never
     // competes for browser sockets or Postgres pool connections during initial render.
-    if (!failed) {
-      void loadReport();
-    } else {
+    if (failed) {
       reportLoading = false;
+    } else {
+      reportDue = true;
     }
   };
   const UPGRADE_POLL_MS = 5000;
@@ -242,7 +255,8 @@
     }
   };
   onMount(() => {
-    void load();
+    const asked = look.isV2 && location.hash === `#${CHECKED}`;
+    void load().then(() => (asked ? showChecked() : undefined));
     // FL-2032: the check after an update runs as the server starts, so this page may open before it is done
     const timer = setInterval(() => void followUpgradeCheck(), UPGRADE_POLL_MS);
     // Overview only reads status and licence state; skip unused product pricing and outbound backup-coverage calls.
@@ -950,9 +964,15 @@
   const pageStatus = $derived(
     Object.fromEntries(
       checks
-        .filter(({ id }) => ANSWERED_AT[id])
+        // Nothing is said until the answers are in.
+        .filter(({ id }) => ANSWERED_AT[id] && (attention || !loading) && (id !== 'cloud' || cloud))
         .map(({ id, tone, status }) => [ANSWERED_AT[id], { tone, words: status }] as const),
     ),
+  );
+
+  /** Checks that found something and have no page in Everyday's list to say it on: the closed group does. */
+  const elsewhere = $derived(
+    checks.filter(({ id, tone }) => ANSWERED_AT[id] === undefined && (tone === 'warn' || tone === 'bad')),
   );
 
   // ---- storage ----
@@ -991,6 +1011,20 @@
 
   const hasGrowth = $derived(!!report?.series.some((row) => row.items !== null));
 
+  /** The place of "What was checked" on the page, which `#what-was-checked` opens. */
+  const CHECKED = 'what-was-checked';
+  let checkedOpen = $state(false);
+  const showChecked = async () => {
+    checkedOpen = true;
+    await tick();
+    const heading = document.querySelector<HTMLElement>(`#${CHECKED} :is(h2, summary)`);
+    if (heading?.matches('h2')) {
+      heading.tabIndex = -1;
+    }
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ behavior: motionScrollBehavior(), block: 'start' });
+  };
+
   const dismiss = async (id: string) => {
     try {
       attention = await setAttentionDismissed({ attentionDismissDto: { id, dismissed: true } });
@@ -1008,6 +1042,9 @@
         // harmless: the new dismissal still covers it, and the next one tries again
       }
     }
+    if (look.isV2) {
+      await showChecked();
+    }
   };
   const checkAgain = async () => {
     await load();
@@ -1022,6 +1059,100 @@
     }
   };
 </script>
+
+{#snippet checkList()}
+  <ItemList noMeasure>
+    {#each checks as check (check.id)}
+      <Item
+        icon={check.icon}
+        quiet={check.tone === 'off'}
+        name={check.name}
+        feature
+        detail={check.detail}
+        tone={check.tone}
+        status={check.status}
+        note={check.note}
+      >
+        {#snippet action()}
+          <a
+            class="fl-control button"
+            href={check.href}
+            aria-label={check.action ?? $t('frameleaf_overview_open_named', { values: { name: check.name } })}
+            >{check.action ?? $t('frameleaf_overview_open')}<Icon icon={mdiChevronRight} size="1em" aria-hidden /></a
+          >
+        {/snippet}
+      </Item>
+    {/each}
+  </ItemList>
+{/snippet}
+
+{#snippet figures()}
+  {#if storage}
+    <Section
+      title={$t('frameleaf_overview_storage_title')}
+      description={low
+        ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
+            values: { free: size(storage.diskAvailableRaw) },
+          })
+        : room
+          ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
+          : reportLoading
+            ? ''
+            : $t('frameleaf_overview_room_unknown')}
+    >
+      {#snippet action()}
+        <a class="fl-control button" href={commandCenterUrl('storage')}>{$t('frameleaf_overview_manage_storage')}</a>
+      {/snippet}
+      <Meter
+        label={$t('frameleaf_overview_storage_meter')}
+        value={$t('frameleaf_overview_used', { values: { size: size(storage.diskUseRaw) } })}
+        max={$t('frameleaf_overview_of_free', {
+          values: { total: size(storage.diskSizeRaw), free: size(storage.diskAvailableRaw) },
+        })}
+        fraction={storage.diskSizeRaw > 0 ? storage.diskUseRaw / storage.diskSizeRaw : undefined}
+      />
+      <Facts rows={storageFacts} />
+      <p class="hint">{$t('frameleaf_overview_storage_hint')}</p>
+    </Section>
+  {/if}
+
+  <Section
+    title={$t('frameleaf_overview_library_title')}
+    description={report
+      ? $t('frameleaf_overview_library_description', { values: { count: report.summary.items } })
+      : ''}
+  >
+    {#snippet action()}
+      <a class="fl-control button" href={commandCenterUrl('analytics')}>{$t('frameleaf_overview_open_analytics')}</a>
+    {/snippet}
+    {#if reportLoading && !report}
+      <div class="pad" role="status" aria-busy="true">
+        <span class="sr-only">{$t('loading')}</span>
+        <Skeleton variant="block" height="10rem" />
+      </div>
+    {:else if report && hasGrowth}
+      <div class="chart">
+        <AnalyticsChart
+          compact
+          kind="line"
+          title={$t('frameleaf_overview_library_title')}
+          labels={report.series.map((row) => row.key)}
+          datasets={[{ label: $t('frameleaf_overview_items_label'), values: report.series.map((row) => row.items) }]}
+          unit=""
+        />
+      </div>
+    {:else}
+      <div class="pad">
+        <Notice title={$t('frameleaf_overview_growth_tomorrow')}>
+          {#snippet action()}
+            <Button onclick={countNow}>{$t('frameleaf_overview_count_now')}</Button>
+          {/snippet}
+          {$t('frameleaf_overview_growth_tomorrow_body')}
+        </Notice>
+      </div>
+    {/if}
+  </Section>
+{/snippet}
 
 <KitPage>
   <!-- Always in the page, so a message that appears in it is announced (FL-1248). -->
@@ -1112,111 +1243,30 @@
 
     {#if !pages}
       <Section
+        id={CHECKED}
         title={$t('frameleaf_overview_checked_title')}
         description={$t('frameleaf_overview_checked_description')}
       >
-        <ItemList noMeasure>
-          {#each checks as check (check.id)}
-            <Item
-              icon={check.icon}
-              quiet={check.tone === 'off'}
-              name={check.name}
-              feature
-              detail={check.detail}
-              tone={check.tone}
-              status={check.status}
-              note={check.note}
-            >
-              {#snippet action()}
-                <a
-                  class="fl-control button"
-                  href={check.href}
-                  aria-label={check.action ?? $t('frameleaf_overview_open_named', { values: { name: check.name } })}
-                  >{check.action ?? $t('frameleaf_overview_open')}<Icon
-                    icon={mdiChevronRight}
-                    size="1em"
-                    aria-hidden
-                  /></a
-                >
-              {/snippet}
-            </Item>
-          {/each}
-        </ItemList>
+        {@render checkList()}
       </Section>
-
-      {#if storage}
-        <Section
-          title={$t('frameleaf_overview_storage_title')}
-          description={low
-            ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
-                values: { free: size(storage.diskAvailableRaw) },
-              })
-            : room
-              ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
-              : reportLoading
-                ? ''
-                : $t('frameleaf_overview_room_unknown')}
-        >
-          {#snippet action()}
-            <a class="fl-control button" href={commandCenterUrl('storage')}>{$t('frameleaf_overview_manage_storage')}</a
-            >
-          {/snippet}
-          <Meter
-            label={$t('frameleaf_overview_storage_meter')}
-            value={$t('frameleaf_overview_used', { values: { size: size(storage.diskUseRaw) } })}
-            max={$t('frameleaf_overview_of_free', {
-              values: { total: size(storage.diskSizeRaw), free: size(storage.diskAvailableRaw) },
-            })}
-            fraction={storage.diskSizeRaw > 0 ? storage.diskUseRaw / storage.diskSizeRaw : undefined}
-          />
-          <Facts rows={storageFacts} />
-          <p class="hint">{$t('frameleaf_overview_storage_hint')}</p>
-        </Section>
-      {/if}
-
-      <Section
-        title={$t('frameleaf_overview_library_title')}
-        description={report
-          ? $t('frameleaf_overview_library_description', { values: { count: report.summary.items } })
-          : ''}
-      >
-        {#snippet action()}
-          <a class="fl-control button" href={commandCenterUrl('analytics')}>{$t('frameleaf_overview_open_analytics')}</a
-          >
-        {/snippet}
-        {#if reportLoading && !report}
-          <div class="pad" role="status" aria-busy="true">
-            <span class="sr-only">{$t('loading')}</span>
-            <Skeleton variant="block" height="10rem" />
-          </div>
-        {:else if report && hasGrowth}
-          <div class="chart">
-            <AnalyticsChart
-              compact
-              kind="line"
-              title={$t('frameleaf_overview_library_title')}
-              labels={report.series.map((row) => row.key)}
-              datasets={[
-                { label: $t('frameleaf_overview_items_label'), values: report.series.map((row) => row.items) },
-              ]}
-              unit=""
-            />
-          </div>
-        {:else}
-          <div class="pad">
-            <Notice title={$t('frameleaf_overview_growth_tomorrow')}>
-              {#snippet action()}
-                <Button onclick={countNow}>{$t('frameleaf_overview_count_now')}</Button>
-              {/snippet}
-              {$t('frameleaf_overview_growth_tomorrow_body')}
-            </Notice>
-          </div>
-        {/if}
-      </Section>
+      {@render figures()}
     {/if}
   {/if}
   <!-- The list of pages is there whatever could not be read. -->
   {@render pages?.(pageStatus)}
+  <!-- 2.0's Everyday view keeps the same answers, closed until somebody asks for them. -->
+  {#if pages && !failed && (attention || !loading)}
+    <div id={CHECKED} class="fl2-checked">
+      <Advanced summary={$headingName($t('frameleaf_overview_checked_title'))} bind:open={checkedOpen}>
+        {#snippet beside()}
+          {#each elsewhere as { id, tone, name, status } (id)}<Pill {tone}>{$headingName(name)} · {status}</Pill>{/each}
+        {/snippet}
+        <p>{$t('frameleaf_overview_checked_description')}</p>
+        {@render checkList()}
+        {@render figures()}
+      </Advanced>
+    </div>
+  {/if}
 </KitPage>
 
 <LibraryMoveResumeDialog bind:open={resuming} />

@@ -1,11 +1,16 @@
 <script lang="ts">
+  import { page as location } from '$app/state';
   import type { KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
-  import { settingsGroups, type SettingsPageId } from '$lib/frameleaf/look2-settings-pages';
+  import {
+    openHere,
+    settingsGroups,
+    settingsPageUrl,
+    type SettingsPage,
+    type SettingsPageId,
+  } from '$lib/frameleaf/look2-settings-pages';
   import { menuName } from '$lib/frameleaf/menu-name';
-  import { commandCenterUrl, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
-  import { Route } from '$lib/route';
-  import { LookView } from '@frameleaf/sdk';
+  import type { SettingsAreaId } from '$lib/frameleaf/settings-areas';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -15,10 +20,14 @@
     areas,
     isAdmin,
     status = {},
+    onOpen,
+    onSeeAll,
   }: {
     areas: ReadonlySet<SettingsAreaId>;
     isAdmin: boolean;
     status?: Partial<Record<SettingsPageId, { tone: KitTone; words: string }>>;
+    onOpen: (page: SettingsPage) => void;
+    onSeeAll: () => void;
   } = $props();
 
   const groups = $derived(settingsGroups(look.view, areas, isAdmin));
@@ -32,7 +41,7 @@
         {#each group.pages as page (page.id)}
           {@const state = status[page.id]}
           <li>
-            <a href={page.id === 'automations' ? Route.automations() : commandCenterUrl(page.area, page.section)}>
+            <a href={settingsPageUrl(page, location.url)} onclick={(event) => openHere(event, page, onOpen)}>
               <Icon icon={page.icon} size="22" aria-hidden />
               <span>
                 <strong>{$menuName(page.name)}</strong>
@@ -47,7 +56,7 @@
     </section>
   {/each}
   {#if !look.isAdvanced}
-    <button type="button" class="fl2-set-all" onclick={() => void look.set({ view: LookView.Advanced })}>
+    <button type="button" class="fl2-set-all" onclick={onSeeAll}>
       {$t('frameleaf_settings2_see_all')}
     </button>
   {/if}

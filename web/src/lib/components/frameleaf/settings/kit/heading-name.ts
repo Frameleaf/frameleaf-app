@@ -14,11 +14,13 @@ export const headingName = derived(locale, ($locale) => (text: string) => {
   if (!look.isV2 || !$locale?.startsWith('en') || isSentence(text)) {
     return text;
   }
-  return menuCase(text.replaceAll(' & ', ' and ')).replace(/\b(Sign|Signed)-in\b/, '$1-In');
+  return menuCase(text.replaceAll(' & ', ' and '))
+    .replace(/\b(Sign|Signed)-in\b/, '$1-In')
+    .replace(/\bTwo-step\b/, 'Two-Step');
 });
 
 /** What a closed group of options is called: in 2.0 Advanced is a view, so "Advanced: clock" is "Clock". */
-export const foldName = derived(t, ($t) => (summary: string | undefined) => {
+export const foldName = derived([t, locale], ([$t, $locale]) => (summary: string | undefined) => {
   const word = $t('frameleaf_kit_advanced');
   if (!look.isV2) {
     return summary ?? word;
@@ -26,6 +28,9 @@ export const foldName = derived(t, ($t) => (summary: string | undefined) => {
   if (!summary || summary === word) {
     return $t('frameleaf_settings2_more_options');
   }
-  const rest = summary.startsWith(`${word}: `) ? summary.slice(word.length + 2) : summary;
-  return rest.charAt(0).toLocaleUpperCase() + rest.slice(1);
+  // "Advanced: clock" is written many ways: a full-width colon, a space before it, some words before that. Longer than this it is
+  // not that word (the spec checks every language).
+  const rest = summary.replace(/^[^:：]{1,24}[:：]\s*/, '');
+  // By the language the word is in, not the browser's: a Turkish i keeps its dot. Catalogues are named "nb_NO".
+  return rest.charAt(0).toLocaleUpperCase($locale?.replaceAll('_', '-')) + rest.slice(1);
 });

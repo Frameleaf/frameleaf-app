@@ -3,12 +3,15 @@
   import { look } from '$lib/frameleaf/look.svelte';
   import {
     settingsGroups,
+    openHere,
     settingsPage,
+    settingsPageUrl,
     type SettingsPage,
     type SettingsPageId,
   } from '$lib/frameleaf/look2-settings-pages';
   import { menuName } from '$lib/frameleaf/menu-name';
   import { commandCenterUrl, type SettingsAreaId } from '$lib/frameleaf/settings-areas';
+  import { page as location } from '$app/state';
   import { Route } from '$lib/route';
   import { sidebarCollapsed } from '$lib/stores/preferences.store';
   import { Icon } from '@frameleaf/ui';
@@ -23,6 +26,8 @@
     areas,
     isAdmin,
     pending,
+    small,
+    canNarrow,
     onOpen,
     currentInView,
     children,
@@ -33,14 +38,15 @@
     isAdmin: boolean;
     /** Pages holding unsaved changes. */
     pending: ReadonlySet<SettingsPageId>;
+    /** Narrowed to icons. */
+    small: boolean;
+    canNarrow: boolean;
     onOpen: (page: SettingsPage) => void;
     currentInView: Attachment<HTMLElement>;
     /** Whose photos the page shows, at the foot. */
     children?: Snippet;
   } = $props();
 
-  // Everyday is short enough to keep its names; only Advanced narrows to icons.
-  const small = $derived($sidebarCollapsed && look.canCollapseRail);
   const groups = $derived(settingsGroups(look.view, areas, isAdmin));
   const folded = new SvelteSet<string>();
   /** A page this view does not list, opened by a link or from search: a row says where you are. */
@@ -52,20 +58,8 @@
   const homeName = $derived(
     isAdmin && look.isAdvanced ? $menuName('frameleaf_settings_area_overview') : $t('settings'),
   );
-  const hrefOf = ({ id, area, section }: SettingsPage) =>
-    id === 'automations'
-      ? Route.automations()
-      : id === 'home' && !isAdmin
-        ? commandCenterUrl()
-        : commandCenterUrl(area, section);
-  const open = (event: MouseEvent, page: SettingsPage) => {
-    // Automations is a page outside Settings, and a click with a modifier opens a tab.
-    if (page.id === 'automations' || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return;
-    }
-    event.preventDefault();
-    onOpen(page);
-  };
+  const hrefOf = (page: SettingsPage) =>
+    page.id === 'home' && !isAdmin ? commandCenterUrl() : settingsPageUrl(page, location.url);
 </script>
 
 {#snippet row(page: SettingsPage, name: string)}
@@ -75,7 +69,7 @@
     title={name}
     aria-label={name}
     aria-current={here === page.id ? 'page' : undefined}
-    onclick={(event) => open(event, page)}
+    onclick={(event) => openHere(event, page, onOpen)}
   >
     <Icon icon={page.icon} size="18" aria-hidden />
     {#if !small}<span>{name}</span>{/if}
@@ -85,7 +79,7 @@
 
 <div class="fl2-set-top" class:is-small={small}>
   {#if !small}<ViewSwitch />{/if}
-  {#if look.canCollapseRail}
+  {#if canNarrow}
     <button
       type="button"
       class="fl2-set-collapse"
@@ -132,4 +126,4 @@
     </div>
   {/each}
 </nav>
-{#if !small}{@render children?.()}{/if}
+{@render children?.()}

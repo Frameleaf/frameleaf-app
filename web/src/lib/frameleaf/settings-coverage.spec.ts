@@ -5,7 +5,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pageAt, SETTINGS_PAGES, settingsGroups, type SettingsPageId } from './look2-settings-pages';
 import { settingPage } from './setting-words';
-import { SETTINGS_AREAS, type SettingsAreaId } from './settings-areas';
+import { DIRECT_SECTION, SETTINGS_AREAS, type SettingsAreaId } from './settings-areas';
 import { PREFERENCE_LEAF_COVERAGE, SETTINGS_LEAF_COVERAGE, type SettingsLeafCoverage } from './settings-coverage';
 import { SECRET_CONFIG_PATHS, SECTION_CONFIG_KEYS, SERVER_MANAGED_CONFIG_PATHS } from './system-config-draft';
 
@@ -281,7 +281,7 @@ describe('settings in Frameleaf 2.0', () => {
     "ComputersSection.svelte | view === 'advanced' && !look.isAdvanced": 'the way back from ?view=advanced',
     "ComputersSection.svelte | view === 'everyday' || look.isAdvanced": 'Advanced draws the everyday part as well',
     "ComputersSection.svelte | view === 'everyday'":
-      'Advanced draws this part and its own; Everyday opens the rest from search, with ?view=advanced',
+      'the grid of who does what; Advanced draws it too, as part=both, with the rest under the same Save. In Everyday the rest opens with ?view=advanced (search, links to one setting), and "Show less" leads back',
     'FeatureSettings.svelte | shell':
       'Tools and Sidebar places every page the classic switches hide (look-layout.spec)',
     'JobsAdvancedList.svelte | !simple': 'the 2.0 page has a search of its own above the list',
@@ -290,7 +290,7 @@ describe('settings in Frameleaf 2.0', () => {
     "JobsManager.svelte | view === 'advanced'": 'Everyday opens it from search, with ?view=advanced',
     "JobsManager.svelte | view === 'everyday'": 'a summary of the tasks Advanced lists one by one',
     "LockedEncryptionPage.svelte | view === 'advanced'": "a step of that page, not the app's view",
-    'Overview.svelte | !pages': 'Everyday lists the pages instead of what was checked; no setting is on it',
+    'Overview.svelte | !pages': 'Everyday draws the same checks and figures in the closed group below its pages',
     'PageHeading.svelte | !look.isV2': 'the way back stands below the title',
     'PageHeading.svelte | look.isV2': 'the way back stands above the title',
     'SettingsHost.svelte | !two': 'the classic sidebar, bar, titles and way back',
@@ -301,9 +301,58 @@ describe('settings in Frameleaf 2.0', () => {
       'the 2.0 way back',
     'SettingsHost.svelte | two && alsoHere.length > 0': "links to pages another area's classic page lists",
     'SettingsHost.svelte | two && isHome && !isAdmin': "a member's list of pages; the classic Settings opens the first",
-    'SettingsNav.svelte | look.canCollapseRail': 'only Advanced can fold the sidebar away',
+    'BackgroundWorkList.svelte | parts.query && !everyday ?':
+      "Everyday's short list stays whole while Advanced's is searched",
+    'ComputersSection.svelte | look.isAdvanced ?': 'the attribute below',
+    'ComputersSection.svelte | look.isV2 ?': 'one draft for both views in 2.0, two in the classic look',
+    'ComputersSection.svelte | part=everyday': 'the grid of who does what; part=both holds it too',
+    "ComputersSection.svelte | part=look.isAdvanced ? 'both' : 'advanced'":
+      'Advanced has the grid and the finer choices; ?view=advanced in Everyday the finer choices, as the classic Advanced',
+    "ComputersSection.svelte | view === 'advanced' ?": "the classic switch's own hint",
+    'FeatureSettings.svelte | shell ?': 'where the row leads',
+    "JobsManager.svelte | look.isV2 && owner === 'all' ?": '2.0 reads the activity summary for its heading',
+    'JobsManager.svelte | look.isV2 && spokenWords ?': 'whether spoken words are paused, from the same summary',
+    "JobsManager.svelte | page.url.searchParams.has('queue') || look.isAdvanced || page.url.searchParams.get('view') === 'advanced' ?":
+      'which view the page opens in',
+    "JobsManager.svelte | view === 'advanced' ?": "the classic switch's own hint",
+    "LockedEncryptionPage.svelte | view === 'advanced' ?": "a step of that page, not the app's view",
+    'Overview.svelte | pages && !failed && (attention || !loading)':
+      'the closed group that holds what Advanced lists openly',
+    'PreferencesLanding.svelte | look.isV2 ?': '"Look and Tools": Everyday is the name of a view in 2.0',
+    "RenderWorkersSection.svelte | part === 'all'": 'drawn in parts by ComputersSection in every look',
+    "RenderWorkersSection.svelte | part === 'all' || part === 'helpers' ?":
+      'drawn in parts by ComputersSection in every look',
+    "RenderWorkersSection.svelte | part === 'helpers'": 'in the closed technical group of Each computer, in every look',
+    "RenderWorkersSection.svelte | part === 'history'": "at the foot of Computers' advanced part, in every look",
+    "RenderWorkersSection.svelte | part === 'limits'": 'between the finer choices and Connections, in every look',
+    'SettingsHost.svelte | !narrow': 'the "Viewing" choice in the open sidebar',
+    'SettingsHost.svelte | two && narrow': 'the "Viewing" choice above the page, when the sidebar is icons',
+    'SettingsHost.svelte | isAdmin && isAdvanced ?': 'the title of the first page',
+    'SettingsHost.svelte | isHome && !isAdmin': "a member's first page has its own title",
+    'SettingsHost.svelte | isHome ?': "a page's key, or its title",
+    'SettingsHost.svelte | look.isV2 ?': 'the parts loaded for 2.0 alone',
+    'SettingsHost.svelte | two && !isAdvanced ?': 'Everyday hands its list of pages to the Overview',
+    'SettingsHost.svelte | two && !isHome && !householdsPage && !framesPage && pagePlace?.area === area && (!selectedKey || DIRECT_SECTION[area] === selectedKey) ?':
+      "links to pages another area's classic page lists",
+    'SettingsHost.svelte | two && !isHome ?': "the page of 2.0's list the address belongs to",
+    "SettingsHost.svelte | two && selectedKey === 'computers' ?": 'scrolls to the top when ?view changes',
+    'SettingsHost.svelte | two ?': 'which list marks unsaved pages',
+    'SettingsNav.svelte | !small': 'icons alone while folded, each with its name as its label',
+    'SettingsNav.svelte | small ?': "the fold button's label and arrow",
+    'SettingsNav.svelte | canNarrow': 'only Advanced on a wide page folds',
+    'SettingsNav.svelte | isAdmin && look.isAdvanced ?': 'the name of the first row',
+    "WhereWorkRuns.svelte | part !== 'advanced'": 'the grid; ComputersSection draws it in both views',
+    "WhereWorkRuns.svelte | part !== 'both'": 'both parts share one Save bar at the foot',
+    "WhereWorkRuns.svelte | part === 'advanced' || part === 'both'": 'the finer choices',
+    "WhereWorkRuns.svelte | part === 'all'": 'nobody asks for the whole page as one any more',
+    "WhereWorkRuns.svelte | part === 'both'": 'the shared Save bar',
+    "YourSignInLanding.svelte | view === 'advanced' ?": "a state of Locked encryption, not the app's view",
     'SettingsPages.svelte | !look.isAdvanced': 'the link from Everyday to all settings',
   };
+
+  /** The names a condition on the look or the view goes by in these files. */
+  const LOOKS =
+    /\blook\.(?!night)|\b(shell|two|simple|everyday|narrow|small|canNarrow|isHome|isAdvanced)\b(?!\.)|!pages\b|\bpages &&|\bview === '(everyday|advanced)'|\bpart [!=]== '/;
 
   it('draws nothing in only one look or view unless it was reviewed', () => {
     const files = SETTINGS_SOURCES.flatMap((pattern) => globSync(pattern));
@@ -327,15 +376,27 @@ describe('settings in Frameleaf 2.0', () => {
             visit(item);
           }
         } else if (node && typeof node === 'object') {
-          const { type, test } = node as { type?: string; test?: { start: number; end: number } };
-          if (type === 'IfBlock' && test) {
-            const condition = text.slice(test.start, test.end).replaceAll(/\s+/g, ' ');
-            if (
-              /\blook\.(?!night)|\b(shell|two|simple|everyday)\b|!pages\b|\bview === '(everyday|advanced)'/.test(
-                condition,
-              )
-            ) {
-              found.add(`${name} | ${condition}`);
+          const {
+            type,
+            test,
+            name: attribute,
+            value,
+          } = node as {
+            type?: string;
+            name?: string;
+            test?: { start: number; end: number };
+            value?: true | { start: number; end: number }[] | { expression?: { start: number; end: number } };
+          };
+          const words = ({ start, end }: { start: number; end: number }) =>
+            text.slice(start, end).replaceAll(/\s+/g, ' ');
+          if ((type === 'IfBlock' || type === 'ConditionalExpression') && test && LOOKS.test(words(test))) {
+            found.add(`${name} | ${words(test)}${type === 'IfBlock' ? '' : ' ?'}`);
+          }
+          // WhereWorkRuns draws the part it is asked for, so its own tests are on the caller's word.
+          if (type === 'Attribute' && attribute === 'part' && value && value !== true) {
+            const part = Array.isArray(value) ? words(value[0]) : words(value.expression!);
+            if (LOOKS.test(part)) {
+              found.add(`${name} | part=${part}`);
             }
           }
           for (const [key, value] of Object.entries(node)) {
@@ -345,7 +406,9 @@ describe('settings in Frameleaf 2.0', () => {
           }
         }
       };
-      visit(parse(text, { modern: true }).fragment);
+      const { fragment, instance } = parse(text, { modern: true });
+      visit(fragment);
+      visit(instance);
     }
     expect([...found].sort()).toEqual(Object.keys(REVIEWED).sort());
     // A page that asks for the look in any other way (a variable, a class, a filter) is looked at here first.
@@ -354,12 +417,37 @@ describe('settings in Frameleaf 2.0', () => {
       'ComputersSection.svelte',
       'FeatureSettings.svelte',
       'JobsManager.svelte',
+      'Overview.svelte',
       'PageHeading.svelte',
+      'PreferencesLanding.svelte',
       'SettingsHost.svelte',
       'SettingsNav.svelte',
       'SettingsPages.svelte',
       'ToolsLayout.svelte',
     ]);
+  });
+
+  /** Areas whose own first page 2.0 lists nowhere: what it says, and where 2.0 says it. */
+  const UNLISTED_FIRST_PAGES: Record<string, string> = {
+    utilities: 'a list of tools, each of which belongs to Import and Export or to Library Care',
+    maintenance: 'whether maintenance is on: said on its row under Server and Updates (SettingsAlso.svelte)',
+    trash: 'the place beside the library, not a settings page',
+  };
+
+  it('lists the first page of every area, with the status on it, unless it was reviewed', () => {
+    const missing = SETTINGS_AREAS.filter(({ id }) =>
+      SETTINGS_PAGES.every(({ area, section }) => area !== id || (section && section !== DIRECT_SECTION[id])),
+    ).map(({ id }) => id);
+    expect(missing.sort()).toEqual(Object.keys(UNLISTED_FIRST_PAGES).sort());
+  });
+
+  it('lets the sidebar scroll, and narrow, over the classic rules', () => {
+    // SettingsHost's own rules are scoped to its elements or weaker than the 2.0 width.
+    const css = readFileSync(resolve(process.cwd(), 'src/lib/frameleaf/look2-settings.css'), 'utf8');
+    expect(css).toMatch(/&\.cc-collapsed \.cc-nav \{\s*width: 64px;/);
+    const list = /\.fl2-set-nav \{([^}]*)\}/.exec(css)![1];
+    expect(list).toContain('min-height: 0;');
+    expect(list).toContain('overflow-y: auto;');
   });
 
   it('hides nothing of a settings page by its styles', () => {

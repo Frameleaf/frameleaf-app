@@ -26,6 +26,8 @@ export class WorkRunsDraft {
   order = $state<MlProcessingSource[]>();
   when = $state<MlUnavailableMode>();
   lockedAffinity = $state<SdkDesktopAffinityMode>();
+  /** Whether a choice here differs from what is saved, as the table last drawn over it found. */
+  dirty = $state(false);
 
   clear() {
     this.picked = {};
@@ -34,5 +36,6 @@ export class WorkRunsDraft {
     this.when = undefined;
     this.suggest = undefined;
     this.lockedAffinity = undefined;
+    this.dirty = false;
   }
 }

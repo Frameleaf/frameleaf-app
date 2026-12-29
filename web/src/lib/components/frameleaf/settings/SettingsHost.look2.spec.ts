@@ -3,9 +3,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/svelt
 import userEvent from '@testing-library/user-event';
 import { addMessages, locale } from 'svelte-i18n';
 import { SvelteURL } from 'svelte/reactivity';
-import { pageAt } from '$lib/frameleaf/look2-settings-pages';
+import { pageAt, SETTINGS_PAGES } from '$lib/frameleaf/look2-settings-pages';
 import { look } from '$lib/frameleaf/look.svelte';
 import { isBackupSection, SETTINGS_AREAS, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
+import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
+import { sidebarCollapsed } from '$lib/stores/preferences.store';
 import en from '../../../../../../i18n/en.json';
 import MockText from '../../../../test-data/components/MockText.svelte';
 import SettingsHost from './SettingsHost.svelte';
@@ -93,6 +95,7 @@ vi.mock('$lib/components/frameleaf/settings/editing/EditingLanding.svelte', asyn
 }));
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
+  getMaintenanceStatus: vi.fn().mockResolvedValue({ active: false }),
   getAdminConfigHistory: vi.fn().mockResolvedValue({ entries: [] }),
   getMyPreferenceHistory: vi.fn().mockResolvedValue({
     entries: [
@@ -234,6 +237,126 @@ describe('Settings in Frameleaf 2.0', () => {
     await open('/user-settings', { view: LookView.Advanced });
     expect(names()).toEqual(expect.arrayContaining([...Object.values(NAMES), 'Automations', 'Library Analytics']));
     expect(names()).toContain('Change History');
+  });
+
+  it('reaches every page Everyday does not list from the link at the foot of its list', async () => {
+    await open('/user-settings');
+    const listed = new Set(names());
+    await userEvent.click(await screen.findByRole('button', { name: 'See all settings in Advanced' }));
+    await waitFor(() => expect(names().length).toBeGreaterThan(listed.size));
+    const led = Object.fromEntries(
+      within(nav())
+        .getAllByRole('link')
+        .map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')]),
+    );
+    const others = SETTINGS_PAGES.filter(({ id }) => id !== 'home' && !listed.has(NAMES[id]));
+    expect(others.length).toBeGreaterThan(8);
+    for (const { id } of others) {
+      const name =
+        NAMES[id] ??
+        { automations: 'Automations', analytics: 'Library Analytics', history: 'Change History' }[id as 'history'];
+      expect(led[name], id).toBeTruthy();
+    }
+    // The list it was on is gone, so the new page's title has the focus.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it("moves to the new page's title when a page is opened from the list", async () => {
+    await open('/user-settings');
+    const list = await waitFor(() => {
+      const drawn = document.querySelector<HTMLElement>('.fl2-set-home');
+      expect(drawn).not.toBeNull();
+      return drawn!;
+    });
+    await userEvent.click(within(list).getByRole('link', { name: /Search and Faces/ }));
+    expect(state.goto).toHaveBeenCalledWith('/user-settings?area=intelligence', expect.anything());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+  });
+
+  it('keeps whose photos are shown in every link, for a new tab', async () => {
+    await open('/user-settings?area=analytics&scope=user%3Aada', { view: LookView.Advanced });
+    const work = within(nav()).getByRole('link', { name: 'Background Work' });
+    expect(work).toHaveAttribute('href', '/user-settings?area=processing&section=queues&scope=user%3Aada');
+    cleanup();
+    await open('/user-settings?scope=user%3Aada', { isAdmin: false });
+    const list = document.querySelector<HTMLElement>('.fl2-set-home')!;
+    expect(
+      within(list)
+        .getByRole('link', { name: /Sharing/ })
+        .getAttribute('href'),
+    ).toContain('scope=user%3Aada');
+    cleanup();
+    await open('/user-settings?area=sharing&scope=user%3Aada');
+    expect(screen.getByRole('link', { name: /Shared-link-defaults/ }).getAttribute('href')).toContain(
+      'scope=user%3Aada',
+    );
+  });
+
+  it.each([true, false])(
+    'opens an address that names only a section where the classic look does (administrator: %s)',
+    async (isAdmin) => {
+      const drawn = () => document.querySelector('[id^="setting-"]')?.id;
+      const wrong: string[] = [];
+      for (const key of new Set(PLACES.map((place) => place.key))) {
+        await look.set({ design: LookDesign.Classic });
+        state.url = new SvelteURL(`http://localhost/user-settings?section=${key}`);
+        state.user = { id: 'me', name: 'Ada', isAdmin };
+        render(SettingsHost, { sections: isAdmin ? everySection : ownSections });
+        const classic = drawn();
+        cleanup();
+        await open(`/user-settings?section=${key}`, { isAdmin });
+        if (drawn() !== classic) {
+          wrong.push(`${key}: ${drawn()} instead of ${classic}`);
+        }
+        cleanup();
+      }
+      expect(wrong).toEqual([]);
+    },
+    120_000,
+  );
+
+  it('keeps a page and what is on it when only its view leaves the address', async () => {
+    await open('/user-settings?area=processing&section=computers&view=advanced');
+    const page = document.querySelector('#setting-computers')!;
+    state.url.searchParams.delete('view');
+    await waitFor(() => expect(state.url.search).not.toContain('view'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelector('#setting-computers')).toBe(page);
+  });
+
+  it('narrows its sidebar only in Advanced on a wide page, with the "Viewing" choice above the page', async () => {
+    const wide = vi.spyOn(mediaQueryManager, 'isFullSidebar', 'get').mockReturnValue(true);
+    sidebarCollapsed.set(true);
+    try {
+      await open('/user-settings?area=analytics', { view: LookView.Advanced });
+      expect(document.querySelector('.cc-collapsed')).not.toBeNull();
+      expect(screen.getByRole('button', { name: en.frameleaf_cc_expand })).toBeInTheDocument();
+      const choice = await screen.findByRole('combobox');
+      expect(nav().parentElement!.contains(choice)).toBe(false);
+      expect(
+        choice.compareDocumentPosition(document.querySelector('.cc-main')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      cleanup();
+
+      // A drawer keeps its names, and has nothing to fold it with.
+      wide.mockReturnValue(false);
+      await open('/user-settings?area=analytics', { view: LookView.Advanced });
+      expect(document.querySelector('.cc-collapsed')).toBeNull();
+      expect(screen.queryByRole('button', { name: en.frameleaf_cc_expand })).toBeNull();
+      expect(screen.queryByRole('button', { name: en.frameleaf_cc_collapse })).toBeNull();
+      expect(within(nav()).getByText('Background Work')).toBeInTheDocument();
+      expect(nav().parentElement!.contains(await screen.findByRole('combobox'))).toBe(true);
+    } finally {
+      sidebarCollapsed.set(false);
+      wide.mockRestore();
+    }
+  });
+
+  it('says whether maintenance is on, on its row', async () => {
+    const { getMaintenanceStatus } = await import('@frameleaf/sdk');
+    vi.mocked(getMaintenanceStatus).mockResolvedValue({ active: true } as never);
+    await open('/user-settings?area=server');
+    expect(await screen.findByText(en.frameleaf_carehome_maint_on)).toBeInTheDocument();
   });
 
   it('opens on a list of pages for a member, and offers them no page of the server', async () => {

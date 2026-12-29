@@ -304,7 +304,20 @@
   const whenUnavailable = $derived<MlUnavailableMode>(work.when ?? savedWhen);
   const whenChanged = $derived(!!processing && work.when !== undefined && work.when !== savedWhen);
 
+  /** Kept choices the last reading could not check: they are not shown as changes, and a save would drop them. */
+  const unchecked = $derived(
+    unread &&
+      (Object.keys(work.picked).some((kind) => kind !== 'locked' && picked[kind as Routed] === undefined) ||
+        Object.keys(work.followers).some((id) => followers[id as Follower] === undefined) ||
+        (!processing && !!(work.order || work.when || work.lockedAffinity))),
+  );
   const dirty = $derived(hasWrites(writes) || suggestChanged || orderChanged || whenChanged || lockedAffinityChanged);
+  $effect(() => {
+    // Until the saved choices are read there is nothing to compare with.
+    if (destinations) {
+      work.dirty = dirty || unchecked;
+    }
+  });
 
   const undo = () => {
     work.clear();
@@ -675,7 +688,8 @@
   {#if failed}
     <p class="failed" role="alert">{failed}</p>
   {/if}
-  {#if dirty}
+  <!-- Not before the saved choices are read: a save then would clear the kept ones it could not write. -->
+  {#if dirty && destinations && !loadError}
     <div class="save-bar" role="region" aria-label={$t('frameleaf_workruns_unsaved')}>
       <p>
         <strong>{$t('frameleaf_workruns_changes', { values: { count: changedRows.length || 1 } })}</strong>
@@ -692,7 +706,9 @@
         </span>
       </p>
       <Button disabled={saving} onclick={undo}>{$t('frameleaf_workruns_undo')}</Button>
-      <Button variant="primary" disabled={saving} onclick={() => void save()}>{$t('frameleaf_workruns_save')}</Button>
+      <Button variant="primary" disabled={saving || unchecked} onclick={() => void save()}
+        >{$t('frameleaf_workruns_save')}</Button
+      >
     </div>
   {/if}
 {/snippet}

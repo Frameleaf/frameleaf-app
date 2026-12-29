@@ -109,12 +109,14 @@
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { isImportTool, LIBRARY_CARE_TOOLS, utilityTool, utilityToolsFor } from '$lib/frameleaf/utilities';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { serverConfigManager } from '$lib/managers/server-config-manager.svelte';
   import { Route } from '$lib/route';
   import { locale, sidebarCollapsed } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import {
     AnalyticsScopeKind,
+    LookView,
     getAdminConfigHistory,
     getMyPreferenceHistory,
     getAnalyticsScopes,
@@ -415,12 +417,15 @@
   /** 2.0 has the search, the way around and the page's frame of its own; Trash is not one of its Settings pages. */
   const two = $derived(place ? undefined : loaded);
   const isAdvanced = $derived(look.isAdvanced);
+  /** Everyday is short enough to keep its names, and a drawer has the room: only Advanced on a wide page narrows. */
+  const canNarrow = $derived(isAdvanced && mediaQueryManager.isFullSidebar);
+  const narrow = $derived($sidebarCollapsed && (!two || canNarrow));
   /** Settings opens on its list of pages: under the Overview, and for everyone who has no Overview. */
   const isHome = $derived(
     !!two &&
       (area === 'overview' ||
         requestedArea === 'overview' ||
-        (!isAdmin && !legacyOpen && !page.url.searchParams.has('area'))),
+        (!isAdmin && !legacyOpen && !selectedKey && !page.url.searchParams.has('area'))),
   );
   // Utilities' tools are not sections, so only its address says which one it is.
   const pagePlace = $derived(
@@ -963,13 +968,21 @@
     await focusHeading();
   };
 
+  const seeAll = async () => {
+    void look.set({ view: LookView.Advanced });
+    if (main) {
+      main.scrollTop = 0;
+    }
+    await focusHeading();
+  };
+
   // The page scrolls inside `.cc-main`, which the router does not reset: a new page starts at its top
   // (design review finding 71). Also covers Back and Forward.
   const pageKey = $derived(
-    `${isHome ? 'home' : addressArea}:${selectedKey ?? ''}:${two && selectedKey === 'computers' ? page.url.searchParams.get('view') : ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
+    `${isHome ? 'home' : addressArea}:${selectedKey ?? ''}:${householdsPage ? 'households' : framesPage ? 'frames' : ''}`,
   );
   const scrollKey = $derived(
-    `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}`,
+    `${pageKey}:${addressArea === 'utilities' || addressArea === 'backups' ? page.url.searchParams.get('section') : ''}:${two && selectedKey === 'computers' ? page.url.searchParams.get('view') : ''}`,
   );
   $effect(() => {
     void scrollKey;
@@ -1088,7 +1101,22 @@
 </script>
 
 {#snippet everydayPages(status: Record<string, { tone: KitTone; words: string }>)}
-  {#if two}<two.SettingsPages areas={openAreas} {isAdmin} {status} />{/if}
+  {#if two}
+    <two.SettingsPages
+      areas={openAreas}
+      {isAdmin}
+      {status}
+      onOpen={(target) => void openPage(target)}
+      onSeeAll={() => void seeAll()}
+    />
+  {/if}
+{/snippet}
+
+{#snippet viewing()}
+  <div class="fl2-set-scope">
+    {@render scopeChoice()}
+    <small>{serverName}</small>
+  </div>
 {/snippet}
 
 {#snippet scopeChoice()}
@@ -1131,7 +1159,7 @@
 
 <div
   class="command-center"
-  class:cc-collapsed={$sidebarCollapsed && (!two || isAdvanced)}
+  class:cc-collapsed={narrow}
   class:cc-nav-open={sidebarStore.isOpen}
   class:fl2-settings={!!two}
 >
@@ -1143,13 +1171,12 @@
           areas={openAreas}
           {isAdmin}
           pending={pendingPages}
+          small={narrow}
+          {canNarrow}
           onOpen={(target) => void openPage(target)}
           {currentInView}
         >
-          <div class="fl2-set-scope">
-            {@render scopeChoice()}
-            <small>{serverName}</small>
-          </div>
+          {#if !narrow}{@render viewing()}{/if}
         </two.SettingsNav>
       {:else}
         <div class="cc-nav-title">
@@ -1266,6 +1293,7 @@
       </label>
     </div>
 
+    {#if two && narrow}{@render viewing()}{/if}
     <svelte:element this={mainTag} class="cc-main" bind:this={main}>
       {#if searching}
         <header class="cc-page-heading">
@@ -1387,7 +1415,7 @@
                 </div>
               {/if}
               {#if two && isHome && !isAdmin}
-                <two.SettingsPages areas={openAreas} {isAdmin} />
+                {@render everydayPages({})}
               {:else if householdsPage}
                 {#if !two}
                   <div class="cc-back-to-area">

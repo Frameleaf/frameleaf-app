@@ -218,6 +218,35 @@ describe('Where work runs (FL-364)', () => {
     expect(screen.getAllByText('1 change not saved yet')).toHaveLength(1);
   });
 
+  it('offers no Save for kept choices until it has read what they are compared with (FL-2492)', async () => {
+    const saved = cloudMl();
+    draft.store = { baseline: { frameleafCloud: { cloudMl: saved } }, draft: { frameleafCloud: { cloudMl: saved } } };
+    const kept = new WorkRunsDraft();
+    kept.picked = { descriptions: 'office' } as WorkRunsDraft['picked'];
+    kept.suggest = Object.values(StartWith).find((value) => value !== saved.startWith);
+    let answer = (_: unknown) => {};
+    sdkMock.listMlDestinations.mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    render(WhereWorkRuns, { part: 'both', draft: kept });
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+
+    answer([server, office]);
+    expect(await screen.findByRole('button', { name: 'Save changes' })).toBeEnabled();
+    expect(checked(await choices('Descriptions & tags'))).toBe('Office PC');
+    expect(kept.dirty).toBe(true);
+  });
+
+  it('does not save over a kept choice it could not check (FL-2492)', async () => {
+    sdkMock.listMlDestinations.mockResolvedValue([server, office] as never);
+    sdkMock.getMlProcessingOrder.mockRejectedValue(new Error('offline'));
+    const kept = new WorkRunsDraft();
+    kept.picked = { descriptions: 'office' } as WorkRunsDraft['picked'];
+    kept.order = [MlProcessingSource.Desktops];
+    render(WhereWorkRuns, { part: 'both', draft: kept });
+    expect(await screen.findByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(kept.dirty).toBe(true);
+    expect(kept.order).toEqual([MlProcessingSource.Desktops]);
+  });
+
   it('drops a kept pick for a computer that is no longer there', async () => {
     const kept = new WorkRunsDraft();
     kept.picked = { descriptions: 'gone-pc' } as WorkRunsDraft['picked'];

@@ -216,7 +216,7 @@
 
 <KitPage>
   {#if added}
-    <Section title={$t('frameleaf_userpage_added', { values: { name: added.user.name } })}>
+    <Section title={$t('frameleaf_userpage_added', { values: { name: added.user.name } })} typed>
       {#if added.password}
         <Notice tone="warn" title={$t('frameleaf_userpage_added_password')}>
           {$t('frameleaf_userpage_added_password_body', { values: { name: added.user.name } })}

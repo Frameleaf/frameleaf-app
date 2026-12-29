@@ -11,19 +11,28 @@
   let {
     summary,
     open = $bindable(look.isAdvanced),
+    beside,
     children,
-  }: { summary?: string; open?: boolean; children: Snippet } = $props();
+  }: {
+    summary?: string;
+    open?: boolean;
+    /** What is said beside the group's name, open or closed. */
+    beside?: Snippet;
+    children: Snippet;
+  } = $props();
 
   // 2.0's Advanced view shows everything: a group the page closed is opened, and stays the person's to close.
+  // The view alone: the look is read from the preferences, and saving any of them would open the group again.
+  const all = $derived(look.isAdvanced);
   $effect(() => {
-    if (look.isAdvanced) {
+    if (all) {
       open = true;
     }
   });
 </script>
 
 <details class="kit-advanced" {open} ontoggle={(event) => (open = event.currentTarget.open)}>
-  <summary>{$foldName(summary)}</summary>
+  <summary>{$foldName(summary)}{@render beside?.()}</summary>
   <div class="body">{@render children()}</div>
 </details>
 

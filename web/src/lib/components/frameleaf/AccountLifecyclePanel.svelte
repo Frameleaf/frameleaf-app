@@ -59,11 +59,13 @@
 {:else if isSelf}
   <Section
     title={$t('frameleaf_users_remove_named', { values: { name: user.name } })}
+    typed
     description={$t('frameleaf_users_self_notice')}
   />
 {:else}
   <Section
     title={$t('frameleaf_users_remove_named', { values: { name: user.name } })}
+    typed
     description={$t('frameleaf_users_delete_description', { values: { delay } })}
   >
     {#snippet action()}

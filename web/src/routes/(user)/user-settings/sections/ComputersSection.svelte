@@ -13,7 +13,7 @@
    * Details, closed until needed.
    */
   import { look } from '$lib/frameleaf/look.svelte';
-  import { replaceState } from '$app/navigation';
+  import { beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
   import DesktopHousehold from '$lib/components/frameleaf/computers/DesktopHousehold.svelte';
@@ -25,6 +25,7 @@
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import MlDestinationsPanel from '$lib/components/frameleaf/MlDestinationsPanel.svelte';
   import Figure from '$lib/components/frameleaf/settings/intelligence/Figure.svelte';
+  import { ownPreferencesPending } from '$lib/components/frameleaf/settings/own-preferences-pending.svelte';
   import Advanced from '$lib/components/frameleaf/settings/kit/Advanced.svelte';
   import Facts from '$lib/components/frameleaf/settings/kit/Facts.svelte';
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
@@ -47,9 +48,10 @@
     type Computer,
     type DesktopCategorySwitchesView,
   } from '$lib/frameleaf/computers';
+  import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { desktopBudgetGb, modelMemoryGbFor } from '$lib/frameleaf/gpu-model-catalog';
-  import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
+  import { commandCenterUrl, settingsPageOf } from '$lib/frameleaf/settings-areas';
   import { getSystemConfigDraft } from '$lib/frameleaf/system-config-draft.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
@@ -73,7 +75,7 @@
     mdiDesktopTowerMonitor,
     mdiServerOutline,
   } from '@mdi/js';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
   import type { ComputersData } from './loaders';
   import RenderWorkersSection from './RenderWorkersSection.svelte';
@@ -333,6 +335,13 @@
       chosen = 'everyday';
     }
   });
+  // Search and links open this page again with the view in the address, while the page stays as it is.
+  $effect(() => {
+    const asked = page.url.searchParams.get('view') === 'advanced' ? 'advanced' : 'everyday';
+    if (untrack(() => look.isV2)) {
+      chosen = asked;
+    }
+  });
   const showView = async (next: 'everyday' | 'advanced') => {
     chosen = next;
     const url = new URL(page.url.href);
@@ -350,10 +359,46 @@
   };
   /**
    * Who does what's unsaved choices, one for each view, kept here so switching views or opening a
-   * computer's details (which draw that part afresh) does not drop them (FL-1252).
+   * computer's details (which draw that part afresh) does not drop them (FL-1252). 2.0 has the same
+   * choices in both views, so they share one.
    */
   const everydayDraft = new WorkRunsDraft();
-  const advancedDraft = new WorkRunsDraft();
+  const classicAdvancedDraft = new WorkRunsDraft();
+  const advancedDraft = $derived(look.isV2 ? everydayDraft : classicAdvancedDraft);
+  const unsaved = $derived(everydayDraft.dirty || classicAdvancedDraft.dirty);
+  beforeNavigate(({ cancel, from, to, type }) => {
+    if (type === 'leave' || !to || !unsaved || (from && settingsPageOf(from.url) === settingsPageOf(to.url))) {
+      return;
+    }
+    cancel();
+    void askToLeave(to.url);
+  });
+  const askToLeave = async (destination: URL) => {
+    const discard = await confirmFrameleaf({
+      title: $t('frameleaf_account_prefs_own_leave_notice'),
+      confirmText: $t('frameleaf_account_prefs_discard_continue'),
+      cancelText: $t('frameleaf_account_prefs_keep_editing'),
+      danger: true,
+    });
+    if (discard) {
+      // with nothing left to save the guard above lets this through
+      everydayDraft.clear();
+      classicAdvancedDraft.clear();
+      await goto(destination);
+    }
+  };
+  $effect(() => {
+    if (!unsaved) {
+      return;
+    }
+    const release = ownPreferencesPending.hold();
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => {
+      release();
+      removeEventListener('beforeunload', warn);
+    };
+  });
   /** With only this server, Frameleaf Cloud is the other way to get heavy work done faster. */
   const offerCloud = $derived(atHome.length === 1 && computers.every((computer) => computer.place !== 'cloud'));
 
@@ -511,6 +556,7 @@
     <Said message={desktopNotice} onDismiss={() => (desktopNotice = '')} />
     <Section
       title={detailComputer.name}
+      typed
       description={[
         $t(`frameleaf_computers_where_${whereOf(detailComputer)}` as Translations),
         platform(detailComputer),

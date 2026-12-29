@@ -356,6 +356,15 @@ describe('the page each Change history entry opens (FL-2124)', () => {
         : (backups[section] ??
           [areaForSection(section), areaForPersonalSection(section)].map((area) => `${area}/${section}`));
       const pages = [addresses].flat().flatMap((address) => files.get(address) ?? []);
+      // An area's own first page, which Settings opens without a section.
+      const first: Record<string, string> = {
+        'overview/': 'overview/Overview.svelte',
+        'storage/': 'storage/StorageLanding.svelte',
+      };
+      if (key.endsWith('/')) {
+        expect(first[key], key).toBeDefined();
+        pages.push(resolve(`src/lib/components/frameleaf/settings/${first[key]}`));
+      }
       const roots = pages.length > 0 ? pages : [resolve(`${ROUTES}/UserSettingsList.svelte`)];
       const source = [...drawnBy(roots)]
         .filter((file) => !file.endsWith('-words.ts'))

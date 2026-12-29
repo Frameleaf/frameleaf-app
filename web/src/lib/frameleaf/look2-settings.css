@@ -12,6 +12,9 @@
     border-inline-end: 0;
     background: var(--fl-canvas);
   }
+  &.cc-collapsed .cc-nav {
+    width: 64px;
+  }
   .fl2-set-top {
     display: flex;
     align-items: center;
@@ -38,7 +41,11 @@
     color: var(--fl-text);
   }
   .fl2-set-nav {
+    flex: 1;
+    min-height: 0;
     padding-bottom: var(--fl-space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .fl2-set-link {
     position: relative;
@@ -145,6 +152,24 @@
       width: 100%;
       max-width: none;
     }
+  }
+}
+
+/* Whose photos the page shows, above it while the sidebar is icons. */
+:root[data-look='2'] .cc-body > .fl2-set-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-3);
+  padding: var(--fl-space-3) var(--fl-gutter) 0;
+
+  .cc-account-scope {
+    display: flex;
+    align-items: center;
+    width: auto;
+    padding: 0;
+  }
+  select {
+    width: auto;
   }
 }
 
@@ -399,6 +424,28 @@
 }
 .fl2-set-all:hover {
   text-decoration: underline;
+}
+.fl2-checked {
+  > .kit-advanced > summary {
+    flex-wrap: wrap;
+    scroll-margin-top: var(--fl-space-6);
+    min-height: 44px;
+    color: var(--fl-text);
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  > .kit-advanced > summary > .kit-pill {
+    letter-spacing: 0;
+  }
+  > .kit-advanced > .body {
+    display: grid;
+    gap: var(--fl-space-8);
+  }
+  > .kit-advanced > .body > p {
+    margin: 0;
+    color: var(--fl-muted);
+  }
 }
 
 @media (pointer: coarse) {
