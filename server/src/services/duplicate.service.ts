@@ -165,8 +165,7 @@ const hasLifecycleWork = (effects: JobOf<JobName.DuplicateResolutionLifecycle>):
   (effects.placed ?? []).length > 0;
 
 /** Why a merge that keeps several copies is refused (FL-2490); the review page has it in its own words. */
-export const LOCKED_NOTE_MESSAGE =
-  'A Locked copy has a private note. Keep that copy too, or keep only one copy';
+export const LOCKED_NOTE_MESSAGE = 'A Locked copy has a private note. Keep that copy too, or keep only one copy';
 
 @Injectable()
 export class DuplicateService extends BaseService {
