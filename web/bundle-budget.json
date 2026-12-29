@@ -1249,11 +1249,11 @@
       }
     },
     {
-      "date": "2026-12-29",
-      "reason": "FL-2490: the shared code Prints loads up front grew by a few bytes with Places and the photo editor's strip, and the page had no room left",
-      "raised": 1,
-      "bytes": 14117,
       "added": 0,
+      "bytes": 14117,
+      "date": "2026-12-29",
+      "raised": 1,
+      "reason": "FL-2490: the shared code Prints loads up front grew by a few bytes with Places and the photo editor's strip, and the page had no room left",
       "removed": 0,
       "routes": {
         "/(user)/prints": 14117
