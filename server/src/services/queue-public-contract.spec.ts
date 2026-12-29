@@ -42,6 +42,7 @@ describe('public queue job compatibility (FL-283)', () => {
       JobName.AssetVideoFingerprintQueueAll,
       JobName.AssetVideoFingerprint,
       JobName.DescriptionFillerTagCleanup,
+      JobName.AutomaticTagCleanup,
       JobName.LandmarkInfer,
       JobName.PlaceNameBackfill,
       JobName.ContentCredentialsBackfill,

@@ -1,15 +1,17 @@
-import { CLIP_ZERO_SHOT_LABELS } from 'src/constants/clip-zero-shot-labels.js';
+import { CLIP_PEOPLE_PROMPTS, CLIP_ZERO_SHOT_LABELS } from 'src/constants/clip-zero-shot-labels.js';
 import { ZERO_SHOT_TAG_NAMESPACE } from 'src/constants/zero-shot-tag.js';
+import { JobStatus } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
 import { deferJobUntilDependency } from 'src/queue/dependency.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { QueueExecution } from 'src/queue/types.js';
-import { ZeroShotTaggingService } from 'src/services/zero-shot-tagging.service.js';
+import { ZeroShotTaggingService, pickLabels } from 'src/services/zero-shot-tagging.service.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
 const ASSET_ID = 'asset-1';
 const OWNER_ID = 'owner-1';
 const EMBEDDING = '[1, 0]';
+const PROMPT_COUNT = CLIP_ZERO_SHOT_LABELS.length + CLIP_PEOPLE_PROMPTS.length;
 
 const withConfig = (mocks: ServiceMocks, machineLearning: object) => {
   mocks.systemMetadata.get.mockResolvedValue({ machineLearning });
@@ -40,6 +42,59 @@ const queueContext = (signal = new AbortController().signal): QueueExecution => 
   adoptions: [],
   followups: [],
   buffering: false,
+});
+
+describe('pickLabels (FL-2507)', () => {
+  // Scores measured with the real models on real photos: `person` is the best of the people prompts.
+  const pick = (scores: Record<string, number>, person: number, maxTags = 12) =>
+    pickLabels(
+      Object.entries(scores).map(([label, score]) => ({ label, score })),
+      person,
+      { minSimilarity: 0.07, maxTags },
+    ).map(({ label }) => label);
+
+  it('gives two children with a dog no lizard, kangaroo, koala or lion (large SigLIP 2)', () => {
+    const scores = { hiking: 0.104, child: 0.099, teenager: 0.091, lizard: 0.084, kangaroo: 0.079, koala: 0.077 };
+    expect(pick({ ...scores, lion: 0.062 }, 0.083)).toEqual(['hiking', 'child', 'teenager']);
+  });
+
+  it('tags a sleeping golden retriever as a dog, not a lion, piano or sandwich (large SigLIP 2)', () => {
+    const scores = { 'pet portrait': 0.101, dog: 0.08, ferry: 0.074, lion: 0.071, piano: 0.069, sandwich: 0.067 };
+    const tags = pick(scores, 0.017);
+    expect(tags).toEqual(expect.arrayContaining(['pet portrait', 'dog']));
+    for (const wrong of ['lion', 'piano', 'sandwich']) {
+      expect(tags).not.toContain(wrong);
+    }
+  });
+
+  it('tags a man hugging his dog as a dog, though moose and bear score a little higher (default model)', () => {
+    expect(pick({ moose: 0.081, bear: 0.078, cliff: 0.076, dog: 0.075 }, 0.048)).toEqual(['cliff', 'dog']);
+  });
+
+  it('never tags a person with an animal they only just resemble', () => {
+    // a long-haired person: no label names an adult, so the people prompts have to win
+    expect(pick({ lion: 0.095, 'portrait photography': 0.08 }, 0.1)).toEqual(['portrait photography']);
+    expect(pick({ lion: 0.095, teenager: 0.1 }, 0.05)).toEqual(['teenager']);
+  });
+
+  it('keeps a real wild animal, and only the one it is', () => {
+    expect(pick({ elk: 0.134, moose: 0.095, deer: 0.093, bear: 0.062 }, 0.003)).toEqual(['elk']);
+    expect(pick({ lion: 0.13, tiger: 0.1, grass: 0.105 }, 0.02)).toEqual(['lion', 'grass']);
+  });
+
+  it('tags no animal when a wild one barely passes and a pet just under the bar is as likely', () => {
+    expect(pick({ lion: 0.075, dog: 0.068, grass: 0.08 }, 0.02)).toEqual(['grass']);
+  });
+
+  it('keeps a real pet beside people', () => {
+    expect(pick({ child: 0.1, dog: 0.085 }, 0.1)).toEqual(['child', 'dog']);
+  });
+
+  it('keeps only labels close to the best match, up to the most tags allowed', () => {
+    expect(pick({ 'birthday party': 0.12, cake: 0.1, shop: 0.08 }, 0)).toEqual(['birthday party', 'cake']);
+    expect(pick({ lake: 0.1, river: 0.099, hill: 0.098 }, 0, 2)).toEqual(['lake', 'river']);
+    expect(pick({ lake: 0.069 }, 0)).toEqual([]);
+  });
 });
 
 describe(ZeroShotTaggingService.name, () => {
@@ -124,7 +179,7 @@ describe(ZeroShotTaggingService.name, () => {
     await sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
     mocks.machineLearning.clipCacheKey.mockResolvedValue('admitted:exact-producer');
     await sut.tagAsset('asset-after-admission', OWNER_ID, EMBEDDING);
-    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2 * CLIP_ZERO_SHOT_LABELS.length);
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2 * PROMPT_COUNT);
   });
 
   it('shares one in-flight vocabulary encode between queued jobs that start together (FL-2361)', async () => {
@@ -139,7 +194,7 @@ describe(ZeroShotTaggingService.name, () => {
       ),
     );
 
-    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(CLIP_ZERO_SHOT_LABELS.length);
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(PROMPT_COUNT);
   });
 
   it('starts its own encode when the shared one was cancelled with the job that started it', async () => {
@@ -167,7 +222,7 @@ describe(ZeroShotTaggingService.name, () => {
 
     await expect(owned).rejects.toThrow('owner cancelled');
     await expect(waiter).resolves.toBeUndefined();
-    expect(calls).toBe(1 + CLIP_ZERO_SHOT_LABELS.length);
+    expect(calls).toBe(1 + PROMPT_COUNT);
   });
 
   it('passes a real ML failure to queued jobs that waited, without each retrying it', async () => {
@@ -222,7 +277,7 @@ describe(ZeroShotTaggingService.name, () => {
     await sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
     await sut.tagAsset('asset-2', OWNER_ID, EMBEDDING);
 
-    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(CLIP_ZERO_SHOT_LABELS.length);
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(PROMPT_COUNT);
     expect(mocks.machineLearning.encodeText).toHaveBeenCalledWith(
       expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) }),
       expect.any(String),
@@ -271,6 +326,50 @@ describe(ZeroShotTaggingService.name, () => {
     expect(mocks.event.emit).toHaveBeenCalledWith('AssetTag', { assetId: ASSET_ID, userId: OWNER_ID });
   });
 
+  it("refreshes the photo's stored tags after the new ones are added, not between", async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'refresh-order-model' } });
+    mocks.machineLearning.encodeText.mockResolvedValue(EMBEDDING);
+    mockTagUpserts(mocks);
+    mocks.tag.removeAssetTagValues.mockResolvedValue(1);
+
+    await sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
+
+    expect(mocks.asset.updateTagsForAssets).toHaveBeenCalledExactlyOnceWith([ASSET_ID]);
+    expect(mocks.asset.updateTagsForAssets.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.tag.upsertAssetIds.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    ['a direct call', undefined],
+    ['a queued job', queueContext()],
+  ])('asks the model again after an incomplete answer in %s', async (name, context) => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: `incomplete-then-complete ${name}` } });
+    mockTagUpserts(mocks);
+    const tag = () =>
+      context
+        ? queueExecution.run(context, () => sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING))
+        : sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
+    // only a people prompt is unreadable
+    mocks.machineLearning.encodeText.mockImplementation((_, text) =>
+      Promise.resolve(text === CLIP_PEOPLE_PROMPTS[0] ? 'broken' : EMBEDDING),
+    );
+    await tag();
+    expect(mocks.tag.removeAssetTagValues).not.toHaveBeenCalled();
+    expect(context?.adoptions ?? []).toHaveLength(0);
+
+    mocks.machineLearning.encodeText.mockResolvedValue(EMBEDDING);
+    await tag();
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2 * PROMPT_COUNT);
+    if (context) {
+      expect(context.adoptions).toHaveLength(1);
+    } else {
+      expect(mocks.tag.upsertAssetIds).toHaveBeenCalledOnce();
+    }
+  });
+
   it('skips tagging for a malformed asset embedding', async () => {
     const { sut, mocks } = newTestService(ZeroShotTaggingService);
     withConfig(mocks, { clip: { modelName: 'malformed-model' } });
@@ -311,5 +410,55 @@ describe(ZeroShotTaggingService.name, () => {
 
     await clip.sut.tagAsset(ASSET_ID, OWNER_ID, lowCosineEmbedding);
     expect(clip.mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
+  });
+
+  it('takes away automatic tags that no longer pass when a photo is processed again (FL-2507)', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'reprocess-model' } });
+    // only the first label matches the photo
+    mocks.machineLearning.encodeText.mockImplementation((_, text) =>
+      Promise.resolve(text === `a photo of ${CLIP_ZERO_SHOT_LABELS[0]}` ? '[1, 0]' : '[0, 1]'),
+    );
+    mockTagUpserts(mocks);
+    mocks.tag.removeAssetTagValues.mockResolvedValue(1);
+
+    await sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
+
+    const [, owner, removed] = mocks.tag.removeAssetTagValues.mock.calls[0];
+    expect(owner).toBe(OWNER_ID);
+    expect(removed).toContain('auto/lion');
+    expect(removed).not.toContain(`auto/${CLIP_ZERO_SHOT_LABELS[0]}`);
+    // a tag without the prefix came from a description or a person
+    expect(removed.every((value) => value.startsWith('auto/'))).toBe(true);
+    expect(mocks.asset.updateTagsForAssets).toHaveBeenCalledWith([ASSET_ID]);
+    expect(mocks.event.emit).toHaveBeenCalledWith('AssetUntag', { assetId: ASSET_ID });
+  });
+
+  it('clears the automatic tags of a photo that now matches nothing', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'nothing-model' } });
+    mocks.machineLearning.encodeText.mockResolvedValue('[0, 1]');
+    mocks.tag.removeAssetTagValues.mockResolvedValue(3);
+
+    await sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
+
+    expect(mocks.tag.removeAssetTagValues.mock.calls[0][2]).toHaveLength(CLIP_ZERO_SHOT_LABELS.length);
+    expect(mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
+    expect(mocks.event.emit).toHaveBeenCalledWith('AssetUntag', { assetId: ASSET_ID });
+  });
+
+  it('takes nothing away when the search model did not return every label', async () => {
+    const { sut, mocks } = newTestService(ZeroShotTaggingService);
+    withConfig(mocks, { clip: { modelName: 'partial-model' } });
+    mocks.machineLearning.encodeText.mockImplementation((_, text) =>
+      Promise.resolve(text === `a photo of ${CLIP_ZERO_SHOT_LABELS[3]}` ? '' : EMBEDDING),
+    );
+    mocks.tag.getTaggedEmbeddings.mockResolvedValue([{ assetId: ASSET_ID, ownerId: OWNER_ID, embedding: EMBEDDING }]);
+
+    await sut.tagAsset(ASSET_ID, OWNER_ID, EMBEDDING);
+    await expect(sut.handleAutomaticTagCleanup()).resolves.toBe(JobStatus.Failed);
+
+    expect(mocks.tag.removeAssetTagValues).not.toHaveBeenCalled();
+    expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
   });
 });
