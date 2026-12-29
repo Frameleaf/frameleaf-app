@@ -53,7 +53,7 @@
   } from '@mdi/js';
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     source,

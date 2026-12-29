@@ -107,7 +107,8 @@
   } from '@mdi/js';
   import { hasRouterStarted } from '$lib/utils/router-started';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 
   /**

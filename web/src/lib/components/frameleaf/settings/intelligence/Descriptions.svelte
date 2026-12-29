@@ -78,7 +78,8 @@
   import { Icon, modalManager, toastManager } from '@frameleaf/ui';
   import { mdiChevronRight, mdiCommentTextOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import {
     CUSTOM_MODEL,
     FALLBACK_MODEL_PROFILES,

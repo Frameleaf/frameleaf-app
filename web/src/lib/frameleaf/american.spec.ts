@@ -37,11 +37,11 @@ describe('american spelling', () => {
 
   it('spells the endings the American way, and leaves words that only look like them', () => {
     addMessages('en', {
-      ends: 'Recognises, recognising, organised, organisation, colourise, stabilised, analysed, cancelling, labelled, neighbours',
+      ends: 'Recognises, recognising, organised, organisation, colourise, stabilised, analysed, cancelling, labelled, neighbours, recognisably, centred, catalogue',
       stays: 'precise, noise, otherwise, raised, analyses, calling, billed, organism',
     });
     expect(say('ends')).toBe(
-      'Recognizes, recognizing, organized, organization, colorize, stabilized, analyzed, canceling, labeled, neighbors',
+      'Recognizes, recognizing, organized, organization, colorize, stabilized, analyzed, canceling, labeled, neighbors, recognizably, centered, catalog',
     );
     expect(say('stays')).toBe('precise, noise, otherwise, raised, analyses, calling, billed, organism');
   });

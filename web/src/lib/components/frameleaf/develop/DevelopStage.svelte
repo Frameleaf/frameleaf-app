@@ -8,7 +8,7 @@
    * frame (the crop is left out of its preview); on the Masks tab it is the whole sensor image, the
    * space native masks are stored in.
    */
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { NativeMask } from '$lib/frameleaf/native-develop';
   import { nativeStrokeOverlay } from '$lib/frameleaf/native-editor-state';
   import {

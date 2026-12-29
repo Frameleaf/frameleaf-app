@@ -57,7 +57,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiFileAlertOutline, mdiImageOffOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     id,

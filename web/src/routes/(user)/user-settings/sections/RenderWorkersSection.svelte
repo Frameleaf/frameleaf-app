@@ -32,7 +32,8 @@
   import { RenderWorkerAuditEvent, type RenderWorkerDto, type RenderWorkerLimitDto } from '@frameleaf/sdk';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import type { RenderWorkersData } from './loaders';
   import { RenderWorkersState } from './render-workers-state.svelte';
 

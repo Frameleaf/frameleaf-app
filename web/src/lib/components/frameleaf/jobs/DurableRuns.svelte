@@ -32,7 +32,8 @@
   import { handleResumeQueue } from '$lib/services/queue.service';
   import { handleError } from '$lib/utils/handle-error';
   import { untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     filter = 'all',

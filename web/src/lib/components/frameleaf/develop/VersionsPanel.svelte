@@ -9,7 +9,8 @@
   import { AssetMediaSize, type AssetDevelopRevisionResponseDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiRedo, mdiRestore, mdiUndo } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import PhotographyThumb from '$lib/components/frameleaf/PhotographyThumb.svelte';
   import { developFileUrl } from '$lib/frameleaf/develop-api';
   import { initialNativeRecipe, isNativeRecipe } from '$lib/frameleaf/native-develop';

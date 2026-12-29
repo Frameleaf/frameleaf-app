@@ -57,7 +57,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline, mdiCloudOutline, mdiCloudUploadOutline, mdiPlusCircleOutline } from '@mdi/js';
   import { onDestroy, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
 
   type Props = {

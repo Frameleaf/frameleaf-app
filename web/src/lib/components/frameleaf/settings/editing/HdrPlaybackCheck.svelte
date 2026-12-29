@@ -20,7 +20,7 @@
   } from '@frameleaf/sdk';
   import { DateTime } from 'luxon';
   import { onDestroy, onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     card,

@@ -100,7 +100,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiCloudOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { initial }: { initial: ICloudConnectionsResponseDto } = $props();
 

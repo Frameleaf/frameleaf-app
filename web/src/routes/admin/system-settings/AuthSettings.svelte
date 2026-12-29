@@ -10,7 +10,7 @@
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiAccountKeyOutline, mdiAlertCircleOutline, mdiChevronRight } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import CredentialRow from '$lib/components/frameleaf/settings/CredentialRow.svelte';

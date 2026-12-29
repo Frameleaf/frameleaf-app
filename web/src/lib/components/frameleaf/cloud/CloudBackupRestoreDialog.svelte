@@ -23,7 +23,8 @@
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiBackupRestore, mdiShieldCheckOutline, mdiUpload } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     open: boolean;

@@ -19,7 +19,7 @@
     mdiInformationOutline,
   } from '@mdi/js';
   import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     stops: EnhanceStop[];

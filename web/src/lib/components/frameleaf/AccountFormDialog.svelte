@@ -26,7 +26,8 @@
   import { userInteraction } from '$lib/stores/user.svelte';
   import { ByteUnit, convertFromBytes, convertToBytes } from '$lib/utils/byte-units';
   import { getUserAdmin, UserAvatarColor, type UserAdminResponseDto } from '@frameleaf/sdk';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     user,

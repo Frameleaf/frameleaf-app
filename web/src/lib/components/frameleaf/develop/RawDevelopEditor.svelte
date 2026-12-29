@@ -31,7 +31,8 @@
     mdiUndo,
   } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import PhotographyThumb from '$lib/components/frameleaf/PhotographyThumb.svelte';
   import DevelopHistogram from '$lib/components/frameleaf/develop/DevelopHistogram.svelte';

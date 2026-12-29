@@ -15,7 +15,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiImageMultipleOutline, mdiStop, mdiSync } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { goto } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';

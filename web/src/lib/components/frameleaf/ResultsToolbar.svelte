@@ -62,7 +62,8 @@
     mdiViewGridOutline,
   } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = {
     session: LibrarySessionStore;

@@ -14,7 +14,7 @@
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { getCloudBackupStatus, type CloudBackupStatusResponseDto } from '@frameleaf/sdk';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** How often the rows read the status again while something is in progress. */
   const ACTIVE_POLL_MS = 3000;

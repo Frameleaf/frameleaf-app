@@ -25,7 +25,8 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAutoFix, mdiCompare, mdiEyeOutline, mdiPaletteOutline, mdiServerOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type PhotoOperation = AssetRestorationOperation.Repair | AssetRestorationOperation.Colourise;
 

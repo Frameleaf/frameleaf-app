@@ -6,7 +6,7 @@
    */
   import { Icon } from '@frameleaf/ui';
   import { mdiBrush, mdiCircleOutline, mdiClose, mdiCreation, mdiEraser, mdiGradientVertical } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import DevelopSlider from '$lib/components/frameleaf/develop/DevelopSlider.svelte';
   import { proposeNativeMask, type NativeMask } from '$lib/frameleaf/native-develop';
   import { MAX_MASKS, createMask, isPainted, isPlaced, isSuggested, type MaskKind } from '$lib/frameleaf/raw-develop';

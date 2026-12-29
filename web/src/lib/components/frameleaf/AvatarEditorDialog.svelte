@@ -34,7 +34,7 @@
   } from '@frameleaf/sdk';
   import { toastManager } from '@frameleaf/ui';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = { onClose: () => void };
   const { onClose }: Props = $props();

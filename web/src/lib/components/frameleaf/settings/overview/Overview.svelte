@@ -128,7 +128,8 @@
     mdiWeatherNight,
   } from '@mdi/js';
   import { onMount, tick, type Snippet } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** 2.0's Everyday view: the answer, what needs someone, the list of pages, then what was checked (FL-2492). */
   let { pages }: { pages?: Snippet<[Record<string, { tone: KitTone; words: string }>]> } = $props();

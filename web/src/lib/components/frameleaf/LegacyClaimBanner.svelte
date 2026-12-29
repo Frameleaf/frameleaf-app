@@ -15,7 +15,7 @@
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiClose, mdiShieldAlertOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const dismissedKey = (claimId: string) => `frameleaf-legacy-banner-${claimId}`;
 

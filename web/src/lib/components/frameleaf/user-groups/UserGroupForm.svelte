@@ -15,7 +15,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck } from '@mdi/js';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     open = $bindable(false),

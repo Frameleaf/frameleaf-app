@@ -1,7 +1,7 @@
 <script lang="ts">
   import { bulkActionTitleKey } from '$lib/frameleaf/bulk-actions';
   import type { BulkOperationRecord } from '$lib/frameleaf/library-session';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The background bulk operation strip (FL-32).

@@ -27,7 +27,7 @@
   } from '@frameleaf/sdk';
   import { mdiFileDocumentOutline } from '@mdi/js';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   const fieldLabels = {
     client_name: 'frameleaf_clients_contract_field_client_name',

@@ -28,7 +28,8 @@
     mdiSnowflake,
     mdiWhiteBalanceSunny,
   } from '@mdi/js';
-  import { t, type Translations } from 'svelte-i18n';
+  import type { Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Props = { report: AnalyticsReportResponseDto; insights: AnalyticsInsightsDto; magic: AnalyticsMagicDto };
   let { report, insights, magic }: Props = $props();

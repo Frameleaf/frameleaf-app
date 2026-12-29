@@ -37,7 +37,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertOutline, mdiMovieOpenPlayOutline } from '@mdi/js';
   import type { Translations } from 'svelte-i18n';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
