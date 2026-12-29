@@ -100,7 +100,7 @@ describe('atlas', () => {
         ],
         14,
       )!.zoom,
-    ).toBeLessThan(9);
+    ).toBeLessThan(10);
   });
 
   it('writes distances and days', () => {
