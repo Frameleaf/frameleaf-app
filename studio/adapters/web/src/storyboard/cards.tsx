@@ -211,7 +211,7 @@ export const Cards = memo(function Cards(props: CardsProps) {
           const overlay = overlays.get(clip.id)
           const sound = sounds.get(clip.id)
           const join = joins.get(clip.id)
-          const speed = clip.speed ?? 1
+          const speed = Number((clip.speed ?? 1).toPrecision(2))
           const quiet = sound && (sound.volume ?? 0) <= -60
           return (
             <li

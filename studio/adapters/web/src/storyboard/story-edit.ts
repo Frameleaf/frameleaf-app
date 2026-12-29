@@ -68,16 +68,16 @@ export type StoryResult =
   | { status: 'unchanged' }
   | { status: 'refused'; reason: StoryRefusal }
 
-const refused = (reason: StoryRefusal): StoryResult => ({ status: 'refused', reason })
+export const refused = (reason: StoryRefusal): StoryResult => ({ status: 'refused', reason })
 
-const timelineNow = (): Timeline => {
+export const timelineNow = (): Timeline => {
   const { items, tracks } = useItemsStore.getState()
   return { items, tracks, transitions: useTransitionsStore.getState().transitions }
 }
-const timelineFps = () => useTimelineSettingsStore.getState().fps
+export const timelineFps = () => useTimelineSettingsStore.getState().fps
 
 /** Everything as one undo step, or, when it is refused or goes wrong, nothing at all. */
-const oneStep = (type: string, payload: Record<string, unknown>, action: () => StoryResult): StoryResult => {
+export const oneStep = (type: string, payload: Record<string, unknown>, action: () => StoryResult): StoryResult => {
   const history = useTimelineCommandStore
   const { undoStack, redoStack, canUndo, canRedo } = history.getState()
   const { isDirty } = useTimelineSettingsStore.getState()
@@ -176,7 +176,7 @@ const applyPlan = (plan: StoryPlan) => {
 }
 
 /** A clip of the film with everything that is part of it: itself, its linked sound and its captions. */
-const clipWithParts = (clipId: string) => {
+export const clipWithParts = (clipId: string) => {
   const now = timelineNow()
   const clip = now.items.find((item) => item.id === clipId)
   if (!clip) {

@@ -75,6 +75,12 @@ export const STORYBOARD_STRINGS = {
   storyMainFilm: { host: 'frameleaf_story_main_film' },
   storyLocked: { host: 'frameleaf_story_locked' },
   storyBeforeStart: { host: 'frameleaf_story_before_start' },
+  storyUnsynchronized: { host: 'frameleaf_story_unsynchronized' },
+  storySpeedRefused: { host: 'frameleaf_story_speed_refused' },
+  storyLeft: { host: 'frameleaf_story_left', values: ['count'] },
+  storyRemoveLeft: { host: 'remove' },
+  storyTransitionRemoved: { host: 'frameleaf_story_transition_removed' },
+  storyTransitionShorter: { host: 'frameleaf_story_transition_shorter' },
   storyAddFailed: { host: 'frameleaf_studio_bin_library_add_failed' },
 } as const satisfies Record<string, { host: string; values?: readonly string[] }>;
 

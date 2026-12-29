@@ -112,7 +112,8 @@ export const belongingsOf = ({ items, transitions }: Timeline, trackId: string):
   const keys = linkKeys(items)
   const byId = new Map(items.map((item) => [item.id, item]))
   const clips = new Map<string, TimelineItem[]>()
-  for (const clip of filmClipsOf(items, trackId)) {
+  const film = filmClipsOf(items, trackId)
+  for (const clip of film) {
     push(clips, keys.get(clip.id)!, clip)
   }
   const linkedClip = (item: TimelineItem): string | undefined => {
@@ -122,9 +123,25 @@ export const belongingsOf = ({ items, transitions }: Timeline, trackId: string):
     const shared = (clip: TimelineItem) => overlap(item.from, endOf(item), clip.from, endOf(clip))
     return clips.get(keys.get(item.id)!)?.reduce((best, clip) => (shared(clip) > shared(best) ? clip : best)).id
   }
+  /** A split clip's captions all name its first half; those over another part of the video are that part's. */
+  const captionedClip = (item: TimelineItem, clipId: string): string | undefined => {
+    const captioned = byId.get(clipId)
+    const named = captioned && byId.get(linkedClip(captioned) ?? '')
+    const shared = (clip: TimelineItem) => overlap(item.from, endOf(item), clip.from, endOf(clip))
+    if (named && shared(named) > 0) {
+      return named.id
+    }
+    const source = (item.type === 'text' && item.captionSource) || (item.type === 'subtitle' && item.source)
+    const mediaId = source && 'mediaId' in source ? source.mediaId : undefined
+    const under = film
+      .filter((clip) => mediaId !== undefined && clip.mediaId === mediaId && shared(clip) > 0)
+      .sort((a, b) => shared(b) - shared(a))[0]
+    return under?.id ?? named?.id
+  }
   const owners = new Map<string, string>()
   for (const item of items) {
-    const owner = linkedClip(item.trackId === trackId ? item : (byId.get(captionedClipId(item) ?? '') ?? item))
+    const captioned = item.trackId === trackId ? undefined : captionedClipId(item)
+    const owner = captioned === undefined ? linkedClip(item) : captionedClip(item, captioned)
     if (owner) {
       owners.set(item.id, owner)
     }

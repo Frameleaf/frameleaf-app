@@ -9,7 +9,6 @@ import { useMaskEditorStore } from '@/features/editor/deps/preview'
 import { useResolvedHotkeys } from '@/features/editor/deps/settings'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframeSelectionStore } from '@/features/timeline/stores/keyframe-selection-store'
-import { getSynchronizedLinkedItems } from '@/features/timeline/utils/linked-items'
 import { useClipboardStore } from '@/shared/state/clipboard'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -17,6 +16,7 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { filmNow, pasteIntoFilm } from './story-add'
 import { removeStoryClips, trimStoryClip } from './story-edit'
 import { reportStory } from './story-report'
+import { freezeStoryFrame, splitStoryClip } from './story-split'
 
 /** The chosen clips that are in the row, first to last. */
 export const chosenClips = (): string[] => {
@@ -37,15 +37,28 @@ export function removeChosen(): boolean {
   return true
 }
 
+/** Split at the playhead, and choose the part that follows it. */
+export const splitAt = (clipId: string, frame: number): void => {
+  if (reportStory(splitStoryClip(clipId, frame))) {
+    const next = filmNow().clips.find((clip) => clip.from === frame)
+    if (next) {
+      useSelectionStore.getState().selectItems([next.id])
+    }
+  }
+}
+
+export const freezeAt = (clipId: string): void =>
+  void freezeStoryFrame(clipId, usePlaybackStore.getState().currentFrame).then(reportStory)
+
 const copyChosen = (type: 'copy' | 'cut'): boolean => {
   const clips = chosenClips()
   if (clips.length === 0) {
     return false
   }
-  const { items } = useItemsStore.getState()
+  const { items, linkedItemsByItemId } = useItemsStore.getState()
   const { selectedItemIds } = useSelectionStore.getState()
   // A clip is copied with its sound, which is not chosen apart from it here.
-  const ids = new Set([...selectedItemIds, ...clips.flatMap((id) => getSynchronizedLinkedItems(items, id).map((item) => item.id))])
+  const ids = new Set([...selectedItemIds, ...clips.flatMap((id) => (linkedItemsByItemId[id] ?? []).map((item) => item.id))])
   useClipboardStore.getState().copyItems(items.filter((item) => ids.has(item.id)), usePlaybackStore.getState().currentFrame, type)
   if (type === 'cut') {
     removeChosen()
@@ -104,6 +117,24 @@ export function useStoryShortcuts(): void {
   own(keys.TRIM_AFTER_PLAYHEAD, () => trimToPlayhead('end'))
   own(keys.RIPPLE_TRIM_BEFORE_PLAYHEAD, () => trimToPlayhead('start'))
   own(keys.RIPPLE_TRIM_AFTER_PLAYHEAD, () => trimToPlayhead('end'))
+  own(keys.SPLIT_AT_PLAYHEAD_ALT, () => {
+    const frame = usePlaybackStore.getState().currentFrame
+    const clip = filmNow().clips.find((item) => frame > item.from && frame < item.from + item.durationInFrames)
+    if (clip) {
+      splitAt(clip.id, frame)
+    }
+    return true
+  })
+  own(keys.FREEZE_FRAME, () => {
+    const [clip] = chosenClips()
+    if (clip) {
+      freezeAt(clip)
+    }
+    return clip !== undefined
+  })
+  // The storyboard has one preview; the other workspaces are Advanced's.
+  own(keys.WORKSPACE_COLOR, () => true)
+  own(keys.WORKSPACE_ANIMATE, () => true)
   own(keys.COPY, () => copyChosen('copy'))
   own(keys.CUT, () => copyChosen('cut'))
   own(keys.PASTE, () => {

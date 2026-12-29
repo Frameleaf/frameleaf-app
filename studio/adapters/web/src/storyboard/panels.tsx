@@ -204,7 +204,8 @@ function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
           <button
             key={value}
             type="button"
-            aria-pressed={Math.abs(speed - value) < 0.005}
+            // A clip is a whole number of frames long, so a short one plays a little faster or slower.
+            aria-pressed={Math.abs(speed / value - 1) < 0.05}
             onClick={() => reportStory(setStorySpeed(clip.id, value))}
           >
             <strong>{value}×</strong>

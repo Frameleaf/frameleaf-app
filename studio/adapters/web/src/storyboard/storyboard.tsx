@@ -47,7 +47,7 @@ import { requestRestore, restoreAvailable } from '@/features/editor/restore-serv
 import type { StudioLayoutProps } from '@/features/editor/studio-layout'
 import { MonitorVolumeControl } from '@/features/preview/components/monitor-volume-control'
 import { MicRecordControl } from '@/features/timeline/components/mic-record-control'
-import { insertFreezeFrame, reverseItems } from '@/features/timeline/stores/actions/item-actions'
+import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
 import { useCompositionNavigationStore, getActiveTabId } from '@/features/timeline/stores/composition-navigation-store'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
@@ -63,7 +63,8 @@ import { waitForBinMedia } from '../library-finder'
 import { addMediaToFilm, addMusic, addTitleOver, nextFilmIndex } from './story-add'
 import { reorderStoryClip } from './story-edit'
 import { reportStory } from './story-report'
-import { removeChosen, useStoryShortcuts } from './story-shortcuts'
+import { freezeAt, removeChosen, splitAt, useStoryShortcuts } from './story-shortcuts'
+import { canSplit } from './story-split'
 import { clockText, openTool, useStory, useStoryText, type StoryTool } from './story-store'
 import { storyView } from './story-view'
 import type { StoryboardString } from '@frameleaf/host/storyboard-strings'
@@ -202,7 +203,6 @@ export function Storyboard({ project }: StudioLayoutProps) {
   const transitions = useTimelineStore((state) => state.transitions)
   const fps = useTimelineStore((state) => state.fps)
   const addMarker = useTimelineStore((state) => state.addMarker)
-  const splitItem = useTimelineStore((state) => state.splitItem)
   const selectedIds = useSelectionStore((state) => state.selectedItemIds)
   const masking = useMaskEditorStore((state) => state.isEditing)
   const sequenceIds = useSequencesStore((state) => state.topLevelSequenceIds)
@@ -264,7 +264,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
 
   const posters = useMediaPosterUrls(useMemo(() => (clip?.mediaId ? [clip.mediaId] : []), [clip?.mediaId]))
   const frame = usePlaybackStore((state) => state.currentFrame)
-  const within = (item: TimelineItem) => frame > item.from && frame < item.from + item.durationInFrames
+  const within = (item: TimelineItem) => canSplit(item, linked[item.id], frame)
   const toggle = (id: StoryTool) => openTool(tool === id ? null : id)
 
   const move = useCallback(
@@ -336,8 +336,8 @@ export function Storyboard({ project }: StudioLayoutProps) {
     [text],
   )
 
-  const split = (item: TimelineItem) => splitItem(item.id, usePlaybackStore.getState().currentFrame)
-  const freeze = (item: TimelineItem) => void insertFreezeFrame(item.id, usePlaybackStore.getState().currentFrame)
+  const split = (item: TimelineItem) => splitAt(item.id, usePlaybackStore.getState().currentFrame)
+  const freeze = (item: TimelineItem) => freezeAt(item.id)
 
   const toolsFor = (item: TimelineItem): Entry[] => {
     const video = item.type === 'video'
