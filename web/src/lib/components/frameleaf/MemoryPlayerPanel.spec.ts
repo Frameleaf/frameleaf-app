@@ -11,6 +11,7 @@ import type { SvelteURL } from 'svelte/reactivity';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afterNavigate, goto } from '$app/navigation';
 import { page } from '$app/state';
+import { look } from '$lib/frameleaf/look.svelte';
 import { memoryManager } from '$lib/managers/memory-manager.svelte';
 import en from '../../../../../i18n/en.json';
 import MemoryPlayerPanel from './MemoryPlayerPanel.svelte';
@@ -294,5 +295,20 @@ describe('MemoryPlayerPanel (FL-62)', () => {
       await fireEvent.click(screen.getByRole('button', { name: 'Close memory' }));
       expect(goto).toHaveBeenLastCalledWith('/memories');
     });
+  });
+
+  it('keeps the styles and the music behind one button in the 2.0 Everyday view (FL-2489)', async () => {
+    const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    const isAdvanced = vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(false);
+    render(MemoryPlayerPanel);
+    expect(screen.queryByRole('toolbar', { name: 'Movie style' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play soundtrack' })).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Style and music' }));
+    expect(screen.getByRole('toolbar', { name: 'Movie style' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Play soundtrack' })).toBeInTheDocument();
+
+    isV2.mockRestore();
+    isAdvanced.mockRestore();
   });
 });

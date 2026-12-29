@@ -1,0 +1,313 @@
+/*
+ * Memories of Frameleaf 2.0 (FL-2489), after the prototype's look2.css "Memories". Loaded with
+ * look2/MemoriesPage.svelte, so the classic look never downloads it. The heading, tabs and table are the Albums
+ * page's (look2-albums.css).
+ */
+.fl2-memories {
+  --fl2-inset: 0px;
+
+  > .fl2-cover-title.has-picture h1 {
+    max-width: 14ch;
+    font-size: clamp(48px, 6.2vw, 88px);
+    overflow-wrap: break-word;
+  }
+  > .fl2-al-bar {
+    flex-wrap: nowrap;
+  }
+  > .fl2-al-bar > .fl2-al-tools {
+    flex: none;
+    margin-inline-start: auto;
+  }
+  > .fl2-al-bar > .fl2-al-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+.fl2-memories.fl2-memories .fm-icon-button {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--fl-shape-button);
+  background: none;
+
+  &:is(:hover, .active) {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+}
+.fl2-memories [data-memory] {
+  user-select: none;
+}
+.fl2-me-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-2);
+  margin: var(--fl-space-5) 0 var(--fl-space-8);
+
+  :is(.fl-control, .menu-root > button) {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: var(--fl-shape-button);
+  }
+  .fl-control.primary {
+    padding-inline: var(--fl-space-4) var(--fl-space-5);
+  }
+  :is(.fl-control:not(.primary), .menu-root > button) {
+    border: 0;
+    background: color-mix(in srgb, var(--fl-canvas) 60%, transparent);
+    color: var(--fl-text);
+  }
+}
+.fl2-me-quiet {
+  margin: 0;
+  color: var(--fl-muted);
+}
+
+/* ---- Sections ---- */
+.fl2-me-section {
+  margin-top: var(--fl-space-8);
+
+  h2 {
+    margin: 0 0 var(--fl-space-3h);
+    font-size: 23px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+}
+.fl2-me-row {
+  display: flex;
+  gap: var(--fl-space-3);
+  /* Runs to the window's edge, with room for the focus rings. */
+  margin-inline-end: calc(-1 * var(--fl-gutter));
+  padding: 3px 0; /* fl-tokens-allow: room for the focus ring */
+  padding-inline-end: var(--fl-gutter);
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+
+  > * {
+    flex: 0 0 280px;
+    scroll-snap-align: start;
+  }
+  > .is-wide {
+    flex-basis: 460px;
+  }
+  > .fl2-me-year {
+    flex-basis: 170px;
+  }
+}
+.fl2-me-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-auto-flow: dense;
+  gap: var(--fl-space-3);
+
+  > .is-wide {
+    grid-column: span 2;
+  }
+}
+
+/* ---- One memory ---- */
+.fl2-me-card {
+  position: relative;
+  min-width: 0;
+  height: 210px;
+
+  > .fl2-al-more {
+    position: absolute;
+    top: var(--fl-space-2h);
+    inset-inline-end: var(--fl-space-2h);
+    background: rgb(6 10 12 / 62%);
+    color: #f2efea; /* fl-tokens-allow: on a photo in both themes */
+    opacity: 0;
+  }
+  &:is(:hover, :focus-within) > .fl2-al-more {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .fl2-me-card > .fl2-al-more {
+    opacity: 1;
+  }
+}
+:is(.fl2-me-open, .fl2-me-year) {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--fl-shape-card);
+  /* The photo fades over black by itself: a dark layer on top leaves bright specks at the round corners. */
+  background: #000; /* fl-tokens-allow: what the photo fades into, in both themes */
+  text-align: start;
+  cursor: pointer;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: cover;
+  }
+}
+.fl2-memories .fl2-me-open {
+  color: #f2efea; /* fl-tokens-allow: text on a photo is light in both themes */
+
+  > :is(img, .fl2-me-trio) {
+    -webkit-mask-image: linear-gradient(#000 40%, rgb(0 0 0 / 24%)); /* fl-tokens-allow: mask */
+    mask-image: linear-gradient(#000 40%, rgb(0 0 0 / 24%)); /* fl-tokens-allow: mask */
+  }
+}
+.fl2-me-trio {
+  display: grid;
+  grid-template: 1fr 1fr / 2fr 1fr;
+  gap: var(--fl-space-half);
+  height: 100%;
+
+  > :first-child {
+    grid-row: span 2;
+  }
+}
+.fl2-me-text {
+  position: absolute;
+  inset: auto var(--fl-space-4) var(--fl-space-3h);
+  display: grid;
+  gap: var(--fl-space-half);
+
+  strong {
+    font-size: 18px;
+    font-weight: 650;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+  small {
+    overflow: hidden;
+    font-size: var(--fl-font-callout);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.fl2-me-mark {
+  position: absolute;
+  top: var(--fl-space-2h);
+  inset-inline-start: var(--fl-space-2h);
+  display: flex;
+  align-items: center;
+  gap: var(--fl-space-1);
+  min-height: 28px;
+  padding: 0 var(--fl-space-2h);
+  border-radius: var(--fl-radius-pill);
+  background: rgb(6 10 12 / 62%);
+  font-size: var(--fl-font-callout);
+  font-weight: 600;
+}
+.fl2-me-year {
+  height: 210px;
+
+  img {
+    opacity: 0.66;
+  }
+  strong {
+    position: absolute;
+    inset: auto 0 var(--fl-space-3);
+    color: #f2efea; /* fl-tokens-allow: on a photo in both themes */
+    font-size: 38px;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    text-align: center;
+  }
+}
+.fl2-me-rule {
+  height: 1px;
+  margin: var(--fl-space-1) var(--fl-space-2h);
+  border: 0;
+  background: var(--fl-border);
+}
+
+/* ---- Advanced: every memory as a table ---- */
+.fl2-me-table {
+  /* The Albums table pushes its second column past an arrow; there is none here. */
+  thead th:nth-child(2) {
+    padding-inline-start: 0;
+  }
+  .is-type {
+    width: 118px;
+  }
+  .is-with {
+    width: 122px;
+  }
+  :is(.is-date, .is-movie) {
+    width: 132px;
+  }
+  .is-items {
+    width: 76px;
+  }
+  .is-end {
+    width: 88px;
+    padding: 0;
+
+    > span {
+      display: flex;
+    }
+    [aria-pressed='true'] {
+      color: var(--fl-accent);
+    }
+  }
+  td.is-movie button {
+    max-width: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: var(--fl-text);
+    text-overflow: ellipsis;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+@media (min-width: 701px) {
+  /* The Albums table drops its fifth column earlier than this one needs to. */
+  .fl2-albums .fl2-me-table .is-items {
+    display: table-cell;
+  }
+}
+@media (max-width: 1100px) {
+  .fl2-albums .fl2-me-table :is(.is-with, .is-movie) {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .fl2-albums .fl2-me-table :is(.is-type, .is-date, .is-items) {
+    display: none;
+  }
+  .fl2-me-row {
+    > * {
+      flex-basis: 230px;
+    }
+    > .is-wide {
+      flex-basis: 300px;
+    }
+    > .fl2-me-year {
+      flex-basis: 130px;
+      height: 160px;
+    }
+  }
+  .fl2-me-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fl2-me-card {
+    height: 190px;
+  }
+  .fl2-me-text strong {
+    font-size: 16px;
+  }
+}
