@@ -202,6 +202,11 @@ type Publication = {
   };
   logoPath: string | null;
   chapters: PhotographyChapter[];
+  /**
+   * FL-2494: the studio published this knowing that the client reads when to pay and when the photographs are ready.
+   * Missing on a gallery published before that, also after its files are prepared again.
+   */
+  tellsTerms?: boolean;
 };
 export type PhotographyWorkflow = {
   config: PhotographyConfig;
@@ -222,6 +227,7 @@ export type PhotographyWorkflow = {
     photos: PublishedPhoto[];
     brand: Publication['brand'];
     logoPath: string | null;
+    tellsTerms?: boolean;
   } | null;
   /** `preview` marks the studio's view-only client preview; its recipientId is always PREVIEW_RECIPIENT_ID. */
   sessions: { hash: string; recipientId: string; expiresAt: string; preview?: boolean }[];
@@ -1338,6 +1344,11 @@ export class PhotographyWorkflowService {
         terms: row.value.config.terms,
         selectionDeadline: row.value.config.selectionDeadline,
         selectionLimit: row.value.config.maxSelections ?? null,
+        // only what the studio published since clients can read it (FL-2494): the defaults are no promise of the studio's
+        ...(published?.tellsTerms && {
+          paymentTiming: row.value.config.paymentTiming,
+          turnaroundDays: row.value.config.turnaroundDays,
+        }),
       },
       welcomeMessage: row.value.config.welcomeMessage ?? '',
     };
@@ -1858,6 +1869,7 @@ export class PhotographyWorkflowService {
         brand,
         logoPath: null,
         chapters: structuredClone(value.chapters),
+        tellsTerms: true,
       };
     });
     await this.jobs.queue({ name: JobName.PhotographyWorkflowRender, data: { id } });
@@ -2147,6 +2159,7 @@ export class PhotographyWorkflowService {
           photos: structuredClone(p.photos),
           brand: structuredClone(p.brand),
           logoPath: p.logoPath,
+          ...(p.tellsTerms && { tellsTerms: true }),
         };
         p.status = 'ready';
         p.claim = null;
