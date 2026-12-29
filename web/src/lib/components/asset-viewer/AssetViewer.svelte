@@ -386,6 +386,7 @@
 
   // A reload reconstructs the viewer with isShowEditor=false. If this tab has an unsaved draft,
   // reopen its editor only after the owner asset has passed the usual route and privacy checks.
+  // Edits left on a photo by going on to the next one in the editor wait until it is opened there again.
   let resumedEditorFor: string | undefined;
   $effect(() => {
     const editable =
@@ -398,7 +399,8 @@
       return;
     }
     resumedEditorFor = asset.id;
-    if (readEditorContinuity(asset.id)) {
+    const left = readEditorContinuity(asset.id);
+    if (left && !left.setAside) {
       untrack(() => assetViewerManager.openEditor());
     }
   });
@@ -598,6 +600,19 @@
         ?.querySelector<HTMLButtonElement>(`button[aria-label=${CSS.escape($t('frameleaf_viewer_edit'))}]`)
         ?.focus();
     }
+  };
+
+  /** What the editor's strip may offer: the person's own items from the list the viewer already has. */
+  const editorPhotos = $derived(
+    look.isAdvanced
+      ? filmstripAssets.filter(({ ownerId, isTrashed }) => ownerId === authManager.user?.id && !isTrashed)
+      : [],
+  );
+  const editAnother = (id: string, changed: boolean) => {
+    if (changed) {
+      bumpPlaybackRevision(asset.id);
+    }
+    handlePromiseError(goToAsset({ id }));
   };
 
   const refreshRenderedPhoto = async (assetId: string) => {
@@ -2439,7 +2454,16 @@
   {#if assetViewerManager.isShowEditor && authManager.authenticated && !authManager.isSharedLink && asset.ownerId === authManager.user.id}
     <div in:motionFade={{ duration: DURATION.fade }} out:motionFade={{ duration: EXIT_DURATION.sheet }}>
       {#await loadQuickEditor() then { default: QuickEditor }}
-        <QuickEditor {asset} onClose={closeEditor} onRendered={refreshRenderedPhoto} onReopen={reopenEditor} />
+        {#key asset.id}
+          <QuickEditor
+            {asset}
+            onClose={closeEditor}
+            onRendered={refreshRenderedPhoto}
+            onReopen={reopenEditor}
+            photos={editorPhotos}
+            onOpen={editAnother}
+          />
+        {/key}
       {/await}
     </div>
   {/if}

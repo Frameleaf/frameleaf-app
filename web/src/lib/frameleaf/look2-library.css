@@ -279,6 +279,7 @@
 }
 .fl2-notes:has(> *) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* what is in it never widens the page */
   gap: var(--fl-space-3);
   padding-block-end: var(--fl-space-3);
 

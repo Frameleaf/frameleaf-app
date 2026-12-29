@@ -23,20 +23,19 @@
    * The server already leaves Locked items out of memories; a cover is never a Locked item regardless.
    */
   import { goto } from '$app/navigation';
-  import { clickOutside } from '$lib/actions/click-outside';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
-  import IconButton from '$lib/components/frameleaf/IconButton.svelte';
   import InlineError from '$lib/components/frameleaf/InlineError.svelte';
   import LandmarkBadge from '$lib/components/frameleaf/LandmarkBadge.svelte';
   import MakeMovieSheet from '$lib/components/frameleaf/MakeMovieSheet.svelte';
   import Menu from '$lib/components/frameleaf/Menu.svelte';
-  import { makeMovieSourceKey, type MakeMovieSource } from '$lib/frameleaf/studio/make-movie';
+  import { makeMovieSourceKey } from '$lib/frameleaf/studio/make-movie';
+  import MemorySettings from '$lib/components/frameleaf/MemorySettings.svelte';
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { formatLuxon } from '$lib/frameleaf/date-format';
-  import { createLandmarkAlbum } from '$lib/frameleaf/landmark-albums';
+  import { MemoryActions } from '$lib/frameleaf/memory-actions.svelte';
   import { memoryMotionStyle, memoryOverlineKey, memoryPreviewMotion } from '$lib/frameleaf/memory-engine';
   import {
     assignBentoVariants,
@@ -49,38 +48,26 @@
     type BentoVariant,
     type EnrichedMemory,
     type MemoryFilterCategory,
-    type StudioTemplateId,
   } from '$lib/frameleaf/memory-intelligence';
   import {
     eventStoryLandmark,
     groupMemories,
-    isEventStory,
     localToday,
     memoryOccasion,
     memoryStoryKind,
     occasionOverlineKey,
     showLessOptions,
-    showLessRuleLabel,
     type MemoryEntry,
     type MemoryStoryKind,
   } from '$lib/frameleaf/memory-stories';
   import { FLIP_DURATION_MS, prefersReducedMotion } from '$lib/frameleaf/motion';
-  import { toastUndo } from '$lib/frameleaf/toast';
-  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { type LoadedMemory, memoryManager } from '$lib/managers/memory-manager.svelte';
-  import { userPreferencesManager, type MemoriesPreferences } from '$lib/managers/user-preferences-manager.svelte';
+  import { userPreferencesManager } from '$lib/managers/user-preferences-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl, memoryHeadline } from '$lib/utils';
-  import { handleError } from '$lib/utils/handle-error';
-  import {
-    AssetMediaSize,
-    AssetVisibility,
-    updateMyPreferences,
-    type MemoryShowLessDto,
-    type MemoryShowLessResponseDto,
-  } from '@frameleaf/sdk';
+  import { AssetMediaSize, AssetVisibility } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import {
     mdiAccountHeartOutline,
@@ -89,7 +76,6 @@
     mdiChevronDown,
     mdiChevronUp,
     mdiClose,
-    mdiCogOutline,
     mdiCreation,
     mdiDotsVertical,
     mdiEyeOffOutline,
@@ -110,7 +96,6 @@
   } from '@mdi/js';
   import { DateTime } from 'luxon';
   import { onMount, tick } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -121,19 +106,10 @@
   let { loadFailed = false }: Props = $props();
 
   // svelte-ignore state_referenced_locally
-  let failed = $state(loadFailed);
-  let retrying = $state(false);
-  const retry = async () => {
-    retrying = true;
-    try {
-      await memoryManager.applyPreferences();
-      failed = false;
-    } catch {
-      failed = true;
-    } finally {
-      retrying = false;
-    }
-  };
+  const actions = new MemoryActions(loadFailed);
+  const { hrefOf: cardHref, makeMovie, retry, restore, saveAsAlbum, showLess, toggleFavorite } = actions;
+  const failed = $derived(actions.failed);
+  const autoMoviesEnabled = $derived(actions.autoMovies);
 
   /** Memories.jsx:20-25, plus the two server kinds the template has no card for. */
   const KIND_ICON: Record<MemoryStoryKind, string> = {
@@ -149,8 +125,7 @@
   let today = $state(localToday());
   onMount(() => {
     const timer = setInterval(() => (today = localToday()), 60_000);
-    void memoryManager.loadHidden().catch((error) => handleError(error, $t('errors.something_went_wrong')));
-    void memoryManager.loadShowLess().catch((error) => handleError(error, $t('errors.something_went_wrong')));
+    actions.load();
     return () => clearInterval(timer);
   });
 
@@ -166,36 +141,6 @@
 
   let activeCategory = $state<MemoryFilterCategory>('all');
   let activeYear = $state<number | null>(null);
-  let autoMoviesLocal = $state<boolean | undefined>(undefined);
-  let autoMoviesSaving = $state(false);
-  const autoMoviesEnabled = $derived(
-    autoMoviesLocal ??
-      (authManager.authenticated
-        ? ((authManager.preferences?.memories as { autoMovies?: boolean } | undefined)?.autoMovies ?? true)
-        : true),
-  );
-
-  const toggleAutoMovies = async () => {
-    if (autoMoviesSaving) {
-      return;
-    }
-    const previous = autoMoviesEnabled;
-    const next = !previous;
-    autoMoviesSaving = true;
-    autoMoviesLocal = next;
-    try {
-      const updated = await updateMyPreferences({
-        userPreferencesUpdateDto: { memories: { autoMovies: next } },
-      });
-      authManager.setPreferences(updated);
-      autoMoviesLocal = undefined;
-    } catch (error) {
-      autoMoviesLocal = previous;
-      handleError(error, $t('errors.something_went_wrong'));
-    } finally {
-      autoMoviesSaving = false;
-    }
-  };
 
   const allEnriched = $derived(memoryManager.memories.map((memory) => enrichMemory(memory)));
   const enrichedById = $derived(
@@ -261,55 +206,13 @@
   const coverOf = (memory: LoadedMemory | undefined) =>
     memory?.slimAssets.find((asset) => asset.visibility !== AssetVisibility.Locked);
 
-  let status = $state('');
-  let settingsOpen = $state(false);
   let showHidden = $state(false);
-  let gear: HTMLButtonElement | undefined = $state();
-
-  const cardHref = (memory: LoadedMemory) => {
-    const first = memory.slimAssets[0];
-    return first
-      ? Route.viewMemory({ id: memory.id, assetId: first.id, isSaved: preferences.onlyFavorites || undefined })
-      : undefined;
-  };
 
   const play = (memory: LoadedMemory) => {
     const href = cardHref(memory);
     if (href) {
       void goto(href);
     }
-  };
-
-  /** Make a movie (FL-561) from a memory, from its card's "…" menu. */
-  let movieOpen = $state(false);
-  let movieSource = $state<MakeMovieSource | null>(null);
-  const makeMovie = (memory: LoadedMemory, title: string, styleTemplate?: StudioTemplateId) => {
-    movieSource = {
-      kind: 'memory',
-      memoryId: memory.id,
-      name: title,
-      itemCount: memory.slimAssets.length,
-      previewIds: memory.slimAssets.slice(0, 3).map(({ id }) => id),
-      styleTemplate: styleTemplate ?? enrichedById.get(memory.id)?.templateId,
-    };
-    movieOpen = true;
-  };
-
-  const run = async (action: () => Promise<void>, message: string) => {
-    try {
-      await action();
-      status = message;
-    } catch (error) {
-      handleError(error, $t('errors.something_went_wrong'));
-    }
-  };
-
-  const toggleFavorite = (memory: LoadedMemory) => {
-    const title = $memoryHeadline(memory).title;
-    const message = memory.isSaved
-      ? $t('frameleaf_memories_removed_from_favorites', { values: { title } })
-      : $t('frameleaf_memories_added_to_favorites', { values: { title } });
-    return run(() => memoryManager.toggleMemorySaved(memory.id), message);
   };
 
   /**
@@ -322,13 +225,9 @@
     const message = $t('frameleaf_memories_hidden_status', { values: { title: $memoryHeadline(memory).title } });
     const cards = [...(root?.querySelectorAll<HTMLElement>('.fm-card') ?? [])];
     const before = new Map(cards.map((card) => [card, card.getBoundingClientRect()]));
-    try {
-      await memoryManager.hideMemory(memory.id);
-    } catch (error) {
-      handleError(error, $t('errors.something_went_wrong'));
+    if (!(await actions.hide(memory, message))) {
       return;
     }
-    toastUndo(message, () => restore(memory));
     await tick();
     if (!root || prefersReducedMotion()) {
       return;
@@ -347,67 +246,6 @@
         });
       }
     }
-  };
-
-  /** FL-356: everything taken at the landmark on the days of the visit, as an album. */
-  const saveAsAlbum = async (memory: LoadedMemory) => {
-    const landmark = eventStoryLandmark(memory);
-    if (!landmark || !isEventStory(memory)) {
-      return;
-    }
-    const { startDate, endDate } = memory.data;
-    const albumName = $memoryHeadline(memory).title;
-    try {
-      const albumId = await createLandmarkAlbum({
-        landmarkId: landmark.id,
-        startDate,
-        endDate,
-        albumName,
-        assetIds: memory.slimAssets.map(({ id }) => id),
-      });
-      status = albumId ? $t('frameleaf_memories_saved_to_albums') : $t('frameleaf_search_save_snapshot_empty');
-    } catch (error) {
-      handleError(error, $t('errors.something_went_wrong'));
-    }
-  };
-
-  const restore = (memory: LoadedMemory) =>
-    run(
-      () => memoryManager.restoreMemory(memory.id),
-      $t('frameleaf_memories_restored', { values: { title: $memoryHeadline(memory).title } }),
-    );
-
-  const showLess = (rule: MemoryShowLessDto) =>
-    run(() => memoryManager.addShowLess(rule), $t('frameleaf_memories_show_less_added'));
-
-  const showAgain = (rule: MemoryShowLessResponseDto) =>
-    run(
-      () => memoryManager.removeShowLess(rule),
-      $t('frameleaf_memories_show_less_removed', { values: { label: ruleLabel(rule) } }),
-    );
-
-  const ruleLabel = (rule: MemoryShowLessResponseDto) => showLessRuleLabel(rule, { t: $t, locale: $locale });
-
-  const applySetting = async (patch: Partial<MemoriesPreferences>) => {
-    userPreferencesManager.memories = { ...userPreferencesManager.memories, ...patch };
-    try {
-      await memoryManager.applyPreferences();
-      failed = false;
-    } catch {
-      failed = true;
-    }
-  };
-
-  const closeSettings = (refocus: boolean) => {
-    settingsOpen = false;
-    if (refocus) {
-      gear?.focus();
-    }
-  };
-
-  /** Memories.jsx:238: the first switch takes focus when the popover opens. */
-  const focusFirst: Attachment<HTMLElement> = (element) => {
-    element.querySelector<HTMLElement>('[role="switch"]')?.focus();
   };
 
   const badge = (entry: MemoryEntry<LoadedMemory>) => {
@@ -540,7 +378,7 @@
           <Icon icon={mdiPlay} size="16" aria-hidden="true" />
           {$t('frameleaf_memories_play')}
         </MenuItem>
-        <MenuItem disabled={memory.slimAssets.length === 0} onSelect={() => makeMovie(memory, headline.title)}>
+        <MenuItem disabled={memory.slimAssets.length === 0} onSelect={() => makeMovie(memory)}>
           <Icon icon={mdiMovieOpenPlayOutline} size="16" aria-hidden="true" />
           {$t('frameleaf_movie_make')}
         </MenuItem>
@@ -586,106 +424,10 @@
       <h1>{$t('memories')}</h1>
       <p>{$t('frameleaf_memories_subtitle_day', { values: { day: longToday } })}</p>
     </div>
-    <div class="fm-popover-wrap" use:clickOutside={{ onOutclick: () => closeSettings(false) }}>
-      <button
-        bind:this={gear}
-        type="button"
-        class="fm-icon-button"
-        class:active={settingsOpen}
-        aria-label={$t('frameleaf_memories_settings')}
-        title={$t('frameleaf_memories_settings')}
-        aria-haspopup="dialog"
-        aria-expanded={settingsOpen}
-        aria-controls={settingsOpen ? 'fm-settings' : undefined}
-        onclick={() => (settingsOpen = !settingsOpen)}
-      >
-        <Icon icon={mdiCogOutline} size="18" aria-hidden="true" />
-      </button>
-      {#if settingsOpen}
-        <div
-          id="fm-settings"
-          class="fm-popover"
-          role="dialog"
-          tabindex="-1"
-          aria-label={$t('frameleaf_memories_settings')}
-          onkeydown={(event) => {
-            if (event.key !== 'Escape') {
-              return;
-            }
-            event.stopPropagation();
-            closeSettings(true);
-          }}
-          {@attach focusFirst}
-        >
-          <strong>{$t('frameleaf_memories_settings')}</strong>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={preferences.showUpcoming}
-            class="fm-switch"
-            class:on={preferences.showUpcoming}
-            onclick={() => void applySetting({ showUpcoming: !preferences.showUpcoming })}
-          >
-            <span class="fm-switch-track" aria-hidden="true"></span>
-            <span>
-              {$t('frameleaf_memories_show_upcoming')}
-              <small>{$t('frameleaf_memories_show_upcoming_description')}</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={preferences.onlyFavorites}
-            class="fm-switch"
-            class:on={preferences.onlyFavorites}
-            onclick={() => void applySetting({ onlyFavorites: !preferences.onlyFavorites })}
-          >
-            <span class="fm-switch-track" aria-hidden="true"></span>
-            <span>
-              {$t('only_favorites')}
-              <small>{$t('frameleaf_memories_only_favorites_description')}</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoMoviesEnabled}
-            disabled={autoMoviesSaving}
-            class="fm-switch"
-            class:on={autoMoviesEnabled}
-            onclick={() => void toggleAutoMovies()}
-          >
-            <span class="fm-switch-track" aria-hidden="true"></span>
-            <span>
-              {$t('frameleaf_memories_auto_movies')}
-              <small>{$t('frameleaf_memories_auto_movies_description')}</small>
-            </span>
-          </button>
-          {#if memoryManager.showLess.length > 0}
-            <div class="fm-show-less">
-              <small>{$t('frameleaf_memories_show_less_heading')}</small>
-              <ul>
-                {#each memoryManager.showLess as rule (rule.kind + rule.value)}
-                  <li>
-                    <span>{ruleLabel(rule)}</span>
-                    <IconButton
-                      label={$t('frameleaf_memories_show_less_remove', { values: { label: ruleLabel(rule) } })}
-                      onclick={() => void showAgain(rule)}
-                    >
-                      <Icon icon={mdiRestore} size="16" />
-                    </IconButton>
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-          <p class="fm-popover-note">{$t('frameleaf_memories_spaces_note')}</p>
-        </div>
-      {/if}
-    </div>
+    <MemorySettings {actions} />
   </header>
 
-  <Status message={status} />
+  <Status message={actions.status} />
 
   {#if nothing && !failed && !memoryManager.loading}
     <!-- FL-1412 (M13): with no memory to show at all the page is one message, in the pattern every
@@ -781,7 +523,7 @@
             title={$t('frameleaf_memories_failed_title')}
             message={$t('frameleaf_memories_failed_body')}
             onRetry={retry}
-            {retrying}
+            retrying={actions.retrying}
           />
         {:else if memoryManager.loading && nothing}
           <!-- The shape of what is coming: the day's lead memory and two beside it. -->
@@ -844,11 +586,7 @@
                     </small>
                   </span>
                 </a>
-                <button
-                  type="button"
-                  class="fm-mfy-studio"
-                  onclick={() => makeMovie(item.memory, headline.title, item.templateId)}
-                >
+                <button type="button" class="fm-mfy-studio" onclick={() => makeMovie(item.memory, item.templateId)}>
                   <Icon icon={mdiMovieOpenPlayOutline} size="15" aria-hidden="true" />
                   {$t('frameleaf_movie_make')}
                 </button>
@@ -964,9 +702,9 @@
   {/if}
 </div>
 
-{#if movieSource}
-  {#key makeMovieSourceKey(movieSource)}
-    <MakeMovieSheet bind:open={movieOpen} source={movieSource} />
+{#if actions.movieSource}
+  {#key makeMovieSourceKey(actions.movieSource)}
+    <MakeMovieSheet bind:open={actions.movieOpen} source={actions.movieSource} />
   {/key}
 {/if}
 
@@ -1008,128 +746,6 @@
     color: var(--fl-muted);
     font-size: 0.8125rem;
     line-height: 1.6;
-  }
-  /* The app's 44px control floor (discovery.css draws 34px). */
-  .fm-icon-button {
-    display: inline-grid;
-    place-items: center;
-    width: var(--fl-control-height);
-    height: var(--fl-control-height);
-    color: var(--fl-text);
-    background: var(--fl-raised);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-control);
-  }
-  .fm-icon-button.active {
-    color: var(--fl-accent-text);
-    background: var(--fl-accent);
-    border-color: var(--fl-accent);
-  }
-  /* discovery.css:284-352 */
-  .fm-popover-wrap {
-    position: relative;
-  }
-  .fm-popover {
-    position: absolute;
-    inset-inline-end: 0;
-    top: calc(100% + 0.5rem);
-    z-index: 20;
-    width: min(18.75rem, calc(100vw - 2rem));
-    padding: 0.875rem 1rem 0.75rem;
-    background: var(--fl-panel);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    box-shadow: var(--fl-shadow-2);
-  }
-  .fm-popover > strong {
-    display: block;
-    margin-block-end: 0.5rem;
-  }
-  .fm-switch {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0;
-    color: var(--fl-text);
-    font-size: var(--fl-font-small);
-    text-align: start;
-    background: none;
-    border: 0;
-  }
-  .fm-switch > span:last-child {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1875rem;
-    min-width: 0;
-  }
-  .fm-switch small {
-    color: var(--fl-muted);
-    line-height: 1.4;
-  }
-  .fm-switch-track {
-    position: relative;
-    flex-shrink: 0;
-    width: 2rem;
-    height: 1.125rem;
-    margin-block-start: 1px; /* fl-tokens-allow: hairline under the 2px step */
-    background: var(--fl-border);
-    border-radius: 0.75rem;
-    transition: background var(--fl-motion) var(--fl-ease);
-  }
-  .fm-switch-track::after {
-    content: '';
-    position: absolute;
-    top: 3px;
-    inset-inline-start: 3px;
-    width: 0.75rem;
-    height: 0.75rem;
-    background: var(--fl-text);
-    border-radius: 50%;
-    transition: transform var(--fl-motion) var(--fl-ease);
-  }
-  .fm-switch.on .fm-switch-track {
-    background: var(--fl-accent);
-  }
-  .fm-switch.on .fm-switch-track::after {
-    background: var(--fl-accent-text);
-    transform: translateX(0.875rem);
-  }
-  :global([dir='rtl']) .fm-switch.on .fm-switch-track::after {
-    transform: translateX(-0.875rem);
-  }
-  /* FL-829: memories.css .dv-popover-note */
-  .fm-popover-note {
-    margin: 0.5rem 0 0;
-    padding-block-start: 0.75rem;
-    border-block-start: 1px solid var(--fl-border);
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-    line-height: 1.5;
-  }
-  .fm-show-less {
-    margin-block-start: 0.5rem;
-    padding-block-start: 0.5rem;
-    border-block-start: 1px solid var(--fl-border);
-  }
-  .fm-show-less small {
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-  }
-  .fm-show-less ul {
-    display: flex;
-    flex-direction: column;
-    margin: 0.25rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .fm-show-less li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    font-size: var(--fl-font-small);
   }
   /* discovery.css:117-145 */
   .fm-section {

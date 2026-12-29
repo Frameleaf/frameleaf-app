@@ -1010,7 +1010,7 @@ type CloudAndNotificationsJobItem =
   | OptionalJobEntry<JobName.LandmarkMatchAll>
   | OptionalJobEntry<JobName.LandmarkInfer, IBaseJob & { id?: string; trigger?: 'metadata' | 'embedding' }>
   | OptionalJobEntry<JobName.PlaceNameBackfill>
-  | OptionalJobEntry<JobName.ContentCredentialsBackfill, IBaseJob & { delay?: number }>
+  | OptionalJobEntry<JobName.ContentCredentialsBackfill, IBaseJob & { delay?: number; cameraDetails?: true }>
   | JobEntry<JobName.AlbumSuggestionAutoAdd, IEntityJob>
   | JobEntry<JobName.AlbumSuggestionOutfit, IEntityJob>
   | JobEntry<JobName.AlbumCleanupScan, { userId: string }>

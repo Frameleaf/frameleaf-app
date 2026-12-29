@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import '$lib/frameleaf/prints/prints.css';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import GridSkeleton from '$lib/components/frameleaf/GridSkeleton.svelte';
@@ -21,7 +22,7 @@
   import { mdiCartOutline, mdiChevronLeft, mdiChevronRight, mdiSwapHorizontal } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The calendar editor (FL-1068, mock `CalendarEditor`): twelve real month pages filled by the server with the
@@ -229,7 +230,7 @@
       <section class="pb-section" aria-labelledby="pb-all-months">
         <div class="pb-section-head">
           <h2 id="pb-all-months">
-            {$t('frameleaf_prints_calendar_all_months')}
+            {$headingName($t('frameleaf_prints_calendar_all_months'))}
             <small>{$t('frameleaf_prints_calendar_all_months_text', { values: { year: calendar.year - 1 } })}</small>
           </h2>
         </div>

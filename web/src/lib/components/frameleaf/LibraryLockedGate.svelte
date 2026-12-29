@@ -9,6 +9,7 @@
    * without a PIN is offered PIN settings there, and (FL-1870) the button says "Set up a PIN" as the
    * top bar's control does, instead of offering to unlock with a PIN that does not exist.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import LibraryLayoutSwitch, { LAYOUT_HINTS } from '$lib/components/frameleaf/LibraryLayoutSwitch.svelte';
   import LockedUnlockDialog from '$lib/components/frameleaf/LockedUnlockDialog.svelte';
@@ -53,10 +54,15 @@
   const appTheme = $derived(themeManager.value === AppTheme.Dark ? 'dark' : 'light');
 </script>
 
-<div class="frameleaf fl-locked-gate" data-theme={appTheme} data-testid="library-locked-gate" bind:clientWidth={width}>
+<div
+  class="frameleaf fl-locked-gate fl2-page"
+  data-theme={appTheme}
+  data-testid="library-locked-gate"
+  bind:clientWidth={width}
+>
   <!-- LibraryView's header: the large title, then a hairline, then the layout row (Timeline only). -->
-  <header class="fl-locked-gate-header">
-    <h1>{title}</h1>
+  <header class="fl-locked-gate-header fl2-head">
+    <h1>{$headingName(title)}</h1>
   </header>
   <div class="fl-locked-gate-layouts" class:in-toolbar={tabsInToolbar}>
     {#if !tabsInToolbar}

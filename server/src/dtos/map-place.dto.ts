@@ -11,6 +11,7 @@ const localTime = (description: string) => z.string().meta({ format: 'date-time'
 const edge = (limit: 90 | 180, description: string) =>
   z.coerce.number().min(-limit).max(limit).meta({ format: 'double' }).describe(description);
 const text = () => z.string().trim().min(1).max(200);
+const orNone = () => z.string().trim().max(200);
 
 const placeNames = {
   city: z.string().nullable().describe('City name'),
@@ -26,23 +27,24 @@ const localizedPlaceNames = PlaceNamesLocalizedSchema.optional().describe(
 // Requests
 // ============================================================================
 
-/** One place, chosen by one of these. A community (FL-2487) joins as one more choice. */
+/** One place, chosen by one of these: an attraction, a named place, or a town with or without a community of it. */
 const placeFields = {
   landmarkId: text().optional().describe('An attraction or park, by its id in the landmark list'),
   namedPlaceId: z.uuidv4().optional().describe("One of the caller's own named places"),
   city: text().optional().describe('A town or city, as photos name it'),
-  state: text().optional().describe('With city: its state or province'),
-  country: text().optional().describe('With city: its country'),
+  state: orNone().optional().describe('With city: its state or province; empty for photos stored without one'),
+  country: orNone().optional().describe('With city: its country; empty for photos stored without one'),
+  community: text().optional().describe('With city: only this community inside it, such as Bowness in Calgary'),
 };
 
-type PlaceChoice = { landmarkId?: string; namedPlaceId?: string; city?: string; state?: string; country?: string };
+type PlaceChoice = Partial<Record<'landmarkId' | 'namedPlaceId' | 'city' | 'state' | 'country' | 'community', string>>;
 const choices = ({ landmarkId, namedPlaceId, city }: PlaceChoice) =>
   [landmarkId, namedPlaceId, city].filter((choice) => choice !== undefined).length;
-const cityComplete = ({ city, state, country }: PlaceChoice) =>
-  city !== undefined || (state === undefined && country === undefined);
+const cityComplete = ({ city, state, country, community }: PlaceChoice) =>
+  city !== undefined || (state === undefined && country === undefined && community === undefined);
 
 const oneOf = 'Choose one of landmarkId, namedPlaceId and city';
-const needsCity = 'state and country only go with city';
+const needsCity = 'state, country and community only go with city';
 
 const PlaceQuerySchema = z
   .object(placeFields)
@@ -225,6 +227,19 @@ const PlaceSchema = z
   })
   .meta({ id: 'MapPlaceResponseDto' });
 
+const TownSchema = z
+  .object({
+    ...placeNames,
+    city: z.string(),
+    community: z.string().nullable().describe('The community inside the city; null for the city as a whole'),
+    placeNamesLocalized: localizedPlaceNames,
+    ...placeCount,
+    latitude: double().nullable().describe('Where the cover was taken'),
+    longitude: double().nullable().describe('Where the cover was taken'),
+    lastTakenAt: localTime('Local time of the last, encoded as UTC').nullable(),
+  })
+  .meta({ id: 'MapTownResponseDto' });
+
 const ThenAndNowPhotoSchema = z
   .object({ assetId: z.uuidv4(), localDateTime: localTime('Local time, encoded as UTC') })
   .meta({ id: 'MapThenAndNowPhotoDto' });
@@ -248,4 +263,5 @@ export class MapOutlineListResponseDto extends createZodDto(OutlineListSchema) {
 export class MapAttractionResponseDto extends createZodDto(AttractionSchema) {}
 export class MapHighlightsResponseDto extends createZodDto(HighlightsSchema) {}
 export class MapPlaceResponseDto extends createZodDto(PlaceSchema) {}
+export class MapTownResponseDto extends createZodDto(TownSchema) {}
 export class MapThenAndNowResponseDto extends createZodDto(ThenAndNowSchema) {}

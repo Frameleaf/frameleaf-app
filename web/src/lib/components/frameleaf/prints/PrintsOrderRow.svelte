@@ -9,7 +9,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
   import { AssetMediaSize } from '@frameleaf/sdk';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** One order in the list (mock `OrderRow`). */
   let { order, go }: { order: PrintOrder; go: (route: PrintsRoute) => void } = $props();

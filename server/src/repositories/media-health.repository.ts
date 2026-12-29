@@ -21,7 +21,7 @@ import {
   PhysicalFileType,
   QueueName,
 } from 'src/enum.js';
-import { CONTENT_CREDENTIALS_STEP } from 'src/queue/processing-failure.js';
+import { CAMERA_DETAILS_STEP, CONTENT_CREDENTIALS_STEP } from 'src/queue/processing-failure.js';
 import { isKnownCopy, putBackUndone } from 'src/repositories/found-file.repository.js';
 import { BUDDY_CAPTURE_LOCK, countPathReferences, lockFilePath } from 'src/repositories/physical-file.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -926,13 +926,14 @@ export class MediaHealthRepository {
    * FL-845 with FL-1337: Library care gave the photo another file (a repair, a put-back, a restore, a relink or an
    * Undo). Its processing failures, and the steps set aside after them, were about the file it had, so they are
    * cleared, as a successful try clears them, and its details and previews are made again from the new file.
-   * A file still to be read for Content Credentials stays so: only that scan knows when it has been (FL-2192).
+   * A file still to be read for Content Credentials or camera details stays so: only that pass knows when it has been
+   * (FL-2192, FL-2502).
    */
   async clearProcessingFailures(assetId: string): Promise<void> {
     await this.db
       .deleteFrom('asset_processing_failure')
       .where('assetId', '=', asUuid(assetId))
-      .where('step', '!=', CONTENT_CREDENTIALS_STEP)
+      .where('step', 'not in', [CONTENT_CREDENTIALS_STEP, CAMERA_DETAILS_STEP])
       .execute();
   }
 

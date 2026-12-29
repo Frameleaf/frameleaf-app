@@ -4,6 +4,7 @@
    * manual retry, and runs on the whole library (always confirmed first). The behaviour of the old designer's History tab and library runs, with each step named by
    * its title.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { automationHasPin, libraryRunConfirmation } from '$lib/frameleaf/automations';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
@@ -31,7 +32,8 @@
   } from '@frameleaf/sdk';
   import { DateTime } from 'luxon';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { type Translations } from 'svelte-i18n';
 
   let { workflow, dirty = false }: { workflow: WorkflowResponseDto; dirty?: boolean } = $props();
 
@@ -218,12 +220,12 @@
 </script>
 
 <div class="activity">
-  <h2>{$t('automation_activity_title')}</h2>
+  <h2>{$headingName($t('automation_activity_title'))}</h2>
   <p class="muted">{$t('automation_activity_help')}</p>
 
   {#if capabilities}
     <section class="batches" aria-label={$t('automation_activity_batches')}>
-      <h3>{$t('automation_activity_batches')}</h3>
+      <h3>{$headingName($t('automation_activity_batches'))}</h3>
       <!-- FL-1970: an automation that is off runs once, and stays off -->
       <p class="muted">
         {workflow.enabled ? $t('automation_activity_run_now_help') : $t('automation_activity_run_once_help')}

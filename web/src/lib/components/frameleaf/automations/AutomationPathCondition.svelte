@@ -21,7 +21,8 @@
   import { Field, type WorkflowSourceDto } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
   import { mdiPlus } from '@mdi/js';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   let {
     source,

@@ -17445,6 +17445,28 @@ export type MapThenAndNowPhotoDto = {
   localDateTime: string;
 };
 
+export type MapTownResponseDto = {
+  /** Photos and videos there */
+  assetCount: number;
+  city: string;
+  /** The community inside the city; null for the city as a whole */
+  community: string | null;
+  /** Country name */
+  country: string | null;
+  /** One of them, the best for a cover */
+  coverAssetId: string;
+  /** Local time of the last, encoded as UTC */
+  lastTakenAt: string | null;
+  /** Where the cover was taken */
+  latitude: number | null;
+  /** Where the cover was taken */
+  longitude: number | null;
+  /** City, state and country in the language of the signed-in account, when it is not English and one of them has a translation. Absent otherwise */
+  placeNamesLocalized?: PlaceNamesLocalizedDto;
+  /** State/Province name */
+  state: string | null;
+};
+
 export type MediaConnectionListDto = {
   connections: MediaConnectionResponseDto[];
 };
@@ -32388,7 +32410,9 @@ export type MachineLearningHardwareQueryDto = {
 export type MapAttractionsDto = {
   /** A town or city, as photos name it */
   city?: string;
-  /** With city: its country */
+  /** With city: only this community inside it, such as Bowness in Calgary */
+  community?: string;
+  /** With city: its country; empty for photos stored without one */
   country?: string;
   /** An attraction or park, by its id in the landmark list */
   landmarkId?: string;
@@ -32396,7 +32420,7 @@ export type MapAttractionsDto = {
   name?: string;
   /** One of the caller's own named places */
   namedPlaceId?: string;
-  /** With city: its state or province */
+  /** With city: its state or province; empty for photos stored without one */
   state?: string;
   /** At most this many, the best known first */
   take?: number;
@@ -32479,13 +32503,15 @@ export type MapOutlinesDto = {
 export type MapPlaceDto = {
   /** A town or city, as photos name it */
   city?: string;
-  /** With city: its country */
+  /** With city: only this community inside it, such as Bowness in Calgary */
+  community?: string;
+  /** With city: its country; empty for photos stored without one */
   country?: string;
   /** An attraction or park, by its id in the landmark list */
   landmarkId?: string;
   /** One of the caller's own named places */
   namedPlaceId?: string;
-  /** With city: its state or province */
+  /** With city: its state or province; empty for photos stored without one */
   state?: string;
 };
 
@@ -32499,13 +32525,15 @@ export type MapReverseGeocodeDto = {
 export type MapThenAndNowDto = {
   /** A town or city, as photos name it */
   city?: string;
-  /** With city: its country */
+  /** With city: only this community inside it, such as Bowness in Calgary */
+  community?: string;
+  /** With city: its country; empty for photos stored without one */
   country?: string;
   /** An attraction or park, by its id in the landmark list */
   landmarkId?: string;
   /** One of the caller's own named places */
   namedPlaceId?: string;
-  /** With city: its state or province */
+  /** With city: its state or province; empty for photos stored without one */
   state?: string;
   /** At most this many */
   take?: number;

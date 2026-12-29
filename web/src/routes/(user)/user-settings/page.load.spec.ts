@@ -3,6 +3,9 @@ import { systemConfigManager } from '$lib/managers/system-config-manager.svelte'
 import { load } from './+page';
 
 const auth = vi.hoisted(() => ({ user: { isAdmin: false } }));
+const look = vi.hoisted(() => ({ isV2: false, loadShell: vi.fn() }));
+vi.mock('$lib/frameleaf/look.svelte', () => ({ look }));
+vi.mock('$lib/frameleaf/look2-settings', () => ({}));
 vi.mock('@frameleaf/sdk', () => ({
   getApiKeys: vi.fn().mockResolvedValue([]),
   getSessions: vi.fn().mockResolvedValue([]),
@@ -45,6 +48,16 @@ describe('the Command Center page (FL-71)', () => {
     expect(getConfigDefaults).toHaveBeenCalledTimes(1);
     expect(systemConfigManager.init).not.toHaveBeenCalled();
     expect(systemConfigManager.seed).toHaveBeenCalledWith({}, {});
+  });
+
+  it('fetches the 2.0 pages before they are drawn, and never for the classic look', async () => {
+    auth.user.isAdmin = false;
+    await open('');
+    expect(look.loadShell).not.toHaveBeenCalled();
+    look.isV2 = true;
+    await open('');
+    expect(look.loadShell).toHaveBeenCalledTimes(1);
+    look.isV2 = false;
   });
 
   it('sends the old Library care screen to the Library care area', async () => {

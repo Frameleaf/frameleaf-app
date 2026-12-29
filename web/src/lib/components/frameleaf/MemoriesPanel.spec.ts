@@ -4,9 +4,10 @@ import {
   searchAssets,
   searchMemories,
   updateMemory,
+  updateMyPreferences,
   type MemoryResponseDto,
 } from '@frameleaf/sdk';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
@@ -22,6 +23,8 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn().mockResolvedValue(undefined) }
 vi.mock('@frameleaf/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@frameleaf/sdk')>()),
   searchMemories: vi.fn().mockResolvedValue([]),
+  searchAssetStatistics: vi.fn().mockResolvedValue({ total: 1 }),
+  updateMyPreferences: vi.fn(),
   memoriesStatistics: vi.fn().mockResolvedValue({ total: 0 }),
   getMemoryShowLess: vi.fn().mockResolvedValue([]),
   updateMemory: vi.fn(),
@@ -431,6 +434,23 @@ describe('MemoriesPanel', () => {
     expect(within(filterGroup).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(filterGroup).queryByRole('button', { name: 'Made for you' })).not.toBeInTheDocument();
     expect(container.querySelector('.fm-movie-chip')).toBeNull();
+  });
+
+  it('saves Made for you movies from Memory settings', async () => {
+    const chosen = (autoMovies: boolean) =>
+      preferencesFactory.build({ memories: { enabled: true, autoMovies } as never });
+    authManager.setUser(userAdminFactory.build());
+    authManager.setPreferences(chosen(true));
+    vi.mocked(updateMyPreferences).mockResolvedValue(chosen(false));
+    render(MemoriesPanel);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Memory settings' }));
+    const movies = screen.getByRole('switch', { name: new RegExp(en.frameleaf_memories_auto_movies) });
+    expect(movies).toBeChecked();
+    await fireEvent.click(movies);
+
+    expect(updateMyPreferences).toHaveBeenCalledWith({ userPreferencesUpdateDto: { memories: { autoMovies: false } } });
+    await waitFor(() => expect(movies).not.toBeChecked());
   });
 
   it('handles applyPreferences rejections cleanly in Memory settings without unhandled rejection', async () => {

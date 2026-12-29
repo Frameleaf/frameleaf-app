@@ -5,6 +5,7 @@
    * does; Dismiss takes the card away at once and asks the server not to suggest it again. Nothing to suggest
    * (or nothing the server could say) shows nothing.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { templateIcon } from './AutomationTemplates.svelte';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { templateText } from '$lib/frameleaf/automations';
@@ -17,7 +18,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiStarFourPointsOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     templates,
@@ -55,7 +56,7 @@
   <section aria-labelledby="{id}-heading">
     <h2 id="{id}-heading">
       <Icon icon={mdiStarFourPointsOutline} size="22" aria-hidden />
-      {$t('automation_suggested')}
+      {$headingName($t('automation_suggested'))}
     </h2>
     <ul class="suggestions">
       {#each cards as { template, count, text } (template.key)}

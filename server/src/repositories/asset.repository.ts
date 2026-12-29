@@ -343,7 +343,7 @@ export class AssetRepository {
       },
     ],
   })
-  async upsertExif(options: UpsertExifOptions, kysely?: Transaction<DB>): Promise<void> {
+  async upsertExif(options: UpsertExifOptions, kysely?: Transaction<DB>): Promise<boolean> {
     return executeUpsertExif(this.db, options, kysely);
   }
 

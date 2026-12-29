@@ -45,6 +45,8 @@ export interface EditorContinuity<Draft = unknown> {
   playhead: Rational;
   /** Set by Studio when the person comes back: where its playhead was. */
   studioPlayhead?: Rational | null;
+  /** The person went on to another item in the editor: the draft waits until this one is edited again. */
+  setAside?: true;
   savedAt: number;
 }
 
@@ -201,4 +203,12 @@ export const resumeEditorContinuity = <Draft>(
   // Studio's playhead wins when the person comes back from it: that is where they were last.
   const playhead = rationalToSeconds(record.studioPlayhead ?? record.playhead);
   return { status: 'resumed', draft: record.draft, tool: record.tool, playhead };
+};
+
+/** An editor closed before it could take up the draft waiting here: it stays, and opens nothing by itself. */
+export const keepEditorContinuity = (assetId: string): void => {
+  const record = readEditorContinuity(assetId);
+  if (record) {
+    saveEditorContinuity({ ...record, setAside: true });
+  }
 };

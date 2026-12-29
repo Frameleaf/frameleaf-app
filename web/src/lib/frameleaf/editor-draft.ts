@@ -25,6 +25,7 @@ import {
   type AspectId,
   type DevelopValues,
 } from '$lib/frameleaf/develop';
+import { continuityBase } from '$lib/frameleaf/editor-continuity';
 import { isIdentityPerspective, type Perspective } from '$lib/frameleaf/perspective';
 import { colourOf, withColour } from '$lib/frameleaf/photo-colour';
 import { normalizeMasks, WEB_MASK_KINDS, type EditorMask } from '$lib/frameleaf/photo-tools';
@@ -184,6 +185,10 @@ const stableRecipeKeys = (_key: string, value: unknown) =>
 
 /** One text for one saved look, whatever order the server or this editor wrote its fields in. */
 export const recipeFingerprint = (recipe: EditorRecipe) => JSON.stringify(toServerRecipe(recipe), stableRecipeKeys);
+
+/** What an unsaved draft was built on, so it is only offered back over the same saved look. */
+export const draftBase = (ownerId: string, edit: EditorRecipe) =>
+  continuityBase({ ownerId, edit: recipeFingerprint(edit) });
 
 export const sameRecipe = (a: EditorRecipe, b: EditorRecipe) => recipeFingerprint(a) === recipeFingerprint(b);
 

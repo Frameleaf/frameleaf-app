@@ -2,7 +2,7 @@ import { createPostgres } from '@frameleaf/sql-tools';
 import { Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import { randomUUID } from 'node:crypto';
-import { Stats, mkdirSync } from 'node:fs';
+import { Stats, existsSync, mkdirSync } from 'node:fs';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,6 +11,7 @@ import { StorageCore } from 'src/cores/storage.core.js';
 import { ExifResponseSchema, mapExif } from 'src/dtos/exif.dto.js';
 import { AssetFileType, AssetVisibility, JobName, JobStatus, QueueName } from 'src/enum.js';
 import { queueExecution } from 'src/queue/context.js';
+import { SqlQueueStore } from 'src/queue/store.js';
 import { publicationTransaction } from 'src/queue/transaction.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -154,7 +155,7 @@ const createSidecarHarness = async () => {
   ctx
     .getMock(StorageRepository)
     .stat.mockResolvedValue({ size: 1, mtime: new Date(0), mtimeMs: 0, birthtimeMs: 0 } as Stats);
-  ctx.getMock(StorageRepository).checkFileExists.mockResolvedValue(true);
+  ctx.getMock(StorageRepository).checkFileExists.mockImplementation((path) => Promise.resolve(existsSync(path)));
   ctx.getMock(StorageRepository).mkdirSync.mockImplementation((target) => void mkdirSync(target, { recursive: true }));
 
   return { ...harness, mediaRoot };
@@ -215,10 +216,12 @@ describe(MetadataService.name, () => {
         });
         const publishIntake = await stageExtraction();
 
-        const orderedPublications = intakeFirst ? [publishIntake, publishUpload] : [publishUpload, publishIntake];
-        for (const publish of orderedPublications) {
-          await publish();
-        }
+        const [first, second] = intakeFirst ? [publishIntake, publishUpload] : [publishUpload, publishIntake];
+        await first();
+        // FL-2502: the row changed since the second scan read it, so nothing of that scan is kept and it runs again
+        await expect(second()).rejects.toThrow('source changed before publication');
+        const publishAgain = await stageExtraction();
+        await publishAgain();
 
         await expect(
           ctx.database
@@ -273,7 +276,10 @@ describe(MetadataService.name, () => {
           onTestFinished(() => readSpy.mockRestore());
         }
 
-        await sut.handleMetadataExtraction({ id: asset.id });
+        const scan = sut.handleMetadataExtraction({ id: asset.id });
+        await (['edit', 'clear', 'unlock'].includes(mode)
+          ? expect(scan).rejects.toThrow('source changed before publication')
+          : scan);
 
         await expect(
           ctx.database
@@ -427,7 +433,9 @@ describe(MetadataService.name, () => {
         });
 
         try {
-          await sut.handleMetadataExtraction({ id: asset.id });
+          await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
+            'source changed before publication',
+          );
         } finally {
           readSpy.mockRestore();
         }
@@ -496,7 +504,9 @@ describe(MetadataService.name, () => {
       });
 
       try {
-        await sut.handleMetadataExtraction({ id: asset.id });
+        await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow(
+          'source changed before publication',
+        );
       } finally {
         fetchSpy.mockRestore();
       }
@@ -706,6 +716,7 @@ describe('sidecar writes (FL-195)', () => {
         mock: [EventRepository, LoggingRepository, StorageRepository],
       });
       ctx.getMock(StorageRepository).mkdirSync.mockReturnValue(undefined);
+      ctx.getMock(StorageRepository).checkFileExists.mockImplementation((path) => Promise.resolve(existsSync(path)));
 
       const tempDir = await createTempWorkspace('fl195-sidecar-');
       const { user } = await ctx.newUser();
@@ -944,5 +955,148 @@ describe('a date imported as an instant (FL-2092)', () => {
     expect(moved).toMatchObject({ altitude: null, imageDirection: null, lockedProperties: null });
     expect(moved.latitude).toBeCloseTo(48.4284);
     expect(await move(file)).toMatchObject({ altitude: 1383, imageDirection: 206 });
+  });
+
+  it.each([
+    ['moved', { latitude: 48.4284, longitude: -123.3656 }, false],
+    ['removed', { latitude: null, longitude: null }, false],
+    ['left where it is', { latitude: 51.1784, longitude: -115.5708 }, true],
+    ['only described', { description: 'Lake' }, true],
+  ])(
+    'writes a sidecar from other software without the altitude of the old place: a photo %s (FL-2502)',
+    async (_name, edit, isKept) => {
+      const { sut, ctx, mediaRoot } = await createSidecarHarness();
+      const filePath = join(mediaRoot, `${randomUUID()}.png`);
+      await writeFile(filePath, newRandomImage());
+      const sidecar = `${filePath}.xmp`;
+      const metadata = ctx.get(MetadataRepository);
+      await metadata.writeTags(sidecar, {
+        GPSLatitude: 51.1784,
+        GPSLongitude: -115.5708,
+        GPSAltitude: 1383,
+        GPSAltitudeRef: 'Below Sea Level',
+        GPSImgDirection: 206,
+        Rating: 4,
+      } as never);
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+      await ctx.newAssetFile({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecar });
+      await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1 });
+      await sut.handleMetadataExtraction({ id: asset.id });
+      const altitude = () =>
+        ctx.database
+          .selectFrom('asset_exif')
+          .select(['altitude', 'imageDirection'])
+          .where('assetId', '=', asset.id)
+          .executeTakeFirstOrThrow();
+      expect(await altitude()).toEqual({ altitude: -1383, imageDirection: 206 });
+
+      await ctx.get(AssetRepository).updateAllExif([asset.id], edit);
+      await expect(sut.handleSidecarWrite({ id: asset.id })).resolves.toBe(JobStatus.Success);
+
+      const tags = await metadata.readTags(sidecar);
+      expect(tags.Rating).toBe(4);
+      const inSidecar = ['GPSAltitude', 'GPSAltitudeRef', 'GPSImgDirection'].filter((tag) => tag in tags);
+      expect(inSidecar).toHaveLength(isKept ? 3 : 0);
+      await sut.handleMetadataExtraction({ id: asset.id });
+      expect(await altitude()).toEqual(
+        isKept ? { altitude: -1383, imageDirection: 206 } : { altitude: null, imageDirection: null },
+      );
+    },
+  );
+});
+
+describe('a photo edited while it is scanned (FL-2502)', () => {
+  /** Runs one scan as the queue does; `onRead` is called after each time the file is read. */
+  const scan = async (onRead: (read: number, edit: () => Promise<void>, abort: AbortController) => Promise<void>) => {
+    const { sut, ctx } = createMetadataHarness();
+    ctx.getMock(JobRepository).queue.mockResolvedValue();
+    const { filePath } = await writeTaggedPng({ Make: 'Nikon' });
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id, originalPath: filePath });
+    await ctx.newExif({ assetId: asset.id, fileSizeInByte: 1 });
+
+    const queue = `scan_${randomUUID()}`;
+    const store = new SqlQueueStore(sharedDb);
+    const worker = randomUUID();
+    await store.initialize([queue], worker);
+    await store.enqueue([
+      {
+        queue,
+        name: JobName.AssetExtractMetadata,
+        data: { id: asset.id },
+        safeToRetry: true,
+        sensitive: false,
+        deadlineMs: 60_000,
+      },
+    ]);
+    const [claim] = await store.claim(queue, worker, 1);
+    const abort = new AbortController();
+    const runner = new JobRepository(
+      {} as never,
+      {} as never,
+      { emit: () => sut.handleMetadataExtraction({ id: asset.id }) } as never,
+      { setContext: vi.fn(), error: vi.fn(), warn: vi.fn() } as never,
+      sharedDb,
+    );
+
+    const metadata = ctx.get(MetadataRepository);
+    const readFileTags = metadata.readTags.bind(metadata);
+    let reads = 0;
+    vi.spyOn(metadata, 'readTags').mockImplementation(async (path) => {
+      const tags = await readFileTags(path);
+      reads++;
+      const edit = () => ctx.get(AssetRepository).updateAllExif([asset.id], { description: `Edit ${reads}` });
+      await onRead(reads, edit, abort);
+      return tags;
+    });
+    await runner['execute'](claim, abort);
+
+    const { rows: jobs } = await sql`select state, attempt, "availableAt" > now() + interval '20 seconds' as waits
+      from job where id = ${claim.id}::uuid`.execute(sharedDb);
+    const photo = await sharedDb
+      .selectFrom('asset_exif')
+      .leftJoin('asset_job_status', 'asset_job_status.assetId', 'asset_exif.assetId')
+      .select(['make', 'description', 'metadataExtractedAt'])
+      .where('asset_exif.assetId', '=', asset.id)
+      .executeTakeFirstOrThrow();
+    const failures = await sharedDb
+      .selectFrom('asset_processing_failure')
+      .select('step')
+      .where('assetId', '=', asset.id)
+      .execute();
+    return { reads, job: jobs[0], photo, failures };
+  };
+
+  it('is read again at once, in the same job', async () => {
+    const { reads, job, photo } = await scan(async (read, edit) => {
+      if (read === 1) {
+        await edit();
+      }
+    });
+
+    expect(reads).toBe(2);
+    expect(job).toEqual({ state: 'completed', attempt: 1, waits: expect.any(Boolean) });
+    expect(photo).toEqual({ make: 'Nikon', description: 'Edit 1', metadataExtractedAt: expect.any(Date) });
+  });
+
+  it('is left to the retry of the queue when it is edited during three reads in a row', async () => {
+    const { reads, job, photo, failures } = await scan((_read, edit) => edit());
+
+    expect(reads).toBe(3);
+    expect(job).toEqual({ state: 'pending', attempt: 1, waits: true });
+    expect(photo).toMatchObject({ make: null, description: 'Edit 3' });
+    expect(photo.metadataExtractedAt ?? null).toBeNull();
+    expect(failures).toEqual([]);
+  });
+
+  it('is not read again once the job was stopped', async () => {
+    const { reads, photo } = await scan(async (_read, edit, abort) => {
+      await edit();
+      abort.abort(new Error('Stopped'));
+    });
+
+    expect(reads).toBe(1);
+    expect(photo.make).toBeNull();
   });
 });

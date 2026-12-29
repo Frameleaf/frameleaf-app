@@ -25,7 +25,9 @@
   import { hashFile } from '$lib/workers/hash-file';
   import { locale } from '$lib/stores/preferences.store';
   import { onMount } from 'svelte';
-  import { t, type Translations } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
+  import type { Translations } from 'svelte-i18n';
   let { assetIds = [], initialBatchId }: { assetIds?: string[]; initialBatchId?: string } = $props();
   let batches = $state<DevelopBatchSummaryDto[]>([]),
     nextCursor = $state<string | null>(null),
@@ -393,7 +395,7 @@
       <!-- Step 1: the originals go out as a ZIP. -->
       <div class="step">
         <div class="step-head">
-          <h3>{$t('frameleaf_batch.step_export')}</h3>
+          <h3>{$headingName($t('frameleaf_batch.step_export'))}</h3>
           <span class="pill" data-tone={batch.status}>{$t(`frameleaf_batch.${batch.status}` as Translations)}</span>
         </div>
         <p role="status">
@@ -421,7 +423,7 @@
       {#if batch.status !== 'cancelled'}
         <!-- Step 2: the edited files come back and are matched to their originals. -->
         <div class="step">
-          <div class="step-head"><h3>{$t('frameleaf_batch.step_return')}</h3></div>
+          <div class="step-head"><h3>{$headingName($t('frameleaf_batch.step_return'))}</h3></div>
           <p>{$t('frameleaf_batch.reselect')}</p>
           <div class="buttons">
             <label class="file-button" for="returned-files"
@@ -495,7 +497,7 @@
       {/if}
       <!-- Each photo: where it stands, and the versions its edits made. -->
       <div class="step">
-        <div class="step-head"><h3>{$t('frameleaf_batch.server_status')}</h3></div>
+        <div class="step-head"><h3>{$headingName($t('frameleaf_batch.server_status'))}</h3></div>
         <ul class="rows" aria-live="polite" aria-busy={uploading || busy}>
           {#each batch.items as item (item.id)}
             <li>

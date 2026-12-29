@@ -20,7 +20,7 @@
   } from '$lib/frameleaf/workflow-references';
   import { getUserPlaces, type PluginTemplateBlankDto, type PluginTemplateResponseDto } from '@frameleaf/sdk';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     template,

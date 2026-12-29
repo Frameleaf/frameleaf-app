@@ -17,6 +17,9 @@ export const CAPTURE_NUMERIC_TAGS = [
   'ImageCount',
 ] as const;
 
+/** Two positions this close are the same, about a metre: a sidecar keeps fewer decimals than the database. */
+export const SAME_POSITION_DEGREES = 1e-5;
+
 export const PHOTOGRAPHY_INTAKE_CREDITS_KEY = 'photography-intake-credits';
 
 export type CaptureDetails = {

@@ -3,7 +3,7 @@
   import type { AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
   import { Icon } from '@frameleaf/ui';
   import { mdiCloudAlertOutline, mdiCloudCheckOutline, mdiCloudSyncOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** The quiet autosave line under a draft's options: "Saved to Your projects as you work." while all is well. */
   let { status, onRetry }: { status: AutosaveStatus; onRetry: () => void } = $props();

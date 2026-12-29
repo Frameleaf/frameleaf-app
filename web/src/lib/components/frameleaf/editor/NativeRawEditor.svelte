@@ -18,11 +18,15 @@
     onRendered?: (id: string) => void;
   } = $props();
 
+  let editor = $state<RawDevelopEditor>();
+  /** Goes elsewhere once unsaved changes are saved or let go. */
+  export const leaveThen = (go: () => void) => editor?.leaveThen(go);
+
   const photos = $derived([
     { id: asset.id, fileName: asset.originalFileName, rating: null, canRate: false, edited: !!asset.isEdited },
   ]);
 </script>
 
 {#key asset.id}
-  <RawDevelopEditor {photos} initialId={asset.id} onBack={() => onClose()} {onRendered} {onLegacy} />
+  <RawDevelopEditor bind:this={editor} {photos} initialId={asset.id} onBack={() => onClose()} {onRendered} {onLegacy} />
 {/key}

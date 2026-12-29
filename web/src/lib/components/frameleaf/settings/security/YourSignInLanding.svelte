@@ -351,6 +351,7 @@
         icon={item.icon}
         off={item.tone === 'off'}
         name={item.name}
+        feature
         detail={item.detail}
         tone={item.tone}
         status={item.status || undefined}

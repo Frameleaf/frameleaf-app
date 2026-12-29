@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
   import Albums from '$lib/components/album-page/AlbumsList.svelte';
@@ -72,10 +73,13 @@
 </script>
 
 {#snippet tabSwitch()}
-  <div class="inline-flex rounded-full border border-gray-300 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900">
+  <div
+    class="fl2-suppressed-tabs inline-flex rounded-full border border-gray-300 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900"
+  >
     <button
       type="button"
       class="rounded-full px-4 py-1.5 text-sm transition-colors"
+      aria-pressed={activeTab === 'timeline'}
       class:bg-primary={activeTab === 'timeline'}
       class:text-white={activeTab === 'timeline'}
       class:dark:text-gray-800={activeTab === 'timeline'}
@@ -86,6 +90,7 @@
     <button
       type="button"
       class="rounded-full px-4 py-1.5 text-sm transition-colors"
+      aria-pressed={activeTab === 'albums'}
       class:bg-primary={activeTab === 'albums'}
       class:text-white={activeTab === 'albums'}
       class:dark:text-gray-800={activeTab === 'albums'}
@@ -109,7 +114,7 @@
   </UserPageLayout>
 {:else}
   <OnEvents onSessionLocked={() => void invalidate('suppressed:access')} />
-  <UserPageLayout title={data.meta.title} scrollbar={false}>
+  <UserPageLayout title={$headingName(data.meta.title)} scrollbar={false}>
     {#snippet buttons()}
       <!-- Beside the title from tablet width up; on phones it heads the page, so the title shows whole. -->
       <div class="hidden md:flex">{@render tabSwitch()}</div>

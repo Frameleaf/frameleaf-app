@@ -9,6 +9,7 @@
    * made until the person saves. One with blanks asks for them first; Cancel makes nothing. A suggested
    * template (FL-1979) opens the same way.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import AutomationApprovals from './AutomationApprovals.svelte';
   import AutomationBlanks from './AutomationBlanks.svelte';
   import AutomationEditor from './AutomationEditor.svelte';
@@ -69,7 +70,8 @@
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiDotsHorizontal, mdiPlus, mdiRobotOutline } from '@mdi/js';
   import { onMount, untrack } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   let {
     automation,
@@ -589,10 +591,10 @@
     />
   {/key}
 {:else}
-  <div class="automations">
-    <header class="head">
+  <div class="automations fl2-page">
+    <header class="head fl2-head">
       <div>
-        <h1 class="fl-type-display">{$t('automation_title')}</h1>
+        <h1 class="fl-type-display">{$headingName($t('automation_title'))}</h1>
         <p>{$t('automation_intro')}</p>
       </div>
       <div class="head-actions">
@@ -607,7 +609,7 @@
         </Button>
         <Menu label={$t('more')} align="end">
           {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
-          <MenuItem onSelect={() => importInput?.click()}>{$t('automation_import')}</MenuItem>
+          <MenuItem onSelect={() => importInput?.click()}>{$headingName($t('automation_import'))}</MenuItem>
         </Menu>
       </div>
     </header>
@@ -624,7 +626,7 @@
     {/if}
 
     <section aria-labelledby="automations-yours">
-      <h2 id="automations-yours">{$t('automation_yours')}</h2>
+      <h2 id="automations-yours">{$headingName($t('automation_yours'))}</h2>
       {#if !loaded}
         <ListSkeleton rows={3} />
       {:else if loadFailed}
@@ -679,11 +681,12 @@
               <Menu label={$t('automation_more_named', { values: { name } })} align="end">
                 {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
                 {#if !runsOnEvent(workflow) && workflow.issues.length === 0}
-                  <MenuItem onSelect={() => void runOnce(workflow)}>{$t('automation_run_once')}</MenuItem>
+                  <MenuItem onSelect={() => void runOnce(workflow)}>{$headingName($t('automation_run_once'))}</MenuItem>
                 {/if}
-                <MenuItem onSelect={() => void duplicate(workflow)}>{$t('automation_duplicate')}</MenuItem>
-                <MenuItem onSelect={() => void exportWorkflow(workflow)}>{$t('export')}</MenuItem>
-                <MenuItem onSelect={() => void remove(workflow)}>{$t('delete')}</MenuItem>
+                <MenuItem onSelect={() => void duplicate(workflow)}>{$headingName($t('automation_duplicate'))}</MenuItem
+                >
+                <MenuItem onSelect={() => void exportWorkflow(workflow)}>{$headingName($t('export'))}</MenuItem>
+                <MenuItem onSelect={() => void remove(workflow)}>{$headingName($t('delete'))}</MenuItem>
               </Menu>
             </li>
           {/each}

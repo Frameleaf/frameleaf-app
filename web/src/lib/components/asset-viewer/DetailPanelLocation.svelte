@@ -10,15 +10,17 @@
   import NamedPlaceDialog from '$lib/components/frameleaf/NamedPlaceDialog.svelte';
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
   import ViewerLocationDialog from '$lib/components/frameleaf/ViewerLocationDialog.svelte';
-  import { coordinateLabel, coordinatesOf, locationLabel, osmLink } from '$lib/frameleaf/info-panel';
+  import { compassKey, coordinateLabel, coordinatesOf, locationLabel, osmLink } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
   import { look } from '$lib/frameleaf/look.svelte';
   import { landmarkHref, landmarkKind } from '$lib/frameleaf/landmarks';
   import { libraryReferenceUrl } from '$lib/frameleaf/library-reference';
   import { namedPlaces } from '$lib/frameleaf/named-places.svelte';
   import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
+  import { formatCount } from '$lib/frameleaf/number-format';
   import { locationPatch } from '$lib/frameleaf/viewer-location';
   import { authManager } from '$lib/managers/auth-manager.svelte';
+  import { locale } from '$lib/stores/preferences.store';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { placeNames } from '$lib/utils/place-names';
@@ -55,6 +57,16 @@
   const community = $derived(look.isV2 ? asset.exifInfo?.community : undefined);
   const placeSummary = $derived([community, locationLabel(asset.exifInfo)].filter(Boolean).join(', ') || null);
   const formattedCoords = $derived(coordinateLabel(coordinatesPoint));
+  // 2.0 also says how high the camera was and which way it pointed. The server sends both only with the coordinates.
+  const altitude = $derived(look.isV2 ? asset.exifInfo?.altitude : null);
+  const direction = $derived(look.isV2 ? asset.exifInfo?.imageDirection : null);
+  const inUnit = (value: number, unit: 'meter' | 'degree') =>
+    formatCount(value, $locale, {
+      style: 'unit',
+      unit,
+      unitDisplay: unit === 'degree' ? 'narrow' : 'short',
+      maximumFractionDigits: 0,
+    });
   const openStreetMapUrl = $derived(osmLink(coordinatesPoint));
 
   // FL-354: keep the primary landmark and at most one visually inferred distant landmark.
@@ -267,6 +279,18 @@
 
           {#if formattedCoords}
             <p class="text-sm text-gray-500 dark:text-gray-400">{formattedCoords}</p>
+            {#if typeof altitude === 'number'}
+              <p class="text-sm text-gray-500 dark:text-gray-400">
+                {$t('frameleaf_info2_altitude', { values: { value: inUnit(altitude, 'meter') } })}
+              </p>
+            {/if}
+            {#if typeof direction === 'number'}
+              <p class="text-sm text-gray-500 dark:text-gray-400">
+                {$t('frameleaf_info2_direction', {
+                  values: { direction: $t(compassKey(direction)), degrees: inUnit(direction, 'degree') },
+                })}
+              </p>
+            {/if}
           {:else if editable}
             <p class="text-sm text-gray-500 dark:text-gray-400">{$t('add_a_location')}</p>
           {/if}

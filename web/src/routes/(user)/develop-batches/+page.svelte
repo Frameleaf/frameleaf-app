@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import DevelopBatchPanel from '$lib/components/frameleaf/DevelopBatchPanel.svelte';
   import type { PageData } from './$types';
@@ -7,9 +8,9 @@
 </script>
 
 <UserPageLayout
-  ><div class="develop-batches">
+  ><div class="develop-batches fl2-page fl2-head">
     <!-- FL-1809: named as every way in names it; "Edit in another app" stays the selection's action. -->
-    <h1>{$t('frameleaf_activity_edits_title')}</h1>
+    <h1>{$headingName($t('frameleaf_activity_edits_title'))}</h1>
     <DevelopBatchPanel initialBatchId={data.batchId} />
   </div></UserPageLayout
 >

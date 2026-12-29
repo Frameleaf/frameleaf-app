@@ -34,7 +34,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import { createTag, deleteTag, getMyPreferences, mergeTag, updateTag } from '@frameleaf/sdk';
   import { untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * One dialog for every tag change that needs a form or a confirmation: New tag, Rename, Colour,

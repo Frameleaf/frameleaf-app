@@ -10,7 +10,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiBookOpenPageVariantOutline, mdiDeleteOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Your projects (mock `Projects`): drafts saved on the server; Move to trash keeps one for 30 days.

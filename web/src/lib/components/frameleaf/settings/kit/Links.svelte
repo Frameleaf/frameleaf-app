@@ -17,6 +17,7 @@
    * something on this page (`onSelect`), such as a task that asks before it runs. `stacked` lists
    * them one under another, for a landing page where each row says its current state.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight } from '@mdi/js';
 
@@ -29,20 +30,20 @@
       {#if row.disabled}
         <button type="button" class="link is-disabled" disabled>
           <span class="icon" aria-hidden="true"><Icon icon={row.icon} size="24" /></span>
-          <strong>{row.title}</strong>
+          <strong>{$headingName(row.title)}</strong>
           <span class="body">{row.body}</span>
         </button>
       {:else if row.onSelect}
         <button type="button" class="link" onclick={row.onSelect}>
           <span class="icon" aria-hidden="true"><Icon icon={row.icon} size="24" /></span>
-          <strong>{row.title}</strong>
+          <strong>{$headingName(row.title)}</strong>
           <span class="body">{row.body}</span>
           <span class="chevron" aria-hidden="true"><Icon icon={mdiChevronRight} size="20" /></span>
         </button>
       {:else}
         <a class="link" href={row.href}>
           <span class="icon" aria-hidden="true"><Icon icon={row.icon} size="24" /></span>
-          <strong>{row.title}</strong>
+          <strong>{$headingName(row.title)}</strong>
           <span class="body">{row.body}</span>
           <span class="chevron" aria-hidden="true"><Icon icon={mdiChevronRight} size="20" /></span>
         </a>

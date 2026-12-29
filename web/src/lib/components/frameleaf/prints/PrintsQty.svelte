@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Icon } from '@frameleaf/ui';
   import { mdiMinus, mdiPlus } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** A count with one-fewer and one-more buttons (mock `Qty`). */
   let {

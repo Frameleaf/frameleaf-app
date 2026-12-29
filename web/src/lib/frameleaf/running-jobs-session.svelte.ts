@@ -73,6 +73,12 @@ export class RunningJobsSession {
     return this.#inFlight;
   }
 
+  /** Ask again after a change: the answer already on its way may have been read before it, so one that starts now is waited for. */
+  async refreshAfterChange(): Promise<void> {
+    await this.#inFlight;
+    await this.refresh();
+  }
+
   async #load(): Promise<void> {
     const epoch = this.#epoch;
     try {
@@ -251,7 +257,7 @@ export class RunningJobsSession {
   async pauseOperation(id: string) {
     const updated = await pauseMediaOperation({ id });
     this.#applyOperation(updated);
-    await this.refresh();
+    await this.refreshAfterChange();
     this.#schedule();
     return updated;
   }
@@ -260,7 +266,7 @@ export class RunningJobsSession {
   async resumeOperation(id: string) {
     const updated = await resumeMediaOperation({ id });
     this.#applyOperation(updated);
-    await this.refresh();
+    await this.refreshAfterChange();
     this.#schedule();
     return updated;
   }
@@ -274,7 +280,7 @@ export class RunningJobsSession {
         queue.name === name ? { ...queue, isPaused: updated.isPaused } : queue,
       ),
     };
-    await this.refresh();
+    await this.refreshAfterChange();
     this.#schedule();
     return updated;
   }

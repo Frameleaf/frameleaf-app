@@ -5,7 +5,7 @@
    */
   import { Icon } from '@frameleaf/ui';
   import { mdiLockOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     view,

@@ -6,6 +6,7 @@
    * can also show the blocks Simple cannot. An automation that uses one of those always opens in Advanced.
    * The draft keeps everything a view does not show (unknown steps, extra fields) and saves it unchanged.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import AutomationActions from './AutomationActions.svelte';
   import AutomationActivity from './AutomationActivity.svelte';
   import AutomationCanvas from './AutomationCanvas.svelte';
@@ -72,7 +73,8 @@
     mdiPlayCircleOutline,
   } from '@mdi/js';
   import { onMount, tick } from 'svelte';
-  import { locale, t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
+  import { locale } from 'svelte-i18n';
 
   let {
     workflow,
@@ -402,7 +404,7 @@
   };
 </script>
 
-<div class="automation-editor">
+<div class="automation-editor fl2-page">
   <header class="head">
     <IconButton label={$t('automation_back')} variant="default" onclick={() => void back()}>
       <Icon icon={mdiArrowLeft} size="20" />
@@ -443,8 +445,10 @@
     />
     <Menu label={$t('more')} align="end">
       {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden />{/snippet}
-      <MenuItem onSelect={() => downloadJson(exportDraft(draft), exportFileName(draft.name))}>{$t('export')}</MenuItem>
-      {#if stored}<MenuItem onSelect={() => void remove()}>{$t('delete')}</MenuItem>{/if}
+      <MenuItem onSelect={() => downloadJson(exportDraft(draft), exportFileName(draft.name))}
+        >{$headingName($t('export'))}</MenuItem
+      >
+      {#if stored}<MenuItem onSelect={() => void remove()}>{$headingName($t('delete'))}</MenuItem>{/if}
     </Menu>
     <Button variant="primary" disabled={blocking.length > 0 || saving} onclick={() => void save()}>
       {$t('automation_save')}
@@ -605,7 +609,9 @@
       <ol class="stack">
         <li>
           <section class="au-card" aria-labelledby="{uid}-when">
-            <h2 id="{uid}-when"><Icon icon={mdiPlayCircleOutline} size="18" aria-hidden />{$t('automation_when')}</h2>
+            <h2 id="{uid}-when">
+              <Icon icon={mdiPlayCircleOutline} size="18" aria-hidden />{$headingName($t('automation_when'))}
+            </h2>
             {@render triggerSelect($t('automation_when'))}
             {@render scheduleFields()}
           </section>
@@ -615,7 +621,9 @@
 
         <li>
           <section class="au-card" aria-labelledby="{uid}-do">
-            <h2 id="{uid}-do"><Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$t('automation_do_this')}</h2>
+            <h2 id="{uid}-do">
+              <Icon icon={mdiCheckCircleOutline} size="18" aria-hidden />{$headingName($t('automation_do_this'))}
+            </h2>
             {@render actionMissing()}
             <AutomationActions
               {draft}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import walgreensLogo from '$lib/assets/frameleaf/partners/walgreens.svg?url';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -54,7 +55,7 @@
     mdiStoreOutline,
     mdiTruckDeliveryOutline,
   } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Checkout (FL-1064 / FL-1066):
@@ -369,7 +370,7 @@
 {#snippet summary()}
   <aside class="pb-side" aria-label={$t('frameleaf_prints_order_summary')}>
     <div class="pb-card">
-      <h2>{$t('frameleaf_prints_your_order')}</h2>
+      <h2>{$headingName($t('frameleaf_prints_your_order'))}</h2>
       {#if step !== 'done' && quote.failed}
         <InlineError compact message={$t('frameleaf_prints_quote_failed')} onRetry={askAgain} />
       {/if}
@@ -531,7 +532,7 @@
           </PrintsNotice>
         {/if}
         <section class="pb-card" aria-labelledby="pb-address">
-          <h2 id="pb-address">{$t('frameleaf_prints_your_address')}</h2>
+          <h2 id="pb-address">{$headingName($t('frameleaf_prints_your_address'))}</h2>
           {#if saved}
             <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_delivery_address')}>
               <button
@@ -579,7 +580,7 @@
         </section>
         {#if hasWalgreens}
           <section class="pb-card" aria-labelledby="pb-fulfillment">
-            <h2 id="pb-fulfillment">{$t('frameleaf_prints_how_to_get')}</h2>
+            <h2 id="pb-fulfillment">{$headingName($t('frameleaf_prints_how_to_get'))}</h2>
             <div class="pb-providers" role="radiogroup" aria-label={$t('frameleaf_prints_how_to_get')}>
               <button
                 type="button"
@@ -641,7 +642,7 @@
         {#if isPickup}
           <PrintsStorePicker bind:selected={selectedStore} bind:zip={storeZip} />
           <section class="pb-card" aria-labelledby="pb-pickup-contact">
-            <h2 id="pb-pickup-contact">{$t('frameleaf_prints_pickup_contact_title')}</h2>
+            <h2 id="pb-pickup-contact">{$headingName($t('frameleaf_prints_pickup_contact_title'))}</h2>
             <p class="pb-muted">{$t('frameleaf_prints_pickup_contact_hint')}</p>
             <div class="pb-form">
               <label class="is-wide">
@@ -675,7 +676,7 @@
         {/if}
       {:else if step === 'shipping'}
         <section class="pb-card" aria-labelledby="pb-speed">
-          <h2 id="pb-speed">{$t('frameleaf_prints_step_speed')}</h2>
+          <h2 id="pb-speed">{$headingName($t('frameleaf_prints_step_speed'))}</h2>
           <p class="pb-muted">{$t('frameleaf_prints_printing_takes')}</p>
           <div class="pb-options" role="radiogroup" aria-label={$t('frameleaf_prints_step_speed')}>
             {#each deliverySpeeds as entry (entry.id)}
@@ -716,7 +717,9 @@
           aria-labelledby="pb-pay"
           onsubmit={(event) => (event.preventDefault(), void submitOrder())}
         >
-          <h2 id="pb-pay">{isPickup ? $t('frameleaf_prints_step_confirm') : $t('frameleaf_prints_step_payment')}</h2>
+          <h2 id="pb-pay">
+            {$headingName(isPickup ? $t('frameleaf_prints_step_confirm') : $t('frameleaf_prints_step_payment'))}
+          </h2>
           {#if failure === 'declined'}
             <PrintsNotice tone="danger" title={$t('frameleaf_prints_declined_title')}>
               {$t('frameleaf_prints_declined_text')}

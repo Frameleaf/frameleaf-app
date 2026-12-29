@@ -12,6 +12,7 @@
    * Counts and covers come from `GET /tags/statistics`: Timeline items only, and a tag hidden while
    * the session is locked is not in the list at all.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto, invalidateAll } from '$app/navigation';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
@@ -57,7 +58,7 @@
     mdiViewGridOutline,
     mdiViewListOutline,
   } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /*
    * FL-1802: a card is a collage of thumbnails, and an account can have thousands of tags. The cards
@@ -179,25 +180,26 @@
       <Icon icon={mdiDotsHorizontal} size="18" aria-hidden />
     {/snippet}
     <MenuItem onSelect={() => (request = { type: 'rename', node })}>
-      <Icon icon={mdiPencilOutline} size="18" aria-hidden />{$t('frameleaf_tags_rename')}
+      <Icon icon={mdiPencilOutline} size="18" aria-hidden />{$headingName($t('frameleaf_tags_rename'))}
     </MenuItem>
     <MenuItem onSelect={() => (request = { type: 'color', node })}>
-      <Icon icon={mdiPaletteOutline} size="18" aria-hidden />{$t('frameleaf_tags_color')}
+      <Icon icon={mdiPaletteOutline} size="18" aria-hidden />{$headingName($t('frameleaf_tags_color'))}
     </MenuItem>
     <MenuItem onSelect={() => (request = { type: 'create', parentId: node.id })}>
-      <Icon icon={mdiTagPlusOutline} size="18" aria-hidden />{$t('frameleaf_tags_new_inside')}
+      <Icon icon={mdiTagPlusOutline} size="18" aria-hidden />{$headingName($t('frameleaf_tags_new_inside'))}
     </MenuItem>
     <div class="menu-separator" role="separator"></div>
     <MenuItem onSelect={() => (request = { type: 'delete', node })}>
-      <span class="danger-item"><Icon icon={mdiDeleteOutline} size="18" aria-hidden />{$t('delete')}</span>
+      <span class="danger-item"><Icon icon={mdiDeleteOutline} size="18" aria-hidden />{$headingName($t('delete'))}</span
+      >
     </MenuItem>
   </Menu>
 {/snippet}
 
-<section class="tags" aria-labelledby={headingId}>
-  <header class="head">
+<section class="tags fl2-page" aria-labelledby={headingId}>
+  <header class="head fl2-head">
     <div class="heading">
-      <h1 id={headingId} tabindex="-1" bind:this={heading}>{$t('tags')}</h1>
+      <h1 id={headingId} tabindex="-1" bind:this={heading}>{$headingName($t('tags'))}</h1>
       <p>{summary}</p>
     </div>
     <!-- FL-1412 (M13): with no tags there is nothing to find, sort or lay out; the empty state offers New tag. -->
@@ -217,10 +219,12 @@
           <Menu label={$t('frameleaf_tags_sort')} align="end">
             {#snippet trigger()}
               <Icon icon={mdiSortVariant} size="17" aria-hidden />
-              <span aria-hidden="true">{sortLabels[view.sort]}</span>
+              <span aria-hidden="true">{$headingName(sortLabels[view.sort])}</span>
             {/snippet}
             {#each TAG_SORTS as sort (sort)}
-              <MenuItem checked={view.sort === sort} onSelect={() => setSort(sort)}>{sortLabels[sort]}</MenuItem>
+              <MenuItem checked={view.sort === sort} onSelect={() => setSort(sort)}
+                >{$headingName(sortLabels[sort])}</MenuItem
+              >
             {/each}
           </Menu>
         </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { formatDate, formatLuxon } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
   import { DateTime } from 'luxon';
@@ -811,7 +812,7 @@
 
     {#if !nothingHere}
       <!-- The prototype's one "In your Trash" card: what to show, the items, and choosing several. -->
-      <Section title={$t('frameleaf_trash_in_your_trash')}>
+      <Section title={$headingName($t('frameleaf_trash_in_your_trash'))}>
         <div class="tm-body">
           <div class="tm-toolbar">
             <input
@@ -872,7 +873,7 @@
         </div>
       </Section>
 
-      <Section title={$t('frameleaf_trash_manage_all')} description={everythingHelp}>
+      <Section title={$headingName($t('frameleaf_trash_manage_all'))} description={everythingHelp}>
         <div class="tm-all">
           <Button disabled={actionable === 0 || busy} onclick={() => void restore(null)}>
             {$t('frameleaf_trash_restore_all', { values: { count: actionable } })}

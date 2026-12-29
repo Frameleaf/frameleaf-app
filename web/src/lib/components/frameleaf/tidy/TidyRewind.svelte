@@ -6,6 +6,7 @@
    * skipped photos come round again before the done screen, and Finish leaves the rest as they are. Trash keeps
    * everything 30 days and nothing is removed from a phone.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -55,7 +56,7 @@
   import { formatLuxon } from '$lib/frameleaf/date-format';
   import { DateTime } from 'luxon';
   import { tick } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type Action = RewindDecision | 'undo' | 'previous' | 'next';
 
@@ -269,10 +270,10 @@
   {/if}
 {/snippet}
 
-<div class="rewind">
+<div class="rewind fl2-page">
   <header class="head">
     {@render back()}
-    <h1>{$t('tidy_rewind_title')} <span>· {today}</span></h1>
+    <h1>{$headingName($t('tidy_rewind_title'))} <span>· {today}</span></h1>
     <span class="grow"></span>
     {#if live && !run.finished}
       <span class="progress" aria-live="polite">
@@ -459,7 +460,7 @@
 
     <section class="strip" aria-label={$t('tidy_rewind_strip')}>
       <div class="strip-head">
-        <h2>{strip === 'photos' ? $t('tidy_rewind_year_by_year') : $t('tidy_rewind_by_year')}</h2>
+        <h2>{$headingName(strip === 'photos' ? $t('tidy_rewind_year_by_year') : $t('tidy_rewind_by_year'))}</h2>
         <SegmentedControl
           label={$t('tidy_rewind_strip_switch')}
           value={strip}

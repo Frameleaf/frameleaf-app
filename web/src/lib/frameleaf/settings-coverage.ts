@@ -1957,8 +1957,8 @@ export const PREFERENCE_LEAF_COVERAGE: readonly SettingsLeafCoverage[] = Object.
   {
     pattern: 'memories.autoMovies',
     kind: 'control',
-    file: 'src/lib/components/frameleaf/MemoriesPanel.svelte',
-    evidence: 'autoMovies: next',
+    file: 'src/lib/components/frameleaf/MemorySettings.svelte',
+    evidence: 'actions.toggleAutoMovies()',
   },
   {
     pattern: 'memories.duration',

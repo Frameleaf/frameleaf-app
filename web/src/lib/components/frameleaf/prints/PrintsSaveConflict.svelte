@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * A draft saved somewhere else since it was opened (409 `revision`): saving has stopped until the person

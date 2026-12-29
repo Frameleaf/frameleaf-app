@@ -14,7 +14,7 @@ import { mdiAccountGroupOutline, mdiCameraBurst, mdiFolderOutline, mdiHeartOutli
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
-import { emptyDiscoveryQuery } from '$lib/components/discovery/query';
+import { discoveryUrl, emptyDiscoveryQuery } from '$lib/components/discovery/query';
 import { boardsCollectionUi } from '$lib/frameleaf/boards-collection-ui.svelte';
 import { careAttention } from '$lib/frameleaf/care-attention.svelte';
 import { creatorsStore } from '$lib/frameleaf/creators-store.svelte';
@@ -1607,6 +1607,21 @@ describe('the 2.0 sidebar (FL-2481)', () => {
     await fireEvent.contextMenu(screen.getByRole('link', { name: 'Favorites' }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Move to Top Bar' })).toBeInTheDocument();
+  });
+
+  it('marks the open saved search as the current place, and Library only without one (FL-2484)', async () => {
+    const query = { ...emptyDiscoveryQuery(), filter: { city: { eq: 'Lisbon' } } };
+    sdkMock.getMyPreferences.mockResolvedValue({ savedSearches: [{ name: 'Lisbon', query }], revision: 'r1' } as never);
+    await savedSearchesStore.load(true);
+    const url = app.page.url;
+    app.page.url = new URL(discoveryUrl(query), 'http://localhost');
+    try {
+      render(LibraryRail);
+      expect(await screen.findByRole('link', { name: 'Lisbon' })).toHaveAttribute('aria-current', 'page');
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Library' })).not.toHaveAttribute('aria-current'));
+    } finally {
+      app.page.url = url;
+    }
   });
 
   it('says why an album does not take the photos', async () => {

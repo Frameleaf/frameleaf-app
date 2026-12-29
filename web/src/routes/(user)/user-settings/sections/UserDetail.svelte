@@ -127,6 +127,7 @@
     <PageHeading
       overline={$t('frameleaf_settings_area_users')}
       title={user.name}
+      typed
       description={$t('frameleaf_users_person_description', {
         values: {
           email: user.email || user.username || '',

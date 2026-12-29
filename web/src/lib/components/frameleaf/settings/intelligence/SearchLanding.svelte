@@ -370,6 +370,7 @@
           icon={feature.icon}
           off={state.tone === 'off'}
           {name}
+          feature
           detail={$t(`frameleaf_intel_feature_${feature.key}_detail` as Translations)}
           tone={state.tone}
           status={state.status}

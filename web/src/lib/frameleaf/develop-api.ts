@@ -14,11 +14,12 @@ import {
   getBaseUrl,
   isHttpError,
   previewAssetDevelop,
+  saveAssetDevelop,
   type AssetDevelopRecipeDto,
   type AssetDevelopResponseDto,
 } from '@frameleaf/sdk';
 import type { HistogramBins } from '$lib/frameleaf/develop';
-import { anyRevisionBusy } from '$lib/frameleaf/editor-draft';
+import { anyRevisionBusy, toServerRecipe, type EditorRecipe } from '$lib/frameleaf/editor-draft';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 
 export const PREVIEW_DEBOUNCE_MS = 350;
@@ -39,6 +40,41 @@ export const developFileUrl = (
     }
   }
   return `${getBaseUrl()}/assets/${encodeURIComponent(assetId)}/develop/revisions/${encodeURIComponent(revisionId)}/file?${search.toString()}`;
+};
+
+/**
+ * Saves a recipe as a new version and has it rendered. A server that cannot render it yet still keeps it (`saveOnly`).
+ * `expectedCurrentId` is the version that must still be on show (null: the original), or the server refuses.
+ */
+export const saveDevelopVersion = async (
+  id: string,
+  recipe: EditorRecipe,
+  sourceRevisionId: string | undefined,
+  expectedCurrentId: string | null | undefined,
+) => {
+  // The editor sends its complete lossless snapshot. Replacement makes deliberate mask
+  // removal and Original reset explicit; the named source is independently owner-checked.
+  const assetDevelopSaveDto = {
+    recipe: toServerRecipe(recipe),
+    render: true,
+    replaceRecipe: true,
+    ...(sourceRevisionId && { sourceRevisionId }),
+    ...(expectedCurrentId !== undefined && { expectedCurrentRevisionId: expectedCurrentId }),
+  };
+  try {
+    return { revision: await saveAssetDevelop({ id, assetDevelopSaveDto }), saveOnly: false };
+  } catch (error) {
+    if (
+      !isHttpError(error) ||
+      error.status !== 400 ||
+      (error.data as { code?: unknown } | undefined)?.code !== 'develop_renderer_unsupported'
+    ) {
+      throw error;
+    }
+    // Only this pre-write server refusal permits retry. All other failures remain failures.
+    const revision = await saveAssetDevelop({ id, assetDevelopSaveDto: { ...assetDevelopSaveDto, render: false } });
+    return { revision, saveOnly: true };
+  }
 };
 
 export type HdrHistogram = HistogramBins & {

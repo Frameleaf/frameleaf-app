@@ -19,7 +19,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiCheck, mdiMagnify } from '@mdi/js';
   import { onDestroy } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Choose one photo, or several (mock `PhotoPicker`). The search field has the cursor when it opens

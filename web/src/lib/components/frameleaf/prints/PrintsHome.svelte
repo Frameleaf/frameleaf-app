@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import PrintsOrderRow from '$lib/components/frameleaf/prints/PrintsOrderRow.svelte';
   import PrintsPhotoPicker from '$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte';
@@ -12,7 +13,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiShieldCheckOutline } from '@mdi/js';
   import { onMount } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** The Create tab (mock `Home`): what you can make, drafts to pick up, the latest order. */
   let {
@@ -68,7 +69,7 @@
       {#each art.slice(0, 3) as photo (photo.id)}<img src={photo.thumb} alt="" />{/each}
     </span>
     <div class="pb-start-text">
-      <h2>{$t('frameleaf_prints_start_prints_title')}</h2>
+      <h2>{$headingName($t('frameleaf_prints_start_prints_title'))}</h2>
       <p>{$t('frameleaf_prints_start_prints_text')}</p>
       <span class="pb-from"
         >{$t('frameleaf_prints_from', {
@@ -86,7 +87,7 @@
       <b>{$t('frameleaf_prints_photo_book')}</b>
     </span>
     <div class="pb-start-text">
-      <h2>{$t('frameleaf_prints_photo_book')}</h2>
+      <h2>{$headingName($t('frameleaf_prints_photo_book'))}</h2>
       <p>{$t('frameleaf_prints_start_book_text')}</p>
       <span class="pb-from"
         >{$t('frameleaf_prints_from', {
@@ -103,7 +104,7 @@
       <i></i>
     </span>
     <div class="pb-start-text">
-      <h2>{$t('frameleaf_prints_calendar')}</h2>
+      <h2>{$headingName($t('frameleaf_prints_calendar'))}</h2>
       <p>{$t('frameleaf_prints_start_calendar_text')}</p>
       <span class="pb-from"
         >{$t('frameleaf_prints_from', {
@@ -118,7 +119,7 @@
 {#if !unlinked && projects.length > 0}
   <section class="pb-section" aria-labelledby="pb-continue">
     <div class="pb-section-head">
-      <h2 id="pb-continue">{$t('frameleaf_prints_pick_up')}</h2>
+      <h2 id="pb-continue">{$headingName($t('frameleaf_prints_pick_up'))}</h2>
       <button type="button" class="pb-link" onclick={() => go({ view: 'projects' })}
         >{$t('frameleaf_prints_all_projects')}</button
       >
@@ -133,7 +134,7 @@
 {#if !unlinked && latest}
   <section class="pb-section" aria-labelledby="pb-latest">
     <div class="pb-section-head">
-      <h2 id="pb-latest">{$t('frameleaf_prints_latest_order')}</h2>
+      <h2 id="pb-latest">{$headingName($t('frameleaf_prints_latest_order'))}</h2>
       <button type="button" class="pb-link" onclick={() => go({ view: 'orders' })}
         >{$t('frameleaf_prints_all_orders')}</button
       >

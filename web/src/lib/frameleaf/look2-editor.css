@@ -347,6 +347,10 @@
     border: 0;
     border-radius: var(--fl-radius-card);
     background: #0b1115; /* fl-tokens-allow: the histogram is drawn in light, so its well is dark in every theme */
+
+    :is(.ed-histogram-source, .ed-histogram-note) {
+      color: rgb(255 255 255 / 0.8); /* fl-tokens-allow: on the well above, which is dark in every theme */
+    }
   }
 
   /* Tone Curve and Color Mixer */
@@ -463,8 +467,147 @@
   .ed-toggle {
     border: 0;
   }
+
+  /* Zoom */
+  .fl2-zoom {
+    flex: none;
+    width: 88px;
+    min-height: 42px;
+    padding: 0 var(--fl-space-2);
+    border: 0;
+    border-radius: var(--fl-radius-card);
+    background: none;
+    color: var(--fl-text);
+    font-size: 15px;
+    font-weight: 600;
+
+    option {
+      background: var(--fl-overlay);
+    }
+    &:disabled {
+      opacity: 0.45;
+    }
+  }
+  .ed-stage.near {
+    cursor: grab;
+    touch-action: none;
+
+    :is(.ed-frame, .ed-media) {
+      transition: none;
+    }
+  }
+
+  /* The photos around this one */
+  .fl2-raw {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100%;
+
+    > div {
+      min-width: 0;
+      min-height: 0;
+    }
+  }
+  .fl2-strip {
+    flex: none;
+    min-width: 0;
+    padding: 0 var(--fl-space-6) var(--fl-space-4);
+
+    nav {
+      display: flex;
+      gap: var(--fl-space-2);
+      padding: var(--fl-space-1);
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      > div {
+        position: relative;
+        flex: none;
+      }
+    }
+    nav button {
+      display: block;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: var(--fl-radius-control);
+      background: none;
+      opacity: 0.72;
+      overflow: hidden;
+
+      &:hover,
+      &:focus-visible {
+        opacity: 1;
+      }
+      &[aria-current='true'] {
+        outline: 2px solid var(--fl-text);
+        outline-offset: 2px;
+        opacity: 1;
+      }
+    }
+    nav .picked button {
+      opacity: 1;
+    }
+    nav input {
+      position: absolute;
+      inset-inline-start: var(--fl-space-1);
+      top: var(--fl-space-1);
+      width: 18px;
+      height: 18px;
+      margin: 0;
+      accent-color: var(--fl-accent);
+      opacity: 0;
+    }
+    nav > div:hover input,
+    nav input:is(:focus-visible, :checked) {
+      opacity: 1;
+    }
+    nav i {
+      position: absolute;
+      inset-inline-end: var(--fl-space-1);
+      top: var(--fl-space-1);
+      width: 10px;
+      height: 10px;
+      border: 2px solid var(--fl-canvas);
+      border-radius: 50%;
+      background: var(--fl-accent);
+    }
+  }
+  .fl2-strip-sync {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--fl-space-3);
+    padding-bottom: var(--fl-space-2);
+  }
+  .fl2-sync {
+    display: grid;
+    gap: var(--fl-space-1);
+
+    p {
+      margin: 0 0 var(--fl-space-2);
+      color: var(--fl-muted);
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: var(--fl-space-3);
+      min-height: 40px;
+      font-size: 15px;
+    }
+    input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--fl-accent);
+    }
+  }
 }
 
+@media (hover: none) {
+  :root[data-look='2'] .fl2-strip nav input {
+    opacity: 1;
+  }
+}
 @media (max-width: 1000px) {
   :root[data-look='2'] .fl-editor .ed-shell {
     grid-template-columns: minmax(0, 1fr) 312px;
@@ -484,6 +627,14 @@
     }
     .ed-tool.compact span {
       display: inline;
+    }
+    /* There is no room to read it; a screen reader still says it. */
+    .ed-title .ed-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
     .ed-stage {
       padding: var(--fl-space-2) var(--fl-space-3) var(--fl-space-3);

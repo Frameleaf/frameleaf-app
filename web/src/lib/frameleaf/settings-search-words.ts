@@ -9,7 +9,8 @@
  * and "licence", "color" and "colour", "2FA" and the like go there. Every language keeps the English
  * words after its own: they are typed in all of them, and English text is not loaded beside another.
  *
- * A page is named by its section, or by `<area>/<section>` where two areas have a section of that name.
+ * A page is named by its section, or by `<area>/<section>` where two areas have a section of that name. `<area>/`
+ * is the page an area opens on.
  */
 import type { Translations } from 'svelte-i18n';
 
@@ -25,7 +26,14 @@ const named = (...names: Translations[]): SearchWords[] => names.map((name) => (
 export type SettingsSearchWords = Readonly<Record<string, readonly SearchWords[]>>;
 
 export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
+  // Overview
+  'overview/': named(
+    'frameleaf_overview_checked_title',
+    'frameleaf_overview_storage_meter',
+    'frameleaf_overview_library_title',
+  ),
   // Storage & originals
+  'storage/': [{ words: 'frameleaf_cc_words_space' }],
   // FL-2292: the words Immich users and the app's own copy use ("storage template", "machine learning", "MCP").
   'storage-template': [
     { words: 'frameleaf_cc_words_storage_template' },
@@ -35,7 +43,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
     { name: 'frameleaf_deleted_keep_photos', words: 'frameleaf_cc_words_trash' },
     { name: 'frameleaf_deleted_keep_account' },
   ],
-  migration: named('frameleaf_move_what_title', 'frameleaf_move_way_copy'),
+  migration: [
+    { name: 'frameleaf_move_what_title', words: 'frameleaf_cc_words_move' },
+    ...named('frameleaf_move_way_copy'),
+  ],
   // Import
   backup: [
     { name: 'frameleaf_backup_schedule_every' },
@@ -54,7 +65,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
     { name: 'frameleaf_intel_search_describe', words: 'frameleaf_cc_words_smart_search' },
     { words: 'frameleaf_cc_words_machine_learning' },
   ],
-  faces: named('frameleaf_intel_faces_recognise', 'frameleaf_intel_faces_grouping', 'frameleaf_intel_faces_import'),
+  faces: [
+    { name: 'frameleaf_intel_faces_recognise', words: 'frameleaf_cc_words_faces' },
+    ...named('frameleaf_intel_faces_grouping', 'frameleaf_intel_faces_import'),
+  ],
   documents: [
     { name: 'frameleaf_intel_text_read', words: 'frameleaf_cc_words_ocr' },
     ...named('frameleaf_intel_text_languages'),
@@ -67,7 +81,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   ),
   'smart-albums': named('frameleaf_intel_album_words', 'frameleaf_intel_album_strict'),
   // Editing & playback
-  image: named('frameleaf_play_img_quality', 'frameleaf_play_img_full', 'frameleaf_play_img_rebuild_row'),
+  image: [
+    { name: 'frameleaf_play_img_quality', words: 'frameleaf_cc_words_thumbnails' },
+    ...named('frameleaf_play_img_full', 'frameleaf_play_img_rebuild_row'),
+  ],
   'video-transcoding': [
     { name: 'frameleaf_play_vid_which', words: 'frameleaf_cc_words_video' },
     ...named('frameleaf_play_vid_quality', 'frameleaf_play_vid_remake_row', 'frameleaf_play_vid_hdr'),
@@ -82,6 +99,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   // People & sharing
   sharing: [
     { name: 'frameleaf_link_expiry_everyone_label', words: 'frameleaf_cc_words_expiry', server: true },
+    { words: 'frameleaf_cc_words_who_sees' },
     ...named('frameleaf_sharing_family_title'),
   ],
   // Library care
@@ -157,6 +175,7 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   // Your preferences
   account: [
     { name: 'frameleaf_prefs_colour', words: 'frameleaf_cc_words_color' },
+    { words: 'frameleaf_cc_words_profile' },
     ...named('frameleaf_prefs_profile_photo', 'frameleaf_userpage_username', 'frameleaf_prefs_profile_email'),
   ],
   'app-settings': [
@@ -171,10 +190,13 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
     ),
   ],
   feature: named('frameleaf_prefs_tools_ratings', 'frameleaf_prefs_tools_cast', 'frameleaf_prefs_top_nav'),
-  'download-settings': named('frameleaf_prefs_downloads_split'),
+  'download-settings': [{ name: 'frameleaf_prefs_downloads_split', words: 'frameleaf_cc_words_downloads' }],
   'shared-link-defaults': [{ name: 'frameleaf_link_expiry_label', words: 'frameleaf_cc_words_expiry' }],
   'frameleaf-account': named('frameleaf_personal_what_title'),
-  'user-usage-info': [{ name: 'frameleaf_prefs_numbers_room', words: 'frameleaf_cc_words_quota' }],
+  'user-usage-info': [
+    { name: 'frameleaf_prefs_numbers_room', words: 'frameleaf_cc_words_quota' },
+    { name: 'frameleaf_prefs_numbers_room', words: 'frameleaf_cc_words_space' },
+  ],
   'user-purchase-settings': [{ name: 'frameleaf_prefs_supporter_yours', words: 'frameleaf_cc_words_license' }],
   // Your sign-in & privacy
   password: [{ name: 'frameleaf_how_ways', words: 'frameleaf_cc_words_password' }],
@@ -192,7 +214,10 @@ export const SETTINGS_SEARCH_WORDS: SettingsSearchWords = Object.freeze({
   'account-activity': named('frameleaf_account_activity_what_happened'),
   'legacy-contact': named('frameleaf_legacy_choose', 'frameleaf_legacy_wait'),
   'api-keys': [{ name: 'frameleaf_access_keys_yours', words: 'frameleaf_cc_words_api' }],
-  'user-pin-code-settings': named('frameleaf_access_pin_yours', 'frameleaf_access_relock_label'),
+  'user-pin-code-settings': [
+    { name: 'frameleaf_access_pin_yours', words: 'frameleaf_cc_words_pin' },
+    ...named('frameleaf_access_relock_label'),
+  ],
   'suppressed-content': named('frameleaf_locked_rules_whose', 'frameleaf_locked_rules_scope'),
   'locked-encryption': named('frameleaf_le_passphrase', 'frameleaf_le_again_label'),
   // Users, Libraries and the Trash

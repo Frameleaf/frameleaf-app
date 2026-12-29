@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { formatDate } from '$lib/frameleaf/date-format';
   import { formatCount } from '$lib/frameleaf/number-format';
   import { goto } from '$app/navigation';
@@ -592,23 +593,25 @@
           {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="18" aria-hidden={true} />{/snippet}
           {#if group}
             <MenuItem onSelect={() => onRowMenu.rename(node)}>
-              <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />{$t('rename')}
+              <Icon icon={mdiPencilOutline} size="18" aria-hidden={true} />{$headingName($t('rename'))}
             </MenuItem>
           {/if}
           {#if group && node.flattenable}
             <MenuItem onSelect={() => onRowMenu.flatten(node)}>
-              <Icon icon={mdiFormatListGroup} size="18" aria-hidden={true} />{$t(
-                'frameleaf_album_cleanup_remove_level',
+              <Icon icon={mdiFormatListGroup} size="18" aria-hidden={true} />{$headingName(
+                $t('frameleaf_album_cleanup_remove_level'),
               )}
             </MenuItem>
           {/if}
           <MenuItem onSelect={() => onRowMenu.move(node)}>
-            <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$t('frameleaf_album_cleanup_move_into')}
+            <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden={true} />{$headingName(
+              $t('frameleaf_album_cleanup_move_into'),
+            )}
           </MenuItem>
           <div class="ac-menu-separator" role="separator"></div>
           <MenuItem onSelect={() => onRowMenu.leaveOut(node)}>
-            <Icon icon={mdiCloseCircleOutline} size="18" aria-hidden={true} />{$t(
-              'frameleaf_album_cleanup_leave_as_is',
+            <Icon icon={mdiCloseCircleOutline} size="18" aria-hidden={true} />{$headingName(
+              $t('frameleaf_album_cleanup_leave_as_is'),
             )}
           </MenuItem>
         </Menu>
@@ -678,24 +681,24 @@
 {/snippet}
 
 {#if phase === 'loading'}
-  <section class="ac-page">
-    <div class="ac-head">
+  <section class="ac-page fl2-page">
+    <div class="ac-head fl2-head">
       <p class="ac-eyebrow">
         <Icon icon={mdiAutoFix} size="16" aria-hidden={true} />
         {$t('frameleaf_album_cleanup_magic_albums')}
       </p>
-      <h1>{$t('frameleaf_album_cleanup_title')}</h1>
+      <h1>{$headingName($t('frameleaf_album_cleanup_title'))}</h1>
     </div>
     <ListSkeleton rows={4} avatar={false} />
   </section>
 {:else if phase === 'error'}
-  <section class="ac-page">
+  <section class="ac-page fl2-page">
     <button type="button" class="ac-back" onclick={() => goto(Route.albums())}>
       <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />
       {$t('albums')}
     </button>
-    <div class="ac-head">
-      <h1>{$t('frameleaf_album_cleanup_title')}</h1>
+    <div class="ac-head fl2-head">
+      <h1>{$headingName($t('frameleaf_album_cleanup_title'))}</h1>
       <p role="alert">{$t('frameleaf_album_cleanup_load_failed')}</p>
       <div class="ac-banner-actions">
         <Button variant="primary" onclick={retryLoad}>{$t('frameleaf_album_cleanup_try_again')}</Button>
@@ -704,23 +707,23 @@
   </section>
 {:else if phase === 'unready'}
   <!-- FL-1870 (EXP-14): the wait has a way back and the shape of what is coming, not a bare line. -->
-  <section class="ac-page" aria-busy="true">
+  <section class="ac-page fl2-page" aria-busy="true">
     <button type="button" class="ac-back" onclick={() => goto(Route.albums())}>
       <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />
       {$t('albums')}
     </button>
-    <div class="ac-head">
+    <div class="ac-head fl2-head">
       <p class="ac-eyebrow">
         <Icon icon={mdiAutoFix} size="16" aria-hidden={true} />
         {$t('frameleaf_album_cleanup_magic_albums')}
       </p>
-      <h1>{$t('frameleaf_album_cleanup_title')}</h1>
+      <h1>{$headingName($t('frameleaf_album_cleanup_title'))}</h1>
       <p role="status">{$t('frameleaf_album_cleanup_scanning')}</p>
     </div>
     <ListSkeleton rows={4} avatar={false} />
   </section>
 {:else if phase === 'done' && plan && summary}
-  <section class="ac-page" aria-label={$t('frameleaf_album_cleanup_finished_label')}>
+  <section class="ac-page fl2-page" aria-label={$t('frameleaf_album_cleanup_finished_label')}>
     <div class="ac-done">
       <AlbumCleanupArt {plan} names={pileNames} {covers} />
       <h1>{failed ? $t('frameleaf_album_cleanup_stopped_title') : $t('frameleaf_album_cleanup_done_title')}</h1>
@@ -748,17 +751,17 @@
     </div>
   </section>
 {:else if plan && summary}
-  <section class="ac-page" aria-labelledby="ac-title">
+  <section class="ac-page fl2-page" aria-labelledby="ac-title">
     <button type="button" class="ac-back" onclick={() => goto(Route.albums())}>
       <Icon icon={mdiArrowLeft} size="18" aria-hidden={true} />
       {$t('albums')}
     </button>
-    <header class="ac-head">
+    <header class="ac-head fl2-head">
       <p class="ac-eyebrow">
         <Icon icon={mdiAutoFix} size="16" aria-hidden={true} />
         {$t('frameleaf_album_cleanup_magic_albums')}
       </p>
-      <h1 id="ac-title">{$t('frameleaf_album_cleanup_title')}</h1>
+      <h1 id="ac-title">{$headingName($t('frameleaf_album_cleanup_title'))}</h1>
       <p>{$t('frameleaf_album_cleanup_intro')}</p>
     </header>
     <div class="ac-checked">
@@ -796,7 +799,7 @@
         <details class="ac-rules-panel" bind:open={rulesOpen}>
           <summary>{$t('frameleaf_album_cleanup_rules_title')}</summary>
           <section>
-            <h2>{$t('frameleaf_album_cleanup_split_at')}</h2>
+            <h2>{$headingName($t('frameleaf_album_cleanup_split_at'))}</h2>
             <div class="ac-delims">
               {#each OFFERED_DELIMITERS as { token, example } (token)}
                 <label class="ac-delim" class:on={delimiters.includes(token)}>
@@ -825,7 +828,7 @@
             <p class="ac-note">{$t('frameleaf_album_cleanup_dates_stay_whole')}</p>
           </section>
           <section>
-            <h2>{$t('frameleaf_album_cleanup_date_albums')}</h2>
+            <h2>{$headingName($t('frameleaf_album_cleanup_date_albums'))}</h2>
             <div class="ac-choices">
               {@render choice(
                 'year',
@@ -850,7 +853,7 @@
             </div>
           </section>
           <section>
-            <h2>{$t('frameleaf_album_cleanup_duplicates_groups')}</h2>
+            <h2>{$headingName($t('frameleaf_album_cleanup_duplicates_groups'))}</h2>
             <label class="ac-switch">
               <input type="checkbox" role="switch" bind:checked={mergeDuplicates} />
               <span>

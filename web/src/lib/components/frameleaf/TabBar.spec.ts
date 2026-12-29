@@ -1,5 +1,7 @@
+import { LookDesign } from '@frameleaf/sdk';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { look } from '$lib/frameleaf/look.svelte';
 import { SEARCH_SHORTCUT_EVENT } from '$lib/frameleaf/search-shortcuts';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { Route } from '$lib/route';
@@ -65,6 +67,23 @@ describe('TabBar', () => {
 
     expect(screen.getByRole('link', { name: 'Albums' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Library' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('stays on Trash in the 2.0 look only, and on no other settings page', async () => {
+    const bar = () => screen.queryByRole('navigation', { name: 'Sections' });
+    const drawn = () => {
+      const { unmount } = render(TabBar, { theme: 'dark' });
+      const found = !!bar();
+      unmount();
+      return found;
+    };
+    at('/user-settings?area=trash&section=contents');
+    expect(drawn()).toBe(false);
+    await look.set({ design: LookDesign.V2 });
+    expect(drawn()).toBe(true);
+    at('/user-settings?area=look');
+    expect(drawn()).toBe(false);
+    await look.set({ design: LookDesign.Classic });
   });
 
   it('opens the one search entry instead of a second search surface', async () => {

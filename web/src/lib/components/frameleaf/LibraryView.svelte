@@ -87,7 +87,7 @@
     viewTimelineOptions,
   } from '$lib/frameleaf/library-view';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
-  import { searchQueryForTimeline, timelineQueryOptions } from '$lib/frameleaf/library-query-options';
+  import { libraryCounting, searchQueryForTimeline, timelineQueryOptions } from '$lib/frameleaf/library-query-options';
   import { locale } from '$lib/stores/preferences.store';
   import { librarySession, type LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
   import {
@@ -1445,12 +1445,19 @@
    * panel, the scroll anchor and the playhead describe what is actually shown (prototype
    * `onNavigateAsset` → `open`). Closing the viewer leaves the item open: reopening it resumes it.
    */
+  let viewedId: string | undefined;
   $effect(() => {
     const id = assetViewerManager.isViewing ? assetViewerManager.asset?.id : undefined;
     if (!id) {
+      viewedId = undefined;
       return;
     }
     untrack(() => {
+      if (!viewedId && look.isAdvanced && gridLayout === 'work' && showInfoPanel) {
+        // Work shows its panel beside the grid, so a photo opened from there keeps its information in view (2.0).
+        assetViewerManager.showDetailPanelForNow();
+      }
+      viewedId = id;
       if (id !== session.openAssetId) {
         session.open(id);
       }
@@ -2470,6 +2477,7 @@
       <LibraryFilterPanel
         query={session.query}
         countQuery={filterCountQuery}
+        counting={libraryCounting(options)}
         section={filterSection}
         matchingLabel={resultCount === null
           ? undefined

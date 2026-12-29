@@ -75,6 +75,7 @@
     memoryStoryKind,
     moveMemoryItem,
   } from '$lib/frameleaf/memory-stories';
+  import { look } from '$lib/frameleaf/look.svelte';
   import { prefersReducedMotion } from '$lib/frameleaf/motion';
   import ResultsAssetViewer from '$lib/components/frameleaf/ResultsAssetViewer.svelte';
   import ResultsView from '$lib/components/frameleaf/ResultsView.svelte';
@@ -129,6 +130,7 @@
     mdiMusicNote,
     mdiMusicNoteOutline,
     mdiOpenInApp,
+    mdiPaletteOutline,
     mdiPause,
     mdiPencilOutline,
     mdiPlay,
@@ -315,6 +317,9 @@
    * the soundtrack is the memory's own video sound, off by default as in the template.
    */
   let soundtrack = $state(false);
+  /** FL-2489: the 2.0 Everyday player keeps the styles and the music behind one button. */
+  const quiet = $derived(look.isV2 && !look.isAdvanced);
+  let styling = $state(false);
   const videoMuted = $derived(!soundtrack);
   $effect(() => {
     if (videoPlayer) {
@@ -1167,6 +1172,16 @@
       ]}
 />
 
+{#snippet music()}
+  <IconButton
+    label={soundtrack ? $t('frameleaf_memories_mute_soundtrack') : $t('frameleaf_memories_play_soundtrack')}
+    pressed={soundtrack}
+    onclick={() => (soundtrack = !soundtrack)}
+  >
+    <Icon icon={soundtrack ? mdiMusicNote : mdiMusicNoteOutline} size="20" />
+  </IconButton>
+{/snippet}
+
 <!-- MemoryPlayer.jsx, discovery.css (.memory-player): a full-window dark player in both themes. The
      progress segments run across the top, the title and tools sit under them, the item fills the
      stage edge to edge, and the transport bar with the item actions closes it at the bottom. -->
@@ -1218,13 +1233,17 @@
       </div>
 
       <div class="fmp-tools">
-        <IconButton
-          label={soundtrack ? $t('frameleaf_memories_mute_soundtrack') : $t('frameleaf_memories_play_soundtrack')}
-          pressed={soundtrack}
-          onclick={() => (soundtrack = !soundtrack)}
-        >
-          <Icon icon={soundtrack ? mdiMusicNote : mdiMusicNoteOutline} size="20" />
-        </IconButton>
+        {#if quiet}
+          <IconButton
+            label={$t('frameleaf_memories_style_music')}
+            pressed={styling}
+            onclick={() => (styling = !styling)}
+          >
+            <Icon icon={mdiPaletteOutline} size="20" />
+          </IconButton>
+        {:else}
+          {@render music()}
+        {/if}
         <IconButton
           label={galleryOpen ? $t('frameleaf_memories_close_gallery') : $t('frameleaf_memories_show_all')}
           pressed={galleryOpen}
@@ -1498,35 +1517,39 @@
     </div>
 
     <!-- Studio style template switcher: live visual look, pacing & 1-click Remix / Make movie -->
-    <div class="fmp-template-bar" role="toolbar" aria-label={$t('frameleaf_movie_style_template')}>
-      <div class="fmp-template-chips">
-        {#each STUDIO_TEMPLATES as tpl (tpl.id)}
-          <button
-            type="button"
-            class="fmp-tpl-pill"
-            class:is-active={activeTemplate.id === tpl.id}
-            aria-pressed={activeTemplate.id === tpl.id}
-            onclick={() => {
-              selectedTemplateId = tpl.id;
-              status = $t('frameleaf_memories_template_switched', { values: { template: $t(tpl.labelKey) } });
-            }}
-          >
-            <span class="fmp-tpl-dot" style:background={tpl.accent} aria-hidden="true"></span>
-            {$t(tpl.labelKey)}
+    {#if !quiet || styling}
+      <div class="fmp-template-bar" role="toolbar" aria-label={$t('frameleaf_movie_style_template')}>
+        <!-- Before the styles: a phone has no room for the actions after them. -->
+        {#if quiet}{@render music()}{/if}
+        <div class="fmp-template-chips">
+          {#each STUDIO_TEMPLATES as tpl (tpl.id)}
+            <button
+              type="button"
+              class="fmp-tpl-pill"
+              class:is-active={activeTemplate.id === tpl.id}
+              aria-pressed={activeTemplate.id === tpl.id}
+              onclick={() => {
+                selectedTemplateId = tpl.id;
+                status = $t('frameleaf_memories_template_switched', { values: { template: $t(tpl.labelKey) } });
+              }}
+            >
+              <span class="fmp-tpl-dot" style:background={tpl.accent} aria-hidden="true"></span>
+              {$t(tpl.labelKey)}
+            </button>
+          {/each}
+        </div>
+        <div class="fmp-template-actions">
+          <button type="button" class="fmp-tpl-action" onclick={remixTemplate}>
+            <Icon icon={mdiShuffleVariant} size="15" aria-hidden="true" />
+            {$t('frameleaf_memories_remix_cut')}
           </button>
-        {/each}
+          <button type="button" class="fmp-tpl-action is-primary" onclick={makeMovie}>
+            <Icon icon={mdiMovieEditOutline} size="15" aria-hidden="true" />
+            {$t('frameleaf_movie_edit')}
+          </button>
+        </div>
       </div>
-      <div class="fmp-template-actions">
-        <button type="button" class="fmp-tpl-action" onclick={remixTemplate}>
-          <Icon icon={mdiShuffleVariant} size="15" aria-hidden="true" />
-          {$t('frameleaf_memories_remix_cut')}
-        </button>
-        <button type="button" class="fmp-tpl-action is-primary" onclick={makeMovie}>
-          <Icon icon={mdiMovieEditOutline} size="15" aria-hidden="true" />
-          {$t('frameleaf_movie_edit')}
-        </button>
-      </div>
-    </div>
+    {/if}
 
     <!-- MemoryPlayer.jsx:507-610 (.mp-controls): the transport in the middle, the item's actions at
          the end. -->
@@ -2035,6 +2058,11 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     opacity: 0.8;
+  }
+  :global([data-look='2']) .fmp-overline {
+    font-size: 15px;
+    letter-spacing: 0;
+    text-transform: none;
   }
   .fmp-title-card h2 {
     margin: 0;

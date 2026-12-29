@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import PrintsChoice from '$lib/components/frameleaf/prints/PrintsChoice.svelte';
   import PrintsNotice from '$lib/components/frameleaf/prints/PrintsNotice.svelte';
   import PrintsQty from '$lib/components/frameleaf/prints/PrintsQty.svelte';
@@ -10,7 +11,7 @@
   import { formatMoney } from '$lib/frameleaf/number-format';
   import { locale } from '$lib/stores/preferences.store';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /** "Your calendar" (mock `CalendarEditor` side panel): start month, holidays, week start, size, copies, price. */
   let {
@@ -62,7 +63,7 @@
 
 <aside class="pb-side" aria-label={$t('frameleaf_prints_calendar_options')}>
   <div class="pb-card">
-    <h2>{$t('frameleaf_prints_calendar_your_calendar')}</h2>
+    <h2>{$headingName($t('frameleaf_prints_calendar_your_calendar'))}</h2>
     <label>
       {$t('frameleaf_prints_calendar_starts_in')}
       <select

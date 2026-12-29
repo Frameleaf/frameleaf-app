@@ -345,14 +345,22 @@ describe('locked-read', () => {
         publicKey: keyB.publicKey.toString('base64'),
       }),
     );
-    // the other lookups queue behind the first read before B's does, so each starts a read B's waits for
+    // the other lookups queue behind the first read before B's does, so each starts a read B's waits for; a
+    // lookup that found no key for its file has only promise steps left before it waits for that read
+    const forKeyId = vi.spyOn(lockedKeys, 'forKeyId');
+    const queued = async (path: string) => {
+      const before = forKeyId.mock.calls.length;
+      const lookup = openLockedRead(path, null).catch((error_) => error_);
+      await vi.waitFor(() => expect(forKeyId.mock.calls.length).toBe(before + 1), { interval: 1, timeout: 10_000 });
+      await new Promise((resolve) => setImmediate(resolve));
+      return { lookup };
+    };
     const others: Promise<unknown>[] = [];
     for (const path of strangers) {
-      others.push(openLockedRead(path, null).catch((error_) => error_));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      others.push((await queued(path)).lookup);
     }
-    const b = openLockedRead(onlyB, null).catch((error_) => error_);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const { lookup: b } = await queued(onlyB);
+    expect(spy).toHaveBeenCalledTimes(1);
     releaseFirst();
 
     expect((await owner).ownerIds).toEqual([OWNER]);

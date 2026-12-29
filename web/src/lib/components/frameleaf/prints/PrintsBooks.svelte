@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import Button from '$lib/components/frameleaf/Button.svelte';
@@ -27,7 +28,7 @@
   import { Icon, toastManager } from '@frameleaf/ui';
   import { mdiCartOutline } from '@mdi/js';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * Prints & books (FL-1066, approved mock FL-857 2026-12-10): one home for prints, wall art, photo
@@ -250,12 +251,12 @@
   });
 </script>
 
-<div class="pb-page" data-view={route.view} bind:this={scroller}>
+<div class="pb-page fl2-page" data-view={route.view} bind:this={scroller}>
   <div class="pb-wrap" class:is-wide={route.view === 'book' || route.view === 'calendar'}>
     {#if !flow}
-      <header class="pb-head">
+      <header class="pb-head fl2-head">
         <div>
-          <h1>{$t('frameleaf_prints_title')}</h1>
+          <h1>{$headingName($t('frameleaf_prints_title'))}</h1>
           <p>{$t('frameleaf_prints_lead')}</p>
         </div>
         <div class="pb-head-actions">
@@ -283,7 +284,7 @@
       <nav class="pb-tabs" aria-label={$t('frameleaf_prints_title')}>
         {#each [['home', $t('frameleaf_prints_tab_create')], ['projects', $t('frameleaf_prints_your_projects')], ['basket', count ? $t( 'frameleaf_prints_basket_count', { values: { count } } ) : $t('frameleaf_prints_basket')], ['orders', $t('frameleaf_prints_orders')]] as const as [id, label] (id)}
           <button type="button" aria-current={route.view === id ? 'page' : undefined} onclick={() => go({ view: id })}
-            >{label}</button
+            >{$headingName(label)}</button
           >
         {/each}
       </nav>
@@ -302,7 +303,7 @@
     {:else if starting}
       <PrintsFlowHead
         back={() => ((starting = null), go({ view: 'home' }))}
-        backLabel={$t('frameleaf_prints_title')}
+        backLabel={$headingName($t('frameleaf_prints_title'))}
         title={starting}
       />
       {#if startFailed}

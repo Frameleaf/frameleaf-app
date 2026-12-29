@@ -12,6 +12,7 @@
    *
    * On a phone only "Tag photos" stays in the row; Colour, Move and Merge join the "…" menu.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { invalidateTags } from '$lib/frameleaf/tag-store';
   import { goto, invalidateAll } from '$app/navigation';
   import DatesToCheckLink from '$lib/components/frameleaf/DatesToCheckLink.svelte';
@@ -45,7 +46,8 @@
     mdiPlus,
     mdiTagPlusOutline,
   } from '@mdi/js';
-  import { locale, t } from 'svelte-i18n';
+  import { locale } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
   import { MediaQuery } from 'svelte/reactivity';
 
   let {
@@ -218,21 +220,23 @@
       {/snippet}
       {#if compact}
         <MenuItem onSelect={() => (request = { type: 'color', node })}>
-          <Icon icon={mdiPaletteOutline} size="18" aria-hidden />{$t('frameleaf_tags_color')}
+          <Icon icon={mdiPaletteOutline} size="18" aria-hidden />{$headingName($t('frameleaf_tags_color'))}
         </MenuItem>
         <MenuItem onSelect={() => (request = { type: 'move', node })}>
-          <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden />{$t('move')}
+          <Icon icon={mdiFolderMoveOutline} size="18" aria-hidden />{$headingName($t('move'))}
         </MenuItem>
         <MenuItem onSelect={() => (request = { type: 'merge', node })}>
-          <Icon icon={mdiCallMerge} size="18" aria-hidden />{$t('merge')}
+          <Icon icon={mdiCallMerge} size="18" aria-hidden />{$headingName($t('merge'))}
         </MenuItem>
       {/if}
       <MenuItem onSelect={() => (request = { type: 'create', parentId: node.id })}>
-        <Icon icon={mdiTagPlusOutline} size="18" aria-hidden />{$t('frameleaf_tags_new_inside')}
+        <Icon icon={mdiTagPlusOutline} size="18" aria-hidden />{$headingName($t('frameleaf_tags_new_inside'))}
       </MenuItem>
       <div class="menu-separator" role="separator"></div>
       <MenuItem onSelect={() => (request = { type: 'delete', node })}>
-        <span class="danger-item"><Icon icon={mdiDeleteOutline} size="18" aria-hidden />{$t('delete_tag')}</span>
+        <span class="danger-item"
+          ><Icon icon={mdiDeleteOutline} size="18" aria-hidden />{$headingName($t('delete_tag'))}</span
+        >
       </MenuItem>
     </Menu>
   </div>
@@ -242,7 +246,7 @@
   {#if node.children.length > 0}
     <section class="inside" aria-labelledby="{node.id}-inside">
       <div class="inside-head">
-        <h2 id="{node.id}-inside">{$t('frameleaf_tags_inside_title')}</h2>
+        <h2 id="{node.id}-inside">{$headingName($t('frameleaf_tags_inside_title'))}</h2>
         <small>{$t('frameleaf_tags_count', { values: { count: node.children.length } })}</small>
       </div>
       <div class="inside-grid">

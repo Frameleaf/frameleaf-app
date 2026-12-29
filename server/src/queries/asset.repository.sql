@@ -15,6 +15,8 @@ set
     ),
     '{}'
   )
+returning
+  "assetId"
 
 -- AssetRepository.updateAllExif
 update "asset_exif"

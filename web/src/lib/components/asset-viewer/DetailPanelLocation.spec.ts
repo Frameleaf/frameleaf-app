@@ -1,9 +1,12 @@
-import { Inference } from '@frameleaf/sdk';
+import { Inference, LookDesign, LookView, type LookResponse } from '@frameleaf/sdk';
 import { render, screen } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import DetailPanelLocation from '$lib/components/asset-viewer/DetailPanelLocation.svelte';
 import { landmarkHref } from '$lib/frameleaf/landmarks';
+import { authManager } from '$lib/managers/auth-manager.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
+import { userAdminFactory } from '@test-data/factories/user-factory';
 import en from '../../../../../i18n/en.json';
 
 /** FL-354: the information panel names the landmark an item was taken at, under its location. */
@@ -54,5 +57,23 @@ describe('DetailPanelLocation', () => {
     render(DetailPanelLocation, { asset, isOwner: true });
     expect(screen.getByText('At Disneyland Park')).toBeInTheDocument();
     expect(screen.getByText('Likely showing Disneyland Resort')).toBeInTheDocument();
+  });
+
+  it.each([
+    [LookDesign.V2, true],
+    [LookDesign.Classic, false],
+  ])('says how high the camera was and which way it pointed in 2.0 only (%s)', (design, shown) => {
+    authManager.setUser(userAdminFactory.build());
+    authManager.setPreferences({
+      ...preferencesFactory.build(),
+      look: { design, view: LookView.Everyday, used: [] } as unknown as LookResponse,
+    });
+    const exifInfo = { ...at, altitude: 1383.4, imageDirection: 359 } as never;
+    render(DetailPanelLocation, { asset: assetFactory.build({ exifInfo }), isOwner: true });
+    const location = screen.getByTestId('frameleaf-info-location').parentElement!;
+    const text = location.textContent ?? '';
+    expect(/1,383\s?m/.test(text)).toBe(shown);
+    expect(/north.*359°/.test(text)).toBe(shown);
+    authManager.reset();
   });
 });

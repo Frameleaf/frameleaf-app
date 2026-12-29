@@ -3,7 +3,7 @@
   import { PRINT_TERMS_URL, WALGREENS_TERMS_URL } from '$lib/frameleaf/prints/checkout';
   import { Icon } from '@frameleaf/ui';
   import { mdiShieldCheckOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let {
     onAccepted,

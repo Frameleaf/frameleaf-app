@@ -63,7 +63,7 @@ export class LookStore {
   }
 
   #saved(): LookChoice & { used: LookWorkspace[] } {
-    const account = this.#account() ? authManager.preferences.look : undefined;
+    const account = this.#account() ? authManager.preferences?.look : undefined;
     return { used: [], ...this.#copy, ...account, ...this.#unsaved };
   }
 

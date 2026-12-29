@@ -8,7 +8,7 @@
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
   import { Icon } from '@frameleaf/ui';
   import { mdiFitToPageOutline, mdiPhoneRotateLandscape } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   type LineChange = Partial<{ sizeId: string; optionId: string; quantity: number; crop: PrintCrop }>;
 

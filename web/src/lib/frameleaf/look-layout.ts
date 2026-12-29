@@ -10,6 +10,7 @@ import {
 import {
   mdiAccountMultipleOutline,
   mdiBriefcaseOutline,
+  mdiExportVariant,
   mdiLockOutline,
   mdiMapMarkerOutline,
   mdiMovieEditOutline,
@@ -151,8 +152,7 @@ const IN_LOOK2: Partial<Record<LookFeature, Partial<Pick<RailDestination, 'label
 type LookDestination = RailDestination & { id: LookFeature };
 
 /**
- * Every page this account can open, by feature. `sentOut` has no page in the app yet, so it is not among them and
- * nothing shows it; the account's layout keeps its place.
+ * Every page this account can open, by feature.
  */
 export const lookDestinations = ({
   use,
@@ -167,6 +167,12 @@ export const lookDestinations = ({
     { id: 'studio', labelKey: 'frameleaf_studio_title', icon: mdiMovieEditOutline, href: Route.studioProjects() },
     { id: 'clients', labelKey: 'frameleaf_photography', icon: mdiBriefcaseOutline, href: Route.photography() },
     { id: 'activity', labelKey: 'activity', icon: mdiProgressClock, href: Route.activity() },
+    {
+      id: 'sentOut',
+      labelKey: 'frameleaf_look_name_sent_out',
+      icon: mdiExportVariant,
+      href: withBase('/develop-batches'),
+    },
   ];
   const known = new Set<string>(Object.values(LookFeature));
   const shown = [...pages, ...workspaces].filter(

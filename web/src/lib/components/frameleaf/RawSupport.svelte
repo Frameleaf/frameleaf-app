@@ -5,6 +5,7 @@
    * previews again. Everything is real: the status comes from `GET /media-health/raw`, repair is the
    * ordinary regenerate-thumbnail job, and the originals are never touched.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { onDestroy, onMount } from 'svelte';
   import { t } from 'svelte-i18n';
   import { Icon } from '@frameleaf/ui';
@@ -156,11 +157,11 @@
   });
 </script>
 
-<div class="raw-care">
-  <header class="raw-care-header">
+<div class="raw-care fl2-page">
+  <header class="raw-care-header fl2-head">
     <div>
       <p class="raw-eyebrow">{$t('frameleaf_raw_support_eyebrow')}</p>
-      <h1>{$t('frameleaf_raw_support_title')}</h1>
+      <h1>{$headingName($t('frameleaf_raw_support_title'))}</h1>
       <p class="raw-muted">{$t('frameleaf_raw_support_lead')}</p>
     </div>
     <span class="raw-grow"></span>
@@ -240,7 +241,7 @@
     </div>
   {:else if tab === 'formats'}
     <section class="raw-formats">
-      <h2>{$t('frameleaf_raw_support_formats_title')}</h2>
+      <h2>{$headingName($t('frameleaf_raw_support_formats_title'))}</h2>
       <p class="raw-muted">{$t('frameleaf_raw_support_formats_lead')}</p>
       <div class="raw-table-wrap">
         <table>

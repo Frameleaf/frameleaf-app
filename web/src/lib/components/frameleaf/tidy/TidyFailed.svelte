@@ -3,7 +3,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiAlertCircleOutline } from '@mdi/js';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   let { title, onRetry }: { title: string; onRetry: () => void } = $props();
 </script>

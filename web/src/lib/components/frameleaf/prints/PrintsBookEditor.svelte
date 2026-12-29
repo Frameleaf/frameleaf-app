@@ -37,7 +37,7 @@
   import { mdiCartOutline, mdiImageOffOutline } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { t } from 'svelte-i18n';
+  import { t } from '$lib/frameleaf/american';
 
   /**
    * The photo book editor (FL-1068, mock `BookEditor`): the server's auto layout as a preview, then the page

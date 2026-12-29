@@ -249,6 +249,27 @@ describe('MetadataService', () => {
     beforeEach(() => {
       mocks.map.init.mockResolvedValue(false);
       mocks.map.installLandmarkIcons.mockResolvedValue(false);
+      mocks.assetJob.getCameraDetailsPass.mockResolvedValue({ since: '2026-12-28', afterId: null, done: true });
+      mocks.assetJob.hasCameraDetailsRetries.mockResolvedValue(false);
+    });
+
+    it.each([
+      ['on the first start', undefined, false, 1],
+      ['after a stop in the middle', { since: '2026-12-28', afterId: 'asset-1', done: false }, false, 1],
+      ['for files that could not be read', { since: '2026-12-28', afterId: null, done: true }, true, 1],
+      ['not once it is done', { since: '2026-12-28', afterId: null, done: true }, false, 0],
+    ])('queues the camera details pass %s (FL-2502)', async (_name, pass, hasRetries, times) => {
+      mocks.assetJob.getCameraDetailsPass.mockResolvedValue(pass);
+      mocks.assetJob.hasCameraDetailsRetries.mockResolvedValue(hasRetries);
+
+      await sut.onBootstrap();
+
+      const queued = mocks.job.queue.mock.calls.filter(([{ name }]) => name === JobName.ContentCredentialsBackfill);
+      expect(queued).toEqual(
+        Array.from({ length: times }, () => [
+          { name: JobName.ContentCredentialsBackfill, data: { cameraDetails: true } },
+        ]),
+      );
     });
 
     it('pauses and resumes queues around map initialization and queues landmark inference', async () => {
@@ -678,6 +699,7 @@ describe('MetadataService', () => {
         mocks.asset.upsertExif.mockImplementation(async () => {
           exifStarted.resolve();
           await writes.promise;
+          return true;
         });
         mocks.person.getDistinctNames.mockImplementation(async () => {
           facesStarted.resolve();
@@ -1523,7 +1545,7 @@ describe('MetadataService', () => {
       mocks.asset.getForMetadataExtractionTags.mockImplementation(() => Promise.resolve(stored));
       mocks.asset.upsertExif.mockImplementation(() => {
         stored = { ...stored, tags: ['Kept'], updateId: '00000000-0000-0000-0000-000000000002' };
-        return Promise.resolve();
+        return Promise.resolve(true);
       });
       mockReadTags({ TagsList: ['Kept'] });
       mocks.tag.upsertValue.mockResolvedValue(tagStub.parentUpsert);
@@ -1533,6 +1555,19 @@ describe('MetadataService', () => {
       expect(mocks.tag.removeAssetTagValues).toHaveBeenCalledWith(asset.id, asset.ownerId, ['Parent/Child']);
       expect(mocks.tag.upsertAssetIds).toHaveBeenCalledWith([{ tagId: tagStub.parentUpsert.id, assetId: asset.id }]);
       expect(mocks.tag.replaceAssetTags).not.toHaveBeenCalled();
+    });
+
+    it('does not record a photo as scanned when its details changed meanwhile (FL-2502)', async () => {
+      const asset = AssetFactory.create();
+      mocks.assetJob.getForMetadataExtraction.mockResolvedValue(getForMetadataExtraction(asset));
+      mocks.asset.upsertExif.mockResolvedValue(false);
+      mockReadTags({ TagsList: ['Kept'] });
+
+      await expect(sut.handleMetadataExtraction({ id: asset.id })).rejects.toThrow('source changed before publication');
+
+      expect(mocks.asset.upsertJobStatus).not.toHaveBeenCalled();
+      expect(mocks.tag.upsertAssetIds).not.toHaveBeenCalled();
+      expect(mocks.event.emit).not.toHaveBeenCalledWith('AssetMetadataExtracted', expect.anything());
     });
 
     it('should keep a tag added while the file was read', async () => {

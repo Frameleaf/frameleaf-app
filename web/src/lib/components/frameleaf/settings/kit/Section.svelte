@@ -3,16 +3,20 @@
    * One titled group of a page. `action` is the one thing to do about the whole group, at the end of
    * its heading; a group that is only a heading and an action (a "Turn off…" card) has no children.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import type { Snippet } from 'svelte';
 
   let {
     title,
+    typed = false,
     description,
     id,
     action,
     children,
   }: {
     title: string;
+    /** The title holds a name somebody gave, which stays as they wrote it. */
+    typed?: boolean;
     description?: string;
     /** For a link that opens the page at this group. */
     id?: string;
@@ -26,7 +30,7 @@
 <section class="kit-section fl-continuous-corners" {id} aria-labelledby="{headingId}-title">
   <div class="heading">
     <div>
-      <h2 id="{headingId}-title">{title}</h2>
+      <h2 id="{headingId}-title">{typed ? title : $headingName(title)}</h2>
       {#if description}<p>{description}</p>{/if}
     </div>
     {#if action}<div class="action">{@render action()}</div>{/if}

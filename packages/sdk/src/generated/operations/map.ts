@@ -17,13 +17,15 @@ import type {
   MapReverseGeocodeResponseDto,
   MapStatisticsResponseDto,
   MapThenAndNowResponseDto,
+  MapTownResponseDto,
 } from '../types.js';
 
 /** Retrieve attractions close by */
 export function getMapAttractions({
-  city, country, landmarkId, name, namedPlaceId, state, take,
+  city, community, country, landmarkId, name, namedPlaceId, state, take,
 }: {
   city?: string;
+  community?: string;
   country?: string;
   landmarkId?: string;
   name?: string;
@@ -36,6 +38,7 @@ export function getMapAttractions({
     data: MapAttractionResponseDto[];
   }>(`/map/attractions${encodeQuery({
       city,
+      community,
       country,
       landmarkId,
       name,
@@ -153,9 +156,10 @@ export function getMapOutlines({
 
 /** Retrieve one place */
 export function getMapPlace({
-  city, country, landmarkId, namedPlaceId, state,
+  city, community, country, landmarkId, namedPlaceId, state,
 }: {
   city?: string;
+  community?: string;
   country?: string;
   landmarkId?: string;
   namedPlaceId?: string;
@@ -166,6 +170,7 @@ export function getMapPlace({
     data: MapPlaceResponseDto;
   }>(`/map/place${encodeQuery({
       city,
+      community,
       country,
       landmarkId,
       namedPlaceId,
@@ -219,9 +224,10 @@ export function getMapStatistics({
 
 /** Retrieve photos of the same spot years apart */
 export function getMapThenAndNow({
-  city, country, landmarkId, namedPlaceId, state, take,
+  city, community, country, landmarkId, namedPlaceId, state, take,
 }: {
   city?: string;
+  community?: string;
   country?: string;
   landmarkId?: string;
   namedPlaceId?: string;
@@ -233,12 +239,23 @@ export function getMapThenAndNow({
     data: MapThenAndNowResponseDto[];
   }>(`/map/then-and-now${encodeQuery({
       city,
+      community,
       country,
       landmarkId,
       namedPlaceId,
       state,
       take,
     })}`, {
+    ...opts,
+  }));
+}
+
+/** Retrieve towns and communities */
+export function getMapTowns(opts?: RequestOpts) {
+  return unwrap(fetchJson<{
+    status: 200;
+    data: MapTownResponseDto[];
+  }>("/map/towns", {
     ...opts,
   }));
 }

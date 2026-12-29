@@ -15,7 +15,7 @@
   } from '$lib/frameleaf/command-index';
   import { buildCommandIndex, type CommandInput, type CommandItem } from '$lib/frameleaf/command-palette';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
-  import { isSettingsRoute } from '$lib/frameleaf/navigation';
+  import { isSettingsRoute, isTrashPage } from '$lib/frameleaf/navigation';
   import { albumSearchContext, searchContextFor, workspaceHref } from '$lib/frameleaf/search-context';
   import { readAllText } from '$lib/frameleaf/search-palette';
   import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
@@ -101,6 +101,7 @@
 
   const context = $derived({
     isAdmin,
+    look2: look.isV2,
     map: featureFlagsManager.value.map,
     capabilities: {
       // The palette reaches every page; only the rail follows the "in navigation" choices.
@@ -203,7 +204,17 @@
    * page, not only server administration (`openSettings()` sets the same screen for account
    * preferences too).
    */
-  const isSettings = $derived(isSettingsRoute(appPath(page.url.pathname)));
+  const isSettings = $derived(isSettingsRoute(appPath(page.url.pathname)) && !(look.shell && isTrashPage(page.url)));
+
+  /**
+   * Frameleaf 2.0 (FL-2484): the box itself is in the bar, and what it finds opens under it. Boards, whose
+   * search covers more than photos, and a filter another page asks for still open the palette.
+   */
+  const SearchBox = $derived(
+    look.shell && currentQuery.filter.libraryScope !== LibraryViewScope.Design ? look.shell.SearchBox : undefined,
+  );
+  const inBox = $derived(!!SearchBox && !requestedSection && !section);
+  const onResults = $derived(/^\/search(?:\/|$)/.test(appPath(page.url.pathname)));
 
   const refreshCatalogue = (term: string) => {
     catalogueController?.abort();
@@ -354,7 +365,19 @@
   Settings pages carry their own search field, which Ctrl/Cmd+K focuses (`openSettingsSearch`), so
   the top bar does not draw a second one beside it. The listeners above stay mounted either way.
 -->
-{#if !isSettings}
+{#if !isSettings && SearchBox}
+  <SearchBox
+    open={showSearch && inBox}
+    onOpen={openSearch}
+    onClose={closeAll}
+    query={currentQuery}
+    results={onResults}
+    unsupported={currentContext.unsupported}
+    {commandIndex}
+    onCommand={runCommand}
+    onOpenPalette={(text) => openPalette(text)}
+  />
+{:else if !isSettings}
   <button type="button" class="search-entry fl-control" data-testid="search-entry" onclick={openEntry}>
     <Icon icon={mdiMagnify} size="1.25em" aria-hidden={true} />
     <!-- FL-1870: an "All text" search carries its words in the filter; the field still shows them. -->
@@ -368,7 +391,7 @@
   </button>
 {/if}
 
-{#if showSearch}
+{#if showSearch && !inBox}
   {#await import('$lib/components/frameleaf/SearchPalette.svelte') then { default: SearchPalette }}
     <SearchPalette
       query={currentQuery}

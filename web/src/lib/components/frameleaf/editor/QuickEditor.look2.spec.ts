@@ -13,8 +13,11 @@ import {
 } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
-import { readEditorContinuity } from '$lib/frameleaf/editor-continuity';
+import { readEditorContinuity, saveEditorContinuity } from '$lib/frameleaf/editor-continuity';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { languageManager } from '$lib/managers/language-manager.svelte';
+import EditorViewerHost from '@test-data/components/EditorViewerHost.svelte';
+import { deferredPromise } from '@test-data/deferred';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -59,7 +62,7 @@ const revision = {
   createdAt: '2026-12-01T10:00:00.000Z',
 } as unknown as AssetDevelopRevisionResponseDto;
 
-const open = async (view: LookView, asset = photo) => {
+const open = async (view: LookView, asset = photo, props: object = {}) => {
   authManager.setUser(userAdminFactory.build());
   authManager.setPreferences({
     ...preferencesFactory.build(),
@@ -67,7 +70,7 @@ const open = async (view: LookView, asset = photo) => {
   });
   const onClose = vi.fn();
   const onReopen = vi.fn();
-  const shown = render(QuickEditor, { asset, onClose, onRendered, onReopen });
+  const shown = render(QuickEditor, { asset, onClose, onRendered, onReopen, ...props });
   unmount = shown.unmount;
   await waitFor(() => expect(getAssetDevelop).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -155,7 +158,7 @@ describe('QuickEditor in Frameleaf 2.0', () => {
       currentRevisionId: revision.id,
       revisions: [{ ...revision, status: AssetDevelopRevisionStatus.Rendered, isCurrent: true }],
     });
-    await fireEvent.click(button('done'));
+    await fireEvent.click(screen.getByTitle('frameleaf_editor_cancel_title'));
     expect(onClose).toHaveBeenCalled();
     await waitFor(() => expect(onRendered).toHaveBeenCalledWith(photo.id), { timeout: 5000 });
   }, 10_000);
@@ -385,6 +388,219 @@ describe('QuickEditor in Frameleaf 2.0', () => {
       { timeout: 3000 },
     );
     box.mockRestore();
+  });
+
+  describe('with the photos around it', () => {
+    const others = [
+      { ...photo, id: 'left', originalFileName: 'LEFT.jpg' },
+      photo,
+      { ...photo, id: 'clip', originalFileName: 'CLIP.mp4', isVideo: true },
+    ].map((item) => ({ isVideo: false, ratio: 1.5, ...item }));
+    const editorOf = () => document.querySelector('.fl-editor')!;
+
+    it('goes to the next and the previous photo and leaves the edits here waiting', async () => {
+      const onOpen = vi.fn();
+      await open(LookView.Advanced, photo, { photos: others, onOpen });
+      await slide('exposure', '1');
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowRight' });
+      expect(onOpen).toHaveBeenLastCalledWith('clip', false);
+      expect(readEditorContinuity(photo.id)).not.toBeNull();
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      expect(onOpen).toHaveBeenLastCalledWith('left', false);
+      // an arrow on a slider moves the slider
+      onOpen.mockClear();
+      await fireEvent.keyDown(screen.getByRole('slider', { name: 'frameleaf_editor_param_contrast' }), {
+        key: 'ArrowRight',
+      });
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    /** The editor in a viewer that goes to the photo asked for. */
+    const inViewer = async () => {
+      authManager.setUser(userAdminFactory.build());
+      authManager.setPreferences({
+        ...preferencesFactory.build(),
+        look: { design: LookDesign.V2, view: LookView.Advanced, used: [] } as unknown as LookResponse,
+      });
+      const onClose = vi.fn();
+      let rerender: (props: never) => Promise<void> = () => Promise.resolve();
+      const onOpen = vi.fn((id: string) => void rerender({ asset: { ...photo, id } } as never));
+      const shown = render(EditorViewerHost, {
+        Editor: QuickEditor,
+        asset: photo,
+        onClose,
+        onRendered,
+        photos: others.filter(({ isVideo }) => !isVideo),
+        onOpen,
+      } as never);
+      rerender = shown.rerender as typeof rerender;
+      await waitFor(() => expect(document.querySelector('.fl2-strip')).not.toBeNull());
+      return { onClose, onOpen };
+    };
+    const draftAt = (id: string) => readEditorContinuity<{ recipe: { exposure: number; contrast: number } }>(id);
+
+    it.each([
+      ['nothing is left to save', false],
+      ['a change made after Save waits on the new version', true],
+    ])('settles the photo it left when the save lands: %s', async (_, again) => {
+      const saving = deferredPromise<AssetDevelopRevisionResponseDto>();
+      vi.mocked(saveAssetDevelop).mockReturnValueOnce(saving.promise);
+      const { onClose } = await inViewer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await slide('exposure', '1');
+      await fireEvent.click(button('frameleaf_editor_save_version'));
+      const sent = saved();
+      if (again) {
+        await slide('contrast', '20');
+      }
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      saving.resolve({ ...revision, recipe: asWritten(sent) });
+      await waitFor(() => expect(draftAt(photo.id)?.sourceRevisionId).toBe(again ? revision.id : undefined));
+      expect(draftAt(photo.id)?.draft.recipe.contrast).toBe(again ? 20 : undefined);
+      expect(onClose).not.toHaveBeenCalled();
+
+      if (again) {
+        // back on the photo, before the version is finished
+        vi.mocked(getAssetDevelop).mockResolvedValue({
+          assetId: photo.id,
+          currentRevisionId: null,
+          revisions: [{ ...revision, recipe: asWritten(sent) }],
+        });
+        await fireEvent.keyDown(editorOf(), { key: 'ArrowRight' });
+        await waitFor(() => expect(slider('contrast').value).toBe('20'));
+        expect(slider('exposure').value).toBe('1');
+      }
+    });
+
+    it.each([
+      ['nothing is left to save', false],
+      ['a change made after Save is set aside', true],
+    ])('settles the photo when the save lands before the next one is here: %s', async (_, again) => {
+      const saving = deferredPromise<AssetDevelopRevisionResponseDto>();
+      vi.mocked(saveAssetDevelop).mockReturnValueOnce(saving.promise);
+      await open(LookView.Advanced, photo, { photos: others, onOpen: vi.fn() });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await slide('exposure', '1');
+      await fireEvent.click(button('frameleaf_editor_save_version'));
+      const sent = saved();
+      if (again) {
+        await slide('contrast', '20');
+      }
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      saving.resolve({ ...revision, recipe: asWritten(sent) });
+      await waitFor(() => expect(draftAt(photo.id)?.sourceRevisionId).toBe(again ? revision.id : undefined));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(draftAt(photo.id)?.setAside).toBe(again || undefined);
+      expect(draftAt(photo.id)?.draft.recipe.contrast).toBe(again ? 20 : undefined);
+    });
+
+    it.each([
+      ['are on their way', () => new Promise<never>(() => {})],
+      ['could not be loaded', () => Promise.reject(new Error('offline'))],
+    ])('keeps a waiting draft when it is closed while the versions %s', async (_, answer) => {
+      saveEditorContinuity({
+        assetId: photo.id,
+        kind: 'photo',
+        draft: { recipe: { exposure: 1 }, undo: [], redo: [] },
+        base: 'b',
+        tool: 'adjust',
+        playhead: { num: 0, den: 1 },
+      });
+      vi.mocked(getAssetDevelop).mockImplementationOnce(answer);
+      const { onClose } = await inViewer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await fireEvent.click(screen.getByTitle('frameleaf_editor_cancel_title'));
+      expect(onClose).toHaveBeenCalled();
+      expect(draftAt(photo.id)).toMatchObject({ setAside: true, draft: { recipe: { exposure: 1 } } });
+    });
+
+    it('leaves nothing behind on a photo without unsaved edits, and sets unsaved ones aside', async () => {
+      await inViewer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await slide('exposure', '1');
+      await fireEvent.click(button('undo'));
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      expect(draftAt(photo.id)).toBeNull();
+
+      await waitFor(() => expect(document.querySelector('.fl2-strip')).not.toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await slide('exposure', '2');
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowRight' });
+      expect(draftAt('left')).toMatchObject({ setAside: true, draft: { recipe: { exposure: 2 } } });
+    });
+
+    it('keeps an edit made before the versions came, on top of what they hold', async () => {
+      vi.mocked(getAssetDevelop).mockReturnValueOnce(new Promise(() => {}));
+      await inViewer();
+      await slide('exposure', '1');
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      vi.mocked(getAssetDevelop).mockResolvedValue({
+        assetId: photo.id,
+        currentRevisionId: revision.id,
+        revisions: [
+          {
+            ...revision,
+            status: AssetDevelopRevisionStatus.Rendered,
+            isCurrent: true,
+            recipe: { version: 1, contrast: 20 } as unknown as AssetDevelopRecipeDto,
+          },
+        ],
+      });
+      await waitFor(() => expect(document.querySelector('.fl2-strip')).not.toBeNull());
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowRight' });
+      await waitFor(() => expect(slider('contrast').value).toBe('20'));
+      expect(slider('exposure').value).toBe('1');
+    });
+
+    it('goes the way the page reads', async () => {
+      const onOpen = vi.fn();
+      await open(LookView.Advanced, photo, { photos: others, onOpen });
+      languageManager.rtl = true;
+      await fireEvent.keyDown(editorOf(), { key: 'ArrowLeft' });
+      languageManager.rtl = false;
+      expect(onOpen).toHaveBeenLastCalledWith('clip', false);
+    });
+
+    it('puts focus on the photo chosen in the strip, and leaves used arrows alone', async () => {
+      const { onOpen } = await inViewer();
+      const used = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
+      used.preventDefault();
+      editorOf().dispatchEvent(used);
+      expect(onOpen).not.toHaveBeenCalled();
+      const left = document.querySelector<HTMLElement>('.fl2-strip nav button:not([aria-current])')!;
+      await fireEvent.click(left);
+      await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-current', 'true'));
+      expect(document.activeElement?.closest('.fl2-strip')).not.toBeNull();
+    });
+
+    it('offers photos for Sync, never clips or this one', async () => {
+      await open(LookView.Advanced, photo, { photos: others, onOpen: vi.fn() });
+      const ticks = await screen.findAllByRole('checkbox', { name: 'frameleaf_photography_select_photo' });
+      expect(ticks).toHaveLength(1);
+      await fireEvent.click(ticks[0]);
+      await fireEvent.click(button('frameleaf_develop_sync_to'));
+      expect(await screen.findByRole('checkbox', { name: 'frameleaf_edit2_sync_light' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'frameleaf_edit2_sync_crop' })).not.toBeChecked();
+    });
+
+    it('has no strip in Everyday', async () => {
+      await open(LookView.Everyday, photo, { photos: others, onOpen: vi.fn() });
+      expect(document.querySelector('.fl2-strip')).toBeNull();
+    });
+  });
+
+  it('zooms in Advanced, and opens the More menu with a right-click', async () => {
+    await open(LookView.Advanced);
+    const zoom = screen.getByRole('combobox', { name: 'frameleaf_raw_zoom' });
+    const stage = document.querySelector('.ed-stage')!;
+    expect(stage).not.toHaveClass('near');
+    await fireEvent.change(zoom, { target: { value: '2' } });
+    expect(stage).toHaveClass('near');
+    // cropping shows the whole photo
+    await fireEvent.click(screen.getAllByRole('tab').find((tab) => tab.dataset.tool === 'crop')!);
+    expect(stage).not.toHaveClass('near');
+    await fireEvent.contextMenu(stage);
+    expect(await screen.findByRole('menuitem', { name: 'frameleaf_editor_copy_settings' })).toBeInTheDocument();
   });
 });
 
