@@ -861,6 +861,7 @@
         <Item
           icon={mdiFileSearchOutline}
           name={$t('frameleaf_carehome_row_checks')}
+          feature
           detail={$t('frameleaf_carehome_row_checks_detail')}
           tone={loaded && toLookAt === attention ? filesFact.tone : 'off'}
           status={loaded
@@ -882,6 +883,7 @@
       <Item
         icon={mdiWrenchOutline}
         name={$t('frameleaf_carehome_row_fix')}
+        feature
         detail={$t('frameleaf_carehome_row_fix_detail')}
         status={toFixRead
           ? toFix > 0
@@ -900,6 +902,7 @@
       <Item
         icon={mdiMapMarkerPlusOutline}
         name={$t('library_care_tool_geolocation')}
+        feature
         detail={$t('library_care_tool_geolocation_description')}
         status={withoutPlace === undefined
           ? undefined
@@ -917,6 +920,7 @@
       <Item
         icon={mdiMapMarkerOutline}
         name={$t('frameleaf_carehome_row_places')}
+        feature
         detail={$t(isAdmin ? 'frameleaf_carehome_row_places_detail_admin' : 'frameleaf_carehome_row_places_detail')}
         tone={places.tone}
         status={places.status}
@@ -936,6 +940,7 @@
       <Item
         icon={mdiContentCopy}
         name={$t('frameleaf_carehome_row_dupes')}
+        feature
         detail={$t('frameleaf_carehome_row_dupes_detail')}
         tone={duplicatesRow.tone}
         status={duplicatesRow.status}
@@ -954,6 +959,7 @@
       <Item
         icon={mdiBroom}
         name={$t('frameleaf_tidy_title')}
+        feature
         detail={$t('frameleaf_tidy_row_detail')}
         tone={tidy && tidy.waiting > 0 ? 'warn' : tidyOn ? 'good' : 'off'}
         status={tidy
@@ -974,6 +980,7 @@
       <Item
         icon={mdiAutoFix}
         name={$t('frameleaf_album_cleanup_care_name')}
+        feature
         detail={lastCleanup
           ? $t('frameleaf_album_cleanup_care_detail_done', {
               values: { when: when(new Date(lastCleanup.createdAt)) },
@@ -1002,6 +1009,7 @@
       <Item
         icon={mdiFileImageOutline}
         name={$t('library_care_tool_large_files')}
+        feature
         detail={$t('library_care_tool_large_files_description')}
       >
         {#snippet action()}
@@ -1017,6 +1025,7 @@
         <Item
           icon={mdiTrashCanOutline}
           name={$t('frameleaf_unused_title')}
+          feature
           detail={$t('frameleaf_unused_tool_description')}
         >
           {#snippet action()}
@@ -1037,6 +1046,7 @@
       <Item
         icon={mdiClipboardCheckOutline}
         name={$t('frameleaf_ledger_title')}
+        feature
         detail={$t('frameleaf_ledger_row_detail')}
         tone={ledger && ledger.states.missing > 0 ? 'warn' : ledger ? 'good' : 'off'}
         status={ledger
@@ -1060,6 +1070,7 @@
         <Item
           icon={mdiImageSearchOutline}
           name={$t('frameleaf_carehome_row_progress')}
+          feature
           detail={$t('frameleaf_carehome_row_progress_detail')}
           tone={readingFact.tone}
           status={loaded ? readingFact.value : undefined}
@@ -1083,6 +1094,7 @@
       <Item
         icon={mdiRobotOutline}
         name={$t('library_care_tool_workflows')}
+        feature
         detail={$t('library_care_tool_workflows_description')}
       >
         {#snippet action()}

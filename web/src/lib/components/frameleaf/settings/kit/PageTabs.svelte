@@ -7,12 +7,14 @@
    * The pages of one settings area, side by side under its heading. They are links, so each page
    * has an address, Back works, and the row needs no keyboard contract of its own.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
+
   let { label, tabs, current }: { label: string; tabs: PageTab[]; current: string } = $props();
 </script>
 
 <nav class="kit-tabs" aria-label={label}>
   {#each tabs as tab (tab.id)}
-    <a href={tab.href} aria-current={tab.id === current ? 'page' : undefined}>{tab.label}</a>
+    <a href={tab.href} aria-current={tab.id === current ? 'page' : undefined}>{$headingName(tab.label)}</a>
   {/each}
 </nav>
 

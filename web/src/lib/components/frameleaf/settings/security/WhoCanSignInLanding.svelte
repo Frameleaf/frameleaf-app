@@ -131,6 +131,7 @@
     icon={row.icon}
     off={row.tone === 'off'}
     name={row.name}
+    feature
     detail={row.detail}
     tone={row.tone}
     status={row.status}

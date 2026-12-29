@@ -205,6 +205,19 @@ describe('Where work runs (FL-364)', () => {
     expect(screen.getByText('1 change not saved yet')).toBeInTheDocument();
   });
 
+  it('puts both parts under one Save when they are on one page (FL-2492)', async () => {
+    sdkMock.listMlDestinations.mockResolvedValue([server, office] as never);
+    sdkMock.getWorkerInventory.mockResolvedValue({
+      entries: [entry({}), entry({ id: 'office', name: 'Office PC', kind: 'lan', readiness: 'model-ready' })],
+      machineLearningEnabled: true,
+    } as never);
+    render(WhereWorkRuns, { part: 'both' });
+    await fireEvent.click(within(await choices('Descriptions & tags')).getByRole('radio', { name: 'Office PC' }));
+
+    expect(screen.getByRole('region', { name: 'Connections' })).toBeInTheDocument();
+    expect(screen.getAllByText('1 change not saved yet')).toHaveLength(1);
+  });
+
   it('drops a kept pick for a computer that is no longer there', async () => {
     const kept = new WorkRunsDraft();
     kept.picked = { descriptions: 'gone-pc' } as WorkRunsDraft['picked'];

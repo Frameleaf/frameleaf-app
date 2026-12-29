@@ -67,7 +67,7 @@ const TITLE = [0, 2, 3, 7];
 const SETTING = [1, 4, 5, 8];
 const DESCRIPTION = [6, 6, 6, 9];
 
-export type SearchablePage = { area: SettingsAreaId; section?: string; title: string; subtitle: string };
+export type SearchablePage = { area: SettingsAreaId; section?: string; title: string; subtitle: string; was?: string };
 /** `setting` is the label of the setting that matched, as its page draws it. */
 export type FoundPage<T> = T & { setting?: string };
 
@@ -94,6 +94,9 @@ export const searchSettings = <T extends SearchablePage>(
         }
       };
       consider(page.title, TITLE);
+      if (page.was) {
+        consider(page.was, TITLE);
+      }
       for (const { name, words } of searchWordsFor(page.area, page.section, isAdmin)) {
         const label = name && $t(name);
         for (const phrase of [label ?? '', ...(words ? $t(words).split(',') : [])]) {

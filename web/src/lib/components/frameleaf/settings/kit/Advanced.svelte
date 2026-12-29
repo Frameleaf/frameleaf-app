@@ -4,18 +4,26 @@
    * nothing a household needs belongs inside.
    */
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
+  import { foldName } from '$lib/components/frameleaf/settings/kit/heading-name';
+  import { look } from '$lib/frameleaf/look.svelte';
 
   /** `open` can be bound, so a caller that opens it learns when the person closes it again. */
   let {
     summary,
-    open = $bindable(false),
+    open = $bindable(look.isAdvanced),
     children,
   }: { summary?: string; open?: boolean; children: Snippet } = $props();
+
+  // 2.0's Advanced view shows everything: a group the page closed is opened, and stays the person's to close.
+  $effect(() => {
+    if (look.isAdvanced) {
+      open = true;
+    }
+  });
 </script>
 
 <details class="kit-advanced" {open} ontoggle={(event) => (open = event.currentTarget.open)}>
-  <summary>{summary ?? $t('frameleaf_kit_advanced')}</summary>
+  <summary>{$foldName(summary)}</summary>
   <div class="body">{@render children()}</div>
 </details>
 

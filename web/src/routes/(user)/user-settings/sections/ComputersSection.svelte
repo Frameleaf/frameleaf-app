@@ -12,6 +12,7 @@
    * managers for addresses, access keys, connection codes, limits and history are kept under
    * Details, closed until needed.
    */
+  import { look } from '$lib/frameleaf/look.svelte';
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import SegmentedControl from '$lib/components/frameleaf/SegmentedControl.svelte';
@@ -65,6 +66,7 @@
     mdiAlertCircleOutline,
     mdiArrowLeft,
     mdiCheckCircleOutline,
+    mdiChevronLeft,
     mdiChevronRight,
     mdiCloudOutline,
     mdiPlus,
@@ -319,11 +321,20 @@
   // ---- Everyday | Advanced (approved design, 2026-11-04) ----------------------------------------------
   // Everyday: the computers, adding one, and who does what. Advanced: each computer's details (addresses,
   // checks, Studio helpers with their limits and history), the order to try and the settings elsewhere.
-  let view = $state<'everyday' | 'advanced'>(
+  let chosen = $state<'everyday' | 'advanced'>(
     page.url.searchParams.get('view') === 'advanced' ? 'advanced' : 'everyday',
   );
+  // 2.0 has one view switch for the whole app; a link or Manage still opens this page with everything on it.
+  const view = $derived(look.isAdvanced ? 'advanced' : chosen);
+  let viewSeen = look.view;
+  $effect(() => {
+    if (look.view !== viewSeen) {
+      viewSeen = look.view;
+      chosen = 'everyday';
+    }
+  });
   const showView = async (next: 'everyday' | 'advanced') => {
-    view = next;
+    chosen = next;
     const url = new URL(page.url.href);
     if (next === 'advanced') {
       url.searchParams.set('view', 'advanced');
@@ -612,27 +623,38 @@
       />
     </Section>
   {:else}
-    <div class="views" bind:this={viewsBar}>
-      <SegmentedControl
-        label={$t('frameleaf_computers_view_label')}
-        options={[
-          { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
-          { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
-        ]}
-        value={view}
-        onChange={(next) => void showView(next as 'everyday' | 'advanced')}
-      />
-      <span
-        >{view === 'advanced'
-          ? $t('frameleaf_computers_view_advanced_hint')
-          : $t('frameleaf_computers_view_everyday_hint')}</span
-      >
-    </div>
+    {#if look.isV2}
+      {#if view === 'advanced' && !look.isAdvanced}
+        <div bind:this={viewsBar}>
+          <Button onclick={() => void showView('everyday')}>
+            <Icon icon={mdiChevronLeft} size="16" aria-hidden />{$t('frameleaf_settings2_show_less')}
+          </Button>
+        </div>
+      {/if}
+    {:else}
+      <div class="views" bind:this={viewsBar}>
+        <SegmentedControl
+          label={$t('frameleaf_computers_view_label')}
+          options={[
+            { value: 'everyday', label: $t('frameleaf_bgwork_view_everyday') },
+            { value: 'advanced', label: $t('frameleaf_bgwork_view_advanced') },
+          ]}
+          value={view}
+          onChange={(next) => void showView(next as 'everyday' | 'advanced')}
+        />
+        <span
+          >{view === 'advanced'
+            ? $t('frameleaf_computers_view_advanced_hint')
+            : $t('frameleaf_computers_view_everyday_hint')}</span
+        >
+      </div>
+    {/if}
     {#if inventory === null}
       <InlineError compact message={$t('admin.frameleaf_workers_load_failed')} onRetry={refresh} {retrying} />
     {/if}
 
-    {#if view === 'everyday'}
+    <!-- 2.0's Advanced view has no second page to hold the everyday part, so it draws both on one. -->
+    {#if view === 'everyday' || look.isAdvanced}
       {#if ai === 'off'}
         <Notice tone="info" title={$t('frameleaf_computers_ai_off_title')}>
           {$t('frameleaf_computers_ai_off_body')}
@@ -760,6 +782,8 @@
         <!-- FL-1484: whose photos each Frameleaf Desktop helper works on. -->
         <DesktopHousehold desktops={inventory?.desktopHelpers ?? []} onChanged={refresh} />
       {/if}
+    {/if}
+    {#if view === 'everyday'}
       <WhereWorkRuns part="everyday" draft={everydayDraft} refreshKey={inventoryKey} onAdd={() => void addComputer()} />
     {:else}
       <!-- Advanced (prototype `WorkV3.jsx` ComputersAdvanced): Each computer, Finer choices, Limits for each
@@ -868,7 +892,12 @@
           </Advanced>
         </div>
       </Section>
-      <WhereWorkRuns part="advanced" draft={advancedDraft} refreshKey={inventoryKey}>
+      <WhereWorkRuns
+        part={look.isAdvanced ? 'both' : 'advanced'}
+        draft={advancedDraft}
+        refreshKey={inventoryKey}
+        onAdd={() => void addComputer()}
+      >
         {#snippet between()}
           <RenderWorkersSection data={data.render} store={renderState} part="limits" />
         {/snippet}

@@ -1,0 +1,444 @@
+/*
+ * Settings in Frameleaf 2.0 (FL-2492), over the classic pages' own styles: one flat column, a sidebar in the library
+ * sidebar's place and shape, no cards inside cards. Loaded with look2-settings.ts, and `.fl2-settings` is set by
+ * SettingsHost.svelte only in 2.0, so the classic look is never touched.
+ */
+
+/* ---- Sidebar ---- */
+:root[data-look='2'] .fl2-settings {
+  .cc-nav {
+    width: var(--fl-rail-width);
+    padding-top: var(--fl-space-half);
+    border-inline-end: 0;
+    background: var(--fl-canvas);
+  }
+  .fl2-set-top {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    padding: 0 var(--fl-space-3) var(--fl-space-1) var(--fl-space-4);
+  }
+  .fl2-set-top.is-small {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .fl2-set-collapse {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+    background: none;
+    color: var(--fl-muted);
+  }
+  .fl2-set-collapse:hover {
+    background: var(--fl-raised);
+    color: var(--fl-text);
+  }
+  .fl2-set-nav {
+    padding-bottom: var(--fl-space-4);
+  }
+  .fl2-set-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2h);
+    min-height: 34px;
+    margin-inline: var(--fl-space-3);
+    padding: var(--fl-space-1) var(--fl-space-3);
+    border-radius: var(--fl-shape-button);
+    color: var(--fl-text);
+    font-size: var(--fl-font-size);
+    font-weight: 500;
+    text-decoration: none;
+
+    > svg {
+      flex: none;
+      color: var(--fl-muted);
+    }
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  .fl2-set-link:hover {
+    background: var(--fl-raised);
+  }
+  .fl2-set-link[aria-current='page'] {
+    background: var(--fl-accent);
+    color: var(--fl-accent-text);
+    font-weight: 600;
+
+    > svg {
+      color: inherit;
+    }
+  }
+  .is-small .fl2-set-link {
+    justify-content: center;
+    margin-inline: var(--fl-space-2);
+    padding: var(--fl-space-1);
+  }
+  .fl2-set-pending {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-inline-start: auto;
+    border-radius: 50%;
+    background: var(--fl-warning);
+  }
+  [aria-current='page'] > .fl2-set-pending {
+    background: currentcolor;
+  }
+  .is-small .fl2-set-pending {
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 6px;
+  }
+  .fl2-set-group {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    margin: var(--fl-space-2h) 0 0;
+    padding: var(--fl-space-1h) var(--fl-space-6) var(--fl-space-half);
+    border: 0;
+    background: none;
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    font-weight: 600;
+
+    > svg {
+      transition: transform var(--fl-motion-fast) var(--fl-ease);
+    }
+  }
+  button.fl2-set-group {
+    min-height: 32px;
+  }
+  button.fl2-set-group:hover {
+    color: var(--fl-text);
+  }
+  .fl2-set-group[aria-expanded='false'] > svg {
+    transform: rotate(-90deg);
+  }
+  .fl2-set-scope {
+    display: grid;
+    gap: var(--fl-space-1);
+    padding: var(--fl-space-2) var(--fl-space-6) var(--fl-space-4);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+
+    > small {
+      font-size: inherit;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cc-account-scope {
+      display: grid;
+      gap: var(--fl-space-1);
+      width: 100%;
+      margin: 0;
+      white-space: normal;
+    }
+    select {
+      width: 100%;
+      max-width: none;
+    }
+  }
+}
+
+/* ---- Search: in the top bar on a wide page, above the page on a phone ---- */
+:root[data-look='2'] .cc-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--fl-space-4h);
+  border: 0;
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-raised);
+  font-size: var(--fl-font-size);
+
+  input {
+    font-size: var(--fl-font-size);
+  }
+}
+
+/* ---- The page ---- */
+:root[data-look='2'] .fl2-settings {
+  .cc-context-bar {
+    display: none;
+  }
+  .cc-main {
+    padding: var(--fl-space-5) var(--fl-gutter) var(--fl-space-12);
+  }
+  .cc-main > *:not(dialog) {
+    max-width: 980px;
+    margin-inline: 0 auto;
+  }
+  /* A page of data uses the whole pane, as it does in the classic look. */
+  .cc-main > .cc-page:has(.kit-page.wide, .analytics) {
+    max-width: none;
+  }
+  .kit-page {
+    max-width: none;
+    gap: var(--fl-space-8);
+  }
+  .cc-page > .kit-page + .kit-page {
+    margin-top: var(--fl-space-3);
+  }
+  :is(.cc-page-heading, .kit-page-heading) h1 {
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  :is(.cc-page-heading, .kit-page-heading) p {
+    font-size: var(--fl-font-size);
+  }
+  /* The sidebar says where you are. */
+  .cc-main > :is(.notice, .cc-notice) {
+    align-items: center;
+    max-width: 980px;
+    margin-block-end: var(--fl-space-5);
+    border-inline-start: 0;
+    border-radius: var(--fl-shape-card);
+  }
+  .cc-overline:not(:has(button, a)) {
+    display: none;
+  }
+  .cc-overline.cc-overline {
+    font-size: var(--fl-font-small);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .cc-back-to-area,
+  .back:has(> .kit-back) {
+    margin-bottom: var(--fl-space-2);
+  }
+
+  .kit-section {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+
+    > .heading {
+      padding: 0 0 var(--fl-space-3);
+    }
+    > .heading h2 {
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    > .heading p {
+      max-width: 68ch;
+      font-size: var(--fl-font-size);
+    }
+  }
+  .cc-section:not(.cc-manager) {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .kit-hero {
+    border: 0;
+    border-radius: var(--fl-shape-card);
+    box-shadow: none;
+  }
+  .kit-hero h2 {
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  /* Links to other pages: plain rows, like the list Settings opens on. */
+  .kit-links {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+  }
+  .kit-links > li + li {
+    border-top: 1px solid var(--fl-border);
+  }
+  .kit-links .link {
+    min-height: 64px;
+    padding: var(--fl-space-2h) var(--fl-space-3);
+    border: 0;
+    border-radius: var(--fl-shape-choice);
+    background: none;
+  }
+  .kit-links .link:is(a, button:not(:disabled)):hover {
+    background: var(--fl-raised);
+  }
+  .kit-links .icon {
+    color: var(--fl-muted);
+  }
+
+  .kit-tabs,
+  .segments {
+    gap: 0;
+    padding: 3px; /* fl-tokens-allow: the thumb's inset in its track */
+    border: 0;
+    border-radius: var(--fl-shape-button);
+    background: var(--fl-control-track);
+  }
+  :is(.kit-tabs > a, .segments > button) {
+    border-radius: var(--fl-shape-button);
+    font-weight: 600;
+  }
+  :is(.kit-tabs > a[aria-current], .segments > button[aria-pressed='true']) {
+    background: var(--fl-control-thumb);
+    box-shadow: none;
+    color: var(--fl-canvas);
+  }
+
+  :is(.button, .fl-control:is(.default, .primary, .danger)) {
+    border-radius: var(--fl-shape-chip);
+    box-shadow: none;
+  }
+  :is(.button, .fl-control.default):not(.primary, .danger) {
+    border-color: transparent;
+    background: var(--fl-raised);
+  }
+  :is(.button, .fl-control.default):not(.primary, .danger):hover:not(:disabled) {
+    background: var(--fl-hover);
+  }
+  select {
+    border-color: transparent;
+    border-radius: var(--fl-shape-choice);
+    background-color: var(--fl-raised);
+  }
+
+  .cc-search-results {
+    border: 0;
+    border-radius: 0;
+  }
+  .cc-search-results > button {
+    padding: var(--fl-space-3);
+    background: none;
+  }
+  .cc-search-results > button:hover {
+    border-radius: var(--fl-shape-choice);
+    background: var(--fl-raised);
+  }
+}
+
+/* ---- The list Settings opens on ---- */
+.fl2-set-home {
+  display: grid;
+  gap: var(--fl-space-8);
+
+  h2 {
+    margin: 0 0 var(--fl-space-1);
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li + li {
+    border-top: 1px solid var(--fl-border);
+  }
+  li > a {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto 18px;
+    align-items: center;
+    gap: var(--fl-space-4);
+    min-height: 64px;
+    padding: var(--fl-space-2) var(--fl-space-3);
+    border-radius: var(--fl-shape-choice);
+    color: var(--fl-text);
+    text-decoration: none;
+  }
+  li > a:hover {
+    background: var(--fl-raised);
+  }
+  li > a > svg {
+    color: var(--fl-muted);
+  }
+  li > a > svg:last-child {
+    grid-column: -2;
+  }
+  :is(strong, small) {
+    display: block;
+  }
+  strong {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  small,
+  em {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-callout);
+    font-style: normal;
+  }
+  em[data-tone='warn'] {
+    color: var(--fl-warning);
+  }
+  em[data-tone='bad'] {
+    color: var(--fl-danger);
+  }
+}
+.fl2-set-all {
+  justify-self: start;
+  min-height: 40px;
+  padding: 0 var(--fl-space-3);
+  border: 0;
+  background: none;
+  color: var(--fl-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fl2-set-all:hover {
+  text-decoration: underline;
+}
+
+@media (pointer: coarse) {
+  :root[data-look='2'] .fl2-settings :is(.fl2-set-link, button.fl2-set-group) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 700px) {
+  :root[data-look='2'] .fl2-settings {
+    /* The drawer lies over the page, so it is a shade of its own. */
+    .cc-nav {
+      width: min(var(--fl-rail-width), 85vw);
+      padding-top: var(--fl-space-3);
+      background: var(--fl-panel);
+    }
+    .cc-context-bar {
+      display: flex;
+      min-height: 0;
+      padding: var(--fl-space-2) var(--fl-gutter) 0;
+      border: 0;
+      background: none;
+    }
+    .cc-main {
+      padding: var(--fl-space-4) var(--fl-gutter) var(--fl-space-12);
+    }
+    :is(.cc-page-heading, .kit-page-heading) h1 {
+      font-size: 28px;
+    }
+    .kit-page {
+      gap: var(--fl-space-6);
+    }
+  }
+}
+@media (max-width: 500px) {
+  .fl2-set-home li > a {
+    grid-template-columns: 24px minmax(0, 1fr) 18px;
+  }
+  /* Under the name, where a phone has the room. */
+  .fl2-set-home em {
+    grid-row: 2;
+    grid-column: 2;
+  }
+}

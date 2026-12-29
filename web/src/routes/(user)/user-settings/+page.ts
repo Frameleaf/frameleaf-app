@@ -1,5 +1,6 @@
 import { getAdminConfigWithRevision, getConfigDefaults } from '@frameleaf/sdk';
 import { redirect } from '@sveltejs/kit';
+import { look } from '$lib/frameleaf/look.svelte';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { systemConfigManager } from '$lib/managers/system-config-manager.svelte';
@@ -12,6 +13,11 @@ export const load: PageLoad = async ({ url }) => {
 
   if (url.searchParams.get('screen') === 'care') {
     redirect(307, commandCenterUrl('care'));
+  }
+
+  // The 2.0 Settings is drawn at once, never the classic one first.
+  if (look.isV2) {
+    await Promise.all([look.loadShell(), import('$lib/frameleaf/look2-settings').catch(() => {})]);
   }
 
   const translate = await getFormatter();

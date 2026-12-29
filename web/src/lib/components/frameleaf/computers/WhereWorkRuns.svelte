@@ -193,7 +193,7 @@
   /**
    * Which part to draw (approved design, 2026-11-04): Computers › Everyday shows the who-does-what grid
    * with its Save, Computers › Advanced the order to try and the related settings elsewhere. Without
-   * one, the whole page as it was.
+   * one, the whole page as it was. `both` is the two parts together, under one Save (2.0's Advanced view).
    */
   let {
     part = 'all',
@@ -203,7 +203,7 @@
     onAdd,
     refreshKey = 0,
   }: {
-    part?: 'all' | 'everyday' | 'advanced';
+    part?: 'all' | 'everyday' | 'advanced' | 'both';
     /** The unsaved choices, kept by the page so they outlast this part being drawn again (FL-1252). */
     draft?: WorkRunsDraft;
     /** Opens the page's own "Add a computer" in place of following the link to it (FL-1245). */
@@ -895,7 +895,7 @@
           </li>
         </ul>
 
-        {@render saveBar()}
+        {#if part !== 'both'}{@render saveBar()}{/if}
       </Section>
       {#if processing && helpers.length > 0}
         <Section title={$t('frameleaf_workruns_away_title')}>
@@ -1041,7 +1041,7 @@
           {@render orderList()}
         </Section>
       {/if}
-    {:else if part === 'advanced'}
+    {:else if part === 'advanced' || part === 'both'}
       <!-- Computers › Advanced (prototype `WorkV3.jsx` ComputersAdvanced): Finer choices, then the page's
            Limits for each person, then Connections, where the order to try is where new work starts. -->
       {#if showFollowers || showAsk}
@@ -1057,7 +1057,7 @@
           <Row label={$t('frameleaf_order_title')} help={$t('frameleaf_order_description')} />
           {@render orderList()}
         {/if}
-        {@render saveBar()}
+        {#if part !== 'both'}{@render saveBar()}{/if}
       </Section>
     {/if}
 
@@ -1081,11 +1081,25 @@
 
 {#if part === 'all'}
   <KitPage>{@render body()}</KitPage>
+{:else if part === 'both'}
+  <div class="both">
+    {@render body()}
+    {@render saveBar()}
+  </div>
 {:else}
   {@render body()}
 {/if}
 
 <style>
+  /* A column, not a grid: the bar at its foot stays in sight from the first row to the last. */
+  .both {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
+  .both > :global(*) {
+    margin-block: 0;
+  }
   .loading {
     display: grid;
     gap: var(--fl-space-6);

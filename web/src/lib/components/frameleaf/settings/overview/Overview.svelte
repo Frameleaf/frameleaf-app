@@ -123,8 +123,11 @@
     mdiShieldCheckOutline,
     mdiWeatherNight,
   } from '@mdi/js';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
+
+  /** 2.0's Everyday view: the page is its answer, what needs someone and the list of pages (FL-2492). */
+  let { pages }: { pages?: Snippet<[Record<string, { tone: KitTone; words: string }>]> } = $props();
 
   let attention = $state<AttentionResponseDto | null>(null);
   let integrity = $state<IntegrityOverviewResponseDto | null>(null);
@@ -936,6 +939,22 @@
     return all.filter((check): check is Check => !!check);
   });
 
+  /** The page of 2.0's list that says each check's answer. */
+  const ANSWERED_AT: Readonly<Record<string, string>> = {
+    backup: 'backup',
+    storage: 'storage',
+    ai: 'search',
+    cloud: 'cloud',
+    phones: 'import',
+  };
+  const pageStatus = $derived(
+    Object.fromEntries(
+      checks
+        .filter(({ id }) => ANSWERED_AT[id])
+        .map(({ id, tone, status }) => [ANSWERED_AT[id], { tone, words: status }] as const),
+    ),
+  );
+
   // ---- storage ----
   const breakdown = $derived(report?.host.breakdown ?? null);
   const perDay = $derived(report ? growthPerDay(report.series) : null);
@@ -1091,101 +1110,113 @@
       {/if}
     </Hero>
 
-    <Section title={$t('frameleaf_overview_checked_title')} description={$t('frameleaf_overview_checked_description')}>
-      <ItemList noMeasure>
-        {#each checks as check (check.id)}
-          <Item
-            icon={check.icon}
-            quiet={check.tone === 'off'}
-            name={check.name}
-            detail={check.detail}
-            tone={check.tone}
-            status={check.status}
-            note={check.note}
-          >
-            {#snippet action()}
-              <a
-                class="fl-control button"
-                href={check.href}
-                aria-label={check.action ?? $t('frameleaf_overview_open_named', { values: { name: check.name } })}
-                >{check.action ?? $t('frameleaf_overview_open')}<Icon
-                  icon={mdiChevronRight}
-                  size="1em"
-                  aria-hidden
-                /></a
-              >
-            {/snippet}
-          </Item>
-        {/each}
-      </ItemList>
-    </Section>
-
-    {#if storage}
+    {#if !pages}
       <Section
-        title={$t('frameleaf_overview_storage_title')}
-        description={low
-          ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
-              values: { free: size(storage.diskAvailableRaw) },
-            })
-          : room
-            ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
-            : reportLoading
-              ? ''
-              : $t('frameleaf_overview_room_unknown')}
+        title={$t('frameleaf_overview_checked_title')}
+        description={$t('frameleaf_overview_checked_description')}
+      >
+        <ItemList noMeasure>
+          {#each checks as check (check.id)}
+            <Item
+              icon={check.icon}
+              quiet={check.tone === 'off'}
+              name={check.name}
+              feature
+              detail={check.detail}
+              tone={check.tone}
+              status={check.status}
+              note={check.note}
+            >
+              {#snippet action()}
+                <a
+                  class="fl-control button"
+                  href={check.href}
+                  aria-label={check.action ?? $t('frameleaf_overview_open_named', { values: { name: check.name } })}
+                  >{check.action ?? $t('frameleaf_overview_open')}<Icon
+                    icon={mdiChevronRight}
+                    size="1em"
+                    aria-hidden
+                  /></a
+                >
+              {/snippet}
+            </Item>
+          {/each}
+        </ItemList>
+      </Section>
+
+      {#if storage}
+        <Section
+          title={$t('frameleaf_overview_storage_title')}
+          description={low
+            ? $t(spaceTight(storage, warnAt) ? 'frameleaf_storage_hero_tight' : 'frameleaf_storage_hero_free', {
+                values: { free: size(storage.diskAvailableRaw) },
+              })
+            : room
+              ? $t(`frameleaf_overview_room_${room.unit}` as Translations, { values: { count: room.count } })
+              : reportLoading
+                ? ''
+                : $t('frameleaf_overview_room_unknown')}
+        >
+          {#snippet action()}
+            <a class="fl-control button" href={commandCenterUrl('storage')}>{$t('frameleaf_overview_manage_storage')}</a
+            >
+          {/snippet}
+          <Meter
+            label={$t('frameleaf_overview_storage_meter')}
+            value={$t('frameleaf_overview_used', { values: { size: size(storage.diskUseRaw) } })}
+            max={$t('frameleaf_overview_of_free', {
+              values: { total: size(storage.diskSizeRaw), free: size(storage.diskAvailableRaw) },
+            })}
+            fraction={storage.diskSizeRaw > 0 ? storage.diskUseRaw / storage.diskSizeRaw : undefined}
+          />
+          <Facts rows={storageFacts} />
+          <p class="hint">{$t('frameleaf_overview_storage_hint')}</p>
+        </Section>
+      {/if}
+
+      <Section
+        title={$t('frameleaf_overview_library_title')}
+        description={report
+          ? $t('frameleaf_overview_library_description', { values: { count: report.summary.items } })
+          : ''}
       >
         {#snippet action()}
-          <a class="fl-control button" href={commandCenterUrl('storage')}>{$t('frameleaf_overview_manage_storage')}</a>
+          <a class="fl-control button" href={commandCenterUrl('analytics')}>{$t('frameleaf_overview_open_analytics')}</a
+          >
         {/snippet}
-        <Meter
-          label={$t('frameleaf_overview_storage_meter')}
-          value={$t('frameleaf_overview_used', { values: { size: size(storage.diskUseRaw) } })}
-          max={$t('frameleaf_overview_of_free', {
-            values: { total: size(storage.diskSizeRaw), free: size(storage.diskAvailableRaw) },
-          })}
-          fraction={storage.diskSizeRaw > 0 ? storage.diskUseRaw / storage.diskSizeRaw : undefined}
-        />
-        <Facts rows={storageFacts} />
-        <p class="hint">{$t('frameleaf_overview_storage_hint')}</p>
+        {#if reportLoading && !report}
+          <div class="pad" role="status" aria-busy="true">
+            <span class="sr-only">{$t('loading')}</span>
+            <Skeleton variant="block" height="10rem" />
+          </div>
+        {:else if report && hasGrowth}
+          <div class="chart">
+            <AnalyticsChart
+              compact
+              kind="line"
+              title={$t('frameleaf_overview_library_title')}
+              labels={report.series.map((row) => row.key)}
+              datasets={[
+                { label: $t('frameleaf_overview_items_label'), values: report.series.map((row) => row.items) },
+              ]}
+              unit=""
+            />
+          </div>
+        {:else}
+          <div class="pad">
+            <Notice title={$t('frameleaf_overview_growth_tomorrow')}>
+              {#snippet action()}
+                <Button onclick={countNow}>{$t('frameleaf_overview_count_now')}</Button>
+              {/snippet}
+              {$t('frameleaf_overview_growth_tomorrow_body')}
+            </Notice>
+          </div>
+        {/if}
       </Section>
     {/if}
-
-    <Section
-      title={$t('frameleaf_overview_library_title')}
-      description={report
-        ? $t('frameleaf_overview_library_description', { values: { count: report.summary.items } })
-        : ''}
-    >
-      {#snippet action()}
-        <a class="fl-control button" href={commandCenterUrl('analytics')}>{$t('frameleaf_overview_open_analytics')}</a>
-      {/snippet}
-      {#if reportLoading && !report}
-        <div class="pad" role="status" aria-busy="true">
-          <span class="sr-only">{$t('loading')}</span>
-          <Skeleton variant="block" height="10rem" />
-        </div>
-      {:else if report && hasGrowth}
-        <div class="chart">
-          <AnalyticsChart
-            compact
-            kind="line"
-            title={$t('frameleaf_overview_library_title')}
-            labels={report.series.map((row) => row.key)}
-            datasets={[{ label: $t('frameleaf_overview_items_label'), values: report.series.map((row) => row.items) }]}
-            unit=""
-          />
-        </div>
-      {:else}
-        <div class="pad">
-          <Notice title={$t('frameleaf_overview_growth_tomorrow')}>
-            {#snippet action()}
-              <Button onclick={countNow}>{$t('frameleaf_overview_count_now')}</Button>
-            {/snippet}
-            {$t('frameleaf_overview_growth_tomorrow_body')}
-          </Notice>
-        </div>
-      {/if}
-    </Section>
   {/if}
+  <!-- The list of pages is there whatever could not be read. -->
+  {@render pages?.(pageStatus)}
 </KitPage>
 
 <LibraryMoveResumeDialog bind:open={resuming} />

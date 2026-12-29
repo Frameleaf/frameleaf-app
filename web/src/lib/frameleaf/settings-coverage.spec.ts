@@ -1,7 +1,11 @@
+import { LookView } from '@frameleaf/sdk';
+import { parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { SETTINGS_AREAS } from './settings-areas';
+import { pageAt, SETTINGS_PAGES, settingsGroups, type SettingsPageId } from './look2-settings-pages';
+import { settingPage } from './setting-words';
+import { SETTINGS_AREAS, type SettingsAreaId } from './settings-areas';
 import { PREFERENCE_LEAF_COVERAGE, SETTINGS_LEAF_COVERAGE, type SettingsLeafCoverage } from './settings-coverage';
 import { SECRET_CONFIG_PATHS, SECTION_CONFIG_KEYS, SERVER_MANAGED_CONFIG_PATHS } from './system-config-draft';
 
@@ -101,10 +105,10 @@ const checkCoverage = (leaves: Map<string, Schema>, coverage: readonly SettingsL
   };
 };
 
-describe('settings coverage (FL-71)', () => {
-  const adminLeaves = leavesOf('AdminConfigDto');
-  const preferenceLeaves = leavesOf('UserPreferencesUpdateDto');
+const adminLeaves = leavesOf('AdminConfigDto');
+const preferenceLeaves = leavesOf('UserPreferencesUpdateDto');
 
+describe('settings coverage (FL-71)', () => {
   it('places every administrator setting on a page, exactly once, with its control still there', () => {
     expect(adminLeaves.size).toBeGreaterThan(200);
     expect(checkCoverage(adminLeaves, SETTINGS_LEAF_COVERAGE)).toEqual({
@@ -166,5 +170,208 @@ describe('settings coverage (FL-71)', () => {
         .map(([path, schema]) => [path, contractOf(schema)]),
     );
     await expect(JSON.stringify(contract, null, 2) + '\n').toMatchFileSnapshot('./settings-coverage.contract.snap');
+  });
+});
+
+/**
+ * FL-2492: the same settings in every look. The classic Settings, and Frameleaf 2.0's Everyday and Advanced views,
+ * draw the same pages through the same components, so a setting can only go missing in three ways: its page is not
+ * in 2.0's list, its control is drawn only in one look or view, or a style hides it. Each fails here. That every
+ * page then opens, and is found by search, in both views is rendered in `SettingsHost.look2.spec.ts`.
+ */
+describe('settings in Frameleaf 2.0', () => {
+  const everyArea = new Set<SettingsAreaId>(SETTINGS_AREAS.map(({ id }) => id));
+  const listed = (view: LookView) =>
+    new Set(settingsGroups(view, everyArea, true).flatMap(({ pages }) => pages.map(({ id }) => id)));
+  const everyday = listed(LookView.Everyday);
+  const advanced = listed(LookView.Advanced);
+  const kindOf = (path: string, rows: readonly SettingsLeafCoverage[]) =>
+    rows.find((row) => matches(row.pattern, path))!;
+  /** Values nobody edits have no control to lose. */
+  const EDITED = new Set(['control', 'credential', 'policy', 'resource-action']);
+  const settings = [
+    ...[...adminLeaves.keys()].map((path) => ['server', path, kindOf(path, SETTINGS_LEAF_COVERAGE)] as const),
+    ...[...preferenceLeaves.keys()].map(
+      (path) => ['preference', path, kindOf(path, PREFERENCE_LEAF_COVERAGE)] as const,
+    ),
+  ].filter(({ 2: row }) => EDITED.has(row.kind));
+
+  it('gives every page of the classic Settings a page in 2.0, and lists every page in Advanced', () => {
+    const lost = SETTINGS_AREAS.flatMap(({ id, sections, personal = [] }) =>
+      [undefined, ...sections, ...personal]
+        .filter((section) => !pageAt(id, section))
+        .map((section) => `${id}/${section ?? ''}`),
+    );
+    expect(lost).toEqual([]);
+
+    const all = SETTINGS_PAGES.map(({ id }) => id).filter((id) => id !== 'home');
+    expect(all.filter((id) => !advanced.has(id))).toEqual([]);
+    // Everyday is a shorter list of the same pages, never one with a page of its own.
+    expect([...everyday].filter((id) => !advanced.has(id))).toEqual([]);
+  });
+
+  it('shows each kind of account the areas it has today, and no others', () => {
+    // A child is a member here: the server says nothing more about them to Settings.
+    const own = new Set<SettingsAreaId>(['backup', 'care', 'sharing', 'preferences', 'privacy', 'notifications']);
+    for (const area of ['utilities', 'history'] as const) {
+      own.add(area);
+    }
+    const pages = (view: LookView) =>
+      settingsGroups(view, own, false).flatMap(({ pages }) => pages.map(({ id }) => id));
+    expect(pages(LookView.Everyday)).toEqual(['look', 'signIn', 'notifications', 'import', 'sharing']);
+    const inAdvanced: SettingsPageId[] = [
+      'look',
+      'signIn',
+      'notifications',
+      'history',
+      'import',
+      'care',
+      'automations',
+      'sharing',
+    ];
+    expect(pages(LookView.Advanced)).toEqual(inAdvanced);
+    // Nothing a member may open is left out of their Advanced list.
+    const theirs = SETTINGS_AREAS.filter(({ id }) => own.has(id)).flatMap(({ id, personal = [] }) =>
+      [undefined, ...personal].map((section) => pageAt(id, section)!.id),
+    );
+    expect([...new Set(theirs)].filter((id) => !inAdvanced.includes(id))).toEqual([]);
+  });
+
+  it('places every setting on a page of 2.0, in both views, as reviewed', async () => {
+    const lines: string[] = [];
+    const lost: string[] = [];
+    for (const [kind, path, row] of settings) {
+      const place = settingPage(kind, path);
+      const name = kind === 'server' ? path : `preferences.${path}`;
+      if (!place) {
+        // Set where it is used (the library's View menu, a dialog), not in Settings, in either look.
+        lines.push(`${name} | in ${row.file.split('/').at(-1)} | - | -`);
+        continue;
+      }
+      const page = pageAt(place.area, place.section);
+      if (!page || !advanced.has(page.id)) {
+        lost.push(name);
+        continue;
+      }
+      const classic = `${place.area}${place.section ? `/${place.section}` : ''}`;
+      lines.push(`${name} | ${classic} | ${page.id} | ${everyday.has(page.id) ? 'listed' : 'link and search'}`);
+    }
+    expect(lost).toEqual([]);
+    // Setting | its classic page | its 2.0 page, always listed in Advanced | how Everyday reaches that page
+    await expect(lines.sort().join('\n') + '\n').toMatchFileSnapshot('./settings-coverage.look2.snap');
+  });
+
+  const SETTINGS_SOURCES = [
+    'src/routes/(user)/user-settings/**/*.svelte',
+    'src/routes/admin/system-settings/**/*.svelte',
+    'src/lib/components/frameleaf/{settings,cloud,backup,access,jobs,computers,households,frames,analytics,album-cleanup}/**/*.svelte',
+    'src/lib/components/frameleaf/look2/{Settings,BackgroundWork,Tools}*.svelte',
+    'src/lib/components/frameleaf/{JobsManager,LibrariesManager,MemorySettings,AccountPreferencesEditor}.svelte',
+  ];
+
+  /**
+   * Every place in Settings that draws something for only one look or view, and how the other reaches what it holds.
+   * Add a line only after checking that no setting is lost; a branch that is gone must leave the list too.
+   */
+  const REVIEWED: Record<string, string> = {
+    'BackgroundWorkEveryday.svelte | list && !simple': 'the list has a heading of its own in 2.0',
+    'BackgroundWorkList.svelte | !everyday': 'Advanced draws the same tasks closer together',
+    'BackgroundWorkList.svelte | everyday || row.tasks.length === 0': 'Advanced lists the tasks of a feature instead',
+    'ComputersSection.svelte | look.isV2': "2.0 follows the app's view; the page's own switch is the classic one",
+    "ComputersSection.svelte | view === 'advanced' && !look.isAdvanced": 'the way back from ?view=advanced',
+    "ComputersSection.svelte | view === 'everyday' || look.isAdvanced": 'Advanced draws the everyday part as well',
+    "ComputersSection.svelte | view === 'everyday'":
+      'Advanced draws this part and its own; Everyday opens the rest from search, with ?view=advanced',
+    'FeatureSettings.svelte | shell':
+      'Tools and Sidebar places every page the classic switches hide (look-layout.spec)',
+    'JobsAdvancedList.svelte | !simple': 'the 2.0 page has a search of its own above the list',
+    'JobsManager.svelte | !look.isV2': "2.0 follows the app's view; the page's own switch is the classic one",
+    'JobsManager.svelte | look.isV2 && !selectedName': 'the 2.0 page draws the same tasks',
+    "JobsManager.svelte | view === 'advanced'": 'Everyday opens it from search, with ?view=advanced',
+    "JobsManager.svelte | view === 'everyday'": 'a summary of the tasks Advanced lists one by one',
+    "LockedEncryptionPage.svelte | view === 'advanced'": "a step of that page, not the app's view",
+    'Overview.svelte | !pages': 'Everyday lists the pages instead of what was checked; no setting is on it',
+    'PageHeading.svelte | !look.isV2': 'the way back stands below the title',
+    'PageHeading.svelte | look.isV2': 'the way back stands above the title',
+    'SettingsHost.svelte | !two': 'the classic sidebar, bar, titles and way back',
+    'SettingsHost.svelte | backToArea && !ownHeading && !two': 'the classic way back',
+    'SettingsHost.svelte | two': 'the 2.0 sidebar and titles',
+    'SettingsHost.svelte | two && !isHome && !ownHeading && (householdsPage || framesPage)': 'the 2.0 way back',
+    'SettingsHost.svelte | two && !isHome && !ownHeading && goesBack && (selected || pagePlace?.area !== area)':
+      'the 2.0 way back',
+    'SettingsHost.svelte | two && alsoHere.length > 0': "links to pages another area's classic page lists",
+    'SettingsHost.svelte | two && isHome && !isAdmin': "a member's list of pages; the classic Settings opens the first",
+    'SettingsNav.svelte | look.canCollapseRail': 'only Advanced can fold the sidebar away',
+    'SettingsPages.svelte | !look.isAdvanced': 'the link from Everyday to all settings',
+  };
+
+  it('draws nothing in only one look or view unless it was reviewed', () => {
+    const files = SETTINGS_SOURCES.flatMap((pattern) => globSync(pattern));
+    expect(files.length).toBeGreaterThan(100);
+    for (const { file } of [...SETTINGS_LEAF_COVERAGE, ...PREFERENCE_LEAF_COVERAGE]) {
+      if (/\/(settings|user-settings|system-settings|cloud|backup|access|jobs|computers)\//.test(file)) {
+        expect(!file.endsWith('.svelte') || files.includes(file), `${file} is searched`).toBe(true);
+      }
+    }
+    const found = new Set<string>();
+    const readsLook = new Set<string>();
+    for (const file of files) {
+      const text = source(file);
+      const name = file.split('/').at(-1)!;
+      if (/\blook\.(isV2|isAdvanced|view|shell|design)\b/.test(text)) {
+        readsLook.add(name);
+      }
+      const visit = (node: unknown) => {
+        if (Array.isArray(node)) {
+          for (const item of node) {
+            visit(item);
+          }
+        } else if (node && typeof node === 'object') {
+          const { type, test } = node as { type?: string; test?: { start: number; end: number } };
+          if (type === 'IfBlock' && test) {
+            const condition = text.slice(test.start, test.end).replaceAll(/\s+/g, ' ');
+            if (
+              /\blook\.(?!night)|\b(shell|two|simple|everyday)\b|!pages\b|\bview === '(everyday|advanced)'/.test(
+                condition,
+              )
+            ) {
+              found.add(`${name} | ${condition}`);
+            }
+          }
+          for (const [key, value] of Object.entries(node)) {
+            if (key !== 'parent') {
+              visit(value);
+            }
+          }
+        }
+      };
+      visit(parse(text, { modern: true }).fragment);
+    }
+    expect([...found].sort()).toEqual(Object.keys(REVIEWED).sort());
+    // A page that asks for the look in any other way (a variable, a class, a filter) is looked at here first.
+    expect([...readsLook].sort()).toEqual([
+      'Advanced.svelte',
+      'ComputersSection.svelte',
+      'FeatureSettings.svelte',
+      'JobsManager.svelte',
+      'PageHeading.svelte',
+      'SettingsHost.svelte',
+      'SettingsNav.svelte',
+      'SettingsPages.svelte',
+      'ToolsLayout.svelte',
+    ]);
+  });
+
+  it('hides nothing of a settings page by its styles', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/lib/frameleaf/look2-settings.css'), 'utf8').replaceAll(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const hidden = [...css.matchAll(/([^{};]+)\{[^{}]*(?:display:\s*none|visibility:\s*hidden)/g)].map(([, selector]) =>
+      selector.trim(),
+    );
+    // The bar that held the search and the "Viewing" choice, which have places of their own, and a line above
+    // a title that leads nowhere.
+    expect(hidden).toEqual(['.cc-context-bar', '.cc-overline:not(:has(button, a))']);
   });
 });

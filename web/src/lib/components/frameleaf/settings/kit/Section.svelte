@@ -3,6 +3,7 @@
    * One titled group of a page. `action` is the one thing to do about the whole group, at the end of
    * its heading; a group that is only a heading and an action (a "Turn off…" card) has no children.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import type { Snippet } from 'svelte';
 
   let {
@@ -26,7 +27,7 @@
 <section class="kit-section fl-continuous-corners" {id} aria-labelledby="{headingId}-title">
   <div class="heading">
     <div>
-      <h2 id="{headingId}-title">{title}</h2>
+      <h2 id="{headingId}-title">{$headingName(title)}</h2>
       {#if description}<p>{description}</p>{/if}
     </div>
     {#if action}<div class="action">{@render action()}</div>{/if}

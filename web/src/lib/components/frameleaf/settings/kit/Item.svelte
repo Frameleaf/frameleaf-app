@@ -5,6 +5,7 @@
    * that is not in use; `quiet` does the same for a row that is only for reference. `media` takes
    * the tile's place when the row is a person or a picture.
    */
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import Pill, { type KitTone } from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import { Icon } from '@frameleaf/ui';
   import type { Snippet } from 'svelte';
@@ -15,6 +16,7 @@
     quiet = false,
     off = false,
     name,
+    feature = false,
     tag,
     detail,
     tone = 'off',
@@ -29,6 +31,8 @@
     quiet?: boolean;
     off?: boolean;
     name: string;
+    /** The name is a feature's or a page's, so 2.0 writes it with capitals. */
+    feature?: boolean;
     /** A small tag after the name, such as "Supporter". */
     tag?: Snippet;
     detail?: string;
@@ -52,7 +56,7 @@
   {/if}
   <div class="name">
     <strong
-      >{name}{#if tag}<span class="tag">{@render tag()}</span>{/if}</strong
+      >{feature ? $headingName(name) : name}{#if tag}<span class="tag">{@render tag()}</span>{/if}</strong
     >
     {#if detail}<span>{detail}</span>{/if}
   </div>
