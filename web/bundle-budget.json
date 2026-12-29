@@ -23,7 +23,7 @@
     "/(user)/memory/[[photos=photos]]/[[assetId=id]]": 669156,
     "/(user)/partners/[userId]/[[photos=photos]]/[[assetId=id]]": 669183,
     "/(user)/people": 713828,
-    "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 989616,
+    "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 1010373,
     "/(user)/people/family-tree": 662434,
     "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
@@ -107,7 +107,7 @@
     "/photography/invoice/[token]": 489952,
     "/photography/pay/[slug]": 489686,
     "/photography/sign/[token]": 490464,
-    "/studio/[id]": 497331,
+    "/studio/[id]": 507516,
     "messages/automations": 16734,
     "messages/boards": 5449,
     "messages/clients": 30324,
@@ -1190,6 +1190,18 @@
         "/photography/invoice/[token]": 9346,
         "/photography/pay/[slug]": 9378,
         "/photography/sign/[token]": 9280
+      }
+    },
+    {
+      "date": "2026-12-29",
+      "reason": "FL-2484: the 2.0 search box, results heading, All Filters and the save dialog load on demand; what remains is the filter panel counting only its open sections, and the search entry's switch between the looks",
+      "raised": 2,
+      "bytes": 30942,
+      "added": 0,
+      "removed": 0,
+      "routes": {
+        "/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]": 20757,
+        "/studio/[id]": 10185
       }
     }
   ]
