@@ -462,6 +462,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
               <ToolPanel
                 tool={shown}
                 clip={clip}
+                other={picked.length === 1 ? other : null}
                 fps={fps}
                 poster={clip?.mediaId ? posters.get(clip.mediaId) : undefined}
                 join={join}
@@ -598,6 +599,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
             </button>
           </div>
           <div className="fl-story-voice" role="group" aria-label={text('storyVoice')}>
+            <span aria-hidden="true">{text('storyVoice')}</span>
             <MicRecordControl />
           </div>
         </div>

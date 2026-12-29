@@ -2,7 +2,7 @@
  * What each storyboard tool opens (FL-2495). Trim, Speed and Music are drawn here; everything else is
  * the editor's own panel, so a control works and saves the same in both views.
  */
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Music, Plus, Scissors, Undo2 } from 'lucide-react'
 import { CanvasPanel } from '@/features/editor/components/properties-sidebar/canvas-panel'
@@ -13,21 +13,27 @@ import { TransitionPanel } from '@/features/editor/components/properties-sidebar
 import { TransitionsPanel } from '@/features/editor/components/transitions-panel'
 import { VoiceMusicPanel } from '@/features/editor/components/properties-sidebar/voice-music-panel'
 import { ClipPanel } from '@/features/editor/components/properties-sidebar/clip-panel'
+import { TextAnimationSection, TextContentSection, TextStyleSection } from '@/features/editor/components/properties-sidebar/clip-panel/text-section'
 import { SpeedRampSection } from '@/features/editor/components/properties-sidebar/clip-panel/speed-ramp-section'
 import { SubjectCutoutSection } from '@/features/editor/components/properties-sidebar/clip-panel/subject-cutout-section'
 import { VideoSection } from '@/features/editor/components/properties-sidebar/clip-panel/video-section'
+import { EffectThumbnail } from '@/features/editor/deps/effects-contract'
 import { useMediaLibraryStore, MediaLibrary } from '@/features/editor/deps/media-library'
 import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
+import { useProjectStore } from '@/features/projects/stores/project-store'
 import { reverseItems } from '@/features/timeline/stores/actions/item-actions'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
+import { DEFAULT_PROJECT_FPS, DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import type { TimelineItem, VideoItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { addMusic } from './story-add'
 import { clampStoryTrim, setStorySpeed, trimStoryClip } from './story-edit'
+import { LOOKS, lookOf, setLook } from './story-look'
 import { reportStory } from './story-report'
 import { clockText, secondsText, useStoryText, type StoryTool } from './story-store'
+import { isCaption } from './story-view'
 import { toast } from 'sonner'
 
 const Transcript = lazy(() =>
@@ -228,6 +234,51 @@ function SpeedPanel({ clip, fps }: { clip: VideoItem; fps: number }) {
   )
 }
 
+/** Ready-made looks first; every other effect and what it is set to is below them. */
+function LookPanel({ clip }: { clip: TimelineItem }) {
+  const text = useStoryText()
+  const [hovered, setHovered] = useState<string | null>(null)
+  const now = lookOf(clip)?.id ?? null
+  return (
+    <>
+      <div className="fl-story-looks" role="group" aria-label={text('storyLook')}>
+        {[{ id: null, label: 'storyLookOriginal' as const, effects: NO_EFFECTS }, ...LOOKS].map(({ id, label, effects }) => (
+          <button
+            key={id ?? 'none'}
+            type="button"
+            aria-pressed={now === id}
+            onClick={() => setLook(clip.id, id)}
+            onMouseEnter={() => setHovered(id)}
+            onMouseLeave={() => setHovered(null)}
+          >
+            <EffectThumbnail effects={effects} active={id !== null && hovered === id} />
+            <span>{text(label)}</span>
+          </button>
+        ))}
+      </div>
+      <Inspector tab="effects" />
+    </>
+  )
+}
+const NO_EFFECTS: (typeof LOOKS)[number]['effects'] = []
+
+/** The words, then how they look, then how they move. Where they are is changed in the preview. */
+function TitlePanel({ title }: { title: TimelineItem }) {
+  const metadata = useProjectStore((state) => state.currentProject?.metadata)
+  const items = useMemo(() => [title], [title])
+  const canvas = useMemo(
+    () => ({ width: metadata?.width ?? DEFAULT_PROJECT_WIDTH, height: metadata?.height ?? DEFAULT_PROJECT_HEIGHT, fps: metadata?.fps ?? DEFAULT_PROJECT_FPS }),
+    [metadata?.width, metadata?.height, metadata?.fps],
+  )
+  return (
+    <div className="fl-story-words">
+      <TextContentSection items={items} canvas={canvas} />
+      <TextStyleSection items={items} canvas={canvas} />
+      <TextAnimationSection items={items} canvas={canvas} />
+    </div>
+  )
+}
+
 export function MusicPanel({ onDone }: { onDone: () => void }) {
   const text = useStoryText()
   const media = useMediaLibraryStore((state) => state.mediaItems)
@@ -316,7 +367,6 @@ function AddPanel({ onAdd }: { onAdd: (mediaIds: string[]) => Promise<void> }) {
 }
 
 const TAB: Partial<Record<StoryTool, 'video' | 'audio' | 'effects' | 'motion'>> = {
-  look: 'effects',
   steady: 'motion',
   movement: 'motion',
   sound: 'audio',
@@ -339,6 +389,7 @@ function Inspector({ tab, tabs }: { tab?: 'video' | 'audio' | 'effects' | 'motio
 export function ToolPanel({
   tool,
   clip,
+  other,
   fps,
   poster,
   join,
@@ -349,6 +400,8 @@ export function ToolPanel({
 }: {
   tool: StoryTool
   clip: TimelineItem | null
+  /** What is chosen off the row: a title, an overlay or a sound. */
+  other: TimelineItem | null
   fps: number
   poster?: string
   join: Transition | null
@@ -381,8 +434,12 @@ export function ToolPanel({
     case 'transition': {
       return join ? <TransitionPanel /> : <TransitionsPanel />
     }
+    case 'look': {
+      return clip && <LookPanel clip={clip} />
+    }
     case 'title':
     case 'item': {
+      if (other?.type === 'text' && !isCaption(other)) return <TitlePanel title={other} />
       return <Inspector tabs tab="video" />
     }
     case 'add': {

@@ -198,6 +198,10 @@ saving, shortcuts, dialogs and the render queue around them stay mounted. The mo
 engine's own layout is unchanged, and `adapters/web/src/shims/studio-layout.tsx` replaces it in Frameleaf's
 build: the storyboard in Everyday of the 2.0 look, null everywhere else.
 
+Patch 0236 (FL-2495) hides the preview's title overlay completely once the canvas draws the titles again. The
+box only had `visibility: hidden`, which the tracks inside it override, so a title could stay on screen after it
+had ended. Drawing and the render worker are unchanged.
+
 Patch 0233 (FL-2117, FL-2118) puts right what the editor showed. The Captions workspace opens a Captions panel
 (make captions, their lines, jump to one) instead of the Transcript, and the Audio workspace opens the mixer and
 the Voice and music panel. While the host says its Restore panel is open (`restoreOpen` in the context) Restore is

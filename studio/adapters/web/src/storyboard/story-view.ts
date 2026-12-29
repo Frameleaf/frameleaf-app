@@ -19,7 +19,7 @@ export interface StoryView {
   joins: Map<string, Transition>
 }
 
-const isCaption = (item: TimelineItem) =>
+export const isCaption = (item: TimelineItem) =>
   item.type === 'subtitle' || (item.type === 'text' && (item.textRole === 'caption' || !!item.captionSource))
 
 export function storyView({

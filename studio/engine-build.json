@@ -1074,7 +1074,12 @@
       "path": "patches/0235-other-layout.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "1f750f4d1c2ea114eae0e05f9f27aa6ae885d822d69d045eb8b93d6cafc12be0"
+    },
+    {
+      "path": "patches/0236-hidden-title-overlay.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "de2474553de0ef1d007aea11df5ad83a1bbec6afd3d29cf5e9b0e905f153150b"
     }
   ],
-  "sourceSha256": "6b47d714de6bd4a01aa40d351584fd9ec1607ff26c02165341904d1704cc2e9b"
+  "sourceSha256": "e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11"
 }

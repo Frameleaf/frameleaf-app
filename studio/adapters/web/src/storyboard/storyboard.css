@@ -327,6 +327,32 @@ body:has(.fl-story) {
 .fl-story-speeds [aria-pressed='true'] {
   box-shadow: inset 0 0 0 2px var(--primary);
 }
+.fl-story-looks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 16px;
+  gap: 8px;
+}
+.fl-story-looks button {
+  display: grid;
+  padding: 4px 4px 8px;
+  gap: 6px;
+  border-radius: 14px;
+  background: var(--background);
+  font-size: 13px;
+}
+.fl-story-looks canvas {
+  width: 100%;
+  border-radius: 10px;
+  aspect-ratio: 16 / 9;
+}
+.fl-story-looks [aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.fl-story-words {
+  display: grid;
+  gap: 16px;
+}
 .fl-story-songs {
   display: grid;
   margin: 0;

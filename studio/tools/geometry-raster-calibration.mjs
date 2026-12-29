@@ -381,7 +381,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             'e9b3d5f9eaad735a5034cb29eb4b6c3013a8ffd96f2456ad5e6156a04a1b1d79' ||
           // FL-2495 a hook for another arrangement of the editor's panels only; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '6b47d714de6bd4a01aa40d351584fd9ec1607ff26c02165341904d1704cc2e9b')),
+            '6b47d714de6bd4a01aa40d351584fd9ec1607ff26c02165341904d1704cc2e9b' ||
+          // FL-2495 hides the preview's title overlay completely; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'e03c99419a196e5b7bc2c0c73ffd1eb1b90ffb1fe6d6307305fdb4c6abcefb11')),
     'SOURCE_BROWSER',
   )
   check(

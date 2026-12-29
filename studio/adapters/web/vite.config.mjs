@@ -139,6 +139,7 @@ const useAdapterWorkspace = () => ({
 const upstreamSuites = [
   'engine/src/test/voice-music-mix.test.tsx',
   'engine/src/features/export/utils/canvas-audio.test.ts',
+  'engine/src/features/preview/components/dom-text-scrub-overlay.test.tsx',
   'engine/src/runtime/composition-runtime/utils/preview-track-stage.test.ts',
   'engine/src/features/settings/components/hotkey-editor-search.test.ts',
   'engine/src/features/timeline/stores/actions/edit/trim-to-playhead.test.ts',
