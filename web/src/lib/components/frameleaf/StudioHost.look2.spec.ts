@@ -11,10 +11,15 @@ import {
   type StudioHostContext,
   type StudioHostServices,
 } from '$lib/frameleaf/studio/host-contract';
-import ViewSwitch from './look2/ViewSwitch.svelte';
 import StudioHost from './StudioHost.svelte';
+import ViewSwitch from './look2/ViewSwitch.svelte';
 
-const view = vi.hoisted(() => ({ isV2: true, isAdvanced: false, shell: undefined as object | undefined, set: vi.fn() }));
+const view = vi.hoisted(() => ({
+  isV2: true,
+  isAdvanced: false,
+  shell: undefined as object | undefined,
+  set: vi.fn(),
+}));
 vi.mock('$lib/frameleaf/look.svelte', () => ({ look: view }));
 
 let phone = false;

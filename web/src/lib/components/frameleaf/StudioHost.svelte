@@ -1382,23 +1382,16 @@
           <Icon icon={blocked === 'narrow' ? mdiTabletCellphone : mdiAlertCircleOutline} size={ICON_SIZE.hero} />
         </span>
         <h2>
-          {$t(
-            blocked === 'load' ? 'frameleaf_studio_load_failed_title' : 'frameleaf_studio_small_screen_title',
-          )}
+          {$t(blocked === 'load' ? 'frameleaf_studio_load_failed_title' : 'frameleaf_studio_small_screen_title')}
         </h2>
         <p>
-          {$t(
-            blocked === 'load' ? 'frameleaf_studio_load_failed_body' : 'frameleaf_studio_small_screen_body',
-          )}
+          {$t(blocked === 'load' ? 'frameleaf_studio_load_failed_body' : 'frameleaf_studio_small_screen_body')}
         </p>
         <div class="fl-studio-state-actions">
           {#if blocked === 'load' && onReload}
             <Button variant="primary" onclick={onReload}>{$t('frameleaf_studio_retry')}</Button>
           {/if}
-          <Button
-            variant={blocked === 'load' && onReload ? 'quiet' : 'primary'}
-            onclick={onBack}
-          >
+          <Button variant={blocked === 'load' && onReload ? 'quiet' : 'primary'} onclick={onBack}>
             <Icon icon={mdiArrowLeft} size={ICON_SIZE.md} />
             {$t('frameleaf_studio_state_back_to_projects')}
           </Button>

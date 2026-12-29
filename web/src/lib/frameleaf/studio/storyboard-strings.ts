@@ -108,9 +108,7 @@ const ON_PHONE = {
   storyLocked: 'frameleaf_story_locked_phone',
   storyUnsynchronized: 'frameleaf_story_unsynchronized_phone',
 } as const satisfies Partial<Record<StoryboardString, string>>;
-type HostKey =
-  | (typeof STORYBOARD_STRINGS)[StoryboardString]['host']
-  | (typeof ON_PHONE)[keyof typeof ON_PHONE];
+type HostKey = (typeof STORYBOARD_STRINGS)[StoryboardString]['host'] | (typeof ON_PHONE)[keyof typeof ON_PHONE];
 type Translate = (key: HostKey, options?: { values?: Record<string, string> }) => string;
 
 /** The host's translation of every storyboard string, with run-time markers left in place. */
