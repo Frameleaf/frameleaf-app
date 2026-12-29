@@ -17,7 +17,7 @@ const DIRECT_UPLOAD_PATH = /^\/(?:api\/)?assets\/uploads\/[^/]+\/direct\/?(?:[?#
 const REDACT_ALL_QUERY_PATHS =
   /^\/(?:api\/)?(?:link|admin\/license|license|users\/me\/license|mcp\/preview|connect)(?:[/?#]|$)/i;
 const SKIP_BODY_LOG_PATHS =
-  /^\/(?:api\/)?(?:connect(?:\/.*)?|mcp(?:\/assistant)?|admin\/(?:cloud\/backup\/(?:check|setup|escrow|key(?:\/.*)?)|buddy-backup\/key(?:\/.*)?|config\/credentials\/[^/]+))\/?$/i;
+  /^\/(?:api\/)?(?:connect(?:\/.*)?|mcp(?:\/assistant)?|admin\/(?:cloud\/backup\/(?:check|setup|escrow|key(?:\/.*)?)|buddy-backup\/key(?:\/.*)?|config\/credentials\/[^/]+)|assets\/[^/]+\/note)\/?$/i;
 
 const PATH_TOKEN_PATTERNS = [
   /^(\/(?:api\/)?connect\/renditions\/)[^/?#]+/i,

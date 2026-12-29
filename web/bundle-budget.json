@@ -43,7 +43,7 @@
     "/(user)/shared-links/(list)": 706496,
     "/(user)/shared-links/(list)/[id]/edit": 706962,
     "/(user)/sharing": 749047,
-    "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 885773,
+    "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 903540,
     "/(user)/sharing/sharedlinks": 669158,
     "/(user)/studio": 806715,
     "/(user)/studio/projects": 702988,
@@ -1323,6 +1323,17 @@
       "removed": 0,
       "routes": {
         "messages/core": 5176
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 17767,
+      "date": "2026-12-29",
+      "raised": 1,
+      "reason": "FL-2490: the shared code this page loads up front has the two calls for the private note and the words for a merge its Locked note stops; the note itself loads with Work's Info, and the page had no room left",
+      "removed": 0,
+      "routes": {
+        "/(user)/sharing/[spaceId=id]/[[photos=photos]]/[[assetId=id]]": 17767
       }
     }
   ]

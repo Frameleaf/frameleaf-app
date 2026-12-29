@@ -1870,6 +1870,10 @@ const studioExportMatchesOwnerRules = (assetAlias: string) => sql<boolean>`exist
 export const hiddenByOwnerRules = (assetAlias = 'asset') =>
   sql<boolean>`(${matchesOwnerRules(sql.ref(`${assetAlias}.id`), sql.ref(`${assetAlias}.ownerId`))} or ${studioExportMatchesOwnerRules(assetAlias)})`;
 
+/** FL-2490: Locked itself, or hidden by its owner's Locked rules; the same for a session and for a background job. */
+export const needsPin = (assetAlias = 'asset') =>
+  sql<boolean>`(${isLocked(assetAlias)} or ${hiddenByOwnerRules(assetAlias)})`;
+
 export const hiddenFromOthers = (viewerId: string | null | undefined, assetAlias = 'asset') =>
   viewerId
     ? sql<boolean>`(${sql.ref(`${assetAlias}.ownerId`)} != ${asUuid(viewerId)} and ${hiddenByOwnerRules(assetAlias)})`

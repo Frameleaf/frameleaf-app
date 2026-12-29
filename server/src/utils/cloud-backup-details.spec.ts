@@ -108,6 +108,17 @@ describe('putting details back (FL-164)', () => {
     expect(detailChanges(backup, backup, 'replace')).toEqual({});
   });
 
+  it('brings the private note back, and never takes one away for a backup without it (FL-2490)', () => {
+    const own = { ...EMPTY_DETAILS, note: 'Print this' };
+    const noted = { ...EMPTY_DETAILS, note: 'Ask Nora' };
+    expect(detailChanges(EMPTY_DETAILS, noted, 'fill')).toEqual({ note: 'Ask Nora' });
+    expect(detailChanges(own, noted, 'fill')).toEqual({});
+    expect(detailChanges(own, noted, 'replace')).toEqual({ note: 'Ask Nora' });
+    const locked = { ...noted, visibility: 'locked' as const };
+    expect(detailChanges(EMPTY_DETAILS, locked, 'fill')).toEqual({ note: 'Ask Nora', noteLocked: true });
+    expect(detailChanges(own, EMPTY_DETAILS, 'replace')).toEqual({});
+  });
+
   it('leaves the hidden half of a Live Photo hidden', () => {
     expect(
       detailChanges({ ...backup, visibility: 'hidden' }, { ...backup, visibility: 'timeline' }, 'replace'),
