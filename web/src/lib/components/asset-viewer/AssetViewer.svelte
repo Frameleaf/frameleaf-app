@@ -82,7 +82,7 @@
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
-  import { keepHiddenByRules } from '$lib/frameleaf/may-leave';
+  import { askHiddenByRules } from '$lib/frameleaf/may-leave';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -444,13 +444,14 @@
 
   const reloadPartnerItem = async () => {
     try {
-      handleAssetUpdate(await getAssetInfo({ id: asset.id }));
+      handleAssetUpdate(await getAssetInfo({ id: asset.id }), true);
     } catch (error) {
       handleError(error, $t('frameleaf_le_unlock_failed'));
     }
   };
 
-  const handleAssetUpdate = (updated: AssetResponseDto) => {
+  /** `complete`: read by itself, so it says whether a Locked rule hides the photo. */
+  const handleAssetUpdate = (updated: AssetResponseDto, complete = false) => {
     if (asset.id !== updated.id) {
       return;
     }
@@ -462,9 +463,14 @@
       }
       return;
     }
-    const current = keepHiddenByRules(asset, updated);
-    cursor = { ...cursor, current };
-    notifyAssetUpdate?.(current);
+    if (asset.hiddenByRules && !complete) {
+      void askHiddenByRules(updated, () => getAssetInfo({ ...authManager.params, id: updated.id })).then((current) =>
+        handleAssetUpdate(current, true),
+      );
+      return;
+    }
+    cursor = { ...cursor, current: updated };
+    notifyAssetUpdate?.(updated);
   };
 
   const onAssetHdrReady = async (id: string) => {
@@ -473,7 +479,7 @@
     }
     const updated = await getAssetInfo({ ...authManager.params, id }).catch(() => undefined);
     if (updated) {
-      handleAssetUpdate(updated);
+      handleAssetUpdate(updated, true);
     }
   };
 
@@ -2055,8 +2061,8 @@
 
 <CommandPaletteDefaultProvider name={$t('assets')} actions={viewerPaletteActions} />
 <OnEvents
-  onAssetUpdate={handleAssetUpdate}
-  onAssetRemoteUpdate={handleAssetUpdate}
+  onAssetUpdate={(updated) => handleAssetUpdate(updated)}
+  onAssetRemoteUpdate={(updated) => handleAssetUpdate(updated)}
   {onAssetHdrReady}
   onAssetsUndoArchive={handleUndoArchiveRestore}
   {onAssetsDelete}
@@ -2437,7 +2443,12 @@
       </header>
       <div class="fl-viewer-info-body" bind:this={infoBody}>
         {#if openPanel === 'info'}
-          <DetailPanel {asset} currentAlbum={album} onAssetUpdate={handleAssetUpdate} {onAssetSuppressed} />
+          <DetailPanel
+            {asset}
+            currentAlbum={album}
+            onAssetUpdate={(updated) => handleAssetUpdate(updated)}
+            {onAssetSuppressed}
+          />
         {:else}
           <ViewerSharingPanel
             {asset}

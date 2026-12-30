@@ -86,7 +86,8 @@ export const announceSessionUnlocked = async () => {
   markLocksRevealed();
 };
 
-const askForPin = async (work: () => Promise<unknown>): Promise<boolean> => {
+/** Asks for the PIN and then runs `work`, for something the server refused without it. False when the person cancels. */
+export const askForPin = async (work: () => Promise<unknown>): Promise<boolean> => {
   const { default: LockedUnlockModal } = await import('$lib/components/frameleaf/LockedUnlockModal.svelte');
   if (!(await modalManager.show(LockedUnlockModal, {}))) {
     return false;

@@ -589,8 +589,15 @@ function assetViewerSuite() {
     const onAssetUpdate = vi.fn();
     authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: false } }));
     renderWithTooltips(AssetViewer, { cursor: { current: asset }, showNavigation: false, onAssetUpdate });
-    eventManager.emit('AssetUpdate', { ...rest, isFavorite: !asset.isFavorite });
-    await waitFor(() => expect(onAssetUpdate).toHaveBeenCalledWith(expect.objectContaining({ hiddenByRules: true })));
+    const renamed = { ...rest, isFavorite: !asset.isFavorite };
+    vi.mocked(getAssetInfo).mockRejectedValueOnce(new Error('offline'));
+    eventManager.emit('AssetUpdate', renamed);
+    await waitFor(() => expect(onAssetUpdate).toHaveBeenLastCalledWith({ ...renamed, hiddenByRules: true }));
+
+    // read again, the photo itself says that no rule hides it any more
+    vi.mocked(getAssetInfo).mockResolvedValueOnce(renamed);
+    eventManager.emit('AssetUpdate', renamed);
+    await waitFor(() => expect(onAssetUpdate).toHaveBeenLastCalledWith(renamed));
   });
 
   it('loads the owner photo current develop revision before selecting its viewer URL', async () => {

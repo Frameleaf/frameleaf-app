@@ -54,4 +54,20 @@ describe('PrintsOrderPrints', () => {
     expect(items.map(({ assetId }) => assetId)).toEqual([own.id, plainCopy.id]);
     expect(screen.getByText(/This is a partner’s Locked photo\./)).toBeInTheDocument();
   });
+
+  it('shows no old price once only a partner’s Locked copy is left (FL-2513)', async () => {
+    const photo = { type: AssetTypeEnum.Image, width: 6000, height: 4000, visibility: AssetVisibility.Locked };
+    const own = assetFactory.build(photo);
+    const copy = assetFactory.build({ ...photo, origin: { rootOwnerId: 'partner', rootOwnerName: 'Jamie' } });
+    sdkMock.getAssetInfo.mockImplementation(({ id }) => Promise.resolve([own, copy].find((asset) => asset.id === id)!));
+    vi.mocked(printsApi.quote).mockResolvedValue({
+      lines: [{ title: '10 × 15 cm print', quality: 'good', available: true, unitPrice: 4900, lineTotal: 4900 }],
+    } as never);
+    const props = { catalogue, go: vi.fn(), say: vi.fn() };
+    const step = { view: 'order' as const, step: 'product' as const };
+    const view = render(PrintsOrderPrints, { ...props, route: { ...step, photos: `${own.id},${copy.id}` } });
+    await waitFor(() => expect(view.container).toHaveTextContent('$49.00'));
+    await view.rerender({ ...props, route: { ...step, photos: copy.id } });
+    await waitFor(() => expect(view.container).not.toHaveTextContent('$49.00'));
+  });
 });

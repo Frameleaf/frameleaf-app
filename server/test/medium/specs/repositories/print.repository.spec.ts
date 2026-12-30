@@ -6,6 +6,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type PrintOrderPatch, PrintRepository } from 'src/repositories/print.repository.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { newMediumService } from 'test/medium.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
@@ -146,5 +147,33 @@ describe(PrintRepository.name, () => {
 
     await expect(chosen({})).resolves.toEqual([plain]);
     await expect(chosen({ revealLockedOwnerId: user.id })).resolves.toEqual([plain, locked].toSorted());
+  });
+
+  it('lays out a photo the owner’s Locked rules hide after the PIN, and not before (FL-2513)', async () => {
+    const sut = new PrintRepository(db);
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user } = await ctx.newUser();
+    const { asset } = await ctx.newAsset({ ownerId: user.id });
+    const { person } = await ctx.newPerson({ ownerId: user.id });
+    await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+    const rules = { privacy: { suppression: { personIds: [person.personGroupId] } } };
+    await sql`INSERT INTO user_metadata ("userId", key, value)
+      VALUES (${user.id}::uuid, 'preferences', ${JSON.stringify(rules)}::jsonb)`.execute(db);
+    const chosen = (options: HiddenContentQueryOptions) =>
+      sut.getLayoutCandidates({ assetIds: [asset.id] }, { othersRulesViewerId: user.id, ...options });
+
+    const hiddenContent = { ...emptyHiddenContentFilter(user.id), personIds: [person.personGroupId] };
+    await expect(chosen({ hiddenContent })).resolves.toEqual([]);
+    await expect(chosen({ revealLockedOwnerId: user.id })).resolves.toMatchObject([{ id: asset.id }]);
+  });
+
+  it('knows a Locked album', async () => {
+    const sut = new PrintRepository(db);
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user } = await ctx.newUser();
+    const { album } = await ctx.newAlbum({ ownerId: user.id });
+    await expect(sut.isAlbumLocked(album.id)).resolves.toBe(false);
+    await sql`UPDATE album SET "isLocked" = true WHERE id = ${album.id}::uuid`.execute(db);
+    await expect(sut.isAlbumLocked(album.id)).resolves.toBe(true);
   });
 });

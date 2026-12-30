@@ -151,7 +151,7 @@
   });
 
   function addProject(project: PrintProject, quantity: number) {
-    basket.add([{ projectId: project.id, productId: project.productId, quantity, name: project.title }]);
+    basket.add([{ projectId: project.id, productId: project.productId, quantity }]);
     say($t('frameleaf_prints_added_to_basket'));
     go({ view: 'basket' });
   }

@@ -24520,6 +24520,8 @@ export type PrintOrderResponseDto = {
   items: PrintOrderItemDto[];
   /** The order number people see */
   number: string;
+  /** `pending`, `paid`, `declined` or `failed` */
+  payment?: string;
   pickupCode?: string | null;
   pickupStore?: PrintPickupStoreDto | null;
   problem: PrintOrderNoteDto | null;
@@ -24680,6 +24682,7 @@ export type PrintProjectResponseDto = {
   price: number;
   /** The book or calendar size */
   productId: string;
+  /** 0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved */
   revision: number;
   /** Where it started */
   source: {

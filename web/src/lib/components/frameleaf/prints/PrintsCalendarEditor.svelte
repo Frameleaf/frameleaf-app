@@ -9,7 +9,8 @@
   import PrintsMonthPage from '$lib/components/frameleaf/prints/PrintsMonthPage.svelte';
   import PrintsPhotoPicker from '$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte';
   import PrintsSaveConflict from '$lib/components/frameleaf/prints/PrintsSaveConflict.svelte';
-  import { printsApi, type CalendarDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { type CalendarDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { openDraft, pinAsker, saveDraft } from '$lib/frameleaf/prints/draft';
   import { swapMonthPhoto } from '$lib/frameleaf/prints/editors';
   import { guardUnsavedDraft } from '$lib/frameleaf/prints/leave-guard';
   import type { PrintPhoto } from '$lib/frameleaf/prints/photos';
@@ -58,6 +59,7 @@
   let status = $state<AutosaveStatus>('idle');
   let resolving = $state(false);
   let autosave: ProjectAutosave | undefined;
+  const askPin = pinAsker(async () => autosave?.retry());
 
   const names = $derived(monthNames($locale));
   const selected = $derived(Math.max(0, Math.min(11, Number(route.month || 1) - 1 || 0)));
@@ -88,12 +90,12 @@
     loading = true;
     failed = false;
     try {
-      const next = await printsApi.project(projectId);
+      const next = await openDraft(projectId);
       autosave?.dispose();
       autosave = new ProjectAutosave({
         revision: next.revision,
-        save: (body) => printsApi.saveProject(projectId, body),
-        load: () => printsApi.project(projectId),
+        save: (body) => saveDraft(projectId, body, askPin),
+        load: () => openDraft(projectId, askPin),
         onSaved: (saved) => (project = saved),
         onStatus: (value) => (status = value),
       });

@@ -1,0 +1,405 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.test.tsx b/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.test.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.test.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.test.tsx
+@@ -1,8 +1,14 @@
+ import type { ReactNode } from 'react'
+-import { render, screen } from '@testing-library/react'
++import { act, fireEvent, render, screen } from '@testing-library/react'
+ import { describe, expect, it, vi } from 'vite-plus/test'
+ 
+ import { CAPTION_STYLE_PRESETS } from '@/shared/typography/caption-style-presets'
++import { OFFERED_FONTS } from '@/shared/typography/font-catalog'
++import { setProjectFonts } from '@/shared/typography/project-fonts'
++import {
++  TEXT_STYLE_PRESETS,
++  buildTextStylePresetTemplate,
++} from '@/shared/typography/text-style-presets'
+ import type { TextItem } from '@/types/timeline'
+ 
+ import { CaptionStyleControls } from './caption-style-controls'
+@@ -43,9 +49,7 @@
+ 
+ describe('CaptionStyleControls selected styling', () => {
+   it('uses neutral selected styling for the active preset and enabled background', () => {
+-    render(
+-      <CaptionStyleControls items={[netflixCaption]} canvasWidth={1920} canvasHeight={1080} />,
+-    )
++    render(<CaptionStyleControls items={[netflixCaption]} canvasWidth={1920} canvasHeight={1080} />)
+ 
+     for (const control of [
+       screen.getByRole('button', { name: 'Netflix' }),
+@@ -56,3 +60,47 @@
+     }
+   })
+ })
++
++describe('caption fonts nobody serves (FL-2511)', () => {
++  const served = new Set(OFFERED_FONTS.map((font) => font.value))
++
++  it('gives every caption and title style a served family', () => {
++    const canvas = { width: 1920, height: 1080, fps: 30 }
++    const titles = TEXT_STYLE_PRESETS.map((preset) =>
++      JSON.stringify(buildTextStylePresetTemplate(preset.id, canvas)),
++    )
++    const families = [...JSON.stringify(CAPTION_STYLE_PRESETS).matchAll(/"fontFamily":"([^"]+)"/g)]
++      .concat(titles.flatMap((title) => [...title.matchAll(/"fontFamily":"([^"]+)"/g)]))
++      .map((match) => match[1]!)
++    expect(families.length).toBeGreaterThanOrEqual(CAPTION_STYLE_PRESETS.length + titles.length)
++    expect(families.filter((family) => !served.has(family))).toEqual([])
++  })
++
++  it('says so for an older caption, and choosing the style again repairs it', () => {
++    const youtube = CAPTION_STYLE_PRESETS.find((preset) => preset.id === 'youtube')!
++    const old: TextItem = { ...netflixCaption, ...youtube.patch, fontFamily: 'Roboto' }
++    const onApplyPatch = vi.fn()
++    const controls = (items: TextItem[]) => (
++      <CaptionStyleControls
++        items={items}
++        canvasWidth={1920}
++        canvasHeight={1080}
++        onApplyPatch={onApplyPatch}
++      />
++    )
++    const note = 'engineControls.fonts.captionNotServed'
++    const { rerender } = render(controls([netflixCaption, old]))
++    expect(screen.getByText(note)).toBeTruthy()
++
++    fireEvent.click(screen.getByRole('button', { name: 'YouTube' }))
++    rerender(controls([netflixCaption, { ...old, ...onApplyPatch.mock.calls[0]![0] }]))
++    expect(screen.queryByText(note)).toBeNull()
++
++    const importId = '6f0d2a4e-1c3b-4d5e-8f60-718293a4b5c6'
++    act(() => setProjectFonts([{ importId, family: 'Roboto', weight: 400, style: 'normal' }]))
++    rerender(controls([old]))
++    expect(screen.queryByText(note)).toBeNull()
++    act(() => setProjectFonts([]))
++    expect(screen.getByText(note)).toBeTruthy()
++  })
++})
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.tsx b/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/caption-style-controls.tsx
+@@ -1,4 +1,4 @@
+-import { memo, useCallback, useMemo } from 'react'
++import { memo, useCallback, useMemo, useSyncExternalStore } from 'react'
+ import { useTranslation } from 'react-i18next'
+ 
+ import { Separator } from '@/components/ui/separator'
+@@ -13,6 +13,8 @@
+   detectActiveCaptionPreset,
+   resolveCaptionStylePatch,
+ } from '@/shared/typography/caption-style-presets'
++import { OFFERED_FONTS } from '@/shared/typography/font-catalog'
++import { getProjectFonts, subscribeProjectFonts } from '@/shared/typography/project-fonts'
+ 
+ type CaptionStylableItem = SubtitleSegmentItem | TextItem
+ 
+@@ -73,6 +75,15 @@
+   const sample = items[0]
+   const activePreset = useMemo(() => (sample ? detectActiveCaptionPreset(sample) : null), [sample])
+ 
++  // Frameleaf (FL-2511): older captions may name a family nobody serves. Captions have no font list.
++  const projectFonts = useSyncExternalStore(subscribeProjectFonts, getProjectFonts)
++  const notServed = items.find(
++    ({ fontFamily }) =>
++      fontFamily !== undefined &&
++      !OFFERED_FONTS.some((font) => font.value === fontFamily) &&
++      !projectFonts.some((face) => face.family === fontFamily),
++  )?.fontFamily
++
+   if (!sample) return null
+ 
+   const sampleColor = sample.color ?? '#ffffff'
+@@ -122,6 +133,11 @@
+             </button>
+           ))}
+         </div>
++        {notServed ? (
++          <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
++            {t('engineControls.fonts.captionNotServed', { name: notServed })}
++          </p>
++        ) : null}
+       </div>
+ 
+       <Separator className="my-1" />
+diff --git a/src/i18n/locales/partials/de/editor.json b/src/i18n/locales/partials/de/editor.json
+--- a/src/i18n/locales/partials/de/editor.json
++++ b/src/i18n/locales/partials/de/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "Inter auf einer abgerundeten dunklen Box, unteres Drittel — broadcast-taugliches Neutral.",
+-      "youtubeHint": "Roboto mit weichem Schlagschatten, ohne Box — der Auto-Untertitel-Look.",
+-      "boldYellowHint": "Roboto Slab in Kino-Gelb mit schwarzem Schlagschatten — Klassiker aus der DVD-Ära.",
+-      "outlinedHint": "Manrope mit feiner Kontur — sauber, modern, ohne Schatten.",
++      "youtubeHint": "Inter Tight mit weichem Schlagschatten, ohne Box — der Auto-Untertitel-Look.",
++      "boldYellowHint": "Playfair Display in Kino-Gelb mit schwarzem Schlagschatten — Klassiker aus der DVD-Ära.",
++      "outlinedHint": "Inter mit feiner Kontur — sauber, modern, ohne Schatten.",
+       "tiktokHint": "Anton-Schrift, übergroß und zentriert — der virale Look des Hochformat-Videos."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/en/editor.json b/src/i18n/locales/partials/en/editor.json
+--- a/src/i18n/locales/partials/en/editor.json
++++ b/src/i18n/locales/partials/en/editor.json
+@@ -687,9 +687,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "Inter on a rounded dark box, lower-third — broadcast-grade neutral.",
+-      "youtubeHint": "Roboto with a soft drop shadow, no box — the auto-captions vibe.",
+-      "boldYellowHint": "Roboto Slab in cinema yellow with a black drop shadow — DVD-era classic.",
+-      "outlinedHint": "Manrope with a hairline outline — clean, modern, no shadow.",
++      "youtubeHint": "Inter Tight with a soft drop shadow, no box — the auto-captions vibe.",
++      "boldYellowHint": "Playfair Display in cinema yellow with a black drop shadow — DVD-era classic.",
++      "outlinedHint": "Inter with a hairline outline — clean, modern, no shadow.",
+       "tiktokHint": "Anton display, oversized and centered — vertical-video viral look."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/es/editor.json b/src/i18n/locales/partials/es/editor.json
+--- a/src/i18n/locales/partials/es/editor.json
++++ b/src/i18n/locales/partials/es/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "Inter sobre una caja oscura redondeada, tercio inferior: neutro de calidad broadcast.",
+-      "youtubeHint": "Roboto con una sombra suave, sin caja: el aire de los subtítulos automáticos.",
+-      "boldYellowHint": "Roboto Slab en amarillo de cine con sombra negra: clásico de la era del DVD.",
+-      "outlinedHint": "Manrope con un contorno fino: limpio, moderno, sin sombra.",
++      "youtubeHint": "Inter Tight con una sombra suave, sin caja: el aire de los subtítulos automáticos.",
++      "boldYellowHint": "Playfair Display en amarillo de cine con sombra negra: clásico de la era del DVD.",
++      "outlinedHint": "Inter con un contorno fino: limpio, moderno, sin sombra.",
+       "tiktokHint": "Tipografía Anton, grande y centrada: el look viral del vídeo vertical."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/fr/editor.json b/src/i18n/locales/partials/fr/editor.json
+--- a/src/i18n/locales/partials/fr/editor.json
++++ b/src/i18n/locales/partials/fr/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "Inter sur un cadre sombre arrondi, bas de l'image — neutre de qualité broadcast.",
+-      "youtubeHint": "Roboto avec une ombre portée douce, sans cadre — l'ambiance des sous-titres automatiques.",
+-      "boldYellowHint": "Roboto Slab en jaune cinéma avec une ombre noire — classique de l'ère DVD.",
+-      "outlinedHint": "Manrope avec un contour fin — net, moderne, sans ombre.",
++      "youtubeHint": "Inter Tight avec une ombre portée douce, sans cadre — l'ambiance des sous-titres automatiques.",
++      "boldYellowHint": "Playfair Display en jaune cinéma avec une ombre noire — classique de l'ère DVD.",
++      "outlinedHint": "Inter avec un contour fin — net, moderne, sans ombre.",
+       "tiktokHint": "Police Anton, surdimensionnée et centrée — le look viral de la vidéo verticale."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/ja/editor.json b/src/i18n/locales/partials/ja/editor.json
+--- a/src/i18n/locales/partials/ja/editor.json
++++ b/src/i18n/locales/partials/ja/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "角丸の暗いボックスに Inter、下三分の一 — 放送品質のニュートラル。",
+-      "youtubeHint": "Roboto に柔らかいドロップシャドウ、ボックスなし — 自動字幕の雰囲気。",
+-      "boldYellowHint": "シネマイエローの Roboto Slab に黒いドロップシャドウ — DVD時代の定番。",
+-      "outlinedHint": "細いアウトラインの Manrope — すっきりとモダン、影なし。",
++      "youtubeHint": "Inter Tight に柔らかいドロップシャドウ、ボックスなし — 自動字幕の雰囲気。",
++      "boldYellowHint": "シネマイエローの Playfair Display に黒いドロップシャドウ — DVD時代の定番。",
++      "outlinedHint": "細いアウトラインの Inter — すっきりとモダン、影なし。",
+       "tiktokHint": "Anton ディスプレイ、特大で中央寄せ — 縦型動画のバイラルな見た目。"
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/ko/editor.json b/src/i18n/locales/partials/ko/editor.json
+--- a/src/i18n/locales/partials/ko/editor.json
++++ b/src/i18n/locales/partials/ko/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "둥근 어두운 박스 위 Inter, 하단 3분의 1 — 방송 품질의 중립적인 스타일.",
+-      "youtubeHint": "부드러운 그림자가 있는 Roboto, 박스 없음 — 자동 자막 느낌.",
+-      "boldYellowHint": "검은 그림자가 있는 시네마 옐로의 Roboto Slab — DVD 시대의 클래식.",
+-      "outlinedHint": "가는 외곽선의 Manrope — 깔끔하고 현대적, 그림자 없음.",
++      "youtubeHint": "부드러운 그림자가 있는 Inter Tight, 박스 없음 — 자동 자막 느낌.",
++      "boldYellowHint": "검은 그림자가 있는 시네마 옐로의 Playfair Display — DVD 시대의 클래식.",
++      "outlinedHint": "가는 외곽선의 Inter — 깔끔하고 현대적, 그림자 없음.",
+       "tiktokHint": "Anton 디스플레이, 큼직하고 가운데 정렬 — 세로 영상의 바이럴 스타일."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/pt-BR/editor.json b/src/i18n/locales/partials/pt-BR/editor.json
+--- a/src/i18n/locales/partials/pt-BR/editor.json
++++ b/src/i18n/locales/partials/pt-BR/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "Inter sobre uma caixa escura arredondada, terço inferior — neutro de qualidade broadcast.",
+-      "youtubeHint": "Roboto com uma sombra suave, sem caixa — o clima das legendas automáticas.",
+-      "boldYellowHint": "Roboto Slab em amarelo de cinema com sombra preta — clássico da era do DVD.",
+-      "outlinedHint": "Manrope com um contorno fino — limpo, moderno, sem sombra.",
++      "youtubeHint": "Inter Tight com uma sombra suave, sem caixa — o clima das legendas automáticas.",
++      "boldYellowHint": "Playfair Display em amarelo de cinema com sombra preta — clássico da era do DVD.",
++      "outlinedHint": "Inter com um contorno fino — limpo, moderno, sem sombra.",
+       "tiktokHint": "Fonte Anton, grande e centralizada — o visual viral do vídeo vertical."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/tr/editor.json b/src/i18n/locales/partials/tr/editor.json
+--- a/src/i18n/locales/partials/tr/editor.json
++++ b/src/i18n/locales/partials/tr/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "Yuvarlatılmış koyu kutuda Inter, alt üçte birlik konum — yayın kalitesinde nötr.",
+-      "youtubeHint": "Yumuşak gölgeli Roboto, kutusuz — otomatik altyazı havası.",
+-      "boldYellowHint": "Siyah gölgeli sinema sarısı Roboto Slab — DVD dönemi klasiği.",
+-      "outlinedHint": "İnce konturlu Manrope — temiz, modern, gölgesiz.",
++      "youtubeHint": "Yumuşak gölgeli Inter Tight, kutusuz — otomatik altyazı havası.",
++      "boldYellowHint": "Siyah gölgeli sinema sarısı Playfair Display — DVD dönemi klasiği.",
++      "outlinedHint": "İnce konturlu Inter — temiz, modern, gölgesiz.",
+       "tiktokHint": "Anton display, büyük ve ortalanmış — dikey video viral görünümü."
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/zh/editor.json b/src/i18n/locales/partials/zh/editor.json
+--- a/src/i18n/locales/partials/zh/editor.json
++++ b/src/i18n/locales/partials/zh/editor.json
+@@ -638,9 +638,9 @@
+     },
+     "captionPresets": {
+       "netflixHint": "圆角深色框上的 Inter，画面下三分之一——广播级中性。",
+-      "youtubeHint": "带柔和投影的 Roboto，无背景框——自动字幕的感觉。",
+-      "boldYellowHint": "影院黄的 Roboto Slab 配黑色投影——DVD 时代的经典。",
+-      "outlinedHint": "带细描边的 Manrope——简洁、现代、无阴影。",
++      "youtubeHint": "带柔和投影的 Inter Tight，无背景框——自动字幕的感觉。",
++      "boldYellowHint": "影院黄的 Playfair Display 配黑色投影——DVD 时代的经典。",
++      "outlinedHint": "带细描边的 Inter——简洁、现代、无阴影。",
+       "tiktokHint": "Anton 展示字体，超大居中——竖屏视频的爆款外观。"
+     },
+     "alignment": {
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -7,6 +7,7 @@
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
+       "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
++      "captionNotServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose one of these styles to replace it.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/shared/typography/caption-style-presets.ts b/src/shared/typography/caption-style-presets.ts
+--- a/src/shared/typography/caption-style-presets.ts
++++ b/src/shared/typography/caption-style-presets.ts
+@@ -54,6 +54,7 @@
+   }
+ }
+ 
++// Frameleaf (FL-2511): only families Frameleaf serves (OFFERED_FONTS); an export with another is refused.
+ export const CAPTION_STYLE_PRESETS: readonly CaptionStylePreset[] = [
+   {
+     id: 'netflix',
+@@ -82,7 +83,7 @@
+     label: 'YouTube',
+     hintKey: 'editor.captionPresets.youtubeHint',
+     patch: {
+-      fontFamily: 'Roboto',
++      fontFamily: 'Inter Tight',
+       fontWeight: 'medium',
+       fontStyle: 'normal',
+       underline: false,
+@@ -104,7 +105,7 @@
+     label: 'Bold Yellow',
+     hintKey: 'editor.captionPresets.boldYellowHint',
+     patch: {
+-      fontFamily: 'Roboto Slab',
++      fontFamily: 'Playfair Display',
+       fontWeight: 'bold',
+       fontStyle: 'normal',
+       underline: false,
+@@ -126,7 +127,7 @@
+     label: 'Outlined',
+     hintKey: 'editor.captionPresets.outlinedHint',
+     patch: {
+-      fontFamily: 'Manrope',
++      fontFamily: 'Inter',
+       fontWeight: 'medium',
+       fontStyle: 'normal',
+       underline: false,

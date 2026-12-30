@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import PrintsCheckout from '$lib/components/frameleaf/prints/PrintsCheckout.svelte';
+import { askForPin } from '$lib/frameleaf/locked-access';
 import { PrintError, printsApi, type PrintCatalogue, type PrintQuote } from '$lib/frameleaf/prints/api';
 import { printBasket } from '$lib/frameleaf/prints/basket.svelte';
 import { writeSavedAddress } from '$lib/frameleaf/prints/checkout';
@@ -20,6 +21,7 @@ vi.mock('$lib/frameleaf/prints/api', async (original) => ({
     lookupAddress: vi.fn(),
   },
 }));
+vi.mock('$lib/frameleaf/locked-access', () => ({ askForPin: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const catalogue = {
@@ -128,6 +130,34 @@ describe('PrintsCheckout', () => {
     vi.mocked(printsApi.createOrder).mockRejectedValue(new PrintError('edit_pending', 409));
     await fireEvent.click(screen.getByRole('button', { name: en.frameleaf_prints_continue_to_store }));
     expect(await screen.findByText(en.frameleaf_prints_edit_pending_title)).toBeInTheDocument();
+  });
+
+  it('never shows an order still to be paid as placed, and asks for the PIN when the server does (FL-2513)', async () => {
+    const { go } = show('payment');
+    for (const box of screen.getAllByRole('checkbox')) {
+      await fireEvent.click(box);
+    }
+    const pay = () => screen.getByRole('button', { name: en.frameleaf_prints_continue_to_store });
+    await waitFor(() => expect(pay()).toBeEnabled());
+    const unpaid = { id: 'o1', payment: 'pending', checkoutMode: 'cloud_store', checkoutUrl: null };
+    vi.mocked(printsApi.createOrder).mockResolvedValueOnce(unpaid as never);
+    await fireEvent.click(pay());
+    expect(await screen.findByText(en.frameleaf_prints_unconfirmed_title)).toBeInTheDocument();
+    expect(go).not.toHaveBeenCalled();
+    expect(printBasket().lines).toHaveLength(1);
+
+    vi.mocked(printsApi.createOrder).mockRejectedValueOnce(new PrintError('request_failed', 401));
+    await fireEvent.click(pay());
+    await waitFor(() => expect(askForPin).toHaveBeenCalledTimes(1));
+    expect(printBasket().lines).toHaveLength(1);
+
+    vi.mocked(printsApi.createOrder).mockResolvedValueOnce({ ...unpaid, payment: 'paid' } as never);
+    await vi.mocked(askForPin).mock.calls[0][0]();
+    expect(go).toHaveBeenCalledWith({ view: 'checkout', step: 'done', order: 'o1' });
+    expect(printBasket().lines).toHaveLength(0);
+    // all three were the same attempt
+    const keys = vi.mocked(printsApi.createOrder).mock.calls.map(([body]) => body.idempotencyKey);
+    expect(new Set(keys).size).toBe(1);
   });
 
   it('does not offer express where it is only standard again', async () => {
