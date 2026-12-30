@@ -1776,7 +1776,7 @@ const handlers: Record<string, Handler> = {
       if ((ids as string[]).some((id) => items().some((item) => item.id === id))) {
         failed('clip.delete: a clip it would change is on a locked track')
       }
-    } else removeItems(ids as string[])
+    } else if (!removeItems(ids as string[])) failed('clip.delete: a clip it would change is on a locked track')
   },
 
   'clip.move'(payload, { cadence }) {

@@ -57,7 +57,7 @@ describe('the tool panel', () => {
 describe('split and delete in the toolbar', () => {
   const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
   beforeEach(() => {
-    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proTrackLocked: 'locked', proCloseBlocked: 'choose a clip', proSplitLinked: 'no sound here' } })
+    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proCloseBlocked: 'choose a clip', proSplitLinked: 'no sound here' } })
     render(createElement(TimelineTools))
   })
 
@@ -93,9 +93,11 @@ describe('split and delete in the toolbar', () => {
     const before = useItemsStore.getState().items
     choose('b')
     goTo(130)
+    press(/^Leave/)
     press(/^Close/)
     press(/^Split/)
-    expect(info.mock.calls.flat()).toEqual(['locked', 'locked'])
+    const locked = ['A locked track is in the way. Unlock it first.', { id: 'locked-edit' }]
+    expect(info.mock.calls).toEqual([locked, locked, locked])
     expect(useItemsStore.getState().items).toBe(before)
     expect(useSelectionStore.getState().selectedItemIds).toEqual(['b'])
   })

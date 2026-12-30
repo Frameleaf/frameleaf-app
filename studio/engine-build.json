@@ -1149,7 +1149,12 @@
       "path": "patches/0250-mono-with-stereo.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "496543c5ee3509836e946252277ad90b83feb18f94461d83b5c68e0ae587243e"
+    },
+    {
+      "path": "patches/0251-locked-track-refuses-delete.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "f76ee5995bd5e4d9a39595dadb29bb3d587e25e3a047e248ab35151060f01503"
     }
   ],
-  "sourceSha256": "caf494e2439ede86b19cb32c8d8ade0f8e7187a8aff4d6477ca3e96f1319b373"
+  "sourceSha256": "55fc29ff903559181e3b82a90f333262114611026c47d25e274f6982eef628a4"
 }
