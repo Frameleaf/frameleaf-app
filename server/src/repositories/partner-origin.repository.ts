@@ -1874,6 +1874,18 @@ export class PartnerOriginRepository {
     `.execute(this.db);
     return rows.map(({ id }) => id);
   }
+  async getPartnerCopyAssetIds(ids: string[], ownerId: string): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const { rows } = await sql<{ id: string }>`
+      SELECT origin."assetId" AS id
+      FROM public.asset_origin origin
+      WHERE origin."assetId" = ANY(${ids}::uuid[]) AND origin."ownerId" = ${ownerId}::uuid
+    `.execute(this.db);
+    return new Set(rows.map(({ id }) => id));
+  }
+
   async getOriginLabels(
     kind: OriginKind,
     ids: string[],

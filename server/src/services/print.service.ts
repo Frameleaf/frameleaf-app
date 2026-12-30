@@ -2253,7 +2253,7 @@ export class PrintService extends BaseService {
     const added = this.projectFacts({ kind: project.kind, productId, pages: document }).photoIds.filter(
       (photoId) => !before.has(photoId),
     );
-    if (added.length > 0) await this.requireAccess({ auth, permission: Permission.AssetView, ids: added });
+    if (added.length > 0) await this.printableFacts(auth, added);
     const updated = await this.printRepository.updateProject(id, dto.revision, {
       title: dto.title,
       productId,

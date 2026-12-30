@@ -367,6 +367,9 @@ export class AssetService extends BaseService {
       const origin = originLabels.get(record.id);
       if (origin) {
         response.origin = origin;
+        if (response.visibility === AssetVisibility.Locked && auth.session?.hasElevatedPermission) {
+          response.partnerLocked = true;
+        }
         if (record.isLocked) {
           const encryptionView = await this.lockedEncryption.getPartnerItemView(
             auth.user.id,

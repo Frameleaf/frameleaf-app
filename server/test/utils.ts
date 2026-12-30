@@ -506,6 +506,7 @@ const configureUnitMockDefaults = (mocks: ServiceMocks): void => {
   mocks.partner.getAll.mockResolvedValue([]);
   mocks.personReset.getMergedCounts.mockResolvedValue(new Map());
   mocks.partnerOrigin.getIdsWithFollowers.mockResolvedValue([]);
+  mocks.partnerOrigin.getPartnerCopyAssetIds.mockResolvedValue(new Set());
   mocks.partnerOrigin.getFollowers.mockResolvedValue([]);
   mocks.partnerOrigin.getLiveCopyIds.mockResolvedValue([]);
   mocks.partnerOrigin.getScopedRecipients.mockResolvedValue([]);

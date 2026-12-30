@@ -86,6 +86,7 @@ import {
   getHiddenContentQueryOptions,
   getPrivacyQueryOptions,
   markHiddenByRules,
+  markPartnerLocked,
   requireSuppressedOnlyAccess,
 } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
@@ -339,6 +340,9 @@ export class SearchService extends BaseService {
 
     const shown = [...cityEntries, ...recentEntries].map((entry) => entry.data);
     await markHiddenByRules(auth, shown, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
+    await markPartnerLocked(auth, shown, (ids, ownerId) =>
+      this.partnerOriginRepository.getPartnerCopyAssetIds(ids, ownerId),
+    );
     await this.localizeAssetPlaces(auth, shown);
 
     return [
@@ -1603,10 +1607,13 @@ export class SearchService extends BaseService {
     return [auth.user.id];
   }
 
-  /** Found photos as an app shows them, with the ones the viewer's Locked rules hide marked. */
+  /** Found photos as an app shows them, with the ones the viewer's Locked rules hide and partner Locked copies marked. */
   private async mapItems(auth: AuthDto, assets: MapAsset[], options?: AssetMapOptions) {
     const items = assets.map((item) => mapAsset(item, options ?? { auth }));
     await markHiddenByRules(auth, items, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
+    await markPartnerLocked(auth, items, (ids, ownerId) =>
+      this.partnerOriginRepository.getPartnerCopyAssetIds(ids, ownerId),
+    );
     return this.localizeAssetPlaces(auth, items);
   }
 
