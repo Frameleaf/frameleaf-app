@@ -5,6 +5,7 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -34,12 +35,13 @@ import {
   mergeFrameSettings,
   parseFrameSources,
 } from 'src/dtos/frame.dto.js';
-import { AssetFileType, CacheControl, Permission, SystemMetadataKey } from 'src/enum.js';
+import { AssetFileType, AssetVisibility, CacheControl, Permission, SystemMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { FrameRepository } from 'src/repositories/frame.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { FrameDepthMapService } from 'src/services/frame-depth-map.service.js';
 import { FRAMES_SETTINGS_KEY } from 'src/types.js';
 import { checkAccess, requireAccess } from 'src/utils/access.js';
 import { AccountKind, accessHasEnded } from 'src/utils/account-kind.js';
@@ -258,6 +260,7 @@ export class FrameService {
     private userRepository: UserRepository,
     private assetRepository: AssetRepository,
     private systemMetadataRepository: SystemMetadataRepository,
+    @Optional() private frameDepthMapService?: FrameDepthMapService,
   ) {}
 
   /** FL-815: a page of the signed-in person's frame feed; without `sources`, the household mix (FL-2021). */
@@ -302,7 +305,8 @@ export class FrameService {
     settings?: FrameSettings,
     now = new Date(),
   ): Promise<FrameFeedResponseDto> {
-    const { skips } = settings ?? (await this.getSettings());
+    const resolvedSettings = settings ?? (await this.getSettings());
+    const { skips } = resolvedSettings;
     const { suppression } = getPreferences(await this.userRepository.getMetadata(userId)).privacy;
     const hiddenContent = { userId, ...suppression, includeNsfw: true };
     let state: FrameCursor = cursor ? decodeFrameCursor(cursor) : { phase: 'scored' };
@@ -330,9 +334,16 @@ export class FrameService {
 
     const last = candidates.at(-1)!;
     const more = candidates.length === FRAME_FEED_PAGE_SIZE;
+    const items = pickFramePage(candidates, now).map((candidate) => mapFrameItem(candidate, now, sources));
+    if (resolvedSettings.look.depthMotion && this.frameDepthMapService) {
+      void this.frameDepthMapService.queueMissingForFeed(
+        items.map((item) => item.assetId),
+        now,
+      ).catch(() => undefined);
+    }
     return {
       // ranked for today on every page: an anniversary counts on its day however long a pass takes
-      items: pickFramePage(candidates, now).map((candidate) => mapFrameItem(candidate, now, sources)),
+      items,
       nextCursor: encodeFrameCursor(
         more ? { phase: state.phase, after: { score: last.score, id: last.id } } : other(state.phase),
       ),
@@ -583,6 +594,63 @@ export class FrameService {
       contentType: mimeTypes.lookup(path),
       cacheControl: CacheControl.PrivateWithCache,
       // no `viewerId`: nobody is signed in here, so a file sealed for Locked since the check above is refused
+    });
+  }
+
+  /** FL-1021: serve a photo's 8-bit PNG depth map to its owner session (never for locked assets). */
+  async getOwnerDepthMap(auth: AuthDto, assetId: string): Promise<FileDownloadResponse> {
+    const asset = await this.assetRepository.getById(assetId);
+    if (
+      !asset ||
+      asset.ownerId !== auth.user.id ||
+      asset.deletedAt ||
+      asset.isLocked ||
+      asset.visibility === AssetVisibility.Locked
+    ) {
+      throw new NotFoundException('Depth map not found');
+    }
+    const map = await this.frameRepository.getDepthMap(assetId);
+    if (!map) {
+      throw new NotFoundException('Depth map not found');
+    }
+    return new FileDownloadResponse({
+      path: map.path,
+      fileName: `${assetId}_depth.png`,
+      contentType: 'image/png',
+      cacheControl: CacheControl.PrivateWithCache,
+    });
+  }
+
+  /** FL-1021: serve a photo's 8-bit PNG depth map to a paired frame whose feed includes the asset. */
+  async getDeviceDepthMap(
+    token: string | undefined,
+    via: FrameleafVia | null,
+    assetId: string,
+  ): Promise<FileDownloadResponse> {
+    const device = await this.frameFor(token, via);
+    const userId = device.ownerId!;
+    const { suppression } = getPreferences(await this.userRepository.getMetadata(userId)).privacy;
+    const settings = await this.getSettings();
+    const [inFeed] = await this.frameRepository.getCandidates({
+      userId,
+      hiddenContent: { userId, ...suppression, includeNsfw: true },
+      sources: await this.frameSources(device, settings),
+      skips: settings.skips,
+      assetId,
+      limit: 1,
+    });
+    if (!inFeed) {
+      throw new NotFoundException('Depth map not found');
+    }
+    const map = await this.frameRepository.getDepthMap(assetId);
+    if (!map) {
+      throw new NotFoundException('Depth map not found');
+    }
+    return new FileDownloadResponse({
+      path: map.path,
+      fileName: `${assetId}_depth.png`,
+      contentType: 'image/png',
+      cacheControl: CacheControl.PrivateWithCache,
     });
   }
 }

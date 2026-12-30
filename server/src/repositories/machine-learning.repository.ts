@@ -1409,6 +1409,107 @@ export class MachineLearningRepository implements RestorationInference, OnModule
     return { prints: parsed['scan-split'], width: parsed.imageWidth, height: parsed.imageHeight };
   }
 
+  /** FL-1021: estimate an 8-bit 256-px-long-edge PNG depth map for a frame photo across Local -> Desktops -> Cloud. */
+  async estimateDepth(
+    selection: MlSelection,
+    imagePath: string,
+    options: { modelName?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<{ png: Buffer; width: number; height: number; modelVersion: string }> {
+    const modelName = options.modelName ?? 'depth-anything-v2-small';
+    const depthResponseSchema = z.object({
+      'depth-estimation': z.object({
+        png: z
+          .string()
+          .max(4 * 1024 * 1024)
+          .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+        width: z.int().min(1).max(1024),
+        height: z.int().min(1).max(1024),
+        modelVersion: z.string().min(1).max(128).optional(),
+      }),
+    });
+
+    if (selection.desktopTask) {
+      const image = await readFile(imagePath);
+      const started = Date.now();
+      let outcome: 'success' | 'failure' = 'failure';
+      let received = 0;
+      try {
+        const raw = await selection.desktopTask({
+          workload: 'depth-estimation',
+          modelName,
+          input: image,
+          priority: 5,
+        });
+        const parsed = depthResponseSchema.parse(raw);
+        const png = Buffer.from(parsed['depth-estimation'].png, 'base64');
+        received = png.byteLength;
+        outcome = 'success';
+        return {
+          png,
+          width: parsed['depth-estimation'].width,
+          height: parsed['depth-estimation'].height,
+          modelVersion: parsed['depth-estimation'].modelVersion ?? modelName,
+        };
+      } finally {
+        selection.record({
+          bytesSent: image.byteLength,
+          bytesReceived: received,
+          durationMs: Date.now() - started,
+          outcome,
+        });
+      }
+    }
+
+    await this.authorize(selection.endpoint);
+    const endpoint = new URL('predict', ensureTrailingSlash(selection.endpoint.url));
+    const image = await readFile(imagePath);
+    const form = new FormData();
+    form.append('entries', JSON.stringify({ 'depth-estimation': { visual: { modelName, options: {} } } }));
+    form.append('image', new Blob([new Uint8Array(image)]));
+
+    const started = Date.now();
+    let outcome: 'success' | 'failure' = 'failure';
+    let received = 0;
+    const deadline = AbortSignal.timeout(60_000);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        body: form,
+        redirect: 'error',
+        headers: this.buildAuthHeaders(selection.endpoint),
+        signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
+      });
+      if (!response.ok) {
+        throw new Error(`Depth estimation failed (${response.status})`);
+      }
+      const bodyBuffer = await readBoundedBuffer(
+        response,
+        6 * 1024 * 1024,
+        'Empty depth estimation result',
+        'Depth estimation result is too large',
+      );
+      received = bodyBuffer.byteLength;
+      const parsed = depthResponseSchema.parse(JSON.parse(bodyBuffer.toString()));
+      const png = Buffer.from(parsed['depth-estimation'].png, 'base64');
+      outcome = 'success';
+      await this.authorize(selection.endpoint);
+      return {
+        png,
+        width: parsed['depth-estimation'].width,
+        height: parsed['depth-estimation'].height,
+        modelVersion: parsed['depth-estimation'].modelVersion ?? modelName,
+      };
+    } finally {
+      selection.record({
+        bytesSent: image.byteLength,
+        bytesReceived: received,
+        durationMs: Date.now() - started,
+        outcome,
+      });
+    }
+  }
+
   async transcriptionIdentity(
     selection: MlSelection,
     modelName: string = TRANSCRIBE_MODEL_NAME,

@@ -59,6 +59,7 @@ class ModelTask(StrEnum):
     PHOTO_REPAIR = "photo-repair"
     COLOURISE = "colourise"
     INTERPOLATION = "interpolation"
+    DEPTH_ESTIMATION = "depth-estimation"
 
 
 class ModelType(StrEnum):
@@ -292,6 +293,10 @@ class ScanSplitOptions(_OptionsBase):
     """Per-request options for flatbed scan splitting."""
 
 
+class DepthEstimationOptions(_OptionsBase):
+    """Per-request options for frame photo depth estimation."""
+
+
 class TranscribeOptions(_OptionsBase):
     """Per-request options for speech transcription."""
 
@@ -360,6 +365,7 @@ OPTIONS_VALIDATORS: dict[tuple[ModelTask, ModelType], type[BaseModel]] = {
     (ModelTask.ANIMAL_DETECT, ModelType.DETECTION): PetDetectionOptions,
     (ModelTask.ANIMAL_EMBED, ModelType.EMBEDDING): _ClosedOptions,
     (ModelTask.GENERATIVE_EDIT, ModelType.GENERATION): _OptionsBase,
+    (ModelTask.DEPTH_ESTIMATION, ModelType.VISUAL): DepthEstimationOptions,
 }
 
 

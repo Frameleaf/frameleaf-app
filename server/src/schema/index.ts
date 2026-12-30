@@ -111,6 +111,7 @@ import {
 import { AssetLockTable } from 'src/schema/tables/asset-lock.table.js';
 import { AssetMetadataAuditTable } from 'src/schema/tables/asset-metadata-audit.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
+import { AssetDepthMapTable } from 'src/schema/tables/asset-depth-map.table.js';
 import { AssetNoteTable } from 'src/schema/tables/asset-note.table.js';
 import { AssetOcrAuditTable } from 'src/schema/tables/asset-ocr-audit.table.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
@@ -510,6 +511,7 @@ export class ImmichDatabase {
     AssetPaletteSwatchTable,
     AssetFontTable,
     AssetAnnotationTable,
+    AssetDepthMapTable,
     AssetNoteTable,
     AssetPreviewViewTable,
     CaptureReceiptTable,

@@ -91,6 +91,7 @@ import { FaceFolderExclusionService } from 'src/services/face-folder-exclusion.s
 import { FeedService } from 'src/services/feed.service.js';
 import { FolderAlbumService } from 'src/services/folder-album.service.js';
 import { FoundFilesService } from 'src/services/found-files.service.js';
+import { FrameDepthMapService } from 'src/services/frame-depth-map.service.js';
 import { FrameService } from 'src/services/frame.service.js';
 import { FrameleafAuthService } from 'src/services/frameleaf-auth.service.js';
 import { FrameleafCloudTourService } from 'src/services/frameleaf-cloud-tour.service.js';
@@ -482,6 +483,7 @@ const syncBackupAndCloudServices = [
   ConnectEventService,
   ConnectMediaService,
   ConnectService,
+  FrameDepthMapService,
   FrameService,
   FrameleafCloudService,
   FrameleafCloudTourService,

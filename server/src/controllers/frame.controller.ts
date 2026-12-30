@@ -42,6 +42,7 @@ import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js'
 import { requestVia } from 'src/middleware/frameleaf-via.middleware.js';
 import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { AuthService } from 'src/services/auth.service.js';
 import { FrameService } from 'src/services/frame.service.js';
 import { sendFile } from 'src/utils/file.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -55,6 +56,7 @@ const FrameToken = () => ApiHeader({ name: FRAME_TOKEN_HEADER, required: true, d
 export class FrameController {
   constructor(
     private service: FrameService,
+    private authService: AuthService,
     private logger: LoggingRepository,
   ) {}
 
@@ -274,6 +276,49 @@ export class FrameController {
   ) {
     // before sendFile, which answers 404 for anything thrown in it: the frame needs the 401, 403 or 410 itself
     const file = await this.service.getDeviceImage(token, requestVia(req), id, dto.size);
+    await sendFile(res, next, () => file, this.logger);
+  }
+
+  @Get('assets/:id/depth')
+  @Authenticated({ public: true })
+  @RateLimited(RATE_LIMITS.frameRead)
+  @ApiHeader({
+    name: FRAME_TOKEN_HEADER,
+    required: false,
+    description: 'The frame token (when called by a paired frame instead of an owner session)',
+  })
+  @FileResponse('image/png')
+  @Endpoint({
+    summary: 'Read a frame photo depth map',
+    description:
+      'Returns the 8-bit 256-px-long-edge PNG depth map for a photo in a frame feed, served to the owner session or a paired frame token whose feed includes the photo. Locked items never have a depth map.',
+    history: new HistoryBuilder().added('v3'),
+  })
+  async getFrameAssetDepth(
+    @Headers(FRAME_TOKEN_HEADER) token: string | undefined,
+    @Req() req: Request,
+    @Param() { id }: UUIDParamDto,
+    @Res() res: Response,
+    @Next() next: NextFunction,
+  ) {
+    const via = requestVia(req);
+    const file = token
+      ? await this.service.getDeviceDepthMap(token, via, id)
+      : await this.service.getOwnerDepthMap(
+          await this.authService.authenticate({
+            headers: req.headers,
+            queryParams: req.query as Record<string, string>,
+            metadata: {
+              adminRoute: false,
+              sharedLinkRoute: false,
+              permission: Permission.AssetRead,
+              uri: req.path,
+              method: req.method,
+              via,
+            },
+          }),
+          id,
+        );
     await sendFile(res, next, () => file, this.logger);
   }
 }

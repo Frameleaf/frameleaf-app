@@ -206,6 +206,36 @@ def get_inpaint_model_file(model_name: str) -> InpaintModelFile | None:
     return _INPAINT_MODELS.get(clean_name(model_name))
 
 
+class DepthModelFile(NamedTuple):
+    """Pinned repository name, SHA-256 digest, version, and provenance for a depth estimation ONNX export."""
+
+    repo: str
+    sha256: str | None
+    version: str
+    source: str
+
+
+DEPTH_MODEL_ALIAS = "depth-anything-v2-small"
+
+_DEPTH_MODELS: dict[str, DepthModelFile] = {
+    "depth-anything-v2-small": DepthModelFile(
+        "depth-anything-v2-small",
+        None,
+        "depth-anything-v2-small-fp16-v1",
+        "depth-anything/Depth-Anything-V2-Small:fp16.onnx",
+    ),
+}
+
+
+def resolve_depth_model(model_name: str) -> str:
+    name = clean_name(model_name)
+    return DEPTH_MODEL_ALIAS if name == "frameleaf-depth" else name
+
+
+def get_depth_model_file(model_name: str) -> DepthModelFile | None:
+    return _DEPTH_MODELS.get(resolve_depth_model(model_name))
+
+
 class TranscribeModelFile(NamedTuple):
     """Pinned multi-file manifest for speech transcription checkpoints."""
 

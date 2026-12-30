@@ -187,6 +187,7 @@ const IDEMPOTENT_JOBS = new Set<JobName>([
   JobName.SmartSearch,
   JobName.Ocr,
   JobName.BestPhotosScore,
+  JobName.FrameDepthMap,
   JobName.AssetExtractMetadata,
   JobName.AssetDetectFaces,
   JobName.FacialRecognition,
