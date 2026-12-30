@@ -1219,7 +1219,7 @@
 .frs-invites li > div {
   flex: 1 1 200px; /* fl-tokens-allow: wrap point of invite details */
   display: grid;
-  gap: 2px;
+  gap: var(--fl-space-1);
 }
 .frs-invites li span {
   color: var(--fl-muted);
