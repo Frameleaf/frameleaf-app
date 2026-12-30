@@ -4472,6 +4472,8 @@ export type IntegrityUnreachableFolderDto = {
 
 export type IntegrityReportResponseDto = {
   items: ({
+    /** The photo id when the finding is about an indexed photo; null otherwise */
+    assetId: string | null;
     fileKind: IntegrityReportFileKind;
     /** Integrity report item id */
     id: string;

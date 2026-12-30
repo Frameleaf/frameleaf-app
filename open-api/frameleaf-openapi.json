@@ -145048,6 +145048,13 @@
           "items": {
             "items": {
               "properties": {
+                "assetId": {
+                  "description": "The photo id when the finding is about an indexed photo; null otherwise",
+                  "format": "uuid",
+                  "nullable": true,
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
                 "fileKind": {
                   "$ref": "#/components/schemas/IntegrityReportFileKind"
                 },
@@ -145090,6 +145097,7 @@
                 "id",
                 "type",
                 "path",
+                "assetId",
                 "originalFileName",
                 "fileKind",
                 "ownerId",

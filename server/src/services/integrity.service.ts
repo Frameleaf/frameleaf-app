@@ -317,6 +317,7 @@ export class IntegrityService extends BaseService {
           id: item.id,
           type: item.type,
           path: item.path,
+          assetId: item.assetId,
           originalFileName: item.originalFileName,
           fileKind: classifyReportFileKind(item.path, item.fileAssetId, item.fileAssetType),
           ownerId,

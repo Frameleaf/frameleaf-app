@@ -82,6 +82,7 @@
     mdiImageSyncOutline,
     mdiLockOutline,
     mdiPauseCircleOutline,
+    mdiPlay,
     mdiShieldAlertOutline,
     mdiShieldCheckOutline,
     mdiSync,
@@ -511,6 +512,9 @@
       ? size(file.sizeInBytes)
       : when(file.sortedAt);
 
+  const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'mts', 'm2ts', '3gp', 'insv']);
+  const isVideoFile = (fileName: string) => VIDEO_EXTS.has(fileName.split('.').pop()?.toLowerCase() ?? '');
+
   const hideBroken = (event: Event) => {
     (event.currentTarget as HTMLImageElement).hidden = true;
   };
@@ -545,6 +549,9 @@
     <span class="picture">
       <Icon icon={mdiFileOutline} size="24" aria-hidden />
       {#if src}<img {src} alt="" loading="lazy" onerror={hideBroken} />{/if}
+      {#if isVideoFile(file.fileName)}
+        <span class="play-badge" aria-hidden="true"><Icon icon={mdiPlay} size="14" /></span>
+      {/if}
     </span>
   {/if}
 {/snippet}
@@ -935,6 +942,18 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  .play-badge {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--fl-radius-pill);
+    background: rgba(0, 0, 0, 0.72);
+    color: #fff;
   }
   .picture.is-private {
     place-content: center;

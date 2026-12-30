@@ -71,6 +71,7 @@ const IntegrityReportResponseItemSchema = z.object({
   id: z.uuidv4().describe('Integrity report item id'),
   type: IntegrityReportSchema,
   path: z.string().describe('Integrity report item path'),
+  assetId: z.uuidv4().nullable().describe('The photo id when the finding is about an indexed photo; null otherwise'),
   originalFileName: z
     .string()
     .nullable()

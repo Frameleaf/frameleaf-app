@@ -12,6 +12,7 @@ vi.mock('$lib/services/job.service', () => ({ handleCreateJob: (...args: unknown
 const finding = (id: string) => ({
   id,
   path: `/data/upload/${id}.png`,
+  assetId: null,
   type: IntegrityReport.UntrackedFile,
   originalFileName: null,
   fileKind: IntegrityReportFileKind.Photo,
