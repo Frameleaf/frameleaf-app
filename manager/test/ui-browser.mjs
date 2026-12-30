@@ -186,7 +186,7 @@ await page.route('**/manager-api/**', async (route) => {
       value = await answers.get(path)(body);
     } catch (error) {
       expectedHttpErrors++;
-      return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ code: error.message }) });
+      return route.fulfill({ status: error.message === 'sign_in_required' ? 401 : 502, contentType: 'application/json', body: JSON.stringify({ code: error.message }) });
     }
   } else if (path === 'status') value = { claimed: true };
   // This Manager has nowhere to back up to, so the workspace switch stays hidden.
@@ -453,6 +453,19 @@ await page.route('**/manager-api/**', async (route) => {
 });
 const button = (name) => page.getByRole('button', { name, exact: true });
 const mainButton = (name) => page.locator('main').getByRole('button', { name, exact: true });
+// A step that can't go on says everything that is missing, each beside its part, and nothing is sent.
+// Only what Manager asks for by itself every few seconds is left out of the count.
+const sent = () => requests.filter((r) => !['status', 'dashboard', 'server-backup', 'server-backup-cloud-check', 'server-backup-cloud-takeover-check'].includes(r.path)).length;
+const stopped = async (control, ...words) => {
+  await page.locator('main[aria-busy="false"]').waitFor();
+  const before = sent();
+  await control.click();
+  for (const text of words) await page.locator('[data-missed] > .missed-note', { hasText: text }).filter({ visible: true }).first().waitFor();
+  assert.equal(await page.locator('.missed-note').count(), words.length);
+  await page.waitForTimeout(400); // a request that starts late counts too
+  assert.equal(sent(), before);
+};
+const BOX = 'Check the box to continue.';
 const nav = async (name) => {
   // A menu item may carry a count badge (Updates · 1).
   await page.getByRole('navigation', { name: 'Manager' }).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) }).click();
@@ -468,10 +481,10 @@ const refresh = async () => {
   await button('Refresh Manager').click();
   await page.locator('main[aria-busy="false"]').waitFor();
 };
-// Before anything is installed, setup runs in its own shell; its rail returns to the chooser.
+// Before anything is installed, setup runs in its own shell; its chapters return to the chooser.
 const chooser = async () => {
-  if (!(await page.locator('.setup-rail').count())) return nav('Set up Frameleaf');
-  await page.locator('.setup-rail').getByRole('button', { name: 'Choose how to begin', exact: true }).click();
+  if (!(await page.locator('.setup-chapters').count())) return nav('Set Up Frameleaf');
+  await page.locator('.setup-chapters').getByRole('button', { name: 'Choose How to Begin', exact: true }).click();
   await page.locator('main[aria-busy="false"]').waitFor();
 };
 const check = async (name, action) => {
@@ -490,7 +503,7 @@ try {
     const statusRoute = '**/manager-api/status';
     await page.route(statusRoute, (route) => route.fulfill({ json: { claimed: false, claimProofRequired: true } }));
     await page.goto(origin);
-    await page.getByRole('heading', { name: 'Finish setup in Frameleaf Desktop' }).waitFor({ timeout: 5000 });
+    await page.getByRole('heading', { name: 'Finish Setup in Frameleaf Desktop' }).waitFor({ timeout: 5000 });
     assert.equal(await button('Create administrator').count(), 0);
     assert.equal(await page.getByLabel('Password').count(), 0);
     await page.unroute(statusRoute);
@@ -502,6 +515,7 @@ try {
     assert.ok((await page.locator('.metric-grid').innerText()).includes('24,860'));
     await screenshot('overview-dark');
     await button('Toggle light or dark theme').click();
+    await page.waitForTimeout(300); // the buttons fade to the light theme
     await screenshot('overview-light');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     await nav('Services');
@@ -601,7 +615,7 @@ try {
     assert.equal(await menu.getByRole('menuitem', { name: /Studio archive/ }).getAttribute('href'), 'https://photos.example.test:2284');
     await screenshot('installation-switcher');
     await menu.getByRole('menuitem', { name: /Add installation/ }).click();
-    await page.getByRole('heading', { name: 'Add another installation' }).waitFor();
+    await page.getByRole('heading', { name: 'Add Another Installation' }).waitFor();
     assert.ok((await page.locator('dialog').innerText()).includes('For example 2286'));
     await page.waitForTimeout(400); // dialog entrance animation
     await screenshot('add-installation');
@@ -613,7 +627,7 @@ try {
     await page.getByRole('dialog', { name: 'Choose a bigger drive' }).getByRole('button', { name: '/fixture/new-drive' }).click();
     const review = page.getByRole('dialog', { name: 'Move photos and videos' });
     await review.getByText('4 KB to copy').waitFor();
-    assert.equal(await review.getByRole('button', { name: 'Move the library' }).isDisabled(), true);
+    await stopped(review.getByRole('button', { name: 'Move the library' }), BOX);
     await review.getByRole('checkbox', { name: /I have a separate backup/ }).check();
     await review.getByRole('button', { name: 'Move the library' }).click();
     await mainButton('Stop safely').waitFor();
@@ -701,7 +715,7 @@ try {
     await nav('Containers');
     await mainButton('Edit as text').click();
     await page.getByLabel('Settings as text').fill('POSTGRES_DB=nope');
-    await nav('Recovery points');
+    await nav('Recovery Points');
     await page.getByText('Last recovery point', { exact: true }).waitFor();
     await mainButton('Export key').click();
     await page.getByLabel('Current Manager password').fill('fixture proof password');
@@ -721,7 +735,7 @@ try {
     await page.getByText('Thumbnails go back in the photos folder', { exact: true }).waitFor();
     // Another recovery point's missing thumbnails folder is checked again, never kept with the photos unasked.
     snapshots = [snapshot, { id: 'e'.repeat(64), time: '2026-10-06T02:00:00Z' }];
-    await nav('Recovery points');
+    await nav('Recovery Points');
     await mainButton('Restore…').first().click();
     await mainButton('Choose a recovery point').click();
     await page.getByRole('radio').last().check();
@@ -738,11 +752,11 @@ try {
     snapshots = [snapshot];
     await mainButton('Keep thumbnails with your photos').click();
     await mainButton('Review restore').click();
-    assert.equal(await mainButton('Restore database').isDisabled(), true);
+    await stopped(mainButton('Restore database'), BOX);
     await page.getByRole('checkbox').check();
     assert.equal(await mainButton('Restore database').isEnabled(), true);
     await screenshot('restore-review');
-    assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Recovery points');
+    assert.equal(await page.locator('.nav-item.active > span').first().innerText(), 'Recovery Points');
   });
   await check('a problem the library check found after the update leads with going back, on Updates and Overview', async () => {
     // FL-973 with FL-954: the server's library check after the update found a drive away and fewer photos.
@@ -786,7 +800,7 @@ try {
     assert.ok(text.includes('2 albums made and 1 name given to a face since the update'), text);
     assert.ok(!/immich/i.test(text));
     const go = sheet.getByRole('button', { name: 'Go back to 3.1.9', exact: true });
-    assert.equal(await go.isDisabled(), true);
+    await stopped(go, 'Type “go back” to continue.');
     await page.waitForTimeout(500); // the sheet's opening animation
     await screenshot('rollback-review');
     await sheet.getByRole('textbox').fill('go back');
@@ -830,7 +844,7 @@ try {
     installation.release = 'frameleaf-v3.2.0-1';
   });
   await check('administrator errors clear password, editing and recovery procedure', async () => {
-    await nav('Manager settings');
+    await nav('Manager Settings');
     await mainButton('Edit account').click();
     failCredential = true;
     expectedHttpErrors = 1;
@@ -859,11 +873,11 @@ try {
     await page.getByLabel('First name').fill('Test');
     await page.getByLabel('Email address').fill('test@example.test');
     await mainButton('Continue without a Cloud account').click();
-    await page.getByRole('heading', { name: 'Your whole library. In your pocket.' }).waitFor();
+    await page.getByRole('heading', { name: 'Your Whole Library. In Your Pocket.' }).waitFor();
     assert.equal(await page.locator('.download-qr').count(), 2);
     await screenshot('downloads');
     await mainButton('Continue to library preparation').click();
-    assert.equal(await mainButton('Finish setup').isDisabled(), true);
+    await stopped(mainButton('Finish setup'), 'Still waiting for the library: ', 'Still waiting for a phone to finish.');
     // An owner who would rather not wait can always skip; the server just runs.
     assert.equal(await mainButton('Skip and let the server run').isEnabled(), true);
     await screenshot('library-preparation');
@@ -897,7 +911,7 @@ try {
       }];
       await chooser();
       await mainButton('Review import').click();
-      await page.getByRole('heading', { name: `Review your ${product} installation`, exact: true }).waitFor();
+      await page.getByRole('heading', { name: `Review Your ${product} Installation`, exact: true }).waitFor();
       await page.getByText(title, { exact: true }).waitFor();
       assert.deepEqual(errors, [], product + ': configuration rendering');
     }
@@ -947,7 +961,7 @@ try {
     await mainButton('Review import').click();
     await page.getByRole('heading', { name: 'Manager can’t read this Noodle Gallery release yet' }).waitFor();
     await page.getByText('Release v5.9.0 stores its library in a way Manager doesn’t know.', { exact: false }).waitFor();
-    assert.equal(await mainButton('Review library & settings').isDisabled(), true);
+    await stopped(mainButton('Review library & settings'), 'Manager can’t read this release yet');
     await screenshot('import-gallery-unreadable');
     sources = [{ ...source, version: 'v5.11.1', gallery }];
     await mainButton('Check again').click();
@@ -966,7 +980,7 @@ try {
     await nav('Overview');
     await mainButton('Continue setup').click();
     // Setup resumes where it stopped; "Your server is ready" is its first page.
-    while (!(await page.getByRole('heading', { name: 'Your import is in Frameleaf' }).count())) await mainButton('Back').click();
+    while (!(await page.getByRole('heading', { name: 'Your Import Is in Frameleaf' }).count())) await mainButton('Back').click();
     await page.getByText('Came across from Noodle Gallery', { exact: true }).waitFor();
     await page.getByText('Your accounts, albums, Spaces and settings are in Frameleaf.', { exact: false }).waitFor();
     assert.deepEqual((await page.locator('.gip-chips li').allInnerTexts()).map((text) => text.replaceAll(/\s+/gu, ' ')), ['4 Spaces', '23 People found in Gallery’s Spaces', '1,284 Favourites on shared photos']);
@@ -988,8 +1002,8 @@ try {
     await page.getByRole('heading', { name: 'Review your Noodle Gallery installation' }).waitFor();
     assert.doesNotMatch(await page.locator('main').innerText(), /Immich/u);
     await mainButton('Review library & settings').click();
-    await page.getByRole('heading', { name: 'Your library, in the same place' }).waitFor();
-    assert.equal(await page.locator('.setup-rail ul li').count(), 4);
+    await page.getByRole('heading', { name: 'Your Library, in the Same Place' }).waitFor();
+    assert.equal(await page.locator('.setup-chapters ul li').count(), 4);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByLabel('Library name', { exact: true }).fill('Family library');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
@@ -999,23 +1013,23 @@ try {
     await mainButton('Review the switch').click();
     await page.getByText('Preflight passed', { exact: true }).waitFor();
     assert.doesNotMatch(await page.locator('main').innerText(), /Immich/u);
-    assert.equal(await mainButton('Start import').isDisabled(), true);
+    await stopped(mainButton('Start import'), BOX);
     await page.getByRole('checkbox').check();
     await screenshot('import-cutover');
     await chooser();
     backupAction = 'create';
     sources = [source, { ...source, id: 'e'.repeat(64), project: 'another-library' }];
     await mainButton('Review import').click();
-    await page.getByRole('heading', { name: 'Choose a photo installation' }).waitFor();
+    await page.getByRole('heading', { name: 'Choose a Photo Installation' }).waitFor();
     assert.equal(await page.getByRole('radio').count(), 2);
     await page.getByRole('radio').last().check();
     await mainButton('Review library & settings').click();
-    await page.getByRole('heading', { name: 'Your library, in the same place' }).waitFor();
-    assert.equal(await page.locator('.setup-rail ul li').count(), 5);
+    await page.getByRole('heading', { name: 'Your Library, in the Same Place' }).waitFor();
+    assert.equal(await page.locator('.setup-chapters ul li').count(), 5);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await mainButton('Review database backup').click();
-    await page.getByRole('heading', { name: 'Back up the source database' }).waitFor();
+    await page.getByRole('heading', { name: 'Back Up the Source Database' }).waitFor();
     sources = [{ ...source, settings: ['forkOnly', 'oauth'], unsupportedSettings: ['forkOnly'] }];
     await chooser();
     await mainButton('Review import').click();
@@ -1026,7 +1040,7 @@ try {
     assert.match(await editor.inputValue(), /\[unchanged\]/);
     await page.getByRole('checkbox', { name: /reviewed the mappings/ }).check();
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
-    assert.equal(await page.locator('.wizard-footer .button.primary').isDisabled(), true);
+    await stopped(page.locator('.wizard-footer .button.primary'), 'Remove or rename the settings Frameleaf doesn’t recognize');
     await editor.fill('{"oauth":{"clientSecret":"[unchanged]"}}');
     await mainButton('Save settings').click();
     await page.getByText('Advanced settings · edited').waitFor();
@@ -1041,7 +1055,7 @@ try {
     refused = [{ code: 'unsupported_source' }];
     await chooser();
     await mainButton('Find installations').click();
-    await page.getByText('unsupported source', { exact: true }).waitFor();
+    await page.getByText('(unsupported_source)').waitFor();
     assert.equal(await mainButton('Review import').count(), 0);
   });
   await check('new library native validation, configuration checks and reviewed install', async () => {
@@ -1059,7 +1073,7 @@ try {
     await page.getByText('Studio archive uses port 2285.', { exact: false }).waitFor();
     if (process.env.MANAGER_SCREENSHOTS)
       await page
-        .locator('section.card', { has: page.getByRole('heading', { name: 'Storage & access' }) })
+        .locator('section.card', { has: page.getByRole('heading', { name: 'Storage and Access' }) })
         .screenshot({ path: join(process.env.MANAGER_SCREENSHOTS, 'install-port.png') });
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await page.getByLabel('Frameleaf port').fill('12');
@@ -1068,7 +1082,7 @@ try {
     assert.equal(requests.filter((r) => r.path === 'review').length, count);
     await page.getByLabel('Frameleaf port').fill('2283');
     // Advanced container settings reach the review as structured overrides; a bad line keeps the review local.
-    await page.getByText('Advanced container settings', { exact: true }).click();
+    await page.getByText('Advanced Container Settings', { exact: true }).click();
     const serverEnvironment = page.getByLabel('Environment variables').first();
     await serverEnvironment.fill('TZ=America/Toronto\nDB_PASSWORD=nope');
     await page.getByLabel('Memory limit').first().fill('4g');
@@ -1098,7 +1112,7 @@ try {
     // A recheck that can't finish returns to the step before the checks, never a Checking… screen with no way out.
     reviewFails = true;
     await mainButton('Check again').click();
-    await page.getByRole('heading', { name: 'Give your library a home' }).waitFor();
+    await page.getByRole('heading', { name: 'Give Your Library a Home' }).waitFor();
     assert.equal(await mainButton('Check this server').isEnabled(), true);
     reviewProblems = twoProblems;
     await mainButton('Check this server').click();
@@ -1180,12 +1194,25 @@ try {
     await page.getByLabel('Password').fill('correct horse battery staple');
     await mainButton('Sign in').click();
     await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Choose how to begin' }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Choose How to Begin' }).count(), 0);
     await mainButton('Sign in').waitFor();
     await page.getByLabel('Password').fill('correct horse battery staple');
     await mainButton('Sign in').click();
     await page.getByText('at a glance').waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Choose how to begin' }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Choose How to Begin' }).count(), 0);
+  });
+  await check('a session that ended says so in plain words on the sign-in page', async () => {
+    answers.set('dashboard', () => {
+      throw Error('sign_in_required');
+    });
+    await page.getByRole('banner').getByRole('button', { name: /^Refresh/ }).click();
+    await mainButton('Sign in').waitFor();
+    assert.match(await page.locator('main').getByRole('alert').innerText(), /Your session ended\. Sign in again to carry on\./);
+    answers.delete('dashboard');
+    await page.getByLabel('Password').fill('correct horse battery staple');
+    await mainButton('Sign in').click();
+    await page.getByText('at a glance').waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
   });
   await check('a captured library can approve only its current review while awaiting approval', async () => {
     dashboard.installation = null;
@@ -1210,7 +1237,7 @@ try {
     await page.getByLabel('Library name', { exact: true }).fill('Captured library');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
     await mainButton('Check this server').click();
-    await page.getByRole('heading', { name: 'Review library import', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Review Library Import', exact: true }).waitFor();
     const capture = { id: commonReview.id, kind: 'import', state: 'awaiting-review', completed: [], canCancel: true };
     dashboard.operations = [{ ...capture, id: 'another-capture' }];
     await refresh();
@@ -1252,7 +1279,7 @@ try {
     // Offered beside the Immich-family import, for everyone, marked Beta.
     await mainButton('Review import').waitFor();
     const picker = page.locator('section.photo-apps');
-    await picker.getByRole('heading', { name: 'Import from another photo app' }).waitFor();
+    await picker.getByRole('heading', { name: 'Import from Another Photo App' }).waitFor();
     assert.equal(await picker.locator('.badge.warning').innerText(), 'Beta');
     assert.match(await picker.innerText(), /Imports from other apps are new/u);
     assert.match(await picker.innerText(), /Version 5\.0\.0 · SQLite/u);
@@ -1293,24 +1320,24 @@ try {
     await page.getByText('This account uses two-step sign-in in Lychee.', { exact: true }).waitFor();
     await page.getByLabel(/^Media location/).selectOption('/fixture/media');
     await page.getByRole('checkbox', { name: 'Docker or Unraid', exact: false }).check();
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, BOX, 'Check the box to import this account.', 'Fix this email address to continue.');
     await page.getByRole('checkbox', { name: 'I understand these details won’t come across to Frameleaf.' }).check();
     await page.getByText('Enter an email address for this account.', { exact: true }).waitFor();
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, 'Check the box to import this account.', 'Fix this email address to continue.');
     await page.getByLabel('Email for Bo').fill('ANN@example.test');
     await page.getByText('Each account needs its own email address.', { exact: true }).first().waitFor();
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, 'Fix this email address to continue.', 'Fix this email address to continue.', 'Check the box to import this account.');
     await page.getByLabel('Email for Bo').fill('not-an-email');
     await page.getByText('Enter a valid email address, like name@example.com.', { exact: true }).waitFor();
     await page.getByLabel('Email for Bo').fill('bo@example.test');
-    assert.equal(await reviewButton.isDisabled(), true);
+    await stopped(reviewButton, 'Check the box to import this account.');
     await page.getByRole('checkbox', { name: 'Import Bo’s account anyway' }).check();
     assert.equal(await reviewButton.isEnabled(), true);
     assert.doesNotMatch(await page.locator('main').innerText(), /fence|snapshot|manifest|loss code|LYCHEE_/iu);
     await screenshot('photo-app-review');
     // A cancel prompt can be dismissed without losing the review.
     await page.locator('.wizard-footer').getByRole('button', { name: 'Cancel import', exact: true }).click();
-    await page.getByRole('heading', { name: 'Cancel this import?' }).waitFor();
+    await page.getByRole('heading', { name: 'Cancel This Import?' }).waitFor();
     await button('Keep import').click();
     assert.equal(requests.filter((r) => r.path === 'photo-app-cancel').length, 0);
     await reviewButton.click();
@@ -1325,9 +1352,9 @@ try {
     assert.equal(prepare.review.tag, 'frameleaf-v3.2.1-1');
     assert.equal(prepare.review.port, 2283);
     // The prepared review is the same card every common import uses.
-    await page.getByRole('heading', { name: 'Review library import', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Review Library Import', exact: true }).waitFor();
     await page.locator('main .badge', { hasText: 'Lychee 5.0.0' }).waitFor();
-    assert.equal(await mainButton('Start import').isDisabled(), true);
+    await stopped(mainButton('Start import'), BOX);
     await page.getByRole('checkbox', { name: 'I’ve reviewed the transfer and recovery information.' }).check();
     await screenshot('photo-app-start');
     await mainButton('Start import').click();
@@ -1346,7 +1373,7 @@ try {
     await mainButton('Review what comes across').waitFor();
     await mainButton('Cancel import').click();
     await page.locator('dialog').getByRole('button', { name: 'Cancel import', exact: true }).click();
-    await page.getByRole('heading', { name: 'Choose how to begin' }).waitFor();
+    await page.getByRole('heading', { name: 'Choose How to Begin' }).waitFor();
     assert.equal(requests.findLast((r) => r.path === 'photo-app-cancel').body.operationId, '5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c');
     await page.getByText('is starting again.', { exact: false }).waitFor();
     photoAppSources = [];
@@ -1368,7 +1395,7 @@ try {
     await page.goto(origin);
     const picker = page.locator('section.photo-apps');
     // Always offered, even with no other photo app on this server; nothing is chosen for the owner.
-    await picker.getByRole('heading', { name: 'Import from another photo app' }).waitFor();
+    await picker.getByRole('heading', { name: 'Import from Another Photo App' }).waitFor();
     const ente = picker.getByRole('radio', { name: /Ente Photos/u });
     assert.equal(await ente.isChecked(), false);
     await ente.check();
@@ -1378,7 +1405,7 @@ try {
     assert.match(await picker.innerText(), /inside \/fixture\/media or \/fixture\/new-drive/u);
     assert.equal(await picker.getByRole('button', { name: /^Copy: /u }).count(), 2);
     const next = picker.getByRole('button', { name: 'Continue', exact: true });
-    assert.equal(await next.isDisabled(), true);
+    await stopped(next, 'Enter the folder that holds your export.');
     assert.doesNotMatch(await picker.innerText(), /fence|snapshot|manifest/iu);
     await screenshot('ente-steps');
     // A folder Manager can't reach says what to do, in words.
@@ -1443,7 +1470,7 @@ try {
       await page.reload();
       await page.locator('main[aria-busy="false"]').waitFor();
       await mainButton('Set up Frameleaf').click();
-      await page.getByRole('heading', { name: 'Give your library a home' }).waitFor();
+      await page.getByRole('heading', { name: 'Give Your Library a Home' }).waitFor();
       // The step shows at once; the drive report fills in the hints and the suggested database folder when it arrives.
       await page.getByText('Cache pool (NVMe SSD) · 180 GB free').first().waitFor();
       // A new Unraid library: photos on the array, the database straight on the suggested fast pool.
@@ -1480,7 +1507,7 @@ try {
       await page.locator('.wizard-footer').getByRole('button', { name: 'Back', exact: true }).click();
       await chooser();
       await mainButton('Set up Frameleaf').click();
-      await page.getByRole('heading', { name: 'Give your library a home' }).waitFor();
+      await page.getByRole('heading', { name: 'Give Your Library a Home' }).waitFor();
       assert.equal(await page.getByText('Cache pool (NVMe SSD) · 180 GB free').count(), 0, 'no hints until the report arrives');
       // The default folder is the one a report would replace, so it shows whether a late answer still could.
       await page.getByLabel('Database', { exact: true }).fill('/mnt/user/appdata/frameleaf-databases');
@@ -1533,6 +1560,28 @@ try {
     answers.delete('container-settings');
     await mainButton('Try again').click();
     await page.getByText('Couldn’t load the container settings').waitFor({ state: 'detached' });
+    // A mistake on another container's tab: Review and save… goes there and names it.
+    await page.getByRole('tab', { name: /^Machine learning/ }).click();
+    await mainButton('Edit as text').click();
+    await page.getByRole('textbox', { name: 'Settings as text' }).fill('MACHINE_LEARNING_WORKERS=abc');
+    await mainButton('Done').click();
+    await page.getByRole('tab', { name: /^Database/ }).click();
+    await stopped(mainButton('Review and save…'), 'Fix “Workers” in Machine learning before saving.');
+    assert.equal(await page.getByRole('tab', { name: /^Machine learning/ }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('textbox', { name: 'Workers' }).fill('2');
+    await page.locator('.missed-note').waitFor({ state: 'detached' });
+    await mainButton('Review and save…').click();
+    await page.locator('dialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await mainButton('Discard').click();
+    // A folder that was typed but not opened yet.
+    answers.set('folders', () => ({ path: '/fixture', parent: null, folders: [], truncated: false }));
+    await mainButton('Add a folder…').click();
+    await page.getByText('No folders inside this one.').waitFor();
+    await page.getByRole('textbox', { name: 'Folder path' }).fill('/fixture/other');
+    await stopped(button('Use this folder'), 'Press Open to go to this folder first.');
+    await button('Cancel').click();
+    answers.delete('folders');
     await nav('Services');
     await mainButton('Add a folder…').waitFor();
     delete dashboard.externalFolders;
@@ -1554,13 +1603,13 @@ try {
     answers.set('server-backup-cloud-usage', () => ({ bytesCurrent: 1, allowanceBytes: 10 }));
     await page.goto(origin + '/?ws=backup');
     await page.getByText('3 files couldn’t be read and aren’t in this backup.').waitFor();
-    await page.getByText('Needs a look').waitFor();
+    await page.locator('.ws-item small:not(.sr-only)', { hasText: 'Needs a look' }).waitFor();
     // One poll without an answer leaves the page, and its polling, in place.
     answers.set('server-backup', fail);
     await page.waitForResponse((response) => response.url().endsWith('/server-backup') && response.status() === 502, { timeout: 20_000 });
     answers.set('server-backup', () => view);
     await page.waitForResponse((response) => response.url().endsWith('/server-backup') && response.ok(), { timeout: 20_000 });
-    await page.getByText('Needs a look').waitFor();
+    await page.locator('.ws-item small:not(.sr-only)', { hasText: 'Needs a look' }).waitFor();
 
     // A folder Manager refuses doesn't stay in the list.
     answers.set('server-backup-settings', fail);
@@ -1579,6 +1628,41 @@ try {
     await mainButton('Keep my backups').click();
     await page.locator('main[aria-busy="false"]').waitFor();
     await mainButton('Keep my backups').waitFor();
+
+    // One asked for in Frameleaf Cloud waits while Server Backup is on: Overview, the switch and the side panel say so.
+    const held = { status: 'held', requestedBy: 'owner', holdUntil: '2027-01-20T00:00:00Z', cancellable: true };
+    const overview = async (purge) => {
+      answers.set('server-backup-cloud-purge', purge);
+      await nav('Folders');
+      const asked = page.waitForResponse((response) => response.url().endsWith('/server-backup-cloud-purge'));
+      await nav('Overview');
+      await asked;
+      await page.waitForTimeout(200);
+    };
+    const status = page.locator('.inspector dl > div', { hasText: 'Status' }).locator('dd');
+    const warning = page.locator('main .notice.warning', { hasText: 'backups will be deleted on' });
+    await overview(() => ({ purge: held }));
+    await warning.filter({ hasText: 'You asked for them to be deleted. Backups have stopped. Restores still work until then.' }).waitFor();
+    assert.equal(await status.innerText(), 'Backups stopped');
+    await page.locator('.ws-item small:not(.sr-only)', { hasText: 'Needs a look' }).waitFor();
+    assert.equal(await page.locator('main').getByText('Next backup').count(), 0);
+    // One that can't be stopped, or wasn't asked for, offers and claims neither.
+    await overview(() => ({ purge: { ...held, requestedBy: 'cancellation', cancellable: false } }));
+    await warning.waitFor();
+    assert.equal(await page.getByText('You asked for them').count(), 0);
+    assert.equal(await mainButton('Keep my backups').count(), 0);
+    await overview(() => ({ purge: { ...held, status: 'purging', cancellable: false } }));
+    await page.locator('main .notice.warning', { hasText: 'It can’t be stopped now.' }).waitFor();
+    // Not readable: nothing new is said.
+    await overview(fail);
+    assert.equal(await warning.count(), 0);
+    assert.equal(await page.getByText('It can’t be stopped now.').count(), 0);
+    assert.equal(await status.innerText(), 'On');
+    await overview(() => ({ purge: held }));
+    answers.set('server-backup-keep', () => ({ ...view, purge: null }));
+    await mainButton('Keep my backups').click();
+    await warning.waitFor({ state: 'detached' });
+    assert.equal(await status.innerText(), 'On');
 
     // A backup that can't be opened is asked for once, then on request.
     answers.set('server-backup-browse', fail);
@@ -1601,6 +1685,111 @@ try {
     release();
     await page.getByText('old.txt').first().waitFor();
     assert.equal(await page.getByText('new.txt').count(), 0);
+    answers.clear();
+  });
+  await check('every Server Backup step that can’t go on says why, and goes on once it can', async () => {
+    const at = Date.now();
+    const settings = { folders: [], exclusions: [], schedule: { time: '02:00', stop: null }, limitMbps: null, retention: { keepLast: 3, keepDays: 90, keepMonthly: 12 } };
+    const account = { label: 'Alex', email: 'alex@example.test' };
+    const view = (more = {}) => ({
+      state: 'off', cloud: { state: 'linked', account, locationId: null }, settings, key: { saved: false, savedAt: null },
+      folders: [], running: null, last: null, check: null, next: null, runs: [], snapshots: [], ...more,
+    });
+    const fail = () => {
+      throw Error('cloud_unavailable');
+    };
+    const note = page.locator('.missed-note');
+    const show = async (value, where = '') => {
+      answers.set('server-backup', () => value);
+      await page.goto(origin + '/?ws=backup' + where);
+    };
+    answers.set('server-backup-cloud-purge', () => ({ purge: null }));
+    answers.set('server-backup-cloud-usage', () => ({ bytesCurrent: 1, allowanceBytes: 10 }));
+    answers.set('server-backup-restored-settings', () => ({ restored: null }));
+
+    // Connect: no code approved yet.
+    answers.set('server-backup-cloud-link', () => view({ cloud: { state: 'linking', account: null, code: { approveAt: 'https://frameleaf.test/link', userCode: 'ABCD-EFGH', intervalSec: 60 } } }));
+    await show(view({ cloud: { state: 'unlinked', account: null } }));
+    await mainButton('Set up Server Backup').click();
+    await page.getByText('ABCD-EFGH').waitFor();
+    await stopped(mainButton('Continue'), 'Approve the code to continue.');
+
+    // Connect: the places can't be loaded, then they can.
+    answers.set('server-backup-cloud-locations', fail);
+    await show(view());
+    await mainButton('Set up Server Backup').click();
+    await page.getByText('Couldn’t load where backups can be stored').waitFor();
+    await stopped(mainButton('Continue'), 'Manager couldn’t load where backups can be stored.');
+    await screenshot('server-backup-no-places');
+    answers.set('server-backup-cloud-locations', () => ({ locations: [{ locationId: 'one', city: 'Toronto', country: 'Canada' }, { locationId: 'two', city: 'Ashburn', country: 'United States' }] }));
+    await mainButton('Try again').click();
+    await note.waitFor({ state: 'detached' });
+    answers.set('server-backup-cloud-location', () => view({ cloud: { state: 'linked', account, locationId: 'one' } }));
+    await mainButton('Continue').click();
+
+    // Folders: the message goes when a folder is picked, not only when something is typed.
+    await stopped(mainButton('Continue'), 'Add at least one folder to protect.');
+    answers.set('folders', () => ({ path: '/fixture/docs', parent: '/fixture', folders: [], truncated: false }));
+    await mainButton('Add a folder…').click();
+    await button('Use this folder').click();
+    await note.waitFor({ state: 'detached' });
+
+    // The key has to be saved.
+    answers.set('server-backup-first-key', () => ({ code: 'FLRK-FIXTURE' }));
+    await mainButton('Continue').click();
+    await page.getByText('FLRK-FIXTURE').waitFor();
+    await stopped(mainButton('Continue'), BOX);
+    await page.getByRole('checkbox').check();
+    await note.waitFor({ state: 'detached' });
+    await mainButton('Continue').click();
+    await mainButton('Start first backup').waitFor();
+
+    // Another server's backups: which server, then its key.
+    const linked = { state: 'linked', account, locationId: 'one' };
+    answers.set('server-backup-cloud-machines', () => ({ machines: [] }));
+    await show(view({ cloud: linked }));
+    await mainButton('Restore this server from a backup you already have').click();
+    await page.getByText('No other server in this account has backups in Frameleaf Cloud.').waitFor();
+    await stopped(mainButton('Ask to restore from it'), 'Choose a server first.');
+    answers.set('server-backup-cloud-machines', () => ({ machines: [{ instanceId: 'old-server', name: 'basement-nas', lastBackupAt: at }] }));
+    await show(view({ cloud: linked }));
+    await mainButton('Restore this server from a backup you already have').click();
+    await page.getByRole('radio').check(); // the only server is already chosen
+    answers.set('server-backup-cloud-takeover', () => view({ cloud: { ...linked, takeover: true } }));
+    answers.set('server-backup-cloud-takeover-check', () => ({ ...view({ cloud: linked }), takeover: 'approved' }));
+    await mainButton('Ask to restore from it').click();
+    await mainButton('Open the backups').waitFor({ timeout: 20_000 });
+    await stopped(mainButton('Open the backups'), 'Enter the recovery key.');
+
+    // The whole server, then single files.
+    const stored = view({ cloud: linked, key: { saved: true, savedAt: at }, snapshots: [{ key: 'new', time: at }] });
+    answers.set('server-backup-adopt-key', () => stored);
+    answers.set('server-backup', () => stored);
+    answers.set('server-backup-contents', () => ({ folders: [{ kind: 'folder', path: '/fixture/docs', files: 2, bytes: 10, reachable: true }] }));
+    answers.set('server-backup-browse', () => ({ entries: [{ name: 'letter.txt', type: 'file', bytes: 1, modified: at }] }));
+    await page.getByRole('textbox', { name: 'Recovery key' }).fill('FLRK-FIXTURE');
+    await note.waitFor({ state: 'detached' });
+    await mainButton('Open the backups').click();
+    await page.getByRole('checkbox', { name: 'Restore /fixture/docs' }).uncheck();
+    await stopped(page.locator('main').getByRole('button', { name: /^Restore \d/ }), 'Choose at least one folder to restore.');
+    await page.getByRole('checkbox', { name: 'Restore /fixture/docs' }).check();
+    await note.waitFor({ state: 'detached' });
+    await mainButton('Choose individual files instead').click();
+    await page.getByText('letter.txt').waitFor();
+    await stopped(mainButton('Restore…'), 'Choose a file or folder to restore.');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Select letter.txt');
+
+    // The locked copy of the key: everything the form refuses at once, then the two that differ.
+    await show({ ...stored, state: 'on', settings: { ...settings, folders: ['/fixture/docs'] } });
+    await nav('Recovery Key');
+    await page.getByRole('checkbox', { name: 'Keep a locked copy in Frameleaf Cloud' }).click({ force: true });
+    const save = page.locator('main form').filter({ hasText: 'The same passphrase again' }).locator('button.primary');
+    await stopped(save, 'Choose a passphrase of at least 12 characters.', 'Enter the same passphrase again.', 'Enter your Manager password.');
+    const secrets = page.locator('main form').filter({ hasText: 'The same passphrase again' }).locator('input');
+    await secrets.nth(0).fill('a long passphrase');
+    await secrets.nth(1).fill('another passphrase');
+    await secrets.nth(2).fill('manager password');
+    await stopped(save, 'Fix this to continue.');
     answers.clear();
   });
   assert.deepEqual(errors, []);

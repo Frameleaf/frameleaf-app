@@ -48,6 +48,19 @@ test('release refusals read as sentences', () => {
   assert.match(readable('manager_unexpected_response'), /^Manager sent an unexpected answer/);
 });
 
+test('no raw error code reaches a notice', () => {
+  assert.equal(readable('sign_in_required'), 'Your session ended. Sign in again to carry on.');
+  assert.match(readable('invalid_credentials'), /password isn’t right/);
+  assert.match(readable('cloud_backup_read_only'), /isn’t accepting new backups/);
+  // One no table words is still a sentence, with the code for whoever helps.
+  assert.match(readable('some_new_code', 'More.'), /^Something went wrong in Manager \(some_new_code\)\. .* More\.$/);
+  // Every code Manager's service can refuse with.
+  const src = new URL('../src/', import.meta.url);
+  for (const file of readdirSync(src).filter((name) => name.endsWith('.ts')))
+    for (const [, code] of readFileSync(new URL(file, src), 'utf8').matchAll(/new (?:Refusal|CloudError)\(\s*'([a-z0-9_]+)'/g))
+      assert.match(readable(code), /^[A-Z].* .*\S$/su, `${file}: ${code}`);
+});
+
 test('a refusal detail names what blocked the request', () => {
   const text = readable('manager_host_mounts_unverified', 'Found two.');
   assert.match(text, /then try again\. Found two\.$/);

@@ -1,4 +1,8 @@
-Frameleaf logos are copied from the approved PR #140 design kit under `design/frameleaf/brand-kit/`. The light-theme wordmark changes its word color while preserving the approved vector geometry.
+The Frameleaf logos and symbol are the 2.0 artwork from the approved design prototype (`frameleaf-logo-dark.svg` is for dark pages, `frameleaf-logo-light.svg` for light ones).
+
+`setup-cabin.webp`, the photo beside set-up, is the same file as `web/src/lib/assets/frameleaf/auth-cabin.webp`.
+
+Instrument Sans in `ui/src/fonts/` is under the SIL Open Font License; its license is beside the font files.
 
 The iPhone and Android library screenshots are from the official Frameleaf website, used for the user-approved Manager mobile onboarding flow:
 
