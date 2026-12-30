@@ -8,7 +8,7 @@ Changing the look never changes your library. Your photos, albums, sharing and s
 
 Frameleaf 2.0 has two views. You switch between them with the buttons under the logo, or from your account menu.
 
-- **Everyday** is a simpler view of your library, and the one Frameleaf 2.0 starts in. Boards, Studio and Clients join the menu once you have opened them.
+- **Everyday** is a simpler view of your library, and the one Frameleaf 2.0 starts in. Boards, Studio and Clients join the menu once you have opened them. Your photos run on without a break; to see them by day, month or year, open **View** and choose **Group by**. When some photos have dates that can't be right, **Fix dates** is in the **…** menu.
 - **Advanced** has every tool, with the workspaces always in the top bar.
 
 Each view keeps its own sidebar. **Arrange sidebar…** in the menu of a sidebar item lets you choose what goes where.

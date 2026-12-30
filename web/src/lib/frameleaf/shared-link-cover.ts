@@ -1,4 +1,5 @@
-import { AssetOrder, AssetVisibility, searchAssets, type SharedLinkResponseDto } from '@frameleaf/sdk';
+import { AssetOrder, searchAssets, type SharedLinkResponseDto } from '@frameleaf/sdk';
+import { mayLeave } from '$lib/frameleaf/may-leave';
 
 /**
  * What a shared link's cover shows (the design's `AssetCollage`, `SharedLinkForm.jsx:31-53`): up to
@@ -34,7 +35,7 @@ export const loadAlbumLinkCoverIds = async (albumId: string, chosenCoverId?: str
   const { assets } = await searchAssets({
     metadataSearchDto: { albumIds: [albumId], order: AssetOrder.Desc, size: ALBUM_PAGE },
   });
-  const newest = assets.items.filter(({ visibility }) => visibility !== AssetVisibility.Locked).map(({ id }) => id);
+  const newest = assets.items.filter((asset) => mayLeave(asset)).map(({ id }) => id);
   return (chosenCoverId ? [chosenCoverId, ...newest.filter((id) => id !== chosenCoverId)] : newest).slice(
     0,
     COVER_ITEMS,

@@ -88,6 +88,7 @@
     viewTimelineOptions,
   } from '$lib/frameleaf/library-view';
   import { libraryView } from '$lib/frameleaf/library-view.svelte';
+  import { everydayGrouping } from '$lib/frameleaf/look2-grouping.svelte';
   import { libraryCounting, searchQueryForTimeline, timelineQueryOptions } from '$lib/frameleaf/library-query-options';
   import { locale } from '$lib/stores/preferences.store';
   import { librarySession, type LibrarySessionStore } from '$lib/frameleaf/library-session.svelte';
@@ -142,6 +143,7 @@
   import { openFileUploadDialog } from '$lib/utils/file-uploader';
   import { Icon, Theme as AppTheme, themeManager, toastManager } from '@frameleaf/ui';
   import {
+    mdiCalendarAlert,
     mdiCalendarRange,
     mdiCompare,
     mdiFilterOffOutline,
@@ -418,10 +420,14 @@
             : 'timeline'
           : session.layout,
   );
-  /** Everyday's days, unless months or years were asked for: the undivided "All" is Advanced's. */
-  const timelineGrouping = $derived(
-    everyday && session.state.grouping === 'all' ? ('days' as const) : session.state.grouping,
-  );
+  const grouping = $derived(everyday ? everydayGrouping.current : session.state.grouping);
+  const setGrouping = (value: LibraryGrouping) => {
+    if (everyday) {
+      everydayGrouping.current = value;
+    } else {
+      session.patchView({ grouping: value });
+    }
+  };
   /** Everyday's Select: each press on a photo picks it, until Done. */
   let picking = $state(false);
   $effect(() => {
@@ -1716,14 +1722,14 @@
   /** Selected items this view does not show (chosen elsewhere with the same session), App.jsx's "outside". */
   const selectedOutside = $derived(snapshot ? 0 : session.selection.filter((id) => !findAsset(id)).length);
 
-  const showTimeline = (grouping: LibraryGrouping) => {
+  const showTimeline = (value: LibraryGrouping) => {
     if (everyday) {
       session.patchView({ view: 'grid' });
     } else {
       session.setLayout('timeline');
     }
-    if (session.state.grouping !== grouping) {
-      session.patchView({ grouping });
+    if (grouping !== value) {
+      setGrouping(value);
     }
   };
 
@@ -2229,7 +2235,7 @@
         // The prototype's "Go to a date": the Timeline layout, then the date scrubber takes focus so
         // the arrow, Page and Home/End keys move through the months.
         event.preventDefault();
-        showTimeline(session.state.grouping === 'all' ? 'days' : session.state.grouping);
+        showTimeline(grouping === 'all' && !everyday ? 'days' : grouping);
         // Everyday leaves the scrubber off until it is wanted; it is what this key moves.
         if (everyday) {
           libraryView.set({ everydayScrubber: true });
@@ -2301,10 +2307,9 @@
             : sectionGrouping(view, { layout: tileLayout, ordered: !!sortedOptions?.orderedBy })}
           onThumbnailSizeChange={publicView ? undefined : (size) => (libraryGridPreferences.thumbnailSize = size)}
           showDayHeaders={gridLayout === 'timeline'}
-          grouping={gridLayout === 'timeline' ? timelineGrouping : 'days'}
-          onGroupingChange={gridLayout === 'timeline' && !bare
-            ? (grouping) => session.patchView({ grouping })
-            : undefined}
+          grouping={gridLayout === 'timeline' ? grouping : 'days'}
+          plainAll={everyday}
+          onGroupingChange={gridLayout === 'timeline' && !bare ? setGrouping : undefined}
           {enableRouting}
           selectionMode={selectionMode || picking}
           {singleSelect}
@@ -2316,7 +2321,7 @@
           timelineCaptions={(gridLayout === 'timeline' || comfortable) && (captions.time || captions.names)}
           empty={emptyState}
           {footer}
-          onFixDates={canFixDates ? () => void fixDates() : undefined}
+          onFixDates={canFixDates && !everyday ? () => void fixDates() : undefined}
           {gutter}
           groupingInHeader={!publicView && !bare && (!!look2 || mainWidth >= GROUPING_IN_TOOLBAR)}
         >
@@ -2403,6 +2408,13 @@
                   {$t(toolbarView === 'grid' ? 'frameleaf_library_list_view' : 'frameleaf_library_grid_view')}
                 </MenuItem>
               {/if}
+              <!-- Everyday has no notices over the photos, so the one about wrong dates is an action here. -->
+              {#if everyday && canFixDates && manager.datesToCheckCount > 0}
+                <MenuItem onSelect={() => void fixDates()}>
+                  <Icon icon={mdiCalendarAlert} size="18" aria-hidden />
+                  {$t('frameleaf_library_dates_fix')}
+                </MenuItem>
+              {/if}
               {#if canShowInfoPanel && !look2}
                 <MenuItem onSelect={() => (inspectorOpen = !inspectorOpen)}>
                   <Icon icon={mdiInformationOutline} size="18" aria-hidden />
@@ -2460,8 +2472,8 @@
                     quickFilters: look2QuickFilters,
                     selecting: picking,
                     onSelectingChange: noSelectionBar ? undefined : (on) => (on ? (picking = true) : stopPicking()),
-                    grouping: gridLayout === 'timeline' && !groupingInRow ? timelineGrouping : undefined,
-                    onGroupingChange: (grouping) => session.patchView({ grouping }),
+                    grouping: gridLayout === 'timeline' && !groupingInRow ? grouping : undefined,
+                    onGroupingChange: setGrouping,
                   }}
                 >
                   {@render toolbar?.()}

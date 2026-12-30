@@ -36,6 +36,10 @@
   font-size: 34px;
   letter-spacing: -0.03em;
 }
+/* The three pages in Everyday's sidebar lead with the same title as Albums and People and Pets. */
+:root[data-look='2'][data-view='everyday'] :is(.fl2-shared .head, .sl-head, .fl2-feed .head) h1 {
+  font-size: clamp(40px, 4.2vw, 56px);
+}
 :root[data-look='2']
   :is(.fl2-shared, .fl2-shared-space, .sl-screen, .fl2-feed, .album-header:not(.boards-page), .public-viewer) {
   font-size: var(--fl-font-size);
@@ -361,6 +365,9 @@
 }
 
 /* ---- Family Feed ---- */
+:root[data-look='2'][data-view='everyday'] .fl2-feed {
+  margin-inline: 0 auto;
+}
 :root[data-look='2'] .fl2-feed {
   max-width: 760px;
   padding-top: var(--fl-space-3h);

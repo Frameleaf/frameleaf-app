@@ -251,7 +251,7 @@ export class TimelineMonth {
   get groupHeaderHeight(): number {
     const manager = this.timelineManager;
     if (this.startsGroup) {
-      return manager.headerHeight;
+      return manager.plainAll && !this.toCheck ? manager.gap : manager.headerHeight;
     }
     return manager.continuousGroups && !manager.cells ? manager.justifiedLayoutOptions.spacing : manager.gap;
   }
@@ -395,6 +395,10 @@ export class TimelineMonth {
     updateObject(target, normalized);
     if (source.versionCount === undefined && target.versionCount !== undefined) {
       delete target.versionCount;
+    }
+    // The timeline's own answer says which photos a Locked rule hides: one it no longer names is hidden no more.
+    if (source.hiddenByRules === undefined && target.hiddenByRules !== undefined) {
+      delete target.hiddenByRules;
     }
   }
 

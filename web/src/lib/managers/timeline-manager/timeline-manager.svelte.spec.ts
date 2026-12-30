@@ -1548,6 +1548,16 @@ describe('TimelineManager suite', () => {
       expect(starts()).toEqual([true, false, false]);
     });
 
+    it('keeps no room for a heading over "all" where the page has none', () => {
+      timelineManager.grouping = 'all';
+      const height = timelineManager.months[0].height;
+      timelineManager.plainAll = true;
+      expect(timelineManager.months[0].groupHeaderHeight).toBe(timelineManager.gap);
+      expect(timelineManager.months[0].height).toBe(height - timelineManager.headerHeight + timelineManager.gap);
+      timelineManager.grouping = 'years';
+      expect(timelineManager.months[0].groupHeaderHeight).toBe(timelineManager.headerHeight);
+    });
+
     it('places an asset under its month header when grouped', () => {
       timelineManager.grouping = 'months';
       const month = timelineManager.months[1];
