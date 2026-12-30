@@ -14,7 +14,7 @@ import {
   probeExportMatrix,
   probeMedia,
 } from './bundled-worker-formats.mjs';
-import { STALL_MS } from './bundled-worker-hdr.mjs';
+import { STALL_MS, stalledError } from './bundled-worker-hdr.mjs';
 import { loadAdmissionFonts, registerClaimFonts, requireGraphFonts } from './bundled-worker-fonts.mjs';
 import { BundledRefusal, EFFECTS_NEED_GPU, UNREADABLE_VIDEO, avDrift } from './bundled-worker-recipe.mjs';
 
@@ -508,7 +508,7 @@ export async function createEngineRenderer({
         }
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
-        if (stalled) throw new Error('The Studio engine stopped making progress');
+        if (stalled) throw stalledError('The Studio engine');
         if (error?.code === 'HARDWARE_GPU_REQUIRED') {
           throw new BundledRefusal('effects_need_gpu', EFFECTS_NEED_GPU);
         }
@@ -576,7 +576,7 @@ export async function createEngineRenderer({
             result = await Promise.race([
               drawn,
               new Promise((_, reject) => {
-                stall = setTimeout(() => reject(new Error('The Studio engine stopped making progress')), stallMs);
+                stall = setTimeout(() => reject(stalledError('The Studio engine')), stallMs);
               }),
             ]);
           } catch (error) {

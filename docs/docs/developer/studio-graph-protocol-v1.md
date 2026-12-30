@@ -2459,7 +2459,7 @@ An empty `style` with no `spans` and no `spanLayout` is applied and changes noth
 
 #### 14.3.5 Title fonts
 
-A title's `fontFamily` (and a span's) is a family name of the engine's font catalogue: `fonts.families` of `studio/graph-parameters-v1.json`, 120 families at this revision, each with the weights it has. The web editor loads a family from Google Fonts when a title uses it; those files are not part of the product.
+A title's `fontFamily` (and a span's) is a family name of the engine's font catalogue: `fonts.families` of `studio/graph-parameters-v1.json`, 120 families at this revision, each with the weights it has. The web editor draws the seven bundled families (14.3.5) from the person's own server and offers only those; it fetches no font from anywhere else. A title in another family of the catalogue keeps its name and is drawn in a substitute.
 
 **Bundled families.** Seven families ship with the server, because the title styles of 14.3.2 use them: `Inter`, `Inter Tight`, `Anton`, `Bebas Neue`, `Orbitron`, `Playfair Display` and `Space Grotesk`. All seven are under the SIL Open Font License 1.1; `licenses/THIRD-PARTY-NOTICES.md` has each one's copyright line and the licence text.
 

@@ -1214,7 +1214,12 @@
       "path": "patches/0263-check-the-whole-range.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "c8fe0580b275f4c4d566ca34dc970e8641725b78e23fc376b9525e1fdfa889cc"
+    },
+    {
+      "path": "patches/0264-served-caption-fonts.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "607dd81de1ba0177ef16b187d5a9954c13e7a2b81f859b0747540283244a5589"
     }
   ],
-  "sourceSha256": "b5deaa0a939009e344f8e673132a6db3ac6679a20e0ad4f9e9973ff81590ff50"
+  "sourceSha256": "2987183658b9d771ef9e75de460be72e32ee82f43196277bdf399bc6a9efc06f"
 }

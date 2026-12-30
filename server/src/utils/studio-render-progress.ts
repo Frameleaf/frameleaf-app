@@ -201,6 +201,10 @@ const EXPORT_FAILURE_GUIDANCE = new Map<string, string>([
     'A clip uses media from outside your library. Add that file to the library and relink the clip, then export again from Studio.',
   ],
   [
+    'bundled_stalled',
+    'The export got stuck: nothing moved for an hour, so it was stopped. Export again from Studio. If it gets stuck again, restart the machine-learning container.',
+  ],
+  [
     RenderWorkerRefusalReason.WallClockExceeded,
     'The export took longer than the render worker allows. Choose a shorter range or a smaller size, then export again from Studio.',
   ],

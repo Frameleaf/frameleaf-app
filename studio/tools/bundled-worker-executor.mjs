@@ -154,7 +154,7 @@ export async function executeBundledClaim(claim, context) {
     outcome = 'completed';
     log(`Export ${claim.operationId} completed`);
   } catch (error) {
-    failure = error;
+    failure = error instanceof BundledRefusal ? error : (anywhereRefusal(error) ?? error);
   } finally {
     const { cancelled, reason } = lease.state;
     await lease.release();
@@ -178,11 +178,17 @@ export async function executeBundledClaim(claim, context) {
 /** FL-2117: a full disk is the owner's to fix, so it is told apart from a failed render, ffmpeg's report included. */
 const diskFull = (error) =>
   /ENOSPC|EDQUOT|no space left|quota exceeded/i.test(`${error?.code} ${error?.message} ${error?.stderr ?? ''}`);
-const storageRefusal = () => new BundledRefusal('storage_full', 'The bundled Studio worker ran out of disk space.');
+/** The refusal for what can go wrong at any step, whichever step it was: a full disk, or work that stood still. */
+const anywhereRefusal = (error) => {
+  if (diskFull(error)) return new BundledRefusal('storage_full', 'The bundled Studio worker ran out of disk space.');
+  if (error?.code === 'STALLED') {
+    return new BundledRefusal('stalled', 'The export got stuck: nothing moved for an hour. Nothing was exported.');
+  }
+  return null;
+};
 
 /** Tell the server how the attempt ended: a cancel is acknowledged, a refusal or failure reported. */
 async function settleFailure(claim, client, { failure, cancelled, reason, log }) {
-  if (failure && !(failure instanceof BundledRefusal) && diskFull(failure)) failure = storageRefusal();
   const root = `/api/render-workers/operations/${claim.operationId}`;
   const binding = { claimToken: claim.claimToken };
   try {
@@ -289,7 +295,7 @@ async function renderClaim(claim, recipe, context) {
     try {
       read = await readableVideo(file, { probe, ffmpeg, decodesHevc: renderer.decodesHevc, signal: lease.signal });
     } catch (error) {
-      if (lease.signal?.aborted || diskFull(error)) throw error;
+      if (lease.signal?.aborted || anywhereRefusal(error)) throw error;
       // The engine refuses the original by name if the film shows it; a clip it never shows is no reason to.
       log(`Export ${claim.operationId}: a video could not be converted`);
     }
@@ -461,7 +467,7 @@ async function renderHdrMaster(recipe, context) {
   } catch (error) {
     if (lease.signal.aborted) throw lease.signal.reason;
     if (error instanceof BundledRefusal) throw error;
-    if (diskFull(error)) throw storageRefusal();
+    if (anywhereRefusal(error)) throw error;
     const reason = String(error?.message ?? error)
       .trim()
       .split('\n')[0];
@@ -515,7 +521,7 @@ async function secondPass(recipe, master, { probe, folder, lease, ffmpeg, render
     );
   } catch (error) {
     if (lease.signal.aborted) throw lease.signal.reason;
-    if (diskFull(error)) throw storageRefusal();
+    if (anywhereRefusal(error)) throw error;
     throw new BundledRefusal(
       'encode_failed',
       `This machine-learning container could not write ${recipe.target.id} (${

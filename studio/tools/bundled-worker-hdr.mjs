@@ -41,6 +41,9 @@ export const hdrEvidenceToken = (transfer, format = HDR_MASTER_FORMAT) => `${for
  */
 export const STALL_MS = 60 * 60_000;
 
+/** `what` stood still for that long. The export reports it as `stalled`, wherever it happened. */
+export const stalledError = (what) => Object.assign(new Error(`${what} stopped making progress`), { code: 'STALLED' });
+
 /** Kill `child` once nothing has moved for `stallMs`; call `moved` whenever something did. */
 const endWhenIdle = (child, stallMs) => {
   const idle = { stalled: false, moved: () => timer.refresh() };
@@ -204,7 +207,7 @@ export async function streamHdrMaster({
   } catch (error) {
     abort();
     await closed.catch(() => {});
-    if (idle.stalled && !signal?.aborted) throw new Error('ffmpeg stopped making progress');
+    if (idle.stalled && !signal?.aborted) throw stalledError('ffmpeg');
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);
@@ -279,7 +282,7 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
     child.once('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) reject(signal.reason);
-      else if (idle.stalled) reject(new Error(`${path.basename(file)} stopped making progress`));
+      else if (idle.stalled) reject(stalledError(path.basename(file)));
       else if (size > maxBytes) reject(new Error(`${path.basename(file)} wrote more than ${maxBytes} bytes`));
       else if (code !== 0) reject(new Error(`${path.basename(file)} exited ${code}: ${stderr.trim()}`));
       else resolve(Buffer.concat(chunks));
@@ -443,7 +446,7 @@ export async function verifyHdrMaster({
   } catch (error) {
     abort();
     await closed.catch(() => {});
-    if (idle.stalled && !signal?.aborted) throw new Error('ffmpeg stopped making progress');
+    if (idle.stalled && !signal?.aborted) throw stalledError('ffmpeg');
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);

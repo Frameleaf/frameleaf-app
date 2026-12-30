@@ -109,6 +109,11 @@ export const ENGINE_CONTROLS_STRINGS = {
     engine: 'engineControls.fonts.notServed',
     values: ['name'],
   },
+  controlsFontsCaptionNotServed: {
+    host: 'frameleaf_studio_controls_fonts_caption_not_served',
+    engine: 'engineControls.fonts.captionNotServed',
+    values: ['name'],
+  },
   controlsFontsAddFailed: {
     host: 'frameleaf_studio_controls_fonts_add_failed',
     engine: 'engineControls.fonts.addFailed',

@@ -465,7 +465,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21' ||
           // every clip of the range is checked first; only served fonts are offered; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            'b5deaa0a939009e344f8e673132a6db3ac6679a20e0ad4f9e9973ff81590ff50')),
+            'b5deaa0a939009e344f8e673132a6db3ac6679a20e0ad4f9e9973ff81590ff50' ||
+          // caption styles use served fonts and an older caption says so; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '2987183658b9d771ef9e75de460be72e32ee82f43196277bdf399bc6a9efc06f')),
     'SOURCE_BROWSER',
   )
   check(

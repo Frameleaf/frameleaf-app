@@ -15,6 +15,9 @@
   import type { Translations } from 'svelte-i18n';
   import { t } from '$lib/frameleaf/american';
 
+  // The register also names catalogue families that Frameleaf does not ship.
+  const fonts = acknowledgements.fonts.families.filter((family) => 'bundled' in family);
+
   type Component = (typeof acknowledgements.components)[number] & { voices?: string[]; version?: string };
 
   /** Every shipped licence text, fetched only when someone opens it. */
@@ -137,12 +140,12 @@
   <h4>{$t('frameleaf_ack_group_fonts')}</h4>
   <details class="ack-text">
     <summary>
-      {$t('frameleaf_ack_font_families', { values: { count: acknowledgements.fonts.families.length } })}
+      {$t('frameleaf_ack_font_families', { values: { count: fonts.length } })}
     </summary>
     <p class="ack-muted">{$t('frameleaf_ack_fonts_note')}</p>
     <table>
       <tbody>
-        {#each acknowledgements.fonts.families as family (family.name)}
+        {#each fonts as family (family.name)}
           <tr>
             <td><a href={family.link} target="_blank" rel="noreferrer">{family.name}</a></td>
             <td>{family.designer}</td>

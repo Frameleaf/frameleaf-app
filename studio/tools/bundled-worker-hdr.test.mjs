@@ -19,6 +19,7 @@ import {
   hdrEvidenceToken,
   lumaGrid,
   probeHdrMasters,
+  stalledError,
   sampledFrames,
   verifyHdrMaster,
   writeHdrMaster,
@@ -460,6 +461,17 @@ describe('bundled worker executor: edited HDR10 and HLG exports', { skip }, () =
     const { result, server } = await execute(hdrClaim('hlg'), renderer);
     assert.equal(result.code, 'hdr_unsupported');
     assert.equal(server.uploads.length, 0);
+  });
+
+  it('says that a stuck export got stuck, not that its check failed (FL-2511)', async () => {
+    const renderer = signalRenderer();
+    renderer.renderSignalFrames = async function* () {
+      yield* [];
+      throw stalledError('The Studio engine');
+    };
+    const { result, server } = await execute(hdrClaim('hlg'), renderer);
+    assert.equal(result.code, 'stalled');
+    assert.match(server.calls.find((call) => call.route.endsWith('/fail')).body.error, /got stuck/);
   });
 });
 

@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HDR_MASTER_FORMAT, STALL_MS, hdrEvidenceToken, probeHdrMasters } from './bundled-worker-hdr.mjs';
+import { HDR_MASTER_FORMAT, STALL_MS, hdrEvidenceToken, probeHdrMasters, stalledError } from './bundled-worker-hdr.mjs';
 import { REFRAME_PROFILE, LANDSCAPE_REFRAME_PROFILE } from './bundled-worker-reframe.mjs';
 
 /** Cancellation must join the child before its output directory can be removed. */
@@ -412,7 +412,7 @@ export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0
       maxBuffer: 4 * 1024 * 1024,
     });
   } catch (error) {
-    if (stalled.signal.aborted && !signal?.aborted) throw new Error('ffmpeg stopped making progress');
+    if (stalled.signal.aborted && !signal?.aborted) throw stalledError('ffmpeg');
     throw error;
   } finally {
     clearInterval(watch);
