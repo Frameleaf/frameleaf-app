@@ -229,15 +229,21 @@ describe('AlbumHeader', () => {
     featureFlagsManager.value.prints = true;
   });
 
-  it('offers no Print group in a shared space or a Locked album', async () => {
+  it('offers no Print group in a shared space, and in a Locked album only to its owner', async () => {
     const { unmount } = renderHeader(albumAs(AlbumUserRole.Editor, { kind: AlbumKind.Space, albumName: 'Family' }));
     let more = await openMore();
     expect(more.queryByRole('menuitem', { name: 'Order prints' })).toBeNull();
     unmount();
 
-    renderHeader(albumAs(AlbumUserRole.Owner, { kind: AlbumKind.Album, isLocked: true }));
+    const member = renderHeader(albumAs(AlbumUserRole.Editor, { kind: AlbumKind.Album, isLocked: true }));
     more = await openMore();
     expect(more.queryByRole('menuitem', { name: 'Make a book' })).toBeNull();
+    member.unmount();
+
+    renderHeader(albumAs(AlbumUserRole.Owner, { kind: AlbumKind.Album, isLocked: true }));
+    more = await openMore();
+    expect(more.getByRole('menuitem', { name: 'Order prints' })).toBeInTheDocument();
+    expect(more.getByRole('menuitem', { name: 'Make a book' })).toBeInTheDocument();
   });
 
   it('hides preservation export for a Locked album', async () => {

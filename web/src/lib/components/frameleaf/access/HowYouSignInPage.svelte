@@ -141,7 +141,7 @@
   const either = (items: string[]) => new Intl.ListFormat($locale, { type: 'disjunction' }).format(items);
 
   const hero = $derived.by(() => {
-    if (link && link.available && !link.linked) {
+    if (link && link.available && !link.linked && !isChildAccount()) {
       return {
         tone: 'warn' as const,
         title: $t('frameleaf_how_hero_away'),
@@ -265,9 +265,7 @@
           {/snippet}
         </Item>
       {/if}
-      {#if !isChildAccount()}
-        <FrameleafAccountSection view="row" bind:link bind:this={frameleaf} />
-      {/if}
+      <FrameleafAccountSection view="row" bind:link bind:this={frameleaf} />
       {#if providerOn}
         <SignInProviderSection />
       {/if}

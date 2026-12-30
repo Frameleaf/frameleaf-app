@@ -895,7 +895,7 @@ describe('LibraryView', () => {
       expect(screen.queryByTestId('frameleaf-thumbnail-size')).not.toBeInTheDocument();
     });
 
-    it('never hands Locked items to Studio', async () => {
+    it('takes the owner’s Locked photos to Studio and Order prints after the PIN, as the server does (FL-195)', async () => {
       render(LibraryView, {
         options: { visibility: AssetVisibility.Locked },
         destination: { kind: 'library' },
@@ -905,10 +905,10 @@ describe('LibraryView', () => {
       librarySession.dispatch({ type: 'selection', ids: ['a', 'b'] });
       await tick();
 
-      expect(screen.getByTestId('selection-leading-studio')).toBeDisabled();
-      expect(screen.getByTestId('selection-leading-order-prints')).toBeDisabled();
       await fireEvent.click(screen.getByTestId('selection-leading-studio'));
-      expect(navigation.goto).not.toHaveBeenCalled();
+      expect(navigation.goto).toHaveBeenCalledWith('/studio?assets=a%2Cb');
+      await fireEvent.click(screen.getByTestId('selection-leading-order-prints'));
+      expect(navigation.goto).toHaveBeenCalledWith('/prints?view=order&step=product&photos=a%2Cb');
     });
 
     it('offers Compare only for two or more items', async () => {

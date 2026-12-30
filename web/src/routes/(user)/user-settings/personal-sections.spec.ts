@@ -23,7 +23,8 @@ describe('personalSections', () => {
       expect(keysFor(AccountKind.Standard)).toEqual(expect.arrayContaining(refused));
       const child = keysFor(AccountKind.Child);
       expect(child.filter((key) => refused.includes(key))).toEqual([]);
-      expect(child).toContain('sharing');
+      // How you sign in stays: a Frameleaf account linked before is unlinked there.
+      expect(child).toEqual(expect.arrayContaining(['sharing', 'password']));
     } finally {
       authManager.reset();
     }

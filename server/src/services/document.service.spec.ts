@@ -14,6 +14,7 @@ import { DocumentEditConflictError, DocumentRepository } from 'src/repositories/
 import { DocumentService } from 'src/services/document.service.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { fieldKey, lineKey } from 'src/utils/documents.js';
+import { emptyHiddenContentFilter } from 'src/utils/hidden-content.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { ServiceMocks, getMocks } from 'test/utils.js';
@@ -148,6 +149,7 @@ describe(DocumentService.name, () => {
       mocks.mlDestination as never,
       mocks.config as never,
       mocks.systemMetadata as never,
+      mocks.asset as never,
     );
 
     mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
@@ -177,6 +179,16 @@ describe(DocumentService.name, () => {
       const response = await sut.search(authStub.user1, { page: 1, size: 50 });
 
       expect(response).toEqual({ total: 51, items: [expect.objectContaining({ id: asset.id })], nextPage: '2' });
+    });
+
+    it('says which photos the Locked rules hide (FL-2513)', async () => {
+      const asset = AssetFactory.create({ ownerId });
+      documentRepository.search.mockResolvedValue({ items: [asset], hasNextPage: false, total: 1 });
+      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([asset.id]));
+      const suppressedContent = { ...emptyHiddenContentFilter(ownerId), personIds: ['person'] };
+
+      const { items } = await sut.search({ ...elevatedAuth, suppressedContent }, { page: 1, size: 50 });
+      expect(items[0]).toMatchObject({ id: asset.id, hiddenByRules: true });
     });
   });
 

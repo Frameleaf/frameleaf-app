@@ -48,7 +48,13 @@ const setup = () => {
   const bookmarks = { getForSearch: vi.fn().mockResolvedValue([bookmark]) };
   const mocks = getMocks();
   mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
-  const service = new LibraryItemService(repo as never, bookmarks as never, searches as never, mocks.access as never);
+  const service = new LibraryItemService(
+    repo as never,
+    bookmarks as never,
+    searches as never,
+    mocks.access as never,
+    mocks.asset as never,
+  );
   return { service, repo, searches, bookmarks, candidates };
 };
 

@@ -150,7 +150,10 @@ describe(ItemShareService.name, () => {
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([a, b]));
       mocks.asset.getLockedAssetIds.mockResolvedValue(new Set([b]));
 
-      await expect(sut.share(auth, { assetIds: [a, b], userIds: [jamie.id] })).rejects.toThrow(ITEM_SHARE_LOCKED);
+      await expect(sut.share(auth, { assetIds: [a, b], userIds: [jamie.id] })).rejects.toMatchObject({
+        message: ITEM_SHARE_LOCKED,
+        response: { code: 'locked_not_shared' },
+      });
 
       mocks.asset.getLockedAssetIds.mockResolvedValue(new Set());
       mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([a]));

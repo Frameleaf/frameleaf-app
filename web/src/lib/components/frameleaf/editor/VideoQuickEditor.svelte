@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  import { mayLeave } from '$lib/frameleaf/may-leave';
   import { newRequestKey } from '$lib/frameleaf/request-key';
   import type { VideoSettings } from '$lib/frameleaf/video-edit';
 
@@ -1146,19 +1145,14 @@
       onSelect: exportFrame,
     },
     // With unsaved edits the entry says what Studio will open on, since Studio does not show a draft.
-    // A Locked video, or one a Locked rule hides, never opens in Studio (FL-2513).
-    ...(mayLeave(asset)
-      ? [
-          {
-            id: 'studio',
-            label: dirty ? $t('frameleaf_editor_studio_without_edits') : $t('frameleaf_editor_open_in_studio'),
-            icon: mdiOpenInApp,
-            separated: true,
-            title: dirty ? $t('frameleaf_editor_studio_without_edits_title') : undefined,
-            onSelect: openStudio,
-          },
-        ]
-      : []),
+    {
+      id: 'studio',
+      label: dirty ? $t('frameleaf_editor_studio_without_edits') : $t('frameleaf_editor_open_in_studio'),
+      icon: mdiOpenInApp,
+      separated: true,
+      title: dirty ? $t('frameleaf_editor_studio_without_edits_title') : undefined,
+      onSelect: openStudio,
+    },
   ]);
 
   /* Keyboard (Editor.jsx:1080-1117), called by the hosting dialog -------------------- */

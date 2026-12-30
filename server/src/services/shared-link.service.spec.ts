@@ -1130,7 +1130,7 @@ function suiteBlock_1() {
 
       await expect(
         sut.create(elevatedAdmin, { type: SharedLinkType.Individual, assetIds: [locked.id] }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      ).rejects.toMatchObject({ status: 400, response: { code: 'locked_not_shared' } });
 
       expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
         elevatedAdmin.user.id,

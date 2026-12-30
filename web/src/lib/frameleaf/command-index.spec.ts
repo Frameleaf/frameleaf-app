@@ -120,7 +120,8 @@ describe('settings areas', () => {
     expect(adminTheme?.href).toBe('/user-settings?area=server&section=theme');
   });
 
-  it('finds no page the server refuses a child account (FL-2513)', () => {
+  // Frameleaf account is a page to link one; a link from before is ended on How you sign in, which stays.
+  it('finds no page the server refuses a child account, but the one that ends an earlier link (FL-2513)', () => {
     authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
     authManager.setPreferences(preferencesFactory.build());
     try {
@@ -129,7 +130,7 @@ describe('settings areas', () => {
         expect(USER_SETTINGS_AREAS.some((area) => area.key === key)).toBe(true);
         expect(ids).not.toContain(`user:${key}`);
       }
-      expect(ids).toContain('user:app-settings');
+      expect(ids).toEqual(expect.arrayContaining(['user:app-settings', 'user:password']));
     } finally {
       authManager.reset();
     }

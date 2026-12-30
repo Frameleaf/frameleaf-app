@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  import { mayLeave } from '$lib/frameleaf/may-leave';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { locale } from '$lib/stores/preferences.store';
   import type { EditorSettings } from '$lib/frameleaf/editor-draft';
@@ -1720,38 +1719,34 @@
       onSelect: () => (tool = 'versions'),
     },
   ]);
-  /** A Locked photo, or one a Locked rule hides, opens in neither Studio nor another app (FL-2513). */
-  const canLeave = $derived(mayLeave(asset));
   /** With unsaved edits, Studio asks what to open: these two choices (inline or in More). */
   const studioItems = $derived.by((): EditorMenuItem[] =>
-    !canLeave
-      ? []
-      : dirty
-        ? [
-            {
-              id: 'studio-save',
-              label: $t('frameleaf_editor_studio_save_first'),
-              icon: mdiOpenInApp,
-              disabled: saving || !!developError || !!studioAfter,
-              onSelect: () => void saveVersion(true),
-            },
-            {
-              id: 'studio',
-              label: $t('frameleaf_editor_studio_without_edits'),
-              icon: mdiImageOutline,
-              title: $t('frameleaf_editor_studio_without_edits_title'),
-              onSelect: openStudio,
-            },
-          ]
-        : [
-            {
-              id: 'studio',
-              label: $t('frameleaf_editor_open_in_studio'),
-              icon: mdiOpenInApp,
-              disabled: !!studioAfter,
-              onSelect: openStudio,
-            },
-          ],
+    dirty
+      ? [
+          {
+            id: 'studio-save',
+            label: $t('frameleaf_editor_studio_save_first'),
+            icon: mdiOpenInApp,
+            disabled: saving || !!developError || !!studioAfter,
+            onSelect: () => void saveVersion(true),
+          },
+          {
+            id: 'studio',
+            label: $t('frameleaf_editor_studio_without_edits'),
+            icon: mdiImageOutline,
+            title: $t('frameleaf_editor_studio_without_edits_title'),
+            onSelect: openStudio,
+          },
+        ]
+      : [
+          {
+            id: 'studio',
+            label: $t('frameleaf_editor_open_in_studio'),
+            icon: mdiOpenInApp,
+            disabled: !!studioAfter,
+            onSelect: openStudio,
+          },
+        ],
   );
   /*
    * More holds everything that is not history, compare, versions or Save: the settings clipboard,
@@ -2109,8 +2104,7 @@
       {#if revisions.length === 0}
         <p class="ed-empty">{$t('frameleaf_editor_no_versions')}</p>
       {/if}
-      <!-- A Locked photo never goes to another app (FL-2513). -->
-      {#if canLeave}<RoundTripPanel {asset} {onImported} />{/if}
+      <RoundTripPanel {asset} {onImported} />
     {/if}
   </div>
 {/snippet}
@@ -2494,14 +2488,14 @@
           {/if}
           {#if inlineActions}
             <!-- Editor.jsx:2147-2149: Open in Studio; with unsaved edits it asks what Studio opens on. -->
-            {#if dirty && canLeave}
+            {#if dirty}
               <EditorMenu
                 label={$t('frameleaf_editor_open_in_studio')}
                 text={$t('frameleaf_editor_open_in_studio')}
                 icon={mdiOpenInApp}
                 items={studioItems}
               />
-            {:else if canLeave}
+            {:else}
               <button type="button" class="ed-tool labelled" disabled={!!studioAfter} onclick={openStudio}>
                 <Icon icon={mdiOpenInApp} size={ICON_SIZE.xl} />
                 <span>{$t('frameleaf_editor_open_in_studio')}</span>

@@ -100,6 +100,8 @@
   );
   let mode = $state<'people' | 'link'>('people');
   const peopleMode = $derived(ownItems && (mode === 'people' || isChildAccount()));
+  /** Never for a child account, also not for somebody else's memory, where a link is all others are offered. */
+  const linkMode = $derived(!peopleMode && !isChildAccount());
   let people = $state<UserResponseDto[]>([]);
   let recipients = $state<Set<string>>(new Set());
   let partialRecipients = $state<Set<string>>(new Set());
@@ -465,7 +467,7 @@
     {:else}
       <p class="ss-link-copy">{$t('frameleaf_sharing.no_other_people')}</p>
     {/if}
-  {:else}
+  {:else if linkMode}
     {#if !ownItems && !linkCreated}
       <p class="ss-link-copy">{$t('frameleaf_sharing.link_option_description')}</p>
     {/if}
@@ -515,7 +517,7 @@
         >
           {primaryLabel}
         </button>
-      {:else}
+      {:else if linkMode}
         <button type="submit" form={linkFormId} class="button primary" disabled={linkSaving}>
           <Icon icon={mdiLinkVariant} size={ICON_SIZE.lg} aria-hidden={true} />
           {$t('frameleaf_sharing.create_public_link')}

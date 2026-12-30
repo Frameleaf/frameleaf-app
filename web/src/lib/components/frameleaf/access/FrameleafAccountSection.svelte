@@ -11,6 +11,8 @@
    * `settings-v2/server/preferences.jsx`, a "Linked to…" hero and the "What linking does" facts) and
    * `row` (the Frameleaf account row of "How you sign in", `settings-v2/cloud/Personal.jsx` MySignIn).
    * The page around a row reads the state through `link` and links through `connect()`.
+   *
+   * A child account can't link one (FL-814), so its row shows only for a link made before, to unlink it (FL-2513).
    */
   import { formatDate } from '$lib/frameleaf/date-format';
   import { goto } from '$app/navigation';
@@ -26,6 +28,7 @@
   import { Icon } from '@frameleaf/ui';
   import { mdiChevronRight, mdiCloudCheckOutline, mdiCloudOffOutline, mdiCloudOutline } from '@mdi/js';
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { startFrameleaf } from '$lib/frameleaf/frameleaf-sign-in';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
@@ -246,7 +249,7 @@
       />
     </Section>
   </KitPage>
-{:else if view === 'row'}
+{:else if view === 'row' && (link?.linked || !isChildAccount())}
   <Item
     icon={mdiCloudOutline}
     name={$t('frameleaf_personal_title')}
@@ -287,7 +290,7 @@
       {/if}
     {/snippet}
   </Item>
-{:else}
+{:else if view !== 'row'}
   <!--
     "Set up your account" (prototype AccountSetup `pro-link`): the card around it says what linking does,
     so this is just the action, "Sign in with Frameleaf", with the state underneath only when it matters.

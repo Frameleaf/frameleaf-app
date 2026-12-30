@@ -209,7 +209,7 @@ export type BulkActionContext = {
   customOrder?: { earlier: boolean; later: boolean } | null;
 };
 
-/** Locked, or hidden by a Locked rule: it never leaves the app through a link or a copy (`mayLeave`). */
+/** Locked, or hidden by a Locked rule: it never reaches other people, in a link or a copy (`mayLeave`). */
 const staysIn = (asset: BulkAsset) => !!asset.isLocked || !!asset.hiddenByRules;
 
 /** The only actions a shared space's "select everything matching" offers a viewer (FL-48). */

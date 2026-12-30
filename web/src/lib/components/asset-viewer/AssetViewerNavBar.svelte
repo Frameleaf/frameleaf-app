@@ -185,8 +185,15 @@
     title: $t('frameleaf_viewer_menu_copy_image'),
   });
 
+  /** Never a Locked photo, nor one a Locked rule hides: not from the bar, nor from the command palette. */
+  const mayCast = $derived(!asset.isTrashed && mayLeave(asset));
   const paletteActions = $derived(
-    withoutIcons([closeAction, globalActions.Cast, toggleOriginalVideoAction, ...Object.values(assetActions)]),
+    withoutIcons([
+      closeAction,
+      ...(mayCast ? [globalActions.Cast] : []),
+      toggleOriginalVideoAction,
+      ...Object.values(assetActions),
+    ]),
   );
 
   /** The More menu keeps clear of the phone's bottom toolbar (the top bar's actions, moved down). */
@@ -217,7 +224,7 @@
 {/snippet}
 
 {#snippet castTool()}
-  {#if !asset.isTrashed && mayLeave(asset)}
+  {#if mayCast}
     <ActionButton action={globalActions.Cast} />
   {/if}
 {/snippet}

@@ -10,6 +10,7 @@ import {
 } from 'src/dtos/document.dto.js';
 import { AssetVisibility, DocumentEditAction, DocumentField, MlWorkload, Permission } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { DocumentEdit, DocumentEditConflictError, DocumentRepository } from 'src/repositories/document.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
@@ -33,7 +34,7 @@ import {
   printBackSearchText,
   regionOf,
 } from 'src/utils/documents.js';
-import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { getHiddenContentQueryOptions, markHiddenByRules } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import { isOcrEnabled } from 'src/utils/misc.js';
 import { transformOcrBoundingBox } from 'src/utils/transform.js';
@@ -75,6 +76,7 @@ export class DocumentService {
     private mlDestinationRepository: MlDestinationRepository,
     private configRepository: ConfigRepository,
     private systemMetadataRepository: SystemMetadataRepository,
+    private assetRepository: AssetRepository,
   ) {
     this.logger.setContext(DocumentService.name);
   }
@@ -89,9 +91,11 @@ export class DocumentService {
       size: dto.size,
     });
 
+    const assets = items.map((asset) => mapAsset(asset, { auth }));
+    await markHiddenByRules(auth, assets, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
     return {
       total,
-      items: items.map((asset) => mapAsset(asset, { auth })),
+      items: assets,
       nextPage: hasNextPage ? String(dto.page + 1) : null,
     };
   }

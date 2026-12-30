@@ -42,6 +42,7 @@ import { FileDownloadResponse } from 'src/utils/file.js';
 import { identityDirectory } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
   type HiddenContentQueryOptions,
+  LOCKED_NOT_SHARED,
   everyOwnersRules,
   getHiddenContentQueryOptions,
 } from 'src/utils/hidden-content.js';
@@ -504,7 +505,10 @@ export class SharedLinkService extends BaseService {
       await this.requireAccess({ auth, permission: Permission.AssetShare, ids: dto.assetIds });
       const lockedIds = await this.findLockedAssetIds(auth, dto.assetIds);
       if (lockedIds.size > 0) {
-        throw new BadRequestException('Locked media cannot be put in a shared link');
+        throw new BadRequestException({
+          message: 'Locked media cannot be put in a shared link',
+          code: LOCKED_NOT_SHARED,
+        });
       }
     }
   }

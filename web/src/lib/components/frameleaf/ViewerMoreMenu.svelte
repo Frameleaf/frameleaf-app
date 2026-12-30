@@ -33,6 +33,7 @@
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
   import { AssetAction } from '$lib/constants';
   import { mayLeave } from '$lib/frameleaf/may-leave';
+  import { isRevealedLock } from '$lib/frameleaf/session-access.svelte';
   import { canSendCopies, sendCopyPermitted } from '$lib/frameleaf/send-copy';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
@@ -501,8 +502,9 @@
 {#each menu.top as id (id)}
   {@render entry(id)}
 {/each}
-<!-- FL-1066 (approved mock FL-857): a print of this photo; never for a video, a trashed, Locked or shared-link item. -->
-{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && mayLeave(asset)}
+<!-- FL-1066 (approved mock FL-857): a print of this photo; never for a video, a trashed or shared-link item. A Locked one
+     prints for its owner alone, after the PIN (as the server has it). -->
+{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && (!isLocked || (isOwner && isRevealedLock(asset)))}
   <MenuOption
     icon={mdiPrinterOutline}
     text={name('frameleaf_prints_order_prints')}

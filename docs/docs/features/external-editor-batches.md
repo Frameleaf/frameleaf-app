@@ -1,6 +1,6 @@
 # Edit a batch in another application
 
-Select your still photos and choose **Edit in another app** from the selection menu. Photos that are Locked, or that your Locked rules hide, are left out, also after you enter your PIN. Create a batch, then prepare its originals. Preparation is saved per photo, so you can close the page and resume later at **Manage external editor batches** in the Versions panel.
+Select your still photos and choose **Edit in another app** from the selection menu. Create a batch, then prepare its originals. Preparation is saved per photo, so you can close the page and resume later at **Manage external editor batches** in the Versions panel.
 
 The ZIP includes the available, prepared originals, their permitted associated XMP sidecars, and `frameleaf-roundtrip.json`. Check the included and excluded counts and each photo’s status before downloading. Originals are never overwritten. Exported filenames carry stable Frameleaf export identifiers; keep those identifiers when saving edited files if your editor allows it.
 

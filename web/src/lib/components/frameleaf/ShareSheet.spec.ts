@@ -85,6 +85,23 @@ describe('ShareSheet', () => {
     }
   });
 
+  it('offers a child account no link to somebody else’s memory either (FL-2513)', async () => {
+    const { authManager } = await import('$lib/managers/auth-manager.svelte');
+    const props = { open: true, assetIds: ['t1'], assets: [theirs('t1')] };
+    const create = { name: en.frameleaf_sharing.create_public_link };
+    const adult = render(ShareSheet, props);
+    expect(await screen.findByRole('button', create)).toBeInTheDocument();
+    adult.unmount();
+    Object.assign(authManager.user, { accountKind: AccountKind.Child });
+    try {
+      render(ShareSheet, props);
+      expect(await screen.findByRole('button', { name: en.download })).toBeInTheDocument();
+      expect(screen.queryByRole('button', create)).not.toBeInTheDocument();
+    } finally {
+      Object.assign(authManager.user, { accountKind: AccountKind.Standard });
+    }
+  });
+
   it('says how many Locked items stay behind (FL-2513)', () => {
     render(ShareSheet, { open: true, assetIds: ['a1'], leftOut: 2 });
     expect(screen.getByText(/2 Locked/)).toBeInTheDocument();

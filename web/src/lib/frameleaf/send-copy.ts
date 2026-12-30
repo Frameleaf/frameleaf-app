@@ -17,7 +17,7 @@ import { getSharedLink } from '$lib/utils';
  * for the signed-in user or the shared link) and handed to the browser. Before anything is
  * downloaded it leaves out:
  * - Locked and trashed items, and those a Locked rule hides, whatever the session can see (owner rule:
- *   Locked content never leaves the app, not even with the PIN entered);
+ *   Locked content never reaches other people, not even with the PIN entered);
  *
  * A shared link sends copies only when it allows downloads and shows metadata, the same gate as its
  * download (an original carries all of its metadata). Where the browser cannot share files the entry

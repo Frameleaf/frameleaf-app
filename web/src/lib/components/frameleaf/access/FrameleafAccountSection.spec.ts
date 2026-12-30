@@ -1,8 +1,11 @@
+import { AccountKind } from '@frameleaf/sdk';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { authManager } from '$lib/managers/auth-manager.svelte';
+import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import FrameleafAccountSection from './FrameleafAccountSection.svelte';
 
@@ -129,5 +132,36 @@ describe('FrameleafAccountSection (FL-158)', () => {
     expect(screen.getByRole('button', { name: /Link again/ })).toBeInTheDocument();
     cleanup();
     authManager.reset();
+  });
+
+  it('shows a child account only a link made before, and only to unlink it (FL-2513)', async () => {
+    authManager.setUser(userAdminFactory.build({ accountKind: AccountKind.Child }));
+    authManager.setPreferences(preferencesFactory.build());
+    const none = { available: true, linked: false, email: null, linkedAt: null, lastSignInAt: null };
+    try {
+      sdkMock.getFrameleafAccountLink.mockResolvedValue(none);
+      const view = render(FrameleafAccountSection, { view: 'row' });
+      await waitFor(() => expect(sdkMock.getFrameleafAccountLink).toHaveBeenCalled());
+      await tick();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.queryByText('Frameleaf account')).not.toBeInTheDocument();
+      view.unmount();
+
+      sdkMock.getFrameleafAccountLink.mockResolvedValueOnce({
+        ...none,
+        linked: true,
+        email: 'kid@example.test',
+        linkedAt: '2026-09-20T10:00:00.000Z',
+      });
+      sdkMock.unlinkFrameleafAccount.mockResolvedValue(undefined as never);
+      render(FrameleafAccountSection, { view: 'row' });
+      const buttons = await screen.findAllByRole('button');
+      expect(buttons).toHaveLength(1);
+      await fireEvent.click(buttons[0]);
+      await waitFor(() => expect(sdkMock.unlinkFrameleafAccount).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByRole('button')).not.toBeInTheDocument());
+    } finally {
+      authManager.reset();
+    }
   });
 });

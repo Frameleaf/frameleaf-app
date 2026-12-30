@@ -1105,13 +1105,11 @@ it('rejects a rename after cancellation and reclaims a crash-after-move reservat
   ).toBeNull();
 });
 
-it('never sends a Locked photo to another app (FL-2513)', async () => {
+it('takes a Locked photo from its owner after the PIN, and not before (FL-195)', async () => {
   const f = await prepare();
-  const refused = 'Locked photos cannot be edited in another app';
   const auth = { ...f.auth, session: { ...f.auth.session!, hasElevatedPermission: true } };
   await db.insertInto('asset_lock').values({ assetId: f.asset.id, reason: AssetLockReason.Marked }).execute();
-  await expect(f.sut.create(auth, { assetIds: [f.asset.id], includeSidecars: false })).rejects.toThrow(refused);
-  await db.deleteFrom('asset_lock').where('assetId', '=', f.asset.id).execute();
+  await expect(f.sut.create(f.auth, { assetIds: [f.asset.id], includeSidecars: false })).rejects.toThrow();
   await expect(f.sut.create(auth, { assetIds: [f.asset.id], includeSidecars: false })).resolves.toBeDefined();
 });
 

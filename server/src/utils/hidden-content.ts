@@ -79,6 +79,9 @@ export const getOthersRulesQueryOptions = (auth: AuthDto): Pick<HiddenContentQue
 /** FL-446: every owner's Locked-rule matches are hidden, the viewer's own included. */
 export const everyOwnersRules: Pick<HiddenContentQueryOptions, 'othersRulesViewerId'> = { othersRulesViewerId: null };
 
+/** The `code` of a refusal to share something Locked or hidden by a Locked rule, so an app can say why in its own words. */
+export const LOCKED_NOT_SHARED = 'locked_not_shared';
+
 /**
  * FL-2513: an unlocked session shows its owner's rule matches (people, pets and tags marked Locked) like any
  * other photo, although no link, share or cast may carry them. Only such a session is told which they are; never

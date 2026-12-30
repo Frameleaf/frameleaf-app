@@ -17,7 +17,7 @@ import {
 import { UserResponseDto, mapMember } from 'src/dtos/user.dto.js';
 import { AccountEventAction, AssetVisibility } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
-import { everyOwnersRules, getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { LOCKED_NOT_SHARED, everyOwnersRules, getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { resolveShareBaseUrl } from 'src/utils/public-url.js';
 
 /** Where a recipient opens what was shared with them: the Sharing page's "Shared with you" section. */
@@ -226,7 +226,7 @@ export class ItemShareService extends BaseService {
       ...everyOwnersRules,
     });
     if (locked.size > 0 || suppressed.size > 0) {
-      throw new BadRequestException(ITEM_SHARE_LOCKED);
+      throw new BadRequestException({ message: ITEM_SHARE_LOCKED, code: LOCKED_NOT_SHARED });
     }
     return assetIds;
   }

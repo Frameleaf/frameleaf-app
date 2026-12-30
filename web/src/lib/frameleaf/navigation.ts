@@ -32,6 +32,7 @@ import {
 } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
 import { isChildAccount } from '$lib/frameleaf/child-account';
+import { earlierLinks } from '$lib/frameleaf/earlier-links.svelte';
 import { isImportTool } from '$lib/frameleaf/utilities';
 import { Route } from '$lib/route';
 import { appPath, withBase } from '$lib/utils/base-path';
@@ -464,8 +465,8 @@ export const buildRailSections = (
           exact: true,
         }),
         ...keep(
-          // A child account can't make public links, so it has no page of them.
-          capabilities.sharedLinks && !isChildAccount(),
+          // A child account can't make public links; it has the page only to find and stop those from before.
+          capabilities.sharedLinks && (!isChildAccount() || earlierLinks.any),
           destination('sharedLinks', 'shared_links', mdiLinkVariant, Route.sharedLinks()),
         ),
       ],
