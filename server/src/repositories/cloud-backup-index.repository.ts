@@ -23,7 +23,7 @@ import {
   SystemMetadataKey,
 } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { bucketRef } from 'src/utils/cloud-backup.js';
+import { bucketRef, cloudBackupPersonKey } from 'src/utils/cloud-backup.js';
 import { isMotionOfLockedStill, needsPin, withHiddenContentFilter } from 'src/utils/database.js';
 import { effectiveVisibilityOf, isLocked, isNotLocked } from 'src/utils/locked.js';
 import { backupPersonProfile } from 'src/utils/person-profile-backup.js';
@@ -1191,11 +1191,18 @@ export class CloudBackupIndexRepository {
       .execute();
     const records = new Map<string, CloudBackupPerson>();
     for (const row of rows) {
-      if (!wanted.has(`${row.ownerId}:${row.personGroupId}`) || records.has(row.personGroupId)) {
+      const scopedKey = cloudBackupPersonKey(row.ownerId, row.personGroupId);
+      if (!wanted.has(scopedKey)) {
+        continue;
+      }
+      // FL-2014: keep the first owner at `personGroupId` for older readers, and file any additional owner of a
+      // shared person group under `ownerId:personGroupId` so every owner's name and profile are preserved.
+      const key = records.has(row.personGroupId) ? scopedKey : row.personGroupId;
+      if (records.has(key)) {
         continue;
       }
       const profile = backupPersonProfile(row);
-      records.set(row.personGroupId, {
+      records.set(key, {
         ownerId: row.ownerId,
         name: row.name,
         birthDate: row.birthDate ? new Date(row.birthDate as unknown as string).toISOString().slice(0, 10) : null,

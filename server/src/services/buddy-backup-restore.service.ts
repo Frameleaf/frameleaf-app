@@ -1271,6 +1271,7 @@ export class BuddyBackupRestoreService {
           library: async (result) => {
             const verified = await this.verifyFiles(operation.id, plan.files);
             const preservedVersionAssetIds: string[] = [];
+            const replacedPeople = new Set<string>();
             await this.restoreAlbums(operation, token, job, manifest, snapshot);
             for (const assetId of ids) {
               await checkpoint();
@@ -1281,6 +1282,7 @@ export class BuddyBackupRestoreService {
               if (evidence.sha256 !== file.sha256 && job.request.mode === 'replace')
                 throw new Error('Buddy restored original changed');
               const queued: OwnerRestoreDetailsContext['jobs'] = [];
+              const txReplacedPeople = new Set(replacedPeople);
               await this.guarded(
                 operation,
                 token,
@@ -1301,6 +1303,7 @@ export class BuddyBackupRestoreService {
                     jobs: queued,
                     buddyPeople: true,
                     buddyPeopleMode: job.request.mode,
+                    buddyPeopleReplaced: txReplacedPeople,
                   };
                   const albums = [];
                   for (const album of existing && job.request.mode === 'keep' ? [] : (asset.details?.albums ?? [])) {
@@ -1390,6 +1393,9 @@ export class BuddyBackupRestoreService {
                 },
                 true,
               );
+              for (const key of txReplacedPeople) {
+                replacedPeople.add(key);
+              }
               for (const restored of plan.files) {
                 if (restored.assetId !== assetId || restored.role === 'original' || restored.role === 'buddy-version')
                   continue;

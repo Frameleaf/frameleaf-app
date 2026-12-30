@@ -20,6 +20,7 @@ import {
   isOriginalEntryFor,
   manualDescription,
   matchesDigest,
+  newerPreservationSchemaVersion,
   orderPreservationAlbums,
   parsePreservationSnapshot,
   preservationArchiveCode,
@@ -220,12 +221,34 @@ describe('sidecars', () => {
     expect(PreservationSidecarSchema.safeParse(legacy).success).toBe(true);
     expect(PreservationManifestSchema.safeParse(manifestOf({ schemaVersion: 1 })).success).toBe(true);
     expect(PreservationManifestSchema.safeParse(manifestOf({ schemaVersion: 2 })).success).toBe(true);
-    expect(PreservationManifestSchema.safeParse(manifestOf({ schemaVersion: 3 })).success).toBe(false);
-    const current = { ...legacy, schemaVersion: 2, libraryScope: LibraryScope.Design, sources: [] };
+    expect(PreservationManifestSchema.safeParse(manifestOf({ schemaVersion: 3 })).success).toBe(true);
+    expect(PreservationManifestSchema.safeParse(manifestOf({ schemaVersion: 4 })).success).toBe(false);
+    const v2 = { ...legacy, schemaVersion: 2, libraryScope: LibraryScope.Design, sources: [] };
+    const current = {
+      ...legacy,
+      schemaVersion: PRESERVATION_SCHEMA_VERSION,
+      libraryScope: LibraryScope.Design,
+      sources: [],
+    };
+    expect(PreservationSidecarSchema.parse(v2)).toMatchObject({ libraryScope: LibraryScope.Design, sources: [] });
     expect(PreservationSidecarSchema.parse(current)).toMatchObject({ libraryScope: LibraryScope.Design, sources: [] });
     expect(PreservationSidecarSchema.safeParse({ ...legacy, schemaVersion: 2 }).success).toBe(false);
+    expect(PreservationSidecarSchema.safeParse({ ...legacy, schemaVersion: 3 }).success).toBe(false);
     expect(PreservationSidecarSchema.safeParse({ ...current, schemaVersion: 1 }).success).toBe(false);
     expect(PreservationSidecarSchema.safeParse({ ...current, libraryScope: 'unknown' }).success).toBe(false);
+  });
+
+  it('detects manifests written by a newer preservation schema version (FL-2014)', () => {
+    expect(
+      newerPreservationSchemaVersion(preservationJson(manifestOf({ schemaVersion: PRESERVATION_SCHEMA_VERSION }))),
+    ).toBeNull();
+    expect(
+      newerPreservationSchemaVersion(
+        preservationJson({ format: PRESERVATION_FORMAT, schemaVersion: PRESERVATION_SCHEMA_VERSION + 1 }),
+      ),
+    ).toBe(PRESERVATION_SCHEMA_VERSION + 1);
+    expect(newerPreservationSchemaVersion(preservationJson({ format: 'other', schemaVersion: 99 }))).toBeNull();
+    expect(newerPreservationSchemaVersion(Buffer.from('not json'))).toBeNull();
   });
 
   it('round-trips through the written form', () => {

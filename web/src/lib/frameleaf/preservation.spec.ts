@@ -225,6 +225,7 @@ describe('job state', () => {
 describe('copy', () => {
   it('translates known reasons and findings, and says something honest about the rest', () => {
     expect(reasonKey('asset_in_trash')).toBe('frameleaf_preservation_reason_asset_in_trash');
+    expect(reasonKey('package_version_unsupported')).toBe('frameleaf_preservation_reason_package_version_unsupported');
     expect(reasonKey('something_new')).toBe('frameleaf_preservation_reason_other');
     expect(reasonKey(null)).toBeNull();
     expect(findingKey('generated_description_provenance')).toBe(
