@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "將 {name} 從此共享空間的人物中移除",
   "frameleaf_spaces_person_unlinked": "已將 {name} 從此共享空間的人物中移除。其相片維持不變。",
   "frameleaf_spaces_person_unnamed": "未命名人物",
+  "frameleaf_spaces_place_empty": "此共享空間中已沒有來自{place}的項目。",
   "frameleaf_spaces_places": "地點",
   "frameleaf_spaces_places_empty": "此共享空間的相片皆無位置資訊。",
   "frameleaf_spaces_places_hint": "此共享空間相片的拍攝地點。",

@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "இந்தப் பகிரப்பட்ட இடத்தின் நபர்களில் இருந்து {name}-ஐ நீக்கு",
   "frameleaf_spaces_person_unlinked": "இந்தப் பகிரப்பட்ட இடத்தின் நபர்களில் இருந்து {name} நீக்கப்பட்டார். அவரது புகைப்படங்கள் மாற்றப்படவில்லை.",
   "frameleaf_spaces_person_unnamed": "பெயரிடப்படாத நபர்",
+  "frameleaf_spaces_place_empty": "{place} இடத்தின் உருப்படிகள் எதுவும் இனி இந்தப் பகிரப்பட்ட இடத்தில் இல்லை.",
   "frameleaf_spaces_places": "இடங்கள்",
   "frameleaf_spaces_places_empty": "இந்தப் பகிரப்பட்ட இடத்தின் புகைப்படங்களில் எதற்கும் இருப்பிடம் இல்லை.",
   "frameleaf_spaces_places_hint": "இந்தப் பகிரப்பட்ட இடத்தின் புகைப்படங்கள் எடுக்கப்பட்ட இடங்கள்.",

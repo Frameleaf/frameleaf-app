@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Ta bort {name} från det här delade utrymmets personer",
   "frameleaf_spaces_person_unlinked": "Tog bort {name} från det här delade utrymmets personer. Deras bilder är oförändrade.",
   "frameleaf_spaces_person_unnamed": "Namnlös person",
+  "frameleaf_spaces_place_empty": "Det finns inte längre några objekt från {place} i det här delade utrymmet.",
   "frameleaf_spaces_places": "Platser",
   "frameleaf_spaces_places_empty": "Inga av det här delade utrymmets bilder har en plats.",
   "frameleaf_spaces_places_hint": "Var det här delade utrymmets bilder togs.",

@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Ondoa {name} kutoka kwa watu wa nafasi hii ya pamoja",
   "frameleaf_spaces_person_unlinked": "{name} ameondolewa kutoka kwa watu wa nafasi hii ya pamoja. Picha zake hazijabadilika.",
   "frameleaf_spaces_person_unnamed": "Mtu asiye na jina",
+  "frameleaf_spaces_place_empty": "Hakuna tena vipengee kutoka {place} katika nafasi hii ya pamoja.",
   "frameleaf_spaces_places": "Maeneo",
   "frameleaf_spaces_places_empty": "Hakuna picha yoyote ya nafasi hii ya pamoja iliyo na mahali.",
   "frameleaf_spaces_places_hint": "Mahali ambapo picha za nafasi hii ya pamoja zilipigwa.",

@@ -184,6 +184,7 @@
   padding: var(--fl-space-3h) calc(var(--fl-gutter) - var(--fl-space-2)) var(--fl-space-16);
 
   .title-row h1 {
+    overflow-wrap: anywhere;
     animation: none;
   }
   .title-row input.title {
@@ -229,7 +230,7 @@
   .panel :is(.new-since button, .fl2-sp-only button, .head-actions button, .older):hover:not(:disabled) {
     background: var(--fl-hover);
   }
-  .panel button[aria-pressed='true']:not(.like) {
+  .new-since button[aria-pressed='true'] {
     background: var(--fl-tab-on);
   }
   .panel:is([data-panel='comments'], [data-panel='activity']) > * {

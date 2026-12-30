@@ -30,7 +30,7 @@
   import SpaceMediaComments from '$lib/components/frameleaf/SpaceMediaComments.svelte';
   import Status from '$lib/components/frameleaf/Status.svelte';
   import { spaceDetails } from '$lib/frameleaf/space-details.svelte';
-  import { SpacePhotoSet } from '$lib/frameleaf/space-photos.svelte';
+  import { fetchPlace, SpacePhotoSet } from '$lib/frameleaf/space-photos.svelte';
   import { shouldPageForViewer, spaceAssetHref, spaceViewerList } from '$lib/frameleaf/space-viewer';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -68,6 +68,7 @@
   import { handleError } from '$lib/utils/handle-error';
   import {
     AlbumKind,
+    AssetOrder,
     getAllSharedLinks,
     getHouseholdShares,
     getSharedSpaceHouseholds,
@@ -313,18 +314,29 @@
   const spaceOrder = $derived(space.order);
   /** 2.0's Places: the photos of one place, shown on the Photos tab until "Show everything". */
   let shownPlace = $derived.by<SpacePlace | undefined>(() => void spaceId);
-  const timelineFilter = $derived(shownPlace ? new Set(shownPlace.assetIds) : newSinceFilter(newInfo, showingNew));
+  const timelineFilter = $derived(newSinceFilter(newInfo, showingNew));
   const showPlace = (place: SpacePlace) => {
     showingNew = false;
     shownPlace = place;
     choosePanel('timeline');
   };
-  const photos = $derived(
+  const spacePhotos = $derived(
     new SpacePhotoSet({
       spaceId,
       order: spaceOrder,
       onError: (error) => handleError(error, $t('frameleaf_spaces_error_timeline')),
     }),
+  );
+
+  /** What the grid, the viewer and the slideshow walk: one place's photos while it is chosen, else the whole space. */
+  const photos = $derived(
+    shownPlace
+      ? new SpacePhotoSet({
+          spaceId,
+          fetch: fetchPlace(spaceOrder === AssetOrder.Asc ? [...shownPlace.assetIds].reverse() : shownPlace.assetIds),
+          onError: (error) => handleError(error, $t('frameleaf_spaces_error_timeline')),
+        })
+      : spacePhotos,
   );
 
   const viewingId = $derived(assetViewerManager.isViewing ? assetViewerManager.asset?.id : undefined);
@@ -361,6 +373,7 @@
         }
 
         photos.remove(assetIds);
+        spacePhotos.remove(assetIds);
         void onRefresh();
       },
       // FL-55: a role changed elsewhere (the server's AlbumUserUpdateV1) re-reads the space, so a
@@ -613,6 +626,7 @@
           {space}
           {photos}
           filter={timelineFilter}
+          place={shownPlace?.name}
           isViewer={!contributor}
           onOpen={(asset) => void openAsset(asset.id)}
           onChanged={onRefresh}

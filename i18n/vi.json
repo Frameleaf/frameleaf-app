@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Xóa {name} khỏi danh sách mọi người của không gian chia sẻ này",
   "frameleaf_spaces_person_unlinked": "Đã xóa {name} khỏi danh sách mọi người của không gian chia sẻ này. Ảnh của họ không bị thay đổi.",
   "frameleaf_spaces_person_unnamed": "Người chưa đặt tên",
+  "frameleaf_spaces_place_empty": "Không còn mục nào từ {place} trong không gian chia sẻ này.",
   "frameleaf_spaces_places": "Địa điểm",
   "frameleaf_spaces_places_empty": "Chưa có ảnh nào trong không gian chia sẻ này có thông tin vị trí.",
   "frameleaf_spaces_places_hint": "Nơi chụp các ảnh trong không gian chia sẻ này.",

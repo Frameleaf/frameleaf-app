@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "إزالة {name} من قائمة الأشخاص في هذه المساحة المشتركة",
   "frameleaf_spaces_person_unlinked": "تمت إزالة {name} من قائمة الأشخاص في هذه المساحة المشتركة. لم تتغير صورهم.",
   "frameleaf_spaces_person_unnamed": "شخص بدون اسم",
+  "frameleaf_spaces_place_empty": "لم تعد هناك عناصر من {place} في هذه المساحة المشتركة.",
   "frameleaf_spaces_places": "الأماكن",
   "frameleaf_spaces_places_empty": "لا تحتوي أيّ من صور هذه المساحة المشتركة على موقع جغرافي.",
   "frameleaf_spaces_places_hint": "أماكن التقاط صور هذه المساحة المشتركة.",

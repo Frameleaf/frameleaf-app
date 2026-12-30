@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "{name} uit de mensen van deze gedeelde ruimte verwijderen",
   "frameleaf_spaces_person_unlinked": "{name} uit de mensen van deze gedeelde ruimte verwijderd. Hun foto’s blijven ongewijzigd.",
   "frameleaf_spaces_person_unnamed": "Persoon zonder naam",
+  "frameleaf_spaces_place_empty": "Er staan geen items uit {place} meer in deze gedeelde ruimte.",
   "frameleaf_spaces_places": "Plaatsen",
   "frameleaf_spaces_places_empty": "Geen van de foto’s in deze gedeelde ruimte heeft een locatie.",
   "frameleaf_spaces_places_hint": "Waar de foto’s van deze gedeelde ruimte zijn genomen.",

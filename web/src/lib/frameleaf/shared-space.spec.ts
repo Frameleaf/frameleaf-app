@@ -40,6 +40,7 @@ import {
   spaceEventMessageKey,
   spaceOwner,
   spacePersonCandidates,
+  spacePlaces,
   spaceRole,
   splitMentions,
   threadRootId,
@@ -174,6 +175,44 @@ describe('shared space panels', () => {
     expect(panelFromSearch(new URLSearchParams('panel=places'))).toBe('places');
     expect(panelFromSearch(new URLSearchParams('panel=nope'))).toBe('timeline');
     expect(panelFromSearch(new URLSearchParams(''))).toBe('timeline');
+  });
+});
+
+describe('spacePlaces', () => {
+  const at = (id: string, city: string | null, state: string | null, country: string | null) => ({
+    id,
+    city,
+    state,
+    country,
+  });
+
+  it('puts the place with most items first and leaves out items without a city', () => {
+    expect(
+      spacePlaces([
+        at('a', 'Jasper', 'Alberta', 'Canada'),
+        at('b', 'Banff', 'Alberta', 'Canada'),
+        at('c', null, 'Alberta', 'Canada'),
+        at('d', 'Banff', 'Alberta', 'Canada'),
+      ]),
+    ).toEqual([
+      { name: 'Banff', assetIds: ['b', 'd'] },
+      { name: 'Jasper', assetIds: ['a'] },
+    ]);
+  });
+
+  it('keeps two cities of one name apart, and says which is which', () => {
+    expect(
+      spacePlaces([
+        at('a', 'Portland', 'Oregon', 'United States'),
+        at('b', 'Portland', 'Maine', 'United States'),
+        at('c', 'Portland', null, 'Australia'),
+        at('d', 'Portland', 'Oregon', 'United States'),
+      ]),
+    ).toEqual([
+      { name: 'Portland, Oregon, United States', assetIds: ['a', 'd'] },
+      { name: 'Portland, Maine, United States', assetIds: ['b'] },
+      { name: 'Portland, Australia', assetIds: ['c'] },
+    ]);
   });
 });
 

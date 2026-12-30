@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Usuń {name} z osób tej wspólnej przestrzeni",
   "frameleaf_spaces_person_unlinked": "Usunięto {name} z osób tej wspólnej przestrzeni. Ich zdjęcia pozostają bez zmian.",
   "frameleaf_spaces_person_unnamed": "Osoba bez nazwy",
+  "frameleaf_spaces_place_empty": "W tej wspólnej przestrzeni nie ma już elementów z miejsca: {place}.",
   "frameleaf_spaces_places": "Miejsca",
   "frameleaf_spaces_places_empty": "Żadne ze zdjęć tej wspólnej przestrzeni nie ma lokalizacji.",
   "frameleaf_spaces_places_hint": "Gdzie zrobiono zdjęcia tej wspólnej przestrzeni.",

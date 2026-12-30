@@ -12,13 +12,15 @@ import en from '$i18n/en.json';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { look } from '$lib/frameleaf/look.svelte';
 import { openNotification } from '$lib/frameleaf/notification-open';
+import type { SpacePhotoSet } from '$lib/frameleaf/space-photos.svelte';
 import { albumFactory } from '@test-data/factories/album-factory';
+import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import SharedSpaceDetail from './SharedSpaceDetail.svelte';
 
 const app = vi.hoisted(() => ({
   page: { url: new URL('http://localhost/sharing/space-1'), state: {} },
-  timeline: undefined as { filter?: Set<string> } | undefined,
+  timeline: undefined as { place?: string; photos: SpacePhotoSet } | undefined,
 }));
 vi.mock('$app/state', () => ({ page: app.page }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn(async () => {}) }));
@@ -33,7 +35,7 @@ const { stub } = vi.hoisted(() => ({
   stub: async () => ({ default: (await import('$lib/../test-data/frameleaf/EmptyStub.svelte')).default }),
 }));
 vi.mock('./SharedSpaceTimeline.svelte', () => ({
-  default: (_anchor: unknown, props: { filter?: Set<string> }) => void (app.timeline = props),
+  default: (_anchor: unknown, props: { place?: string; photos: SpacePhotoSet }) => void (app.timeline = props),
 }));
 vi.mock('./SharedSpaceNewSince.svelte', stub);
 vi.mock('./SharedSpaceActivity.svelte', stub);
@@ -163,10 +165,16 @@ describe('a shared space in Frameleaf 2.0 (FL-2499)', () => {
 
     await fireEvent.click(within(places[0]).getByRole('button'));
     expect(panel()).toBe('timeline');
-    expect(app.timeline?.filter).toEqual(new Set(['b', 'd']));
+    expect(app.timeline?.place).toBe('Banff');
+    // Only its own photos are asked for; the rest of the space is never gone through to find them.
+    sdkMock.getAssetsInfo.mockResolvedValue({ assets: [assetFactory.build({ id: 'b' })] });
+    await app.timeline?.photos.load(1);
+    expect(sdkMock.getAssetsInfo).toHaveBeenCalledWith({ assetInfoBatchDto: { ids: ['b', 'd'] } });
+    expect(app.timeline?.photos.exhausted).toBe(true);
+    expect(sdkMock.searchAssets).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
-    expect(app.timeline?.filter).toBeUndefined();
+    expect(app.timeline?.place).toBeUndefined();
   });
 
   it('drops the place when another tab is opened', async () => {
@@ -177,7 +185,7 @@ describe('a shared space in Frameleaf 2.0 (FL-2499)', () => {
     await fireEvent.click(await screen.findByRole('button', { name: /Jasper/ }));
     await fireEvent.click(tab('Comments'));
     await fireEvent.click(tab('Photos'));
-    expect(app.timeline?.filter).toBeUndefined();
+    expect(app.timeline?.place).toBeUndefined();
   });
 
   it('lists the changes that can be undone on Activity, not on People', async () => {

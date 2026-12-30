@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "{name} aus den Personen dieses geteilten Bereichs entfernen",
   "frameleaf_spaces_person_unlinked": "{name} aus den Personen dieses geteilten Bereichs entfernt. Die Fotos bleiben unverändert.",
   "frameleaf_spaces_person_unnamed": "Unbenannte Person",
+  "frameleaf_spaces_place_empty": "In diesem geteilten Bereich gibt es keine Elemente aus {place} mehr.",
   "frameleaf_spaces_places": "Orte",
   "frameleaf_spaces_places_empty": "Keines der Fotos dieses geteilten Bereichs hat einen Standort.",
   "frameleaf_spaces_places_hint": "Wo die Fotos dieses geteilten Bereichs aufgenommen wurden.",

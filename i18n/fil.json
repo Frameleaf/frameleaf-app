@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Alisin si {name} sa mga tao ng nakabahaging espasyong ito",
   "frameleaf_spaces_person_unlinked": "Inalis si {name} sa mga tao ng nakabahaging espasyong ito. Hindi nabago ang mga larawan niya.",
   "frameleaf_spaces_person_unnamed": "Taong walang pangalan",
+  "frameleaf_spaces_place_empty": "Wala nang item mula sa {place} sa nakabahaging espasyong ito.",
   "frameleaf_spaces_places": "Mga lugar",
   "frameleaf_spaces_places_empty": "Walang lokasyon ang alinman sa mga larawan ng nakabahaging espasyong ito.",
   "frameleaf_spaces_places_hint": "Kung saan kinunan ang mga larawan ng nakabahaging espasyong ito.",

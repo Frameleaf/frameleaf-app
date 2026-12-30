@@ -70,7 +70,7 @@
   {:else}
     {#if places.length > 0}
       <ul class="places">
-        {#each places as place (place.name)}
+        {#each places as place (place.assetIds[0])}
           <li>
             <button type="button" onclick={() => onPlace?.(place)}>
               <img src={getAssetMediaUrl({ id: place.assetIds[0] })} alt="" loading="lazy" draggable="false" />

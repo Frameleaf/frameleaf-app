@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "이 공유 공간의 인물에서 {name} 제거",
   "frameleaf_spaces_person_unlinked": "이 공유 공간의 인물에서 {name}님을 제거했습니다. 사진은 그대로 유지됩니다.",
   "frameleaf_spaces_person_unnamed": "이름 없는 인물",
+  "frameleaf_spaces_place_empty": "이 공유 공간에는 더 이상 {place}의 항목이 없습니다.",
   "frameleaf_spaces_places": "장소",
   "frameleaf_spaces_places_empty": "이 공유 공간의 사진 중 위치 정보가 있는 사진이 없습니다.",
   "frameleaf_spaces_places_hint": "이 공유 공간의 사진이 촬영된 위치입니다.",

@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "{name} kişisini bu paylaşılan alanın kişilerinden kaldır",
   "frameleaf_spaces_person_unlinked": "{name}, bu paylaşılan alanın kişilerinden kaldırıldı. Fotoğrafları değişmedi.",
   "frameleaf_spaces_person_unnamed": "Adsız kişi",
+  "frameleaf_spaces_place_empty": "Bu paylaşılan alanda artık {place} konumundan öğe yok.",
   "frameleaf_spaces_places": "Yerler",
   "frameleaf_spaces_places_empty": "Bu paylaşılan alanın fotoğraflarının hiçbirinde konum bilgisi yok.",
   "frameleaf_spaces_places_hint": "Bu paylaşılan alanın fotoğraflarının çekildiği yerler.",

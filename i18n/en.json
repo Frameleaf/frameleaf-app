@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Remove {name} from this shared space's people",
   "frameleaf_spaces_person_unlinked": "Removed {name} from this shared space's people. Their photos are unchanged.",
   "frameleaf_spaces_person_unnamed": "Unnamed person",
+  "frameleaf_spaces_place_empty": "No items from {place} are in this shared space any more.",
   "frameleaf_spaces_places": "Places",
   "frameleaf_spaces_places_empty": "None of this shared space's photos have a location.",
   "frameleaf_spaces_places_hint": "Where this shared space's photos were taken.",

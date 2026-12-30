@@ -1,4 +1,4 @@
-import { searchAssets, type AssetOrder, type AssetResponseDto } from '@frameleaf/sdk';
+import { getAssetsInfo, searchAssets, type AssetOrder, type AssetResponseDto } from '@frameleaf/sdk';
 import { SPACE_TIMELINE_PAGE } from '$lib/frameleaf/shared-space';
 
 /**
@@ -23,6 +23,22 @@ const searchSpace: SpacePageFetcher = async ({ spaceId, page, size, order }) => 
   const { assets } = await searchAssets({ metadataSearchDto: { albumIds: [spaceId], page, size, order } });
   return { items: assets.items, nextPage: assets.nextPage };
 };
+
+/** As many as the server reads at once by id. */
+const PLACE_PAGE = 200;
+
+/**
+ * One place's photos, by the ids its map markers name (FL-2499). Never by city name, which the server
+ * translates, and never by going through the whole space: a place asks only for its own items.
+ */
+export const fetchPlace =
+  (assetIds: string[]): SpacePageFetcher =>
+  async ({ page }) => {
+    const { assets } = await getAssetsInfo({
+      assetInfoBatchDto: { ids: assetIds.slice((page - 1) * PLACE_PAGE, page * PLACE_PAGE) },
+    });
+    return { items: assets, nextPage: page * PLACE_PAGE < assetIds.length ? String(page + 1) : null };
+  };
 
 export class SpacePhotoSet {
   assets = $state<AssetResponseDto[]>([]);

@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "นำ {name} ออกจากรายชื่อผู้คนในพื้นที่ที่แชร์นี้",
   "frameleaf_spaces_person_unlinked": "นำ {name} ออกจากรายชื่อผู้คนในพื้นที่ที่แชร์นี้แล้ว รูปภาพของบุคคลดังกล่าวยังคงเดิม",
   "frameleaf_spaces_person_unnamed": "บุคคลที่ยังไม่มีชื่อ",
+  "frameleaf_spaces_place_empty": "ไม่มีรายการจาก {place} ในพื้นที่ที่แชร์นี้แล้ว",
   "frameleaf_spaces_places": "สถานที่",
   "frameleaf_spaces_places_empty": "รูปภาพในพื้นที่ที่แชร์นี้ยังไม่มีข้อมูลตำแหน่ง",
   "frameleaf_spaces_places_hint": "สถานที่ที่ถ่ายรูปภาพในพื้นที่ที่แชร์นี้",

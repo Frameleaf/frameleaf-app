@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "{name} को इस साझा स्थान के लोगों से हटाएं",
   "frameleaf_spaces_person_unlinked": "{name} को इस साझा स्थान के लोगों से हटाया गया। उनकी फ़ोटो में कोई बदलाव नहीं हुआ है।",
   "frameleaf_spaces_person_unnamed": "अनाम व्यक्ति",
+  "frameleaf_spaces_place_empty": "{place} का कोई आइटम अब इस साझा स्थान में नहीं है।",
   "frameleaf_spaces_places": "स्थान",
   "frameleaf_spaces_places_empty": "इस साझा स्थान की किसी भी फ़ोटो में स्थान की जानकारी नहीं है।",
   "frameleaf_spaces_places_hint": "जहाँ इस साझा स्थान की फ़ोटो ली गई थीं।",

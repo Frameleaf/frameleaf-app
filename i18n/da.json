@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Fjern {name} fra dette delte områdes personer",
   "frameleaf_spaces_person_unlinked": "Fjernede {name} fra dette delte områdes personer. Vedkommendes billeder er uændrede.",
   "frameleaf_spaces_person_unnamed": "Unavngiven person",
+  "frameleaf_spaces_place_empty": "Der er ikke længere elementer fra {place} i dette delte område.",
   "frameleaf_spaces_places": "Steder",
   "frameleaf_spaces_places_empty": "Ingen af dette delte områdes billeder har en lokation.",
   "frameleaf_spaces_places_hint": "Hvor dette delte områdes billeder blev taget.",

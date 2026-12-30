@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Alih keluar {name} daripada orang dalam ruang kongsi ini",
   "frameleaf_spaces_person_unlinked": "{name} dialih keluar daripada orang dalam ruang kongsi ini. Foto mereka tidak berubah.",
   "frameleaf_spaces_person_unnamed": "Orang tidak bernama",
+  "frameleaf_spaces_place_empty": "Tiada lagi item dari {place} dalam ruang kongsi ini.",
   "frameleaf_spaces_places": "Tempat",
   "frameleaf_spaces_places_empty": "Tiada foto dalam ruang kongsi ini yang mempunyai lokasi.",
   "frameleaf_spaces_places_hint": "Tempat foto dalam ruang kongsi ini diambil.",

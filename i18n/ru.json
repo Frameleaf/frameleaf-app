@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "Удалить {name} из списка людей этого общего пространства",
   "frameleaf_spaces_person_unlinked": "Запись «{name}» удалена из списка людей этого общего пространства. Фотографии остались без изменений.",
   "frameleaf_spaces_person_unnamed": "Безымянный человек",
+  "frameleaf_spaces_place_empty": "В этом общем пространстве больше нет объектов из места «{place}».",
   "frameleaf_spaces_places": "Места",
   "frameleaf_spaces_places_empty": "Ни у одной фотографии в этом общем пространстве нет данных о местоположении.",
   "frameleaf_spaces_places_hint": "Места, где были сделаны фотографии этого общего пространства.",

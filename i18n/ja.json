@@ -23108,6 +23108,7 @@
   "frameleaf_spaces_person_unlink_for": "この共有スペースの人物から {name} を削除",
   "frameleaf_spaces_person_unlinked": "この共有スペースの人物から {name} を削除しました。写真は変更されていません。",
   "frameleaf_spaces_person_unnamed": "名前のない人物",
+  "frameleaf_spaces_place_empty": "この共有スペースには{place}の項目はもうありません。",
   "frameleaf_spaces_places": "撮影地",
   "frameleaf_spaces_places_empty": "この共有スペースの写真には位置情報がありません。",
   "frameleaf_spaces_places_hint": "この共有スペースの写真が撮影された場所です。",

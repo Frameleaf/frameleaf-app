@@ -1,7 +1,8 @@
 import { AssetOrder } from '@frameleaf/sdk';
 import { describe, expect, it, vi } from 'vitest';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { SPACE_TIMELINE_PAGE } from '$lib/frameleaf/shared-space';
-import { SpacePhotoSet, type SpacePageFetcher } from '$lib/frameleaf/space-photos.svelte';
+import { fetchPlace, SpacePhotoSet, type SpacePageFetcher } from '$lib/frameleaf/space-photos.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
 
 const page = (ids: string[], nextPage: string | null) => ({
@@ -107,5 +108,25 @@ describe('SpacePhotoSet', () => {
     expect(photos.indexOf('c')).toBe(1);
     expect(photos.indexOf('b')).toBe(-1);
     expect(photos.indexOf(undefined)).toBe(-1);
+  });
+});
+
+describe('fetchPlace', () => {
+  it('reads a large place 200 at a time and stops at its last item', async () => {
+    sdkMock.getAssetsInfo.mockImplementation(({ assetInfoBatchDto: { ids } }) =>
+      Promise.resolve({ assets: ids.map((id) => assetFactory.build({ id })) }),
+    );
+    const photos = new SpacePhotoSet({
+      spaceId: 'space-1',
+      fetch: fetchPlace(Array.from({ length: 250 }, (_, index) => `item-${index}`)),
+    });
+
+    await photos.load(1);
+    expect(photos.assets).toHaveLength(200);
+    await photos.loadMore();
+    expect(photos.assets).toHaveLength(250);
+    expect(photos.exhausted).toBe(true);
+    await photos.loadMore();
+    expect(sdkMock.getAssetsInfo).toHaveBeenCalledTimes(2);
   });
 });

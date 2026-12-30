@@ -49,6 +49,8 @@
     photos: SpacePhotoSet;
     /** Only these ids, when a member asked to see what is new; `undefined` shows everything. */
     filter?: Set<string>;
+    /** 2.0: the place `photos` is narrowed to; it holds the whole space otherwise. */
+    place?: string;
     /** True when the signed-in person is not an owner or editor of this space (FL-48/FL-55). */
     isViewer?: boolean;
     onOpen: (asset: TimelineAsset) => void;
@@ -56,14 +58,14 @@
     onChanged?: () => Promise<void> | void;
   }
 
-  let { space, photos, filter, isViewer = false, onOpen, onChanged }: Props = $props();
+  let { space, photos, filter, place, isViewer = false, onOpen, onChanged }: Props = $props();
 
   const bulkContext = $derived({ albumId: space.id, ...(isViewer && { spaceViewerMatching: true }) });
 
   // A "select all matching" snapshot is a server-side search over the whole space; the client-side
   // "only new since visit" id set has no server-side equivalent to intersect it with, so that view
-  // keeps the honest "everything loaded" offer instead of silently widening past what it shows.
-  const selectAllMode = $derived<'matching' | 'loaded'>(filter ? 'loaded' : 'matching');
+  // (and likewise one place) keeps the honest "everything loaded" offer instead of silently widening past what it shows.
+  const selectAllMode = $derived<'matching' | 'loaded'>(filter || place ? 'loaded' : 'matching');
 
   let tagOptions = $state<{ id: string; name: string }[]>([]);
 
@@ -128,7 +130,13 @@
   >
     {#snippet empty()}
       {#if !photos.loading && !photos.failed}
-        <EmptyRow title={filter ? $t('frameleaf_spaces_new_only_empty') : $t('frameleaf_spaces_timeline_empty')} />
+        <EmptyRow
+          title={place
+            ? $t('frameleaf_spaces_place_empty', { values: { place } })
+            : filter
+              ? $t('frameleaf_spaces_new_only_empty')
+              : $t('frameleaf_spaces_timeline_empty')}
+        />
       {/if}
     {/snippet}
   </ResultsView>
