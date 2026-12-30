@@ -20381,6 +20381,7 @@
   "frameleaf_prints_unlinked_library": "ライブラリはお使いのサーバーに保持されます。印刷のために送信されるのは、ご注文いただいた写真のみです。",
   "frameleaf_prints_unlinked_text": "プリント、フォトブック、カレンダーのお支払いおよび印刷パートナーへの発注は、Frameleaf Cloud を通じて行われます。",
   "frameleaf_prints_unlinked_title": "ご注文は Frameleaf Cloud 経由で行われます",
+  "frameleaf_prints_unprintable_partner": "これはパートナーのロックされた写真です。",
   "frameleaf_prints_unprintable_small": "印刷するには小さすぎます。",
   "frameleaf_prints_unprintable_video": "動画は印刷できません。",
   "frameleaf_prints_unreachable_text": "請求は行われておらず、カートの内容は保持されています。しばらくしてからもう一度お試しください。",

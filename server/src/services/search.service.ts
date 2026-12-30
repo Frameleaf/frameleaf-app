@@ -586,10 +586,7 @@ export class SearchService extends BaseService {
       viewingUserId: auth.user.id,
     });
 
-    return this.localizeAssetPlaces(
-      auth,
-      matched.map((asset) => mapAsset(asset, { auth })),
-    );
+    return this.mapItems(auth, matched);
   }
 
   async searchLargeAssets(auth: AuthDto, dto: LargeAssetSearchDto): Promise<AssetResponseDto[]> {
@@ -607,10 +604,7 @@ export class SearchService extends BaseService {
       viewingUserId: auth.user.id,
     });
 
-    return this.localizeAssetPlaces(
-      auth,
-      matched.map((asset) => mapAsset(asset, { auth })),
-    );
+    return this.mapItems(auth, matched);
   }
 
   /**
@@ -950,10 +944,7 @@ export class SearchService extends BaseService {
             this.searchRepository.getMatchEvidence(ids, auth.user.id, hits),
             this.speechRepository.firstHits(auth, spokenIds, spoken.found?.clauses ?? []),
           ]);
-    const mapped = await this.localizeAssetPlaces(
-      auth,
-      assets.map((asset) => mapAsset(asset, { auth })),
-    );
+    const mapped = await this.mapItems(auth, assets);
     const assetById = new Map(mapped.map((asset) => [asset.id, asset]));
     timings.mark('photos');
     this.logTimings('Search everywhere', timings);
@@ -1361,10 +1352,7 @@ export class SearchService extends BaseService {
       },
       scope,
     );
-    return this.localizeAssetPlaces(
-      auth,
-      items.map((item) => mapAsset(item, { auth })),
-    );
+    return this.mapItems(auth, items);
   }
 
   private async searchSmartV3(auth: AuthDto, dto: SmartSearchDto, endless: boolean): Promise<SearchResponseDto> {
@@ -1619,16 +1607,19 @@ export class SearchService extends BaseService {
     return [auth.user.id];
   }
 
+  /** Found photos as an app shows them, with the ones the viewer's Locked rules hide marked. */
+  private async mapItems(auth: AuthDto, assets: MapAsset[], options?: AssetMapOptions) {
+    const items = assets.map((item) => mapAsset(item, options ?? { auth }));
+    await markHiddenByRules(auth, items, (ids, query) => this.assetRepository.getHiddenContentAssetIds(ids, query));
+    return this.localizeAssetPlaces(auth, items);
+  }
+
   private async mapResponse(
     assets: MapAsset[],
     options: AssetMapOptions & { auth: AuthDto },
     pagination: { nextPage?: string | null; nextCursor?: string | null; closeMatches?: number } = {},
   ): Promise<SearchResponseDto> {
-    const mappedItems = assets.map((item) => mapAsset(item, options));
-    await markHiddenByRules(options.auth, mappedItems, (ids, query) =>
-      this.assetRepository.getHiddenContentAssetIds(ids, query),
-    );
-    const localizedItems = await this.localizeAssetPlaces(options.auth, mappedItems);
+    const localizedItems = await this.mapItems(options.auth, assets, options);
 
     const assetSection = {
       total: assets.length,

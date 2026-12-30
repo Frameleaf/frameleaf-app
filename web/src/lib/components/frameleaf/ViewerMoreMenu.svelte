@@ -503,8 +503,8 @@
   {@render entry(id)}
 {/each}
 <!-- FL-1066 (approved mock FL-857): a print of this photo; never for a video, a trashed or shared-link item. A Locked one
-     prints for its owner alone, after the PIN (as the server has it). -->
-{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && (!isLocked || (isOwner && isRevealedLock(asset)))}
+     prints for its owner alone, after the PIN, and never as a partner's copy (as the server has it). -->
+{#if featureFlagsManager.value.prints && userId && !sharedLink && isImageAsset(asset) && !asset.isTrashed && (!isLocked || (isOwner && isRevealedLock(asset) && !asset.origin))}
   <MenuOption
     icon={mdiPrinterOutline}
     text={name('frameleaf_prints_order_prints')}

@@ -82,6 +82,7 @@
   import type { ViewerPosition } from '$lib/frameleaf/viewer-position';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
+  import { keepHiddenByRules } from '$lib/frameleaf/may-leave';
   import { activityManager } from '$lib/managers/activity-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -461,9 +462,7 @@
       }
       return;
     }
-    // A live update, or an edit's answer, doesn't say whether a Locked rule hides the photo (`hiddenByRules`). What
-    // is known stays until the photo is opened again, so Send and Cast don't come back (FL-2513).
-    const current = asset.hiddenByRules ? { ...updated, hiddenByRules: true } : updated;
+    const current = keepHiddenByRules(asset, updated);
     cursor = { ...cursor, current };
     notifyAssetUpdate?.(current);
   };
