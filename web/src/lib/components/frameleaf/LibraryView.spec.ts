@@ -1577,6 +1577,19 @@ describe('the 2.0 Library (FL-2482)', () => {
     expect(await show(LookView.Advanced)).toHaveAttribute('data-layout', 'browse');
   });
 
+  it.each([
+    [LookView.Everyday, true, false],
+    [LookView.Advanced, false, true],
+  ])('hands its row to a page with its own head in %s (FL-2499)', async (view, inHead, bar) => {
+    const library = await show(view, { title: undefined }, LibraryHeadFixture as never);
+    const head = screen.getByTestId('head');
+    await waitFor(() => expect(head).toHaveAttribute('data-bar', String(bar)));
+    expect(!!within(head).queryByRole('button', { name: 'select' })).toBe(inHead);
+    // One row, wherever it stands, and no second "…": the page has its own.
+    expect(within(library).getAllByTestId('frameleaf-results-toolbar')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'frameleaf_library_more_actions' })).toBeNull();
+  });
+
   it('picks photos with Select, and Done puts it away', async () => {
     await show(LookView.Everyday);
     await fireEvent.click(screen.getByRole('button', { name: 'select' }));
@@ -1595,19 +1608,6 @@ describe('the 2.0 Library (FL-2482)', () => {
     await fireEvent.keyDown(panel, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'filter' })).toBeNull();
     expect(filter).toHaveFocus();
-  });
-
-  it.each([
-    [LookView.Everyday, true, false],
-    [LookView.Advanced, false, true],
-  ])('hands its row to a page with its own head in %s (FL-2499)', async (view, inHead, bar) => {
-    const library = await show(view, { title: undefined }, LibraryHeadFixture as never);
-    const head = screen.getByTestId('head');
-    await waitFor(() => expect(head).toHaveAttribute('data-bar', String(bar)));
-    expect(!!within(head).queryByRole('button', { name: 'select' })).toBe(inHead);
-    // One row, wherever it stands, and no second "…": the page has its own.
-    expect(within(library).getAllByTestId('frameleaf-results-toolbar')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'frameleaf_library_more_actions' })).toBeNull();
   });
 
   it('leaves a public page exactly as it was', async () => {
