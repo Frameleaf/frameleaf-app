@@ -1036,10 +1036,13 @@
 .fl2-results .fl2-library-row {
   padding-inline: 0;
 }
-.fl2-results:not(.is-everyday) .fl2-library-row {
+.frameleaf.fl2-results:not(.is-everyday) {
   position: sticky;
   top: 0;
   z-index: 5;
+  margin-inline: calc(-1 * (var(--fl-page-inline, var(--fl-space-4)) + var(--fl-space-2)));
+  padding-inline: calc(var(--fl-page-inline, var(--fl-space-4)) + var(--fl-space-2));
+  background: color-mix(in srgb, var(--fl-canvas) 94%, transparent);
 }
 /* Photos run from edge to edge, as in the Library; what is written keeps the page's gutter. */
 .fl2-search-page .search-grid.is-flush {

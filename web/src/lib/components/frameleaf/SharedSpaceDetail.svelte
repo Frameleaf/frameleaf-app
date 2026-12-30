@@ -251,7 +251,7 @@
   /* ------------------------------------------------------------------ */
   /* Panels                                                              */
   /* ------------------------------------------------------------------ */
-  let chosenPanel = $state<SpacePanel>(panelFromSearch(new URLSearchParams(page.url.searchParams.toString())));
+  let chosenPanel = $derived(panelFromSearch(new URLSearchParams(page.url.searchParams.toString())));
   /** The classic look has comments and activity on one page. */
   const panel = $derived(chosenPanel === 'comments' && !look.isV2 ? 'activity' : chosenPanel);
 

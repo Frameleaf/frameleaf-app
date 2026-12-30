@@ -308,6 +308,7 @@
     untrack(() => {
       const parsed = JSON.parse(specKey) as LibrarySearchQuery | null;
       session.reset(parsed);
+      picking = false;
       askError = false;
       initialLoadFailed = false;
       if ((parsed?.kind === 'ask' || parsed?.kind === 'assistant') && parsed.query !== syncedUrlQuestion) {
@@ -407,6 +408,11 @@
   const momentsWanted = $derived(
     !everywhere || !discovery || ['all', SearchMatchKind.Shows, SearchMatchKind.Spoken].includes(foundInOf(discovery)),
   );
+  $effect(() => {
+    if (!momentsWanted) {
+      videoMomentCount = 0;
+    }
+  });
   const singlePersonVideoFilter = $derived.by(() => {
     const ids = extractTargetEntityIds(terms, 'personIds');
     return ids.length === 1 ? ids[0] : null;
@@ -637,6 +643,11 @@
     (everyday || librarySession.layout !== 'timeline') && librarySession.state.view === 'list',
   );
   let picking = $state(false);
+  $effect(() => {
+    if (!everyday) {
+      picking = false;
+    }
+  });
   let filterSection = $state<DiscoveryFilterSection>();
   let filterOnlyCount = $state.raw<PaletteCount | null>(null);
   let countFailed = $state(false);
@@ -1366,7 +1377,7 @@
         </div>
       {:else if hasStructuredOrLegacyQuery && !loading && videoMomentsPending}
         <!-- Awaiting video moment search results before deciding empty state -->
-      {:else if hasStructuredOrLegacyQuery && !loading && (videoMomentCount ?? 0) > 0 && typeof terms.query === 'string' && terms.query.trim()}
+      {:else if hasStructuredOrLegacyQuery && !loading && momentsWanted && (videoMomentCount ?? 0) > 0 && typeof terms.query === 'string' && terms.query.trim()}
         <p class="frameleaf search-moments-only" data-theme={activeTheme} role="status">
           {$t('frameleaf_search_moments_only', { values: { query: headingQuery, count: videoMomentCount } })}
         </p>

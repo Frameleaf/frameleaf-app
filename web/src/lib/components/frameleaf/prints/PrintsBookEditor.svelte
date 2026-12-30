@@ -34,6 +34,8 @@
   import { ProjectAutosave, type AutosaveStatus } from '$lib/frameleaf/prints/project-autosave';
   import { QuoteRequest } from '$lib/frameleaf/prints/quote.svelte';
   import type { PrintsRoute } from '$lib/frameleaf/prints/route';
+  import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import { Icon } from '@frameleaf/ui';
   import { mdiCartOutline, mdiImageOffOutline } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
@@ -77,6 +79,7 @@
   let status = $state<AutosaveStatus>('idle');
   let resolving = $state(false);
   let autosave: ProjectAutosave | undefined;
+  let generation = 0;
   const askPin = pinAsker(async () => autosave?.retry());
 
   const step = $derived(route.step === 'edit' ? 'edit' : 'preview');
@@ -122,15 +125,22 @@
     }
   }
 
-  async function loadPhotos(next: PrintProject) {
+  async function loadPhotos(next: PrintProject, gen: number) {
     try {
       const own = await loadSourcePhotos(next.source);
+      if (gen !== generation) {
+        return;
+      }
       if (own) {
         pool = own;
         photos = new Map([...photos, ...own.map((photo) => [photo.id, photo] as const)]);
       }
       if (next.book) {
-        for (const photo of await loadPhotosById(bookPhotoIds(next.book), photos)) {
+        const fetched = await loadPhotosById(bookPhotoIds(next.book), photos);
+        if (gen !== generation) {
+          return;
+        }
+        for (const photo of fetched) {
           remember(photo);
         }
       }
@@ -139,39 +149,77 @@
     }
   }
 
-  function open(next: PrintProject) {
+  function open(next: PrintProject, gen = generation) {
     project = next;
     book = next.book;
     priceSaved(next.book);
-    void loadPhotos(next);
+    void loadPhotos(next, gen);
   }
 
   async function load() {
+    const gen = ++generation;
     loading = true;
     failed = false;
     try {
       const next = await openDraft(projectId);
+      if (gen !== generation) {
+        return;
+      }
       autosave?.dispose();
       autosave = new ProjectAutosave({
         revision: next.revision,
         save: (body) => saveDraft(projectId, body, askPin),
         load: () => openDraft(projectId, askPin),
         onSaved: (saved) => {
+          if (gen !== generation) {
+            return;
+          }
           project = saved;
           priceSaved(saved.book);
         },
-        onStatus: (next) => (status = next),
+        onStatus: (next) => {
+          if (gen === generation) {
+            status = next;
+          }
+        },
       });
       status = 'idle';
-      open(next);
+      open(next, gen);
     } catch {
-      failed = true;
+      if (gen === generation) {
+        failed = true;
+      }
     } finally {
-      loading = false;
+      if (gen === generation) {
+        loading = false;
+      }
     }
   }
 
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    return onLibraryAccessChange(
+      (change) => {
+        if (change !== 'restricted' && change !== 'revoked' && change !== 'account') {
+          return;
+        }
+        generation += 1;
+        project = null;
+        book = null;
+        pool = undefined;
+        photos = new Map();
+        slot = null;
+        if (change === 'revoked' || change === 'account') {
+          autosave?.dispose();
+          autosave = undefined;
+        }
+        if (authManager.authenticated) {
+          void load();
+        }
+      },
+      authManager.authenticated ? authManager.user.id : undefined,
+    );
+  });
   onDestroy(() => autosave?.dispose());
   guardUnsavedDraft(() => autosave);
 

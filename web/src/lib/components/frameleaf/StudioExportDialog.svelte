@@ -684,22 +684,31 @@
     }
     sayAdjusted('shape', before);
   };
+  let framingRequest = 0;
   // The framing is worked out once a shape is chosen, and kept for this opening of the dialog.
   $effect(() => {
-    if (!open || !reshaped || !projectId || framingState !== 'idle') {
+    if (!open) {
+      framingRequest += 1;
+      if (framingState === 'loading') {
+        framingState = 'idle';
+      }
+      return;
+    }
+    if (!reshaped || !projectId || framingState !== 'idle') {
       return;
     }
     framingState = 'loading';
     const id = projectId;
+    const request = ++framingRequest;
     void (async () => {
       try {
         const result = await getStudioFraming({ id });
-        if (open && projectId === id) {
+        if (open && projectId === id && framingRequest === request) {
           framing = result;
           framingState = 'ready';
         }
       } catch {
-        if (open && projectId === id) {
+        if (open && projectId === id && framingRequest === request) {
           framingState = 'failed';
         }
       }
@@ -1248,6 +1257,7 @@
             </button>
           {/each}
         </div>
+        {@render adjustedNote('shape')}
       </div>
       {#if reshaped}
         {#if framingState === 'ready' && framing}
