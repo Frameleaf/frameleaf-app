@@ -10,6 +10,7 @@
     disabled = false,
     checked,
     keepOpen = false,
+    href,
     children,
   }: {
     onSelect?: () => void;
@@ -23,44 +24,64 @@
      * Escape/close handling from then on.
      */
     keepOpen?: boolean;
+    /** Makes the item a link, which also opens in a new tab, in place of `onSelect`. */
+    href?: string;
     children: Snippet;
   } = $props();
 </script>
 
-<button
-  type="button"
-  role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-  aria-checked={checked}
-  aria-disabled={disabled ? 'true' : undefined}
-  data-keep-open={keepOpen ? 'true' : undefined}
-  tabindex="-1"
-  onclick={() => !disabled && onSelect?.()}
->
-  {@render children()}
-  {#if checked}
-    <!-- The chosen item carries a tick as well as the accent colour. -->
-    <svg class="tick" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z" />
-    </svg>
-  {/if}
-</button>
+{#if href}
+  <a
+    {href}
+    role="menuitem"
+    tabindex="-1"
+    onkeydown={(event) => {
+      // A menu item is pressed with Space too, which a link does not do by itself.
+      if (event.key === ' ') {
+        event.preventDefault();
+        event.currentTarget.click();
+      }
+    }}
+  >
+    {@render children()}
+  </a>
+{:else}
+  <button
+    type="button"
+    role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+    aria-checked={checked}
+    aria-disabled={disabled ? 'true' : undefined}
+    data-keep-open={keepOpen ? 'true' : undefined}
+    tabindex="-1"
+    onclick={() => !disabled && onSelect?.()}
+  >
+    {@render children()}
+    {#if checked}
+      <!-- The chosen item carries a tick as well as the accent colour. -->
+      <svg class="tick" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z" />
+      </svg>
+    {/if}
+  </button>
+{/if}
 
 <style>
-  button {
+  :is(button, a) {
     display: flex;
     align-items: center;
     gap: 0.625rem;
     width: 100%;
     padding: 0.5625rem 0.625rem;
     text-align: start;
+    text-decoration: none;
     color: var(--fl-text);
     background: transparent;
     border: 0;
     border-radius: var(--fl-radius-control);
     transition: background var(--fl-motion-fast) var(--fl-ease);
   }
-  button:hover:not([aria-disabled='true']),
-  button:focus-visible {
+  :is(button, a):hover:not([aria-disabled='true']),
+  :is(button, a):focus-visible {
     background: var(--fl-raised);
   }
   button[aria-checked='true'] {

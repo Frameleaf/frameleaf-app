@@ -910,8 +910,8 @@ describe('AlbumHeader in the 2.0 look (FL-2499)', () => {
     for (const name of ['Make a movie', 'Download', 'Order prints', 'Icon and color…', 'Albums', 'Hide details']) {
       expect(more.getByRole('menuitem', { name })).toBeInTheDocument();
     }
-    await fireEvent.click(more.getByRole('menuitem', { name: 'Albums' }));
-    expect(goto).toHaveBeenCalledWith('/albums');
+    // The path's own links, so that they open in a new tab too.
+    expect(more.getByRole('menuitem', { name: 'Albums' })).toHaveAttribute('href', '/albums');
   });
 
   it('is one row in Advanced, with its details when they are asked for', async () => {
@@ -925,6 +925,46 @@ describe('AlbumHeader in the 2.0 look (FL-2499)', () => {
     expect(more.getByRole('menuitem', { name: 'Slideshow' })).toBeInTheDocument();
     await fireEvent.click(more.getByRole('menuitem', { name: 'Show details' }));
     expect(await screen.findByText('By the lake')).toBeInTheDocument();
+  });
+
+  it('says who shared the album in Advanced too, with its details hidden', () => {
+    advanced.mockReturnValue(true);
+    renderHeader(albumAs(AlbumUserRole.Viewer, { isSmart: true, icloudSharedAlbum: 'ended' as never }));
+    expect(screen.getByText(/Shared by Jamie · View only/)).toBeInTheDocument();
+    expect(screen.getByText('Smart')).toBeInTheDocument();
+    expect(screen.getByTestId('album-icloud-shared-ended')).toBeInTheDocument();
+    expect(screen.queryByText('3 items')).toBeNull();
+    // The row may shorten the name; pointing at it gives all of it.
+    expect(screen.getByTitle('Summer')).toContainElement(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it("keeps the way to a smart album's suggestions in Advanced with its details hidden", async () => {
+    advanced.mockReturnValue(true);
+    sdkMock.getClassificationRule.mockResolvedValue({
+      id: 'rule-1',
+      enabled: true,
+      personIds: [],
+      tagIds: [],
+      counts: { suggested: 4 },
+    } as never);
+    renderHeader(albumAs(AlbumUserRole.Owner, { isSmart: true, smartRuleId: 'rule-1' }));
+    expect(await screen.findByRole('button', { name: /4 .*review/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    [undefined, 1],
+    [{ tools: (() => {}) as never }, 0],
+  ])('says "dates to check" once: not where the row\'s "…" has Fix dates (%#)', (head, shown) => {
+    render(AlbumHeader, {
+      album: albumAs(AlbumUserRole.Owner),
+      assetCount: 3,
+      datesToCheck: 2,
+      onFixDates: vi.fn(),
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      head,
+    } as never);
+    expect(screen.queryAllByTestId('frameleaf-dates-to-check')).toHaveLength(shown);
   });
 
   it('offers a viewer nothing that changes the album', async () => {

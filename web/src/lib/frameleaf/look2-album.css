@@ -118,25 +118,32 @@
   min-width: 0;
   min-height: 40px;
 
-  h1 {
-    margin: 0;
+  .fl2-album-name {
     min-width: 0;
+  }
+  /* Twice the class, to win over AlbumInlineEdit's own size. */
+  h1.text.text,
+  .field.title.title {
+    margin: 0;
     font-size: 18px;
     font-weight: 650;
     letter-spacing: -0.02em;
   }
-  h1 .label {
+  h1.plain.plain,
+  h1.text .label.label {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  h1 .pencil {
+  h1.text .pencil {
     display: none;
   }
-  .actions {
+  .actions.actions {
     flex: none;
     flex-wrap: nowrap;
+    margin-block: 0;
+    padding-block: 0;
     gap: 0;
   }
   .spacer {
@@ -175,18 +182,41 @@
     white-space: nowrap;
   }
 }
+/* Where there is no bar to stand in, it keeps the page's own edge. */
+.fl2-album > .fl2-album-row {
+  padding-inline: var(--fl2-inset);
+}
 .fl2-bar-title:has(.fl2-album-row) {
   flex-direction: row;
   align-items: center;
 
+  /* The wrapper the row is moved in with must give way too, or a long name runs over the tools. */
+  > div {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
   .fl2-bar-count {
     order: 1;
   }
 }
 @container fl-timeline (max-width: 960px) {
-  .fl2-bar-title .fl2-album-row ~ .fl2-bar-count,
   .fl2-bar-title:has(.fl2-album-row) .fl2-bar-count {
     display: none;
+  }
+}
+/* Too narrow for the name and the tools together: the name has the first line, as on a phone. */
+@container fl-timeline (max-width: 800px) {
+  .fl2-library-row:has(.fl2-album-row) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .fl2-library-row > .fl2-bar-title:has(.fl2-album-row) {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .fl2-library-row:has(.fl2-album-row) .fl2-layouts {
+    margin-inline: calc(-1 * var(--fl-space-2)) auto;
+    border: 0;
   }
 }
 
@@ -198,6 +228,9 @@
   display: grid;
   gap: var(--fl-space-2);
   padding-block: var(--fl-space-2) var(--fl-space-3);
+}
+.fl2-album-details:not(:has(:is(p, .rule-row, .summary > *))) {
+  display: none;
 }
 .fl2-cover-title + .fl2-album-below .strip-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(220px, 44%), 1fr));

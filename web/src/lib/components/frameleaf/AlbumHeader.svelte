@@ -821,13 +821,25 @@
     />{/if}
 {/snippet}
 
-{#snippet notes()}
+{#snippet endedNote()}
   {#if album.icloudSharedAlbum === 'ended'}
     <p class="rule-row folder-note" role="note" data-testid="album-icloud-shared-ended">
       <Icon icon={mdiCloudOffOutline} size="16" />
       <span class="muted">{$t('frameleaf_album_icloud_shared_ended_note')}</span>
     </p>
   {/if}
+{/snippet}
+
+{#snippet toReview()}
+  {#if rule && rule.counts.suggested > 0}
+    <button type="button" class="link" onclick={() => (reviewOpen = true)}>
+      {$t('frameleaf_rules_to_review', { values: { count: rule.counts.suggested } })}
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet notes()}
+  {@render endedNote()}
   {#if album.folderAlbum}
     <p class="rule-row folder-note">
       <span class="muted"
@@ -852,11 +864,7 @@
         <span class="badge-pill">{$t('frameleaf_rules_paused')}</span>
       {/if}
       <span class="muted">{checkedLabel}</span>
-      {#if rule.counts.suggested > 0}
-        <button type="button" class="link" onclick={() => (reviewOpen = true)}>
-          {$t('frameleaf_rules_to_review', { values: { count: rule.counts.suggested } })}
-        </button>
-      {/if}
+      {@render toReview()}
     </div>
   {/if}
 {/snippet}
@@ -872,9 +880,7 @@
   {:else if span && !boards}
     <span>{span}</span>
   {/if}
-  {#if datesToCheck > 0 && onFixDates && !boards}
-    <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
-  {/if}
+  {@render datesMark()}
   {#if others.length > 0}
     <button type="button" class="members" onclick={() => openShare()}>
       <AlbumAvatarStack users={others} />
@@ -1297,12 +1303,12 @@
           </div>
           <div role="group" aria-label={$t('frameleaf_cloud_go_to')}>
             <div class="menu-heading" aria-hidden="true">{$t('frameleaf_cloud_go_to')}</div>
-            <MenuItem onSelect={() => void goto(isSpace ? Route.sharing() : Route.albums())}>
+            <MenuItem href={isSpace ? Route.sharing() : Route.albums()}>
               <Icon icon={isSpace ? mdiAccountGroupOutline : mdiImageAlbum} size="18" />
               {isSpace ? $t('frameleaf_look_name_all_shared') : $t('albums')}
             </MenuItem>
             {#each breadcrumbAlbums as ancestor (ancestor.id)}
-              <MenuItem onSelect={() => void goto(albumHref(ancestor.id))}>
+              <MenuItem href={albumHref(ancestor.id)}>
                 <Icon icon={mdiFolderOutline} size="18" />
                 {ancestor.albumName || $t('unnamed_album')}
               </MenuItem>
@@ -1411,21 +1417,31 @@
 {/snippet}
 
 {#snippet factsLine()}
-  <!-- What the album is stays when its details are hidden; so do dates to check, whose only home this is. -->
+  <!-- What the album is, who shares it and what waits for an answer stay when its details are hidden. -->
+  {#if detailsHidden}{@render endedNote()}{/if}
   <div class="summary">
     {@render badges()}
     {@render sharedBy()}
     {#if !detailsHidden}
       {@render facts()}
-    {:else if datesToCheck > 0 && onFixDates}
-      <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+    {:else}
+      {@render toReview()}
+      {#if everyday}{@render datesMark()}{/if}
     {/if}
   </div>
 {/snippet}
 
+<!-- Where the library's row stands in this header, its "…" has Everyday's "Fix dates" (LibraryView.svelte). -->
+{#snippet datesMark()}
+  {#if datesToCheck > 0 && onFixDates && !boards && !head?.tools}
+    <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
+  {/if}
+{/snippet}
+
 {#snippet oneRow()}
   <div class="fl2-album-row">
-    {@render titleField()}
+    <!-- The name in full where the row has to shorten it. -->
+    <div class="fl2-album-name" title={name}>{@render titleField()}</div>
     {#if detailsHidden && datesToCheck > 0 && onFixDates}
       <span title={$t('frameleaf_dates_to_check_count', { values: { count: datesToCheck } })}>
         <DatesToCheckLink count={datesToCheck} onclick={onFixDates} />
@@ -1458,13 +1474,13 @@
       {@render oneRow()}
     {/if}
     <div class="fl2-album-below">
-      {#if !detailsHidden}
-        <div class="fl2-album-details">
+      <div class="fl2-album-details">
+        {#if !detailsHidden}
           {@render descriptionField()}
           {@render notes()}
-          {@render factsLine()}
-        </div>
-      {/if}
+        {/if}
+        {@render factsLine()}
+      </div>
       {@render below()}
     </div>
   </header>
