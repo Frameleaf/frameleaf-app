@@ -875,6 +875,7 @@ type MediaProcessingJobItem =
   | JobEntry<JobName.AssetPaletteQueueAll, IBaseJob & { afterId?: string }>
   | JobEntry<JobName.BestPhotosScoreQueueAll, IBaseJob & { limit?: number; after?: string }>
   | JobEntry<JobName.BestPhotosScore, IEntityJob & { force?: boolean }>
+  | JobEntry<JobName.FrameDepthMap, IEntityJob>
   | JobEntry<JobName.AssetExtractMetadataQueueAll, IBaseJob>
   | JobEntry<JobName.AssetExtractMetadata, IEntityJob>
   | JobEntry<JobName.SidecarQueueAll, IBaseJob>

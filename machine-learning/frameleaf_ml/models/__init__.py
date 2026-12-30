@@ -46,6 +46,7 @@ _LAZY_MODEL_ROUTES: dict[tuple[str, str], tuple[str, str]] = {
     (ModelTask.SPEECH_TRANSLATE, ModelType.TRANSLATION): ("frameleaf_ml.models.translate", "TranslateModel"),
     (ModelTask.ASSISTANT_PLAN, ModelType.TEXTUAL): ("frameleaf_ml.models.assistant_planner", "AssistantPlannerModel"),
     (ModelTask.ASSISTANT_PLAN, ModelType.PLANNING): ("frameleaf_ml.models.assistant_planner", "AssistantPlannerModel"),
+    (ModelTask.DEPTH_ESTIMATION, ModelType.VISUAL): ("frameleaf_ml.models.depth", "DepthEstimationModel"),
 }
 
 

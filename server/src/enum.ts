@@ -1793,6 +1793,7 @@ export enum JobName {
   AssetGenerateThumbnails = 'AssetGenerateThumbnails',
   BestPhotosScoreQueueAll = 'BestPhotosScoreQueueAll',
   BestPhotosScore = 'BestPhotosScore',
+  FrameDepthMap = 'FrameDepthMap',
 
   // Media Health & Library Care
   MediaHealthScanMissing = 'MediaHealthScanMissing',
@@ -2002,6 +2003,7 @@ export const JobNameSchema = z
     JobName.SharedSpaceCopyAsset,
     JobName.SharedSpaceCopyAlbum,
     JobName.SharedSpaceRemoveCopies,
+    JobName.FrameDepthMap,
     'MediaImport',
   ])
   .describe('Job name')

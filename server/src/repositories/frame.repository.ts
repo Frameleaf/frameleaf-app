@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ExpressionBuilder, Kysely, SqlBool, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import type { FrameSettings, FrameSources } from 'src/dtos/frame.dto.js';
+import type { DepthMapTables } from 'src/schema/tables/asset-depth-map.table.js';
 import type { FrameDeviceTable } from 'src/schema/tables/frame-device.table.js';
 import type { HiddenContentFilter } from 'src/utils/hidden-content.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
@@ -226,6 +227,65 @@ export class FrameRepository {
 
   private get devices() {
     return this.db as unknown as Kysely<FrameDeviceDB>;
+  }
+
+  private get depthMaps() {
+    return this.db as unknown as Kysely<DepthMapTables>;
+  }
+
+  /** FL-1021: read the stored depth map row for an asset, if generated. */
+  getDepthMap(assetId: string) {
+    return this.depthMaps
+      .selectFrom('asset_depth_map')
+      .select(['assetId', 'path', 'width', 'height', 'modelVersion', 'createdAt'])
+      .where('assetId', '=', asUuid(assetId))
+      .executeTakeFirst();
+  }
+
+  /** FL-1021: subset of `assetIds` that already have a depth map stored. */
+  async getExistingDepthMapAssetIds(assetIds: string[]): Promise<Set<string>> {
+    if (assetIds.length === 0) {
+      return new Set();
+    }
+    const rows = await this.depthMaps
+      .selectFrom('asset_depth_map')
+      .select('assetId')
+      .where('assetId', '=', anyUuid(assetIds))
+      .execute();
+    return new Set(rows.map((row) => row.assetId));
+  }
+
+  /** FL-1021: count depth maps created since `since` (used to enforce the 500/day budget). */
+  async countDepthMapsCreatedSince(since: Date): Promise<number> {
+    const row = await this.depthMaps
+      .selectFrom('asset_depth_map')
+      .select((eb) => eb.fn.countAll<string>().as('count'))
+      .where('createdAt', '>=', since)
+      .executeTakeFirst();
+    return Number(row?.count ?? 0);
+  }
+
+  /** FL-1021: insert or update an asset's depth map metadata row. */
+  async upsertDepthMap(entry: {
+    assetId: string;
+    path: string;
+    width: number;
+    height: number;
+    modelVersion: string;
+  }): Promise<void> {
+    await this.depthMaps
+      .insertInto('asset_depth_map')
+      .values(entry)
+      .onConflict((oc) =>
+        oc.column('assetId').doUpdateSet({
+          path: entry.path,
+          width: entry.width,
+          height: entry.height,
+          modelVersion: entry.modelVersion,
+          createdAt: new Date(),
+        }),
+      )
+      .execute();
   }
 
   /** Pairings nobody finished in time. */
