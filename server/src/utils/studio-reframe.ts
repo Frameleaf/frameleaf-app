@@ -67,6 +67,13 @@ export const shapedOutputSize = (shape: StudioReframeShape, resolution: string) 
       : { width: short, height: short };
 };
 
+/** FL-2511: does this size make the project's own picture smaller? An HDR video is never scaled. */
+export const isBelowProjectSize = (graph: unknown, resolution: string): boolean => {
+  const { width, height } = asRecord(asRecord(graph).metadata);
+  const short = SHORT_SIDE[resolution];
+  return !!short && finite(width) && finite(height) && short < Math.min(width, height);
+};
+
 /** The crop width as a share of the frame width; 1 when the frame is no wider than the shape. */
 export const cropShare = (canvas: { width: number; height: number }, shape: StudioReframeShape) =>
   Math.min(1, (canvas.height * SHAPE_ASPECT[shape]) / canvas.width);

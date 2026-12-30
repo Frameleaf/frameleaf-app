@@ -147,7 +147,13 @@ import {
 import { syncAncestors } from 'src/utils/studio-import-durability.js';
 import { isManagedStudioExportPath } from 'src/utils/studio-managed-paths.js';
 import { canonicalJson, isEmptyStudioExport } from 'src/utils/studio-project.js';
-import { StudioReframeError, StudioReframeSeal, isReframeShape, sealStudioReframe } from 'src/utils/studio-reframe.js';
+import {
+  StudioReframeError,
+  StudioReframeSeal,
+  isBelowProjectSize,
+  isReframeShape,
+  sealStudioReframe,
+} from 'src/utils/studio-reframe.js';
 import { StudioDestination, StudioRefusalReason, isStudioUuid } from 'src/utils/studio-resources.js';
 import {
   STUDIO_DOLBY_TOOLS_ID,
@@ -499,6 +505,14 @@ export class StudioExportService {
       throw new BadRequestException(
         'Vertical and square exports are SDR video; this project keeps an HDR picture. Export it in its original shape',
       );
+    }
+    if (contract.video.transfer && isBelowProjectSize(authorized.envelope.graph, dto.resolution)) {
+      // FL-2511: every worker refuses this, only much later (`bundled_hdr_resolution`).
+      throw new ConflictException({
+        message: "HDR video is always made at the project's own size",
+        code: 'studio_export_unsupported',
+        reason: 'hdr-size',
+      });
     }
     const audioProblem = studioExportAudioProblem(dto.format, contract.audio);
     if (audioProblem) {
