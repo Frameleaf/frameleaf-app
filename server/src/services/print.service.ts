@@ -11,7 +11,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { access, readdir, rm } from 'node:fs/promises';
+import { access, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -72,6 +73,7 @@ import {
   PrintCloudService,
   PrintUploadHttpError,
 } from 'src/services/print-cloud.service.js';
+import { requireElevatedPermission } from 'src/utils/access.js';
 import { isOwnAddress } from 'src/utils/clients-payments.js';
 import { asDateTimeString } from 'src/utils/date.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
@@ -79,7 +81,13 @@ import { FileDownloadResponse } from 'src/utils/file.js';
 import { readCloudLink } from 'src/utils/frameleaf-cloud-gateway.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
 import { getHiddenContentQueryOptions, getOthersRulesQueryOptions } from 'src/utils/hidden-content.js';
-import { LockedKeyUnavailableError, deferForLockedKey, withPlainCopy } from 'src/utils/locked-read.js';
+import {
+  LockedKeyUnavailableError,
+  deferForLockedKey,
+  isLockedPath,
+  makeWorkDir,
+  withPlainCopy,
+} from 'src/utils/locked-read.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { type SystemNotificationTemplate, renderSystemNotification } from 'src/utils/notification-locale.js';
 import { localeOf } from 'src/utils/preferences.js';
@@ -178,6 +186,8 @@ const STATUS_NOTICE: Record<string, PrintNoticeKey | undefined> = {
   reprint: 'print-order-reprint',
 };
 
+/** What a draft is called when it was given no name, or its name may not be shown. */
+const PROJECT_NAMES = { book: 'Photo book', calendar: 'Calendar' };
 const PREVIEW_PPI = 150;
 const DAY_MS = 86_400_000;
 const LIST_SYNC_MS = 5 * 60_000;
@@ -304,6 +314,7 @@ export const mapPrintOrder = (order: PrintOrderRow): PrintOrderResponse => {
     number: orderNumber(order.id),
     status: order.status,
     fulfilment: order.fulfilment,
+    payment: order.payment,
     failure: order.failure,
     createdAt: iso(order.createdAt),
     currency: order.currency,
@@ -874,10 +885,7 @@ export class PrintService extends BaseService {
   private async printableFacts(auth: AuthDto, ids: string[]): Promise<Map<string, PrintAssetFacts>> {
     if (ids.length === 0) return new Map();
     await this.requireAccess({ auth, permission: Permission.AssetDownload, ids });
-    const hidden = await this.printRepository.getHiddenFromSession(ids, {
-      ...getHiddenContentQueryOptions(auth),
-      ...getOthersRulesQueryOptions(auth),
-    });
+    const hidden = await this.hiddenFrom(auth, ids);
     const facts = new Map((await this.printRepository.getAssetFacts(ids)).map((fact) => [fact.id, fact]));
     for (const id of ids) {
       const fact = facts.get(id);
@@ -901,6 +909,7 @@ export class PrintService extends BaseService {
     const project = await this.ownProject(auth, line.projectId!);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
     const { unitPrice: price, detail, photoIds, made } = this.projectFacts(project);
+    const { title } = (await this.forSession(auth, project)).project;
     return {
       line,
       item: {
@@ -912,7 +921,7 @@ export class PrintService extends BaseService {
         optionId: project.kind === 'book' ? (project.pages as BookDocument).cover : null,
         crop: null,
         quantity: line.quantity,
-        title: project.kind === 'book' ? `Photo book: ${project.title}` : project.title,
+        title: project.kind === 'book' && title !== PROJECT_NAMES.book ? `Photo book: ${title}` : title,
         detail,
         unitPrice: price,
         document: project.pages,
@@ -962,7 +971,7 @@ export class PrintService extends BaseService {
     const returnUrl = await this.validateReturnUrl(dto.returnUrl, hostname);
     // Before anything else can refuse it: a retry of a payment that went through answers with its order.
     const paid = await this.findPaidRepeat(auth.user.id, dto.idempotencyKey, { shootId: null });
-    if (paid) return mapPrintOrder(paid);
+    if (paid) return this.showRepeat(auth, paid);
     if (!(await this.cloudLinked())) {
       throw this.cloudUnlinkedException();
     }
@@ -1407,7 +1416,7 @@ export class PrintService extends BaseService {
     await this.settlePendingOrders(auth.user.id);
     const orders = await this.printRepository.getOrders(auth.user.id);
     const synced = await Promise.all(orders.map((order) => this.syncOrderSometimes(order)));
-    return { orders: synced.map((order) => mapPrintOrder(order)) };
+    return { orders: await Promise.all(synced.map((order) => this.showOrder(auth, order))) };
   }
 
   private async ownOrder(auth: AuthDto, id: string) {
@@ -1418,7 +1427,89 @@ export class PrintService extends BaseService {
   }
 
   async getOrder(auth: AuthDto, id: string): Promise<PrintOrderResponse> {
-    return mapPrintOrder(await this.syncOrder(await this.ownOrder(auth, id)));
+    return this.showOrder(auth, await this.syncOrder(await this.ownOrder(auth, id)));
+  }
+
+  /** The order a repeated attempt made. One still to be paid is no use without its payment page, so that needs the PIN. */
+  private async showRepeat(auth: AuthDto, order: PrintOrderRow): Promise<PrintOrderResponse> {
+    const shown = await this.showOrder(auth, order);
+    const checkoutUrl = order.events._checkoutUrl;
+    if (order.payment === 'paid' || !checkoutUrl || shown.checkoutUrl) return shown;
+    if (await this.hasPin(auth)) requireElevatedPermission(auth);
+    return { ...shown, checkoutUrl };
+  }
+
+  /**
+   * An order as this session may see it: where it is, what it cost and where it goes always show. A photo hidden now
+   * keeps its line, without the photo. Without the PIN, a book or calendar that has one, or was made from a Locked
+   * album, has no name, and Cloud's payment page, which names it, is left out.
+   */
+  private async showOrder(auth: AuthDto, order: PrintOrderRow): Promise<PrintOrderResponse> {
+    const photosOf = (item: PrintOrderItem) =>
+      item.assetId
+        ? [item.assetId]
+        : this.projectFacts({
+            kind: item.productId as PrintProjectRow['kind'],
+            productId: item.sizeId ?? '',
+            pages: item.document!,
+          }).photoIds;
+    const ids = [...new Set(order.items.flatMap((item) => photosOf(item)))];
+    const { hidden, own } = await this.secretPhotos(auth, ids);
+    let nameless = false;
+    const items: PrintOrderItem[] = [];
+    for (const item of order.items) {
+      if (item.assetId) {
+        items.push(hidden.has(item.assetId) ? { ...item, assetId: null } : item);
+        continue;
+      }
+      const secret =
+        !auth.session?.hasElevatedPermission &&
+        (photosOf(item).some((id) => own.has(id)) || (await this.isFromLockedAlbum(item.projectId!)));
+      items.push(secret ? { ...item, title: PROJECT_NAMES[item.productId as PrintProjectRow['kind']] } : item);
+      nameless ||= secret;
+    }
+    const shown = mapPrintOrder({ ...order, items });
+    return nameless ? { ...shown, checkoutUrl: null } : shown;
+  }
+
+  /**
+   * Which of these photos this session may not see (`hidden`), and which of those are the person's own (`own`). One
+   * deleted for good may have been Locked, if this person has a PIN at all: nothing can say so any more.
+   */
+  private async secretPhotos(auth: AuthDto, ids: string[]) {
+    const facts = await this.printRepository.getAssetFacts(ids);
+    const hidden = await this.hiddenFrom(auth, ids);
+    const own = new Set(facts.flatMap(({ id, ownerId }) => (ownerId === auth.user.id && hidden.has(id) ? [id] : [])));
+    const known = new Set(facts.map(({ id }) => id));
+    const gone = auth.session?.hasElevatedPermission ? [] : ids.filter((id) => !known.has(id));
+    if (gone.length > 0 && (await this.hasPin(auth))) {
+      for (const id of gone) {
+        hidden.add(id);
+        own.add(id);
+      }
+    }
+    return { facts, hidden, own };
+  }
+
+  private async hasPin(auth: AuthDto) {
+    return !!(await this.userRepository.getForPinCode(auth.user.id))?.pinCode;
+  }
+
+  private async isFromLockedAlbum(projectId: string) {
+    const project = await this.printRepository.getProject(projectId);
+    return !!project && this.hasLockedSource(project);
+  }
+
+  private async hasLockedSource({ source }: Pick<PrintProjectRow, 'source'>) {
+    const { kind, id } = source as { kind?: string; id?: string | null };
+    return kind === 'album' && !!id && (await this.printRepository.isAlbumLocked(id));
+  }
+
+  private hiddenFrom(auth: AuthDto, ids: string[]) {
+    return this.printRepository.getHiddenFromSession(ids, {
+      ...getHiddenContentQueryOptions(auth),
+      ...getOthersRulesQueryOptions(auth),
+    });
   }
 
   /** "If something arrived damaged or printed badly, we reprint it at no cost." */
@@ -1445,7 +1536,7 @@ export class PrintService extends BaseService {
       order.status,
     );
     if (!updated) throw new ConflictException({ message: 'The order just changed. Try again.', code: 'changed' });
-    return mapPrintOrder(updated);
+    return this.showOrder(auth, updated);
   }
 
   /** "Order again": the same items at today's prices, for the basket. Nothing is ordered. */
@@ -1870,25 +1961,28 @@ export class PrintService extends BaseService {
     );
   }
 
-  private projectFolder(ownerId: string) {
-    return path.join(StorageCore.getFolderLocation(StorageFolder.Exports, ownerId), 'prints', 'projects');
-  }
-
   /**
-   * Removes a draft's preview PDFs except `keep`; with `keep`, another request's unfinished `.tmp` file is left alone.
-   * Without it (the draft is gone) everything of the draft's goes.
+   * Previews used to be kept beside the exports, as ordinary files even of encrypted Locked photos. They are made for
+   * one download now, so what an earlier version left goes.
    */
-  private async removeProjectPreviews(ownerId: string, projectId: string, keep?: string) {
-    const folder = this.projectFolder(ownerId);
-    const names = await readdir(folder).catch(() => [] as string[]);
-    await Promise.all(
-      names
-        .filter(
-          (name) =>
-            name.startsWith(`${projectId}-`) && (!keep || (name.endsWith('.pdf') && path.join(folder, name) !== keep)),
-        )
-        .map((name) => rm(path.join(folder, name), { force: true })),
-    );
+  private async removeKeptPreviews() {
+    // Scratch folders of a server that stopped while making one. Another process may be making a newer one now.
+    const before = Date.now() - 3_600_000;
+    for (const name of await readdir(tmpdir()).catch(() => [])) {
+      if (!name.startsWith('frameleaf-print-preview-')) continue;
+      const folder = path.join(tmpdir(), name);
+      const made = await stat(folder).catch(() => null);
+      if (made && made.mtimeMs < before) await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
+    const exports = StorageCore.getBaseFolder(StorageFolder.Exports);
+    const entries = await readdir(exports, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const ownerId = entry.name;
+      await rm(path.join(exports, ownerId, 'prints', 'projects'), { recursive: true, force: true }).catch((error) =>
+        this.logger.warn(`Old print previews of ${ownerId} not removed: ${error}`),
+      );
+    }
   }
 
   private async renderPhotoFile(order: Pick<PrintOrderRow, 'shootId' | 'speedId'>, item: PrintOrderItem, out: string) {
@@ -1926,19 +2020,20 @@ export class PrintService extends BaseService {
   }
 
   /**
-   * A book or calendar as one PDF at `ppi`, written to `out`. `complete` refuses one with a photo that can't be printed
+   * A book or calendar as one PDF at `ppi`, written to `out` (or where it says, once the files it is made from are known). `complete` refuses one with a photo that can't be printed
    * any more (a paid order never has an empty place nobody left there); a preview leaves its place blank.
    */
   private async renderProjectFile(
     project: Pick<PrintProjectRow, 'kind' | 'productId' | 'title' | 'pages'>,
     owner: Pick<PrintOrderRow, 'ownerId' | 'shootId'>,
-    out: string,
+    target: string | ((sources: string[]) => Promise<string>),
     { ppi, complete, viewerId }: { ppi: number; complete: boolean; viewerId: string | null },
   ) {
     const { photoIds } = this.projectFacts(project);
     const facts = new Map((await this.printRepository.getAssetFacts(photoIds)).map((fact) => [fact.id, fact]));
     const allowed = await this.printablePhotos(owner, photoIds);
     const photos = new Map<string, PrintPicture>();
+    const sources: string[] = [];
     for (const id of photoIds) {
       const fact = facts.get(id);
       // Tried again later, rather than printed as it was before the edit.
@@ -1947,9 +2042,12 @@ export class PrintService extends BaseService {
         fact && !fact.isVideo && allowed.has(id)
           ? await this.printRepository.getPrintSource(id, fact.revisionId)
           : undefined;
-      if (source) photos.set(id, this.picture(source.path, viewerId));
-      else if (complete) throw new PrintRefusedError(PHOTO_GONE);
+      if (source) {
+        photos.set(id, this.picture(source.path, viewerId));
+        sources.push(source.path);
+      } else if (complete) throw new PrintRefusedError(PHOTO_GONE);
     }
+    const out = typeof target === 'string' ? target : await target(sources);
     await (project.kind === 'book'
       ? renderBookPdf(
           project.pages as BookDocument,
@@ -1984,10 +2082,7 @@ export class PrintService extends BaseService {
       const order = await this.printRepository.getOrder(id);
       if (order) await this.syncOrder(order);
     }
-    const purged = await this.printRepository.purgeTrashedProjects(
-      new Date(Date.now() - PRINT_PROJECT_TRASH_DAYS * DAY_MS),
-    );
-    for (const project of purged) await this.removeProjectPreviews(project.ownerId, project.id);
+    await this.printRepository.purgeTrashedProjects(new Date(Date.now() - PRINT_PROJECT_TRASH_DAYS * DAY_MS));
     return JobStatus.Success;
   }
 
@@ -2048,6 +2143,7 @@ export class PrintService extends BaseService {
   /** Orders interrupted while their files were being made carry on after a restart. */
   @OnEvent({ name: 'AppBootstrap', workers: [FrameleafWorker.Microservices] })
   async onBootstrap() {
+    await this.removeKeptPreviews();
     await this.settlePendingOrders();
     await this.queuePreparing();
   }
@@ -2081,7 +2177,7 @@ export class PrintService extends BaseService {
     );
     const photos: LayoutPhoto[] = candidates.map((photo) => ({ ...photo, score: photo.score ?? 50 }));
     // an album's name may be longer than a title may be
-    const title = dto.title || source.name.slice(0, 200) || (dto.kind === 'book' ? 'Photo book' : 'Calendar');
+    const title = dto.title || source.name.slice(0, 200) || PROJECT_NAMES[dto.kind];
     let pages: BookDocument | CalendarDocument;
     let left = 0;
     let productId: string;
@@ -2126,18 +2222,18 @@ export class PrintService extends BaseService {
       source: { ...source, left },
       pages,
     });
-    return this.mapProject(project);
+    return this.mapProject(auth, project);
   }
 
   async getProjects(auth: AuthDto, dto: PrintProjectListQueryDto) {
     this.requireUser(auth);
     const projects = await this.printRepository.getProjects(auth.user.id, dto.trashed ?? false);
-    return { projects: await Promise.all(projects.map((project) => this.mapProject(project))) };
+    return { projects: await Promise.all(projects.map((project) => this.mapProject(auth, project))) };
   }
 
   async getProject(auth: AuthDto, id: string) {
     this.requireUser(auth);
-    return this.mapProject(await this.ownProject(auth, id));
+    return this.mapProject(auth, await this.ownProject(auth, id));
   }
 
   /** Saves an edit made on `revision`; a newer save answers 409 so neither is lost unseen. */
@@ -2145,6 +2241,9 @@ export class PrintService extends BaseService {
     this.requireUser(auth);
     const project = await this.ownProject(auth, id);
     if (project.trashedAt) throw new BadRequestException('This project is in the trash');
+    // Without the PIN it was read without its Locked photos: saving that would take them out of the draft.
+    const { locked } = await this.forSession(auth, project);
+    if (locked) requireElevatedPermission(auth);
     const document = project.kind === 'book' ? dto.book : dto.calendar;
     if (!document) throw new BadRequestException(`Send the ${project.kind}`);
     const productId =
@@ -2166,7 +2265,7 @@ export class PrintService extends BaseService {
         code: 'revision',
       });
     }
-    return this.mapProject(updated);
+    return this.mapProject(auth, updated);
   }
 
   /** "… moved to trash. It stays there for 30 days." */
@@ -2179,11 +2278,11 @@ export class PrintService extends BaseService {
   async restoreProject(auth: AuthDto, id: string) {
     this.requireUser(auth);
     await this.ownProject(auth, id);
-    return this.mapProject((await this.printRepository.setProjectTrashed(id, false))!);
+    return this.mapProject(auth, (await this.printRepository.setProjectTrashed(id, false))!);
   }
 
   /**
-   * FL-2332: deletes a draft in the trash for good, with its previews, instead of waiting the 30 days. Only a
+   * FL-2332: deletes a draft in the trash for good instead of waiting the 30 days. Only a
    * trashed draft goes; one still in Your projects is moved to the trash first.
    */
   async deleteProject(auth: AuthDto, id: string) {
@@ -2192,44 +2291,86 @@ export class PrintService extends BaseService {
     if (!(await this.printRepository.deleteTrashedProject(id))) {
       throw new BadRequestException('Move this project to the trash before deleting it');
     }
-    await this.removeProjectPreviews(auth.user.id, id);
   }
 
-  /** A preview PDF of the draft as it is now (lower resolution than the lab's file). */
+  /**
+   * A preview PDF of the draft as it is now (lower resolution than the lab's file), for this one download: it is made
+   * in a scratch folder, in memory when a photo in it is encrypted, and removed once sent.
+   */
   async renderProject(auth: AuthDto, id: string): Promise<FileDownloadResponse> {
     this.requireUser(auth);
-    const project = await this.ownProject(auth, id);
+    const { project, hidden } = await this.forSession(auth, await this.ownProject(auth, id));
     const { photoIds } = this.projectFacts(project);
     const allowed = await this.checkAccess({ auth, permission: Permission.AssetView, ids: photoIds });
-    const hidden = await this.printRepository.getHiddenFromSession(photoIds, {
-      ...getHiddenContentQueryOptions(auth),
-      ...getOthersRulesQueryOptions(auth),
-    });
     const visible = new Set(photoIds.filter((photoId) => allowed.has(photoId) && !hidden.has(photoId)));
-    const pages = this.withoutPhotos(project, visible);
-    const out = path.join(this.projectFolder(auth.user.id), `${project.id}-${project.revision}.pdf`);
-    await this.renderProjectFile({ ...project, pages }, { ownerId: auth.user.id, shootId: null }, out, {
-      ppi: PREVIEW_PPI,
-      complete: false,
-      viewerId: auth.user.id,
-    });
-    await this.removeProjectPreviews(auth.user.id, project.id, out);
-    return new FileDownloadResponse({
-      path: out,
-      contentType: 'application/pdf',
-      cacheControl: CacheControl.PrivateWithoutCache,
-      fileName: `${project.title || project.kind}.pdf`,
-    });
+    let folder: string | undefined;
+    const release = async () => {
+      if (folder) await rm(folder, { recursive: true, force: true });
+    };
+    try {
+      const out = await this.renderProjectFile(
+        { ...project, pages: this.withoutPhotos(project, visible) },
+        { ownerId: auth.user.id, shootId: null },
+        async (sources) => {
+          const sealed = await Promise.all(sources.map((source) => isLockedPath(source)));
+          folder = await makeWorkDir('print-preview', sealed.includes(true));
+          return path.join(folder, 'preview.pdf');
+        },
+        { ppi: PREVIEW_PPI, complete: false, viewerId: auth.user.id },
+      );
+      return new FileDownloadResponse({
+        path: out,
+        contentType: 'application/pdf',
+        cacheControl: CacheControl.PrivateWithoutCache,
+        fileName: `${project.title || project.kind}.pdf`,
+        release,
+      });
+    } catch (error) {
+      await release();
+      throw error;
+    }
   }
 
-  /** The document with photos outside `keep` taken out of their places. */
+  /**
+   * A draft as this session may see it. Without the PIN, the owner's own Locked photos and those their Locked rules
+   * hide are left out, and so is what else tells of them: how many photos did not fit, and the name of the memory or
+   * Locked album the draft was made from. `hidden` also has other people's photos that may not be shown now.
+   */
+  private async forSession(auth: AuthDto, project: PrintProjectRow) {
+    const { photoIds } = this.projectFacts(project);
+    const { facts, hidden, own } = await this.secretPhotos(auth, photoIds);
+    const elevated = !!auth.session?.hasElevatedPermission;
+    const nameless =
+      !elevated && ((await this.hasLockedSource(project)) || (own.size > 0 && project.source.kind === 'memory'));
+    if (elevated || (own.size === 0 && !nameless)) return { project, facts, hidden, locked: false };
+
+    const pages = this.withoutPhotos(project, new Set(photoIds.filter((id) => !own.has(id))));
+    const title = PROJECT_NAMES[project.kind];
+    return {
+      project: {
+        ...project,
+        pages: nameless && project.kind === 'book' ? { ...pages, title } : pages,
+        source: { ...project.source, left: 0, ...(nameless && { name: '' }) },
+        ...(nameless && { title }),
+      },
+      facts,
+      hidden,
+      locked: true,
+    };
+  }
+
+  /** The document with photos outside `keep` taken out of their places, and the words beside them. */
   private withoutPhotos(project: PrintProjectRow, keep: Set<string>): Record<string, unknown> {
     if (project.kind === 'book') {
       const book = project.pages as BookDocument;
       return {
         ...book,
         coverId: book.coverId && keep.has(book.coverId) ? book.coverId : null,
-        spreads: book.spreads.map((spread) => ({ ...spread, photoIds: spread.photoIds.filter((id) => keep.has(id)) })),
+        spreads: book.spreads.map((spread) =>
+          spread.photoIds.every((id) => keep.has(id))
+            ? spread
+            : { ...spread, photoIds: spread.photoIds.filter((id) => keep.has(id)), caption: '' },
+        ),
       };
     }
     const calendar = project.pages as CalendarDocument;
@@ -2242,8 +2383,9 @@ export class PrintService extends BaseService {
     };
   }
 
-  private async mapProject(project: PrintProjectRow): Promise<PrintProjectResponse> {
-    const { unitPrice: price, photoIds } = this.projectFacts(project);
+  private async mapProject(auth: AuthDto, stored: PrintProjectRow): Promise<PrintProjectResponse> {
+    const { project, facts, hidden, locked } = await this.forSession(auth, stored);
+    const { unitPrice: price } = this.projectFacts(project);
     const source = project.source as { kind?: string; id?: string | null; name?: string; left?: number };
     let warnings: PrintProjectResponse['warnings'] = [];
     let book: PrintProjectResponse['book'] = null;
@@ -2251,12 +2393,11 @@ export class PrintService extends BaseService {
     if (project.kind === 'book') {
       const parsed = BookDocumentSchema.safeParse(project.pages);
       book = parsed.success ? parsed.data : null;
-      const facts = await this.printRepository.getAssetFacts(photoIds);
       if (book) {
         warnings = bookWarnings(
           book,
           bookSizeById(book.sizeId) ?? BOOK_SIZES[0],
-          new Map(facts.map((fact) => [fact.id, fact])),
+          new Map(facts.flatMap((fact) => (hidden.has(fact.id) ? [] : [[fact.id, fact]]))),
         ).map((warning) => ({ ...warning, spreadId: warning.spreadId ?? null }));
       }
     } else {
@@ -2271,7 +2412,8 @@ export class PrintService extends BaseService {
       source: { kind: source.kind ?? 'photos', id: source.id ?? null, name: source.name ?? '' },
       book,
       calendar,
-      revision: project.revision,
+      // never a stored revision, so this shortened draft can't be saved over the whole one
+      revision: locked ? 0 : project.revision,
       price,
       currency: PRINT_CURRENCY,
       left: source.left ?? 0,

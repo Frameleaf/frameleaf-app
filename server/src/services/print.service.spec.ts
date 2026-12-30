@@ -6,22 +6,29 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthSession } from 'src/database.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import type { PrintStock } from 'src/dtos/print.dto.js';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { JobName, JobStatus, MlAdmissionRefusal } from 'src/enum.js';
 import { type PrintAssetFacts, type PrintOrderRow, PrintRepository } from 'src/repositories/print.repository.js';
 import { type CloudPrintQuoteRequest, PrintUploadHttpError } from 'src/services/print-cloud.service.js';
 import { PrintService, mapPrintOrder } from 'src/services/print.service.js';
 import { FrameleafEnvironment } from 'src/utils/environment-values.js';
 import { FrameleafCloudError } from 'src/utils/frameleaf-cloud.js';
+import { isLockedPath, makeWorkDir } from 'src/utils/locked-read.js';
 import { envData, mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { AutoMocked, ServiceMocks, automock, newTestService } from 'test/utils.js';
+
+vi.mock('src/utils/locked-read.js', async (original) => {
+  const actual = await original<typeof import('src/utils/locked-read.js')>();
+  return { ...actual, isLockedPath: vi.fn(actual.isLockedPath), makeWorkDir: vi.fn(actual.makeWorkDir) };
+});
 
 const ME = '5b1c0d2e-0000-4000-8000-000000000001';
 const PARTNER = '5b1c0d2e-0000-4000-8000-000000000002';
@@ -334,6 +341,7 @@ describe(PrintService.name, () => {
         ownerId: ME,
         kind: 'book',
         title: 'Summer',
+        source: { kind: 'photos', id: null, name: 'Summer' },
         productId: '20x20',
         pages: { sizeId: '20x20', cover: 'hard', pages: 40, coverId: PHOTO, title: 'Summer', spreads: [] },
         trashedAt: null,
@@ -788,6 +796,270 @@ describe(PrintService.name, () => {
       await expect(
         sut.updateProject(auth, ORDER, { revision: 1, title: 'Summer', book: project.book! }),
       ).rejects.toMatchObject({ response: { code: 'revision' } });
+    });
+  });
+
+  describe('a draft with Locked photos (FL-2513)', () => {
+    const LOCKED = '5b1c0d2e-0000-4000-8000-0000000000a2';
+    const unlocked = { ...auth, session: { id: 'session', hasElevatedPermission: true } as AuthSession };
+    const spread = (id: string, photoIds: string[], caption: string) => ({ id, layout: 'one-one', photoIds, caption });
+    const book = {
+      sizeId: '28x21',
+      cover: 'hard',
+      pages: 24,
+      coverId: LOCKED,
+      title: 'Our secret trip',
+      spreads: [spread('s1', [PHOTO, LOCKED], 'By the lake'), spread('s2', [PHOTO], 'At home')],
+    };
+    const stored = (overrides: object = {}) =>
+      ({
+        id: ORDER,
+        ownerId: ME,
+        kind: 'book',
+        productId: '28x21',
+        title: 'Our secret trip',
+        source: { kind: 'album', id: KEY, name: 'Our secret trip', left: 7 },
+        pages: book,
+        revision: 3,
+        trashedAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...overrides,
+      }) as never;
+    const save = { revision: 3, title: 'Our secret trip', book: { ...book, coverId: null, spreads: [] } } as never;
+
+    beforeEach(() => {
+      prints.getProject.mockResolvedValue(stored());
+      prints.getProjects.mockResolvedValue([stored()]);
+      prints.isAlbumLocked.mockResolvedValue(false);
+      prints.updateProject.mockResolvedValue(stored({ revision: 4 }));
+      prints.getAssetFacts.mockImplementation((ids) =>
+        Promise.resolve(
+          [facts(), facts({ id: LOCKED, locked: true, width: 300, height: 200, title: 'IMG_secret' })].filter(
+            ({ id }) => ids.includes(id),
+          ),
+        ),
+      );
+      prints.getHiddenFromSession.mockImplementation((ids, options) =>
+        Promise.resolve(new Set(ids.filter((id) => id === LOCKED && options.revealLockedOwnerId !== ME))),
+      );
+    });
+
+    it('is shown without them until the PIN is entered, and says nothing of them', async () => {
+      const [listed] = (await sut.getProjects(auth, {} as never)).projects;
+      for (const shown of [listed, await sut.getProject(auth, ORDER)]) {
+        expect(JSON.stringify(shown)).not.toMatch(new RegExp(`${LOCKED}|IMG_secret|By the lake`));
+        expect(shown).toMatchObject({ title: 'Our secret trip', left: 0, warnings: [{ id: 'few' }], revision: 0 });
+        expect(shown.book).toMatchObject({ coverId: null, spreads: [{ photoIds: [PHOTO] }, { caption: 'At home' }] });
+      }
+      await expect(sut.getProject(unlocked, ORDER)).resolves.toMatchObject({ book, revision: 3, left: 7 });
+    });
+
+    it('does not name the Locked album or the memory it was made from', async () => {
+      prints.isAlbumLocked.mockResolvedValue(true);
+      expect(JSON.stringify(await sut.getProject(auth, ORDER))).not.toContain('secret');
+      prints.isAlbumLocked.mockResolvedValue(false);
+      prints.getProject.mockResolvedValue(stored({ source: { kind: 'memory', id: KEY, name: 'Our secret trip' } }));
+      expect(JSON.stringify(await sut.getProject(auth, ORDER))).not.toContain('secret');
+    });
+
+    it('is not saved without the PIN, which would take them out of the book', async () => {
+      await expect(sut.updateProject(auth, ORDER, save)).rejects.toMatchObject({ status: 401 });
+      expect(prints.updateProject).not.toHaveBeenCalled();
+      await sut.updateProject(unlocked, ORDER, save);
+      expect(prints.updateProject).toHaveBeenCalled();
+    });
+
+    it('still opens and saves when the hidden photo is somebody else’s, and names no file of theirs', async () => {
+      prints.getAssetFacts.mockResolvedValue([
+        facts(),
+        facts({ id: LOCKED, ownerId: PARTNER, locked: true, width: 300, height: 200, title: 'IMG_secret' }),
+      ]);
+      const shown = await sut.getProject(auth, ORDER);
+      expect(shown).toMatchObject({ book, revision: 3, warnings: [{ id: 'few' }] });
+      await sut.updateProject(auth, ORDER, save);
+      expect(prints.updateProject).toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+      'keeps no preview; made from an encrypted file (%s) it is made in memory',
+      async (sealed) => {
+        const root = await mkdtemp(join(tmpdir(), 'print-preview-'));
+        vi.stubEnv('FRAMELEAF_LOCKED_TMP', root);
+        vi.stubEnv('FRAMELEAF_LOCKED_TMP_ALLOW_DISK', 'true');
+        vi.mocked(isLockedPath).mockResolvedValueOnce(false).mockResolvedValueOnce(sealed);
+        vi.spyOn(sut as any, 'picture').mockReturnValue((use: (file: string) => unknown) =>
+          use(join(root, 'photo.jpg')),
+        );
+        await sharp({ create: { width: 90, height: 60, channels: 3, background: 'red' } }).toFile(
+          join(root, 'photo.jpg'),
+        );
+        prints.getPrintSource.mockImplementation((id) => Promise.resolve({ path: `/photos/${id}`, revisionId: null }));
+        try {
+          const file = await sut.renderProject(unlocked, ORDER);
+          expect(makeWorkDir).toHaveBeenLastCalledWith('print-preview', sealed);
+          expect(file.path.startsWith(root)).toBe(sealed);
+          await expect(access(file.path)).resolves.toBeUndefined();
+          await file.release!();
+          await expect(access(dirname(file.path))).rejects.toThrow();
+        } finally {
+          vi.unstubAllEnvs();
+          vi.mocked(isLockedPath).mockReset();
+          await rm(root, { recursive: true, force: true });
+        }
+      },
+    );
+
+    describe('orders', () => {
+      const photo = { ...line, revisionId: null, projectId: null, crop: null, detail: 'Paper: Lustre', unitPrice: 129 };
+      const made = { ...photo, assetId: null, projectId: KEY, productId: 'book', sizeId: '28x21', optionId: 'hard' };
+      const order = () =>
+        orderRow({
+          status: 'shipped',
+          items: [
+            { ...photo, title: 'Print, 13 × 18 cm' },
+            { ...photo, assetId: LOCKED, title: 'Print, 13 × 18 cm' },
+            { ...made, title: 'Photo book: Our secret trip', document: book },
+          ],
+          totals: { subtotal: 100, shipping: 20, tax: 5, total: 125 },
+          events: { _checkoutUrl: 'https://account.frameleaf.app/checkout/1' },
+          tracking: { number: 'TRACK1', note: '' },
+        });
+
+      beforeEach(() => {
+        prints.getOrders.mockResolvedValue([order()]);
+        prints.getOrder.mockResolvedValue(order());
+        prints.updateOrder.mockResolvedValue(order());
+        vi.spyOn(sut, 'syncOrder').mockImplementation((row) => Promise.resolve(row));
+        vi.spyOn(sut, 'syncOrderSometimes').mockImplementation((row) => Promise.resolve(row));
+      });
+
+      it('can be followed without the PIN, and say nothing of the Locked photos in them', async () => {
+        const [listed] = (await sut.getOrders(auth)).orders;
+        const reported = await sut.reportProblem(auth, ORDER, { text: 'Bent' } as never);
+        for (const shown of [listed, await sut.getOrder(auth, ORDER), reported]) {
+          expect(JSON.stringify(shown)).not.toMatch(new RegExp(`${LOCKED}|secret|checkout/1`));
+          expect(shown).toMatchObject({
+            number: expect.any(String),
+            status: 'shipped',
+            totals: { total: 125 },
+            address: { line1: '1 Main St' },
+            tracking: { number: 'TRACK1' },
+            items: [
+              { assetId: PHOTO },
+              { assetId: null, title: 'Print, 13 × 18 cm', unitPrice: 129 },
+              { title: 'Photo book' },
+            ],
+          });
+        }
+        await expect(sut.getOrder(unlocked, ORDER)).resolves.toMatchObject({
+          items: [{ assetId: PHOTO }, { assetId: LOCKED }, { title: 'Photo book: Our secret trip' }],
+          checkoutUrl: 'https://account.frameleaf.app/checkout/1',
+        });
+      });
+
+      it('do not name a book whose Locked photo is gone for good, or that a Locked album is in', async () => {
+        prints.getHiddenFromSession.mockResolvedValue(new Set());
+        await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
+          items: [{}, {}, { title: 'Photo book: Our secret trip' }],
+        });
+        // nor does somebody else's photo take the name of this person's own book
+        prints.getHiddenFromSession.mockResolvedValue(new Set([LOCKED]));
+        prints.getAssetFacts.mockResolvedValueOnce([facts(), facts({ id: LOCKED, ownerId: PARTNER })]);
+        await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
+          items: [{}, { assetId: null }, { title: 'Photo book: Our secret trip' }],
+        });
+        prints.getHiddenFromSession.mockResolvedValue(new Set());
+        prints.isAlbumLocked.mockResolvedValue(true);
+        expect(JSON.stringify(await sut.getOrder(auth, ORDER))).not.toContain('secret');
+        prints.isAlbumLocked.mockResolvedValue(false);
+        prints.getAssetFacts.mockResolvedValue([facts()]);
+        // without a PIN nothing was ever Locked
+        await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
+          items: [{}, {}, { title: 'Photo book: Our secret trip' }],
+        });
+        mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' } as never);
+        expect(JSON.stringify(await sut.getOrder(auth, ORDER))).not.toMatch(new RegExp(`${LOCKED}|secret`));
+      });
+
+      it('still to be paid ask for the PIN on a repeat, so they never come without their payment page', async () => {
+        const pending = { ...order(), payment: 'pending', cloudOrderId: '11111111-1111-4111-8111-111111111111' };
+        prints.getOrderByKey.mockResolvedValue(pending);
+        const printCloud = { getOrder: vi.fn().mockResolvedValue({ paymentStatus: 'pending', status: 'pending' }) };
+        Object.assign(sut, { printCloud });
+        const again = (who: AuthDto) =>
+          sut.createOrder(who, { items: [line], address, consentAccepted: true, idempotencyKey: KEY } as never);
+        const checkoutUrl = 'https://account.frameleaf.app/checkout/1';
+
+        mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' } as never);
+        await expect(again(auth)).rejects.toMatchObject({ status: 401 });
+        await expect(again(unlocked)).resolves.toMatchObject({ payment: 'pending', checkoutUrl });
+        // someone without a PIN could never enter it
+        mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' } as never);
+        await expect(again(auth)).resolves.toMatchObject({ payment: 'pending', checkoutUrl });
+        // and a paid one needs no payment page
+        prints.getOrderByKey.mockResolvedValue(order());
+        await expect(again(auth)).resolves.toMatchObject({ payment: 'paid', checkoutUrl: null });
+      });
+
+      it('are priced again, or quoted, without the name of a Locked album', async () => {
+        prints.isAlbumLocked.mockResolvedValue(true);
+        prints.getOrder.mockResolvedValue(orderRow({ items: [{ ...made, title: 'Photo book: Our secret trip' }] }));
+        for (const [who, title] of [
+          [auth, 'Photo book'],
+          [unlocked, 'Photo book: Our secret trip'],
+        ] as const) {
+          expect((await sut.orderAgain(who, ORDER)).lines).toMatchObject([{ title }]);
+          const items = [{ projectId: KEY, productId: 'book', quantity: 1 }];
+          expect((await sut.quote(who, { items } as never)).lines).toMatchObject([{ title }]);
+        }
+      });
+    });
+
+    it('stays as secret once its only Locked photo is deleted for good', async () => {
+      prints.isAlbumLocked.mockResolvedValue(true);
+      prints.getHiddenFromSession.mockResolvedValue(new Set());
+      prints.getAssetFacts.mockResolvedValue([facts()]);
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' } as never);
+      const shown = await sut.getProject(auth, ORDER);
+      expect(JSON.stringify(shown)).not.toMatch(new RegExp(`${LOCKED}|secret|By the lake`));
+      expect(shown).toMatchObject({ left: 0, revision: 0 });
+      await expect(sut.updateProject(auth, ORDER, save)).rejects.toMatchObject({ status: 401 });
+
+      // without a PIN nothing was ever Locked, so nobody is asked for one
+      prints.isAlbumLocked.mockResolvedValue(false);
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' } as never);
+      await expect(sut.getProject(auth, ORDER)).resolves.toMatchObject({ book, revision: 3 });
+    });
+
+    it('removes the previews an earlier version kept, and nothing else', async () => {
+      const root = await mkdtemp(join(tmpdir(), 'print-kept-'));
+      const base = vi.spyOn(StorageCore, 'getBaseFolder').mockReturnValue(root);
+      const [left, busy] = await Promise.all([1, 2].map(() => mkdtemp(join(tmpdir(), 'frameleaf-print-preview-'))));
+      await utimes(left, 0, 0);
+      // made before this process started, by another one that is still at it
+      const recent = Date.now() / 1000 - 1800;
+      await utimes(busy, recent, recent);
+      const [preview, order] = ['projects', ORDER].map((folder) => join(root, ME, 'prints', folder, '1.pdf'));
+      try {
+        for (const file of [preview, order]) {
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, 'pdf');
+        }
+        // the mount check keeps a file of its own beside the users' folders
+        await writeFile(join(root, '.frameleaf'), '');
+        prints.getPreparingOrderIds.mockResolvedValue([]);
+        await sut.onBootstrap();
+        await expect(access(preview)).rejects.toThrow();
+        await expect(access(left)).rejects.toThrow();
+        await expect(access(busy)).resolves.toBeUndefined();
+        await expect(access(order)).resolves.toBeUndefined();
+        expect(mocks.logger.warn).not.toHaveBeenCalled();
+      } finally {
+        base.mockRestore();
+        await rm(busy, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
+      }
     });
   });
 

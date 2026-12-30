@@ -89,9 +89,44 @@ it('still knows a Locked rule hides the photo after a live update that does not 
     invisible: false,
   });
   await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('hidden by rules'));
+  vi.mocked(getAssetInfo).mockRejectedValueOnce(new Error('offline'));
   socketListeners.get('on_asset_update')!({ ...rest, originalFileName: 'renamed.jpg' });
   await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('renamed.jpg'));
   expect(view.getByTestId('viewed')).toHaveTextContent('hidden by rules');
+
+  // read again, the photo itself says that no rule hides it any more
+  vi.mocked(getAssetInfo).mockResolvedValueOnce({ ...rest, originalFileName: 'shown.jpg' });
+  socketListeners.get('on_asset_update')!({ ...rest, originalFileName: 'shown.jpg' });
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('shown.jpg'));
+  expect(view.getByTestId('viewed')).not.toHaveTextContent('hidden by rules');
+});
+
+it('keeps loading the next photo when a late answer for the one before comes in (FL-2513)', async () => {
+  const [asset, next] = [assetFactory.build({ hiddenByRules: true }), assetFactory.build()];
+  const answer = deferredPromise<typeof asset>();
+  const neighbor = deferredPromise<undefined>();
+  const manager = {
+    months: [],
+    getTimelineMonthByAssetId: vi.fn(),
+    getEarlierAsset: vi.fn().mockResolvedValue(undefined),
+    getLaterAsset: vi.fn().mockResolvedValue(undefined),
+  };
+  assetViewerManager.setAsset(asset);
+  assetViewerManager.showAssetViewer(true);
+  const view = renderWithTooltips(TimelineAssetViewer, {
+    timelineManager: manager as unknown as TimelineManager,
+    invisible: false,
+  });
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent(asset.originalFileName));
+  vi.mocked(getAssetInfo).mockReturnValueOnce(answer.promise);
+  socketListeners.get('on_asset_update')!(asset);
+  manager.getLaterAsset.mockReturnValue(neighbor.promise);
+  assetViewerManager.setAsset(next);
+  await waitFor(() => expect(manager.getLaterAsset).toHaveBeenCalledTimes(2));
+  answer.resolve(asset);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  neighbor.resolve(undefined);
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent(next.originalFileName));
 });
 
 it.each(['none', 'unmount', 'session', 'viewer'])('undo delete respects %s ownership changes', async (retire) => {

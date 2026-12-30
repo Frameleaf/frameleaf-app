@@ -511,6 +511,11 @@ export class PrintRepository {
     return rows[0]?.name ?? null;
   }
 
+  async isAlbumLocked(id: string): Promise<boolean> {
+    const { rows } = await sql`SELECT 1 FROM album WHERE id = ${id}::uuid AND "isLocked"`.execute(this.db);
+    return rows.length > 0;
+  }
+
   /** What printing needs to know about these photos (missing ids are left out). */
   async getAssetFacts(ids: string[]): Promise<PrintAssetFacts[]> {
     if (ids.length === 0) return [];

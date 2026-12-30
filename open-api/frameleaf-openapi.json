@@ -66497,7 +66497,7 @@
         ]
       },
       "post": {
-        "description": "Designs a book or calendar from an album, a memory or chosen photos: best photos largest, videos, Locked and hidden items left out.",
+        "description": "Designs a book or calendar from an album, a memory or chosen photos: best photos largest, videos left out, Locked photos only after the PIN.",
         "operationId": "createPrintProject",
         "parameters": [],
         "requestBody": {
@@ -188858,6 +188858,10 @@
             "description": "The order number people see",
             "type": "string"
           },
+          "payment": {
+            "description": "`pending`, `paid`, `declined` or `failed`",
+            "type": "string"
+          },
           "pickupCode": {
             "nullable": true,
             "type": "string"
@@ -189483,6 +189487,7 @@
             "type": "string"
           },
           "revision": {
+            "description": "0 while Locked photos are left out because the PIN was not entered; such a draft cannot be saved",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"

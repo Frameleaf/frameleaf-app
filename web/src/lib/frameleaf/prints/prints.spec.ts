@@ -99,6 +99,16 @@ describe('the basket and saved address (FL-1066)', () => {
     expect(JSON.parse(storage.getItem(BASKET_KEY)!)).toEqual([]);
   });
 
+  it('keeps no name of a book in the browser, nor one kept before (FL-2513)', () => {
+    const storage = memoryStorage();
+    const book = { projectId: 'p1', productId: 'book', quantity: 1, name: 'Our secret trip' };
+    new PrintBasket(storage).add([book, { assetId: 'a1', productId: 'prints', quantity: 1, name: 'Lake' }]);
+    expect(storage.getItem(BASKET_KEY)).not.toContain('secret');
+    expect(storage.getItem(BASKET_KEY)).toContain('Lake');
+    storage.setItem(BASKET_KEY, JSON.stringify([{ ...book, id: 'project-p1' }]));
+    expect(new PrintBasket(storage).lines[0].name).toBeUndefined();
+  });
+
   it('keeps only a complete address for next time', () => {
     const storage = memoryStorage();
     writeSavedAddress({ ...blankAddress('GB'), name: 'A' }, storage);

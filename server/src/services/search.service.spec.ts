@@ -1089,10 +1089,19 @@ function suiteBlock_1() {
       const asset = getForAsset(assetFactoryMod.AssetFactory.create({ ownerId: auth.user.id }));
       mocks.search.searchRandom.mockResolvedValue([asset] as never);
       mocks.search.searchLargeAssets.mockResolvedValue([asset] as never);
+      mocks.search.getAssetsByCity.mockResolvedValue([asset] as never);
+      const section = { fieldName: 'x', items: [{ value: 'x', data: asset.id }] } as never;
+      mocks.asset.getAssetIdByCity.mockResolvedValue(section);
+      mocks.asset.getRecentlyCreatedAssetIds.mockResolvedValue(section);
+      const placed = { ...asset, exifInfo: { ...asset.exifInfo, city: 'Oslo' } };
+      mocks.asset.getByIdsWithAllRelationsButStacks.mockResolvedValue([placed] as never);
       mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([asset.id]));
       const marked = [expect.objectContaining({ id: asset.id, hiddenByRules: true })];
       await expect(sut.searchRandom(auth, { size: 10 })).resolves.toEqual(marked);
       await expect(sut.searchLargeAssets(auth, { size: 10 })).resolves.toEqual(marked);
+      await expect(sut.getAssetsByCity(auth)).resolves.toEqual(marked);
+      const explored = (await sut.getExploreData(auth)).flatMap(({ items }) => items.map(({ data }) => data));
+      expect(explored).toEqual([...marked, ...marked]);
     });
 
     it("searches only the viewer's own library, with Locked media scoped to its owner (FL-326)", async () => {
@@ -2001,6 +2010,17 @@ function suiteBlock_1() {
         [{ kind: 'fileName', text: inFolder.originalFileName, folder: '2019/Beach' }],
         [{ kind: 'fileName', text: inName.originalFileName }],
       ]);
+    });
+
+    it('says which of the found photos the Locked rules hide (FL-2513)', async () => {
+      const base = AuthFactory.from().session({ hasElevatedPermission: true }).build();
+      const auth = { ...base, suppressedContent: { ...emptyHiddenContentFilter(base.user.id), personIds: ['person'] } };
+      const [hidden, plain] = [1, 2].map(() => getForAsset(AssetFactory.create({ ownerId: base.user.id })));
+      mocks.search.searchEverywhere.mockResolvedValue(page([hidden.id, plain.id]));
+      mocks.search.getSearchAssets.mockResolvedValue([hidden, plain] as never);
+      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([hidden.id]));
+      const { items } = await sut.searchEverywhere(auth, { query: 'beach', size: 10 });
+      expect(items.map(({ asset }) => asset.hiddenByRules)).toEqual([true, undefined]);
     });
 
     it('says the search index is being prepared', async () => {
