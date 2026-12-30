@@ -347,7 +347,7 @@
 
   .child-meta {
     display: grid;
-    gap: 2px;
+    gap: var(--fl-space-1);
     min-width: 0;
   }
 
@@ -409,7 +409,7 @@
 
   .child-pill[aria-current='page'] {
     background: var(--fl-accent);
-    color: var(--fl-accent-ink, #fff);
+    color: var(--fl-accent-text);
     font-weight: 600;
   }
 

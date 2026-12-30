@@ -54,7 +54,7 @@
   const user = $derived(authManager.user);
   const size = (bytes: number) => getByteUnitString(bytes, $locale ?? undefined);
   /** What a row says under its name: the current state where it is known, else what the page holds. */
-  const state = (section: SettingsHostSection) => {
+  const rowState = (section: SettingsHostSection) => {
     switch (section.key) {
       case 'account': {
         // a child, or anyone who signs in with a username, may have no email
@@ -110,7 +110,7 @@
       .map((section): LinkRow => ({
         icon: ICONS[section.key] ?? section.icon,
         title: section.title,
-        body: state(section),
+        body: rowState(section),
         href: commandCenterUrl('preferences', section.key),
       }));
 </script>
