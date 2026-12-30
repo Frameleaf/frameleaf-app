@@ -76,6 +76,7 @@ import {
   resolveStudioMovieStyle,
   studioMovieBars,
   studioMovieLength,
+  studioMovieMedia,
   studioMovieSeed,
 } from 'src/utils/studio-movie.js';
 import { STUDIO_ENGINE, STUDIO_ENVELOPE_SCHEMA_VERSION } from 'src/utils/studio-project.js';
@@ -1072,22 +1073,7 @@ export class StudioMovieService {
 
   private async mediaOf(auth: AuthDto, asset: StudioMovieAsset): Promise<StudioMovieGraphShot['media'] | null> {
     try {
-      const facts = await this.catalog.getMediaFacts(auth, asset.id);
-      if (!facts.width || !facts.height) {
-        return null;
-      }
-      if (asset.type === 'VIDEO' && (!facts.fps || !facts.durationSeconds)) {
-        return null;
-      }
-      return {
-        fileName: asset.fileName,
-        width: facts.width,
-        height: facts.height,
-        fps: facts.fps,
-        durationSeconds: facts.durationSeconds ?? 0,
-        frameCount: facts.frameCount ?? null,
-        hasAudio: facts.hasAudio === true,
-      };
+      return studioMovieMedia(asset, await this.catalog.getMediaFacts(auth, asset.id));
     } catch (error) {
       this.logger.warn(`Make a movie: ${asset.id} cannot be placed: ${error}`);
       return null;

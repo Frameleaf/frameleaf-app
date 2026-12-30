@@ -17,23 +17,29 @@ import { MediaOperationRepository } from 'src/repositories/media-operation.repos
 import { MemoryRepository } from 'src/repositories/memory.repository.js';
 import { type ReadStreamResponse, StorageRepository } from 'src/repositories/storage.repository.js';
 import { StudioExportRepository, StudioExportVersion } from 'src/repositories/studio-export.repository.js';
+import { StudioMovieRepository } from 'src/repositories/studio-movie.repository.js';
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
+import { StudioCatalogService } from 'src/services/studio-catalog.service.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioProjectService } from 'src/services/studio-project.service.js';
+import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import { getLockedOwnerId } from 'src/utils/locked.js';
 import {
   MEMORY_HIGHLIGHT_DEFAULT_LENGTH,
-  MemoryHighlightAsset,
+  MemoryHighlightItem,
   buildMemoryHighlightGraph,
+  pickMemoryHighlight,
 } from 'src/utils/memory-highlight.js';
 import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+import { uprightSize } from 'src/utils/studio-movie-years.js';
+import { StudioMovieAsset, StudioMovieMedia, studioMovieMedia } from 'src/utils/studio-movie.js';
 import { STUDIO_ENGINE, STUDIO_ENVELOPE_SCHEMA_VERSION } from 'src/utils/studio-project.js';
 
 /**
  * The Studio export settings a highlight renders with: the prototype ExportDialog's defaults first,
  * then what a smaller worker can make (FL-690: the bundled CPU worker writes neither SDR Main10 nor
- * 2160p). Like the export dialog, the first format a worker takes wins, at the largest resolution it
- * takes; a resolution the owner chose is kept.
+ * 2160p). The largest resolution a worker takes wins, in the first format it takes there; a
+ * resolution the owner chose is kept.
  */
 const HIGHLIGHT_FORMATS = ['mp4-hevc-main10', 'mp4-h264'] as const;
 const HIGHLIGHT_RESOLUTIONS = ['2160p', '1440p', '1080p'] as const;
@@ -46,7 +52,10 @@ const isUnsupportedOutput = (error: unknown) => {
 
 const ACTIVE = new Set<string>([MemoryExportStatus.Pending, MemoryExportStatus.Running, MemoryExportStatus.Cancelling]);
 
-type HighlightMemory = { id: string; title: string; assets: readonly MemoryHighlightAsset[] };
+type HighlightMemory = { id: string; title: string; assets: readonly { id: string }[] };
+
+/** Originals read at the same time while a highlight is asked for. */
+const FACTS_AT_ONCE = 4;
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -81,6 +90,8 @@ export class MemoryHighlightService {
     private assetRepository: AssetRepository,
     private accessRepository: AccessRepository,
     private storageRepository: StorageRepository,
+    private movies: StudioMovieRepository,
+    private catalog: StudioCatalogService,
   ) {
     this.logger.setContext(MemoryHighlightService.name);
   }
@@ -99,13 +110,7 @@ export class MemoryHighlightService {
       progress: 0,
       savedAssetId: null,
     };
-    const graph = buildMemoryHighlightGraph({
-      title: memory.title,
-      assets: memory.assets,
-      lengthSeconds: settings.lengthSeconds,
-      resolution: settings.resolution,
-      audio: settings.audio,
-    });
+    const assets = await this.usableAssets(auth, memory);
 
     const run = (await this.memoryRepository.createExport({
       ownerId: auth.user.id,
@@ -113,36 +118,53 @@ export class MemoryHighlightService {
       format: MemoryExportFormat.Highlight,
       status: MemoryExportStatus.Pending,
       title: memory.title,
-      assetIds: memory.assets.map(({ id }) => id),
-      assetCount: memory.assets.length,
+      assetIds: assets.map(({ id }) => id),
+      assetCount: assets.length,
       settings,
     })) as MemoryExport;
 
     let projectId: string | undefined;
     try {
       const key = `memory-highlight:${run.id}`;
-      const project = await this.studioProjects.create(auth, {
-        name: memory.title,
-        clientId: key,
-        requestKey: key,
-        envelope: {
-          schemaVersion: STUDIO_ENVELOPE_SCHEMA_VERSION,
-          engine: STUDIO_ENGINE,
-          engineRevision: STUDIO_ENGINE_REVISION,
-          graph,
-        },
-      });
-      projectId = project.id;
-      await this.memoryRepository.updateExport(run.id, { studioProjectId: project.id });
-      // Off the Studio shelf: it belongs to the memory, and archiving also drops the editor lease.
-      await this.studioProjects.update(auth, project.id, { archived: true });
+      const film = await this.pickItems(auth, assets, settings.lengthSeconds);
+      const now = Date.now();
 
-      // A refusal comes before the export saves anything, so the next choice can reuse the request key.
+      // An export never enlarges its project, and an HDR one is made at exactly the project's size, so
+      // every resolution tried has a project of its own; the one refused goes before the next is made.
       const resolutions = options.resolution ? [options.resolution] : HIGHLIGHT_RESOLUTIONS;
       let version: { id: string } | undefined;
       let refusal: unknown;
-      for (const format of HIGHLIGHT_FORMATS) {
-        for (const resolution of resolutions) {
+      for (const resolution of resolutions) {
+        if (projectId) {
+          await this.deleteProject(projectId);
+          projectId = undefined;
+        }
+        const projectKey = `${key}:${resolution}`;
+        const project = await this.studioProjects.create(auth, {
+          name: memory.title,
+          clientId: key,
+          requestKey: projectKey,
+          envelope: {
+            schemaVersion: STUDIO_ENVELOPE_SCHEMA_VERSION,
+            engine: STUDIO_ENGINE,
+            engineRevision: STUDIO_ENGINE_REVISION,
+            graph: buildMemoryHighlightGraph({
+              ...film,
+              title: memory.title,
+              resolution,
+              audio: settings.audio,
+              seed: projectKey,
+              now,
+            }),
+          },
+        });
+        projectId = project.id;
+        await this.memoryRepository.updateExport(run.id, { studioProjectId: project.id });
+        // Off the Studio shelf: it belongs to the memory, and archiving also drops the editor lease.
+        await this.studioProjects.update(auth, project.id, { archived: true });
+
+        // A refusal comes before the export saves anything, so the next choice can reuse the request key.
+        for (const format of HIGHLIGHT_FORMATS) {
           try {
             ({ version } = await this.studioExports.create(
               auth,
@@ -181,6 +203,70 @@ export class MemoryHighlightService {
       }
       await this.memoryRepository.deleteExport(run.id, auth.user.id);
       throw error;
+    }
+  }
+
+  /**
+   * The memory's items that may go in a film, in the memory's order: the same rule as Make a movie, so
+   * Locked items, and hidden ones while the session is not unlocked, are left out.
+   */
+  private async usableAssets(auth: AuthDto, { assets }: HighlightMemory): Promise<StudioMovieAsset[]> {
+    const ids = assets.map(({ id }) => id);
+    const usable = await this.movies.getMovieAssets(
+      ids,
+      auth.user.id,
+      getHiddenContentQueryOptions(auth),
+      Math.max(1, ids.length),
+    );
+    if (usable.length === 0) {
+      throw new BadRequestException('There are no photos or videos here to make a highlight video from');
+    }
+    const byId = new Map(usable.map((asset) => [asset.id, asset]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  }
+
+  /** What the film shows. An item whose original cannot be read is left out, and the pick is made again. */
+  private async pickItems(
+    auth: AuthDto,
+    assets: StudioMovieAsset[],
+    lengthSeconds: number,
+  ): Promise<{ slot: number; items: MemoryHighlightItem[] }> {
+    const media = new Map<string, StudioMovieMedia | null>();
+    for (;;) {
+      const usable = assets.filter(({ id }) => media.get(id) !== null);
+      if (usable.length === 0) {
+        throw new BadRequestException('None of these photos or videos can be placed in a highlight video');
+      }
+      const { slot, picked } = pickMemoryHighlight(usable, lengthSeconds);
+      const unread = picked.filter(({ id }) => !media.has(id));
+      if (unread.length === 0) {
+        return { slot, items: picked.map((asset) => ({ asset, media: media.get(asset.id)! })) };
+      }
+      const rows = new Map(
+        (await this.assetRepository.getByIds(unread.map(({ id }) => id))).map((row) => [row.id, row]),
+      );
+      for (let from = 0; from < unread.length; from += FACTS_AT_ONCE) {
+        await Promise.all(
+          unread.slice(from, from + FACTS_AT_ONCE).map(async (asset) => {
+            media.set(asset.id, await this.mediaOf(auth, asset, rows.get(asset.id)));
+          }),
+        );
+      }
+    }
+  }
+
+  private async mediaOf(
+    auth: AuthDto,
+    asset: StudioMovieAsset,
+    row?: { width: number | null; height: number | null },
+  ): Promise<StudioMovieMedia | null> {
+    try {
+      const media = studioMovieMedia(asset, await this.catalog.getMediaFacts(auth, asset.id));
+      // A photo's facts are its stored pixels; the asset row has the picture the right way up.
+      return media && { ...media, ...uprightSize(media, row?.width && row.height ? row.width / row.height : 0) };
+    } catch (error) {
+      this.logger.warn(`Memory highlight: ${asset.id} cannot be placed: ${errorMessage(error)}`);
+      return null;
     }
   }
 

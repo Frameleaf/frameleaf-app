@@ -25,7 +25,8 @@
    * largest first with 2160p chosen, the same "Render on" choice of this server or the home network,
    * and every resolution judged against what the qualified render workers verified (FL-42), so an
    * export the server would refuse is disabled with its reason before anything is submitted. The
-   * highlight's own format and colour are the dialog's defaults (H.265 Main10, source colour).
+   * server makes it as H.265 Main10 or, where no worker can, as H.264, in the source's colour, so a
+   * resolution is offered when either works (FL-2522).
    */
   import {
     MemoryHighlightAudio,
@@ -41,11 +42,7 @@
   import Button from '$lib/components/frameleaf/Button.svelte';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
-  import {
-    evaluateStudioRender,
-    studioRenderChoices,
-    studioRenderRefusalKey,
-  } from '$lib/frameleaf/studio/render-output';
+  import { evaluateStudioRender, studioRenderRefusalKey } from '$lib/frameleaf/studio/render-output';
 
   let {
     open = $bindable(false),
@@ -89,7 +86,21 @@
   let resolution = $state(defaultHighlightChoice.resolution);
   let audio = $state(defaultHighlightChoice.audio);
   let destination = $state(defaultHighlightChoice.destination);
+  /** The person picked a resolution in this opening. */
+  let chosen = $state(false);
   const fieldId = $props.id();
+
+  /** The two formats the server tries, in its order. A refusal is H.264's: the one that asks for least. */
+  const verdictOf = (value: StudioExportResolution) => {
+    const [main10, h264] = [StudioExportFormat.Mp4HevcMain10, StudioExportFormat.Mp4H264].map((format) =>
+      evaluateStudioRender(renderEvidence, destination, {
+        format,
+        color: StudioExportColor.Preserve,
+        resolution: value,
+      }),
+    );
+    return main10.supported ? main10 : h264;
+  };
 
   // Every opening starts from what it was given.
   $effect(() => {
@@ -97,15 +108,18 @@
       return;
     }
     ({ lengthSeconds, resolution, audio, destination } = initial);
+    chosen = false;
   });
 
-  const settings = $derived({
-    format: StudioExportFormat.Mp4HevcMain10,
-    color: StudioExportColor.Preserve,
-    resolution,
+  // What the workers can make arrives after the dialog opens: until the person picks a resolution, it
+  // starts at the largest one that works rather than on one that is refused.
+  $effect(() => {
+    if (open && !chosen && !verdictOf(resolution).supported) {
+      resolution = resolutions.find(({ value }) => verdictOf(value).supported)?.value ?? resolution;
+    }
   });
-  const choices = $derived(studioRenderChoices(renderEvidence, destination, settings).resolutions);
-  const verdict = $derived(evaluateStudioRender(renderEvidence, destination, settings));
+
+  const verdict = $derived(verdictOf(resolution));
   const canStart = $derived(!busy && verdict.supported);
 
   const submit = () => {
@@ -132,13 +146,9 @@
       </label>
       <label class="field" for="{fieldId}-resolution">
         <span>{$t('frameleaf_studio_export_resolution')}</span>
-        <select id="{fieldId}-resolution" bind:value={resolution}>
+        <select id="{fieldId}-resolution" bind:value={resolution} onchange={() => (chosen = true)}>
           {#each resolutions as item (item.value)}
-            <option
-              value={item.value}
-              disabled={choices.find((choice) => choice.value === item.value)?.verdict.supported === false}
-              >{$t(item.label)}</option
-            >
+            <option value={item.value} disabled={!verdictOf(item.value).supported}>{$t(item.label)}</option>
           {/each}
         </select>
       </label>
