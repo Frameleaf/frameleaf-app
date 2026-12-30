@@ -79,7 +79,7 @@
         initialPart={data.place.part}
         onRemoveFromTopBar={removeFromTopBar}
         removing={saving}
-        bind:ownMenu
+        onOwnMenuChange={(hasOwnMenu) => (ownMenu = hasOwnMenu)}
       />
     {/key}
   {:else}

@@ -388,12 +388,12 @@ describe('MemoryPlayerPanel (FL-62)', () => {
 
     await openMenu();
     vi.mocked(goto).mockClear();
-    const shown = document.querySelector('.fmp-stage')?.innerHTML;
+    const shown = document.querySelector('.fmp-stage')?.getHTML();
     for (const key of ['ArrowRight', 'ArrowLeft', 'd', 'a', ' ', 'g']) {
       await fireEvent.keyDown(document.body, { key });
     }
     expect(goto).not.toHaveBeenCalled();
-    expect(document.querySelector('.fmp-stage')?.innerHTML).toBe(shown);
+    expect(document.querySelector('.fmp-stage')?.getHTML()).toBe(shown);
     expect(toggle(en.frameleaf_memories_play)).toBeInTheDocument();
 
     // closed without a choice, it plays on
