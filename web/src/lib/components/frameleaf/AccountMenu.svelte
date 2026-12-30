@@ -40,6 +40,7 @@
     mdiShieldLockOutline,
     mdiTuneVariant,
   } from '@mdi/js';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import { t } from '$lib/frameleaf/american';
 
   /**
@@ -270,7 +271,7 @@
       >
         <Icon icon={isElevated ? mdiLockOpenVariantOutline : mdiLockOutline} size="1.125em" aria-hidden={true} />
         <span>
-          {$t('frameleaf_locked_content')}
+          {$headingName($t('frameleaf_locked_content'))}
           <small>{isElevated ? $t('frameleaf_locked_revealed') : $t('frameleaf_locked_hidden')}</small>
         </span>
         <!-- S-24 (SystemPanels.jsx:77-88, system.css:379-393): the item carries a switch affordance. -->
@@ -280,7 +281,7 @@
       <a href={Route.locked()} role="menuitem" class="fl-item" onclick={close}>
         <Icon icon={mdiShieldLockOutline} size="1.125em" aria-hidden={true} />
         <span>
-          {$t('frameleaf_open_locked')}
+          {$headingName($t('frameleaf_open_locked'))}
           {#if !isElevated}<small>{$t('frameleaf_open_locked_hint')}</small>{/if}
         </span>
         <Icon icon={mdiChevronRight} size="1em" aria-hidden={true} />
@@ -340,14 +341,14 @@
       <a href={Route.frame()} role="menuitem" class="fl-item" onclick={startFrameMode}>
         <Icon icon={mdiImageFrame} size="1.125em" aria-hidden={true} />
         <span>
-          {$t('frameleaf_frame_start')}
+          {$headingName($t('frameleaf_frame_start'))}
           <small>{$t('frameleaf_frame_start_hint')}</small>
         </span>
       </a>
 
       <a href={Route.userSettings()} role="menuitem" class="fl-item" onclick={close}>
         <Icon icon={mdiCogOutline} size="1.125em" aria-hidden={true} />
-        <span>{$t('account_settings')}</span>
+        <span>{$headingName($t('account_settings'))}</span>
       </a>
 
       {#if authManager.user.isAdmin}
@@ -359,13 +360,13 @@
           onclick={close}
         >
           <Icon icon={mdiShieldAccountOutline} size="1.125em" aria-hidden={true} />
-          <span>{$t('administration')}</span>
+          <span>{$headingName($t('administration'))}</span>
         </a>
       {/if}
 
       <button type="button" role="menuitem" class="fl-item" onclick={() => void openAvatarEditor()}>
         <Icon icon={mdiAccountEditOutline} size="1.125em" aria-hidden={true} />
-        <span>{$t('edit_avatar')}</span>
+        <span>{$headingName($t('edit_avatar'))}</span>
       </button>
 
       <!-- On a desktop the theme switch lives here, not in the top bar (approved design, 2026-11-04). -->
@@ -377,7 +378,7 @@
         onclick={() => themeManager.toggle()}
       >
         <Icon icon={mdiMoonWaningCrescent} size="1.125em" aria-hidden={true} />
-        <span>{$t('frameleaf_dark_appearance')}</span>
+        <span>{$headingName($t('frameleaf_dark_appearance'))}</span>
         <span class="fl-switch" aria-hidden="true"></span>
       </button>
 
@@ -417,7 +418,7 @@
       {#if !authManager.user.isAdmin}
         <a href={Route.onboarding()} role="menuitem" class="fl-item" onclick={close}>
           <Icon icon={mdiAccountCheckOutline} size="1.125em" aria-hidden={true} />
-          <span>{$t('frameleaf_setup_tool_title')}</span>
+          <span>{$headingName($t('frameleaf_setup_tool_title'))}</span>
         </a>
       {/if}
 
@@ -427,18 +428,18 @@
       {#if look.shell}
         <button type="button" role="menuitem" class="fl-item" onclick={() => run(() => (helpPanel.open = true))}>
           <Icon icon={mdiHelpCircleOutline} size="1.125em" aria-hidden={true} />
-          <span>{$t('frameleaf_help_panel_open')}</span>
+          <span>{$headingName($t('frameleaf_help_panel_open'))}</span>
         </button>
       {/if}
 
       <button type="button" role="menuitem" class="fl-item" onclick={() => void openSupport()}>
         <Icon icon={mdiLifebuoy} size="1.125em" aria-hidden={true} />
-        <span>{$t('support_and_feedback')}</span>
+        <span>{$headingName($t('support_and_feedback'))}</span>
       </button>
 
       <button type="button" role="menuitem" class="fl-item" onclick={() => void openAbout()}>
         <Icon icon={mdiInformationOutline} size="1.125em" aria-hidden={true} />
-        <span>{$t('frameleaf_about_menu_item')}</span>
+        <span>{$headingName($t('frameleaf_about_menu_item'))}</span>
       </button>
 
       <hr />
@@ -446,7 +447,7 @@
       <!-- S-23 (SystemPanels.jsx:132-135, system.css:375-378): Sign out is the danger item. -->
       <a href={Route.logout()} role="menuitem" class="fl-item danger" onclick={close}>
         <Icon icon={mdiLogoutVariant} size="1.125em" aria-hidden={true} />
-        <span>{$t('sign_out')}</span>
+        <span>{$headingName($t('sign_out'))}</span>
       </a>
     </div>
   {/if}
@@ -522,6 +523,13 @@
     border-radius: var(--fl-radius-card);
     background: var(--fl-panel);
     box-shadow: var(--fl-shadow-2);
+    /* Sign out is the last item, so on a phone or a low window the menu scrolls instead of leaving the screen. */
+    max-height: calc(100dvh - var(--fl-topbar-height) - env(safe-area-inset-bottom, 0px) - var(--fl-space-5));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .fl-menu > :global(*) {
+    flex-shrink: 0;
   }
   .fl-identity {
     display: flex;
