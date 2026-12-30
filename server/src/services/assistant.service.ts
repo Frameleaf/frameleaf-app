@@ -180,10 +180,21 @@ export class AssistantService {
     }
     // FL-2048: when no home computer could plan the question, route to Frameleaf Cloud with consent and a price per turn.
     if (!plan && !clarified && frameleafCloud?.cloudMl?.enabled) {
-      const cloudResult = await this.tryCloudPlanner(auth, dto, query, catalog, smartSearch, warnings);
+      const cloudResult = await this.tryCloudPlanner(
+        auth,
+        dto,
+        query,
+        catalog,
+        smartSearch,
+        warnings,
+        frameleafCloud.cloudMl.spenders,
+      );
       if (cloudResult) {
         if ('needsConsent' in cloudResult) {
           cloudConsent = { priceUsd: cloudResult.priceUsd };
+        } else if ('discarded' in cloudResult) {
+          // Gateway charged the answered turn even though we fell back to rules.
+          cloudCostUsd = cloudResult.priceUsd;
         } else if ('clarify' in cloudResult) {
           warnings.push(cloudResult.clarify);
           answeredBy = 'cloud';
@@ -345,8 +356,8 @@ export class AssistantService {
 
   /**
    * FL-2048: route a question to Frameleaf Cloud (`POST /v2/assistant/plan`, FL-899) when no home
-   * computer could plan it. Requires explicit per-person consent (`search.cloudConsent` or `dto.allowCloud`);
-   * before consent, returns `{ needsConsent: true, priceUsd }` without contacting the planner endpoint.
+   * computer could plan it. Enforces the AI Wallet spender policy (admin or listed spender with a
+   * non-zero cap) and explicit per-person consent (`search.cloudConsent` or `dto.allowCloud`).
    */
   private async tryCloudPlanner(
     auth: AuthDto,
@@ -355,12 +366,17 @@ export class AssistantService {
     catalog: Catalog,
     smartSearch: boolean,
     warnings: string[],
+    spenders: Array<{ userId: string; monthlyCapUsd: number | null }> = [],
   ): Promise<
     | { needsConsent: true; priceUsd: number }
+    | { discarded: true; priceUsd: number }
     | { clarify: string; priceUsd: number }
     | { plan: ResolvedPlan; priceUsd: number }
     | undefined
   > {
+    if (!this.canSpendCloudWallet(auth, spenders)) {
+      return undefined;
+    }
     if (
       !this.configRepository ||
       !this.databaseRepository ||
@@ -372,15 +388,21 @@ export class AssistantService {
     ) {
       return undefined;
     }
-    const resolution = await resolveCloudGateway({
-      configRepository: this.configRepository,
-      databaseRepository: this.databaseRepository,
-      systemMetadataRepository: this.systemMetadataRepository,
-      instanceIdentityRepository: this.instanceIdentityRepository,
-      frameleafCloudRepository: this.frameleafCloudRepository,
-      eventRepository: this.eventRepository,
-      logger: this.logger,
-    });
+    let resolution;
+    try {
+      resolution = await resolveCloudGateway({
+        configRepository: this.configRepository,
+        databaseRepository: this.databaseRepository,
+        systemMetadataRepository: this.systemMetadataRepository,
+        instanceIdentityRepository: this.instanceIdentityRepository,
+        frameleafCloudRepository: this.frameleafCloudRepository,
+        eventRepository: this.eventRepository,
+        logger: this.logger,
+      });
+    } catch (error) {
+      this.logger.debug(`The Frameleaf Cloud gateway could not be resolved: ${error}`);
+      return undefined;
+    }
     if (resolution.state !== CloudConnectionState.Ready) {
       return undefined;
     }
@@ -391,16 +413,17 @@ export class AssistantService {
       return { needsConsent: true, priceUsd };
     }
 
+    const fitCloudNames = (names: string[]) => names.filter((name) => name.length > 0 && name.length <= 200);
     const request: AssistantPlanRequest = {
       question,
       language: dto.language || 'en',
       today: new Date().toISOString().slice(0, 10),
       catalog: {
-        people: catalog.people.map(({ name }) => name),
-        pets: catalog.pets.map(({ name }) => name),
-        albums: catalog.albums.map(({ name }) => name),
-        tags: catalog.tags.map(({ name }) => name),
-        places: catalog.places,
+        people: fitCloudNames(catalog.people.map(({ name }) => name)),
+        pets: fitCloudNames(catalog.pets.map(({ name }) => name)),
+        albums: fitCloudNames(catalog.albums.map(({ name }) => name)),
+        tags: fitCloudNames(catalog.tags.map(({ name }) => name)),
+        places: fitCloudNames(catalog.places),
       },
       toolSchema: ASSISTANT_TOOL_SCHEMA,
     };
@@ -411,12 +434,12 @@ export class AssistantService {
         return { clarify: answer.clarify, priceUsd };
       }
       if (answer.confidence < ASSISTANT_PLANNER_CONFIDENCE_FLOOR) {
-        return undefined;
+        return { discarded: true, priceUsd };
       }
       const parsed = AssistantPlanFiltersSchema.safeParse(answer.arguments);
       const resolved = parsed.success ? this.resolve(parsed.data, catalog) : undefined;
       if (!resolved || !this.isRunnable(resolved, smartSearch)) {
-        return undefined;
+        return { discarded: true, priceUsd };
       }
       return { plan: resolved, priceUsd };
     } catch (error) {
@@ -432,6 +455,20 @@ export class AssistantService {
       this.logger.debug(`The Frameleaf Cloud assistant planner did not answer: ${error}`);
       return undefined;
     }
+  }
+
+  private canSpendCloudWallet(
+    auth: AuthDto,
+    spenders: Array<{ userId: string; monthlyCapUsd: number | null }>,
+  ): boolean {
+    if (auth.user.isAdmin) {
+      return true;
+    }
+    const spender = spenders.find((entry) => entry.userId === auth.user.id);
+    if (!spender) {
+      return false;
+    }
+    return spender.monthlyCapUsd === null || spender.monthlyCapUsd > 0;
   }
 
   private async hasCloudConsent(userId: string): Promise<boolean> {

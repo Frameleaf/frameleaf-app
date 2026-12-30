@@ -493,11 +493,24 @@ describe(AssistantService.name, () => {
   });
 
   describe('Frameleaf Cloud routing (FL-2048)', () => {
+    const adminAuth = factory.auth({ session: {}, user: { isAdmin: true } });
+
+    it('blocks non-admin users who are not listed as AI Wallet spenders', async () => {
+      const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: true });
+
+      const response = await sut.ask(auth, { query: 'photos of Mara in Lisbon', allowCloud: true });
+
+      expect(cloudMlRepository.planAssistantSearch).not.toHaveBeenCalled();
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudConsent).toBeUndefined();
+      expect(response.cloudCostUsd).toBeUndefined();
+    });
+
     it('asks for consent with the per-turn price before sending any question to Frameleaf Cloud', async () => {
       const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: false });
       cloudMlRepository.getCapabilities.mockResolvedValue({ limits: { assistantPlanPriceMicros: 4000 } });
 
-      const response = await sut.ask(auth, { query: 'photos of Mara in Lisbon' });
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara in Lisbon' });
 
       expect(cloudMlRepository.planAssistantSearch).not.toHaveBeenCalled();
       expect(response.answeredBy).toBe('rules');
@@ -515,7 +528,7 @@ describe(AssistantService.name, () => {
         plannerAnswer({ people: ['Mara Quill'], city: 'Lisbon' }),
       );
 
-      const response = await sut.ask(auth, { query: 'photos of Mara in Lisbon' });
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara in Lisbon' });
 
       expect(cloudMlRepository.planAssistantSearch).toHaveBeenCalledWith(
         expect.objectContaining({ url: 'https://ml-na.frameleaf.cloud' }),
@@ -537,10 +550,45 @@ describe(AssistantService.name, () => {
       );
       machineLearning.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
 
-      const response = await sut.ask(auth, { query: 'photos in Lisbon' });
+      const response = await sut.ask(adminAuth, { query: 'photos in Lisbon' });
 
       expect(response.answeredBy).toBe('planner');
       expect(cloudMlRepository.planAssistantSearch).not.toHaveBeenCalled();
+    });
+
+    it('falls back to rules when gateway resolution throws an unexpected error', async () => {
+      const { sut } = setup({}, { cloudEnabled: true, cloudConsent: true });
+      vi.mocked(resolveCloudGateway).mockRejectedValueOnce(new Error('EACCES: identity unreadable'));
+
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara' });
+
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudConsent).toBeUndefined();
+    });
+
+    it('omits overlong catalog names from the Cloud planner request', async () => {
+      const { sut, albums, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: true });
+      albums.getAll.mockResolvedValue([trip, { id: 'long', albumName: 'a'.repeat(201) }]);
+      cloudMlRepository.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }));
+
+      await sut.ask(adminAuth, { query: 'photos in Lisbon' });
+
+      expect(cloudMlRepository.planAssistantSearch).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          catalog: expect.objectContaining({ albums: ['Lisbon trip'] }),
+        }),
+      );
+    });
+
+    it('still reports cloudCostUsd when a charged Cloud answer is discarded for low confidence', async () => {
+      const { sut, cloudMlRepository } = setup({}, { cloudEnabled: true, cloudConsent: true });
+      cloudMlRepository.planAssistantSearch.mockResolvedValue(plannerAnswer({ city: 'Lisbon' }, 0.2));
+
+      const response = await sut.ask(adminAuth, { query: 'photos in Lisbon' });
+
+      expect(response.answeredBy).toBe('rules');
+      expect(response.cloudCostUsd).toBe(CLOUD_ASSISTANT_PLAN_DEFAULT_PRICE_USD);
     });
 
     it('falls back to rules with a warning when AI Wallet credits are insufficient', async () => {
@@ -557,7 +605,7 @@ describe(AssistantService.name, () => {
         }),
       );
 
-      const response = await sut.ask(auth, { query: 'photos of Mara', allowCloud: true });
+      const response = await sut.ask(adminAuth, { query: 'photos of Mara', allowCloud: true });
 
       expect(response.answeredBy).toBe('rules');
       expect(response.cloudCostUsd).toBeUndefined();

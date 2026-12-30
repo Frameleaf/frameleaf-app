@@ -115,6 +115,11 @@ describe('AssistantSearch (FL-918)', () => {
     expect(screen.getByText(/Answered with Frameleaf Cloud, about \$0\.02 from your AI Wallet/)).toBeInTheDocument();
   });
 
+  it('shows the Frameleaf Cloud notice and price for empty Cloud answers too (FL-2048)', () => {
+    render(AssistantSearch, props({ response: { ...answer('cloud', []), cloudCostUsd: 0.02 } }));
+    expect(screen.getByText(/Answered with Frameleaf Cloud, about \$0\.02 from your AI Wallet/)).toBeInTheDocument();
+  });
+
   it('asks for consent with the price per turn before routing to Frameleaf Cloud (FL-2048)', async () => {
     const onAllowCloud = vi.fn();
     render(

@@ -135,7 +135,6 @@
   let askError = $state(false);
   let assistantDisabledByServer = $state(false);
   let classicOverride = $state<boolean | undefined>(page.url.searchParams.has('assistant') ? false : undefined);
-  let cloudConsentOverride = $state<boolean | undefined>();
   let cloudConsentBusy = $state(false);
   let initialLoadFailed = $state(false);
   let saveDialogOpen = $state(false);
@@ -210,9 +209,6 @@
   );
 
   const preferClassic = $derived(classicOverride ?? authManager.preferences?.search?.classic);
-  const assistantCloudConsent = $derived(
-    cloudConsentOverride ?? (authManager.authenticated ? authManager.preferences.search?.cloudConsent : false) ?? false,
-  );
   const assistantAvailable = $derived(
     featureFlagsManager.value.search && featureFlagsManager.value.assistant && !assistantDisabledByServer,
   );
@@ -230,7 +226,6 @@
       if (sessionStillCurrent()) {
         authManager.setPreferences(updated);
       }
-      cloudConsentOverride = true;
       retryAskQuery();
     } catch (error) {
       handleError(error, $t('frameleaf_assistant_cloud_consent_failed'));
@@ -539,7 +534,6 @@
       await session.loadNextPage({
         language: $lang,
         smartSearch: visualSearchActive,
-        allowCloud: assistantCloudConsent,
         isCurrent: authManager.captureSession(),
       });
     } catch (error) {

@@ -127,6 +127,16 @@
     input?.focus();
   };
 
+  const warningText = (warning: string) => {
+    if (warning === 'Your AI Wallet balance is too low for Frameleaf Cloud, so simple search answered instead.') {
+      return $t('frameleaf_assistant_cloud_wallet_low');
+    }
+    if (warning === 'Your AI Wallet daily limit was reached, so simple search answered instead.') {
+      return $t('frameleaf_assistant_cloud_daily_cap');
+    }
+    return warning;
+  };
+
   const reasonText = (reason: WhyReason) => {
     if (reason.kind === 'date') {
       const date = DateTime.fromISO(reason.value, { zone: 'utc' });
@@ -244,6 +254,14 @@
         </div>
       </div>
     {/if}
+    {#if cloud}
+      <p class="la-route">
+        <Icon icon={mdiCloudOutline} size="18" aria-hidden="true" />
+        {$t('frameleaf_assistant_answered_cloud', {
+          values: { price: formatAssistantCloudPrice(response.cloudCostUsd) },
+        })}
+      </p>
+    {/if}
     <EmptyState
       icon={mdiImageSearchOutline}
       title={$t('frameleaf_assistant_none_title')}
@@ -251,7 +269,7 @@
       action={{ label: $t('frameleaf_assistant_try_classic'), onClick: onClassic }}
     >
       {#each response.warnings as warning, index (index)}
-        <p class="la-empty-note">{warning}</p>
+        <p class="la-empty-note">{warningText(warning)}</p>
       {/each}
       <p class="la-empty-note">{$t('frameleaf_assistant_none_hint')}</p>
     </EmptyState>
@@ -306,7 +324,7 @@
       {response.summary}
     </p>
     {#each response.warnings as warning, index (index)}
-      <p class="la-route">{warning}</p>
+      <p class="la-route">{warningText(warning)}</p>
     {/each}
     <ul class="la-grid" aria-label={$t('frameleaf_assistant_results')}>
       {#each assets as asset (asset.id)}
