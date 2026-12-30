@@ -23,7 +23,7 @@ import type { Translations } from 'svelte-i18n';
 import type { StudioRenderEvidence } from './host-contract';
 
 export type StudioRenderRefusal =
-  'no-qualified-worker' | 'insufficient-memory' | 'codec-unavailable' | 'incompatible-color';
+  'no-qualified-worker' | 'insufficient-memory' | 'codec-unavailable' | 'incompatible-color' | 'hdr-size';
 
 export type StudioRenderSettings = {
   format: StudioExportFormat;
@@ -38,6 +38,8 @@ export type StudioRenderSettings = {
    * format needs a session that writes one for SDR (`sdrTenBit`), not only HDR masters.
    */
   hdrPicture?: boolean;
+  /** The project's own canvas: an HDR video is never made smaller than it (FL-2511). */
+  projectSize?: { width: number; height: number } | null;
 };
 
 export type StudioRenderVerdict = { supported: true } | { supported: false; refusal: StudioRenderRefusal };
@@ -91,15 +93,31 @@ export const STUDIO_AUDIO_FORMATS: readonly StudioExportFormat[] = [
   StudioExportFormat.AudioWav,
 ];
 
+/** The short side of the picture each video size makes. */
+export const STUDIO_SHORT_SIDES: Partial<Record<StudioExportResolution, number>> = {
+  [StudioExportResolution.$2160P]: 2160,
+  [StudioExportResolution.$1440P]: 1440,
+  [StudioExportResolution.$1080P]: 1080,
+  [StudioExportResolution.$720P]: 720,
+};
+
 const isVideoFormat = (format: StudioExportFormat) =>
   !STUDIO_STILL_FORMATS.includes(format) && !STUDIO_AUDIO_FORMATS.includes(format);
 
 /** SDR video formats: the only ones that can carry captions as a file or a track. */
 const isSdrVideoFormat = (format: StudioExportFormat) => isVideoFormat(format) && FORMAT_BIT_DEPTH[format] === 8;
 
+/** The export's picture is HDR: asked for, or kept from HDR clips. */
+export const makesHdrVideo = (settings: Pick<StudioRenderSettings, 'format' | 'color' | 'hdrPicture'>) =>
+  isVideoFormat(settings.format) && (settings.color !== StudioExportColor.Preserve || !!settings.hdrPicture);
+
 const colorSupported = (settings: StudioRenderSettings, evidence: StudioRenderCandidateDto) => {
   const depth = Math.max(FORMAT_BIT_DEPTH[settings.format], settings.color === StudioExportColor.Preserve ? 8 : 10);
   if (evidence.maxBitDepth < depth) {
+    return false;
+  }
+  // FL-2511: a worker that names its HDR formats writes no other one with an HDR picture.
+  if (makesHdrVideo(settings) && evidence.hdrOutputFormats && !evidence.hdrOutputFormats.includes(settings.format)) {
     return false;
   }
   if (
@@ -162,6 +180,14 @@ export const evaluateStudioRender = (
   );
   if (withOutput.length === 0) {
     return { supported: false, refusal: 'codec-unavailable' };
+  }
+  const { projectSize } = settings;
+  if (
+    makesHdrVideo(settings) &&
+    projectSize &&
+    (STUDIO_SHORT_SIDES[settings.resolution] ?? Infinity) < Math.min(projectSize.width, projectSize.height)
+  ) {
+    return { supported: false, refusal: 'hdr-size' };
   }
   // FL-2117: after the format, so one no worker writes is never called too large.
   const withMemory = withOutput.filter(
@@ -322,6 +348,9 @@ export const studioRenderRefusalKey = (refusal: StudioRenderRefusal): Translatio
     case 'incompatible-color': {
       return 'frameleaf_studio_render_refusal_incompatible_color';
     }
+    case 'hdr-size': {
+      return 'frameleaf_studio_render_refusal_hdr_size';
+    }
   }
 };
 
@@ -330,6 +359,7 @@ const REFUSALS: ReadonlySet<string> = new Set<StudioRenderRefusal>([
   'insufficient-memory',
   'codec-unavailable',
   'incompatible-color',
+  'hdr-size',
 ]);
 
 /** The refusal a `409 studio_export_unsupported` answer carries, when it is one the host knows. */

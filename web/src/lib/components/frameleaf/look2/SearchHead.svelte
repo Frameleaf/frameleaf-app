@@ -9,7 +9,10 @@
   import MenuItem from '$lib/components/frameleaf/MenuItem.svelte';
   import { SORT_OPTIONS } from '$lib/components/frameleaf/results-sort';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
+  import { libraryGridPreferences } from '$lib/frameleaf/library-grid-preferences.svelte';
   import type { LibraryLayout, LibrarySort } from '$lib/frameleaf/library-session';
+  import { nearestViewSize, VIEW_SIZES } from '$lib/frameleaf/library-view';
+  import { menuName } from '$lib/frameleaf/menu-name';
   import '$lib/frameleaf/look2-search.css';
   import { MEDIA_TYPE_LABEL_KEYS } from '$lib/frameleaf/library-filters';
   import { modernEnrichment } from '$lib/frameleaf/search-enrichment';
@@ -35,6 +38,7 @@
     mdiCheck,
     mdiDotsHorizontal,
     mdiEyeOffOutline,
+    mdiEyeOutline,
     mdiFilterOutline,
     mdiFolderSearchOutline,
     mdiHeart,
@@ -271,6 +275,39 @@
           <span class="fl2-tool-label">{$t(selecting ? 'done' : 'select')}</span>
         </button>
       {/if}
+      {#if query.mode !== 'speech' && (everyday || layout !== 'list')}
+        <BarPopover label={$t('frameleaf_library_view')} icon={mdiEyeOutline}>
+          {#if layout !== 'list'}
+            <div class="fl2-view-row">
+              <span id="fl2-results-size">{$menuName('size')}</span>
+              <div class="fl-view-segmented" role="group" aria-labelledby="fl2-results-size">
+                {#each VIEW_SIZES as entry (entry.id)}
+                  <button
+                    type="button"
+                    aria-pressed={nearestViewSize(libraryGridPreferences.thumbnailSize) === entry.id}
+                    onclick={() => (libraryGridPreferences.thumbnailSize = entry.size)}
+                  >
+                    {$t(`frameleaf_library_view_size_${entry.id}`)}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+          {#if everyday}
+            <div class="fl2-view-row">
+              <span id="fl2-results-as">{$menuName('frameleaf_library_show_as')}</span>
+              <div class="fl-view-segmented" role="group" aria-labelledby="fl2-results-as">
+                <button type="button" aria-pressed={layout !== 'list'} onclick={() => onLayout('timeline')}>
+                  {$t('photos')}
+                </button>
+                <button type="button" aria-pressed={layout === 'list'} onclick={() => onLayout('list')}>
+                  {$t('list')}
+                </button>
+              </div>
+            </div>
+          {/if}
+        </BarPopover>
+      {/if}
       {#if onSave}
         <button
           type="button"
@@ -303,11 +340,6 @@
             {$t('frameleaf_library_select_all_matching_count', { values: { count: loaded } })}
           </MenuItem>
           <MenuItem disabled={loaded === 0} onSelect={onSlideshow}>{$t('slideshow')}</MenuItem>
-          {#if everyday}
-            <MenuItem onSelect={() => onLayout(layout === 'list' ? 'timeline' : 'list')}>
-              {$t(layout === 'list' ? 'frameleaf_library_grid_view' : 'frameleaf_library_list_view')}
-            </MenuItem>
-          {/if}
         </Menu>
       </span>
     </div>

@@ -5,6 +5,7 @@ import {
   getMediaOperation,
   getStudioExports,
   listMlDestinations,
+  LookWorkspace,
   MediaOperationDestination,
   MlDestinationKind,
   StudioExportSubtitleMode,
@@ -267,6 +268,20 @@ it('asks for import notes only when the project came from another editor (FL-211
   harness.session!.onChange({ ...harness.session!.state, importedFromEditor: true });
   await tick();
   expect(harness.host!.banner).toBeDefined();
+});
+
+it('counts as a visit to Studio in 2.0, where an open project has no top bar to note it (FL-2499)', async () => {
+  const note = vi.spyOn(look, 'noteUsed').mockReturnValue(undefined);
+  const isV2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(false);
+  authManager.setUser(userAdminFactory.build());
+  render(StudioPage, { data }).unmount();
+  expect(note).not.toHaveBeenCalled();
+  isV2.mockReturnValue(true);
+  const view = render(StudioPage, { data });
+  await tick();
+  expect(note).toHaveBeenCalledExactlyOnceWith(LookWorkspace.Studio);
+  view.unmount();
+  vi.restoreAllMocks();
 });
 
 it('offers a refused cover again after a look at another tab, each time with a deadline', async () => {

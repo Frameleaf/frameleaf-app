@@ -471,7 +471,13 @@ export function validateBaseRaster(capture, envelope, binding) {
             '2987183658b9d771ef9e75de460be72e32ee82f43196277bdf399bc6a9efc06f' ||
           // the caption font note looks at every chosen transcript clip; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '4127d5201ef23657a8d2ff26cc1291dbff5ffdb15ee7e2d3d38b3e6e95d3d4d1')),
+            '4127d5201ef23657a8d2ff26cc1291dbff5ffdb15ee7e2d3d38b3e6e95d3d4d1' ||
+          // FL-2511: an MPEG-TS file is read from zero; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '64ed83c224e3b05c1b4377dbbb85a7c75bf19e86e8d99437911e3d29acae830e' ||
+          // FL-2511: exported films are BT.709 in limited range; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '14ad9bee28f86a745c052f84b55ce29602bc008c8799bbb9cc1e190911e691d1')),
     'SOURCE_BROWSER',
   )
   check(

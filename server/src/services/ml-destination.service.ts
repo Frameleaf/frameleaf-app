@@ -86,7 +86,13 @@ import {
   sourcesFor,
 } from 'src/utils/ml-processing-order.js';
 import { PublicFetchError, assertEndpointHostResolvesSafely, checkSafeEndpointUrl } from 'src/utils/public-fetch.js';
-import { SDR_ONLY, SDR_TEN_BIT_PROFILE, provesOutput, requiredOutput } from 'src/utils/render-admission.js';
+import {
+  SDR_ONLY,
+  SDR_TEN_BIT_PROFILE,
+  hdrMasterFormats,
+  provesOutput,
+  requiredOutput,
+} from 'src/utils/render-admission.js';
 import { STUDIO_EXPORT_FORMATS } from 'src/utils/studio-export.js';
 import { supportsLocalRenderKind } from 'src/utils/studio-preview-worker.js';
 import { LANDSCAPE_REFRAME_PROFILE, REFRAME_PROFILE } from 'src/utils/studio-reframe.js';
@@ -858,8 +864,11 @@ export class MlDestinationService extends BaseService {
         const admission = isServerEnrolledRenderWorker(entry.worker)
           ? await this.renderWorkerRepository.getLastAdmission(entry.worker.id)
           : undefined;
-        const limitedDrawing = admission?.softwareRenderer === true && predatesEngineSource(entry.worker, admission);
-        return [{ ...entry, capabilities, limitedDrawing, gpuMemoryBytes: Number(budget.qualifiedBytes) }];
+        const softwareRenderer = admission?.softwareRenderer === true;
+        const limitedDrawing = softwareRenderer && predatesEngineSource(entry.worker, admission);
+        return [
+          { ...entry, capabilities, softwareRenderer, limitedDrawing, gpuMemoryBytes: Number(budget.qualifiedBytes) },
+        ];
       }),
     );
     const qualified = evaluated.flat();
@@ -967,7 +976,7 @@ export class MlDestinationService extends BaseService {
               worker.kinds.includes(MediaOperationKind.StudioExport) &&
               session.scopes.includes(MediaOperationKind.StudioExport),
           )
-          .map(({ worker, session, capabilities, limitedDrawing, gpuMemoryBytes }) => {
+          .map(({ worker, session, capabilities, softwareRenderer, limitedDrawing, gpuMemoryBytes }) => {
             // Paired captions need the session to be bound to the engine it was enrolled with.
             const bound = !!worker.engineDigest && worker.engineDigest === session.engineDigest;
             const paired = (subtitleMode: 'sidecar' | 'embedded') =>
@@ -983,6 +992,8 @@ export class MlDestinationService extends BaseService {
                 : [];
             const sidecar = paired('sidecar');
             const embedded = paired('embedded');
+            const named = hdrMasterFormats(capabilities?.formats);
+            const hdrFormats = named && STUDIO_EXPORT_FORMATS.filter((format) => named.includes(format));
             return {
               gpuMemoryBytes,
               outputFormats: STUDIO_EXPORT_FORMATS.filter((format) =>
@@ -992,10 +1003,13 @@ export class MlDestinationService extends BaseService {
               ...(embedded.length > 0 && { embeddedOutputFormats: embedded }),
               // FL-563: the session derives and renders vertical and square exports.
               ...(capabilities?.formats.includes(REFRAME_PROFILE) && { reframe: true }),
+              ...(softwareRenderer && { softwareRenderer: true }),
               ...(limitedDrawing && { limitedDrawing: true }),
               ...(capabilities?.formats.includes(LANDSCAPE_REFRAME_PROFILE) && { landscapeReframe: true }),
               // FL-674: its 10-bit formats are offered for an SDR picture only when it writes one.
               ...(capabilities?.formats.includes(SDR_TEN_BIT_PROFILE) && { sdrTenBit: true }),
+              // FL-2511: HDR only in the formats it wrote as an HDR master, when it says which.
+              ...(hdrFormats && { hdrOutputFormats: hdrFormats }),
               ...(session.colorPrecision ?? SDR_ONLY),
             };
           }),

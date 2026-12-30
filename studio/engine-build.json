@@ -1224,7 +1224,17 @@
       "path": "patches/0265-caption-font-of-every-clip.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "7ecd6fb34d9a0351f8ba5f39dbc8db0b74ab3cdb4e242ebaa0ca41052f8a2f61"
+    },
+    {
+      "path": "patches/0266-late-files-from-zero.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "ab6f0b642a7a10391d1f97d8737630afffdcae99045e76503639ad7bfd310ac3"
+    },
+    {
+      "path": "patches/0267-limited-range-exports.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "efbcb6bf800159b36204bc76b0c9daab18361f287ffc94c688f4d79f43d507e2"
     }
   ],
-  "sourceSha256": "4127d5201ef23657a8d2ff26cc1291dbff5ffdb15ee7e2d3d38b3e6e95d3d4d1"
+  "sourceSha256": "14ad9bee28f86a745c052f84b55ce29602bc008c8799bbb9cc1e190911e691d1"
 }
