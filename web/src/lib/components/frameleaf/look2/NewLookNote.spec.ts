@@ -5,11 +5,12 @@ import NewLookNote from './NewLookNote.svelte';
 describe('NewLookNote (FL-2499)', () => {
   const set = vi.spyOn(look, 'set');
   const dismiss = vi.spyOn(look, 'dismissNote');
+  let unmount: () => void;
 
   beforeEach(() => {
     set.mockReset().mockResolvedValue();
     dismiss.mockReset().mockResolvedValue();
-    render(NewLookNote);
+    ({ unmount } = render(NewLookNote));
   });
 
   it('is a named dialog that starts on keeping the new look', () => {
@@ -25,6 +26,19 @@ describe('NewLookNote (FL-2499)', () => {
     await fireEvent.click(screen.getByRole('button', { name }));
     await waitFor(() => expect(set).toHaveBeenCalledExactlyOnceWith({ design }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('saves nothing when it is taken away without an answer', () => {
+    unmount();
+    expect(set).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it('saves the choice once when it is taken away while it closes', async () => {
+    void fireEvent.click(screen.getByRole('button', { name: 'frameleaf_look_use_classic' }));
+    unmount();
+    expect(set).toHaveBeenCalledExactlyOnceWith({ design: 'classic' });
+    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it.each([

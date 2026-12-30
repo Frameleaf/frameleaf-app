@@ -100,8 +100,20 @@ describe('LookStore (FL-2480)', () => {
       sdkMock.getMyPreferences.mockResolvedValueOnce(preferences);
       await new LookStore().dismissNote();
       expect(sdkMock.updateMyPreferences).toHaveBeenCalledExactlyOnceWith({
-        userPreferencesUpdateDto: { look: { design: LookDesign.V2 } },
+        userPreferencesUpdateDto: { look: { design: LookDesign.V2 }, expectedRevision: preferences.revision },
       });
+    });
+
+    it('leaves a choice alone that was made elsewhere just before it was marked', async () => {
+      const store = new LookStore();
+      sdkMock.getMyPreferences
+        .mockResolvedValueOnce(preferences)
+        .mockResolvedValueOnce(account({ design: LookDesign.Classic, noteSeen: true }));
+      sdkMock.updateMyPreferences.mockRejectedValueOnce(new Error('409'));
+      await store.dismissNote();
+      expect(sdkMock.updateMyPreferences).toHaveBeenCalledOnce();
+      expect(store.isV2).toBe(false);
+      expect(store.noteDue).toBe(false);
     });
 
     it('follows the classic look chosen elsewhere meanwhile, and saves nothing', async () => {

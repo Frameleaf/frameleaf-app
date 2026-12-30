@@ -3,6 +3,7 @@
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import { look } from '$lib/frameleaf/look.svelte';
   import { LookDesign } from '@frameleaf/sdk';
+  import { onDestroy } from 'svelte';
   import { t } from 'svelte-i18n';
 
   /**
@@ -16,13 +17,21 @@
     design = choice;
     open = false;
   };
+  const save = () => {
+    if (design) {
+      void look.set({ design });
+      design = undefined;
+    }
+  };
+  // Saved once the note has left the screen, also when a viewer opened over it takes it away early.
+  onDestroy(save);
 </script>
 
 <Dialog
   bind:open
   title={$t('frameleaf_look_note_title')}
   closeLabel={$t('close')}
-  onClosed={() => (design ? look.set({ design }) : look.dismissNote())}
+  onClosed={() => (design ? save() : look.dismissNote())}
 >
   <div class="note">
     <p>{$t(look.isAdvanced ? 'frameleaf_look_note_advanced' : 'frameleaf_look_note_everyday')}</p>

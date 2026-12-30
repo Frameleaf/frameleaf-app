@@ -112,7 +112,7 @@
       class="fl2-cover"
       bind:this={art}
       style:max-height={manager.topSectionHeight > 0
-        ? `calc(var(--fl-topbar-height) + ${manager.topSectionHeight}px)`
+        ? `calc(var(--fl-topbar-height-phone) + ${manager.topSectionHeight}px)`
         : undefined}
       aria-hidden="true"
     >

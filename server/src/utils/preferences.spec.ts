@@ -846,6 +846,11 @@ describe('look preferences (Frameleaf 2.0)', () => {
     expect(noteSeen({ design: 'v2' })).toBe(true);
     expect(noteSeen({ view: 'advanced', used: ['studio'] })).toBe(false);
     expect(noteSeen({ design: 'v2' }, 'admin')).toBe(false);
+    // kept as unanswered next to the look the administrator chose, with the revision the save answered
+    const byAdmin = mergePreferences(getPreferences([]), { look: { design: 'classic' } }, 'admin');
+    const reloaded = getPreferences(stored(getPreferencesPartial(byAdmin)));
+    expect(reloaded.look).toMatchObject({ design: 'classic', noteSeen: false });
+    expect(getPreferencesRevision(reloaded)).toBe(getPreferencesRevision(byAdmin));
     // 2.0 chosen while the classic look was still the default
     expect(getPreferences(stored({ look: { design: 'v2' } })).look.noteSeen).toBe(true);
   });

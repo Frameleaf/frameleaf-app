@@ -92,11 +92,29 @@ export class LookStore {
 
   /**
    * The note was closed without an answer. Another tab or device may have answered meanwhile, so read the account
-   * again and mark the note as seen only when it is still due. When that read fails the note comes once more.
+   * again and mark the note as seen only when it is still due and nothing changed since. When either fails the
+   * note comes once more.
    */
   async dismissNote() {
-    if ((await authManager.refreshPreferences()) && this.noteDue) {
-      await this.set({ design: LookDesign.V2 });
+    const isCurrentSession = authManager.captureSession();
+    if (!(await authManager.refreshPreferences()) || !this.noteDue) {
+      return;
+    }
+    try {
+      const preferences = await updateMyPreferences({
+        userPreferencesUpdateDto: {
+          look: { design: LookDesign.V2 },
+          expectedRevision: authManager.preferences.revision,
+        },
+      });
+      if (isCurrentSession()) {
+        authManager.setPreferences(preferences);
+      }
+    } catch {
+      // Most likely a choice made elsewhere in between: show that one.
+      if (isCurrentSession()) {
+        await authManager.refreshPreferences();
+      }
     }
   }
 
