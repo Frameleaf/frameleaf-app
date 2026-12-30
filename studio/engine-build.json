@@ -1144,7 +1144,12 @@
       "path": "patches/0249-sound-review-waits.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "b4a78cffc3c22f0a62fd57dc21a70f43e9360f1ec95bfa4ca4d5cfb4268e27c4"
+    },
+    {
+      "path": "patches/0250-mono-with-stereo.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "496543c5ee3509836e946252277ad90b83feb18f94461d83b5c68e0ae587243e"
     }
   ],
-  "sourceSha256": "9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a"
+  "sourceSha256": "caf494e2439ede86b19cb32c8d8ade0f8e7187a8aff4d6477ca3e96f1319b373"
 }

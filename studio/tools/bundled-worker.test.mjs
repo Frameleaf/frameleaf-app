@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -14,6 +15,7 @@ import { checksumOf, createWorkerClient, holdLease, serverOrigin } from './bundl
 import { executeBundledClaim } from './bundled-worker-executor.mjs';
 import {
   BundledRefusal,
+  GPU_TRANSITIONS,
   avDrift,
   bundledRecipe,
   frameTicks,
@@ -22,6 +24,7 @@ import {
 } from './bundled-worker-recipe.mjs';
 import {
   NO_TRUST_VOLUME,
+  admit,
   bindOwnerPipe,
   claimDeadline,
   clearStaleClaims,
@@ -32,7 +35,7 @@ import {
   workerConfig,
   workingMemoryBytes,
 } from './bundled-worker.mjs';
-import { createEngineRenderer, isSoftwareAdapter, toneWav } from './bundled-worker-renderer.mjs';
+import { createEngineRenderer, isSoftwareAdapter, softwareLaunchArgs, toneWav } from './bundled-worker-renderer.mjs';
 import { execFileClosed, probeExportMatrix } from './bundled-worker-formats.mjs';
 
 const GIB = 1024 ** 3;
@@ -226,7 +229,7 @@ const claimOf = (overrides = {}) => {
 
 describe('bundled worker recipe', () => {
   it('renders the whole timeline at the requested resolution with exact checkpoint timing', () => {
-    const recipe = bundledRecipe(claimOf(), { softwareRenderer: true });
+    const recipe = bundledRecipe(claimOf(), { drawsEffects: true });
     assert.deepEqual(recipe.settings.resolution, { width: 1280, height: 720 });
     assert.equal(recipe.settings.codec, 'avc');
     assert.equal(recipe.settings.videoBitrate, 10_000_000);
@@ -237,13 +240,13 @@ describe('bundled worker recipe', () => {
     assert.equal(recipe.timebase, '1/30000');
     assert.deepEqual([...recipe.mediaIds], [ASSET]);
     // the same claim always plans the same checkpoint, so a restarted attempt can reuse it
-    assert.equal(bundledRecipe(claimOf(), { softwareRenderer: true }).chunkKey, recipe.chunkKey);
+    assert.equal(bundledRecipe(claimOf(), { drawsEffects: true }).chunkKey, recipe.chunkKey);
   });
 
   it('honours a declared range', () => {
     const claim = claimOf();
     claim.settings.range = { inPoint: 30, outPoint: 90 };
-    const recipe = bundledRecipe(claim, { softwareRenderer: false });
+    const recipe = bundledRecipe(claim, { drawsEffects: true });
     assert.deepEqual(recipe.bounds, { inPoint: 30, outPoint: 90 });
     assert.equal(recipe.endTicks, '60000');
   });
@@ -407,7 +410,7 @@ describe('bundled worker recipe', () => {
       const claim = claimOf();
       change(claim);
       assert.throws(
-        () => bundledRecipe(claim, { softwareRenderer: false }),
+        () => bundledRecipe(claim, { drawsEffects: true }),
         (error) => error instanceof BundledRefusal && error.code === code && error.message.length > 10,
       );
     });
@@ -417,7 +420,7 @@ describe('bundled worker recipe', () => {
   it('renders a project with a title, a compound clip and a Lottie clip', () => {
     const claim = claimOf();
     claim.snapshot.studio.graph = compositeGraph();
-    const recipe = bundledRecipe(claim, { softwareRenderer: true });
+    const recipe = bundledRecipe(claim, { drawsEffects: true });
     // The media inside the compound clip and the Lottie file are read; the sound clip reads nothing.
     assert.deepEqual([...recipe.mediaIds].sort(), [ASSET, LOTTIE, NESTED].sort());
     assert.deepEqual(recipe.bounds, { inPoint: 0, outPoint: 120 });
@@ -440,18 +443,18 @@ describe('bundled worker recipe', () => {
     project.timeline.items.push({ id: 'deep', trackId: 'v1', type: 'composition', compositionId: 'deep-0', from: 0, durationInFrames: 10 });
     project.timeline.items.push({ id: 'again', trackId: 'v1', type: 'composition', compositionId: NEST, from: 90, durationInFrames: 30 });
     claim.snapshot.studio.graph = project;
-    assert.deepEqual([...bundledRecipe(claim, { softwareRenderer: true }).mediaIds].sort(), [ASSET, LOTTIE, NESTED].sort());
+    assert.deepEqual([...bundledRecipe(claim, { drawsEffects: true }).mediaIds].sort(), [ASSET, LOTTIE, NESTED].sort());
   });
 
-  it('refuses effects inside a compound clip without a GPU, and renders them with one', () => {
+  it('refuses effects inside a compound clip when it cannot draw them, and renders them when it can', () => {
     const claim = claimOf();
     claim.snapshot.studio.graph = compositeGraph();
     claim.snapshot.studio.graph.timeline.compositions[0].items[0].effects = [{ id: 'e', type: 'gpu-blur', enabled: true }];
     assert.throws(
-      () => bundledRecipe(claim, { softwareRenderer: true }),
+      () => bundledRecipe(claim, { drawsEffects: false }),
       (error) => error instanceof BundledRefusal && error.code === 'effects_need_gpu',
     );
-    assert.ok(bundledRecipe(claim, { softwareRenderer: false }).mediaIds.has(NESTED));
+    assert.ok(bundledRecipe(claim, { drawsEffects: true }).mediaIds.has(NESTED));
   });
 
   it('frames a vertical export of a compound clip and a Lottie clip by their own picture size', () => {
@@ -468,7 +471,7 @@ describe('bundled worker recipe', () => {
         shots: { v: [{ t: 0, x: 0.5 }] },
       },
     });
-    const recipe = bundledRecipe(claim, { softwareRenderer: true });
+    const recipe = bundledRecipe(claim, { drawsEffects: true });
     const item = (id) => recipe.graph.timeline.items.find((entry) => entry.id === id);
     assert.deepEqual([item('c').transform.width, item('c').transform.height], [1920, 1080]);
     assert.deepEqual([item('l').transform.width, item('l').transform.height], [1080, 1080]);
@@ -503,7 +506,7 @@ describe('bundled worker recipe', () => {
   it('renders a vertical export at its shaped size from a derived graph', () => {
     const claim = shaped();
     const project = structuredClone(claim.snapshot.studio.graph);
-    const recipe = bundledRecipe(claim, { softwareRenderer: true });
+    const recipe = bundledRecipe(claim, { drawsEffects: true });
     assert.deepEqual(recipe.dimensions, { width: 1080, height: 1920 });
     assert.deepEqual(recipe.settings.resolution, { width: 1080, height: 1920 });
     assert.equal(recipe.shape, 'vertical');
@@ -548,12 +551,12 @@ describe('bundled worker recipe', () => {
     // another framing is another render
     const moved = shaped();
     moved.settings.reframe.shots.v = [{ t: 0.5, x: 0.3 }];
-    assert.notEqual(bundledRecipe(moved, { softwareRenderer: true }).chunkKey, recipe.chunkKey);
-    assert.notEqual(bundledRecipe(claimOf(), { softwareRenderer: true }).chunkKey, recipe.chunkKey);
+    assert.notEqual(bundledRecipe(moved, { drawsEffects: true }).chunkKey, recipe.chunkKey);
+    assert.notEqual(bundledRecipe(claimOf(), { drawsEffects: true }).chunkKey, recipe.chunkKey);
   });
 
   it('renders a square export at the square size', () => {
-    const recipe = bundledRecipe(shaped('square'), { softwareRenderer: true });
+    const recipe = bundledRecipe(shaped('square'), { drawsEffects: true });
     assert.deepEqual(recipe.dimensions, { width: 1080, height: 1080 });
     assert.deepEqual(recipe.graph.metadata.width, 1080);
   });
@@ -576,21 +579,56 @@ describe('bundled worker recipe', () => {
       const claim = shaped();
       change(claim);
       assert.throws(
-        () => bundledRecipe(claim, { softwareRenderer: false }),
+        () => bundledRecipe(claim, { drawsEffects: true }),
         (error) => error instanceof BundledRefusal && error.code === code && error.message.length > 10,
       );
     });
   }
 
-  it('refuses effects on a software renderer, and renders them on a GPU', () => {
-    const claim = claimOf();
-    claim.snapshot.studio.graph.timeline.items[0].effects = [{ type: 'blur', enabled: true }];
-    assert.throws(() => bundledRecipe(claim, { softwareRenderer: true }), {
-      code: 'effects_need_gpu',
+  it('FL-2511 refuses what needs WebGPU before rendering, only when its pictures do not arrive', () => {
+    const graphs = {
+      effect: (timeline) => (timeline.items[0].effects = [{ type: 'blur', enabled: true }]),
+      'blend mode': (timeline) => (timeline.items[0].blendMode = 'multiply'),
+      transition: (timeline) => (timeline.transitions = [{ id: 'x', presentation: 'dissolve' }]),
+    };
+    for (const [name, change] of Object.entries(graphs)) {
+      const claim = claimOf();
+      change(claim.snapshot.studio.graph.timeline);
+      assert.throws(() => bundledRecipe(claim, { drawsEffects: false }), { code: 'effects_need_gpu' }, name);
+      assert.ok(bundledRecipe(claim, { drawsEffects: true }), name);
+    }
+    const plain = claimOf();
+    const { timeline } = plain.snapshot.studio.graph;
+    timeline.items[0].effects = [{ type: 'blur', enabled: false }];
+    timeline.transitions = [{ id: 'x', presentation: 'barnDoor' }];
+    assert.ok(bundledRecipe(plain, { drawsEffects: false }));
+  });
+
+  it('FL-2511 the transitions that need WebGPU are the ones the render spec draws with it', () => {
+    const { transitions } = JSON.parse(readFileSync(new URL('../spec/index.json', import.meta.url), 'utf8'));
+    const drawn = transitions.filter((transition) => transition.route === 'gpu').map((transition) => transition.id);
+    assert.deepEqual([...GPU_TRANSITIONS].sort(), drawn.sort());
+  });
+
+  it('FL-2511 tells the server which patched engine source it runs', async () => {
+    const posts = [];
+    const client = { post: async (...call) => posts.push(call) };
+    await admit({
+      client,
+      trust: { workerId: 'worker', enrolmentSecret: 'secret' },
+      conformance: { reportedAt: new Date(0), softwareRenderer: true, codecs: [], formats: [] },
+      engineDigest: 'commit',
+      engineSource: 'source',
+      memoryBytes: 1n,
     });
-    assert.ok(bundledRecipe(claim, { softwareRenderer: false }));
-    claim.snapshot.studio.graph.timeline.items[0].effects = [{ type: 'blur', enabled: false }];
-    assert.ok(bundledRecipe(claim, { softwareRenderer: true }));
+    assert.deepEqual([posts[0][1].engineDigest, posts[0][1].engineSource], ['commit', 'source']);
+  });
+
+  it('FL-2511 swaps the graphics backend for the processor and keeps every other browser flag', () => {
+    assert.deepEqual(
+      softwareLaunchArgs(['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=vulkan', '--no-sandbox']),
+      ['--enable-unsafe-webgpu', '--no-sandbox', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--disable-accelerated-2d-canvas'],
+    );
   });
 
   it('scales from the canvas without upscaling, keeping even dimensions', () => {
@@ -614,7 +652,7 @@ describe('bundled worker recipe', () => {
   });
 
   it('checks the encoded streams against what the export promised', () => {
-    const recipe = bundledRecipe(claimOf(), { softwareRenderer: true });
+    const recipe = bundledRecipe(claimOf(), { drawsEffects: true });
     const video = {
       codec_type: 'video',
       codec_name: 'h264',
@@ -854,6 +892,7 @@ const fakeRenderer = ({ softwareRenderer = true, fail, onRender } = {}) => {
   const renders = [];
   return {
     softwareRenderer,
+    drawsEffects: true,
     renders,
     async render(job) {
       renders.push(job);
@@ -1069,7 +1108,7 @@ describe('bundled worker executor', () => {
       assert.equal(reports[1].unit, 'frames');
       assert.equal(reports[2].processedUnits, reports[2].totalUnits);
       const plan = server.calls.find((call) => call.route.endsWith('/checkpoints')).body;
-      const recipe = bundledRecipe(claim, { softwareRenderer: true });
+      const recipe = bundledRecipe(claim, { drawsEffects: true });
       assert.deepEqual(
         {
           sequence: plan.sequence,
@@ -1255,7 +1294,7 @@ describe('bundled worker executor', () => {
 
   it('reuses the artifact a lost attempt finished instead of rendering it again', async () => {
     const claim = claimOf();
-    const { chunkKey } = bundledRecipe(claim, { softwareRenderer: true });
+    const { chunkKey } = bundledRecipe(claim, { drawsEffects: true });
     claim.checkpoints = [{ id: 'c', sequence: 0, state: 'complete', chunkKey }];
     claim.attempt = 2;
     const server = await fakeServer(claim);

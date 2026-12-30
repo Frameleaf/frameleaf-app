@@ -423,7 +423,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             'cc4f82f385db70a6247f4cba092286db656672688e4deac1ee0d592857110eab' ||
           // FL-2496: a sound review started with nothing selected waits while a clip is selected; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a')),
+            '9435d1154feef9a2eb47ba63b09213e3167d2a08f4684332afbfe374b41d256a' ||
+          // FL-2511 mono and stereo sound mix as stereo; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'caf494e2439ede86b19cb32c8d8ade0f8e7187a8aff4d6477ca3e96f1319b373')),
     'SOURCE_BROWSER',
   )
   check(

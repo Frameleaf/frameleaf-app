@@ -15,7 +15,7 @@ import {
   probeMedia,
 } from './bundled-worker-formats.mjs';
 import { loadAdmissionFonts, registerClaimFonts, requireGraphFonts } from './bundled-worker-fonts.mjs';
-import { BundledRefusal, avDrift } from './bundled-worker-recipe.mjs';
+import { BundledRefusal, EFFECTS_NEED_GPU, avDrift } from './bundled-worker-recipe.mjs';
 
 const defaultEngine = fileURLToPath(new URL('../engine/', import.meta.url));
 
@@ -90,6 +90,43 @@ export const isSoftwareAdapter = (adapter) =>
     `${adapter.vendor ?? ''} ${adapter.architecture ?? ''} ${adapter.device ?? ''} ${adapter.description ?? ''}`,
   );
 
+/**
+ * FL-2511: Chromium's flags for a machine without a graphics card. Under the engine's own flags
+ * (`--use-angle=vulkan`) SwiftShader draws, but a WebGPU canvas read back into a 2D canvas comes back
+ * empty, so a transition exported as black. These are the flags the render spec's goldens are drawn
+ * with (studio/spec/README.md), where every effect and transition matches a graphics card.
+ */
+export const softwareLaunchArgs = (args) => [
+  ...args.filter((arg) => !/^--(?:use-angle|use-vulkan)=|^--ignore-gpu-blocklist$/.test(arg)),
+  '--use-angle=swiftshader',
+  '--use-vulkan=swiftshader',
+  '--disable-accelerated-2d-canvas',
+];
+
+/** Runs in the page: does a picture drawn by WebGPU arrive in a 2D canvas, as the engine needs? */
+export const probeGpuPicture = async () => {
+  try {
+    const adapter = await navigator.gpu?.requestAdapter();
+    const device = await adapter?.requestDevice();
+    if (!device) return false;
+    const drawn = new OffscreenCanvas(16, 16);
+    const context = drawn.getContext('webgpu');
+    context.configure({ device, format: 'rgba8unorm', alphaMode: 'premultiplied' });
+    const encoder = device.createCommandEncoder();
+    const view = context.getCurrentTexture().createView();
+    const clearValue = { r: 0, g: 1, b: 0, a: 1 };
+    encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue }] }).end();
+    device.queue.submit([encoder.finish()]);
+    const read = new OffscreenCanvas(16, 16).getContext('2d');
+    read.drawImage(drawn, 0, 0);
+    const [red, green, , alpha] = read.getImageData(8, 8, 1, 1).data;
+    device.destroy();
+    return red < 8 && green > 247 && alpha > 247;
+  } catch {
+    return false;
+  }
+};
+
 export async function createEngineRenderer({
   engineDir = defaultEngine,
   chromiumPath = process.env.FRAMELEAF_STUDIO_CHROMIUM,
@@ -113,7 +150,7 @@ export async function createEngineRenderer({
   const { createHarnessServer } = await import(pathToFileURL(path.join(engineDir, 'headless/server.mjs')).href);
   const { chromeLaunchArgs } = await import(pathToFileURL(path.join(engineDir, 'headless/lib/cli.mjs')).href);
   const { renderJob } = await import(pathToFileURL(path.join(engineDir, 'headless/lib/render-core.mjs')).href);
-  const launchArgs = chromeLaunchArgs();
+  let launchArgs = chromeLaunchArgs();
   if (native && launchArgs.some((arg) => /^--(?:no-sandbox|disable-[^=]*sandbox)(?:=|$)/.test(arg))) {
     throw new Error('Native Studio requires Chromium sandboxing');
   }
@@ -178,6 +215,7 @@ export async function createEngineRenderer({
         page,
         mediaUrl,
         adapter,
+        drawsEffects: await page.evaluate(probeGpuPicture),
         close: async () => {
           signal?.removeEventListener('abort', abort);
           await closeBrowser();
@@ -204,7 +242,14 @@ export async function createEngineRenderer({
     try {
       const fonts = native ? await loadAdmissionFonts(admissionFontDir, signal) : [];
       await writeFile(tone, toneWav());
-      session = await open(new Map([['tone', tone]]), signal);
+      const files = new Map([['tone', tone]]);
+      session = await open(files, signal);
+      if (!session.drawsEffects && !process.env.FREECUT_CHROME_ARGS_REPLACE) {
+        log('WebGPU pictures come back empty here; drawing on the processor instead');
+        await session.close();
+        launchArgs = softwareLaunchArgs(launchArgs);
+        session = await open(files, signal);
+      }
       await registerClaimFonts(session.page, fonts);
       signal?.throwIfAborted();
       const fps = 30;
@@ -314,6 +359,7 @@ export async function createEngineRenderer({
       return {
         reportedAt: new Date(),
         softwareRenderer,
+        drawsEffects: session.drawsEffects,
         codecs: matrix?.codecs ?? [],
         formats: matrix?.formats ?? [],
         writers: matrix?.writers ?? {},
@@ -328,6 +374,7 @@ export async function createEngineRenderer({
   };
 
   let softwareRenderer = true;
+  let drawsEffects = false;
   let writers = {};
   const encoders = [
     ...listedNames(
@@ -343,6 +390,10 @@ export async function createEngineRenderer({
     get softwareRenderer() {
       return softwareRenderer;
     },
+    /** Whether the last admission check saw a WebGPU picture arrive: effects, transitions and blend modes need it. */
+    get drawsEffects() {
+      return drawsEffects;
+    },
     /** Format id -> encoder, for the formats the last admission check wrote and read back. */
     get writers() {
       return writers;
@@ -350,7 +401,7 @@ export async function createEngineRenderer({
     encoders,
     async conformance({ signal } = {}) {
       const result = await conformance(signal);
-      softwareRenderer = result.softwareRenderer;
+      ({ softwareRenderer, drawsEffects } = result);
       writers = result.writers;
       return result;
     },
@@ -389,7 +440,7 @@ export async function createEngineRenderer({
           },
           {
             onWarn: () => {},
-            softwareGpu: isSoftwareAdapter(session.adapter),
+            softwareGpu: !session.drawsEffects,
             downloadTimeoutMs: 6 * 60 * 60_000,
           },
         );
@@ -423,10 +474,7 @@ export async function createEngineRenderer({
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
         if (error?.code === 'HARDWARE_GPU_REQUIRED') {
-          throw new BundledRefusal(
-            'effects_need_gpu',
-            'This project uses effects, and the bundled Studio worker has no GPU. Give the machine-learning container a GPU, or remove the effects.',
-          );
+          throw new BundledRefusal('effects_need_gpu', EFFECTS_NEED_GPU);
         }
         if (error?.code === 'MISSING_MEDIA')
           throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');

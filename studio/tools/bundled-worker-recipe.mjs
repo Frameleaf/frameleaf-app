@@ -48,6 +48,11 @@ export class BundledRefusal extends Error {
   }
 }
 
+/** FL-2511: no wrong picture in silence. Only a worker that failed its own drawing check says this. */
+export const EFFECTS_NEED_GPU =
+  'This project uses effects, transitions or blend modes, and the bundled Studio worker cannot draw them here. ' +
+  'Give the machine-learning container a GPU, or remove them.';
+
 const refuse = (code, message) => {
   throw new BundledRefusal(code, message);
 };
@@ -127,14 +132,32 @@ const checkCompositions = (graph) => {
   }
 };
 
+/** The transitions the engine draws with WebGPU (`route: gpu` in spec/index.json); it draws the rest without it. */
+export const GPU_TRANSITIONS = new Set([
+  'fade', 'wipe', 'slide', 'flip', 'clockWipe', 'iris', 'dissolve', 'additiveDissolve', 'blurDissolve',
+  'dipToColorDissolve', 'nonAdditiveDissolve', 'smoothCut', 'sparkles', 'glitch', 'pixelate', 'chromatic',
+  'radialBlur', 'liquidDistort', 'lensWarpZoom', 'lightLeakBurn', 'filmGateSlip', 'filmDissolve', 'crossZoom',
+  'cubeSpin', 'pagePeel',
+]);
+
+/** Whether a timeline shows anything the engine draws with WebGPU. */
+const drawsWithGpu = (timeline) =>
+  (timeline?.transitions ?? []).some((transition) => GPU_TRANSITIONS.has(transition?.presentation)) ||
+  (timeline?.items ?? []).some(
+    (item) =>
+      (item.blendMode && item.blendMode !== 'normal') ||
+      (Array.isArray(item.effects) && item.effects.some((effect) => effect?.enabled !== false)),
+  );
+
 /** The media ids the graph's items read, and refusals for items this worker cannot render. */
-export const graphMedia = (graph, { softwareRenderer }) => {
+export const graphMedia = (graph, { drawsEffects }) => {
   checkCompositions(graph);
   // FL-1557: a Lottie whose images or fonts are stored outside its file needs them embedded first,
   // which only a dedicated render worker does; the engine refuses a Lottie that reads outside itself.
   const vectorBindings = graph.studioVectorDependencies?.bindings;
   const mediaIds = new Set();
   for (const timeline of timelinesOf(graph)) {
+    if (!drawsEffects && drawsWithGpu(timeline)) refuse('effects_need_gpu', EFFECTS_NEED_GPU);
     for (const item of timeline?.items ?? []) {
       if (!SUPPORTED_ITEM_TYPES.has(item.type)) {
         refuse(
@@ -160,12 +183,6 @@ export const graphMedia = (graph, { softwareRenderer }) => {
           refuse('missing_media', `A ${item.type} clip names no library media.`);
         }
         mediaIds.add(item.mediaId);
-      }
-      if (softwareRenderer && Array.isArray(item.effects) && item.effects.some((effect) => effect?.enabled !== false)) {
-        refuse(
-          'effects_need_gpu',
-          'This project uses effects, and the bundled Studio worker has no GPU. Give the machine-learning container a GPU, or remove the effects.',
-        );
       }
     }
   }
@@ -323,10 +340,10 @@ const derivedGraph = (graph, reframe) => {
 
 /**
  * The render recipe for one claim. Throws `BundledRefusal` for anything this worker cannot render.
- * `softwareRenderer` is what its conformance check reported for the renderer it will use;
+ * `drawsEffects` is whether its conformance check saw a WebGPU picture arrive (a processor's too);
  * `writers` is what its admission measured (format id -> encoder), when known.
  */
-export const bundledRecipe = (claim, { softwareRenderer, writers }) => {
+export const bundledRecipe = (claim, { drawsEffects, writers }) => {
   if (claim.kind !== 'studio_export') refuse('unsupported_kind', 'The bundled Studio worker renders Studio exports only.');
   const projectGraph = claim.snapshot?.studio?.graph;
   if (
@@ -409,7 +426,7 @@ export const bundledRecipe = (claim, { softwareRenderer, writers }) => {
   const timeBase = parseRational(claim.snapshot?.timing?.timeBase);
   if (!cadence || !timeBase) refuse('invalid_timing', 'The export snapshot declares no exact cadence and time base.');
 
-  const mediaIds = graphMedia(graph, { softwareRenderer });
+  const mediaIds = graphMedia(graph, { drawsEffects });
   const bounds = frameRange(graph, range);
   const frames = bounds.outPoint - bounds.inPoint;
   const endTicks = frameTicks(frames, cadence, timeBase);

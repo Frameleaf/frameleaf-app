@@ -425,17 +425,17 @@ describe('bundled worker executor: formats, sound and captions', () => {
   it('refuses captions that no longer match their seal, and a track the container cannot carry', () => {
     const claim = claimFor('mkv-h264', { subtitleMode: 'sidecar' });
     claim.settings.subtitleSeal = { expectedSrtSha256: 'f'.repeat(64), sizeInBytes: '1' };
-    assert.throws(() => bundledRecipe(claim, { softwareRenderer: false }), { code: 'captions_changed' });
+    assert.throws(() => bundledRecipe(claim, { drawsEffects: true }), { code: 'captions_changed' });
     const embedded = claimFor('webm-vp9', { subtitleMode: 'embedded' });
     embedded.settings.embeddedSubtitleSeal = { container: 'mp4', codec: 'mov_text', source: sealOf(embedded.snapshot.studio.graph).seal };
-    assert.throws(() => bundledRecipe(embedded, { softwareRenderer: false }), (error) => error instanceof BundledRefusal && error.code === 'subtitles_unsupported' && /WEBM/.test(error.message));
+    assert.throws(() => bundledRecipe(embedded, { drawsEffects: true }), (error) => error instanceof BundledRefusal && error.code === 'subtitles_unsupported' && /WEBM/.test(error.message));
     const sound = claimFor('audio-mp3', { subtitleMode: 'burn' });
-    assert.throws(() => bundledRecipe(sound, { softwareRenderer: false }), { code: 'subtitles_unsupported' });
+    assert.throws(() => bundledRecipe(sound, { drawsEffects: true }), { code: 'subtitles_unsupported' });
   });
 
   it('refuses a format its admission check did not verify', () => {
     const claim = claimFor('mp4-hevc');
-    assert.throws(() => bundledRecipe(claim, { softwareRenderer: false, writers: { 'mp4-h264': 'copy' } }), {
+    assert.throws(() => bundledRecipe(claim, { drawsEffects: true, writers: { 'mp4-h264': 'copy' } }), {
       code: 'unsupported_format',
     });
   });

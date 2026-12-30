@@ -33,7 +33,7 @@ const sha256File = async (file) => {
 /**
  * @param claim the server's claim
  * @param context.client a worker client with the session (`createWorkerClient`)
- * @param context.renderer `{ softwareRenderer, render({ project, media, settings, bounds, outputPath, signal, onProgress }) }`
+ * @param context.renderer `{ drawsEffects, render({ project, media, settings, bounds, outputPath, signal, onProgress }) }`
  * @param context.probe `(file) => Promise<{ streams, format }>` (`probeMedia`)
  * @param context.ffmpeg the ffmpeg binary for second-pass formats (default `ffmpeg`)
  * @param context.workRoot where private per-claim directories are made
@@ -65,7 +65,7 @@ export async function executeBundledClaim(claim, context) {
     folder = await mkdtemp(path.join(workRoot, 'claim-'));
     await lease.beat();
     const recipe = bundledRecipe(claim, {
-      softwareRenderer: renderer.softwareRenderer,
+      drawsEffects: renderer.drawsEffects,
       writers: renderer.writers,
     });
     const resumable = claim.checkpoints?.find(
