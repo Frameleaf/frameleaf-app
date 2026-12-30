@@ -533,14 +533,14 @@
           <span class="tile-actions">
             <Button
               disabled={working}
-              aria-label={$t('frameleaf_found_sort_again_aria', { values: { name: file.fileName } })}
+              label={$t('frameleaf_found_sort_again_aria', { values: { name: file.fileName } })}
               onclick={() => void sortTileAgain(file)}
             >
               {$t('frameleaf_found_again')}
             </Button>
             <Button
               disabled={working}
-              aria-label={$t('frameleaf_found_add_to_library_aria', { values: { name: file.fileName } })}
+              label={$t('frameleaf_found_add_to_library_aria', { values: { name: file.fileName } })}
               onclick={() => void addTileToLibrary(file)}
             >
               {$t('frameleaf_found_add_to_library')}
