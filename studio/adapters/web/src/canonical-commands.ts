@@ -106,6 +106,8 @@ import {
 } from '@/features/timeline/stores/timeline-actions'
 import { dissolvePreComp } from '@/features/timeline/stores/actions/composition-actions'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
+import { useSequencesStore } from '@/features/timeline/stores/sequences-store'
+import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
 import { sanitizeTextMotion } from '@/shared/projects/migrations/sanitize-text-motion'
 import { sanitizeCompositionControlSchema } from '@/shared/utils/composition-controls'
 import { COMPOSITION_CONTROLS_VERSION } from '@/types/composition-controls'
@@ -280,6 +282,11 @@ export const ENGINE_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   // FL-94: canvas and rate changes, with an explicit timing policy once a timeline has content.
   'project.applyTemplate': ['readme.timeline-editing.8'],
   'project.setMasterAudio': ['readme.preview-playback.6'],
+  'sequence.add': ['readme.timeline-editing.2'],
+  'sequence.duplicate': ['readme.timeline-editing.2'],
+  'sequence.remove': ['readme.timeline-editing.2'],
+  'sequence.setActive': ['readme.timeline-editing.2'],
+  'sequence.setFields': ['readme.timeline-editing.2'],
   'sequence.setSettings': ['readme.timeline-editing.8'],
   // FL-100: keyframe animation.
   'keyframe.update': ['readme.keyframe-animation.1'],
@@ -3448,6 +3455,238 @@ const handlers: Record<string, Handler> = {
     await applySequenceSettings(context, sequenceId, settings, timingPolicy(payload))
   },
 
+  'sequence.add'(payload, context) {
+    const name = stringField(payload, 'name').trim()
+    if (name.length === 0) invalid('name must not be empty')
+    const rate = sequenceRate(payload)
+    const fps = rate ? rate.num / rate.den : context.fps
+    const width = canvasSide(payload, 'width', 320, 7680) ?? (context.project.metadata.width || 1920)
+    const height = canvasSide(payload, 'height', 240, 4320) ?? (context.project.metadata.height || 1080)
+    const id = crypto.randomUUID()
+    const v1Id = crypto.randomUUID()
+    const a1Id = crypto.randomUUID()
+    const composition = {
+      id,
+      name,
+      editorKind: 'sequence' as const,
+      fps,
+      width,
+      height,
+      durationInFrames: 0,
+      tracks: [
+        { id: v1Id, name: 'V1', kind: 'video' as const, height: 80, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 0, items: [] },
+        { id: a1Id, name: 'A1', kind: 'audio' as const, height: 64, locked: false, syncLock: true, visible: true, muted: false, solo: false, volume: 0, order: 1, items: [] },
+      ],
+      items: [],
+    }
+    const compStore = useCompositionsStore.getState()
+    compStore.setCompositions([...compStore.compositions, composition])
+    const seqStore = useSequencesStore.getState()
+    seqStore.setTopLevelSequenceIds([...seqStore.topLevelSequenceIds, id])
+  },
+
+  'sequence.duplicate'(payload, context) {
+    const sequenceId = stringField(payload, 'sequenceId')
+    const compStore = useCompositionsStore.getState()
+    const seqStore = useSequencesStore.getState()
+    const tl = buildTimelineFromStores() as Record<string, unknown>
+    let source: Record<string, unknown>
+    if (sequenceId === MAIN_SEQUENCE_ID) {
+      const mainName = (context.project.timeline as Record<string, unknown> | undefined)?.mainSequenceName
+      source = {
+        name: typeof mainName === 'string' && mainName.trim() ? mainName : 'Main',
+        fps: context.fps,
+        width: context.project.metadata.width || 1920,
+        height: context.project.metadata.height || 1080,
+        tracks: tl.tracks ?? [],
+        items: tl.items ?? [],
+        transitions: tl.transitions ?? [],
+        keyframes: tl.keyframes ?? [],
+        markers: tl.markers ?? [],
+        inPoint: tl.inPoint,
+        outPoint: tl.outPoint,
+      }
+    } else {
+      const comp = compStore.getComposition(sequenceId)
+      if (!comp || comp.editorKind === 'composite-2d' || !seqStore.topLevelSequenceIds.includes(sequenceId)) {
+        invalid(`sequenceId: sequence "${sequenceId}" does not exist`)
+      }
+      source = comp as unknown as Record<string, unknown>
+    }
+    let name: string
+    if (payload.name !== undefined) {
+      if (typeof payload.name !== 'string' || payload.name.trim().length === 0) invalid('name must be a non-empty string')
+      name = payload.name.trim()
+    } else {
+      name = `${String(source.name ?? 'Main')} copy`
+    }
+    const id = crypto.randomUUID()
+    const trackIds = new Map<string, string>()
+    const tracksList = (Array.isArray(source.tracks) ? source.tracks : []).map((track: Record<string, unknown>) => {
+      const nextId = crypto.randomUUID()
+      trackIds.set(String(track.id), nextId)
+      return { ...structuredClone(track), id: nextId, syncLock: (track.syncLock as boolean | undefined) ?? true, items: [] }
+    })
+    const itemIds = new Map<string, string>()
+    const itemsList = (Array.isArray(source.items) ? source.items : []).map((item: Record<string, unknown>) => {
+      const nextId = crypto.randomUUID()
+      itemIds.set(String(item.id), nextId)
+      return { ...structuredClone(item), id: nextId, trackId: trackIds.get(String(item.trackId)) ?? item.trackId }
+    })
+    const transitions = (Array.isArray(source.transitions) ? source.transitions : []).map((tr: Record<string, unknown>) => ({
+      ...structuredClone(tr),
+      id: crypto.randomUUID(),
+      trackId: trackIds.get(String(tr.trackId)) ?? tr.trackId,
+      ...(tr.leftClipId !== undefined ? { leftClipId: itemIds.get(String(tr.leftClipId)) ?? tr.leftClipId } : {}),
+      ...(tr.rightClipId !== undefined ? { rightClipId: itemIds.get(String(tr.rightClipId)) ?? tr.rightClipId } : {}),
+    }))
+    const keyframes = (Array.isArray(source.keyframes) ? source.keyframes : []).map((entry: Record<string, unknown>) => ({
+      ...structuredClone(entry),
+      itemId: itemIds.get(String(entry.itemId)) ?? entry.itemId,
+    }))
+    const markers = (Array.isArray(source.markers) ? source.markers : []).map((marker: Record<string, unknown>) => ({
+      ...structuredClone(marker),
+      id: crypto.randomUUID(),
+    }))
+    const durationInFrames = itemsList.reduce(
+      (max: number, item: Record<string, unknown>) => Math.max(max, Number(item.from ?? 0) + Number(item.durationInFrames ?? 0)),
+      0,
+    )
+    const composition = {
+      id,
+      name,
+      editorKind: 'sequence' as const,
+      fps: Number(source.fps ?? context.fps),
+      width: Number(source.width ?? context.project.metadata.width ?? 1920),
+      height: Number(source.height ?? context.project.metadata.height ?? 1080),
+      durationInFrames,
+      tracks: tracksList,
+      items: itemsList,
+      ...(transitions.length > 0 ? { transitions } : {}),
+      ...(keyframes.length > 0 ? { keyframes } : {}),
+      ...(markers.length > 0 ? { markers } : {}),
+      ...(source.inPoint !== undefined ? { inPoint: source.inPoint } : {}),
+      ...(source.outPoint !== undefined ? { outPoint: source.outPoint } : {}),
+    }
+    compStore.setCompositions([...compStore.compositions, composition as never])
+    seqStore.setTopLevelSequenceIds([...seqStore.topLevelSequenceIds, id])
+  },
+
+  async 'sequence.remove'(payload, context) {
+    const sequenceId = stringField(payload, 'sequenceId')
+    const compStore = useCompositionsStore.getState()
+    const seqStore = useSequencesStore.getState()
+    const projectTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
+    if (sequenceId === MAIN_SEQUENCE_ID) {
+      if (seqStore.topLevelSequenceIds.length === 0) invalid('sequence.remove: a project keeps at least one sequence')
+      const [promotedId, ...restTabs] = seqStore.topLevelSequenceIds
+      const promoted = compStore.getComposition(promotedId!)
+      if (!promoted || promoted.editorKind === 'composite-2d') invalid('sequence.remove: replacement sequence does not exist')
+      const rate = cadenceFromDecimal(promoted!.fps)
+      if (!rate) invalid('the promoted sequence frame rate has no exact reading')
+      context.project = {
+        ...context.project,
+        metadata: withProjectCadence({ ...context.project.metadata, width: promoted!.width, height: promoted!.height, fps: promoted!.fps }),
+        timeline: {
+          ...context.project.timeline!,
+          tracks: promoted!.tracks.map((track) => ({ ...structuredClone(track), syncLock: track.syncLock ?? true, items: [] })),
+          items: structuredClone(promoted!.items),
+          transitions: structuredClone(promoted!.transitions ?? []),
+          keyframes: structuredClone(promoted!.keyframes ?? []),
+          markers: structuredClone(promoted!.markers ?? []),
+          inPoint: promoted!.inPoint,
+          outPoint: promoted!.outPoint,
+          topLevelSequenceIds: restTabs,
+          ...( { mainSequenceName: promoted!.name } as Record<string, unknown> ),
+        } as Project['timeline'],
+      }
+      context.fps = promoted!.fps
+      context.cadence = rate!
+      await hydrateTimelineStoresFromProject(context.project)
+      const remaining = compStore.compositions.filter((c) => c.id !== promotedId)
+      useCompositionsStore.getState().setCompositions(remaining)
+      useSequencesStore.getState().setTopLevelSequenceIds(restTabs)
+      if (projectTimeline.activeSequenceId === promotedId || projectTimeline.activeSequenceId === MAIN_SEQUENCE_ID) {
+        delete projectTimeline.activeSequenceId
+      }
+      return
+    }
+    const comp = compStore.getComposition(sequenceId)
+    if (!comp || comp.editorKind === 'composite-2d' || !seqStore.topLevelSequenceIds.includes(sequenceId)) {
+      invalid(`sequenceId: sequence "${sequenceId}" does not exist`)
+    }
+    seqStore.setTopLevelSequenceIds(seqStore.topLevelSequenceIds.filter((id) => id !== sequenceId))
+    const currentItems = items()
+    const stillReferenced = [currentItems, ...compStore.compositions.filter((c) => c.id !== sequenceId).map((c) => c.items)].some((list) =>
+      list.some((item) => (item as { compositionId?: string }).compositionId === sequenceId),
+    )
+    if (!stillReferenced) {
+      compStore.setCompositions(compStore.compositions.filter((c) => c.id !== sequenceId))
+    }
+    if (projectTimeline.activeSequenceId === sequenceId) {
+      delete projectTimeline.activeSequenceId
+    }
+  },
+
+  'sequence.setActive'(payload, context) {
+    const sequenceId = stringField(payload, 'sequenceId')
+    const projectTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
+    if (sequenceId === MAIN_SEQUENCE_ID) {
+      delete projectTimeline.activeSequenceId
+      useCompositionNavigationStore.getState().switchToSequence(null)
+      return
+    }
+    const compStore = useCompositionsStore.getState()
+    const seqStore = useSequencesStore.getState()
+    const comp = compStore.getComposition(sequenceId)
+    if (!comp || comp.editorKind === 'composite-2d' || !seqStore.topLevelSequenceIds.includes(sequenceId)) {
+      invalid(`sequenceId: sequence "${sequenceId}" does not exist`)
+    }
+    projectTimeline.activeSequenceId = sequenceId
+    useCompositionNavigationStore.getState().switchToSequence(sequenceId)
+  },
+
+  'sequence.setFields'(payload, context) {
+    const hasName = payload.name !== undefined
+    const hasLang = payload.captionLanguage !== undefined
+    const hasBurn = payload.captionsBurnIn !== undefined
+    if (!hasName && !hasLang && !hasBurn) invalid('sequence.setFields needs name, captionLanguage or captionsBurnIn')
+    let name: string | undefined
+    if (hasName) {
+      if (typeof payload.name !== 'string' || payload.name.trim().length === 0) invalid('name must be a non-empty string')
+      name = payload.name.trim()
+    }
+    let captionLanguage: string | undefined
+    if (hasLang) {
+      if (typeof payload.captionLanguage !== 'string' || payload.captionLanguage.trim().length === 0) invalid('captionLanguage must be a non-empty string')
+      captionLanguage = payload.captionLanguage.trim()
+    }
+    if (hasBurn && typeof payload.captionsBurnIn !== 'boolean') invalid('captionsBurnIn must be a boolean')
+    const projectTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
+    const targetId = payload.sequenceId !== undefined
+      ? stringField(payload, 'sequenceId')
+      : typeof projectTimeline.activeSequenceId === 'string'
+        ? projectTimeline.activeSequenceId
+        : MAIN_SEQUENCE_ID
+    if (targetId === MAIN_SEQUENCE_ID) {
+      if (name !== undefined) projectTimeline.mainSequenceName = name
+      if (captionLanguage !== undefined) projectTimeline.captionLanguage = captionLanguage
+      if (hasBurn) projectTimeline.captionsBurnIn = payload.captionsBurnIn
+      return
+    }
+    const compStore = useCompositionsStore.getState()
+    const seqStore = useSequencesStore.getState()
+    const comp = compStore.getComposition(targetId)
+    if (!comp || comp.editorKind === 'composite-2d' || !seqStore.topLevelSequenceIds.includes(targetId)) {
+      invalid(`sequenceId: sequence "${targetId}" does not exist`)
+    }
+    compStore.updateComposition(targetId, {
+      ...(name !== undefined ? { name } : {}),
+      ...(captionLanguage !== undefined ? { captionLanguage } : {}),
+      ...(hasBurn ? { captionsBurnIn: payload.captionsBurnIn as boolean } : {}),
+    } as never)
+  },
+
   async 'project.applyTemplate'(payload, context) {
     const templateId = stringField(payload, 'templateId')
     const template = PROJECT_TEMPLATES.find((entry) => entry.id === templateId)
@@ -3616,8 +3855,16 @@ export async function applyCanonicalCommands(
     }
   }
 
-  const timeline = buildTimelineFromStores()
+  const timeline = buildTimelineFromStores() as Record<string, unknown>
+  const prevTimeline = (context.project.timeline ?? {}) as Record<string, unknown>
+  for (const field of ['activeSequenceId', 'mainSequenceName', 'captionLanguage', 'captionsBurnIn'] as const) {
+    if (prevTimeline[field] !== undefined) timeline[field] = prevTimeline[field]
+  }
+  const tabs = Array.isArray(timeline.topLevelSequenceIds) ? (timeline.topLevelSequenceIds as string[]) : []
+  if (typeof timeline.activeSequenceId === 'string' && !tabs.includes(timeline.activeSequenceId)) {
+    delete timeline.activeSequenceId
+  }
   // The stored graph carries its exact cadence from here on (FL-93), beside Freecut's own `fps`.
-  const next: Project = { ...context.project, metadata: withProjectCadence(context.project.metadata), timeline }
+  const next: Project = { ...context.project, metadata: withProjectCadence(context.project.metadata), timeline: timeline as Project['timeline'] }
   return { status: 'applied', project: next, digest: await graphDigest(next) }
 }

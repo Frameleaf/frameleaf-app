@@ -1,6 +1,8 @@
 <script lang="ts" module>
   import { rovingFocus } from '$lib/frameleaf/roving-focus';
   export type StudioExportChoice = {
+    /** FL-1622: target sequence id (`main` or a top-level sequence id). */
+    sequenceId?: string;
     format: StudioExportFormat;
     color: StudioExportColor;
     resolution: StudioExportResolution;
@@ -120,6 +122,8 @@
   let {
     open = $bindable(false),
     sequenceName,
+    sequences = [],
+    selectedSequenceId = $bindable('main'),
     busy = false,
     deliveryResults = [],
     retryPending = false,
@@ -154,6 +158,9 @@
     captionLanguages?: readonly string[];
     open?: boolean;
     sequenceName: string;
+    /** FL-1622: all top-level sequences available to export in this project. */
+    sequences?: readonly { id: string; name: string }[];
+    selectedSequenceId?: string;
     /**
      * FL-563: the saved project, which offers Vertical 9:16 and Square 1:1 with automatic framing.
      * Without one the export keeps the project's own shape.
@@ -1145,6 +1152,7 @@
     }
     if (canExport) {
       onExport({
+        ...(selectedSequenceId && selectedSequenceId !== 'main' && { sequenceId: selectedSequenceId }),
         format,
         color,
         resolution,
@@ -1186,11 +1194,23 @@
 
 <Dialog
   bind:open
-  title={$t('frameleaf_studio_export_title', { values: { name: sequenceName } })}
+  title={$t('frameleaf_studio_export_title', {
+    values: { name: sequences.find((s) => s.id === selectedSequenceId)?.name ?? sequenceName },
+  })}
   closeLabel={$t('close')}
   wide={reshaped}
 >
   <div class="export" data-testid="studio-export-dialog">
+    {#if sequences.length > 1}
+      <label class="field" data-testid="studio-export-sequence-field">
+        <span>{$t('frameleaf_studio_export_sequence_label')}</span>
+        <select bind:value={selectedSequenceId} aria-label={$t('frameleaf_studio_export_sequence_label')}>
+          {#each sequences as seq (seq.id)}
+            <option value={seq.id}>{seq.name}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
     {#if projectId}
       {#if revision !== null}
         <label class="note">

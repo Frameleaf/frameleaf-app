@@ -1304,7 +1304,8 @@
       "payload": {
         "captionLanguage": "string?",
         "captionsBurnIn": "boolean?",
-        "name": "string?"
+        "name": "string?",
+        "sequenceId": "string?"
       },
       "scope": "sequence",
       "undoable": true

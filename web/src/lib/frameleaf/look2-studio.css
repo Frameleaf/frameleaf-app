@@ -121,6 +121,12 @@
   .fl-studio-stage {
     inset: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   }
+  .fl-studio-sequence-bar {
+    padding: 0 max(var(--fl-space-5), env(safe-area-inset-right, 0px)) 0
+      max(var(--fl-space-3h), env(safe-area-inset-left, 0px));
+    background: var(--fl-canvas);
+    border-bottom: 1px solid var(--fl-border);
+  }
 }
 :root[data-look='2'] .fl-studio-header {
   display: grid;

@@ -1205,7 +1205,7 @@ test('8.3: every graph-changing command of the catalogue has a protocol row and 
     const status = fixtures.commandStatus[command];
     assert.ok(status, `${command} changes the graph but has no commandStatus entry: specify it in the protocol page and add its fixtures`);
     assert.ok(status.status in labels, `${command}: unknown status ${status.status}`);
-    assert.match(status.story, /^(FL-30[6-9]|FL-111|FL-105|FL-348)$/, `${command}: story`);
+    assert.match(status.story, /^(FL-30[6-9]|FL-111|FL-105|FL-348|FL-1622)$/, `${command}: story`);
     const own = rows.filter((row) => row.id === command);
     assert.equal(own.length, 1, `${command} has ${own.length} rows in section 8.3 of the protocol page`);
     const [row] = own;
@@ -1246,8 +1246,44 @@ test('8.3: every graph-changing command of the catalogue has a protocol row and 
   assert.deepEqual(Object.keys(fixtures.commandStatus).sort(), mutating.toSorted(), 'commandStatus and the catalogue list different commands');
   assert.equal(rows.length, mutating.length);
   // 8.1: the tally the page states.
-  assert.deepEqual(counts, { engine: 60, host: 2, 'bundle-import': 1, 'not-implemented': 14 });
+  assert.deepEqual(counts, { engine: 65, host: 2, 'bundle-import': 1, 'not-implemented': 9 });
   assert.equal(mutating.length, 77);
+});
+
+test('FL-1622: multi-sequence lifecycle (add, rename, duplicate, switch active, remove, promote main)', () => {
+  const base = structuredClone(fixtures.bases['empty-30'].graph);
+  const media = fixtures.media[fixtures.bases['empty-30'].media];
+  const run = (graph, id, payload, key) => {
+    const outcome = applyBatch(graph, [{ id, payload, revision: 1, idempotencyKey: key, issuedAt: 1758800000000 }], media);
+    assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+    return outcome.graph;
+  };
+  let graph = run(base, 'sequence.add', { name: 'Trailer', width: 1080, height: 1920 }, 'fl1622:test:add');
+  const trailerId = graph.timeline.topLevelSequenceIds[0];
+  assert.ok(trailerId);
+  assert.equal(graph.timeline.compositions.find((c) => c.id === trailerId)?.width, 1080);
+
+  graph = run(graph, 'sequence.setFields', { sequenceId: trailerId, name: 'Vertical Trailer' }, 'fl1622:test:rename');
+  assert.equal(graph.timeline.compositions.find((c) => c.id === trailerId)?.name, 'Vertical Trailer');
+
+  graph = run(graph, 'sequence.setActive', { sequenceId: trailerId }, 'fl1622:test:active');
+  assert.equal(graph.timeline.activeSequenceId, trailerId);
+
+  graph = run(graph, 'sequence.duplicate', { sequenceId: trailerId, name: 'Vertical Trailer v2' }, 'fl1622:test:dup');
+  assert.equal(graph.timeline.topLevelSequenceIds.length, 2);
+
+  // Removing main promotes the first top-level sequence into main
+  graph = run(graph, 'sequence.remove', { sequenceId: 'main' }, 'fl1622:test:remove-main');
+  assert.equal(graph.timeline.mainSequenceName, 'Vertical Trailer');
+  assert.equal(graph.metadata.width, 1080);
+  assert.equal(graph.timeline.topLevelSequenceIds.length, 1);
+
+  // Removing the last secondary sequence leaves only main, which cannot be removed
+  const remainingId = graph.timeline.topLevelSequenceIds[0];
+  graph = run(graph, 'sequence.remove', { sequenceId: remainingId }, 'fl1622:test:remove-rem');
+  assert.equal(graph.timeline.topLevelSequenceIds, undefined);
+  const refused = applyBatch(graph, [{ id: 'sequence.remove', payload: { sequenceId: 'main' }, revision: 1, idempotencyKey: 'fl1622:test:remove-last', issuedAt: 1758800000000 }], media);
+  assert.equal(refused.status, 'rejected');
 });
 
 // FL-105 replay is independent of the engine and checks every new positive/negative answer.

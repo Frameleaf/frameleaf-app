@@ -120,6 +120,9 @@ const StudioExportCreateSchema = z
       .min(1)
       .optional()
       .describe('The revision you are looking at; a newer head refuses the export with `409` instead of rendering it'),
+    sequenceId: IdentifierSchema.optional().describe(
+      'Sequence to export (`main` or a top-level sequence id); defaults to `main` (FL-1622)',
+    ),
     destination: MediaOperationDestinationSchema.describe('Where it renders. A cloud destination needs `cloudConsent`'),
     cloudConsent: z.boolean().optional().describe('You agree to the media leaving your network for this export'),
     format: StudioExportFormatSchema,

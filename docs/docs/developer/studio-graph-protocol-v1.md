@@ -351,7 +351,8 @@ The catalogue has 77 commands with `mutatesGraph: true`.
 | Engine: captions                                 | `captions.set`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Engine: masks and relinking                      | `clip.setMask`, `clip.relink`                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Engine: shapes and title styles                  | `shape.add`, `shape.setStyle`, `title.setStyle`, `clip.setCrop`                                                                                                                                                                                                                                                                                                                                                                                     |
-| Not implemented                                  | `clip.setBlendMode`, `clip.setGrade`, `effect.reorder`, `effect.update`, `media.import`, `media.remove`, `project.rename`, `project.setSettings`, `sequence.add`, `sequence.duplicate`, `sequence.remove`, `sequence.setActive`, `sequence.setFields`, `voiceover.add`                                                                                                                                                                              |
+| Engine: sequences (FL-1622)                      | `sequence.add`, `sequence.duplicate`, `sequence.remove`, `sequence.setActive`, `sequence.setFields`                                                                                                                                                                                                                                                                                                                                                 |
+| Not implemented                                  | `clip.setBlendMode`, `clip.setGrade`, `effect.reorder`, `effect.update`, `media.import`, `media.remove`, `project.rename`, `project.setSettings`, `voiceover.add`                                                                                                                                                                                                                                                                                   |
 
 `music.add` is an engine command that is always refused at this revision (`failed`): the bundled music catalogue is rights-blocked (FL-86, 12.8.4). The engine implements the other 27 part 2 commands in full, including persisted clip mute in `clip.update` (12.6.2). It implements the 12 existing part 3 commands and the gain, fade, pitch, EQ and mute fields of `clip.setAudio` (13.9). It also implements track gain, EQ and pan via `track.setAudio` (13.10). It implements the 8 existing part 4 commands, and the gain/mute/linear-envelope fields of `project.setMasterAudio` (14.7). Its `ducking` field is refused as `not-implemented`.
 
@@ -429,11 +430,11 @@ One row for each of the 77 commands the catalogue marks `mutatesGraph`, in alpha
 | `property.bakeModifier`            | Engine          | 13.6.3  |                                                                                                                        |
 | `property.setExpression`           | Engine          | 13.6.1  |                                                                                                                        |
 | `property.setModifier`             | Engine          | 13.6.2  |                                                                                                                        |
-| `sequence.add`                     | Not implemented | 8.2     | Do not record it. Make a composition only with `composition.add` or `clip.group` (14.2).                               |
-| `sequence.duplicate`               | Not implemented | 8.2     | Do not record it. Do not copy a composition.                                                                           |
-| `sequence.remove`                  | Not implemented | 8.2     | Do not record it. Do not remove a composition; `clip.ungroup` removes a group's own (14.2.6).                          |
-| `sequence.setActive`               | Not implemented | 8.2     | Do not record it. Do not change `topLevelSequenceIds` (14.2.1).                                                        |
-| `sequence.setFields`               | Not implemented | 8.2     | Do not record it. Do not change a composition's `name`, nor write caption settings into the graph.                     |
+| `sequence.add`                     | Engine          | 14.6.3  | Adds a new top-level sequence composition and appends its id to `topLevelSequenceIds`.                                 |
+| `sequence.duplicate`               | Engine          | 14.6.4  | Clones `main` or a top-level sequence into a new top-level sequence with freshly drawn ids.                            |
+| `sequence.remove`                  | Engine          | 14.6.5  | Removes a top-level sequence; removing `main` promotes the first remaining top-level sequence.                         |
+| `sequence.setActive`               | Engine          | 14.6.6  | Sets `timeline.activeSequenceId` to a top-level sequence id, or clears it for `main`.                                  |
+| `sequence.setFields`               | Engine          | 14.6.7  | Updates `name`, `captionLanguage` and/or `captionsBurnIn` on the target or active sequence.                            |
 | `sequence.setSettings`             | Engine          | 14.6.1  |                                                                                                                        |
 | `shape.add`                        | Engine          | 17.4    | Adds a shape or pen path, on a new top layer or a named video track; may be a mask.                                    |
 | `shape.setStyle`                   | Engine          | 17.5    | Sets or clears the fill, stroke, geometry and pen-path fields of a shape.                                              |
@@ -2680,6 +2681,46 @@ Sets the project's canvas and rate from a template. Payload: `templateId`, optio
 3. The template's rate differs from the project's, the main timeline has content, and `timing` is absent: `invalid`.
 
 **Effect.** As `sequence.setSettings` on `main` with the template's `fps`, `width` and `height`. Nothing else is written. All six templates are 30 frames per second at this revision. **Draws:** none.
+
+#### 14.6.3 `sequence.add`
+
+Adds a new empty top-level sequence to the project (FL-1622). Payload: `name`, optional `fps`, `width`, `height`.
+
+**Refusals:** empty `name`, invalid project frame rate `fps`, or out-of-range `width` (320..7680) / `height` (240..4320): `invalid`.
+
+**Effect.** Draws three ids (sequence, default `V1` video track, default `A1` audio track), appends the `editorKind: "sequence"` composition to `timeline.compositions`, and appends its id to `timeline.topLevelSequenceIds`.
+
+#### 14.6.4 `sequence.duplicate`
+
+Duplicates `main` or an existing top-level sequence into a new top-level sequence (FL-1622). Payload: `sequenceId`, optional `name`.
+
+**Refusals:** unknown `sequenceId` (or a `composite-2d` group), or empty `name`: `invalid`.
+
+**Effect.** Deep-copies tracks, clips, transitions, keyframes, markers, in/out points, and caption fields with freshly drawn ids and remapped references; appends the new sequence to `timeline.compositions` and `timeline.topLevelSequenceIds`.
+
+#### 14.6.5 `sequence.remove`
+
+Removes a top-level sequence while keeping at least one sequence in the project (FL-1622). Payload: `sequenceId`.
+
+**Refusals:** removing `main` when `topLevelSequenceIds` is empty, or an unknown `sequenceId`: `invalid`.
+
+**Effect.** Removing a secondary sequence removes it from `topLevelSequenceIds` (and from `compositions` if no clip nests it) and resets `activeSequenceId` to `main` if it was active. Removing `main` promotes the first entry of `topLevelSequenceIds` to become the main timeline.
+
+#### 14.6.6 `sequence.setActive`
+
+Switches the active sequence stored on the project (FL-1622). Payload: `sequenceId`.
+
+**Refusals:** `sequenceId` is neither `main` nor an id in `topLevelSequenceIds`: `invalid`.
+
+**Effect.** Clears `timeline.activeSequenceId` for `main`; otherwise writes `timeline.activeSequenceId = sequenceId`.
+
+#### 14.6.7 `sequence.setFields`
+
+Updates sequence metadata fields (FL-1622). Payload: optional `sequenceId`, `name`, `captionLanguage`, `captionsBurnIn`.
+
+**Refusals:** none of `name`, `captionLanguage`, `captionsBurnIn` provided; invalid field types or empty strings; or unknown `sequenceId`: `invalid`.
+
+**Effect.** Targets `sequenceId`, or the active sequence when omitted. On `main`, writes `timeline.mainSequenceName`, `timeline.captionLanguage`, and `timeline.captionsBurnIn`. On a top-level sequence composition, writes `name`, `captionLanguage`, and `captionsBurnIn`.
 
 ### 14.7 `project.setMasterAudio`
 

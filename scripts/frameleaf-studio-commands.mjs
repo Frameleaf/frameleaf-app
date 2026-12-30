@@ -1213,6 +1213,7 @@ export const catalogue = [
     capability: null,
     manifestIds: [],
     payload: {
+      sequenceId: 'string?',
       name: 'string?',
       captionLanguage: 'string?',
       captionsBurnIn: 'boolean?',

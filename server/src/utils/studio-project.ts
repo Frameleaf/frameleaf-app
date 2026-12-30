@@ -171,6 +171,160 @@ export const isEmptyStudioExport = (graph: unknown): boolean => {
   return !Array.isArray(items) || items.length === 0;
 };
 
+export interface StudioSequenceSummary {
+  id: string;
+  name: string;
+  isMain: boolean;
+  fps?: number;
+  width?: number;
+  height?: number;
+}
+
+/** FL-1622: list the main timeline and every top-level sequence tab in a Studio project graph. */
+export const listStudioSequences = (graph: unknown, fallbackMainName = 'Main'): StudioSequenceSummary[] => {
+  const root = graph as {
+    metadata?: { fps?: number; width?: number; height?: number };
+    timeline?: {
+      mainSequenceName?: string;
+      topLevelSequenceIds?: unknown;
+      compositions?: unknown;
+    };
+  } | null;
+  const mainName =
+    typeof root?.timeline?.mainSequenceName === 'string' && root.timeline.mainSequenceName.trim().length > 0
+      ? root.timeline.mainSequenceName.trim()
+      : fallbackMainName;
+  const list: StudioSequenceSummary[] = [
+    {
+      id: 'main',
+      name: mainName,
+      isMain: true,
+      ...(typeof root?.metadata?.fps === 'number' && { fps: root.metadata.fps }),
+      ...(typeof root?.metadata?.width === 'number' && { width: root.metadata.width }),
+      ...(typeof root?.metadata?.height === 'number' && { height: root.metadata.height }),
+    },
+  ];
+  const tabIds = Array.isArray(root?.timeline?.topLevelSequenceIds)
+    ? root.timeline.topLevelSequenceIds.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  const compositions = Array.isArray(root?.timeline?.compositions) ? root.timeline.compositions : [];
+  for (const id of tabIds) {
+    const comp = compositions.find(
+      (entry): entry is Record<string, unknown> =>
+        Boolean(entry) &&
+        typeof entry === 'object' &&
+        (entry as Record<string, unknown>).id === id &&
+        (entry as Record<string, unknown>).editorKind !== 'composite-2d',
+    );
+    if (!comp) continue;
+    list.push({
+      id,
+      name: typeof comp.name === 'string' && comp.name.trim().length > 0 ? comp.name.trim() : id,
+      isMain: false,
+      ...(typeof comp.fps === 'number' && { fps: comp.fps }),
+      ...(typeof comp.width === 'number' && { width: comp.width }),
+      ...(typeof comp.height === 'number' && { height: comp.height }),
+    });
+  }
+  return list;
+};
+
+export type StudioSequenceExtraction =
+  | { ok: true; graph: unknown; sequenceId: string; sequenceName: string | null }
+  | { ok: false; code: 'studio_export_sequence_not_found'; message: string };
+
+/**
+ * FL-1622: produce a single-sequence graph for exporting `sequenceId` (`main` or a top-level
+ * sequence composition). When `sequenceId` is a secondary sequence, it is promoted to the root
+ * timeline of a cloned graph while preserving nested compositions so every export check and
+ * render worker operates on that sequence.
+ */
+export const extractStudioSequenceGraph = (graph: unknown, sequenceId?: string): StudioSequenceExtraction => {
+  const root = graph as Record<string, unknown> | null;
+  const timeline = (root?.timeline ?? null) as Record<string, unknown> | null;
+  if (!sequenceId || sequenceId === 'main') {
+    const mainName =
+      typeof timeline?.mainSequenceName === 'string' && timeline.mainSequenceName.trim().length > 0
+        ? timeline.mainSequenceName.trim()
+        : null;
+    return { ok: true, graph, sequenceId: 'main', sequenceName: mainName };
+  }
+  const tabIds = Array.isArray(timeline?.topLevelSequenceIds)
+    ? timeline.topLevelSequenceIds.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  const compositions = Array.isArray(timeline?.compositions) ? timeline.compositions : [];
+  const target = compositions.find(
+    (entry): entry is Record<string, unknown> =>
+      Boolean(entry) &&
+      typeof entry === 'object' &&
+      (entry as Record<string, unknown>).id === sequenceId &&
+      (entry as Record<string, unknown>).editorKind !== 'composite-2d' &&
+      (tabIds.length === 0 || tabIds.includes(sequenceId)),
+  );
+  if (!target) {
+    return {
+      ok: false,
+      code: 'studio_export_sequence_not_found',
+      message: `Sequence "${sequenceId}" was not found in this project`,
+    };
+  }
+  const cloned = structuredClone(root) as Record<string, unknown>;
+  const nextMeta = { ...((cloned.metadata ?? {}) as Record<string, unknown>) };
+  if (typeof target.width === 'number') nextMeta.width = target.width;
+  if (typeof target.height === 'number') nextMeta.height = target.height;
+  if (typeof target.fps === 'number') {
+    nextMeta.fps = target.fps;
+    if (Number.isInteger(target.fps)) {
+      nextMeta.frameRate = { num: target.fps, den: 1 };
+    } else {
+      for (const num of [24000, 30000, 48000, 60000, 120000]) {
+        if (Math.abs(target.fps - num / 1001) < 1e-6) {
+          nextMeta.frameRate = { num, den: 1001 };
+          break;
+        }
+      }
+    }
+  }
+  const targetTracks = Array.isArray(target.tracks)
+    ? target.tracks.map((track) => ({ ...(structuredClone(track) as Record<string, unknown>), items: [] }))
+    : [];
+  const nextTimeline: Record<string, unknown> = {
+    ...((cloned.timeline ?? {}) as Record<string, unknown>),
+    tracks: targetTracks,
+    items: structuredClone(Array.isArray(target.items) ? target.items : []),
+  };
+  if (Array.isArray(target.transitions) && target.transitions.length > 0) {
+    nextTimeline.transitions = structuredClone(target.transitions);
+  } else {
+    delete nextTimeline.transitions;
+  }
+  if (Array.isArray(target.keyframes) && target.keyframes.length > 0) {
+    nextTimeline.keyframes = structuredClone(target.keyframes);
+  } else {
+    delete nextTimeline.keyframes;
+  }
+  if (Array.isArray(target.markers) && target.markers.length > 0) {
+    nextTimeline.markers = structuredClone(target.markers);
+  } else {
+    delete nextTimeline.markers;
+  }
+  if (target.inPoint !== undefined) nextTimeline.inPoint = target.inPoint;
+  else delete nextTimeline.inPoint;
+  if (target.outPoint !== undefined) nextTimeline.outPoint = target.outPoint;
+  else delete nextTimeline.outPoint;
+  delete nextTimeline.topLevelSequenceIds;
+  delete nextTimeline.activeSequenceId;
+  const remainingComps = compositions.filter(
+    (entry) => Boolean(entry) && typeof entry === 'object' && (entry as Record<string, unknown>).id !== sequenceId,
+  );
+  if (remainingComps.length > 0) nextTimeline.compositions = structuredClone(remainingComps);
+  else delete nextTimeline.compositions;
+  cloned.metadata = nextMeta;
+  cloned.timeline = nextTimeline;
+  const seqName = typeof target.name === 'string' && target.name.trim().length > 0 ? target.name.trim() : sequenceId;
+  return { ok: true, graph: cloned, sequenceId, sequenceName: seqName };
+};
+
 export const studioEnvelopeDigest = (envelope: StudioProjectEnvelope): string =>
   createHash('sha256').update(canonicalJson(envelope)).digest('hex');
 
