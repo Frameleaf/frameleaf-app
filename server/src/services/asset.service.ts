@@ -1854,6 +1854,7 @@ export class AssetService extends BaseService {
           : [];
       if (movedToBoardsIds.length > 0) {
         await this.afterLibraryScopeChange(movedToBoardsIds, auth.user.id);
+        await this.emitAssetsChanged(movedToBoardsIds);
       }
 
       const retainedSet = new Set([...sharedScopeIds, ...boardsOnlyIds, ...movedToBoardsIds]);
@@ -1880,6 +1881,7 @@ export class AssetService extends BaseService {
           : [];
       if (movedLateIds.length > 0) {
         await this.afterLibraryScopeChange(movedLateIds, auth.user.id);
+        await this.emitAssetsChanged(movedLateIds);
       }
 
       const allCoveredIds = [...new Set([...sharedScopeIds, ...movedToBoardsIds, ...newlySharedIds, ...movedLateIds])];

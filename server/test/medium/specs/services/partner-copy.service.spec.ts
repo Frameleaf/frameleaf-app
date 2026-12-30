@@ -17,6 +17,7 @@ import {
   LibraryScope,
   Permission,
   PhysicalFileType,
+  QueueName,
   UserMetadataKey,
 } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
@@ -27,8 +28,10 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetEditRepository } from 'src/repositories/asset-edit.repository.js';
 import { AssetJobRepository } from 'src/repositories/asset-job.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { BoardsLibraryRepository } from 'src/repositories/boards-library.repository.js';
 import { ClassificationRepository } from 'src/repositories/classification.repository.js';
 import { ConfigRepository } from 'src/repositories/config.repository.js';
+import { CronRepository } from 'src/repositories/cron.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
@@ -65,6 +68,7 @@ import { up as migrateAlbumOrigins } from 'src/schema/migrations/1797710400000-P
 import { AlbumService } from 'src/services/album.service.js';
 import { AssetService } from 'src/services/asset.service.js';
 import { BaseService } from 'src/services/base.service.js';
+import { BoardsLibraryService } from 'src/services/boards-library.service.js';
 import { MediaService } from 'src/services/media.service.js';
 import { COPY_AFTER_DELETION_MS, PartnerCopyService, recordAssetEdit } from 'src/services/partner-copy.service.js';
 import { PartnerService } from 'src/services/partner.service.js';
@@ -2557,6 +2561,262 @@ describe(PartnerCopyService.name, () => {
 
       await expect(sut.copyToLibrary(source.id, bob.id)).resolves.toEqual({ status: 'refused' });
       expect(await db.selectFrom('asset').select('id').where('ownerId', '=', bob.id).execute()).toEqual([]);
+    });
+  });
+
+  describe('Boards to Library partner sharing (FL-2508, FL-2516)', () => {
+    const partnerService = () => {
+      const { sut, ctx } = newMediumService(PartnerService, {
+        database: db,
+        real,
+        mock: [EventRepository, JobRepository, LoggingRepository],
+      });
+      ctx.getMock(JobRepository).queue.mockResolvedValue();
+      ctx.getMock(JobRepository).queueAll.mockResolvedValue();
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+      return { partners: sut, partnerCtx: ctx };
+    };
+
+    const assetServiceForBoards = (sut: PartnerCopyService) => {
+      const { assets, assetCtx } = assetService();
+      assetCtx.getMock(JobRepository).getQueueName.mockReturnValue(QueueName.BackgroundTask);
+      wireAssetEvents(sut, assetCtx.getMock(EventRepository).emit);
+      return { assets, assetCtx };
+    };
+
+    const takenOn = async (ctx: Ctx, ownerId: string, day: string, libraryScope: LibraryScope) => {
+      const asset = await newSourceAsset(ctx, ownerId);
+      await db
+        .updateTable('asset')
+        .set({ localDateTime: new Date(`${day}T12:00:00Z`), libraryScope })
+        .where('id', '=', asset.id)
+        .execute();
+      return asset;
+    };
+
+    const liveCopiedFrom = async (ownerId: string) =>
+      (
+        await sql<{ sourceAssetId: string }>`
+          SELECT origin."sourceAssetId"
+          FROM public.asset_origin origin
+          JOIN asset copy ON copy.id = origin."assetId"
+          WHERE origin."ownerId" = ${ownerId}::uuid AND copy.status <> ${AssetStatus.Deleted}
+          ORDER BY origin."sourceAssetId"
+        `.execute(db)
+      ).rows.map(({ sourceAssetId }) => sourceAssetId);
+
+    const wireAssetEvents = (
+      sut: PartnerCopyService,
+      eventMock: { mockImplementation: (fn: (event: string, payload: any) => Promise<void>) => unknown },
+    ) => {
+      eventMock.mockImplementation(async (event: string, payload: any) => {
+        if (event === 'AssetsChanged') {
+          await sut.onAssetsChanged(payload);
+        } else if (event === 'AssetChanged') {
+          await sut.onAssetChanged(payload);
+        }
+      });
+    };
+
+    it('sends items moved from Boards to the Library by hand to both Everything and matching scoped partners', async () => {
+      const { sut, ctx } = setup();
+      const { assets, assetCtx } = assetServiceForBoards(sut);
+      const { partners, partnerCtx } = partnerService();
+
+      const { user: alice } = await ctx.newUser();
+      const { user: everythingPartner } = await ctx.newUser();
+      const { user: scopedPartner } = await ctx.newUser();
+      const { user: onwardPartner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: alice.id, sharedWithId: everythingPartner.id });
+      await ctx.newPartner({ sharedById: alice.id, sharedWithId: scopedPartner.id });
+      await ctx.newPartner({ sharedById: everythingPartner.id, sharedWithId: onwardPartner.id });
+      await partners.updateScope(factory.auth({ user: alice }), scopedPartner.id, {
+        mode: 'chosen',
+        sinceDate: '2024-01-01',
+      });
+      await drain(sut, [ctx, partnerCtx]);
+
+      const recent = await takenOn(ctx, alice.id, '2024-06-01', LibraryScope.Design);
+      const older = await takenOn(ctx, alice.id, '2022-06-01', LibraryScope.Design);
+
+      // Initially in Boards: upload metadata extraction copies nothing
+      await sut.onAssetMetadataExtracted({ assetId: recent.id, userId: alice.id });
+      await sut.onAssetMetadataExtracted({ assetId: older.id, userId: alice.id });
+      await drain(sut, [ctx, assetCtx]);
+      expect(await liveCopiedFrom(everythingPartner.id)).toEqual([]);
+      expect(await liveCopiedFrom(scopedPartner.id)).toEqual([]);
+
+      // Move one by hand (single update) and the other by bulk update
+      const auth = factory.auth({ user: alice });
+      await assets.update(auth, recent.id, { libraryScope: LibraryScope.Both });
+      await assets.updateAll(auth, { ids: [older.id], libraryScope: LibraryScope.Both });
+      await drain(sut, [ctx, assetCtx]);
+
+      expect(await liveCopiedFrom(everythingPartner.id)).toEqual([recent.id, older.id].toSorted());
+      expect(await liveCopiedFrom(scopedPartner.id)).toEqual([recent.id]);
+      const onwardCopies = await db
+        .selectFrom('asset')
+        .select('id')
+        .where('ownerId', '=', onwardPartner.id)
+        .where('status', '<>', AssetStatus.Deleted)
+        .execute();
+      expect(onwardCopies).toHaveLength(2);
+    });
+
+    it('sends items when showing a Boards collection without queuing the same copy twice', async () => {
+      const { sut, ctx } = setup();
+      const { assets, assetCtx } = assetServiceForBoards(sut);
+      const { partners, partnerCtx } = partnerService();
+      const boardsEvents = { emit: vi.fn().mockResolvedValue(undefined) };
+      wireAssetEvents(sut, boardsEvents.emit);
+      const boards = new BoardsLibraryService(
+        new BoardsLibraryRepository(db),
+        assets,
+        { create: vi.fn() } as unknown as CronRepository,
+        boardsEvents as unknown as EventRepository,
+        ctx.getMock(LoggingRepository),
+      );
+
+      const { user: alice } = await ctx.newUser();
+      const { user: everythingPartner } = await ctx.newUser();
+      const { user: scopedPartner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: alice.id, sharedWithId: everythingPartner.id });
+      await ctx.newPartner({ sharedById: alice.id, sharedWithId: scopedPartner.id });
+      await partners.updateScope(factory.auth({ user: alice }), scopedPartner.id, {
+        mode: 'chosen',
+        sinceDate: '2024-01-01',
+      });
+      await drain(sut, [ctx, partnerCtx]);
+
+      const items = [
+        await takenOn(ctx, alice.id, '2024-03-01', LibraryScope.Design),
+        await takenOn(ctx, alice.id, '2024-03-02', LibraryScope.Design),
+        await takenOn(ctx, alice.id, '2022-03-03', LibraryScope.Design),
+      ];
+      const { album: collection } = await ctx.newAlbum(
+        { ownerId: alice.id, libraryScope: LibraryScope.Design },
+        items.map(({ id }) => id),
+      );
+
+      const queueAll = ctx.getMock(JobRepository).queueAll;
+      queueAll.mockClear();
+
+      await boards.update(factory.auth({ user: alice }), { collectionId: collection.id, shown: true });
+
+      const queuedCopies = queueAll.mock.calls
+        .flatMap(([jobs]) => jobs)
+        .filter((job) => job.name === JobName.PartnerCopyAsset)
+        .map((job) => `${job.data.sourceAssetId}:${job.data.targetOwnerId}`);
+      // 3 items for everythingPartner + 2 matching items for scopedPartner = 5 unique jobs, no duplicates
+      expect(queuedCopies).toHaveLength(5);
+      expect(new Set(queuedCopies).size).toBe(5);
+
+      await drain(sut, [ctx, assetCtx]);
+      expect(await liveCopiedFrom(everythingPartner.id)).toEqual(items.map(({ id }) => id).toSorted());
+      expect(await liveCopiedFrom(scopedPartner.id)).toEqual([items[0].id, items[1].id].toSorted());
+
+      // A subsequent AssetsChanged for the same items queues no duplicate copies
+      queueAll.mockClear();
+      await sut.onAssetsChanged({ assetIds: items.map(({ id }) => id) });
+      const repeatCopies = queueAll.mock.calls
+        .flatMap(([jobs]) => jobs)
+        .filter((job) => job.name === JobName.PartnerCopyAsset);
+      expect(repeatCopies).toEqual([]);
+    });
+
+    it('takes partner copies away when moved back to Boards by hand, by delete from Photos, or by hiding a collection, and re-sends if shown again', async () => {
+      const { sut, ctx, origins } = setup();
+      const { assets, assetCtx } = assetServiceForBoards(sut);
+      const boardsEvents = { emit: vi.fn().mockResolvedValue(undefined) };
+      wireAssetEvents(sut, boardsEvents.emit);
+      const boards = new BoardsLibraryService(
+        new BoardsLibraryRepository(db),
+        assets,
+        { create: vi.fn() } as unknown as CronRepository,
+        boardsEvents as unknown as EventRepository,
+        ctx.getMock(LoggingRepository),
+      );
+
+      const { user: alice } = await ctx.newUser();
+      const { user: bob } = await ctx.newUser();
+      const { user: carol } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: alice.id, sharedWithId: bob.id });
+      await ctx.newPartner({ sharedById: bob.id, sharedWithId: carol.id });
+
+      const byHand = await takenOn(ctx, alice.id, '2024-05-01', LibraryScope.Design);
+      const byDelete = await takenOn(ctx, alice.id, '2024-05-02', LibraryScope.Design);
+      const byCollection = await takenOn(ctx, alice.id, '2024-05-03', LibraryScope.Design);
+      const keptByOwner = await takenOn(ctx, alice.id, '2024-05-04', LibraryScope.Design);
+      const { album: collection } = await ctx.newAlbum({ ownerId: alice.id, libraryScope: LibraryScope.Design }, [
+        byCollection.id,
+      ]);
+
+      const auth = factory.auth({ user: alice });
+      await assets.updateAll(auth, { ids: [byHand.id, byDelete.id, keptByOwner.id], libraryScope: LibraryScope.Both });
+      await boards.update(auth, { collectionId: collection.id, shown: true });
+      await drain(sut, [ctx, assetCtx]);
+
+      expect(await liveCopiedFrom(bob.id)).toEqual(
+        [byHand.id, byDelete.id, byCollection.id, keptByOwner.id].toSorted(),
+      );
+      expect(
+        await db
+          .selectFrom('asset')
+          .select('id')
+          .where('ownerId', '=', carol.id)
+          .where('status', '<>', AssetStatus.Deleted)
+          .execute(),
+      ).toHaveLength(4);
+
+      // Bob also added `keptByOwner` himself: moving Alice's item back to Boards must keep Bob's own photo
+      await origins.markAddedByOwner(bob.id, [keptByOwner.checksum]);
+
+      // Move back to Boards via all three paths
+      await assets.update(auth, byHand.id, { libraryScope: LibraryScope.Design });
+      await assets.update(auth, keptByOwner.id, { libraryScope: LibraryScope.Design });
+      await assets.deleteAll(auth, { ids: [byDelete.id], libraryScope: LibraryScope.Personal });
+      await boards.update(auth, { collectionId: collection.id, shown: false });
+
+      expect(await liveCopiedFrom(bob.id)).toEqual([keptByOwner.id]);
+      const carolLive = await db
+        .selectFrom('asset')
+        .select('id')
+        .where('ownerId', '=', carol.id)
+        .where('status', '<>', AssetStatus.Deleted)
+        .execute();
+      // Only Carol's copy of `keptByOwner` remains live; the other 3 transitive copies were removed too
+      expect(carolLive).toHaveLength(1);
+
+      // Simulate AssetDelete finishing for the removed copies, then move `byHand` back to Library: Bob receives it again
+      await db.deleteFrom('asset').where('status', '=', AssetStatus.Deleted).execute();
+      await assets.update(auth, byHand.id, { libraryScope: LibraryScope.Both });
+      await drain(sut, [ctx, assetCtx]);
+      expect(await liveCopiedFrom(bob.id)).toEqual([byHand.id, keptByOwner.id].toSorted());
+    });
+
+    it("never sends a child's Locked item moved from Boards to the Library to their guardian", async () => {
+      const { sut, ctx } = setup();
+      const { assets, assetCtx } = assetServiceForBoards(sut);
+
+      const { user: child } = await ctx.newUser();
+      const { user: guardian } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: child.id, sharedWithId: guardian.id });
+      await sql`insert into "user_guardian" ("childId", "guardianId") values (${child.id}, ${guardian.id})`.execute(db);
+
+      const locked = await takenOn(ctx, child.id, '2024-06-01', LibraryScope.Design);
+      await db
+        .insertInto('asset_lock')
+        .values({ assetId: locked.id, reason: AssetLockReason.Marked, lockedBy: child.id })
+        .execute();
+
+      const elevatedChild = {
+        ...factory.auth({ user: child }),
+        session: { id: randomUUID(), hasElevatedPermission: true },
+      } as ReturnType<typeof factory.auth>;
+      await assets.update(elevatedChild, locked.id, { libraryScope: LibraryScope.Both });
+      await drain(sut, [ctx, assetCtx]);
+
+      expect(await liveCopiedFrom(guardian.id)).toEqual([]);
     });
   });
 });

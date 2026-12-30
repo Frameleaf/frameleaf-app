@@ -1600,8 +1600,9 @@ export class PartnerOriginRepository {
     return rows[0]?.inScope ?? false;
   }
   /**
-   * FL-774: the partnerships with a scope that sends these assets of their owner's. An edit can bring an item into
-   * a scope (added to a chosen album, a face named, a new date); partnerships that share Everything already copied it.
+   * FL-774 / FL-2508: partnerships (both Everything and scoped) that should receive these Library assets and do not
+   * already have a copy (or a prior deleted-copy tombstone). An edit or a move from Boards into the Library can make
+   * an item eligible; filtering out existing origins and live checksums avoids queuing duplicate copy jobs.
    */
   async getScopedRecipients(
     assetIds: string[],
@@ -1610,11 +1611,90 @@ export class PartnerOriginRepository {
       return [];
     }
     const { rows } = await sql<{ assetId: string; sharedById: string; sharedWithId: string }>`
-      SELECT a.id AS "assetId", s."sharedById", s."sharedWithId"
+      SELECT a.id AS "assetId", p."sharedById", p."sharedWithId"
       FROM asset a
-      JOIN ${activeScopes} s ON s."sharedById" = a."ownerId"
-      WHERE a.id = ANY(${assetIds}::uuid[]) AND a."deletedAt" IS NULL
-        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')} AND ${inScope}
+      JOIN public.partner p ON p."sharedById" = a."ownerId" AND p."sharedWithId" <> a."ownerId"
+      LEFT JOIN ${activeScopes} s ON s."sharedById" = p."sharedById" AND s."sharedWithId" = p."sharedWithId"
+      WHERE a.id = ANY(${assetIds}::uuid[])
+        AND a."deletedAt" IS NULL
+        AND a.status = ${AssetStatus.Active}
+        AND a."libraryId" IS NULL AND a."isExternal" = false AND a."isOffline" = false
+        AND a.visibility <> ${AssetVisibility.Hidden}
+        AND ${libraryScopePredicate(LibraryScope.Personal, 'a')}
+        AND (s."sharedWithId" IS NULL OR ${inScope})
+        AND NOT EXISTS (
+          SELECT 1 FROM public.asset_origin o
+          WHERE o."sourceAssetId" = a.id AND o."ownerId" = p."sharedWithId"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM public.asset_origin self_origin
+          WHERE self_origin."assetId" = a.id AND self_origin."rootOwnerId" = p."sharedWithId"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM asset existing
+          WHERE existing."ownerId" = p."sharedWithId" AND existing.checksum = a.checksum
+            AND existing.status <> ${AssetStatus.Deleted}
+        )
+    `.execute(this.db);
+    return rows;
+  }
+
+  /**
+   * FL-2516: live following partner copies (including transitive copies and paired Live Photo motion videos) of
+   * source assets that are now Boards-only (`LibraryScope.Design`). Copies the recipient also added themselves
+   * (`AddedByOwner`) or whose partnership stopped following are kept.
+   */
+  async getLivePartnerCopiesForBoardsSources(
+    sourceAssetIds: string[],
+  ): Promise<Array<{ id: string; ownerId: string; partnerSharedById: string }>> {
+    if (sourceAssetIds.length === 0) {
+      return [];
+    }
+    const { rows } = await sql<{ id: string; ownerId: string; partnerSharedById: string }>`
+      WITH RECURSIVE
+        boards_sources (id) AS (
+          SELECT a.id
+          FROM asset a
+          WHERE a.id = ANY(${sourceAssetIds}::uuid[])
+            AND a."libraryScope" = ${LibraryScope.Design}
+        ),
+        copies (id, "ownerId", "partnerSharedById", "livePhotoVideoId") AS (
+          SELECT copy.id, origin."ownerId", origin."partnerSharedById", copy."livePhotoVideoId"
+          FROM boards_sources bs
+          JOIN public.asset_origin origin
+            ON origin."sourceAssetId" = bs.id
+            AND origin.following = true
+            AND origin."partnerSharedById" IS NOT NULL
+            AND ${notAddedByOwner}
+          JOIN asset copy
+            ON copy.id = origin."assetId"
+            AND copy.status <> ${AssetStatus.Deleted}
+          UNION
+          SELECT copy.id, origin."ownerId", origin."partnerSharedById", copy."livePhotoVideoId"
+          FROM copies parent
+          JOIN public.asset_origin origin
+            ON origin."sourceAssetId" = parent.id
+            AND origin.following = true
+            AND origin."partnerSharedById" IS NOT NULL
+            AND ${notAddedByOwner}
+          JOIN asset copy
+            ON copy.id = origin."assetId"
+            AND copy.status <> ${AssetStatus.Deleted}
+        ),
+        with_motion (id, "ownerId", "partnerSharedById") AS (
+          SELECT id, "ownerId", "partnerSharedById" FROM copies
+          UNION
+          SELECT motion.id, origin."ownerId", origin."partnerSharedById"
+          FROM copies c
+          JOIN asset motion ON motion.id = c."livePhotoVideoId" AND motion.status <> ${AssetStatus.Deleted}
+          JOIN public.asset_origin origin
+            ON origin."assetId" = motion.id
+            AND origin.following = true
+            AND origin."partnerSharedById" IS NOT NULL
+            AND ${notAddedByOwner}
+        )
+      SELECT DISTINCT id, "ownerId", "partnerSharedById"
+      FROM with_motion
     `.execute(this.db);
     return rows;
   }
