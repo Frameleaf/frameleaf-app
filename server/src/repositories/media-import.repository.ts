@@ -1035,6 +1035,7 @@ export class MediaImportRepository {
         .execute();
     const entry = item.entry;
     const pinned = await this.keepsPin(tx, row, entry);
+    const { section, tags, threadId, duration } = mediaEntryDetails(entry);
     await tx
       .insertInto('asset_source')
       .values({
@@ -1053,7 +1054,10 @@ export class MediaImportRepository {
         publishedAt: entry.publishedAt,
         postText: entry.description,
         mediaCreatorId: row.mediaCreatorId,
-        ...mediaEntryDetails(entry),
+        section,
+        tags,
+        threadId,
+        duration,
         pinned,
       })
       .onConflict((oc) => oc.column('captureId').doNothing())
