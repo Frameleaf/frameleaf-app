@@ -1209,7 +1209,22 @@
       "path": "patches/0262-readable-video-in-node.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "88b7adc21417c95588f5bca2251a88e4d3ed172824ab21e2098276324ea624e8"
+    },
+    {
+      "path": "patches/0263-check-the-whole-range.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "c8fe0580b275f4c4d566ca34dc970e8641725b78e23fc376b9525e1fdfa889cc"
+    },
+    {
+      "path": "patches/0264-served-caption-fonts.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "607dd81de1ba0177ef16b187d5a9954c13e7a2b81f859b0747540283244a5589"
+    },
+    {
+      "path": "patches/0265-caption-font-of-every-clip.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "7ecd6fb34d9a0351f8ba5f39dbc8db0b74ab3cdb4e242ebaa0ca41052f8a2f61"
     }
   ],
-  "sourceSha256": "7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21"
+  "sourceSha256": "4127d5201ef23657a8d2ff26cc1291dbff5ffdb15ee7e2d3d38b3e6e95d3d4d1"
 }

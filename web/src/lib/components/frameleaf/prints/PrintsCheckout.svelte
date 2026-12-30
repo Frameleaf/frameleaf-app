@@ -19,6 +19,7 @@
     type PrintOrder,
     type PrintPickupStore,
   } from '$lib/frameleaf/prints/api';
+  import { pinAsker, refusedWithoutPin } from '$lib/frameleaf/prints/draft';
   import { printBasket, toPrintLine, userKey } from '$lib/frameleaf/prints/basket.svelte';
   import {
     ATTEMPT_KEY,
@@ -245,6 +246,8 @@
     return useUnifiedCloudStore || cardComplete(card);
   });
 
+  const askPin = pinAsker(() => submitOrder());
+
   async function submitOrder() {
     if (!ready || !quote.value) {
       return;
@@ -316,6 +319,12 @@
         return;
       }
 
+      // Still to be paid, with no page to pay on: never shown as placed, and the same attempt goes on.
+      if (order.payment && order.payment !== 'paid' && order.checkoutMode !== 'pay_in_store') {
+        failure = 'unconfirmed';
+        return;
+      }
+
       placed = order;
       attempt.renew();
       basket.clear();
@@ -323,6 +332,12 @@
 
       go({ view: 'checkout', step: 'done', order: order.id });
     } catch (error) {
+      if (refusedWithoutPin(error)) {
+        // an order this attempt already made has something Locked in it
+        failure = 'unconfirmed';
+        askPin();
+        return;
+      }
       const code = payErrorCode(error);
       attempt.failed(code);
       failure = (

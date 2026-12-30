@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
+import { goto } from '$app/navigation';
 import PrintsBookEditor from '$lib/components/frameleaf/prints/PrintsBookEditor.svelte';
+import { askForPin } from '$lib/frameleaf/locked-access';
 import { PrintError, printsApi, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
 import { bookShape } from '$lib/frameleaf/prints/editors';
 import en from '../../../../../../i18n/en.json';
@@ -9,6 +11,8 @@ vi.mock('$lib/frameleaf/prints/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
   printsApi: { project: vi.fn(), saveProject: vi.fn(), quote: vi.fn() },
 }));
+vi.mock('$lib/frameleaf/locked-access', () => ({ askForPin: vi.fn() }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/prints?view=book&project=b1') } }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 // The library helpers are not needed here (and pull in the whole asset layer).
 vi.mock('$lib/utils', () => ({ getAssetMediaUrl: () => '' }));
@@ -94,6 +98,17 @@ beforeEach(() => {
 });
 
 describe('PrintsBookEditor', () => {
+  it('asks for the PIN before a book without its Locked photos can be edited (FL-2513)', async () => {
+    vi.mocked(printsApi.project).mockResolvedValue(project(0));
+    render(PrintsBookEditor, props());
+    await waitFor(() =>
+      expect(goto).toHaveBeenCalledWith('/auth/pin-prompt?continue=%2Fprints%3Fview%3Dbook%26project%3Db1', {
+        replaceState: true,
+      }),
+    );
+    expect(screen.queryByText('Here’s your book')).not.toBeInTheDocument();
+  });
+
   it('shows the laid-out book with its blank pages and the price', async () => {
     render(PrintsBookEditor, props());
     expect(await screen.findByText('Here’s your book')).toBeInTheDocument();
@@ -101,6 +116,18 @@ describe('PrintsBookEditor', () => {
     expect(screen.getByText('2 photos fill 2 of 24 pages')).toBeInTheDocument();
     expect(screen.getByText('Pages 23–24 · blank')).toBeInTheDocument();
     expect(screen.getByText('Price').nextElementSibling).toHaveTextContent('CA$46.99');
+  });
+
+  it('asks for the PIN on the page when a photo is Locked while editing, and then saves the edits (FL-2513)', async () => {
+    vi.mocked(printsApi.saveProject).mockRejectedValueOnce(new PrintError('request_failed', 401));
+    render(PrintsBookEditor, props());
+    await fireEvent.click(await screen.findByRole('radio', { name: /Soft cover/ }));
+    await waitFor(() => expect(askForPin).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(goto).not.toHaveBeenCalled();
+    vi.mocked(printsApi.saveProject).mockResolvedValue(project(2));
+    await vi.mocked(askForPin).mock.calls[0][0]();
+    await waitFor(() => expect(printsApi.saveProject).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(printsApi.saveProject).mock.calls[1][1].book?.cover).toBe('soft');
   });
 
   it('prices a change from the catalogue and saves it after a pause', async () => {

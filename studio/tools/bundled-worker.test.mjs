@@ -22,6 +22,7 @@ import {
   outputDimensions,
   outputMismatch,
 } from './bundled-worker-recipe.mjs';
+import { stalledError } from './bundled-worker-hdr.mjs';
 import {
   NO_TRUST_VOLUME,
   admit,
@@ -1316,6 +1317,35 @@ describe('bundled worker executor', () => {
       assert.equal(fail.body.errorCode, 'bundled_storage_full');
     } finally {
       await server.close();
+    }
+  });
+
+  it('says that an export got stuck, in the engine and while a video is converted (FL-2511)', async () => {
+    const stuck = () => {
+      throw stalledError('ffmpeg');
+    };
+    // The conversion reads `pix_fmt` for its ffmpeg command, so this stands where that ffmpeg would.
+    const hevc = {
+      codec_type: 'video',
+      codec_name: 'hevc',
+      get pix_fmt() {
+        return stuck();
+      },
+    };
+    for (const [renderer, extra] of [
+      [fakeRenderer({ onRender: stuck }), {}],
+      [fakeRenderer(), { probe: async () => ({ streams: [hevc], format: { format_name: 'mov' } }) }],
+    ]) {
+      const claim = claimOf();
+      const server = await fakeServer(claim);
+      try {
+        assert.equal((await run(claim, server, renderer, extra)).code, 'stalled');
+        const fail = server.calls.find((call) => call.route.endsWith('/fail'));
+        assert.equal(fail.body.errorCode, 'bundled_stalled');
+        assert.match(fail.body.error, /got stuck/);
+      } finally {
+        await server.close();
+      }
     }
   });
 

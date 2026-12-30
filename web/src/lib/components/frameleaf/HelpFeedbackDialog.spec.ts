@@ -132,7 +132,18 @@ describe('HelpFeedbackDialog (S-3)', () => {
     expect(within(list).getByText(/Attachment A/)).toBeInTheDocument();
     expect(within(list).getAllByText(/on this server, a home-network worker and Frameleaf Cloud/)).toHaveLength(3);
     expect(within(list).queryAllByText(/not offered on Frameleaf Cloud/)).toEqual([]);
-    expect(within(list).getByText('121 font families')).toBeInTheDocument();
+    // Only the title fonts Frameleaf ships, which come from the person's own server (FL-2511).
+    const fonts = within(list).getByText('7 font families').closest('details')!;
+    expect(within(fonts).getByText(/come from your own Frameleaf server/)).toBeInTheDocument();
+    expect([...fonts.querySelectorAll('td:first-child')].map((cell) => cell.textContent?.trim())).toEqual([
+      'Inter',
+      'Playfair Display',
+      'Bebas Neue',
+      'Anton',
+      'Space Grotesk',
+      'Inter Tight',
+      'Orbitron',
+    ]);
     expect(within(list).getByText(/Voices: af_heart/)).toBeInTheDocument();
   });
 });

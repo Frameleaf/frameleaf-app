@@ -274,7 +274,7 @@ export function Storyboard({ project }: StudioLayoutProps) {
   // A title, picture or sound off the row has one panel, whichever tool was open.
   const shown: StoryTool | null = !tool || !usable(tool, clip) ? null : other && CLIP_TOOLS.has(tool) ? 'item' : tool
   const heading = other && shown === 'item'
-    ? text(other.type === 'text' ? 'storyTitle' : other.type === 'audio' ? 'storySound' : 'storyOverlay')
+    ? text(other.type === 'text' ? 'storyTitle' : other.type === 'audio' ? 'storySound' : other.type === 'subtitle' ? 'storyCaptions' : 'storyOverlay')
     : shown && text(shown === 'trim' && clip && clip.type !== 'video' ? 'storyLength' : TITLES[shown])
 
   const posters = useMediaPosterUrls(useMemo(() => (clip?.mediaId ? [clip.mediaId] : []), [clip?.mediaId]))

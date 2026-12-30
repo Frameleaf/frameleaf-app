@@ -106,7 +106,8 @@
   /** The selection at the chosen product, size and finish: which photos can't be printed, which look soft. */
   const selectionQuote = new QuoteRequest();
   $effect(() => {
-    if (priceable.length === 0 || !product || !size) {
+    // asked with none left too, which clears the last prices
+    if (!photos || !product || !size) {
       return;
     }
     selectionQuote.ask({
@@ -198,7 +199,7 @@
     printBasket().add(
       lines.map((entry) => {
         const photo = byId.get(entry.assetId);
-        return { ...entry, width: photo?.width, height: photo?.height, name: photo?.name };
+        return { ...entry, width: photo?.width, height: photo?.height, name: photo?.secret ? undefined : photo?.name };
       }),
     );
     say($t('frameleaf_prints_photos_added', { values: { count: lines.length } }));

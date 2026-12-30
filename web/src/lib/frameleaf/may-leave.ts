@@ -11,10 +11,10 @@ export const mayLeave = (asset: { visibility?: AssetVisibility | string; hiddenB
   asset.visibility !== AssetVisibility.Locked && !asset.hiddenByRules;
 
 /**
- * A live update, or an edit's answer, doesn't say whether a Locked rule hides the photo. What is `known` stays until
- * the photo is opened again, so Send, Share and Cast don't come back.
+ * A live update, or an edit's answer, doesn't say whether a Locked rule hides the photo. For one that a rule hid,
+ * `reload` asks, so Send, Share and Cast come back only once no rule does. When that fails, it stays hidden.
  */
-export const keepHiddenByRules = <T extends { hiddenByRules?: boolean }>(
-  known: { hiddenByRules?: boolean } | undefined,
+export const askHiddenByRules = <T extends { hiddenByRules?: boolean }>(
   updated: T,
-): T => (known?.hiddenByRules ? { ...updated, hiddenByRules: true } : updated);
+  reload: () => Promise<T>,
+): Promise<T> => reload().catch(() => ({ ...updated, hiddenByRules: true }));

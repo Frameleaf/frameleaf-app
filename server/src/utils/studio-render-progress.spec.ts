@@ -108,6 +108,7 @@ describe('Studio measured render progress', () => {
     ['bundled_hdr_needs_gpu', 'could not draw the HDR picture'],
     ['bundled_font_missing', 'font'],
     ['bundled_font_refused', 'font'],
+    ['bundled_stalled', 'got stuck'],
     ['codec_unsupported', 'Choose another format'],
     ['studio_export_publish_failed', 'could not be saved'],
     ['bundled_render_failed', 'the server log says why'],

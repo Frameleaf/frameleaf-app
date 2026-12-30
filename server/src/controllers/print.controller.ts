@@ -192,7 +192,7 @@ export class PrintController {
   @Endpoint({
     summary: 'Start a photo book or calendar',
     description:
-      'Designs a book or calendar from an album, a memory or chosen photos: best photos largest, videos, Locked and hidden items left out.',
+      'Designs a book or calendar from an album, a memory or chosen photos: best photos largest, videos left out, Locked photos only after the PIN.',
     history: history(),
   })
   createPrintProject(@Auth() auth: AuthDto, @Body() dto: PrintProjectCreateDto): Promise<PrintProjectResponseDto> {

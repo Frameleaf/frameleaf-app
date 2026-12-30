@@ -254,6 +254,8 @@
     width: 100%;
     border-collapse: collapse;
     font-size: var(--fl-font-small);
+    hyphens: auto;
+    overflow-wrap: anywhere;
   }
   .help-notices td {
     padding: var(--fl-space-2) var(--fl-space-3);
@@ -267,7 +269,6 @@
   .help-notices td:last-child {
     color: var(--fl-muted);
     text-align: end;
-    white-space: nowrap;
   }
   .help-notices td a {
     color: inherit;

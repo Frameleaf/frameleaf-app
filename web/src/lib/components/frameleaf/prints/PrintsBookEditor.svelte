@@ -11,7 +11,8 @@
   import PrintsLayoutDialog from '$lib/components/frameleaf/prints/PrintsLayoutDialog.svelte';
   import PrintsPhotoPicker from '$lib/components/frameleaf/prints/PrintsPhotoPicker.svelte';
   import PrintsSaveConflict from '$lib/components/frameleaf/prints/PrintsSaveConflict.svelte';
-  import { printsApi, type BookDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { type BookDocument, type PrintCatalogue, type PrintProject } from '$lib/frameleaf/prints/api';
+  import { openDraft, pinAsker, saveDraft } from '$lib/frameleaf/prints/draft';
   import {
     addSpread,
     bookPhotoIds,
@@ -76,6 +77,7 @@
   let status = $state<AutosaveStatus>('idle');
   let resolving = $state(false);
   let autosave: ProjectAutosave | undefined;
+  const askPin = pinAsker(async () => autosave?.retry());
 
   const step = $derived(route.step === 'edit' ? 'edit' : 'preview');
   const selected = $derived(
@@ -148,12 +150,12 @@
     loading = true;
     failed = false;
     try {
-      const next = await printsApi.project(projectId);
+      const next = await openDraft(projectId);
       autosave?.dispose();
       autosave = new ProjectAutosave({
         revision: next.revision,
-        save: (body) => printsApi.saveProject(projectId, body),
-        load: () => printsApi.project(projectId),
+        save: (body) => saveDraft(projectId, body, askPin),
+        load: () => openDraft(projectId, askPin),
         onSaved: (saved) => {
           project = saved;
           priceSaved(saved.book);
