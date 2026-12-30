@@ -516,4 +516,42 @@ describe('What happened (FL-1338)', () => {
       expect(await sheet().findByText(en.frameleaf_files_action_failed)).toBeInTheDocument();
     });
   });
+
+  describe('Undo put-back refusal (FL-2466)', () => {
+    it('shows the Part 1 shared-file notice and disables Undo when another own photo uses the file', async () => {
+      const found = {
+        ...repaired,
+        fixState: 'found-again',
+        partSaved: false,
+        steps: [
+          {
+            id: 's1',
+            step: 'put-back',
+            outcome: 'ok',
+            at: '2026-11-12T08:40:00.000Z',
+            facts: { foundOnDrive: true },
+          },
+        ],
+      };
+      sdkMock.undoFileProblemFix.mockRejectedValue(
+        Object.assign(new Error('Conflict'), {
+          status: 409,
+          data: {
+            message: 'Another photo uses the same file',
+            code: 'original_shared',
+            usedBy: { id: 'asset-2', name: 'IMG_2207 (edited).HEIC' },
+          },
+        }),
+      );
+      const { sheet } = show(found);
+
+      const undoBtn = await sheet().findByRole('button', { name: 'Undo' });
+      await fireEvent.click(undoBtn);
+
+      expect(await sheet().findByText(en.frameleaf_found_shared_title)).toBeInTheDocument();
+      expect(sheet().getByText(/IMG_2207 \(edited\)\.HEIC uses this file too/)).toBeInTheDocument();
+      expect(sheet().getByRole('button', { name: en.frameleaf_found_shared_see })).toBeInTheDocument();
+      expect(undoBtn).toBeDisabled();
+    });
+  });
 });

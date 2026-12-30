@@ -1154,13 +1154,13 @@ export class PhysicalFileRepository {
           .insertInto('asset_health_step')
           .values(
             resolved.flatMap(({ id, assetId }) =>
-              input.finding!.steps.map(({ step, outcome, facts, assetId: stepAsset }) => ({
+              input.finding!.steps.map(({ step, outcome, facts, undo, assetId: stepAsset }) => ({
                 healthId: id,
                 assetId: stepAsset ?? assetId,
                 step,
                 outcome,
                 facts: facts ?? {},
-                undo: null,
+                undo: undo ?? null,
               })),
             ),
           )

@@ -108,6 +108,28 @@ export class FoundFileRepository {
     return rows[0].undone;
   }
 
+  /** FL-2466: the found file currently recorded as put back under this photo, if any. */
+  getBackForAsset(assetId: string, transaction: Kysely<DB> = this.db): Promise<FoundFile | undefined> {
+    return transaction
+      .selectFrom('found_file')
+      .selectAll()
+      .where('assetId', '=', asUuid(assetId))
+      .where('outcome', '=', 'back')
+      .orderBy('id', 'desc')
+      .executeTakeFirst() as Promise<FoundFile | undefined>;
+  }
+
+  /** FL-2466: Try again re-enables automatic recovery for this photo while the undone file stays Left Alone. */
+  async clearPutBackUndone(assetId: string, transaction: Kysely<DB> = this.db): Promise<void> {
+    await transaction
+      .updateTable('found_file')
+      .set({ previousPath: null })
+      .where('assetId', '=', asUuid(assetId))
+      .where('outcome', '=', 'left' as SortedOutcome)
+      .where('previousPath', 'is not', null)
+      .execute();
+  }
+
   /** FL-2458: what is written with `run`'s transaction is written all together, or not at all when it throws. */
   transaction<T>(run: (trx: Transaction<DB>) => Promise<T>): Promise<T> {
     return this.db.transaction().execute(run);
