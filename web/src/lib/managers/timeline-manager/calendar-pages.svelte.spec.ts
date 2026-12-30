@@ -862,6 +862,7 @@ it('clears optional snapshot fields when reconciling a full bucket response', as
       latitude: [53.5],
       longitude: [-113.5],
       versionCount: [3],
+      hiddenByRules: [true],
     })
     .mockResolvedValueOnce({
       ...toResponseDto(enriched),
@@ -884,6 +885,7 @@ it('clears optional snapshot fields when reconciling a full bucket response', as
       latitude: 53.5,
       longitude: -113.5,
       versionCount: 3,
+      hiddenByRules: true,
     });
 
     await manager.refresh();
@@ -892,6 +894,7 @@ it('clears optional snapshot fields when reconciling a full bucket response', as
     expect(manager.months[0].getFirstAsset()?.latitude).toBeNull();
     expect(manager.months[0].getFirstAsset()?.longitude).toBeNull();
     expect(manager.months[0].getFirstAsset()?.versionCount).toBeUndefined();
+    expect(manager.months[0].getFirstAsset()?.hiddenByRules).toBeUndefined();
   } finally {
     manager.destroy();
   }
