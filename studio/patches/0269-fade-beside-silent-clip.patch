@@ -1,0 +1,568 @@
+diff --git a/src/features/editor/components/audio-meter-utils.test.ts b/src/features/editor/components/audio-meter-utils.test.ts
+--- a/src/features/editor/components/audio-meter-utils.test.ts
++++ b/src/features/editor/components/audio-meter-utils.test.ts
+@@ -86,6 +86,47 @@
+     expect(sources[0]?.gain).toBeCloseTo(Math.pow(10, 6 / 20), 5)
+   })
+ 
++  it('meters sound that fades past the cut into a clip without any (FL-2511)', () => {
++    const video = makeVideoItem({ id: 'v1', trackId: 'track-v', linkedGroupId: 'g1' })
++    const silent = makeVideoItem({
++      id: 'v2',
++      trackId: 'track-v',
++      from: 30,
++      mediaId: 'media-silent',
++      embeddedAudioMuted: true,
++    })
++    const params = {
++      tracks: [
++        makeTrack({ id: 'track-v', kind: 'video', items: [video, silent] }),
++        makeTrack({ items: [makeAudioItem({ linkedGroupId: 'g1' })] }),
++      ],
++      transitions: [
++        {
++          id: 't1',
++          type: 'crossfade' as const,
++          presentation: 'fade' as const,
++          timing: 'linear' as const,
++          leftClipId: 'v1',
++          rightClipId: 'v2',
++          trackId: 'track-v',
++          durationInFrames: 10,
++        },
++      ],
++      fps: 30,
++    }
++    const sources = resolveAudioMeterSources({ ...params, frame: 32, masterGain: 1 })
++    expect(sources).toHaveLength(1)
++    expect(sources[0]!.gain).toBeGreaterThan(0)
++    expect(sources[0]!.gain).toBeLessThan(0.7)
++    expect(
++      resolveCompiledAudioMeterSources({
++        graph: compileAudioMeterGraph(params),
++        frame: 32,
++        masterGain: 1,
++      }),
++    ).toHaveLength(1)
++  })
++
+   it('resolves nested sources from composition audio wrappers', () => {
+     const wrapper = makeAudioItem({
+       id: 'comp-audio',
+diff --git a/src/features/editor/components/audio-meter-utils.ts b/src/features/editor/components/audio-meter-utils.ts
+--- a/src/features/editor/components/audio-meter-utils.ts
++++ b/src/features/editor/components/audio-meter-utils.ts
+@@ -530,14 +530,14 @@
+     ({ transition, leftAudio, rightAudio }) => {
+       const left = managedLinkedAudioItemsById.get(leftAudio.id)
+       const right = managedLinkedAudioItemsById.get(rightAudio.id)
+-      if (!left || !right) return []
++      if (!left && !right) return []
+ 
+       return [
+         {
+           ...transition,
+-          leftClipId: left.id,
+-          rightClipId: right.id,
+-          trackId: left.trackId,
++          leftClipId: leftAudio.id,
++          rightClipId: rightAudio.id,
++          trackId: (left ?? right)!.trackId,
+         },
+       ]
+     },
+@@ -560,11 +560,13 @@
+       videoAudioItems.map(withMeterFallbackSource),
+       transitions,
+       fps,
++      items,
+     ),
+     ...buildTransitionVideoAudioSegments(
+       managedLinkedAudioItems.map(withMeterFallbackSource),
+       managedLinkedAudioTransitionDefs,
+       fps,
++      items,
+     ),
+   ]
+ 
+@@ -751,14 +753,14 @@
+     ({ transition, leftAudio, rightAudio }) => {
+       const left = managedLinkedAudioItemsById.get(leftAudio.id)
+       const right = managedLinkedAudioItemsById.get(rightAudio.id)
+-      if (!left || !right) return []
++      if (!left && !right) return []
+ 
+       return [
+         {
+           ...transition,
+-          leftClipId: left.id,
+-          rightClipId: right.id,
+-          trackId: left.trackId,
++          leftClipId: leftAudio.id,
++          rightClipId: rightAudio.id,
++          trackId: (left ?? right)!.trackId,
+         },
+       ]
+     },
+@@ -784,11 +786,13 @@
+       videoAudioItems.map(withMeterFallbackSource),
+       transitions,
+       fps,
++      items,
+     ),
+     ...buildTransitionVideoAudioSegments(
+       managedLinkedAudioItems.map(withMeterFallbackSource),
+       managedLinkedAudioTransitionDefs,
+       fps,
++      items,
+     ),
+   ].map((segment) => ({
+     segment,
+diff --git a/src/features/export/utils/canvas-audio.test.ts b/src/features/export/utils/canvas-audio.test.ts
+--- a/src/features/export/utils/canvas-audio.test.ts
++++ b/src/features/export/utils/canvas-audio.test.ts
+@@ -557,8 +557,58 @@
+       startFrame: 25,
+       durationFrames: 35,
+       fadeInFrames: 0,
++      crossfadeFadeInFrames: 10,
++    })
++  })
++
++  it('fades the only sound over a transition beside a clip without sound (FL-2511)', () => {
++    const withoutSound = (video: string, audio: string) => {
++      const composition = makeLinkedTransitionComposition({ includeVideoTransition: true })
++      composition.tracks = composition.tracks.map((track) => ({
++        ...track,
++        items: track.items
++          .filter((item) => item.id !== audio)
++          .map((item) => (item.id === video ? { ...item, embeddedAudioMuted: true } : item)),
++      })) as typeof composition.tracks
++      return extractAudioSegments(composition, composition.fps)
++    }
++
++    const fadesOut = withoutSound('video-2', 'audio-2')
++    expect(fadesOut).toHaveLength(1)
++    expect(fadesOut[0]).toMatchObject({
++      itemId: 'audio-1',
++      startFrame: 0,
++      durationFrames: 35,
++      crossfadeFadeOutFrames: 10,
++    })
++    const fadesIn = withoutSound('video-1', 'audio-1')
++    expect(fadesIn).toHaveLength(1)
++    expect(fadesIn[0]).toMatchObject({
++      itemId: 'audio-2',
++      startFrame: 25,
++      durationFrames: 35,
+       crossfadeFadeInFrames: 10,
+     })
++  })
++
++  it('fades a video that plays its own sound into a clip without any (FL-2511)', () => {
++    const composition = makeLinkedTransitionComposition({ includeVideoTransition: true })
++    composition.tracks = [
++      {
++        ...composition.tracks[0]!,
++        items: composition.tracks[0]!.items.map((item) =>
++          item.id === 'video-2' ? { ...item, embeddedAudioMuted: true } : item,
++        ),
++      },
++    ] as typeof composition.tracks
++
++    expect(extractAudioSegments(composition, composition.fps)).toEqual([
++      expect.objectContaining({
++        itemId: 'video-1',
++        durationFrames: 35,
++        crossfadeFadeOutFrames: 10,
++      }),
++    ])
+   })
+ 
+   it('expands standalone audio clips around an audio transition', () => {
+diff --git a/src/features/export/utils/canvas-audio.ts b/src/features/export/utils/canvas-audio.ts
+--- a/src/features/export/utils/canvas-audio.ts
++++ b/src/features/export/utils/canvas-audio.ts
+@@ -48,10 +48,12 @@
+ } from '@/features/export/deps/media-library'
+ import { ensureAc3DecoderRegistered, isAc3AudioCodec } from '@/shared/utils/ac3-decoder'
+ import {
++  getAudioBesideSilentClip,
+   getLinkedAudioCompanion,
+   getLinkedCompositionAudioCompanion,
+   getLinkedVideoIdsWithAudio,
+   isCompositionAudioItem,
++  type ManagedLinkedAudioTransition,
+ } from '@/shared/utils/linked-media'
+ import {
+   getAudioFadeMultiplier,
+@@ -217,18 +219,23 @@
+ function getManagedLinkedAudioTransitionsForExport(
+   items: TimelineItem[],
+   transitions: Transition[],
+-): Array<{ transition: Transition; leftAudio: AudioItem; rightAudio: AudioItem }> {
++): ManagedLinkedAudioTransition[] {
+   const itemById = new Map(items.map((item) => [item.id, item]))
+-  const managed: Array<{ transition: Transition; leftAudio: AudioItem; rightAudio: AudioItem }> = []
++  const managed: ManagedLinkedAudioTransition[] = []
+ 
+   for (const transition of transitions) {
+     const leftClip = itemById.get(transition.leftClipId)
+     const rightClip = itemById.get(transition.rightClipId)
+-    if (leftClip?.type !== 'video' || rightClip?.type !== 'video') continue
++    if (!leftClip || !rightClip) continue
+ 
+     const leftAudio = getLinkedAudioCompanionForExport(items, leftClip)
+     const rightAudio = getLinkedAudioCompanionForExport(items, rightClip)
+-    if (!leftAudio || !rightAudio) continue
++    if (!leftAudio || !rightAudio) {
++      const pair = getAudioBesideSilentClip(items, leftClip, rightClip, leftAudio, rightAudio)
++      if (pair) managed.push({ transition, ...pair })
++      continue
++    }
++    if (leftClip.type !== 'video' || rightClip.type !== 'video') continue
+     if (leftAudio.trackId !== rightAudio.trackId) continue
+     if (leftAudio.from !== leftClip.from || rightAudio.from !== rightClip.from) continue
+     if (
+@@ -314,6 +321,8 @@
+   entriesById: Map<string, TransitionAudioEntry<TItem>>,
+   transitions: Transition[],
+   fps: number,
++  /** Every clip, so that a transition into or out of a silent one still fades the other's sound. */
++  timelineItems: readonly TimelineItem[] = [],
+ ): AudioSegment[] {
+   // Entries that don't participate in any transition still yield plain segments below
+   // (zero extensions) — bailing out on empty `transitions` would silently drop the
+@@ -368,20 +377,17 @@
+     return created
+   }
+ 
+-  const clipsById = new Map<string, TItem>()
++  const clipsById = new Map<string, TimelineItem>(timelineItems.map((item) => [item.id, item]))
+   for (const [id, entry] of entriesById) {
+     clipsById.set(id, entry.item)
+   }
+ 
+   const resolvedWindows = resolveTransitionWindows(transitions, clipsById)
+   for (const window of resolvedWindows) {
+-    const leftEntry = entriesById.get(window.transition.leftClipId)
+-    const rightEntry = entriesById.get(window.transition.rightClipId)
+-    if (!leftEntry || !rightEntry) continue
+-
+-    const left = leftEntry.item
+-    const right = rightEntry.item
+-    if (isContinuousAudioTransition(left, right, fps)) continue
++    const left = window.leftClip as TransitionAudioItem
++    const right = window.rightClip as TransitionAudioItem
++    const mutedClip = [left, right].some((clip) => clip.type === 'video' && clip.embeddedAudioMuted)
++    if (!mutedClip && isContinuousAudioTransition(left, right, fps)) continue
+ 
+     const rightPreRoll = Math.max(0, right.from - window.startFrame)
+     const leftPostRoll = Math.max(0, window.endFrame - (left.from + left.durationInFrames))
+@@ -1033,7 +1039,12 @@
+     }
+   }
+ 
+-  const managedVideoSegments = buildManagedTransitionAudioSegments(videoById, transitions, fps)
++  const managedVideoSegments = buildManagedTransitionAudioSegments(
++    videoById,
++    transitions,
++    fps,
++    timelineItems,
++  )
+   const managedAudioSegments = buildManagedTransitionAudioSegments(
+     audioById,
+     audioTransitionDefs,
+@@ -1043,6 +1054,7 @@
+     managedLinkedAudioById,
+     managedLinkedAudioTransitionDefs,
+     fps,
++    timelineItems,
+   )
+ 
+   segments.push(
+diff --git a/src/runtime/composition-runtime/compositions/main-composition.tsx b/src/runtime/composition-runtime/compositions/main-composition.tsx
+--- a/src/runtime/composition-runtime/compositions/main-composition.tsx
++++ b/src/runtime/composition-runtime/compositions/main-composition.tsx
+@@ -261,13 +261,10 @@
+   // Use ALL tracks for stable DOM structure, with trackVisible for conditional playback
+   const audioItems: EnrichedAudioItem[] = renderPlan.audioItems
+ 
++  const timelineItems = useMemo(() => tracks.flatMap((track) => track.items), [tracks])
+   const managedLinkedAudioTransitions = useMemo(
+-    () =>
+-      getManagedLinkedAudioTransitions(
+-        tracks.flatMap((track) => track.items),
+-        transitions,
+-      ),
+-    [tracks, transitions],
++    () => getManagedLinkedAudioTransitions(timelineItems, transitions),
++    [timelineItems, transitions],
+   )
+   const audioScene = useMemo(
+     () =>
+@@ -312,8 +309,8 @@
+   // - One continuous segment per clip (decoupled from visual transitions)
+   // - Segments are expanded into transition handles so both clips overlap chronologically
+   const videoAudioSegments = useMemo(
+-    () => buildTransitionVideoAudioSegments(videoAudioItems, transitions, fps),
+-    [videoAudioItems, transitions, fps],
++    () => buildTransitionVideoAudioSegments(videoAudioItems, transitions, fps, timelineItems),
++    [videoAudioItems, transitions, fps, timelineItems],
+   )
+   const linkedAudioTransitionSegments = useMemo(
+     () =>
+@@ -321,8 +318,9 @@
+         managedLinkedAudioItems,
+         managedLinkedAudioTransitionDefs,
+         fps,
++        timelineItems,
+       ),
+-    [managedLinkedAudioItems, managedLinkedAudioTransitionDefs, fps],
++    [managedLinkedAudioItems, managedLinkedAudioTransitionDefs, fps, timelineItems],
+   )
+   const managedCompoundAudioSegments = useMemo<CompoundAudioSegment[]>(
+     () =>
+diff --git a/src/runtime/composition-runtime/utils/audio-scene.test.ts b/src/runtime/composition-runtime/utils/audio-scene.test.ts
+--- a/src/runtime/composition-runtime/utils/audio-scene.test.ts
++++ b/src/runtime/composition-runtime/utils/audio-scene.test.ts
+@@ -367,7 +367,61 @@
+         durationInFrames: 35,
+         crossfadeFadeIn: 10,
+       }),
++    ])
++  })
++
++  it('fades the only sound over a transition beside a silent clip (FL-2511)', () => {
++    const sound = (id: string, from: number) => ({
++      id,
++      type: 'audio' as const,
++      trackId: 'track-a1',
++      from,
++      durationInFrames: 30,
++      src: `${id}.wav`,
++      label: id,
++      mediaId: `media-${id}`,
++      sourceStart: 10,
++      sourceEnd: 45,
++      sourceDuration: 120,
++      sourceFps: 30,
++      muted: false,
++      trackVolumeDb: 0,
++      trackVisible: true,
++    })
++    const silent = (from: number) => ({
++      id: 'silent',
++      type: 'image' as const,
++      trackId: 'track-v1',
++      from,
++      durationInFrames: 30,
++      src: 'photo.jpg',
++      label: 'Photo',
++    })
++    const transition = (leftClipId: string, rightClipId: string) => ({
++      id: 't1',
++      type: 'crossfade' as const,
++      leftClipId,
++      rightClipId,
++      trackId: 'track-v1',
++      durationInFrames: 10,
++      timing: 'linear' as const,
++      presentation: 'fade' as const,
++    })
++
++    expect(
++      buildTransitionVideoAudioSegments([sound('a', 0)], [transition('a', 'silent')], 30, [
++        silent(30),
++      ]),
++    ).toEqual([
++      expect.objectContaining({ itemId: 'a', from: 0, durationInFrames: 35, crossfadeFadeOut: 10 }),
+     ])
++    expect(
++      buildTransitionVideoAudioSegments([sound('a', 30)], [transition('silent', 'a')], 30, [
++        silent(0),
++      ]),
++    ).toEqual([
++      expect.objectContaining({ itemId: 'a', from: 25, durationInFrames: 35, crossfadeFadeIn: 10 }),
++    ])
+   })
+ 
+   it('builds compound wrapper audio transition segments with overlap fades', () => {
+diff --git a/src/runtime/composition-runtime/utils/audio-scene.ts b/src/runtime/composition-runtime/utils/audio-scene.ts
+--- a/src/runtime/composition-runtime/utils/audio-scene.ts
++++ b/src/runtime/composition-runtime/utils/audio-scene.ts
+@@ -1,4 +1,4 @@
+-import type { AudioChannelMap, AudioItem, VideoItem } from '@/types/timeline'
++import type { AudioChannelMap, AudioItem, TimelineItem, VideoItem } from '@/types/timeline'
+ import { areAudioChannelMapsEqual } from '@/shared/utils/audio-channel-map'
+ import type { ResolvedAudioEqSettings } from '@/types/audio'
+ import type { AudioCrossfadeCurve, Transition } from '@/types/transition'
+@@ -438,10 +438,15 @@
+   items: TransitionAudioItem[],
+   transitions: Transition[],
+   fps: number,
++  /** Every clip, so that a transition into or out of a silent one still fades the other's sound. */
++  timelineItems: readonly TimelineItem[] = [],
+ ): VideoAudioSegment[] {
+   const sortedItems = sortAudioItemsByTimelineOrder(items)
+   const resolvedTrimBeforeById = resolveContinuousClipTrimStarts(sortedItems, fps)
+-  const resolvedWindows = resolveTransitionWindowsForItems(transitions, sortedItems)
++  const resolvedWindows = resolveTransitionWindowsForItems<TimelineItem>(transitions, [
++    ...timelineItems,
++    ...sortedItems,
++  ])
+   const extensionByClipId = new Map<string, ClipAudioExtension>()
+ 
+   const ensureExtension = (clipId: string): ClipAudioExtension => {
+@@ -462,8 +467,8 @@
+   for (const window of resolvedWindows) {
+     const left = window.leftClip
+     const right = window.rightClip
+-    if (!getAudioPlaybackSrc(left) || !getAudioPlaybackSrc(right)) continue
+-    if (isContinuousAudioBoundary(left, right, fps)) continue
++    const mutedClip = [left, right].some((clip) => clip.type === 'video' && clip.embeddedAudioMuted)
++    if (!mutedClip && isContinuousAudioBoundary(left, right, fps)) continue
+ 
+     const rightPreRoll = Math.max(0, right.from - window.startFrame)
+     const leftPostRoll = Math.max(0, window.endFrame - (left.from + left.durationInFrames))
+diff --git a/src/runtime/composition-runtime/utils/scene-assembly.ts b/src/runtime/composition-runtime/utils/scene-assembly.ts
+--- a/src/runtime/composition-runtime/utils/scene-assembly.ts
++++ b/src/runtime/composition-runtime/utils/scene-assembly.ts
+@@ -311,14 +311,14 @@
+   return managedLinkedAudioTransitions.flatMap(({ transition, leftAudio, rightAudio }) => {
+     const left = itemsById.get(leftAudio.id)
+     const right = itemsById.get(rightAudio.id)
+-    if (!left || !right) return []
++    if (!left && !right) return []
+ 
+     return [
+       {
+         ...transition,
+-        leftClipId: left.id,
+-        rightClipId: right.id,
+-        trackId: left.trackId,
++        leftClipId: leftAudio.id,
++        rightClipId: rightAudio.id,
++        trackId: (left ?? right)!.trackId,
+       },
+     ]
+   })
+diff --git a/src/shared/utils/linked-media.test.ts b/src/shared/utils/linked-media.test.ts
+--- a/src/shared/utils/linked-media.test.ts
++++ b/src/shared/utils/linked-media.test.ts
+@@ -97,4 +97,46 @@
+     const ownGroup = { ...left, linkedGroupId: 'a1' }
+     expect(getManagedLinkedAudioTransitions([video, ownGroup, right], [transition])).toHaveLength(1)
+   })
++
++  describe('a transition beside a clip without sound (FL-2511)', () => {
++    const video = makeVideoItem({ id: 'v1', linkedGroupId: 'g1', from: 0, durationInFrames: 60 })
++    const audio = makeAudioItem({ id: 'a1', linkedGroupId: 'g1', from: 0, durationInFrames: 60 })
++    const silent = makeVideoItem({ id: 'v2', from: 60, durationInFrames: 60, mediaId: 'm2' })
++    const transition = {
++      id: 't1',
++      type: 'crossfade' as const,
++      presentation: 'fade' as const,
++      timing: 'linear' as const,
++      leftClipId: 'v1',
++      rightClipId: 'v2',
++      trackId: 'track-v1',
++      durationInFrames: 10,
++    }
++
++    it('lets the silent clip stand in, on either side', () => {
++      expect(getManagedLinkedAudioTransitions([video, audio, silent], [transition])).toEqual([
++        { transition, leftAudio: audio, rightAudio: silent },
++      ])
++      const first = { ...silent, from: 0 }
++      const clips = [first, { ...video, from: 60 }, { ...audio, from: 60 }]
++      const into = { ...transition, leftClipId: 'v2', rightClipId: 'v1' }
++      expect(getManagedLinkedAudioTransitions(clips, [into])).toEqual([
++        { transition: into, leftAudio: first, rightAudio: clips[2] },
++      ])
++    })
++
++    it('leaves sound alone that does not end at the cut', () => {
++      const longer = { ...audio, durationInFrames: 80 }
++      expect(getManagedLinkedAudioTransitions([video, longer, silent], [transition])).toEqual([])
++      const goesOn = makeAudioItem({ id: 'a2', from: 60, durationInFrames: 60 })
++      expect(
++        getManagedLinkedAudioTransitions([video, audio, silent, goesOn], [transition]),
++      ).toEqual([])
++      // Music elsewhere is not the clip's sound going on.
++      const music = { ...goesOn, trackId: 'track-music' }
++      expect(
++        getManagedLinkedAudioTransitions([video, audio, silent, music], [transition]),
++      ).toHaveLength(1)
++    })
++  })
+ })
+diff --git a/src/shared/utils/linked-media.ts b/src/shared/utils/linked-media.ts
+--- a/src/shared/utils/linked-media.ts
++++ b/src/shared/utils/linked-media.ts
+@@ -8,8 +8,9 @@
+ 
+ export interface ManagedLinkedAudioTransition {
+   transition: Transition
+-  leftAudio: AudioItem
+-  rightAudio: AudioItem
++  /** The clip's sound; the clip itself when it has none and only the other side fades (FL-2511). */
++  leftAudio: TimelineItem
++  rightAudio: TimelineItem
+ }
+ 
+ function isVisualTimelineItem(item: TimelineItem): item is VideoItem | CompositionItem {
+@@ -138,6 +139,37 @@
+   return { leftAudio, rightAudio }
+ }
+ 
++/**
++ * FL-2511: a transition between a video with sound and a clip without. The silent clip stands in for
++ * the sound it lacks, so the other side still fades over the whole transition instead of stopping at
++ * the cut. Null when both or neither have sound, or when other sound on that track meets the cut.
++ */
++export function getAudioBesideSilentClip(
++  items: TimelineItem[],
++  leftClip: TimelineItem,
++  rightClip: TimelineItem,
++  leftAudio: AudioItem | null,
++  rightAudio: AudioItem | null,
++): Pick<ManagedLinkedAudioTransition, 'leftAudio' | 'rightAudio'> | null {
++  const audio = leftAudio ?? rightAudio
++  if (!audio || (leftAudio && rightAudio)) return null
++  const [clip, silent] = leftAudio ? [leftClip, rightClip] : [rightClip, leftClip]
++  if (clip.type !== 'video' || silent.type === 'audio' || silent.type === 'composition') return null
++  if (!isSynchronizedLinkedAudio(clip, audio)) return null
++  const cut = rightClip.from
++  const soundGoesOn = items.some(
++    (item) =>
++      item.type === 'audio' &&
++      item.id !== audio.id &&
++      item.trackId === audio.trackId &&
++      item.from <= cut + 2 &&
++      item.from + item.durationInFrames >= cut - 2,
++  )
++  return soundGoesOn
++    ? null
++    : { leftAudio: leftAudio ?? leftClip, rightAudio: rightAudio ?? rightClip }
++}
++
+ /** FL-1555: a transition between two plain sound clips crossfades them directly. */
+ function getSoundClipTransitionPair(
+   items: TimelineItem[],
+@@ -170,7 +202,14 @@
+ 
+     const pair =
+       getManagedLinkedAudioTransitionPair(items, leftClip, rightClip) ??
+-      getSoundClipTransitionPair(items, leftClip, rightClip)
++      getSoundClipTransitionPair(items, leftClip, rightClip) ??
++      getAudioBesideSilentClip(
++        items,
++        leftClip,
++        rightClip,
++        getLinkedAudioCompanion(items, leftClip),
++        getLinkedAudioCompanion(items, rightClip),
++      )
+     if (!pair) continue
+ 
+     managed.push({

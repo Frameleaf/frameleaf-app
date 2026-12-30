@@ -200,7 +200,11 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2511: an MPEG-TS file is read from zero, no composition or raster producer.
     sourceSha256 === '64ed83c224e3b05c1b4377dbbb85a7c75bf19e86e8d99437911e3d29acae830e' ||
     // FL-2511: exported films are BT.709 in limited range, no composition or raster producer.
-    sourceSha256 === '14ad9bee28f86a745c052f84b55ce29602bc008c8799bbb9cc1e190911e691d1'
+    sourceSha256 === '14ad9bee28f86a745c052f84b55ce29602bc008c8799bbb9cc1e190911e691d1' ||
+    // FL-2511: in the preview a mono clip plays on both sides next to stereo sound, as in the film. The shared input of the sound graph filled the left side only., no composition or raster producer.
+    sourceSha256 === '97488290d735169ad4007cefb55cef16648c14d59c118bef1582b6c6b2c9bf22' ||
+    // FL-2511: in a transition between a clip with sound and one without, the sound fades over the whole transition, in the preview, its meters and the film. It stopped at the cut, halfway through the dissolve., no composition or raster producer.
+    sourceSha256 === '0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c'
   )
     return {
       ...COMPOSITION_SOURCES,
