@@ -831,7 +831,7 @@ describe('bundled worker configuration', () => {
 });
 
 /** A fake render-worker API that records every call and answers like the server. */
-const fakeServer = async (claim, { media = MEDIA, inputBytes = new Map(), heartbeat = () => ({}), verifyMs = 0 } = {}) => {
+const fakeServer = async (claim, { media = MEDIA, inputBytes = new Map(), heartbeat = () => ({}), verifyMs = 0, inputStatus = () => 200 } = {}) => {
   const calls = [];
   const uploads = [];
   const root = `/api/render-workers/operations/${claim.operationId}`;
@@ -863,7 +863,10 @@ const fakeServer = async (claim, { media = MEDIA, inputBytes = new Map(), heartb
         refusal: null,
         ...heartbeat(calls),
       });
-    if (route.startsWith(`${root}/inputs/`)) return response.end(inputBytes.get(route) ?? media);
+    if (route.startsWith(`${root}/inputs/`)) {
+      response.statusCode = inputStatus(calls);
+      return response.end(response.statusCode === 200 ? (inputBytes.get(route) ?? media) : undefined);
+    }
     if (route === `${root}/artifacts/0` && request.method === 'PUT') {
       uploads.push({
         query: new URL(request.url, 'http://x').searchParams,
@@ -1417,6 +1420,69 @@ describe('bundled worker executor', () => {
       assert.match(server.calls.find((call) => call.route.endsWith('/fail')).body.error, /no GPU/);
     } finally {
       await server.close();
+    }
+  });
+
+  const reads = (server) => server.calls.filter((call) => call.route.includes('/inputs/')).length;
+  const beats = (server) => server.calls.filter((call) => call.route.endsWith('/heartbeat')).length;
+  const patient = (server, inputRetryMs, inputWaitMs) => ({
+    heartbeatIntervalMs: 250,
+    client: createWorkerClient({ serverUrl: server.url, sessionToken: 'session-token', inputRetryMs, inputWaitMs }),
+  });
+
+  it('asks again for an original the server is still reading, and keeps its lease meanwhile (FL-2511)', async () => {
+    const claim = claimOf();
+    const server = await fakeServer(claim, { inputStatus: (calls) => (reads({ calls }) <= 2 ? 503 : 200) });
+    try {
+      const result = await run(claim, server, fakeRenderer(), patient(server, 600));
+      assert.equal(result.status, 'completed');
+      assert.equal(reads(server), 3);
+      const last = server.calls.findLastIndex((call) => call.route.includes('/inputs/'));
+      assert.ok(beats({ calls: server.calls.slice(0, last) }) >= 3, 'the lease was renewed while it waited');
+    } finally {
+      await server.close();
+    }
+  });
+
+  for (const [answer, status] of [
+    [{ cancelRequested: true }, 'cancelled'],
+    [{ pauseRequested: true }, 'paused'],
+    [{ leaseExtended: false }, 'lease_lost'],
+  ])
+    it(`stops waiting for an original at once: ${status} (FL-2511)`, async () => {
+      const claim = claimOf();
+      const server = await fakeServer(claim, {
+        inputStatus: () => 503,
+        heartbeat: (calls) => (reads({ calls }) ? answer : {}),
+      });
+      try {
+        const started = Date.now();
+        const result = await run(claim, server, fakeRenderer(), patient(server, 60_000));
+        assert.equal(result.status, status);
+        assert.ok(Date.now() - started < 10_000);
+        assert.equal(reads(server), 1);
+        assert.ok(!server.calls.some((call) => call.route.endsWith('/fail')));
+      } finally {
+        await server.close();
+      }
+    });
+
+  it('does not ask again after any other answer, nor for ever (FL-2511)', async () => {
+    for (const [status, waitMs, asked] of [
+      [404, 60_000, 1],
+      [409, 60_000, 1],
+      [500, 60_000, 1],
+      [503, 0, 1],
+    ]) {
+      const claim = claimOf();
+      const server = await fakeServer(claim, { inputStatus: () => status });
+      try {
+        const result = await run(claim, server, fakeRenderer(), patient(server, 10, waitMs));
+        assert.notEqual(result?.status, 'completed');
+        assert.equal(reads(server), asked, `${status}`);
+      } finally {
+        await server.close();
+      }
     }
   });
 
