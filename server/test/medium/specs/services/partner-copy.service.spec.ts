@@ -2607,9 +2607,9 @@ describe(PartnerCopyService.name, () => {
 
     const wireAssetEvents = (
       sut: PartnerCopyService,
-      eventMock: { mockImplementation: (fn: (event: string, payload: any) => Promise<void>) => unknown },
+      eventMock: { mockImplementation: (fn: (...args: any[]) => Promise<void>) => unknown },
     ) => {
-      eventMock.mockImplementation(async (event: string, payload: any) => {
+      eventMock.mockImplementation(async (event: string, payload?: any) => {
         if (event === 'AssetsChanged') {
           await sut.onAssetsChanged(payload);
         } else if (event === 'AssetChanged') {
