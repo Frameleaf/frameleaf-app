@@ -1219,7 +1219,12 @@
       "path": "patches/0264-served-caption-fonts.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "607dd81de1ba0177ef16b187d5a9954c13e7a2b81f859b0747540283244a5589"
+    },
+    {
+      "path": "patches/0265-caption-font-of-every-clip.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "7ecd6fb34d9a0351f8ba5f39dbc8db0b74ab3cdb4e242ebaa0ca41052f8a2f61"
     }
   ],
-  "sourceSha256": "2987183658b9d771ef9e75de460be72e32ee82f43196277bdf399bc6a9efc06f"
+  "sourceSha256": "4127d5201ef23657a8d2ff26cc1291dbff5ffdb15ee7e2d3d38b3e6e95d3d4d1"
 }

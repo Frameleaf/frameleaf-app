@@ -194,7 +194,9 @@ export function compositionSourcesFor(sourceSha256) {
     // every clip of the range is checked first; only served fonts are offered, no composition or raster producer.
     sourceSha256 === 'b5deaa0a939009e344f8e673132a6db3ac6679a20e0ad4f9e9973ff81590ff50' ||
     // caption styles use served fonts and an older caption says so, no composition or raster producer.
-    sourceSha256 === '2987183658b9d771ef9e75de460be72e32ee82f43196277bdf399bc6a9efc06f'
+    sourceSha256 === '2987183658b9d771ef9e75de460be72e32ee82f43196277bdf399bc6a9efc06f' ||
+    // the caption font note looks at every chosen transcript clip, no composition or raster producer.
+    sourceSha256 === '4127d5201ef23657a8d2ff26cc1291dbff5ffdb15ee7e2d3d38b3e6e95d3d4d1'
   )
     return {
       ...COMPOSITION_SOURCES,

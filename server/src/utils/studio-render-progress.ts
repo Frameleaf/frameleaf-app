@@ -202,7 +202,7 @@ const EXPORT_FAILURE_GUIDANCE = new Map<string, string>([
   ],
   [
     'bundled_stalled',
-    'The export got stuck: nothing moved for an hour, so it was stopped. Export again from Studio. If it gets stuck again, restart the machine-learning container.',
+    'The export got stuck: nothing moved for an hour, so it was stopped. Export again from Studio. If it gets stuck again, restart the render worker.',
   ],
   [
     RenderWorkerRefusalReason.WallClockExceeded,

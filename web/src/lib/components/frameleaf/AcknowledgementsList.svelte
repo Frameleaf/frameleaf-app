@@ -165,6 +165,7 @@
   .ack {
     padding: var(--fl-space-1) var(--fl-space-3) var(--fl-space-3);
     font-size: var(--fl-font-small);
+    overflow-wrap: anywhere;
   }
   h4 {
     margin: var(--fl-space-3) 0 var(--fl-space-2);

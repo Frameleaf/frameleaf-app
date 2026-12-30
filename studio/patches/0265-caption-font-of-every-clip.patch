@@ -1,0 +1,88 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/subtitle-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/subtitle-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/subtitle-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/subtitle-section.tsx
+@@ -155,28 +155,31 @@
+   const totalCues = clips.reduce((sum, clip) => sum + clip.transcriptCaptions.cues.length, 0)
+   const captionsVisible = clips.every((clip) => clip.transcriptCaptions.enabled)
+ 
+-  const styleSample = useMemo<SubtitleSegmentItem>(() => {
+-    const style = firstClip.transcriptCaptions.style ?? {}
+-    return {
+-      id: `${firstClip.id}:transcript-captions-style`,
+-      type: 'subtitle',
+-      trackId: firstClip.trackId,
+-      from: firstClip.from,
+-      durationInFrames: firstClip.durationInFrames,
+-      label: i18n.t('editor.subtitleSection.transcript'),
+-      mediaId: firstClip.mediaId,
+-      source: {
+-        type: 'transcript',
+-        mediaId: firstClip.transcriptCaptions.mediaId,
+-        clipId: firstClip.id,
+-      },
+-      cues: [],
+-      color: style.color ?? '#ffffff',
+-      ...style,
+-    }
+-  }, [firstClip])
+-
+-  const styleItems = useMemo(() => [styleSample], [styleSample])
++  // Frameleaf (FL-2511): one per clip, so that a font nobody serves is found in any of them.
++  const styleItems = useMemo(
++    () =>
++      clips.map((clip): SubtitleSegmentItem => {
++        const style = clip.transcriptCaptions.style ?? {}
++        return {
++          id: `${clip.id}:transcript-captions-style`,
++          type: 'subtitle',
++          trackId: clip.trackId,
++          from: clip.from,
++          durationInFrames: clip.durationInFrames,
++          label: i18n.t('editor.subtitleSection.transcript'),
++          mediaId: clip.mediaId,
++          source: {
++            type: 'transcript',
++            mediaId: clip.transcriptCaptions.mediaId,
++            clipId: clip.id,
++          },
++          cues: [],
++          color: style.color ?? '#ffffff',
++          ...style,
++        }
++      }),
++    [clips],
++  )
+ 
+   const applyStylePatch = useCallback(
+     (patch: Partial<SubtitleSegmentItem | TextItem>) => {
+diff --git a/src/test/word-captions-render.test.tsx b/src/test/word-captions-render.test.tsx
+--- a/src/test/word-captions-render.test.tsx
++++ b/src/test/word-captions-render.test.tsx
+@@ -310,6 +310,27 @@
+ })
+ 
+ describe('FL-640 Caption style card', () => {
++  it('names a caption font nobody serves on any chosen clip, not only the first (FL-2511)', () => {
++    const clip = (id: string, fontFamily: string) =>
++      makeTimelineVideoItem({
++        id,
++        durationInFrames: 90,
++        mediaId: id,
++        transcriptCaptions: {
++          type: 'transcript',
++          mediaId: id,
++          enabled: true,
++          cues: [{ id: 'c', startSeconds: 0, endSeconds: 1, text: 'Hello' }],
++          style: { fontFamily },
++          createdAt: 0,
++          updatedAt: 0,
++        } as VideoItem['transcriptCaptions'],
++      })
++    const items = [clip('a', 'Inter'), clip('b', 'Manrope')]
++    const ui = render(<SubtitleSection items={items} canvas={{ width: 1920, height: 1080 }} />)
++    expect(ui.getByText(/Manrope.*not on your server/)).toBeTruthy()
++  })
++
+   it('stores the chosen look and writes its size and position as the caption style', () => {
+     const video = makeTimelineVideoItem({ id: 'video-1', durationInFrames: 90, mediaId: 'media-1' })
+     useItemsStore
