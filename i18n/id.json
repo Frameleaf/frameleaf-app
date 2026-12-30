@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Tindakan tersebut tidak dapat dibatalkan. Periksa Sampah Anda untuk melihat apa yang masih tersisa di sana.",
   "frameleaf_boards_trashed": "{count, plural, one {# item dipindahkan ke Sampah} other {# item dipindahkan ke Sampah}}",
   "frameleaf_boards_trashed_one": "“{name}” dipindahkan ke Sampah",
+  "frameleaf_boards_undo_out_of_order": "Item sudah kembali ke {name}, tetapi tidak semuanya di tempat semula.",
   "frameleaf_boards_upload": "Unggah file",
   "frameleaf_boards_video_length": "Durasi video (detik)",
   "frameleaf_boards_videos": "Video",

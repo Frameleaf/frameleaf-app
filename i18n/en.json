@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "That could not be undone. Look in your Trash for anything still there.",
   "frameleaf_boards_trashed": "{count, plural, one {# item moved to Trash} other {# items moved to Trash}}",
   "frameleaf_boards_trashed_one": "“{name}” moved to Trash",
+  "frameleaf_boards_undo_out_of_order": "The items are back in {name}, but not all in the place they had before.",
   "frameleaf_boards_upload": "Upload files",
   "frameleaf_boards_video_length": "Video length (seconds)",
   "frameleaf_boards_videos": "Videos",

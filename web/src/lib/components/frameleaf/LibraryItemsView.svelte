@@ -870,7 +870,9 @@
     try {
       const restore = await places?.beforeAdding();
       await organizeLibraryItems(items, keys, authManager.user.id, { albumId }, authManager.captureSession());
-      await restore?.(keys);
+      if ((await restore?.(keys)) === false) {
+        toastManager.primary($t('frameleaf_boards_undo_out_of_order', { values: { name } }));
+      }
     } catch {
       toastManager.danger($t('frameleaf_boards_albums_all_failed', { values: { failed: name } }));
     }

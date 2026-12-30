@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "操作を元に戻せませんでした。ゴミ箱に残っている項目がないか確認してください。",
   "frameleaf_boards_trashed": "{count, plural, one {# 件の項目をゴミ箱に移動しました} other {# 件の項目をゴミ箱に移動しました}}",
   "frameleaf_boards_trashed_one": "「{name}」をゴミ箱に移動しました",
+  "frameleaf_boards_undo_out_of_order": "項目は{name}に戻りましたが、一部は元の位置ではありません。",
   "frameleaf_boards_upload": "ファイルをアップロード",
   "frameleaf_boards_video_length": "動画の長さ（秒）",
   "frameleaf_boards_videos": "動画",

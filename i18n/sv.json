@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Det gick inte att ångra. Titta i papperskorgen efter det som fortfarande finns där.",
   "frameleaf_boards_trashed": "{count, plural, one {# objekt flyttat till papperskorgen} other {# objekt flyttade till papperskorgen}}",
   "frameleaf_boards_trashed_one": "”{name}” flyttades till papperskorgen",
+  "frameleaf_boards_undo_out_of_order": "Objekten är tillbaka i {name}, men inte alla på sin tidigare plats.",
   "frameleaf_boards_upload": "Ladda upp filer",
   "frameleaf_boards_video_length": "Videolängd (sekunder)",
   "frameleaf_boards_videos": "Videor",

@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Dit kon niet ongedaan worden gemaakt. Kijk in je prullenbak wat er nog staat.",
   "frameleaf_boards_trashed": "{count, plural, one {# item naar de prullenbak verplaatst} other {# items naar de prullenbak verplaatst}}",
   "frameleaf_boards_trashed_one": "‘{name}’ naar de prullenbak verplaatst",
+  "frameleaf_boards_undo_out_of_order": "De items staan weer in {name}, maar niet allemaal op hun vorige plek.",
   "frameleaf_boards_upload": "Bestanden uploaden",
   "frameleaf_boards_video_length": "Videolengte (seconden)",
   "frameleaf_boards_videos": "Video's",

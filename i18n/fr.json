@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Impossible d’annuler. Regardez dans votre corbeille ce qui s’y trouve encore.",
   "frameleaf_boards_trashed": "{count, plural, one {# élément mis à la corbeille} other {# éléments mis à la corbeille}}",
   "frameleaf_boards_trashed_one": "« {name} » mis à la corbeille",
+  "frameleaf_boards_undo_out_of_order": "Les éléments sont de retour dans {name}, mais pas tous à la place qu’ils occupaient avant.",
   "frameleaf_boards_upload": "Envoyer des fichiers",
   "frameleaf_boards_video_length": "Durée de la vidéo (secondes)",
   "frameleaf_boards_videos": "Vidéos",

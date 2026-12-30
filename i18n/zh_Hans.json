@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "此操作无法撤销。请前往回收站查看是否仍有残留项目。",
   "frameleaf_boards_trashed": "{count, plural, one {已将 # 项移至回收站} other {已将 # 项移至回收站}}",
   "frameleaf_boards_trashed_one": "已将“{name}”移至回收站",
+  "frameleaf_boards_undo_out_of_order": "项目已放回 {name}，但并非全部位于原来的位置。",
   "frameleaf_boards_upload": "上传文件",
   "frameleaf_boards_video_length": "视频时长（秒）",
   "frameleaf_boards_videos": "视频",

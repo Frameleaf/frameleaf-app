@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "Bu işlem geri alınamadı. Hâlâ orada kalan bir şey olup olmadığını görmek için Çöp Kutusu'na bakın.",
   "frameleaf_boards_trashed": "{count, plural, one {# öğe Çöp Kutusu'na taşındı} other {# öğe Çöp Kutusu'na taşındı}}",
   "frameleaf_boards_trashed_one": "“{name}” Çöp Kutusu'na taşındı",
+  "frameleaf_boards_undo_out_of_order": "Öğeler yeniden {name} içinde, ancak hepsi eski yerinde değil.",
   "frameleaf_boards_upload": "Dosya yükle",
   "frameleaf_boards_video_length": "Video uzunluğu (saniye)",
   "frameleaf_boards_videos": "Videolar",

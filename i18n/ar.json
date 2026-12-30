@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "تعذّر التراجع عن ذلك. تحقّق من سلة المهملات لأي عناصر لا تزال فيها.",
   "frameleaf_boards_trashed": "{count, plural, zero {تم نقل # عنصر إلى سلة المهملات} one {تم نقل عنصر واحد إلى سلة المهملات} two {تم نقل عنصرين إلى سلة المهملات} few {تم نقل # عناصر إلى سلة المهملات} many {تم نقل # عنصرًا إلى سلة المهملات} other {تم نقل # عنصر إلى سلة المهملات}}",
   "frameleaf_boards_trashed_one": "تم نقل «{name}» إلى سلة المهملات",
+  "frameleaf_boards_undo_out_of_order": "عادت العناصر إلى {name}، لكن ليست كلها في مكانها السابق.",
   "frameleaf_boards_upload": "رفع الملفات",
   "frameleaf_boards_video_length": "مدة الفيديو (بالثواني)",
   "frameleaf_boards_videos": "مقاطع الفيديو",

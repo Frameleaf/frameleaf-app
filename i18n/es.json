@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "No se pudo deshacer. Busca en la papelera lo que siga allí.",
   "frameleaf_boards_trashed": "{count, plural, one {# elemento movido a la papelera} other {# elementos movidos a la papelera}}",
   "frameleaf_boards_trashed_one": "«{name}» se movió a la papelera",
+  "frameleaf_boards_undo_out_of_order": "Los elementos vuelven a estar en {name}, pero no todos en el lugar que tenían antes.",
   "frameleaf_boards_upload": "Subir archivos",
   "frameleaf_boards_video_length": "Duración del vídeo (segundos)",
   "frameleaf_boards_videos": "Vídeos",

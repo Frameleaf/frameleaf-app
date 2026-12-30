@@ -5479,6 +5479,7 @@
   "frameleaf_boards_trash_undo_failed": "ไม่สามารถย้อนกลับการดำเนินการดังกล่าวได้ ลองตรวจสอบในถังขยะว่ามีรายการใดหลงเหลืออยู่หรือไม่",
   "frameleaf_boards_trashed": "{count, plural, other {ย้าย # รายการไปยังถังขยะแล้ว}}",
   "frameleaf_boards_trashed_one": "ย้าย “{name}” ไปยังถังขยะแล้ว",
+  "frameleaf_boards_undo_out_of_order": "รายการกลับมาอยู่ใน {name} แล้ว แต่ไม่ได้อยู่ในตำแหน่งเดิมทั้งหมด",
   "frameleaf_boards_upload": "อัปโหลดไฟล์",
   "frameleaf_boards_video_length": "ความยาววิดีโอ (วินาที)",
   "frameleaf_boards_videos": "วิดีโอ",
