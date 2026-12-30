@@ -1194,7 +1194,12 @@
       "path": "patches/0259-protocol-delete.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "aae4ff80e4ba1a96e06d58c08ea48d641d2a7afb814b7e88c2a62a2dfb7f00c9"
+    },
+    {
+      "path": "patches/0260-hdr-frame-preload.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "a7513544a68d445f35450b7885f390ec3328c7e842d2479090cbd21ee09f1eb9"
     }
   ],
-  "sourceSha256": "7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4"
+  "sourceSha256": "fbbd7ac875241260406f25fcd889f44474c9c961a4cb1d2bf9e13e653f54eb22"
 }

@@ -453,7 +453,10 @@ export function validateBaseRaster(capture, envelope, binding) {
             '1af12f24f6479d14979bfa838a3601b3b753dfee2dff6a0f401ea171d6f887ac' ||
           // clip.delete of the published protocol keeps its rule; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4')),
+            '7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4' ||
+          // an HDR frame opens its media first, as every other export does; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            'fbbd7ac875241260406f25fcd889f44474c9c961a4cb1d2bf9e13e653f54eb22')),
     'SOURCE_BROWSER',
   )
   check(
