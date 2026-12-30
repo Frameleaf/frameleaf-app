@@ -38,7 +38,10 @@ const measurementOf = (value: unknown): StudioRenderMeasurement | undefined => {
     : undefined;
 };
 
-/** A claim attempt owns its measurements; duplicates cannot refresh the last meaningful progress. */
+/**
+ * A claim attempt owns its measurements; duplicates cannot refresh the last meaningful progress. The total may
+ * grow: an HDR10 film that can't take its brightness values in place is drawn a second time.
+ */
 export const advanceStudioRenderProgress = (
   previous: unknown,
   attempt: number,
@@ -57,7 +60,7 @@ export const advanceStudioRenderProgress = (
     (STAGES.indexOf(report.stage) < STAGES.indexOf(prior.stage) ||
       now < prior.lastProgressAt ||
       (sameCursor &&
-        (processed < prior.processed || (total !== null && prior.total !== null && total !== prior.total))) ||
+        (processed < prior.processed || (total !== null && prior.total !== null && total < prior.total))) ||
       (prior.stage === report.stage && prior.unit === 'frames' && unit !== 'frames'))
   )
     return null;

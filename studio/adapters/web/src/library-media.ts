@@ -13,7 +13,6 @@
  * Offline originals are never registered as a source, so the engine treats them as missing media
  * rather than cutting with something that will not render.
  */
-import type { Input } from 'mediabunny'
 import type { MediaMetadata } from '@/types/storage'
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import {
@@ -103,22 +102,6 @@ export const initialMediaRecord = (asset: StudioAssetRef, now: number): MediaMet
   updatedAt: now,
 })
 
-/**
- * How long a file plays. `computeDuration` is the time its last track ends, and a camcorder's MPEG-TS starts
- * at about 1.4 s, so its clip was that much too long (FL-2511). The start comes off exactly where the server
- * moves the file to zero (`readableVideo` in the render worker): anything else plays gap and all.
- */
-export async function clipLength(
-  input: Input,
-  { MPEG_TS, MATROSKA, WEBM }: Pick<typeof import('mediabunny'), 'MPEG_TS' | 'MATROSKA' | 'WEBM'>,
-): Promise<number> {
-  const end = await input.computeDuration()
-  const format = await input.getFormat()
-  const video = await input.getPrimaryVideoTrack()
-  const moved = format === MPEG_TS ? !!video : (format === MATROSKA || format === WEBM) && video?.codec === 'avc'
-  return moved ? end - Math.max(0, await input.getFirstTimestamp()) : end
-}
-
 export interface ProbedMedia {
   width: number
   height: number
@@ -134,9 +117,9 @@ export interface ProbedMedia {
  * move every cut.
  */
 export async function probeVideo(url: string, signal: AbortSignal): Promise<ProbedMedia | null> {
-  const mb = await import('mediabunny')
+  const { Input, UrlSource, ALL_FORMATS } = await import('mediabunny')
   if (signal.aborted) return null
-  const input = new mb.Input({ source: new mb.UrlSource(url), formats: mb.ALL_FORMATS })
+  const input = new Input({ source: new UrlSource(url), formats: ALL_FORMATS })
   const abort = () => input.dispose()
   signal.addEventListener('abort', abort, { once: true })
   try {
@@ -148,7 +131,7 @@ export async function probeVideo(url: string, signal: AbortSignal): Promise<Prob
       width: video.displayWidth,
       height: video.displayHeight,
       fps: snapFrameRate(stats.averagePacketRate),
-      duration: await clipLength(input, mb),
+      duration: await input.computeDuration(),
       codec: (await video.getCodecParameterString()) ?? video.codec ?? 'unknown',
       audioCodec: audio ? ((await audio.getCodecParameterString()) ?? audio.codec ?? undefined) : undefined,
     }
@@ -194,13 +177,13 @@ export async function probeProjectImport(
       return {}
     }
   }
-  const mb = await import('mediabunny')
+  const { Input, UrlSource, ALL_FORMATS } = await import('mediabunny')
   if (signal.aborted) return {}
-  const input = new mb.Input({ source: new mb.UrlSource(item.url), formats: mb.ALL_FORMATS })
+  const input = new Input({ source: new UrlSource(item.url), formats: ALL_FORMATS })
   const abort = () => input.dispose()
   signal.addEventListener('abort', abort, { once: true })
   try {
-    const duration = await clipLength(input, mb)
+    const duration = await input.computeDuration()
     const audio = await input.getPrimaryAudioTrack()
     const audioCodec = audio ? ((await audio.getCodecParameterString()) ?? audio.codec ?? undefined) : undefined
     const video = item.kind === 'video' ? await input.getPrimaryVideoTrack() : null

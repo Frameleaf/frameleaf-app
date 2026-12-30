@@ -4,7 +4,7 @@ import { createMedia, getMedia } from '@/infrastructure/storage'
 import { setWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import type { StudioProjectImportRef, StudioProjectImportUpload } from '@frameleaf/host/host-contract'
 import { importedSourceId, watchLocalImports } from '../src/project-imports'
-import { clipLength, createLibraryMediaSeeder, probeProjectImport, projectImportRecord } from '../src/library-media'
+import { createLibraryMediaSeeder, probeProjectImport, projectImportRecord } from '../src/library-media'
 import { VirtualWorkspace } from '../src/virtual-workspace'
 
 // Folder handles for imported files live in IndexedDB, which jsdom does not have; none are used here.
@@ -67,45 +67,16 @@ describe('project imports in the editor (FL-103 / FL-105)', () => {
     vi.doMock('mediabunny', () => ({
       Input: class {
         computeDuration = async () => 7
-        getFormat = async () => 'webm'
         getPrimaryAudioTrack = async () => track
         getPrimaryVideoTrack = async () => null
         dispose = () => {}
       },
       UrlSource: class {},
       ALL_FORMATS: [],
-      MPEG_TS: 'ts',
-      MATROSKA: 'mkv',
-      WEBM: 'webm',
     }))
     const kept = { ...keptRef({ id: TAKE, fileName: 'voiceover.webm', file: new Blob(['x']) }), kind: 'video' as const, mimeType: 'video/webm' }
     expect(await probeProjectImport(kept, new AbortController().signal)).toMatchObject({ mimeType: 'audio/webm', duration: 7 })
     vi.doUnmock('mediabunny')
-  })
-
-  it('FL-2511 measures a clip from its first picture or sound where the export does', async () => {
-    const formats = { MPEG_TS: {}, MATROSKA: {}, WEBM: {}, MP4: {} }
-    const length = async (format: keyof typeof formats, codec: string | null, first: number) =>
-      clipLength(
-        {
-          getFormat: async () => formats[format],
-          getPrimaryVideoTrack: async () => (codec ? { codec } : null),
-          getFirstTimestamp: async () => first,
-          computeDuration: async () => 5.5,
-        } as never,
-        formats as never,
-      )
-    // A camcorder file is moved to zero by the export's worker.
-    expect(await length('MPEG_TS', 'avc', 1.5)).toBe(4)
-    expect(await length('MPEG_TS', 'hevc', 1.5)).toBe(4)
-    expect(await length('MATROSKA', 'avc', 1.5)).toBe(4)
-    // These play as they are, gap and all: a shorter length would cut their end off.
-    expect(await length('MP4', 'avc', 1.5)).toBe(5.5)
-    expect(await length('WEBM', 'vp9', 1.5)).toBe(5.5)
-    expect(await length('MATROSKA', null, 1.5)).toBe(5.5)
-    // Sound that begins just before zero adds nothing.
-    expect(await length('MATROSKA', 'avc', -0.02)).toBe(5.5)
-    expect(await length('MP4', 'avc', -0.02)).toBe(5.5)
   })
 
   it('sends each new source once, skips what the host gave, and reports a refusal once', async () => {
