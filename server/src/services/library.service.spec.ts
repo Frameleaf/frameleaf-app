@@ -362,7 +362,6 @@ function runLibraryServiceSpecs() {
         expect(mocks.asset.findStaleOnDemandPreviews).toHaveBeenCalledWith({
           cutoff: expect.any(Date),
           limit: 200,
-          onlyOther: expect.any(Boolean),
         });
         const cutoff = mocks.asset.findStaleOnDemandPreviews.mock.calls[0][0].cutoff as Date;
         const ageDays = (Date.now() - cutoff.getTime()) / 86_400_000;
