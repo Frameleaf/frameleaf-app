@@ -65,7 +65,14 @@ describe(MediaHealthService.name, () => {
   };
   let recoveryRoots: Array<{ label: string; path: string }>;
   let foundFileRepository: Record<
-    'getByPaths' | 'remember' | 'getByDigests' | 'isPutBackUndone' | 'upsert' | 'transaction',
+    | 'getByPaths'
+    | 'remember'
+    | 'getByDigests'
+    | 'isPutBackUndone'
+    | 'getBackForAsset'
+    | 'clearPutBackUndone'
+    | 'upsert'
+    | 'transaction',
     ReturnType<typeof vi.fn>
   >;
   let fileTrashRepository: Record<'findByChecksum' | 'untrash', ReturnType<typeof vi.fn>>;
@@ -159,6 +166,8 @@ describe(MediaHealthService.name, () => {
       remember: vi.fn().mockResolvedValue(undefined),
       getByDigests: vi.fn().mockResolvedValue([]),
       isPutBackUndone: vi.fn().mockResolvedValue(false),
+      getBackForAsset: vi.fn().mockResolvedValue(undefined),
+      clearPutBackUndone: vi.fn().mockResolvedValue(undefined),
       upsert: vi.fn().mockResolvedValue(undefined),
       transaction: vi.fn((run: (trx: unknown) => Promise<unknown>) => run('trx')),
     };

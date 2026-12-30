@@ -91,6 +91,7 @@ const setup = () => {
     careSettings: vi.fn().mockResolvedValue({ putBackFoundFiles: true, clearGonePreviews: true }),
     settledUntrackedFile: vi.fn().mockResolvedValue({ key: '1:2:10', size: 10, mtime }),
     placeUntrackedFile: vi.fn().mockResolvedValue({ outcome: 'added', assetId: 'new-asset' }),
+    addUntrackedFile: vi.fn().mockResolvedValue({ outcome: 'added', assetId: 'new-asset' }),
   };
   const crypto = { hashFileDigests: vi.fn().mockResolvedValue({ sha1, sha256, sizeInBytes: 10 }) };
   const storage = {
@@ -1678,18 +1679,18 @@ describe(FoundFilesService.name, () => {
     describe('addToLibrary (FL-2466)', () => {
       it('adds one Left Alone file directly to the library, skipping matching', async () => {
         const { sut, found, mediaHealth, integrity } = setup();
-        const row = { ...listed(), outcome: 'left' as const, assetId: null, previousPath: null };
-        found.get.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, outcome: 'added', assetId: 'new-asset' });
-        mediaHealth.addUntrackedFile = vi.fn().mockResolvedValue({ outcome: 'added', assetId: 'new-asset' });
+        found.get
+          .mockResolvedValueOnce(listed({ outcome: 'left', assetId: null, previousPath: null }))
+          .mockResolvedValueOnce(listed({ outcome: 'added', assetId: 'new-asset', previousPath: null }));
+        mediaHealth.addUntrackedFile.mockResolvedValue({ outcome: 'added', assetId: 'new-asset' });
 
         const result = await sut.addToLibrary(auth, ID);
 
-        expect(mediaHealth.addUntrackedFile).toHaveBeenCalledWith(
-          expect.objectContaining({ id: OWNER.id }),
-          photo,
-          mtime,
-          { sha1, sha256, sizeInBytes: 10 },
-        );
+        expect(mediaHealth.addUntrackedFile).toHaveBeenCalledWith(expect.objectContaining({ id: USER }), photo, mtime, {
+          sha1,
+          sha256,
+          sizeInBytes: 10,
+        });
         expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
         expect(found.upsert).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -1711,8 +1712,8 @@ describe(FoundFilesService.name, () => {
         ['over-limit', 'This account does not have enough storage for this file'],
       ] as const)('refuses addToLibrary when addUntrackedFile returns %s', async (outcome, message) => {
         const { sut, found, mediaHealth } = setup();
-        found.get.mockResolvedValue({ ...listed(), outcome: 'left', assetId: null, previousPath: null });
-        mediaHealth.addUntrackedFile = vi.fn().mockResolvedValue({ outcome });
+        found.get.mockResolvedValue(listed({ outcome: 'left', assetId: null, previousPath: null }));
+        mediaHealth.addUntrackedFile.mockResolvedValue({ outcome });
 
         await expect(sut.addToLibrary(auth, ID)).rejects.toThrow(message);
         expect(found.upsert).not.toHaveBeenCalled();
@@ -1720,7 +1721,7 @@ describe(FoundFilesService.name, () => {
 
       it('refuses addToLibrary when the file is already tracked on disk', async () => {
         const { sut, found, integrity } = setup();
-        found.get.mockResolvedValue({ ...listed(), outcome: 'left', assetId: null, previousPath: null });
+        found.get.mockResolvedValue(listed({ outcome: 'left', assetId: null, previousPath: null }));
         integrity.getTrackedPaths.mockResolvedValue([{ path: photo }]);
 
         await expect(sut.addToLibrary(auth, ID)).rejects.toThrow('This file is already a photo in the library');
@@ -1730,13 +1731,15 @@ describe(FoundFilesService.name, () => {
     describe('account being deleted (FL-2466 / FL-2463)', () => {
       it('skips an unmatched file in the folder of an account being deleted instead of recording it as nobody’s', async () => {
         const { sut, user, found, mediaHealth } = setup();
-        user.getList.mockResolvedValue([{ ...OWNER, deletedAt: new Date() }]);
+        user.getList.mockResolvedValue([
+          { id: USER, storageLabel: 'taylor', quotaSizeInBytes: null, quotaUsageInBytes: 0, deletedAt: new Date() },
+        ]);
         const placed: string[] = [];
 
         await sut.onUntrackedFound({ paths: [photo], placed });
 
         expect(mediaHealth.placeUntrackedFile).not.toHaveBeenCalled();
-        expect(found.upsertSorted).not.toHaveBeenCalled();
+        expect(found.upsert).not.toHaveBeenCalled();
         expect(placed).toEqual([]);
       });
     });
