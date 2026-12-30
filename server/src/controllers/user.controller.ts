@@ -43,6 +43,7 @@ import {
   UnseenCountResponseDto,
   UserAdminResponseDto,
   UserChildPasswordDto,
+  UserChildResponseDto,
   UserMeResponseDto,
   UserResponseDto,
   UserSearchDto,
@@ -121,6 +122,17 @@ export class UserController {
   @Authenticated({ permission: Permission.UserUpdate })
   updateMyUserV3(@Auth() auth: AuthDto, @Body() body: UserUpdateMeDto): Promise<UserAdminResponseDto> {
     return this.userService.updateMe(auth, body);
+  }
+
+  @Get('me/children')
+  @Authenticated({ permission: Permission.UserRead })
+  @Endpoint({
+    summary: 'List my children',
+    description: 'Retrieve the child accounts for which the signed-in user is a guardian.',
+    history: new HistoryBuilder().added('v3.5.0'),
+  })
+  getMyChildren(@Auth() auth: AuthDto): Promise<UserChildResponseDto[]> {
+    return this.userService.getMyChildren(auth);
   }
 
   @Get('me/unseen-count')
@@ -386,6 +398,34 @@ export class UserController {
   })
   getUser(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<UserResponseDto> {
     return this.userService.get(auth, params.id);
+  }
+
+  @Get(':id/child-preferences')
+  @Authenticated({ permission: Permission.UserPreferenceRead })
+  @Endpoint({
+    summary: "Get a child's preferences",
+    description:
+      "Retrieve a child account's preferences for one of their guardians. Refused (403) for anyone who is not one of the child's guardians.",
+    history: new HistoryBuilder().added('v3.5.0'),
+  })
+  getChildPreferences(@Auth() auth: AuthDto, @Param() params: UUIDParamDto): Promise<UserPreferencesResponseDto> {
+    return this.userService.getChildPreferences(auth, params.id);
+  }
+
+  @Put(':id/child-preferences')
+  @Authenticated({ permission: Permission.UserPreferenceUpdate })
+  @Endpoint({
+    summary: "Update a child's preferences",
+    description:
+      "Update a child account's preferences as one of their guardians. Refused (403) for anyone who is not one of the child's guardians.",
+    history: new HistoryBuilder().added('v3.5.0'),
+  })
+  updateChildPreferences(
+    @Auth() auth: AuthDto,
+    @Param() params: UUIDParamDto,
+    @Body() body: UserPreferencesUpdateDto,
+  ): Promise<UserPreferencesResponseDto> {
+    return this.userService.updateChildPreferences(auth, params.id, body);
   }
 
   @Put(':id/child-password')

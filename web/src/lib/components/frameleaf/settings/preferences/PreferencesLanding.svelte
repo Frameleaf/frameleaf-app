@@ -7,12 +7,15 @@
   import KitPage from '$lib/components/frameleaf/settings/kit/KitPage.svelte';
   import Links, { type LinkRow } from '$lib/components/frameleaf/settings/kit/Links.svelte';
   import Section from '$lib/components/frameleaf/settings/kit/Section.svelte';
+  import { isChildAccount } from '$lib/frameleaf/child-account';
   import { look } from '$lib/frameleaf/look.svelte';
   import { commandCenterUrl, type SettingsHostSection } from '$lib/frameleaf/settings-areas';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { getByteUnitString } from '$lib/utils/byte-units';
+  import { getMyChildren, type UserChildResponseDto } from '@frameleaf/sdk';
   import {
+    mdiAccountChildOutline,
     mdiAccountCircleOutline,
     mdiChartBoxOutline,
     mdiCloudCheckOutline,
@@ -25,13 +28,28 @@
     mdiShieldLockOutline,
     mdiThemeLightDark,
   } from '@mdi/js';
+  import { onMount } from 'svelte';
   import { t } from '$lib/frameleaf/american';
   import { locale } from 'svelte-i18n';
 
   let { sections }: { sections: SettingsHostSection[] } = $props();
 
   /** The pages about the account itself; the rest are everyday choices. */
-  const ACCOUNT = new Set(['frameleaf-account', 'user-usage-info', 'user-purchase-settings']);
+  const ACCOUNT = new Set(['frameleaf-account', 'children', 'user-usage-info', 'user-purchase-settings']);
+
+  let myChildren = $state<UserChildResponseDto[]>([]);
+  onMount(() => {
+    if (isChildAccount()) {
+      return;
+    }
+    void getMyChildren()
+      .then((list) => {
+        if (Array.isArray(list)) {
+          myChildren = list;
+        }
+      })
+      .catch(() => {});
+  });
 
   const user = $derived(authManager.user);
   const size = (bytes: number) => getByteUnitString(bytes, $locale ?? undefined);
@@ -43,6 +61,9 @@
         return user.email
           ? $t('frameleaf_prefs_landing_profile', { values: { name: user.name, email: user.email } })
           : user.name;
+      }
+      case 'children': {
+        return myChildren.map((child) => child.name).join(', ') || section.subtitle;
       }
       case 'user-usage-info': {
         const used = size(user.quotaUsageInBytes ?? 0);
@@ -78,12 +99,14 @@
     'shared-link-defaults': mdiLinkVariant,
     'cloud-processing': mdiHomeOutline,
     'frameleaf-account': mdiCloudCheckOutline,
+    children: mdiAccountChildOutline,
     'user-usage-info': mdiChartBoxOutline,
     'user-purchase-settings': mdiHeartOutline,
   };
   const rows = (account: boolean) =>
     sections
       .filter((section) => ACCOUNT.has(section.key) === account)
+      .filter((section) => section.key !== 'children' || myChildren.length > 0)
       .map((section): LinkRow => ({
         icon: ICONS[section.key] ?? section.icon,
         title: section.title,
