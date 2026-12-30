@@ -80,6 +80,8 @@ export async function withMlPreview<T>(
         await deps.mediaRepository.transcode(plainPath, framePath, {
           inputOptions: [],
           outputOptions: ['-frames:v 1', '-q:v 2', '-f image2'],
+          twoPass: false,
+          progress: { percentInterval: 0, frameCount: 1 },
         });
         await deps.mediaRepository.generateThumbnail(framePath, options, previewPath, signal);
       });
