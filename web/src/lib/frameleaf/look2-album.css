@@ -199,22 +199,21 @@
     order: 1;
   }
 }
-@container fl-timeline (max-width: 960px) {
+@container fl-timeline (max-width: 1200px) {
   .fl2-bar-title:has(.fl2-album-row) .fl2-bar-count {
     display: none;
   }
 }
-/* Too narrow for the name and the tools together: the name has the first line, as on a phone. */
-@container fl-timeline (max-width: 800px) {
-  .fl2-library-row:has(.fl2-album-row) {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-  .fl2-library-row > .fl2-bar-title:has(.fl2-album-row) {
+/* Too narrow for the name and the tools together (album-row.ts measures): the name has the first line. */
+.fl2-library-row.has-own-line {
+  flex-wrap: wrap;
+  row-gap: 0;
+
+  > .fl2-bar-title {
     flex: 1 0 100%;
     max-width: 100%;
   }
-  .fl2-library-row:has(.fl2-album-row) .fl2-layouts {
+  .fl2-layouts {
     margin-inline: calc(-1 * var(--fl-space-2)) auto;
     border: 0;
   }

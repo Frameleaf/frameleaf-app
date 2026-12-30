@@ -87,6 +87,15 @@
   button[aria-checked='true'] {
     color: var(--fl-accent);
   }
+  /* As tall as the buttons beside it, which tokens.css gives this height. */
+  a {
+    min-height: var(--fl-control-height);
+  }
+  @media (pointer: coarse) {
+    a {
+      min-height: 48px;
+    }
+  }
   .tick {
     flex: none;
     margin-inline-start: auto;

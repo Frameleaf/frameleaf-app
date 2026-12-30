@@ -55,6 +55,7 @@
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { albumDetailsHidden, albumDetailsInAdvanced } from '$lib/stores/preferences.store';
   import Portal from '$lib/elements/Portal.svelte';
+  import { ownLineWhenNarrow } from '$lib/frameleaf/album-row';
   import type { LibraryHead } from '$lib/frameleaf/library-head';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { Route } from '$lib/route';
@@ -1439,7 +1440,7 @@
 {/snippet}
 
 {#snippet oneRow()}
-  <div class="fl2-album-row">
+  <div class="fl2-album-row" use:ownLineWhenNarrow={head?.bar}>
     <!-- The name in full where the row has to shorten it. -->
     <div class="fl2-album-name" title={name}>{@render titleField()}</div>
     {#if detailsHidden && datesToCheck > 0 && onFixDates}

@@ -1341,6 +1341,8 @@
   const TABS_IN_TOOLBAR = 960;
   const GROUPING_IN_TOOLBAR = 1180;
   const LOOK2_GROUPING_IN_ROW = 960;
+  /** With a page's own name and buttons in the row (an album's), Years, Months, Days and All wait in View for longer. */
+  const OWN_HEAD_GROUPING_IN_ROW = 1200;
   const ADVANCED_OPENED_KEY = 'frameleaf-advanced-opened';
   let mainWidth = $state(0);
   const tabsInToolbar = $derived(mainWidth >= TABS_IN_TOOLBAR);
@@ -2010,7 +2012,9 @@
     session.patchView({ view: 'grid' });
     showLibraryLayout(session, choice);
   };
-  const groupingInRow = $derived(!everyday && mainWidth >= LOOK2_GROUPING_IN_ROW);
+  const groupingInRow = $derived(
+    !everyday && mainWidth >= (ownHead ? OWN_HEAD_GROUPING_IN_ROW : LOOK2_GROUPING_IN_ROW),
+  );
 
   /** The tile that holds keyboard focus, if any. The scroll anchor is not a focus. */
   const focusedTileAsset = () => {
