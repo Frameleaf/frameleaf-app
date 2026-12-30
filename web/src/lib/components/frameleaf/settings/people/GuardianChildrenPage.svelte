@@ -76,7 +76,7 @@
   });
 
   const requestedChildForbidden = $derived(
-    Boolean(children && requestedChildId && !children.some((item) => item.id === requestedChildId)),
+    Boolean(children && requestedChildId && children.every((item) => item.id !== requestedChildId)),
   );
 
   // ---- Selected child's preferences ----
@@ -167,11 +167,11 @@
   {:else if requestedChildForbidden}
     <Notice tone="warn" title={$t('frameleaf_children_forbidden_title')}>
       {$t('frameleaf_children_forbidden_body')}
-      {#if children.length > 0}
-        {#snippet action()}
+      {#snippet action()}
+        {#if children.length > 0}
           <Button onclick={() => void goto(childUrl())}>{$t('frameleaf_children_all')}</Button>
-        {/snippet}
-      {/if}
+        {/if}
+      {/snippet}
     </Notice>
   {:else if children.length === 0}
     <Notice title={$t('frameleaf_children_empty_title')}>
@@ -352,7 +352,7 @@
   }
 
   .child-meta strong {
-    font-size: var(--fl-font-body);
+    font-size: var(--fl-font-callout);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
