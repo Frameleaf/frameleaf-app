@@ -159,8 +159,10 @@ const lightMessage = ({ maxCll, maxFall }) => {
 
 /**
  * Put the measured light where the encoder wrote `PENDING_LIGHT`: once in the file's header and once at each
- * key frame. Nothing else in the file depends on it. False, with the file untouched, when a copy is missing or
- * when the values need the extra byte HEVC puts after two zero ones, which would move everything behind it.
+ * key frame. Nothing else in the file depends on it. The count is what makes a plain search safe: exactly one
+ * message per key frame plus the header's, so picture data that happens to hold the same bytes is never written
+ * over. False, with the file untouched, when the count is any other or when the values need the extra byte HEVC
+ * puts after two zero ones, which would move everything behind it.
  */
 export async function writeLight(file, light, { keyFrames, signal }) {
   const message = lightMessage(light);
