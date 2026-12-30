@@ -1,0 +1,1574 @@
+diff --git a/src/features/export/utils/canvas-audio.ts b/src/features/export/utils/canvas-audio.ts
+index 7413fe4..d42848c 100644
+--- a/src/features/export/utils/canvas-audio.ts
++++ b/src/features/export/utils/canvas-audio.ts
+@@ -26,7 +26,12 @@ import {
+   getAudioChannelMapPlaneCount,
+ } from '@/shared/utils/audio-channel-map'
+ import type { AudioEqSettings, ResolvedAudioEqSettings } from '@/types/audio'
+-import type { Keyframe as VolumeKeyframe } from '@/types/keyframe'
++import type { Keyframe, Keyframe as VolumeKeyframe } from '@/types/keyframe'
++import {
++  getTimeRemapKeyframes,
++  getTimeRemapSourceRangeSeconds,
++  remapAudioChannelsByCurve,
++} from '@/shared/utils/time-remap'
+ import type { Transition } from '@/types/transition'
+ import { createLogger } from '@/shared/logging/logger'
+ import { resolveTransitionWindows } from '@/shared/timeline/transitions/transition-planner'
+@@ -140,6 +145,8 @@ interface AudioSegment {
+   type: 'video' | 'audio'
+   audioCodec?: string // Audio codec for lazy AC-3 decoder registration
+   volumeKeyframes?: VolumeKeyframe[] // Animated volume keyframes
++  timeRemapKeyframes?: Keyframe[] // FL-1638: source-time remap curve keyframes
++  sourceDuration?: number // Source media duration in sourceFps frames
+   itemFrom: number // Item's timeline start frame (for keyframe offset)
+ }
+ 
+@@ -162,6 +169,7 @@ interface TransitionAudioEntry<TItem extends TransitionAudioItem> {
+   type: 'video' | 'audio'
+   audioCodec?: string
+   volumeKeyframes?: VolumeKeyframe[]
++  timeRemapKeyframes?: Keyframe[]
+   itemFrom: number
+ }
+ 
+@@ -542,6 +550,8 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+       beforeFrames: before,
+       afterFrames: after,
+       volumeKeyframes: entry.volumeKeyframes,
++      timeRemapKeyframes: entry.timeRemapKeyframes,
++      sourceDuration: item.sourceDuration,
+       itemFrom: entry.itemFrom,
+     })
+   }
+@@ -571,6 +581,7 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+     if (Math.abs(left.pitchShiftSemitones - right.pitchShiftSemitones) > 0.0001) return false
+     if (left.afterFrames !== 0 || right.beforeFrames !== 0) return false
+     if (left.volumeKeyframes || right.volumeKeyframes) return false
++    if (left.timeRemapKeyframes || right.timeRemapKeyframes) return false
+     return true
+   }
+ 
+@@ -611,6 +622,8 @@ function buildManagedTransitionAudioSegments<TItem extends TransitionAudioItem>(
+     type: segment.type,
+     audioCodec: segment.audioCodec,
+     volumeKeyframes: segment.volumeKeyframes,
++    timeRemapKeyframes: segment.timeRemapKeyframes,
++    sourceDuration: segment.sourceDuration,
+     itemFrom: segment.itemFrom,
+   })
+ 
+@@ -943,6 +956,11 @@ export function extractAudioSegments(
+             const videoVolumeKfs = getPropertyKeyframes(videoItemKeyframes, 'volume')
+             return videoVolumeKfs.length > 0 ? videoVolumeKfs : undefined
+           })(),
++          timeRemapKeyframes: (() => {
++            const videoItemKeyframes = composition.keyframes?.find((k) => k.itemId === item.id)
++            const videoTimeRemapKfs = getTimeRemapKeyframes(videoItemKeyframes)
++            return videoTimeRemapKfs.length > 0 ? videoTimeRemapKfs : undefined
++          })(),
+           itemFrom: videoItem.from,
+         })
+       } else if (item.type === 'audio') {
+@@ -967,6 +985,7 @@ export function extractAudioSegments(
+         // This ensures split audio clips and IO markers work correctly
+         const audioItemKeyframes = composition.keyframes?.find((k) => k.itemId === item.id)
+         const audioVolumeKfs = getPropertyKeyframes(audioItemKeyframes, 'volume')
++        const audioTimeRemapKfs = getTimeRemapKeyframes(audioItemKeyframes)
+         const audioEntry: TransitionAudioEntry<AudioItem> = {
+           item: audioItem,
+           trackId: track.id,
+@@ -979,6 +998,7 @@ export function extractAudioSegments(
+           type: 'audio',
+           audioCodec: getMediaAudioCodecById(item.mediaId),
+           volumeKeyframes: audioVolumeKfs.length > 0 ? audioVolumeKfs : undefined,
++          timeRemapKeyframes: audioTimeRemapKfs.length > 0 ? audioTimeRemapKfs : undefined,
+           itemFrom: item.from,
+         }
+ 
+@@ -1039,6 +1059,8 @@ export function extractAudioSegments(
+           type: 'audio',
+           audioCodec: audioEntry.audioCodec,
+           volumeKeyframes: audioEntry.volumeKeyframes,
++          timeRemapKeyframes: audioEntry.timeRemapKeyframes,
++          sourceDuration: audioItem.sourceDuration,
+           itemFrom: item.from,
+         })
+       }
+@@ -2047,6 +2069,7 @@ function supportsWindowedAudioSegment(segment: AudioSegment): boolean {
+   return (
+     Math.abs(segment.speed - 1) <= 0.0001 &&
+     !segment.isReversed &&
++    !segment.timeRemapKeyframes?.length &&
+     !isAudioPitchShiftActive(segment.pitchShiftSemitones) &&
+     !segment.audioEqStages?.some(isAudioEqStageActive)
+   )
+@@ -2071,7 +2094,8 @@ function hasPacketCopyTimingChanges(segment: AudioSegment, durationInFrames: num
+     segment.durationFrames !== durationInFrames ||
+     segment.sourceStartFrame !== 0 ||
+     Math.abs(segment.speed - 1) > 0.0001 ||
+-    segment.isReversed
++    segment.isReversed ||
++    Boolean(segment.timeRemapKeyframes?.length)
+   )
+ }
+ 
+@@ -2718,10 +2742,23 @@ export async function processAudio(
+     try {
+       // Calculate the time range we actually need from the source
+       // sourceStartFrame is in source-native FPS frames, so divide by sourceFps (not project fps)
+-      const sourceStartTime = segment.sourceStartFrame / segment.sourceFps
+-      // Account for speed: at 2x speed, we need twice as much source audio
+-      const sourceDurationNeeded = (segment.durationFrames / fps) * segment.speed
+-      const sourceEndTime = sourceStartTime + sourceDurationNeeded
++      const hasTimeRemap = Boolean(segment.timeRemapKeyframes?.length)
++      let sourceStartTime: number
++      let sourceEndTime: number
++      if (hasTimeRemap) {
++        const remapRange = getTimeRemapSourceRangeSeconds(
++          segment.timeRemapKeyframes!,
++          segment.durationFrames,
++          { sourceFps: segment.sourceFps, sourceDuration: segment.sourceDuration },
++        )
++        sourceStartTime = Math.max(0, remapRange.minSeconds)
++        sourceEndTime = Math.max(sourceStartTime + 0.05, remapRange.maxSeconds + 0.05)
++      } else {
++        sourceStartTime = segment.sourceStartFrame / segment.sourceFps
++        // Account for speed: at 2x speed, we need twice as much source audio
++        const sourceDurationNeeded = (segment.durationFrames / fps) * segment.speed
++        sourceEndTime = sourceStartTime + sourceDurationNeeded
++      }
+ 
+       // Decode ONLY the needed range using mediabunny (huge performance improvement!)
+       const decoded = await decodeAudioFromSource(
+@@ -2747,19 +2784,52 @@ export async function processAudio(
+       let processedChannels = segment.channelMap
+         ? applyAudioChannelMap(decoded.samples, segment.channelMap)
+         : decoded.samples
+-      if (segment.isReversed) {
+-        processedChannels = reverseAudioChannels(processedChannels)
+-      }
+-      if (
+-        Math.abs(segment.speed - 1) > 0.0001 ||
+-        isAudioPitchShiftActive(segment.pitchShiftSemitones)
+-      ) {
+-        processedChannels = await applySpeedAndPitch(
++      if (hasTimeRemap) {
++        const expectedOutputLength = Math.max(
++          1,
++          Math.round((segment.durationFrames / fps) * decoded.sampleRate),
++        )
++        const clipLocalStartFrame = segment.startFrame - segment.itemFrom
++        const sourceDurationSeconds =
++          segment.sourceDuration !== undefined &&
++          Number.isFinite(segment.sourceDuration) &&
++          segment.sourceDuration > 0 &&
++          segment.sourceFps > 0
++            ? segment.sourceDuration / segment.sourceFps
++            : undefined
++        processedChannels = remapAudioChannelsByCurve(
+           processedChannels,
+-          segment.speed,
+-          segment.pitchShiftSemitones,
+           decoded.sampleRate,
++          sourceStartTime,
++          segment.timeRemapKeyframes!,
++          clipLocalStartFrame,
++          expectedOutputLength,
++          fps,
++          sourceDurationSeconds,
+         )
++        if (isAudioPitchShiftActive(segment.pitchShiftSemitones)) {
++          processedChannels = await applySpeedAndPitch(
++            processedChannels,
++            1,
++            segment.pitchShiftSemitones,
++            decoded.sampleRate,
++          )
++        }
++      } else {
++        if (segment.isReversed) {
++          processedChannels = reverseAudioChannels(processedChannels)
++        }
++        if (
++          Math.abs(segment.speed - 1) > 0.0001 ||
++          isAudioPitchShiftActive(segment.pitchShiftSemitones)
++        ) {
++          processedChannels = await applySpeedAndPitch(
++            processedChannels,
++            segment.speed,
++            segment.pitchShiftSemitones,
++            decoded.sampleRate,
++          )
++        }
+       }
+       processedChannels = applyAudioEqStages(
+         processedChannels,
+diff --git a/src/features/export/utils/canvas-item-renderer/composition.ts b/src/features/export/utils/canvas-item-renderer/composition.ts
+index 9829184..9f97680 100644
+--- a/src/features/export/utils/canvas-item-renderer/composition.ts
++++ b/src/features/export/utils/canvas-item-renderer/composition.ts
+@@ -25,6 +25,7 @@ import {
+   resolveCompositionSourceFrame,
+   type RenderTimelineSpan,
+ } from '../render-span'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import type { CanvasSettings, ItemRenderContext, ItemTransform, SubCompRenderData } from './types'
+ import { log } from './shared'
+ import { drawContainedMediaSource } from './media-draw'
+@@ -63,12 +64,16 @@ export async function renderCompositionItem(
+   // it tells us how many frames into the sub-comp to start playing.
+   const effectiveRenderSpan = renderSpan ?? getItemRenderTimelineSpan(item)
+   const sourceOffset = getRenderTimelineSourceStart(item, effectiveRenderSpan)
++  const timeRemapKeyframes = getTimeRemapKeyframes(
++    rctx.getCurrentKeyframes?.(item.id) ?? rctx.keyframesMap?.get(item.id),
++  )
+   const localFrame = resolveCompositionSourceFrame(
+     item,
+     frame,
+     rctx.fps,
+     subData.fps,
+     effectiveRenderSpan,
++    timeRemapKeyframes,
+   )
+   if (localFrame < 0 || localFrame >= subData.durationInFrames) {
+     if (frame < 5) {
+diff --git a/src/features/export/utils/canvas-item-renderer/render-item.ts b/src/features/export/utils/canvas-item-renderer/render-item.ts
+index dd9eeec..af7ded7 100644
+--- a/src/features/export/utils/canvas-item-renderer/render-item.ts
++++ b/src/features/export/utils/canvas-item-renderer/render-item.ts
+@@ -38,6 +38,7 @@ import { renderVideoItem } from './video'
+ import { hasActiveSubjectCutout, renderVideoWithSubjectCutout } from '../subject-cutout'
+ import { calculateContainedMediaDrawLayout } from './media-draw'
+ import { getItemRenderTimelineSpan, resolveVideoRenderSourceTimeSeconds } from '../render-span'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import {
+   applyStabilisationToContext,
+   hasStabilisation,
+@@ -221,6 +222,7 @@ function applyVideoStabilisation(
+     frame,
+     rctx.fps,
+     sourceFrameOffset,
++    getTimeRemapKeyframes(rctx.getCurrentKeyframes?.(item.id) ?? rctx.keyframesMap?.get(item.id)),
+   )
+   const correction = stabilisationAt(
+     item.stabilisation,
+diff --git a/src/features/export/utils/canvas-item-renderer/video.ts b/src/features/export/utils/canvas-item-renderer/video.ts
+index 92fcba6..ac7af93 100644
+--- a/src/features/export/utils/canvas-item-renderer/video.ts
++++ b/src/features/export/utils/canvas-item-renderer/video.ts
+@@ -4,6 +4,7 @@
+  */
+ 
+ import type { VideoItem } from '@/types/timeline'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import {
+   getItemRenderTimelineSpan,
+   isFrameInsideSourceTimeRamp,
+@@ -382,12 +383,16 @@ export async function renderVideoItem(
+ 
+   const sourceFps = item.sourceFps ?? fps
+   const speed = item.speed ?? 1
++  const timeRemapKeyframes = getTimeRemapKeyframes(
++    rctx.getCurrentKeyframes?.(item.id) ?? rctx.keyframesMap?.get(item.id),
++  )
+   const sourceTime = resolveVideoRenderSourceTimeSeconds(
+     item,
+     effectiveRenderSpan,
+     frame,
+     fps,
+     sourceFrameOffset,
++    timeRemapKeyframes,
+   )
+   const interpolationSample = hasActiveTimeInterpolation(item)
+     ? resolveTimeInterpolationSample(item, effectiveRenderSpan, frame, fps, sourceFrameOffset)
+@@ -519,8 +524,9 @@ export async function renderVideoItem(
+   // transition session explicitly owns and synchronizes that element to the
+   // same ramped source time as this renderer.
+   const hasActiveRamp =
+-    !!effectiveRenderSpan.sourceTimeRamp &&
+-    isFrameInsideSourceTimeRamp(effectiveRenderSpan.sourceTimeRamp, frame)
++    timeRemapKeyframes.length > 0 ||
++    (!!effectiveRenderSpan.sourceTimeRamp &&
++      isFrameInsideSourceTimeRamp(effectiveRenderSpan.sourceTimeRamp, frame))
+   const domVideoCandidate =
+     isPreviewMode &&
+     domVideoElementProvider &&
+@@ -1135,5 +1141,15 @@ export function resolveVideoParticipantSourceTime(
+   frame: number,
+   rctx: ItemRenderContext,
+ ): number {
+-  return resolveVideoRenderSourceTimeSeconds(item, renderSpan, frame, rctx.fps)
++  const timeRemapKeyframes = getTimeRemapKeyframes(
++    rctx.getCurrentKeyframes?.(item.id) ?? rctx.keyframesMap?.get(item.id),
++  )
++  return resolveVideoRenderSourceTimeSeconds(
++    item,
++    renderSpan,
++    frame,
++    rctx.fps,
++    0,
++    timeRemapKeyframes,
++  )
+ }
+diff --git a/src/features/export/utils/packet-remux-plan.ts b/src/features/export/utils/packet-remux-plan.ts
+index 2a2c59d..bf22038 100644
+--- a/src/features/export/utils/packet-remux-plan.ts
++++ b/src/features/export/utils/packet-remux-plan.ts
+@@ -11,6 +11,7 @@ import type { CompositionInputProps } from '@/types/export'
+ import type { TimelineTrack, TimelineItem, VideoItem } from '@/types/timeline'
+ import type { ClientExportSettings } from './client-renderer'
+ import { hasMediaCrop } from '@/shared/utils/media-crop'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ 
+ export interface PacketRemuxPlan {
+   src: string
+@@ -71,6 +72,8 @@ function findSingleRemuxCandidate(
+ export function clipBlocksRemux(videoItem: VideoItem, composition: CompositionInputProps): boolean {
+   if (!videoItem.src) return true
+   if (videoItem.isReversed === true) return true
++  const videoKeyframes = composition.keyframes?.find((entry) => entry.itemId === videoItem.id)
++  if (getTimeRemapKeyframes(videoKeyframes).length > 0) return true
+   if (videoItem.from !== 0) return true
+   if (videoItem.durationInFrames !== composition.durationInFrames) return true
+   if ((videoItem.effects?.length ?? 0) > 0) return true
+diff --git a/src/features/export/utils/render-span.ts b/src/features/export/utils/render-span.ts
+index 3ac44dd..600f411 100644
+--- a/src/features/export/utils/render-span.ts
++++ b/src/features/export/utils/render-span.ts
+@@ -1,6 +1,8 @@
+ import type { CompositionItem, TimelineItem, VideoItem } from '@/types/timeline'
++import type { Keyframe } from '@/types/keyframe'
+ import type { ActiveTransition } from './canvas-transitions'
+ import { timelineToSourceFrames } from '@/features/export/deps/timeline-frame'
++import { evaluateTimeRemapSourceTimeSeconds } from '@/shared/utils/time-remap'
+ 
+ /**
+  * Linear source-time ramp applied during a transition window.
+@@ -79,7 +81,17 @@ export function resolveCompositionSourceFrame(
+   parentFps: number,
+   subCompositionFps: number,
+   span: RenderTimelineSpan = getItemRenderTimelineSpan(item),
++  timeRemapKeyframes?: Keyframe[],
+ ): number {
++  if (timeRemapKeyframes && timeRemapKeyframes.length > 0) {
++    const targetFps = item.sourceFps ?? subCompositionFps
++    const seconds = evaluateTimeRemapSourceTimeSeconds(timeRemapKeyframes, frame - span.from, {
++      sourceFps: targetFps,
++      sourceDuration: item.sourceDuration,
++      snapVideoFrame: false,
++    })
++    return Math.round(seconds * targetFps)
++  }
+   return (
+     getRenderTimelineSourceStart(item, span) +
+     timelineToSourceFrames(
+@@ -261,11 +273,31 @@ export function resolveVideoRenderSourceTimeSeconds(
+   frame: number,
+   fps: number,
+   sourceFrameOffset = 0,
++  timeRemapKeyframes?: Keyframe[],
+ ): number {
+   const localFrame = frame - renderSpan.from
++  const sourceFps = item.sourceFps ?? fps
++  if (timeRemapKeyframes && timeRemapKeyframes.length > 0) {
++    const baseSeconds = evaluateTimeRemapSourceTimeSeconds(timeRemapKeyframes, localFrame, {
++      sourceFps,
++      sourceDuration: item.sourceDuration,
++      snapVideoFrame: sourceFrameOffset === 0,
++    })
++    if (sourceFrameOffset === 0) {
++      return baseSeconds
++    }
++    const offsetSeconds = Math.max(0, baseSeconds + sourceFrameOffset / sourceFps)
++    const raw =
++      item.sourceDuration === undefined ||
++      !Number.isFinite(item.sourceDuration) ||
++      item.sourceDuration <= 0
++        ? offsetSeconds
++        : Math.min(offsetSeconds, (Math.max(0, item.sourceDuration - 1) + 1e-4) / sourceFps)
++    const snapped = Math.round(raw * sourceFps)
++    return Math.abs(raw * sourceFps - snapped) < 1e-6 ? (snapped + 1e-4) / sourceFps : raw
++  }
+   const localTime = localFrame / fps
+   const sourceStart = getRenderTimelineSourceStart(item, renderSpan)
+-  const sourceFps = item.sourceFps ?? fps
+   const speed = item.speed ?? 1
+   const sourceFramesNeeded = (item.durationInFrames * speed * sourceFps) / fps
+   const reverseSourceEnd = (item.sourceEnd ?? sourceStart + sourceFramesNeeded) - sourceFrameOffset
+diff --git a/src/features/export/utils/subject-cutout.ts b/src/features/export/utils/subject-cutout.ts
+index bd545ee..ba3d053 100644
+--- a/src/features/export/utils/subject-cutout.ts
++++ b/src/features/export/utils/subject-cutout.ts
+@@ -21,6 +21,7 @@ import type { ImageItem, SubjectCutout, VideoItem } from '@/types/timeline'
+ import type { ItemRenderContext, ItemTransform } from './canvas-item-renderer/types'
+ import { calculateContainedMediaDrawLayout } from './canvas-item-renderer/media-draw'
+ import { getItemRenderTimelineSpan, resolveVideoRenderSourceTimeSeconds, type RenderTimelineSpan } from './render-span'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ 
+ export const SUBJECT_MATTE_UNAVAILABLE = 'SUBJECT_MATTE_UNAVAILABLE'
+ 
+@@ -186,6 +187,7 @@ export async function renderVideoWithSubjectCutout(
+     frame,
+     rctx.fps,
+     sourceFrameOffset,
++    getTimeRemapKeyframes(rctx.getCurrentKeyframes?.(item.id) ?? rctx.keyframesMap?.get(item.id)),
+   )
+   const sample = matteSample(matte, sourceSeconds)
+   if (!sample) return drawClip(ctx)
+diff --git a/src/features/keyframes/components/dopesheet-editor/property-groups.ts b/src/features/keyframes/components/dopesheet-editor/property-groups.ts
+index f9c75c8..06d2ced 100644
+--- a/src/features/keyframes/components/dopesheet-editor/property-groups.ts
++++ b/src/features/keyframes/components/dopesheet-editor/property-groups.ts
+@@ -52,6 +52,11 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
+     label: 'Audio',
+     properties: ['volume'],
+   },
++  {
++    id: 'time',
++    label: 'Time',
++    properties: ['timeRemap'],
++  },
+   {
+     id: 'shape',
+     label: 'Shape',
+diff --git a/src/features/keyframes/property-value-ranges.ts b/src/features/keyframes/property-value-ranges.ts
+index 2966c7d..f859e5e 100644
+--- a/src/features/keyframes/property-value-ranges.ts
++++ b/src/features/keyframes/property-value-ranges.ts
+@@ -60,6 +60,7 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
+   taperEndWidth: { property: 'taperEndWidth', min: 0, max: 200, unit: '%', decimals: 1 },
+   taperStartLength: { property: 'taperStartLength', min: 0, max: 100, unit: '%', decimals: 1 },
+   taperEndLength: { property: 'taperEndLength', min: 0, max: 100, unit: '%', decimals: 1 },
++  timeRemap: { property: 'timeRemap', min: 0, max: 3600, unit: 's', decimals: 3 },
+ }
+ 
+ function getDecimalsFromStep(step: number | undefined): number {
+diff --git a/src/features/keyframes/utils/animatable-properties.test.ts b/src/features/keyframes/utils/animatable-properties.test.ts
+index 4dd5001..aa61fea 100644
+--- a/src/features/keyframes/utils/animatable-properties.test.ts
++++ b/src/features/keyframes/utils/animatable-properties.test.ts
+@@ -35,6 +35,7 @@ describe('getAnimatablePropertiesForItem', () => {
+       'cropBottom',
+       'cropSoftness',
+       'volume',
++      'timeRemap',
+     ])
+   })
+ 
+@@ -62,6 +63,7 @@ describe('getAnimatablePropertiesForItem', () => {
+       'cropBottom',
+       'cropSoftness',
+       'volume',
++      'timeRemap',
+     ])
+   })
+ 
+diff --git a/src/features/keyframes/utils/animatable-properties.ts b/src/features/keyframes/utils/animatable-properties.ts
+index 0788553..4bb14f6 100644
+--- a/src/features/keyframes/utils/animatable-properties.ts
++++ b/src/features/keyframes/utils/animatable-properties.ts
+@@ -24,7 +24,7 @@ const VIDEO_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
+   'cropSoftness',
+ ]
+ 
+-const AUDIO_ANIMATABLE_PROPERTIES: AnimatableProperty[] = ['volume']
++const AUDIO_ANIMATABLE_PROPERTIES: AnimatableProperty[] = ['volume', 'timeRemap']
+ const CONTROLLER_ANIMATABLE_PROPERTIES: AnimatableProperty[] = [
+   'x',
+   'y',
+diff --git a/src/features/keyframes/utils/animatable-property-base-value.ts b/src/features/keyframes/utils/animatable-property-base-value.ts
+index 0a184b5..386704a 100644
+--- a/src/features/keyframes/utils/animatable-property-base-value.ts
++++ b/src/features/keyframes/utils/animatable-property-base-value.ts
+@@ -27,8 +27,17 @@ function isCropAnimatableProperty(property: AnimatableProperty): property is Cro
+ function getItemSpecificBaseValue(
+   item: TimelineItem,
+   property: AnimatableProperty,
++  canvas: CanvasSettings,
+ ): number | undefined {
+   if (property === 'volume') return item.volume ?? 0
++  if (property === 'timeRemap') {
++    if (item.type === 'video' || item.type === 'audio' || item.type === 'composition') {
++      const sourceStart = item.sourceStart ?? item.trimStart ?? item.offset ?? 0
++      const sourceFps = item.sourceFps ?? canvas.fps ?? 30
++      return sourceFps > 0 ? sourceStart / sourceFps : 0
++    }
++    return 0
++  }
+   if (item.type === 'text' && isTextAnimatableProperty(property)) {
+     return getTextAnimatableBaseValue(item, property)
+   }
+@@ -50,7 +59,7 @@ export function getAnimatablePropertyBaseValue(
+     return getEffectPropertyBaseValue(item, property) ?? 0
+   }
+ 
+-  const itemSpecificValue = getItemSpecificBaseValue(item, property)
++  const itemSpecificValue = getItemSpecificBaseValue(item, property, canvas)
+   if (itemSpecificValue !== undefined) return itemSpecificValue
+ 
+   if (isCropAnimatableProperty(property)) {
+diff --git a/src/features/preview/utils/render-pump-preseek.ts b/src/features/preview/utils/render-pump-preseek.ts
+index 0a130c1..856ca5e 100644
+--- a/src/features/preview/utils/render-pump-preseek.ts
++++ b/src/features/preview/utils/render-pump-preseek.ts
+@@ -4,6 +4,8 @@ import {
+ } from '@/features/preview/deps/composition-runtime'
+ import { timelineToSourceFrames } from '@/features/preview/deps/timeline-utils'
+ import type { CompositionItem, TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
++import type { ItemKeyframes } from '@/types/keyframe'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ 
+ /** Minimal sub-composition shape preseek needs to see inside compound clips. */
+ export interface PreseekSubComposition {
+@@ -28,6 +30,8 @@ export interface RenderPumpSourceTimeOptions {
+    * items and sub-comp items; falls back to the item's stored src.
+    */
+   resolveItemSrc?: (item: VideoItem) => string | null
++  /** Optional keyframe lookup so preseek resolves `timeRemap` curves (FL-1638). */
++  getItemKeyframes?: (itemId: string) => ItemKeyframes | undefined
+ }
+ 
+ export interface PreviewPreseekSourceInput {
+@@ -111,6 +115,8 @@ export function getVideoItemSourceTimeSeconds(
+   const reverseSourceEnd =
+     item.sourceEnd ?? sourceStart + (item.durationInFrames * speed * sourceFps) / timelineFps
+ 
++  const timeRemapKeyframes = getTimeRemapKeyframes(options.getItemKeyframes?.(item.id))
++
+   return getVideoTargetTimeSeconds(
+     sourceStart,
+     sourceFps,
+@@ -120,6 +126,8 @@ export function getVideoItemSourceTimeSeconds(
+     0,
+     item.isReversed === true,
+     reverseSourceEnd,
++    timeRemapKeyframes,
++    item.sourceDuration,
+   )
+ }
+ 
+diff --git a/src/features/timeline/stores/actions/edit/speed-ramp-actions.test.ts b/src/features/timeline/stores/actions/edit/speed-ramp-actions.test.ts
+index 705d6cb..e1fb36e 100644
+--- a/src/features/timeline/stores/actions/edit/speed-ramp-actions.test.ts
++++ b/src/features/timeline/stores/actions/edit/speed-ramp-actions.test.ts
+@@ -8,7 +8,7 @@ import { useKeyframesStore } from '../../keyframes-store'
+ import { useTimelineCommandStore } from '../../timeline-command-store'
+ import { useTimelineSettingsStore } from '../../timeline-settings-store'
+ import { useEditorStore } from '@/shared/state/editor'
+-import { timelineToSourceFrames } from '../../../utils/source-calculations'
++import { evaluateTimeRemapSourceTimeSeconds, getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import { applySpeedRamp, previewSpeedRamp, type SpeedRampRequest } from './speed-ramp-actions'
+ 
+ function track(id: string, order: number, overrides: Partial<TimelineTrack> = {}): TimelineTrack {
+@@ -59,7 +59,7 @@ describe('speed ramps', () => {
+     useKeyframesStore.getState().setKeyframes([])
+   })
+ 
+-  it('writes matching constant-speed segments for the clip and its linked audio', () => {
++  it('writes a single keyframed timeRemap curve for the clip and its linked audio', () => {
+     const preview = previewSpeedRamp('video-1', slowMiddle)
+     expect(preview.ok).toBe(true)
+     if (!preview.ok) return
+@@ -68,31 +68,35 @@ describe('speed ramps', () => {
+ 
+     const videos = ramped('video')
+     const audios = ramped('audio')
+-    expect(videos.length).toBeGreaterThan(2)
+-    expect(videos.map((item) => [item.from, item.durationInFrames, item.sourceStart, item.sourceEnd]))
+-      .toEqual(audios.map((item) => [item.from, item.durationInFrames, item.sourceStart, item.sourceEnd]))
++    // FL-1638: keeps the clip intact as one clip + one linked audio clip (no baked slices).
++    expect(videos).toHaveLength(1)
++    expect(audios).toHaveLength(1)
+     expect(videos[0]!.id).toBe('video-1')
+     expect(videos[0]!.from).toBe(30)
++    expect(videos[0]!.durationInFrames).toBe(preview.plan.durationInFrames)
++    expect(audios[0]!.durationInFrames).toBe(preview.plan.durationInFrames)
+     expect(videos[0]!.sourceStart).toBe(30)
+-    expect(videos.at(-1)!.sourceEnd).toBe(120)
+-    const end = videos.at(-1)!.from + videos.at(-1)!.durationInFrames
+-    expect(end - 30).toBe(preview.plan.durationInFrames)
++    expect(videos[0]!.sourceEnd).toBe(120)
++    expect(videos[0]!.linkedGroupId).toBe('group-1')
++    expect(audios[0]!.linkedGroupId).toBe('group-1')
+     // Slowing the middle makes the clip longer.
+     expect(preview.plan.durationInFrames).toBeGreaterThan(90)
+ 
+-    // Each video segment is linked to exactly its audio segment.
+-    for (const [index, segment] of videos.entries()) {
+-      expect(segment.linkedGroupId).toBeDefined()
+-      expect(audios[index]!.linkedGroupId).toBe(segment.linkedGroupId)
+-    }
+-    // Source frames shown never go backwards across segment boundaries.
++    const videoCurve = getTimeRemapKeyframes(useKeyframesStore.getState().keyframesByItemId['video-1'])
++    const audioCurve = getTimeRemapKeyframes(useKeyframesStore.getState().keyframesByItemId['audio-1'])
++    expect(videoCurve.length).toBeGreaterThan(2)
++    expect(audioCurve.map((k) => [k.frame, k.value])).toEqual(videoCurve.map((k) => [k.frame, k.value]))
++    expect(videoCurve[0]!.frame).toBe(0)
++    expect(videoCurve[0]!.value).toBeCloseTo(1, 5)
++    expect(videoCurve.at(-1)!.frame).toBe(preview.plan.durationInFrames)
++    expect(videoCurve.at(-1)!.value).toBeCloseTo(4, 5)
++
++    // Source time evaluated across the clip never goes backwards.
+     let previous = -1
+-    for (const segment of videos) {
+-      for (let offset = 0; offset < segment.durationInFrames; offset += 1) {
+-        const frame = segment.sourceStart! + timelineToSourceFrames(offset, segment.speed!, 30, 30)
+-        expect(frame).toBeGreaterThanOrEqual(previous)
+-        previous = frame
+-      }
++    for (let offset = 0; offset <= preview.plan.durationInFrames; offset += 1) {
++      const sourceSeconds = evaluateTimeRemapSourceTimeSeconds(videoCurve, offset, { sourceFps: 30 })
++      expect(sourceSeconds).toBeGreaterThanOrEqual(previous)
++      previous = sourceSeconds
+     }
+   })
+ 
+@@ -101,6 +105,7 @@ describe('speed ramps', () => {
+     useTimelineCommandStore.getState().undo()
+     expect(useItemsStore.getState().items.map((item) => item.id).sort()).toEqual(['audio-1', 'video-1'])
+     expect(useItemsStore.getState().itemById['video-1']).toMatchObject({ from: 30, durationInFrames: 90, speed: 1 })
++    expect(getTimeRemapKeyframes(useKeyframesStore.getState().keyframesByItemId['video-1'])).toEqual([])
+   })
+ 
+   it('mutes linked audio when asked', () => {
+@@ -170,7 +175,7 @@ describe('speed ramps: edges and captions (review)', () => {
+     useKeyframesStore.getState().setKeyframes([])
+   })
+ 
+-  it('keeps fades only at the outer edges of the ramped range', () => {
++  it('preserves fades on the intact clip when ramping via timeRemap', () => {
+     useItemsStore.getState().setItems([
+       video({ fadeIn: 0.5, fadeOut: 0.5 }),
+       audio({ audioFadeIn: 0.25, audioFadeOut: 0.25 }),
+@@ -178,11 +183,10 @@ describe('speed ramps: edges and captions (review)', () => {
+     applySpeedRamp('video-1', slowMiddle)
+     const videos = ramped('video')
+     const audios = ramped('audio')
+-    expect(videos[0]).toMatchObject({ fadeIn: 0.5, fadeOut: undefined })
+-    expect(videos.at(-1)).toMatchObject({ fadeIn: undefined, fadeOut: 0.5 })
+-    expect(videos.slice(1, -1).every((item) => item.fadeIn === undefined && item.fadeOut === undefined)).toBe(true)
+-    expect(audios[0]).toMatchObject({ audioFadeIn: 0.25, audioFadeOut: undefined })
+-    expect(audios.at(-1)).toMatchObject({ audioFadeIn: undefined, audioFadeOut: 0.25 })
++    expect(videos).toHaveLength(1)
++    expect(audios).toHaveLength(1)
++    expect(videos[0]).toMatchObject({ fadeIn: 0.5, fadeOut: 0.5 })
++    expect(audios[0]).toMatchObject({ audioFadeIn: 0.25, audioFadeOut: 0.25 })
+   })
+ 
+   it('refuses when a moved caption would land on another item on its track', () => {
+@@ -200,16 +204,11 @@ describe('speed ramps: edges and captions (review)', () => {
+     expect(applySpeedRamp('video-1', slowMiddle)).toBe('unsynchronized-links')
+   })
+ 
+-  it('hands a caption to the segment it lands in, so ramping another segment leaves it alone', () => {
++  it('moves attached captions along the curve while keeping them attached to the same clip', () => {
+     useItemsStore.getState().setItems([video(), audio(), caption({ from: 110, durationInFrames: 5 })])
+     expect(applySpeedRamp('video-1', slowMiddle)).toBeNull()
+-    const before = useItemsStore.getState().itemById['caption-1'] as TextItem
+-    const owner = ramped('video').find((segment) => before.from >= segment.from && before.from < segment.from + segment.durationInFrames)!
+-    expect(owner.id).not.toBe('video-1')
+-    expect(before.captionSource?.clipId).toBe(owner.id)
+-
+-    const fast: SpeedRampRequest = { points: [{ position: 0, speed: 2 }, { position: 1, speed: 2 }], easing: 'linear' }
+-    expect(applySpeedRamp('video-1', fast)).toBeNull()
+-    expect(useItemsStore.getState().itemById['caption-1']).toMatchObject({ from: before.from, durationInFrames: before.durationInFrames })
++    const moved = useItemsStore.getState().itemById['caption-1'] as TextItem
++    expect(moved.captionSource?.clipId).toBe('video-1')
++    expect(moved.from).toBeGreaterThan(110)
+   })
+ })
+diff --git a/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts b/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts
+index 38c566a..5c92da0 100644
+--- a/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts
++++ b/src/features/timeline/stores/actions/edit/speed-ramp-actions.ts
+@@ -9,11 +9,11 @@ import { getSynchronizedLinkedItemsForEdit, hasLockedEditParticipants } from '..
+ import { getAttachedCaptionItemIds, getLinkedItems } from '../../../utils/linked-items'
+ import {
+   planSpeedRamp,
+-  toSourceSegments,
+   type SpeedRampEasing,
+   type SpeedRampPlan,
+   type SpeedRampPoint,
+ } from '../../../utils/speed-ramp'
++import { TIME_REMAP_PROPERTY } from '@/shared/utils/time-remap'
+ import { isLinkedSelectionEnabled, requestPostEditWarmForItems } from './shared'
+ 
+ export { MAX_RAMP_SPEED, MIN_RAMP_SPEED, type SpeedRampEasing, type SpeedRampPoint } from '../../../utils/speed-ramp'
+@@ -136,9 +136,11 @@ export function previewSpeedRamp(itemId: string, request: SpeedRampRequest): Spe
+ }
+ 
+ /**
+- * Apply a speed ramp as one undoable edit: the clip and its linked companions
+- * become matching constant-speed segments, and attached source captions move
+- * with the source they describe. Returns the refusal reason, or null.
++ * Apply a speed ramp as one undoable edit (FL-1638): keeps the clip and its
++ * linked companions intact (no baked slices) and writes the integrated curve
++ * as `timeRemap` keyframes (source time in seconds over clip-local frames).
++ * Attached source captions move with the source they describe. Returns the
++ * refusal reason, or null.
+  */
+ export function applySpeedRamp(itemId: string, request: SpeedRampRequest): SpeedRampRefusal | null {
+   const preview = previewSpeedRamp(itemId, request)
+@@ -149,6 +151,7 @@ export function applySpeedRamp(itemId: string, request: SpeedRampRequest): Speed
+     'APPLY_SPEED_RAMP',
+     () => {
+       const store = useItemsStore.getState()
++      const keyframesStore = useKeyframesStore.getState()
+       const fps = useTimelineSettingsStore.getState().fps
+       const items = store.items
+       const participants = getSynchronizedLinkedItemsForEdit(items, itemId, isLinkedSelectionEnabled())
+@@ -156,21 +159,9 @@ export function applySpeedRamp(itemId: string, request: SpeedRampRequest): Speed
+       const anchor = participants.find((item) => item.id === itemId)!
+       const linked = participants.length > 1
+ 
+-      // Shared timeline cuts keep linked video and audio segments in step.
+-      const segmentsByItem = toSourceSegments(plan, participants.map((item) => ({
+-        sourceStart: item.sourceStart ?? 0,
+-        sourceEnd: item.sourceEnd!,
+-        sourceFps: item.sourceFps ?? fps,
+-      })), fps)
+-      const groupIds = segmentsByItem[0]!.map(() => (linked ? crypto.randomUUID() : undefined))
+-      // Segment 0 keeps the clip's id; the others are new clips.
+-      const segmentIds = participants.map((item, participantIndex) =>
+-        segmentsByItem[participantIndex]!.map((_, index) => (index === 0 ? item.id : crypto.randomUUID())))
+-
+-      // Captions move with the source they describe and belong to the segment they now start in, so a
+-      // later ramp of one segment finds only its own captions.
++      // Captions move with the source they describe and stay attached to their clip.
+       const toNewFrame = captionFrameMapper(anchor, plan, fps)
+-      participants.forEach((item, participantIndex) => {
++      participants.forEach((item) => {
+         for (const captionId of getAttachedCaptionItemIds(items, item.id)) {
+           const caption = items.find((candidate) => candidate.id === captionId) as TextItem | undefined
+           if (!caption) continue
+@@ -180,49 +171,57 @@ export function applySpeedRamp(itemId: string, request: SpeedRampRequest): Speed
+             store._removeItems([caption.id])
+             continue
+           }
+-          const segment = segmentsByItem[participantIndex]!.findIndex((candidate) =>
+-            from >= anchor.from + candidate.offset && from < anchor.from + candidate.offset + candidate.durationInFrames)
+-          const clipId = segment > 0 ? segmentIds[participantIndex]![segment]! : item.id
+-          store._updateItem(caption.id, {
+-            from, durationInFrames: end - from,
+-            ...(caption.captionSource && clipId !== item.id && { captionSource: { ...caption.captionSource, clipId } }),
+-          })
++          store._updateItem(caption.id, { from, durationInFrames: end - from })
+         }
+       })
+ 
+-      const added: TimelineItem[] = []
+       const selected: string[] = []
+-      participants.forEach((item, participantIndex) => {
+-        const segments = segmentsByItem[participantIndex]!
+-        const originId = item.originId ?? item.id
+-        segments.forEach((segment, index) => {
+-          // Fades belong to the outer edges of the ramped range, not to every segment.
+-          const first = index === 0
+-          const last = index === segments.length - 1
+-          const geometry: Partial<RampableItem> = {
+-            ...(!first && { fadeIn: undefined, audioFadeIn: undefined }),
+-            ...(!last && { fadeOut: undefined, audioFadeOut: undefined }),
+-            from: anchor.from + segment.offset,
+-            durationInFrames: segment.durationInFrames,
+-            sourceStart: segment.sourceStart,
+-            sourceEnd: segment.sourceEnd,
+-            speed: segment.speed,
+-            originId,
+-            // A lone participant no longer plays in sync with former companions.
+-            linkedGroupId: linked ? groupIds[index] : undefined,
+-            ...(request.muteLinkedAudio && item.type === 'audio' ? { muted: true } : {}),
+-          }
+-          if (index === 0) {
+-            store._updateItem(item.id, geometry)
+-          } else {
+-            added.push({ ...item, ...geometry, id: segmentIds[participantIndex]![index]! } as TimelineItem)
+-          }
++      const keyframePayloads: Array<{
++        itemId: string
++        property: typeof TIME_REMAP_PROPERTY
++        frame: number
++        value: number
++        easing: 'linear'
++      }> = []
++
++      participants.forEach((item) => {
++        const sourceFps = item.sourceFps ?? fps
++        const sourceStartSeconds = (item.sourceStart ?? 0) / sourceFps
++        const sourceEndSeconds = item.sourceEnd! / sourceFps
++
++        store._updateItem(item.id, {
++          durationInFrames: plan.durationInFrames,
++          speed: 1,
++          isReversed: undefined,
++          linkedGroupId: linked ? item.linkedGroupId : undefined,
++          ...(request.muteLinkedAudio && item.type === 'audio' ? { muted: true } : {}),
++        })
++
++        keyframesStore._removeKeyframesForProperty(item.id, TIME_REMAP_PROPERTY)
++        for (const segment of plan.segments) {
++          keyframePayloads.push({
++            itemId: item.id,
++            property: TIME_REMAP_PROPERTY,
++            frame: segment.offset,
++            value: sourceStartSeconds + segment.sourceStartSeconds,
++            easing: 'linear',
++          })
++        }
++        keyframePayloads.push({
++          itemId: item.id,
++          property: TIME_REMAP_PROPERTY,
++          frame: plan.durationInFrames,
++          value: sourceEndSeconds,
++          easing: 'linear',
+         })
+         selected.push(item.id)
+       })
+-      if (added.length > 0) store._addItems(added)
+ 
+-      requestPostEditWarmForItems([...participants.map((item) => item.id), ...added.map((item) => item.id)])
++      if (keyframePayloads.length > 0) {
++        keyframesStore._addKeyframes(keyframePayloads)
++      }
++
++      requestPostEditWarmForItems(participants.map((item) => item.id))
+       useSelectionStore.getState().selectItems(selected)
+       useTimelineSettingsStore.getState().markDirty()
+     },
+diff --git a/src/runtime/composition-runtime/components/custom-decoder-audio.tsx b/src/runtime/composition-runtime/components/custom-decoder-audio.tsx
+index fc9e4bf..4d7d7d6 100644
+--- a/src/runtime/composition-runtime/components/custom-decoder-audio.tsx
++++ b/src/runtime/composition-runtime/components/custom-decoder-audio.tsx
+@@ -8,6 +8,8 @@ import { audioBufferToWavBlob } from '../utils/audio-buffer-wav'
+ import { createReversedAudioBuffer } from '../utils/audio-buffer-utils'
+ import { createLogger } from '@/shared/logging/logger'
+ import { getAudioTargetTimeSeconds } from '../utils/video-timing'
++import { useItemKeyframesFromContext } from '../contexts/keyframes-context'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import { needsDecodedPitchSourceExtension } from '../utils/decoded-pitch-source'
+ import { useAudioPlaybackState } from './hooks/use-audio-playback-state'
+ import { useGizmoStore } from '@/runtime/composition-runtime/deps/stores'
+@@ -258,6 +260,8 @@ const CustomDecoderPitchPreservedAudio: React.FC<CustomDecoderAudioProps> = ({
+   })
+   const [decodedSource, setDecodedSource] = useState<DecodedPitchSource | null>(null)
+   const pendingExtensionKeyRef = useRef<string | null>(null)
++  const itemKeyframes = useItemKeyframesFromContext(itemId)
++  const timeRemapKeyframes = getTimeRemapKeyframes(itemKeyframes)
+   const frameRef = useRef(frame)
+   frameRef.current = frame
+   const isReverseShuttle = transportPlaybackRate < 0
+@@ -267,7 +271,7 @@ const CustomDecoderPitchPreservedAudio: React.FC<CustomDecoderAudioProps> = ({
+ 
+     let cancelled = false
+     const effectiveSourceFps = sourceFps ?? 30
+-    const seedSourceFrames = isReverseShuttle
++    const seedSourceFrames = isReverseShuttle || timeRemapKeyframes.length > 0
+       ? getAudioTargetTimeSeconds(
+           trimBefore,
+           effectiveSourceFps,
+@@ -276,6 +280,7 @@ const CustomDecoderPitchPreservedAudio: React.FC<CustomDecoderAudioProps> = ({
+           fps,
+           isReversed,
+           reverseSourceEnd,
++          timeRemapKeyframes,
+         ) * effectiveSourceFps
+       : isReversed && reverseSourceEnd !== undefined
+         ? reverseSourceEnd
+@@ -345,6 +350,7 @@ const CustomDecoderPitchPreservedAudio: React.FC<CustomDecoderAudioProps> = ({
+       fps,
+       isReversed,
+       reverseSourceEnd,
++      timeRemapKeyframes,
+     )
+     if (
+       !needsDecodedPitchSourceExtension(
+diff --git a/src/runtime/composition-runtime/components/item-content.tsx b/src/runtime/composition-runtime/components/item-content.tsx
+index 4e0f963..7f7bb57 100644
+--- a/src/runtime/composition-runtime/components/item-content.tsx
++++ b/src/runtime/composition-runtime/components/item-content.tsx
+@@ -44,6 +44,8 @@ import { useNestedMediaResolutionMode } from '../contexts/nested-media-resolutio
+ import { useLiveItemContentTransform } from '../contexts/live-item-transform-context'
+ import { useItemAudioChannelMap, useTrackAudioPanStages } from './hooks/use-audio-playback-state'
+ import { shouldRenderExternalVideoAudio } from '../utils/audio-playback-routing'
++import { useItemKeyframesFromContext } from '../contexts/keyframes-context'
++import { hasTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ 
+ function getLogger() {
+   return createLogger('CompositionItem')
+@@ -179,6 +181,7 @@ export const ItemContent = React.memo<ItemProps>(
+     renderCompositionContent,
+   }) => {
+     item = useLiveItemContentTransform(item)
++    const itemKeyframes = useItemKeyframesFromContext(item.id)
+     const audioPanStages = useTrackAudioPanStages(item.id, audioGainLiveItemIds)
+     const audioChannelMap = useItemAudioChannelMap(item.id)
+ 
+@@ -361,6 +364,7 @@ export const ItemContent = React.memo<ItemProps>(
+         muted,
+         hasAudioSource: !!videoAudioSrc,
+         authoredReversed: isReversed,
++        hasTimeRemap: hasTimeRemapKeyframes(itemKeyframes),
+         reverseShuttle: isReverseShuttle,
+         requiresPitchShift:
+           requiresPitchShiftedVideoAudio ||
+diff --git a/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx b/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx
+index ff2f511..661db54 100644
+--- a/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx
++++ b/src/runtime/composition-runtime/components/pitch-corrected-audio.tsx
+@@ -7,6 +7,8 @@ import { getOrDecodeAudioSliceForPlayback } from '../utils/audio-decode-cache'
+ import { audioBufferToWavBlob } from '../utils/audio-buffer-wav'
+ import { createReversedAudioBuffer } from '../utils/audio-buffer-utils'
+ import { getAudioTargetTimeSeconds } from '../utils/video-timing'
++import { useItemKeyframesFromContext } from '../contexts/keyframes-context'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import { needsDecodedPitchSourceExtension } from '../utils/decoded-pitch-source'
+ import {
+   acquirePreviewAudioElement,
+@@ -230,6 +232,9 @@ export const NativePitchCorrectedAudio: React.FC<PitchCorrectedAudioProps> = Rea
+       }
+     }, [playing])
+ 
++    const itemKeyframes = useItemKeyframesFromContext(itemId)
++    const timeRemapKeyframes = getTimeRemapKeyframes(itemKeyframes)
++
+     useEffect(() => {
+       const audio = acquirePreviewAudioElement(src)
+       // Keep the media element and graph alive across EQ toggles; the EQ stages ramp in place below.
+@@ -307,6 +312,7 @@ export const NativePitchCorrectedAudio: React.FC<PitchCorrectedAudioProps> = Rea
+           fps,
+           isReversed,
+           reverseSourceEnd,
++          timeRemapKeyframes,
+         ) - sourceStartOffsetSec
+       const clipStartTimeSeconds = Math.max(
+         0,
+diff --git a/src/runtime/composition-runtime/components/video-content.tsx b/src/runtime/composition-runtime/components/video-content.tsx
+index 172aa3c..9570866 100644
+--- a/src/runtime/composition-runtime/components/video-content.tsx
++++ b/src/runtime/composition-runtime/components/video-content.tsx
+@@ -12,6 +12,8 @@ import { isVideoPoolAbortError } from '@/runtime/composition-runtime/deps/player
+ import { createLogger } from '@/shared/logging/logger'
+ import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
+ import { getVideoTargetTimeSeconds } from '../utils/video-timing'
++import { useItemKeyframesFromContext } from '../contexts/keyframes-context'
++import { getTimeRemapKeyframes } from '@/shared/utils/time-remap'
+ import {
+   getVideoSyncTargetContext,
+   isVideoSyncTargetDiscontinuity,
+@@ -227,6 +229,11 @@ const NativePreviewVideo: React.FC<{
+   const isReverseShuttle = transportPlaybackRate < 0
+   const mediaPlaybackRate = getBrowserMediaPlaybackRate(playbackRate, transportPlaybackRate)
+   const sequenceFromRef = useRef(0)
++  const itemKeyframes = useItemKeyframesFromContext(itemId)
++  const timeRemapKeyframes = getTimeRemapKeyframes(itemKeyframes)
++  const timeRemapKeyframesRef = useRef(timeRemapKeyframes)
++  timeRemapKeyframesRef.current = timeRemapKeyframes
++
+   // Stable refs for rVFC callback (avoids stale closures)
+   const safeTrimBeforeRef = useRef(safeTrimBefore)
+   const sourceFpsRef = useRef(sourceFps)
+@@ -263,6 +270,7 @@ const NativePreviewVideo: React.FC<{
+     sequenceFrameOffset,
+     isReversed,
+     reverseSourceEnd,
++    timeRemapKeyframes,
+   )
+   const frameRef = useRef(frame)
+   frameRef.current = frame
+@@ -375,7 +383,9 @@ const NativePreviewVideo: React.FC<{
+     const initialPlaybackRate = playbackRateRef.current
+     const initialMediaPlaybackRate = mediaPlaybackRateRef.current
+     const initialIsReversed = isReversedRef.current
+-    const initialRequiresVisualSeek = initialIsReversed || transportPlaybackRateRef.current < 0
++    const initialHasTimeRemap = timeRemapKeyframesRef.current.length > 0
++    const initialRequiresVisualSeek =
++      initialIsReversed || initialHasTimeRemap || transportPlaybackRateRef.current < 0
+     const initialReverseSourceEnd = reverseSourceEndRef.current
+     const initialFps = fpsRef.current
+     const initialSequenceFrameOffset = sequenceFrameOffsetRef.current
+@@ -388,6 +398,7 @@ const NativePreviewVideo: React.FC<{
+       initialSequenceFrameOffset,
+       initialIsReversed,
+       initialReverseSourceEnd,
++      timeRemapKeyframesRef.current,
+     )
+     const clampedInitial = Math.min(initialTargetTime, (element.duration || Infinity) - 0.1)
+     const currentlyPlaying = usePlaybackStore.getState().isPlaying
+@@ -438,6 +449,7 @@ const NativePreviewVideo: React.FC<{
+         sequenceFrameOffsetRef.current,
+         isReversedRef.current,
+         reverseSourceEndRef.current,
++        timeRemapKeyframesRef.current,
+       )
+       const clampedLiveTargetTime = Math.min(
+         Math.max(0, liveTargetTime),
+@@ -1030,6 +1042,7 @@ const NativePreviewVideo: React.FC<{
+         sequenceFrameOffsetRef.current,
+         isReversedRef.current,
+         reverseSourceEndRef.current,
++        timeRemapKeyframesRef.current,
+       )
+       const dur = v.duration || Infinity
+       const clamped = Math.min(Math.max(0, target), dur - 0.05)
+diff --git a/src/runtime/composition-runtime/utils/audio-playback-routing.ts b/src/runtime/composition-runtime/utils/audio-playback-routing.ts
+index e253894..59c8c8a 100644
+--- a/src/runtime/composition-runtime/utils/audio-playback-routing.ts
++++ b/src/runtime/composition-runtime/utils/audio-playback-routing.ts
+@@ -2,6 +2,7 @@ export function shouldRenderExternalVideoAudio(options: {
+   muted: boolean
+   hasAudioSource: boolean
+   authoredReversed: boolean
++  hasTimeRemap?: boolean
+   reverseShuttle: boolean
+   requiresPitchShift: boolean
+   requiresCustomDecoder: boolean
+@@ -10,6 +11,7 @@ export function shouldRenderExternalVideoAudio(options: {
+     !options.muted &&
+     options.hasAudioSource &&
+     (options.authoredReversed ||
++      options.hasTimeRemap === true ||
+       options.reverseShuttle ||
+       options.requiresPitchShift ||
+       options.requiresCustomDecoder)
+diff --git a/src/runtime/composition-runtime/utils/video-timing.ts b/src/runtime/composition-runtime/utils/video-timing.ts
+index da2db9e..b3b6f9b 100644
+--- a/src/runtime/composition-runtime/utils/video-timing.ts
++++ b/src/runtime/composition-runtime/utils/video-timing.ts
+@@ -1,3 +1,6 @@
++import type { Keyframe } from '@/types/keyframe'
++import { evaluateTimeRemapSourceTimeSeconds } from '@/shared/utils/time-remap'
++
+ /**
+  * Snap a source time to the nearest frame boundary to eliminate
+  * floating-point drift.  Without this, `(sourceStart / sourceFps) +
+@@ -34,8 +37,17 @@ export function getVideoTargetTimeSeconds(
+   sequenceFrameOffset: number = 0,
+   isReversed: boolean = false,
+   reverseSourceEnd?: number,
++  timeRemapKeyframes?: Keyframe[],
++  sourceDuration?: number,
+ ): number {
+   const relativeFrame = sequenceLocalFrame - sequenceFrameOffset
++  if (timeRemapKeyframes && timeRemapKeyframes.length > 0) {
++    return evaluateTimeRemapSourceTimeSeconds(timeRemapKeyframes, relativeFrame, {
++      sourceFps,
++      sourceDuration,
++      snapVideoFrame: true,
++    })
++  }
+   const sourceFrameOffset = (relativeFrame * playbackRate * sourceFps) / timelineFps
+   if (isReversed) {
+     const sourceEnd = reverseSourceEnd ?? safeTrimBefore
+@@ -62,7 +74,16 @@ export function getAudioTargetTimeSeconds(
+   timelineFps: number,
+   isReversed: boolean = false,
+   reverseSourceEnd?: number,
++  timeRemapKeyframes?: Keyframe[],
++  sourceDuration?: number,
+ ): number {
++  if (timeRemapKeyframes && timeRemapKeyframes.length > 0) {
++    return evaluateTimeRemapSourceTimeSeconds(timeRemapKeyframes, sequenceLocalFrame, {
++      sourceFps,
++      sourceDuration,
++      snapVideoFrame: false,
++    })
++  }
+   const sourceFrameOffset = (sequenceLocalFrame * playbackRate * sourceFps) / timelineFps
+   if (isReversed) {
+     const sourceEnd = reverseSourceEnd ?? trimBefore
+diff --git a/src/shared/utils/time-remap.test.ts b/src/shared/utils/time-remap.test.ts
+new file mode 100644
+index 0000000..9850151
+--- /dev/null
++++ b/src/shared/utils/time-remap.test.ts
+@@ -0,0 +1,211 @@
++// @vitest-environment node
++
++import { describe, expect, it } from 'vite-plus/test'
++import type { Keyframe } from '@/types/keyframe'
++import type { CompositionItem, VideoItem } from '@/types/timeline'
++import {
++  evaluateTimeRemapInstantaneousSpeed,
++  evaluateTimeRemapSourceTimeSeconds,
++  getTimeRemapKeyframes,
++  getTimeRemapSourceRangeSeconds,
++  hasTimeRemapKeyframes,
++  remapAudioChannelsByCurve,
++  TIME_REMAP_PROPERTY,
++} from './time-remap'
++import {
++  getAudioTargetTimeSeconds,
++  getVideoTargetTimeSeconds,
++} from '@/runtime/composition-runtime/utils/video-timing'
++import {
++  getItemRenderTimelineSpan,
++  resolveCompositionSourceFrame,
++  resolveVideoRenderSourceTimeSeconds,
++} from '@/features/export/utils/render-span'
++
++const kf = (
++  frame: number,
++  value: number,
++  easing: Keyframe['easing'] = 'linear',
++  id = `kf-${frame}`,
++): Keyframe => ({ id, frame, value, easing })
++
++describe('timeRemap keyframed curve (FL-1638)', () => {
++  it('evaluates forward, reverse, freeze, and speeds outside 0.1x..10x', () => {
++    // 0.02x ultra-slow-mo: 60 timeline frames (2s at 30fps) cover 0.04s of source
++    const ultraSlow = [kf(0, 1.0), kf(60, 1.04)]
++    expect(evaluateTimeRemapSourceTimeSeconds(ultraSlow, 30)).toBeCloseTo(1.02, 6)
++    expect(evaluateTimeRemapInstantaneousSpeed(ultraSlow, 30, 30)).toBeCloseTo(0.02, 4)
++
++    // 25x hyperlapse: 30 timeline frames (1s at 30fps) cover 25s of source
++    const hyperlapse = [kf(0, 0), kf(30, 25)]
++    expect(evaluateTimeRemapSourceTimeSeconds(hyperlapse, 15)).toBeCloseTo(12.5, 6)
++    expect(evaluateTimeRemapInstantaneousSpeed(hyperlapse, 15, 30)).toBeCloseTo(25, 3)
++
++    // Reverse at -2x: 30 timeline frames (1s at 30fps) walk backwards from 4s to 2s
++    const reverse2x = [kf(0, 4), kf(30, 2)]
++    expect(evaluateTimeRemapSourceTimeSeconds(reverse2x, 0)).toBeCloseTo(4, 6)
++    expect(evaluateTimeRemapSourceTimeSeconds(reverse2x, 15)).toBeCloseTo(3, 6)
++    expect(evaluateTimeRemapSourceTimeSeconds(reverse2x, 30)).toBeCloseTo(2, 6)
++    expect(evaluateTimeRemapInstantaneousSpeed(reverse2x, 15, 30)).toBeCloseTo(-2, 4)
++
++    // Ping-pong (forward -> freeze -> reverse)
++    const pingPong = [kf(0, 0), kf(30, 2), kf(45, 2, 'hold'), kf(60, 0)]
++    expect(evaluateTimeRemapSourceTimeSeconds(pingPong, 15)).toBeCloseTo(1, 6)
++    expect(evaluateTimeRemapSourceTimeSeconds(pingPong, 37)).toBeCloseTo(2, 6)
++    expect(evaluateTimeRemapInstantaneousSpeed(pingPong, 37, 30)).toBeCloseTo(0, 6)
++    expect(evaluateTimeRemapSourceTimeSeconds(pingPong, 52.5)).toBeCloseTo(2, 6) // hold until 60
++    expect(evaluateTimeRemapSourceTimeSeconds(pingPong, 60)).toBeCloseTo(0, 6)
++  })
++
++  it('clamps to [0, sourceDuration) and snaps video frames identically across preview and export', () => {
++    const curve = [kf(0, -1), kf(30, 1.5), kf(60, 20)]
++    const videoItem = {
++      id: 'v1',
++      type: 'video',
++      trackId: 't1',
++      from: 10,
++      durationInFrames: 60,
++      label: 'clip.mp4',
++      src: 'blob:test',
++      sourceStart: 0,
++      sourceEnd: 300,
++      sourceDuration: 300, // 10s at 30fps
++      sourceFps: 30,
++      speed: 1,
++    } as VideoItem
++
++    const span = getItemRenderTimelineSpan(videoItem)
++    for (const localFrame of [0, 15, 30, 45, 59]) {
++      const exportTime = resolveVideoRenderSourceTimeSeconds(
++        videoItem,
++        span,
++        videoItem.from + localFrame,
++        30,
++        0,
++        curve,
++      )
++      const previewTime = getVideoTargetTimeSeconds(
++        0,
++        30,
++        localFrame,
++        1,
++        30,
++        0,
++        false,
++        undefined,
++        curve,
++        300,
++      )
++      expect(exportTime).toBeCloseTo(previewTime, 10)
++    }
++
++    // Clamped at start (>= 0) and end (<= (299 + 1e-4)/30)
++    expect(
++      resolveVideoRenderSourceTimeSeconds(videoItem, span, 10, 30, 0, curve),
++    ).toBeGreaterThanOrEqual(0)
++    expect(
++      resolveVideoRenderSourceTimeSeconds(videoItem, span, 70, 30, 0, curve),
++    ).toBeCloseTo((299 + 1e-4) / 30, 6)
++
++    // Audio target time does not snap to video frame epsilon
++    expect(getAudioTargetTimeSeconds(0, 30, 30, 1, 30, false, undefined, curve, 300)).toBeCloseTo(
++      1.5,
++      6,
++    )
++  })
++
++  it('maps composition source frames through timeRemap', () => {
++    const comp = {
++      id: 'c1',
++      type: 'composition',
++      trackId: 't1',
++      from: 0,
++      durationInFrames: 30,
++      label: 'Nested',
++      compositionId: 'sub-1',
++      compositionWidth: 1920,
++      compositionHeight: 1080,
++      sourceStart: 0,
++      sourceDuration: 120,
++      sourceFps: 30,
++      speed: 1,
++    } as CompositionItem
++    const reverseCurve = [kf(0, 3), kf(30, 1)] // 90 -> 30 in sub-comp frames
++    expect(resolveCompositionSourceFrame(comp, 0, 30, 30, undefined, reverseCurve)).toBe(90)
++    expect(resolveCompositionSourceFrame(comp, 15, 30, 30, undefined, reverseCurve)).toBe(60)
++    expect(resolveCompositionSourceFrame(comp, 30, 30, 30, undefined, reverseCurve)).toBe(30)
++  })
++
++  it('computes source range including interior curve peaks', () => {
++    const pingPong = [kf(0, 1), kf(15, 5), kf(30, 2)]
++    const range = getTimeRemapSourceRangeSeconds(pingPong, 30, { sourceFps: 30, sourceDuration: 300 })
++    expect(range.minSeconds).toBeCloseTo(1, 5)
++    expect(range.maxSeconds).toBeCloseTo(5, 5)
++  })
++
++  it('resamples multi-channel PCM forward, reverse, >10x, and mutes freeze regions', () => {
++    const sampleRate = 1000
++    // 10 seconds of ramp signal: sample[n] = n / sampleRate (= sourceTime in seconds)
++    const left = new Float32Array(10_000)
++    const right = new Float32Array(10_000)
++    for (let i = 0; i < left.length; i++) {
++      left[i] = i / sampleRate
++      right[i] = -i / sampleRate
++    }
++
++    // Reverse at -2x from 4.0s to 2.0s over 1 second (30 frames at 30fps)
++    const reverseCurve = [kf(0, 4), kf(30, 2)]
++    const [revL, revR] = remapAudioChannelsByCurve(
++      [left, right],
++      sampleRate,
++      0,
++      reverseCurve,
++      0,
++      1000,
++      30,
++      10,
++    )
++    expect(revL![0]).toBeCloseTo(4.0, 3)
++    expect(revL![500]).toBeCloseTo(3.0, 3)
++    expect(revR![500]).toBeCloseTo(-3.0, 3)
++    expect(revL![999]).toBeCloseTo(2.002, 3)
++
++    // 15x fast forward from 0s to 7.5s over 0.5s (15 frames at 30fps)
++    const fastCurve = [kf(0, 0), kf(15, 7.5)]
++    const [fastL] = remapAudioChannelsByCurve(
++      [left],
++      sampleRate,
++      0,
++      fastCurve,
++      0,
++      500,
++      30,
++      10,
++    )
++    expect(fastL![250]).toBeCloseTo(3.75, 2)
++
++    // Freeze frame emits silence (0) instead of DC offset
++    const freezeCurve = [kf(0, 2.5), kf(30, 2.5)]
++    const [frozenL] = remapAudioChannelsByCurve(
++      [left],
++      sampleRate,
++      0,
++      freezeCurve,
++      0,
++      100,
++      30,
++      10,
++    )
++    expect(Array.from(frozenL!).every((v) => v === 0)).toBe(true)
++  })
++
++  it('reads timeRemap keyframes from ItemKeyframes records', () => {
++    expect(hasTimeRemapKeyframes(undefined)).toBe(false)
++    const record = {
++      itemId: 'v1',
++      properties: [{ property: TIME_REMAP_PROPERTY, keyframes: [kf(0, 0), kf(30, 1)] }],
++    }
++    expect(hasTimeRemapKeyframes(record)).toBe(true)
++    expect(getTimeRemapKeyframes(record)).toHaveLength(2)
++  })
++})
+diff --git a/src/shared/utils/time-remap.ts b/src/shared/utils/time-remap.ts
+new file mode 100644
+index 0000000..b213213
+--- /dev/null
++++ b/src/shared/utils/time-remap.ts
+@@ -0,0 +1,244 @@
++/**
++ * FL-1638: Time remapping as a real keyframed property (`timeRemap`).
++ *
++ * A clip's `timeRemap` keyframes map clip-local timeline frames to source time
++ * in seconds. Positive slope plays forward at any speed (including < 0.1x and
++ * > 10x), zero slope freezes, and negative slope plays in reverse.
++ */
++
++import type { ItemKeyframes, Keyframe } from '@/types/keyframe'
++import { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
++
++export const TIME_REMAP_PROPERTY = 'timeRemap' as const
++
++export interface TimeRemapEvaluationOptions {
++  /** Source media cadence in fps (used for video frame snapping and sourceDuration conversion). */
++  sourceFps?: number
++  /** Source media total frame count at `sourceFps`. */
++  sourceDuration?: number
++  /**
++   * Snap near-integer source frame times by +1e-4 frame (matching video-timing.ts
++   * and render-span.ts) and clamp to the last valid video frame. False for continuous
++   * audio sample lookup.
++   */
++  snapVideoFrame?: boolean
++}
++
++export function getTimeRemapKeyframes(itemKeyframes?: ItemKeyframes): Keyframe[] {
++  if (!itemKeyframes) return []
++  const prop = itemKeyframes.properties.find((entry) => entry.property === TIME_REMAP_PROPERTY)
++  return prop?.keyframes ?? []
++}
++
++export function hasTimeRemapKeyframes(itemKeyframes?: ItemKeyframes): boolean {
++  return getTimeRemapKeyframes(itemKeyframes).length > 0
++}
++
++function clampSourceTimeSeconds(
++  rawSeconds: number,
++  options: TimeRemapEvaluationOptions,
++): number {
++  const nonNegative = Number.isFinite(rawSeconds) ? Math.max(0, rawSeconds) : 0
++  const { sourceFps, sourceDuration, snapVideoFrame } = options
++
++  if (
++    sourceDuration !== undefined &&
++    Number.isFinite(sourceDuration) &&
++    sourceDuration > 0 &&
++    sourceFps !== undefined &&
++    Number.isFinite(sourceFps) &&
++    sourceFps > 0
++  ) {
++    const maxSeconds = snapVideoFrame
++      ? (Math.max(0, sourceDuration - 1) + 1e-4) / sourceFps
++      : sourceDuration / sourceFps
++    return Math.min(nonNegative, maxSeconds)
++  }
++
++  return nonNegative
++}
++
++function snapVideoSourceTimeSeconds(timeSeconds: number, sourceFps?: number): number {
++  if (sourceFps === undefined || !Number.isFinite(sourceFps) || sourceFps <= 0) {
++    return timeSeconds
++  }
++  const sourceFrame = timeSeconds * sourceFps
++  const rounded = Math.round(sourceFrame)
++  if (Math.abs(sourceFrame - rounded) < 1e-6) {
++    return (rounded + 1e-4) / sourceFps
++  }
++  return timeSeconds
++}
++
++/**
++ * Evaluate the source time in seconds at `localFrame` (clip-local timeline frame,
++ * integer or fractional) from a sorted `timeRemap` keyframe list.
++ */
++export function evaluateTimeRemapSourceTimeSeconds(
++  keyframes: Keyframe[],
++  localFrame: number,
++  options: TimeRemapEvaluationOptions = {},
++): number {
++  if (keyframes.length === 0) return 0
++  const raw = interpolatePropertyValue(keyframes, localFrame, 0)
++  const clamped = clampSourceTimeSeconds(raw, options)
++  return options.snapVideoFrame ? snapVideoSourceTimeSeconds(clamped, options.sourceFps) : clamped
++}
++
++/**
++ * Signed instantaneous playback speed (source seconds per timeline second) at `localFrame`.
++ * Positive = forward, 0 = freeze/hold, negative = reverse. Unbounded (supports < 0.1x and > 10x).
++ */
++export function evaluateTimeRemapInstantaneousSpeed(
++  keyframes: Keyframe[],
++  localFrame: number,
++  timelineFps: number,
++): number {
++  if (keyframes.length < 2 || !Number.isFinite(timelineFps) || timelineFps <= 0) {
++    return 0
++  }
++  const firstFrame = keyframes[0]!.frame
++  const lastFrame = keyframes[keyframes.length - 1]!.frame
++  if (localFrame < firstFrame || localFrame > lastFrame) {
++    return 0
++  }
++
++  const h = 0.01
++  if (localFrame <= firstFrame + h) {
++    const s0 = interpolatePropertyValue(keyframes, localFrame, 0)
++    const s1 = interpolatePropertyValue(keyframes, localFrame + h, 0)
++    return ((s1 - s0) / h) * timelineFps
++  }
++  if (localFrame >= lastFrame - h) {
++    const s0 = interpolatePropertyValue(keyframes, localFrame - h, 0)
++    const s1 = interpolatePropertyValue(keyframes, localFrame, 0)
++    return ((s1 - s0) / h) * timelineFps
++  }
++
++  const sPrev = interpolatePropertyValue(keyframes, localFrame - h, 0)
++  const sNext = interpolatePropertyValue(keyframes, localFrame + h, 0)
++  return ((sNext - sPrev) / (2 * h)) * timelineFps
++}
++
++/**
++ * Compute the minimum and maximum source time (in seconds) visited by a `timeRemap`
++ * curve across clip-local frames `[0, durationInFrames]`. Samples segment interiors
++ * as well as keyframes so cubic-bezier and spring overshoots are covered.
++ */
++export function getTimeRemapSourceRangeSeconds(
++  keyframes: Keyframe[],
++  durationInFrames: number,
++  options: Omit<TimeRemapEvaluationOptions, 'snapVideoFrame'> = {},
++): { minSeconds: number; maxSeconds: number } {
++  if (keyframes.length === 0) {
++    return { minSeconds: 0, maxSeconds: 0 }
++  }
++
++  const evalOpts: TimeRemapEvaluationOptions = { ...options, snapVideoFrame: false }
++  const endFrame = Math.max(0, durationInFrames)
++  let minSeconds = Infinity
++  let maxSeconds = -Infinity
++
++  const visit = (frame: number) => {
++    const value = evaluateTimeRemapSourceTimeSeconds(keyframes, frame, evalOpts)
++    if (value < minSeconds) minSeconds = value
++    if (value > maxSeconds) maxSeconds = value
++  }
++
++  visit(0)
++  visit(endFrame)
++
++  const SAMPLES_PER_SEGMENT = 16
++  for (let i = 0; i < keyframes.length; i++) {
++    const kf = keyframes[i]!
++    if (kf.frame >= 0 && kf.frame <= endFrame) {
++      visit(kf.frame)
++    }
++    if (i < keyframes.length - 1) {
++      const next = keyframes[i + 1]!
++      const segStart = Math.max(0, kf.frame)
++      const segEnd = Math.min(endFrame, next.frame)
++      if (segEnd > segStart) {
++        for (let step = 1; step < SAMPLES_PER_SEGMENT; step++) {
++          visit(segStart + ((segEnd - segStart) * step) / SAMPLES_PER_SEGMENT)
++        }
++      }
++    }
++  }
++
++  if (!Number.isFinite(minSeconds) || !Number.isFinite(maxSeconds)) {
++    return { minSeconds: 0, maxSeconds: 0 }
++  }
++  return { minSeconds, maxSeconds }
++}
++
++/**
++ * Resample multi-channel PCM audio according to a `timeRemap` keyframe curve.
++ *
++ * Each output sample `i` at clip-local frame `clipLocalStartFrame + (i / sampleRate) * timelineFps`
++ * evaluates the curve to a continuous source time and linearly interpolates all channels
++ * in lockstep. Freeze regions (zero slope) emit silence to avoid DC offsets.
++ */
++export function remapAudioChannelsByCurve(
++  channels: Float32Array[],
++  sampleRate: number,
++  decodedStartSeconds: number,
++  keyframes: Keyframe[],
++  clipLocalStartFrame: number,
++  outputSampleCount: number,
++  timelineFps: number,
++  sourceDurationSeconds?: number,
++): Float32Array[] {
++  const channelCount = channels.length
++  const safeCount = Math.max(0, Math.floor(outputSampleCount))
++  if (channelCount === 0 || safeCount === 0 || keyframes.length === 0) {
++    return channels.map(() => new Float32Array(safeCount))
++  }
++
++  const inputLength = channels[0]?.length ?? 0
++  if (inputLength === 0) {
++    return channels.map(() => new Float32Array(safeCount))
++  }
++
++  const outputs = channels.map(() => new Float32Array(safeCount))
++  const framesPerSample = timelineFps / sampleRate
++  const clampMax =
++    sourceDurationSeconds !== undefined &&
++    Number.isFinite(sourceDurationSeconds) &&
++    sourceDurationSeconds > 0
++      ? sourceDurationSeconds
++      : Infinity
++
++  const evalAt = (localFrame: number): number => {
++    const raw = interpolatePropertyValue(keyframes, localFrame, 0)
++    if (!Number.isFinite(raw)) return 0
++    return Math.max(0, Math.min(clampMax, raw))
++  }
++
++  for (let i = 0; i < safeCount; i++) {
++    const localFrame = clipLocalStartFrame + i * framesPerSample
++    const sourceTime = evalAt(localFrame)
++    const nextSourceTime = evalAt(localFrame + framesPerSample)
++
++    // Zero slope (freeze / hold): output silence so held frames do not produce DC offset.
++    if (Math.abs(nextSourceTime - sourceTime) < 1e-9) {
++      continue
++    }
++
++    const srcPos = (sourceTime - decodedStartSeconds) * sampleRate
++    if (srcPos < 0 || srcPos >= inputLength) {
++      continue
++    }
++
++    const idx0 = Math.floor(srcPos)
++    const idx1 = Math.min(idx0 + 1, inputLength - 1)
++    const frac = srcPos - idx0
++
++    for (let ch = 0; ch < channelCount; ch++) {
++      const src = channels[ch]!
++      outputs[ch]![i] = src[idx0]! * (1 - frac) + src[idx1]! * frac
++    }
++  }
++
++  return outputs
++}
+diff --git a/src/types/keyframe.ts b/src/types/keyframe.ts
+index 46d2cbb..af782b7 100644
+--- a/src/types/keyframe.ts
++++ b/src/types/keyframe.ts
+@@ -36,6 +36,7 @@ export type BuiltInAnimatableProperty =
+   | 'taperEndWidth'
+   | 'taperStartLength'
+   | 'taperEndLength'
++  | 'timeRemap'
+ 
+ export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
+ 
+@@ -114,6 +115,7 @@ export type ShapeAnimatableProperty =
+   | 'taperEndWidth'
+   | 'taperStartLength'
+   | 'taperEndLength'
++  | 'timeRemap'
+ 
+ const SHAPE_ANIMATABLE_PROPERTIES = new Set<ShapeAnimatableProperty>([
+   'trimPathStart',
+@@ -490,6 +492,7 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
+   taperEndWidth: 'Taper End Width',
+   taperStartLength: 'Taper Start Length',
+   taperEndLength: 'Taper End Length',
++  timeRemap: 'Time Remap',
+ }
+ 
+ const BUILT_IN_ANIMATABLE_PROPERTIES = new Set<BuiltInAnimatableProperty>(

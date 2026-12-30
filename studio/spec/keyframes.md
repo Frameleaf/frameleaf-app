@@ -212,7 +212,7 @@ An effect parameter is keyframed only while the effect shows the parameter and i
 
 **[K15] Where the keyframed value sits.** K7, K10 and K14 give the **keyframed value** of a property. What follows it is governed by the protocol, and is listed here only to place the keyframed value.
 
-*Static values.* For the transform fields (`x`, `y`, `width`, `height`, `anchorX`, `anchorY`, `rotation`, `opacity`, `cornerRadius`) the static value is the clip's resolved transform field. Crop, text, shape and effect-parameter properties use the clip's own field of that name. `volume` uses the clip's gain in dB; how gains combine is outside this page.
+*Static values.* For the transform fields (`x`, `y`, `width`, `height`, `anchorX`, `anchorY`, `rotation`, `opacity`, `cornerRadius`) the static value is the clip's resolved transform field. Crop, text, shape and effect-parameter properties use the clip's own field of that name. `volume` uses the clip's gain in dB; how gains combine is outside this page. `timeRemap` uses the clip's source start time in seconds (`sourceStart / sourceFps`); when keyframed, `time-remap.md` specifies how the curve maps clip-local frames to source seconds.
 
 *An absent anchor.* The resolved transform's `anchorX` and `anchorY`, when the clip stores none, are half its **stored** `width` and `height` (or the fitted defaults of `layers.md` L6), taken before any keyframe. They are the static values of `anchorX`, `anchorY` and `anchor`, and they do **not** follow a keyframed `width`, `height` or `scale`: with a keyframed size and no anchor keyframe, the pivot stays at half the stored size while the box grows around its centre. `layers.md` L6 pins the drawn result with rendered cases.
 

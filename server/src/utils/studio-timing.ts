@@ -251,3 +251,64 @@ export const timelineFrameTicks = (frame: number, cadence: Rational, timeBase: R
 /** True when a chunk boundary, in ticks of `timeBase`, is the start of a whole timeline frame. */
 export const isFrameBoundary = (ticks: number, cadence: Rational, timeBase: Rational): boolean =>
   isInteger(multiply(multiply(fromInteger(ticks), timeBase), cadence));
+
+/**
+ * FL-1638: A keyframe on a clip's `timeRemap` curve, mapping clip-local frame to source seconds.
+ */
+export type TimeRemapKeyframe = {
+  frame: number;
+  value: number;
+  easing: string;
+};
+
+/**
+ * Evaluate a linear/hold `timeRemap` curve at clip-local frame `localFrame` (in source seconds,
+ * clamped to `[0, sourceDurationSeconds]`). Supports reverse and speeds outside 0.1x to 10x.
+ */
+export const evaluateTimeRemapSeconds = (
+  keyframes: readonly TimeRemapKeyframe[],
+  localFrame: number,
+  sourceDurationSeconds?: number,
+): number => {
+  if (keyframes.length === 0) {
+    return 0;
+  }
+  const clamp = (raw: number): number => {
+    const nonNegative = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    return sourceDurationSeconds !== undefined &&
+      Number.isFinite(sourceDurationSeconds) &&
+      sourceDurationSeconds > 0
+      ? Math.min(nonNegative, sourceDurationSeconds)
+      : nonNegative;
+  };
+  const first = keyframes[0]!;
+  if (keyframes.length === 1 || localFrame <= first.frame) {
+    return clamp(first.value);
+  }
+  const last = keyframes.at(-1)!;
+  if (localFrame >= last.frame) {
+    return clamp(last.value);
+  }
+  for (let i = 0; i < keyframes.length - 1; i++) {
+    const prev = keyframes[i]!;
+    const next = keyframes[i + 1]!;
+    if (prev.frame <= localFrame && next.frame > localFrame) {
+      if (prev.easing === 'hold' || next.frame <= prev.frame) {
+        return clamp(prev.value);
+      }
+      const t = (localFrame - prev.frame) / (next.frame - prev.frame);
+      const eased =
+        prev.easing === 'ease-in'
+          ? t * t
+          : prev.easing === 'ease-out'
+            ? 1 - (1 - t) * (1 - t)
+            : prev.easing === 'ease-in-out'
+              ? t < 0.5
+                ? 2 * t * t
+                : 1 - (-2 * t + 2) ** 2 / 2
+              : t;
+      return clamp(prev.value + (next.value - prev.value) * eased);
+    }
+  }
+  return clamp(last.value);
+};

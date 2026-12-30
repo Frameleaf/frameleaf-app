@@ -1227,3 +1227,24 @@ for (const [id, index, reason, detail] of [
       { status: 'rejected', index, reason, detail }, id);
     assert.equal(canonicalJson(base.graph), before, id);
 });
+
+test('FL-1638 timeRemap keyframes validate against graph-schema-v1 (reverse, freeze, <0.1x, >10x)', () => {
+  const base = structuredClone(Object.values(fixtures.bases).find((b) => b.graph.timeline.items.length > 0).graph);
+  base.timeline.keyframes = [
+    {
+      itemId: base.timeline.items[0].id,
+      properties: [
+        {
+          property: 'timeRemap',
+          keyframes: [
+            { id: 'tr-1', frame: 0, value: 0, easing: 'linear' },
+            { id: 'tr-2', frame: 30, value: 0.02, easing: 'ease-in-out' },
+            { id: 'tr-3', frame: 60, value: 25.02, easing: 'hold' },
+            { id: 'tr-4', frame: 90, value: 2.0, easing: 'linear' },
+          ],
+        },
+      ],
+    },
+  ];
+  assert.deepEqual(validate(schema, base), []);
+});

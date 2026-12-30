@@ -844,7 +844,11 @@
             "type": "object",
             "required": ["property", "keyframes"],
             "properties": {
-              "property": { "type": "string", "minLength": 1 },
+              "property": {
+                "description": "Scalar animatable property name, including timeRemap (FL-1638: source time in seconds over clip-local frames, supporting reverse and speeds outside 0.1x to 10x).",
+                "type": "string",
+                "minLength": 1
+              },
               "keyframes": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } }
             }
           }
