@@ -95,6 +95,7 @@
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import { Route } from '$lib/route';
   import { lang, locale } from '$lib/stores/preferences.store';
+  import { writeToClipboard } from '$lib/utils';
   import { getByteUnitString } from '$lib/utils/byte-units';
   import { getServerErrorMessage } from '$lib/utils/handle-error';
   import { convertBCP47, languageChoices, languageCodeFor, setLanguage } from '$lib/utils/i18n';
@@ -595,7 +596,7 @@
     }
     const fullUrl = resolveSetupLink(link);
     try {
-      await navigator.clipboard.writeText(fullUrl);
+      await writeToClipboard(fullUrl);
       householdLinks[key] = { ...householdLinks[key], copied: true, error: undefined };
       setTimeout(() => {
         if (householdLinks[key]?.copied) {
