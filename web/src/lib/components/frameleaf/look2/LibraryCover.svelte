@@ -22,7 +22,7 @@
     root?: HTMLElement;
     /** The Library itself is named after its newest day; every other page keeps its name. */
     named: boolean;
-    /** False where a photo must not stand at the top of the page (Locked, what a rule hides). */
+    /** False where no photo may stand at the top (the Locked page). Elsewhere `libraryCover` leaves Locked ones out. */
     picture: boolean;
   };
 

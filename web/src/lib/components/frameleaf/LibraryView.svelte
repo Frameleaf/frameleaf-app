@@ -2587,7 +2587,7 @@
       {root}
       count={bare ? null : resultCount}
       named={ownTimeline}
-      picture={!bare && !lockedView && !(options && revealsLocks(options))}
+      picture={!bare && !lockedView}
     />
   {:else if title && bare}
     <h1 class="fl2-page-title">{title}</h1>
