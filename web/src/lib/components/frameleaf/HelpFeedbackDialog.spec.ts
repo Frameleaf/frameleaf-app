@@ -135,14 +135,14 @@ describe('HelpFeedbackDialog (S-3)', () => {
     // Only the title fonts Frameleaf ships, which come from the person's own server (FL-2511).
     const fonts = within(list).getByText('7 font families').closest('details')!;
     expect(within(fonts).getByText(/come from your own Frameleaf server/)).toBeInTheDocument();
-    expect([...fonts.querySelectorAll('td:first-child')].map((cell) => cell.textContent?.trim()).toSorted()).toEqual([
-      'Anton',
-      'Bebas Neue',
+    expect([...fonts.querySelectorAll('td:first-child')].map((cell) => cell.textContent?.trim())).toEqual([
       'Inter',
+      'Playfair Display',
+      'Bebas Neue',
+      'Anton',
+      'Space Grotesk',
       'Inter Tight',
       'Orbitron',
-      'Playfair Display',
-      'Space Grotesk',
     ]);
     expect(within(list).getByText(/Voices: af_heart/)).toBeInTheDocument();
   });
