@@ -25,11 +25,11 @@ import {
 } from 'src/enum.js';
 import { FRAMELEAF_CLOUD_ENDPOINT } from 'src/repositories/machine-learning.repository.js';
 import { ML_URL_REMOVED_SUMMARY, MlDestinationService } from 'src/services/ml-destination.service.js';
-import { pairedDesktopRenderWorkerApproval } from 'src/utils/bundled-render-worker.js';
+import { BUNDLED_RENDER_WORKER_APPROVAL, pairedDesktopRenderWorkerApproval } from 'src/utils/bundled-render-worker.js';
 import { clearConfigCache } from 'src/utils/config.js';
 import { FrameleafCloudError, errorEnvelopeSchema } from 'src/utils/frameleaf-cloud.js';
 import { MlDestinationRefusedError } from 'src/utils/ml-destination.js';
-import { STUDIO_ENGINE_REVISION } from 'src/utils/studio-commands.generated.js';
+import { STUDIO_ENGINE_REVISION, STUDIO_ENGINE_SOURCE } from 'src/utils/studio-commands.generated.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { cloudContractFixture } from 'test/fixtures/frameleaf-cloud-contracts.js';
 import { withSyntheticGpuBudget } from 'test/fixtures/gpu-working-budget.stub.js';
@@ -1348,6 +1348,24 @@ describe(MlDestinationService.name, () => {
       beforeEach(() =>
         mocks.renderWorker.getSessionCapabilities.mockResolvedValue({ codecs: ['webcodecs-avc'], formats: ['mp4'] }),
       );
+
+      it.each([
+        ['older code without a graphics card', { softwareRenderer: true, engineSource: null }, true],
+        ['other code, which may be newer', { softwareRenderer: true, engineSource: 'f'.repeat(64) }, undefined],
+        ['older code on a graphics card', { softwareRenderer: false, engineSource: null }, undefined],
+        [
+          'this release without a graphics card',
+          { softwareRenderer: true, engineSource: STUDIO_ENGINE_SOURCE },
+          undefined,
+        ],
+      ])('says when a worker cannot draw effects: %s (FL-2511)', async (_, admission, limited) => {
+        const entry = liveSession({}, { lastUsedAt: new Date() });
+        entry.worker.gpuWorkingBudgetApproval = BUNDLED_RENDER_WORKER_APPROVAL;
+        mocks.renderWorker.listLiveSessions.mockResolvedValue([entry]);
+        mocks.renderWorker.getLastAdmission.mockResolvedValue(admission);
+        const { studio } = await sut.getCapabilities();
+        expect(studio.render[0].candidates![0].limitedDrawing).toBe(limited);
+      });
 
       const studioOf = async (...sessions: AuthenticatedRenderWorker[]) => {
         mocks.renderWorker.listLiveSessions.mockResolvedValue(sessions);

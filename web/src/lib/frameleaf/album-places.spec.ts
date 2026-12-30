@@ -19,7 +19,7 @@ describe('what Undo of a removal also puts back (FL-2512)', () => {
     const places = await rememberPlaces(from, keys);
     places.removed();
     const restore = await places.beforeAdding();
-    await restore(keys);
+    return restore(keys);
   };
 
   it('finds each run again, after the photo or the card it stood after', () => {
@@ -62,10 +62,23 @@ describe('what Undo of a removal also puts back (FL-2512)', () => {
   it('puts photos back where they stood in a custom order', async () => {
     sdkMock.getTimelineOrdered.mockResolvedValue({ id: ['a', 'b', 'c'], position: [1, 2, 3] } as never);
     sdkMock.getAlbumTextCards.mockResolvedValue([]);
-    await undo(album({ albumThumbnailAssetId: 'c', isCustomOrder: true }), ['b']);
+    expect(await undo(album({ albumThumbnailAssetId: 'c', isCustomOrder: true }), ['b'])).toBe(true);
     expect(sdkMock.setAlbumAssetOrder).toHaveBeenCalledWith({
       id: 'album',
       albumAssetOrderDto: { assetIds: ['b'], afterAssetId: 'a' },
     });
+  });
+
+  it('tells when photos did not get their place in a custom order back', async () => {
+    const ordered = album({ albumThumbnailAssetId: 'c', isCustomOrder: true });
+    sdkMock.getTimelineOrdered.mockResolvedValue({ id: ['a', 'b', 'c'], position: [1, 2, 3] } as never);
+    sdkMock.getAlbumTextCards.mockResolvedValue([]);
+    sdkMock.setAlbumAssetOrder.mockRejectedValue(new Error('gone'));
+    expect(await undo(ordered, ['b'])).toBe(false);
+
+    sdkMock.getTimelineOrdered.mockRejectedValue(new Error('offline'));
+    expect(await undo(ordered, ['b'])).toBe(false);
+    // A bookmark has no place in the order.
+    expect(await undo(ordered, ['bookmark:b'])).toBe(true);
   });
 });

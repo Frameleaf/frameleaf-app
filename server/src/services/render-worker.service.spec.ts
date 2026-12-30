@@ -1,9 +1,16 @@
-import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { type Mock } from 'vitest';
 import {
   MediaOperationCheckpointState,
   MediaOperationDestination,
@@ -13,6 +20,7 @@ import {
   RenderWorkerRefusalReason,
   RenderWorkerStatus,
 } from 'src/enum.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { MediaOperation, MediaOperationRepository } from 'src/repositories/media-operation.repository.js';
 import {
   RenderWorker,
@@ -20,12 +28,18 @@ import {
   RenderWorkerSession,
 } from 'src/repositories/render-worker.repository.js';
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
-import { RenderWorkerService } from 'src/services/render-worker.service.js';
+import { RENDER_DEVICE_LOST, RenderWorkerService } from 'src/services/render-worker.service.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioPreviewStreamService } from 'src/services/studio-preview-stream.service.js';
 import { StudioPreviewService } from 'src/services/studio-preview.service.js';
-import { StudioAuthorizedManifest, StudioResourceService } from 'src/services/studio-resource.service.js';
+import {
+  StudioAuthorizedManifest,
+  StudioResourceService,
+  StudioSourcesNotReadyError,
+} from 'src/services/studio-resource.service.js';
+import { BUNDLED_RENDER_WORKER_APPROVAL } from 'src/utils/bundled-render-worker.js';
 import { signInputGrant } from 'src/utils/render-admission.js';
+import { STUDIO_ENGINE_SOURCE } from 'src/utils/studio-commands.generated.js';
 import { StudioDestination, StudioResourceKind } from 'src/utils/studio-resources.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
 import { withSyntheticGpuBudget } from 'test/fixtures/gpu-working-budget.stub.js';
@@ -200,9 +214,9 @@ describe(RenderWorkerService.name, () => {
   let workers: RenderWorkerRepository;
   let operations: MediaOperationRepository;
   let studioResources: {
-    resolveProjectResources: ReturnType<typeof vi.fn>;
+    resolveProjectResources: Mock<(actor: any, context: { contentChecksums?: { waitMs?: number } }) => Promise<any>>;
     issueReadGrants: ReturnType<typeof vi.fn>;
-    verifyReadGrant: ReturnType<typeof vi.fn>;
+    verifyReadGrant: Mock<(token: string, options: any) => Promise<any>>;
     sourceEpochsMatch: ReturnType<typeof vi.fn>;
   };
   let studioExports: Record<
@@ -276,6 +290,7 @@ describe(RenderWorkerService.name, () => {
       recordOutputBytes: vi.fn().mockResolvedValue(true),
       recordSessionCapabilities: vi.fn().mockResolvedValue(undefined),
       getSessionCapabilities: vi.fn().mockResolvedValue(undefined),
+      getLastAdmission: vi.fn().mockResolvedValue(undefined),
     } as unknown as RenderWorkerRepository;
 
     operations = {
@@ -356,6 +371,27 @@ describe(RenderWorkerService.name, () => {
     vi.mocked(workers.getWorker).mockResolvedValue(stored);
     expect((await sut.list())[0].kinds).toEqual([MediaOperationKind.StudioExport]);
     expect((await sut.get(stored.id)).kinds).toEqual([MediaOperationKind.StudioExport]);
+  });
+
+  it.each([
+    ['this release', { engineSource: STUDIO_ENGINE_SOURCE }, false],
+    ['other Studio code', { engineSource: 'f'.repeat(64) }, true],
+    ['a container from before it said so', { engineSource: null }, true],
+  ])('says whether its own worker started with other Studio code: %s (FL-2511)', async (_, admission, outdated) => {
+    const stored = workerStub({ gpuWorkingBudgetApproval: BUNDLED_RENDER_WORKER_APPROVAL as never });
+    vi.mocked(workers.listWorkers).mockResolvedValue([stored]);
+    vi.mocked(workers.getLastAdmission).mockResolvedValue(admission);
+    expect((await sut.list())[0].engineOutdated).toBe(outdated);
+  });
+
+  it('says nothing about the code of a worker that never started, or one an administrator enrolled (FL-2511)', async () => {
+    vi.mocked(workers.listWorkers).mockResolvedValue([
+      workerStub({ gpuWorkingBudgetApproval: BUNDLED_RENDER_WORKER_APPROVAL as never }),
+    ]);
+    expect((await sut.list())[0]).not.toHaveProperty('engineOutdated');
+    vi.mocked(workers.listWorkers).mockResolvedValue([workerStub()]);
+    vi.mocked(workers.getLastAdmission).mockResolvedValue({ engineSource: null });
+    expect((await sut.list())[0]).not.toHaveProperty('engineOutdated');
   });
 
   describe('create', () => {
@@ -846,6 +882,112 @@ describe(RenderWorkerService.name, () => {
         expect(mocks.access.asset.checkOwnerAccess).not.toHaveBeenCalled();
       });
 
+      describe('downloading long after the claim (FL-2511)', () => {
+        const minute = 60_000;
+        const jwt = new CryptoRepository();
+        const at = (minutes: number) => vi.setSystemTime(Date.now() + minutes * minute);
+        let current: MediaOperation | undefined;
+        let read: (session?: string, id?: string) => ReturnType<RenderWorkerService['readInput']>;
+
+        beforeEach(async () => {
+          vi.useFakeTimers({ toFake: ['Date'] });
+          // the real tokens, so that their own expiry counts
+          studioResources.issueReadGrants.mockImplementation((_, { ttlSeconds }) => [
+            {
+              key: 'library-asset:clip-1',
+              kind: StudioResourceKind.LibraryAsset,
+              id: 'clip-1',
+              path: '/library/owner-a/clip-1.mov',
+              token: jwt.signJwt({ id: 'clip-1' }, 'secret', { expiresIn: ttlSeconds }),
+            },
+          ]);
+          studioResources.verifyReadGrant.mockImplementation((token) => {
+            try {
+              jwt.verifyJwt(token, 'secret');
+            } catch {
+              return Promise.resolve({ valid: false, reason: 'expired', detail: '' });
+            }
+            const grant = { scope: 'render', projectId: 'project-1', revision: 7, id: 'clip-1' };
+            return Promise.resolve({
+              valid: true,
+              grant: { ...grant, key: 'library-asset:clip-1' },
+              path: '/library/owner-a/clip-1.mov',
+            });
+          });
+          vi.mocked(workers.getClaimedByWorker).mockImplementation((id, workerId) =>
+            Promise.resolve(current?.id === id && current.claimedBy === workerId ? (current as never) : undefined),
+          );
+          const claim = await sut.claim(SESSION_A, {} as never);
+          current = studioOperationStub({
+            id: claim!.operationId,
+            status: MediaOperationStatus.Preparing,
+            claimToken: claim!.claimToken,
+            claimedBy: workerA.id,
+          });
+          read = (session = SESSION_A, id = claim!.operationId) =>
+            sut.readInput(session, id, claim!.inputs[0].url.split('/').at(-1)!);
+        });
+        afterEach(() => {
+          vi.useRealTimers();
+        });
+
+        it('works for as long as the claim is held', async () => {
+          await expect(read()).resolves.toMatchObject({ path: '/library/owner-a/clip-1.mov' });
+          at(11);
+          await expect(read()).resolves.toMatchObject({ path: '/library/owner-a/clip-1.mov' });
+        });
+
+        it('ends with the lease or the operation, and with the session', async () => {
+          const held = current;
+          current = undefined;
+          await expect(read()).rejects.toBeInstanceOf(NotFoundException);
+          current = held;
+          at(61);
+          await expect(read()).rejects.toBeInstanceOf(UnauthorizedException);
+        });
+
+        it.each(['cancelRequestedAt', 'pauseRequestedAt'] as const)(
+          'ends at %s, without telling the worker that its export failed',
+          async (requested) => {
+            current = { ...current!, [requested]: new Date() };
+            await expect(read()).rejects.toBeInstanceOf(ServiceUnavailableException);
+            expect(studioResources.verifyReadGrant).not.toHaveBeenCalled();
+          },
+        );
+
+        it('ends when the claim is lost or taken over while the file is being read', async () => {
+          const verify = studioResources.verifyReadGrant.getMockImplementation()!;
+          const held = current!;
+          for (const next of [undefined, { ...held, claimToken: 'claim-2' }]) {
+            current = held;
+            studioResources.verifyReadGrant.mockImplementation((token, options) => {
+              current = next;
+              return verify(token, options);
+            });
+            await expect(read()).rejects.toBeInstanceOf(NotFoundException);
+          }
+        });
+
+        it('ends when the worker is removed while the file is being read', async () => {
+          const verify = studioResources.verifyReadGrant.getMockImplementation()!;
+          studioResources.verifyReadGrant.mockImplementation((token, options) => {
+            vi.mocked(workers.getSessionByToken).mockResolvedValue(undefined);
+            return verify(token, options);
+          });
+          await expect(read()).rejects.toBeInstanceOf(UnauthorizedException);
+        });
+
+        it('is refused to another worker, for another operation and under a later claim', async () => {
+          at(11);
+          await expect(read(SESSION_B)).rejects.toBeInstanceOf(NotFoundException);
+          const held = current!;
+          current = { ...held, id: '0195e2a0-0000-7000-8000-000000000009' };
+          await expect(read(SESSION_A, current.id)).rejects.toBeInstanceOf(ForbiddenException);
+          current = { ...held, claimToken: 'claim-2' };
+          await expect(read()).rejects.toBeInstanceOf(ForbiddenException);
+        });
+      });
+
       it('hands a font family out as its entry plus one input per file, with ids and checksums but no path', async () => {
         const manifest = studioManifestStub();
         const font = manifest.entries.find((entry) => entry.key === 'font:inter')!;
@@ -1108,6 +1250,59 @@ describe(RenderWorkerService.name, () => {
         expect(digests[4]).toBe(digests[0]);
         expect(digests[5]).not.toBe(digests[0]);
         expect(digests[6]).not.toBe(digests[0]);
+      });
+
+      it('leaves a job queued, without a refusal, while the files of external items are being read (FL-2511)', async () => {
+        studioResources.resolveProjectResources.mockRejectedValue(new StudioSourcesNotReadyError());
+
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toBeUndefined();
+
+        expect(studioResources.resolveProjectResources).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ contentChecksums: { waitMs: expect.any(Number) } }),
+        );
+        expect(workers.claimQueued).not.toHaveBeenCalled();
+        expect(workers.recordRefusal).not.toHaveBeenCalled();
+        expect(workers.recordAudit).not.toHaveBeenCalled();
+      });
+
+      it('says so when a file cannot be read, and leaves the job queued (FL-2511)', async () => {
+        studioResources.resolveProjectResources.mockRejectedValue(
+          new StudioSourcesNotReadyError('could not be read', { cause: new Error('EIO') }),
+        );
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toBeUndefined();
+        expect(workers.claimQueued).not.toHaveBeenCalled();
+        expect(workers.recordRefusal).toHaveBeenCalledWith(studioOp.id, RenderWorkerRefusalReason.ManifestIncomplete);
+      });
+
+      it('waits for files once per claim, not once per export (FL-2511)', async () => {
+        const queued = Array.from({ length: 5 }, () => studioOperationStub());
+        vi.mocked(workers.peekQueued)
+          .mockReset()
+          .mockResolvedValueOnce(queued as never)
+          .mockResolvedValue([]);
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+        const waits: number[] = [];
+        studioResources.resolveProjectResources.mockImplementation((_, { contentChecksums }) => {
+          waits.push(contentChecksums!.waitMs!);
+          clock.mockReturnValue(performance.now() + contentChecksums!.waitMs!);
+          return Promise.reject(new StudioSourcesNotReadyError());
+        });
+        await expect(sut.claim(SESSION_A, {} as never)).resolves.toBeUndefined();
+        clock.mockRestore();
+        expect(waits).toEqual([3000, 100, 100, 100, 100]);
+      });
+
+      it('hands out no job once the worker has stopped waiting (FL-2511)', async () => {
+        const gone = new AbortController();
+        const answer = await studioResources.resolveProjectResources(null, {});
+        studioResources.resolveProjectResources.mockClear().mockImplementation(() => {
+          gone.abort();
+          return Promise.resolve(answer);
+        });
+        await expect(sut.claim(SESSION_A, {} as never, gone.signal)).resolves.toBeUndefined();
+        expect(studioResources.resolveProjectResources).toHaveBeenCalled();
+        expect(workers.claimQueued).not.toHaveBeenCalled();
       });
 
       it('treats a resolver precondition failure (cloud without consent) as an incomplete manifest', async () => {
@@ -1674,6 +1869,53 @@ describe(RenderWorkerService.name, () => {
       } as never);
 
       expect(result).toEqual({ accepted: true, refusal: null });
+    });
+
+    describe('a failure report on a job its owner already stopped (FL-2511)', () => {
+      // A paired desktop or an older container reports a download refused by the stop as a failed render.
+      const report = (errorCode = 'bundled_render_failed') =>
+        sut.fail(SESSION_A, claimedByA.id, { claimToken: 'claim-1', error: 'HTTP 503', errorCode } as never);
+      const hold = (overrides: Partial<MediaOperation>) =>
+        vi
+          .mocked(workers.getClaimed)
+          .mockResolvedValue({ ...claimedByA, kind: MediaOperationKind.StudioExport, ...overrides } as never);
+      const cancelling = { status: MediaOperationStatus.Cancelling, cancelRequestedAt: new Date() };
+
+      it('confirms the cancel, without claiming that the worker released anything', async () => {
+        hold(cancelling);
+        await expect(report()).resolves.toEqual({ accepted: true, refusal: null });
+        expect(operations.acknowledgeCancel).toHaveBeenCalledWith(claimedByA.id, 'claim-1', { released: false });
+        expect(studioExports.onRenderCancelAcknowledged).toHaveBeenCalledWith(
+          expect.objectContaining({ id: claimedByA.id }),
+          workerA.id,
+          false,
+        );
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
+      });
+
+      it('settles the pause and keeps the automatic retry', async () => {
+        hold({ pauseRequestedAt: new Date() });
+        await expect(report()).resolves.toEqual({ accepted: true, refusal: null });
+        expect(operations.settlePause).toHaveBeenCalledWith(claimedByA.id, 'claim-1');
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
+      });
+
+      it('is still a failure when the pause cannot be settled any more', async () => {
+        hold({ pauseRequestedAt: new Date() });
+        vi.mocked(operations.settlePause).mockResolvedValue(false);
+        vi.mocked(operations.fail).mockResolvedValue('retrying');
+        await expect(report()).resolves.toEqual({ accepted: true, refusal: null });
+        expect(operations.fail).toHaveBeenCalled();
+      });
+
+      it('still ends the sessions of a worker that lost its GPU', async () => {
+        hold(cancelling);
+        await report(RENDER_DEVICE_LOST);
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(workers.revokeSessions).toHaveBeenCalledWith(workerA.id);
+      });
     });
 
     it('hands an export it could not render to another worker that can (FL-2197)', async () => {
@@ -2296,8 +2538,23 @@ describe(RenderWorkerService.name, () => {
             session: { id: sessionA.id, hasElevatedPermission: true },
           }),
           backgroundRunner: true,
+          // answered before the worker's download gives up after five minutes
+          waitMs: 240_000,
         });
+        // the project's other external files are not read for this one
+        expect(studioResources.resolveProjectResources.mock.calls.at(-1)![1].contentChecksums).toBeUndefined();
         expect(mocks.asset.getById).not.toHaveBeenCalled();
+      });
+
+      it('asks the worker to come back while the file of an external item is being read (FL-2511)', async () => {
+        studioResources.verifyReadGrant.mockRejectedValue(new StudioSourcesNotReadyError());
+        await expect(
+          sut.readInput(
+            SESSION_A,
+            studioClaimed.id,
+            studioGrant({ inputId: 'library-asset:clip-1', resourceId: 'clip-1', token: 'fl90-clip-1' }),
+          ),
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
       });
 
       it('stops serving a source Locked away from the worker since its claim (FL-2197)', async () => {

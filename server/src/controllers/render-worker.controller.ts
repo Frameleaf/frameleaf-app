@@ -272,11 +272,18 @@ export class RenderWorkerController {
     @Body() dto: RenderWorkerClaimRequestDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<RenderWorkerClaimDto | undefined> {
-    const claim = await this.service.claim(session, dto);
-    if (!claim) {
-      res.status(HttpStatus.NO_CONTENT);
+    const controller = new AbortController();
+    const close = () => controller.abort();
+    res.once('close', close);
+    try {
+      const claim = await this.service.claim(session, dto, controller.signal);
+      if (!claim) {
+        res.status(HttpStatus.NO_CONTENT);
+      }
+      return claim;
+    } finally {
+      res.off('close', close);
     }
-    return claim;
   }
 
   @Post('operations/:id/heartbeat')
@@ -530,7 +537,7 @@ export class RenderWorkerController {
   @Endpoint({
     summary: 'Read an operation input',
     description:
-      'Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, and owner access is re-checked on every read.',
+      'Streams one input under a grant issued with the claim. The grant is bound to this operation, this claim and this session, lasts while the lease does, and owner access is re-checked on every read. Answers 503 while the file is not ready, or once the owner asked to pause or cancel: heartbeat, then ask again.',
     history: history(),
   })
   async readRenderOperationInput(

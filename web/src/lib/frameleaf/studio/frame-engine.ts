@@ -581,7 +581,8 @@ export const createFrameStudioEngine = ({
           break;
         }
         case 'request-restore': {
-          services.requestRestore?.();
+          const { assetId } = message as { assetId?: unknown };
+          services.requestRestore?.(isStudioPublicationId(assetId) ? assetId : null);
           break;
         }
         case 'close-restore': {

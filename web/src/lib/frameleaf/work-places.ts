@@ -6,8 +6,8 @@
  * "runs on this server" because the hardware check found a processor, while the Overview and
  * Studio itself said nothing could export because no computer was connected for it. The rule here:
  *
- * - Studio export needs a computer with a graphics card that is connected and has proved it can do
- *   the work. Only the server knows that (`render-workers/compatibility`), so that is what is read.
+ * - Studio export needs a computer that is connected for it and has proved it can do the work; the
+ *   machine-learning container is one, and a graphics card is not required (FL-2511). Only the server knows that (`render-workers/compatibility`), so that is what is read.
  * - AI restoration runs where the server says a connected computer can take it, or where the
  *   hardware check found a graphics card able to run a restoration model.
  * - The other AI features follow the hardware check: what the AI service can load on the card it

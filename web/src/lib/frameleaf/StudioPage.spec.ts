@@ -274,6 +274,18 @@ describe('Studio header (September 24 prototype, Studio.jsx:2584-2647)', () => {
     expect(onOpenExport).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps Open Activity when an export is ready but there is no film to open (FL-2511)', async () => {
+    const onOpenActivity = vi.fn();
+    render(StudioHost, {
+      ...baseProps(),
+      loadEngine: stubEngine().load,
+      exportJob: { id: 'job-1', status: MediaOperationStatus.Completed, progress: 100, resultAssetId: null },
+      onOpenActivity,
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'frameleaf_studio_bundle_open_activity' }));
+    expect(onOpenActivity).toHaveBeenCalledTimes(1);
+  });
+
   it('hands the stored workspace layout to the engine and keeps saves on the host (FL-91)', async () => {
     const engine = stubEngine();
     const layout = { panels: { bin: { open: true } } };
@@ -381,7 +393,7 @@ describe('Studio route, engine absent', () => {
     await waitFor(() => {
       expect(screen.getByTestId('studio-state')).toHaveAttribute('data-phase', 'unavailable');
     });
-    expect(screen.getByText('frameleaf_studio_capability_gpu_worker')).toBeInTheDocument();
+    expect(screen.queryByText('frameleaf_studio_capability_gpu_worker')).not.toBeInTheDocument();
     expect(screen.getByText('frameleaf_studio_capability_render_worker')).toBeInTheDocument();
   });
 

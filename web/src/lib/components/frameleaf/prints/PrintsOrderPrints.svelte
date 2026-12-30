@@ -100,15 +100,18 @@
     };
   });
 
+  /** What the server prices: it refuses the whole order for a partner's Locked photo. */
+  const priceable = $derived((photos ?? []).filter((photo) => !photo.partnerLocked));
+
   /** The selection at the chosen product, size and finish: which photos can't be printed, which look soft. */
   const selectionQuote = new QuoteRequest();
   $effect(() => {
-    if (!photos?.length || !product || !size) {
+    if (priceable.length === 0 || !product || !size) {
       return;
     }
     selectionQuote.ask({
       country: catalogue.countryCode,
-      items: photos.map((photo) => ({
+      items: priceable.map((photo) => ({
         assetId: photo.id,
         productId: product.id,
         sizeId: size.id,
@@ -118,15 +121,18 @@
     });
   });
   const blocked = $derived(
-    (photos ?? []).filter((photo, index) => {
-      const line = selectionQuote.value?.lines[index];
+    (photos ?? []).filter((photo) => {
+      if (photo.partnerLocked) {
+        return true;
+      }
+      const line = selectionQuote.value?.lines[priceable.indexOf(photo)];
       return line
         ? !!line.unprintableReason
         : photo.isVideo || tooSmallToPrint(photo, catalogue.products, catalogue.goodPpi);
     }),
   );
   const printable = $derived((photos ?? []).filter((photo) => !blocked.includes(photo)));
-  const low = $derived((photos ?? []).filter((_, index) => selectionQuote.value?.lines[index]?.quality === 'low'));
+  const low = $derived(priceable.filter((_, index) => selectionQuote.value?.lines[index]?.quality === 'low'));
   const unavailable = $derived(catalogue.products.filter((entry) => !entry.available));
   /** This size or finish can be neither delivered nor picked up here. */
   const notSold = $derived((selectionQuote.value?.lines ?? []).some((line) => !line.available));
@@ -328,7 +334,7 @@
           {/if}
           {#if low.length > 0 && size}
             {@const good = product.sizes.find(
-              (entry) => entry.id === quoteLine(selectionQuote.value, photos?.indexOf(low[0]) ?? -1)?.largestGoodSizeId,
+              (entry) => entry.id === quoteLine(selectionQuote.value, priceable.indexOf(low[0]))?.largestGoodSizeId,
             )}
             <PrintsNotice
               tone="warning"

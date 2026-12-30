@@ -667,9 +667,10 @@ export interface StudioHostServices {
   requestExport?(kind: 'video'): void;
   /**
    * The editor's Restore tab (FL-1822). The host opens its Restore panel (FL-115, FL-162); without
-   * this the tab still shows and does nothing.
+   * this the tab still shows and does nothing. `assetId` is the chosen clip's library item (FL-2511), or
+   * null when nothing from the library is chosen.
    */
-  requestRestore?(): void;
+  requestRestore?(assetId: string | null): void;
   /** A workspace tab was chosen while the Restore panel was open: the host component closes it (FL-2118). */
   closeRestore?(): void;
   /** Whether the editor has a change to undo or to redo (FL-2495). `historyRequest` asks for one. */

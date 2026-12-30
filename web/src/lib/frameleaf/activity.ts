@@ -968,6 +968,27 @@ const withoutOutdatedScans = (operations: MediaOperationDto[]) => {
 };
 
 /**
+ * FL-2511: an export is a render and then the saving of its film, two jobs that are one thing to its owner. The
+ * later job stands for both, since it knows the film; finished, it says how long the whole export took.
+ */
+const withoutPublishedRenders = (operations: MediaOperationDto[]): ActivityItem[] => {
+  const saving = new Set(operations.map(({ renderOperationId }) => renderOperationId));
+  const renders = new Map(operations.filter(({ id }) => saving.has(id)).map((render) => [render.id, render]));
+  return operations
+    .filter(({ id }) => !renders.has(id))
+    .map((operation) => {
+      const item = fromMediaOperation(operation);
+      const render = operation.renderOperationId ? renders.get(operation.renderOperationId) : undefined;
+      if (!render) {
+        return item;
+      }
+      // the film was made where its render ran; only saving it is always the server's work
+      const { renderProgress, renderStartedAt, destinationKey } = fromMediaOperation(render);
+      return { ...item, destinationKey, ...(item.finished && !item.failed && { renderProgress, renderStartedAt }) };
+    });
+};
+
+/**
  * Everything, newest first.
  *
  * Running work sorts above finished work regardless of age, because a page whose first row is a
@@ -980,7 +1001,7 @@ export const buildActivityList = (sources: {
   bulk?: BulkOperationRecord[];
 }): ActivityItem[] => {
   const items = [
-    ...withoutOutdatedScans(sources.operations ?? []).map((operation) => fromMediaOperation(operation)),
+    ...withoutPublishedRenders(withoutOutdatedScans(sources.operations ?? [])),
     ...(sources.uploads ?? []).map((upload) => fromUpload(upload)),
     ...(sources.downloads ?? []).map(([key, download]) => fromDownload(key, download)),
     ...(sources.bulk ?? []).map((operation) => fromBulkOperation(operation)),

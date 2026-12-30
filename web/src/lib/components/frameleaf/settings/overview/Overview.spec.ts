@@ -85,7 +85,10 @@ describe('Overview (FL-363)', () => {
       .mockReset()
       .mockResolvedValue({ checkedAt: '2026-10-01T00:00:00.000Z', releaseVersion: 'v3.2.0' });
     sdk.getBackupRestoreVerification.mockResolvedValue({ metadataVerifiedAt: '2026-10-01T00:00:00.000Z' });
-    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: [] });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({
+      qualified: ['studio_export', 'restoration'],
+      unavailable: [],
+    });
     sdk.listMlDestinations.mockResolvedValue([]);
     sdk.getMlWorkloadRoutes.mockResolvedValue({ routes: [] });
     sdk.getOvernight.mockResolvedValue({ timezone: 'UTC', nextRunAt: null, steps: [], run: null, nights: [] });
@@ -432,11 +435,15 @@ describe('Overview (FL-363)', () => {
   });
 
   it('lists Studio as optional, never raising the headline, and lets it be dismissed on the server', async () => {
-    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: ['studio-export'] });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({ qualified: ['restoration'], unavailable: ['studio_export'] });
     sdk.setAttentionDismissed.mockResolvedValue({ ...healthy, dismissed: ['studio'] });
     render(Overview);
     expect(await screen.findByRole('heading', { name: 'Everything is working' })).toBeInTheDocument();
     expect(screen.getByText('Optional')).toBeInTheDocument();
+    // FL-2511: an export needs a connected computer, not a graphics card, and never runs on Cloud.
+    expect(screen.getByText('Studio exports can’t run yet')).toBeInTheDocument();
+    expect(screen.queryByText(/graphics card/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Use Frameleaf Cloud' })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(sdk.setAttentionDismissed).toHaveBeenCalledWith({ attentionDismissDto: { id: 'studio', dismissed: true } });
     await waitFor(() => expect(screen.queryByText('Optional')).not.toBeInTheDocument());
@@ -564,7 +571,10 @@ describe('Overview (FL-363)', () => {
     it('takes back nothing when another need is dismissed', async () => {
       const older = 'fileproblems:1760000000000';
       sdk.getAttention.mockResolvedValue({ ...healthy, dismissed: [older] });
-      sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: ['studio-export'] });
+      sdk.getRenderWorkerCompatibility.mockResolvedValue({
+        qualified: ['restoration'],
+        unavailable: ['studio_export'],
+      });
       sdk.setAttentionDismissed.mockResolvedValue({ ...healthy, dismissed: [older, 'studio'] });
       render(Overview);
       expect(await screen.findByText('Optional')).toBeInTheDocument();
@@ -649,7 +659,10 @@ describe('Overview in Frameleaf 2.0', () => {
     sdk.getAboutInfo.mockResolvedValue({ version: '3.2.0' });
     sdk.getVersionCheck.mockResolvedValue({ checkedAt: '2026-10-01T00:00:00.000Z', releaseVersion: 'v3.2.0' });
     sdk.getIntegrityOverview.mockResolvedValue({ missing: 0, damaged: 0, unreadable: 0 });
-    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: [] });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({
+      qualified: ['studio_export', 'restoration'],
+      unavailable: [],
+    });
     sdk.listMlDestinations.mockResolvedValue([]);
     sdk.getMlWorkloadRoutes.mockResolvedValue({ routes: [] });
     sdk.getOvernight.mockResolvedValue({
@@ -708,7 +721,7 @@ describe('Overview in Frameleaf 2.0', () => {
       ],
       fileProblems: { fixed: 4, needsYou: 13, since: night.startedAt, latest: night.finishedAt },
     });
-    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: ['studio-export'] });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({ qualified: ['restoration'], unavailable: ['studio_export'] });
     sdk.getStorage.mockResolvedValue({ ...drive, diskUsagePercentage: 97, diskAvailableRaw: 3e9 });
     sdk.getAnalyticsReport.mockResolvedValue({ ...analyticsReportFixture(), series: [] });
   };
@@ -792,7 +805,7 @@ describe('Overview in Frameleaf 2.0', () => {
   });
 
   it.each([LookView.Everyday, LookView.Advanced])('leads to what was checked after a dismissal in %s', async (view) => {
-    sdk.getRenderWorkerCompatibility.mockResolvedValue({ unavailable: ['studio-export'] });
+    sdk.getRenderWorkerCompatibility.mockResolvedValue({ qualified: ['restoration'], unavailable: ['studio_export'] });
     sdk.setAttentionDismissed.mockResolvedValue({ ...healthy, dismissed: ['studio'] });
     await look.set({ design: LookDesign.V2, view });
     render(Overview, view === LookView.Everyday ? { pages } : {});

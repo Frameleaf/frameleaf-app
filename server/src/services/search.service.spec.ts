@@ -1080,6 +1080,21 @@ function suiteBlock_1() {
       return { auth, partnerId: partner.sharedById };
     };
 
+    it('says in every list which photos the Locked rules hide (FL-2513)', async () => {
+      const { auth: base } = partnerSetup();
+      const auth = {
+        ...base,
+        suppressedContent: { ...emptyHiddenContentFilter(base.user.id), personIds: ['person'] },
+      };
+      const asset = getForAsset(assetFactoryMod.AssetFactory.create({ ownerId: auth.user.id }));
+      mocks.search.searchRandom.mockResolvedValue([asset] as never);
+      mocks.search.searchLargeAssets.mockResolvedValue([asset] as never);
+      mocks.asset.getHiddenContentAssetIds.mockResolvedValue(new Set([asset.id]));
+      const marked = [expect.objectContaining({ id: asset.id, hiddenByRules: true })];
+      await expect(sut.searchRandom(auth, { size: 10 })).resolves.toEqual(marked);
+      await expect(sut.searchLargeAssets(auth, { size: 10 })).resolves.toEqual(marked);
+    });
+
     it("searches only the viewer's own library, with Locked media scoped to its owner (FL-326)", async () => {
       const { auth } = partnerSetup();
       const scoped = expect.objectContaining({

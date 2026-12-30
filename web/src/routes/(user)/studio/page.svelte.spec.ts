@@ -3,6 +3,7 @@ import {
   createStudioExportBatch,
   exportStudioProjectBundle,
   getMediaOperation,
+  getStudioExports,
   listMlDestinations,
   MediaOperationDestination,
   MlDestinationKind,
@@ -39,11 +40,15 @@ const harness = vi.hoisted(() => ({
     | {
         services: {
           requestExport: () => void;
+          requestRestore: (assetId: string | null) => void;
           setDirty: (dirty: boolean) => void;
           submitCommands: (envelopes: object[]) => Promise<{ status: string }[]>;
           startCloudCaptions: (request: object) => Promise<{ id: string; clipId: string } | null>;
         };
         onExport?: () => void;
+        onOpenExport?: () => void;
+        exportJob?: { status: string; resultAssetId: string | null } | null;
+        restoreRequest?: { assetId: string | null } | null;
         banner?: unknown;
       }
     | undefined,
@@ -158,6 +163,7 @@ vi.mock('@frameleaf/sdk', async (original) => ({
   createStudioExport: vi.fn(),
   createStudioExportBatch: vi.fn(),
   getMediaOperation: vi.fn(),
+  getStudioExports: vi.fn(),
   listMlDestinations: vi.fn(),
   estimateStudioTranscription: vi.fn().mockRejectedValue(new Error('not priced here')),
   exportStudioProjectBundle: vi.fn(),
@@ -210,6 +216,45 @@ it('stops following an export once the page is gone, even with a status read in 
   inFlight.resolve(running);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(getMediaOperation).toHaveBeenCalledTimes(1);
+});
+
+it('opens the finished film, which only the export knows and not the render it followed (FL-2511)', async () => {
+  vi.useFakeTimers();
+  authManager.setUser(userAdminFactory.build());
+  const rendered = { id: 'op-1', status: 'completed', projectId: 'project-1', resultAssetId: null };
+  const version = { renderOperationId: 'op-1', state: 'staged', resultAssetId: null };
+  vi.mocked(createStudioExport).mockResolvedValue({ operation: { ...rendered, status: 'rendering' } } as never);
+  vi.mocked(getMediaOperation).mockResolvedValue(rendered as never);
+  vi.mocked(getStudioExports)
+    .mockResolvedValueOnce({ items: [version] } as never)
+    .mockResolvedValue({ items: [{ ...version, state: 'published', resultAssetId: 'film-1' }] } as never);
+  const view = render(StudioPage, { data });
+  await vi.advanceTimersByTimeAsync(0);
+  await tick();
+  await harness.exportDialog!.onExport({});
+  await vi.advanceTimersByTimeAsync(1000);
+  // Rendered, still being saved: not called ready yet.
+  expect(harness.host!.exportJob).toMatchObject({ status: 'validating' });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(harness.host!.exportJob).toMatchObject({ status: 'completed', resultAssetId: 'film-1' });
+  harness.host!.onOpenExport!();
+  expect(goto).toHaveBeenCalledWith(expect.stringContaining('film-1'));
+  view.unmount();
+});
+
+it('restores the clip chosen in the editor, else the one it last showed (FL-2511)', async () => {
+  authManager.setUser(userAdminFactory.build());
+  render(StudioPage, { data });
+  await vi.waitFor(() => expect(harness.host).toBeDefined());
+  harness.host!.services.requestRestore('clip-2');
+  await tick();
+  expect(harness.host!.restoreRequest).toMatchObject({ assetId: 'clip-2' });
+  harness.host!.services.requestRestore(null);
+  await tick();
+  expect(harness.host!.restoreRequest).toMatchObject({ assetId: 'clip-2' });
+  harness.host!.services.requestRestore('clip-3');
+  await tick();
+  expect(harness.host!.restoreRequest).toMatchObject({ assetId: 'clip-3' });
 });
 
 it('asks for import notes only when the project came from another editor (FL-2118)', async () => {

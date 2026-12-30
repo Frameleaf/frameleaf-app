@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -81,12 +82,17 @@ import { RENDER_WORKER_LIMIT_INSTANCE_SUBJECT } from 'src/schema/tables/render-w
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioPreviewStreamService } from 'src/services/studio-preview-stream.service.js';
 import { StudioPreviewService } from 'src/services/studio-preview.service.js';
-import { StudioAuthorizedManifest, StudioResourceService } from 'src/services/studio-resource.service.js';
+import {
+  StudioAuthorizedManifest,
+  StudioResourceService,
+  StudioSourcesNotReadyError,
+} from 'src/services/studio-resource.service.js';
 import {
   RenderWorkerOrigin,
   isBundledRenderWorker,
   isInternalWorkerOrigin,
   isPairedDesktopRenderWorker,
+  isRenderWorkerOutdated,
   isServerEnrolledRenderWorker,
   pairedDesktopDeviceOf,
   renderDestinationsOf,
@@ -112,7 +118,6 @@ import {
   AuthorizedManifest,
   DESTINATION_HEALTH_PROVIDER,
   DestinationHealth,
-  INPUT_GRANT_TTL_MS,
   LocalDestinationHealthProvider,
   RenderLimits,
   evaluateClaimAdmission,
@@ -189,7 +194,11 @@ const DEFAULT_INSTANCE_LIMITS: RenderLimits = {
   maxOutputBytes: null,
 };
 
-const mapWorker = (worker: RenderWorker, activeOperations: number): RenderWorkerDto => ({
+const mapWorker = (
+  worker: RenderWorker,
+  activeOperations: number,
+  admission?: Awaited<ReturnType<RenderWorkerRepository['getLastAdmission']>>,
+): RenderWorkerDto => ({
   id: worker.id,
   name: worker.name,
   destination: worker.destination as MediaOperationDestination,
@@ -211,6 +220,8 @@ const mapWorker = (worker: RenderWorker, activeOperations: number): RenderWorker
   revokedAt: asIso(worker.revokedAt),
   createdAt: asRequiredIso(worker.createdAt),
   updatedAt: asRequiredIso(worker.updatedAt),
+  ...(isServerEnrolledRenderWorker(worker) &&
+    admission && { engineOutdated: isRenderWorkerOutdated(worker, admission) }),
 });
 
 const mapLimit = (limit: RenderWorkerLimit): RenderWorkerLimitDto => ({
@@ -273,7 +284,26 @@ type StudioGraphSource =
 
 type ResolvedManifest =
   | { complete: true; manifest: AuthorizedManifest; studio: StudioAuthorizedManifest | null; graph?: unknown }
-  | { complete: false; refused: Array<{ key: string; reason: string }>; lockedFromWorker?: boolean };
+  | {
+      complete: false;
+      refused: Array<{ key: string; reason: string }>;
+      lockedFromWorker?: boolean;
+      /** The files of external items are still being read, or could not be read this time. */
+      notReady?: 'reading' | 'unreadable';
+    };
+
+/**
+ * How long one claim waits in all for the files of external items, and what a later candidate still gets once
+ * that is spent: enough for a file that was read before. The worker stops waiting after 15 seconds.
+ */
+const CLAIM_SOURCE_READ_MS = 3000;
+const CLAIM_KNOWN_SOURCE_MS = 100;
+/** A worker's download waits five minutes for an answer; the upload and the checks after a render two hours. */
+const INPUT_SOURCE_READ_MS = 4 * 60_000;
+const ARTIFACT_SOURCE_READ_MS = 60 * 60_000;
+
+const sourcesNotReady = () =>
+  new ServiceUnavailableException('The original files of this project are still being read; try again later');
 
 const ARTIFACT_UPLOAD_KINDS = new Set<MediaOperationKind>([
   MediaOperationKind.StudioExport,
@@ -422,14 +452,20 @@ export class RenderWorkerService {
 
   async list(): Promise<RenderWorkerDto[]> {
     const workers = await this.repository.listWorkers();
-    return Promise.all(
-      workers.map(async (worker) => mapWorker(worker, await this.repository.countActiveForWorker(worker.id))),
-    );
+    return Promise.all(workers.map((worker) => this.describeWorker(worker)));
   }
 
   async get(id: string): Promise<RenderWorkerDto> {
     const worker = await this.findWorker(id);
-    return mapWorker(worker, await this.repository.countActiveForWorker(worker.id));
+    return this.describeWorker(worker);
+  }
+
+  private async describeWorker(worker: RenderWorker): Promise<RenderWorkerDto> {
+    const [active, admission] = await Promise.all([
+      this.repository.countActiveForWorker(worker.id),
+      this.repository.getLastAdmission(worker.id),
+    ]);
+    return mapWorker(worker, active, admission);
   }
 
   /**
@@ -498,7 +534,7 @@ export class RenderWorkerService {
       detail: { ...dto },
     });
 
-    return mapWorker(updated, await this.repository.countActiveForWorker(id));
+    return this.describeWorker(updated);
   }
 
   /**
@@ -699,6 +735,7 @@ export class RenderWorkerService {
   async claim(
     sessionToken: string | undefined,
     dto: RenderWorkerClaimRequestDto,
+    signal?: AbortSignal,
   ): Promise<RenderWorkerClaimDto | undefined> {
     const { worker, session } = await this.authenticate(sessionToken);
     const now = new Date();
@@ -735,6 +772,7 @@ export class RenderWorkerService {
     const workerLimits = limitsOf(worker);
     const instanceLimits = instanceLimit ? limitsOf(instanceLimit) : DEFAULT_INSTANCE_LIMITS;
 
+    const sourcesBy = performance.now() + CLAIM_SOURCE_READ_MS;
     const skipped: string[] = [];
     const ownerCounts = new Map<string, number>();
     const ownerLimits = new Map<string, RenderLimits>();
@@ -827,9 +865,14 @@ export class RenderWorkerService {
         // Resolve what the job may read *before* taking it. FL-90 walks the graph against the
         // owner's current access; a source that went missing, was trashed, relocked or unshared
         // since submit makes the manifest incomplete, and an incomplete manifest is not rendered.
-        const resolved = await this.resolveManifest(candidate as unknown as MediaOperation, { worker, session });
-        if (!resolved.complete && resolved.lockedFromWorker) {
-          // Nothing is wrong with the export: the bundled worker or the owner's own computer takes it.
+        const resolved = await this.resolveManifest(
+          candidate as unknown as MediaOperation,
+          { worker, session },
+          { waitMs: Math.max(CLAIM_KNOWN_SOURCE_MS, sourcesBy - performance.now()) },
+        );
+        if (!resolved.complete && (resolved.lockedFromWorker || resolved.notReady === 'reading')) {
+          // Nothing is wrong with the export: the bundled worker or the owner's own computer takes it,
+          // or this one does on a later poll, once the files have been read.
           skipped.push(candidate.id);
           continue;
         }
@@ -846,6 +889,10 @@ export class RenderWorkerService {
           continue;
         }
 
+        if (signal?.aborted) {
+          // The worker stopped waiting: a job handed out now would sit there until its lease runs out.
+          return undefined;
+        }
         const claimed = await this.repository.claimQueued({
           id: candidate.id,
           workerId: worker.id,
@@ -893,7 +940,7 @@ export class RenderWorkerService {
         }
         const checkpoints = await this.operations.getCheckpoints(operation.id);
         const manifest = resolved.studio
-          ? this.studioInputs(operation, resolved.studio, worker.id, claimed.claimedAt)
+          ? this.studioInputs(operation, resolved.studio, { worker, session }, claimed.claimedAt)
           : resolved.manifest;
         // Locked and sensitive sources are rendered like any other: the owner submitted this job. A
         // computer of another account never gets this far with a Locked one (`resolveManifest`).
@@ -967,7 +1014,7 @@ export class RenderWorkerService {
           inputs: this.grantInputs(manifest, {
             claimToken: claimed.claimToken,
             sessionTokenHash: session.token,
-            now,
+            expiresAt: new Date(session.expiresAt),
           }),
           limits: {
             maxWallClockMs: effective.maxWallClockMs === null ? null : String(effective.maxWallClockMs),
@@ -1338,8 +1385,11 @@ export class RenderWorkerService {
     ) {
       throw new NotFoundException('Media operation not found');
     }
-    const resolved = await this.resolveManifest(operation, { worker, session });
+    const resolved = await this.resolveManifest(operation, { worker, session }, { waitMs: ARTIFACT_SOURCE_READ_MS });
     if (!resolved.complete) {
+      if (resolved.notReady) {
+        throw sourcesNotReady();
+      }
       throw new ForbiddenException('Render sources are no longer authorized');
     }
     if (operation.kind === MediaOperationKind.StudioExport && !resolved.studio) {
@@ -1643,29 +1693,37 @@ export class RenderWorkerService {
     const { worker } = await this.authenticate(sessionToken);
     const operation = await this.requireClaimed(worker.id, operationId, dto.claimToken);
 
+    // FL-2511: the owner's cancel or pause comes first. It can be what made the worker fail, as when a download
+    // is refused before the worker's next heartbeat.
+    const stopped = await this.settleStop(operation, dto.claimToken, worker.id);
     // FL-2197: a source was Locked after another account's computer took the export. That is no failed
     // render, so the export goes back as it was for a worker that may read it.
     const returned =
+      !stopped &&
       (await this.repository.isLockedFromWorker(
         worker,
         operation.ownerId,
         studioSourceIdsOf(operation.snapshot) ?? [],
-      )) && (await this.operations.requeue(operation.id, dto.claimToken, { delayMs: 0, returnAttempt: true }));
+      )) &&
+      (await this.operations.requeue(operation.id, dto.claimToken, { delayMs: 0, returnAttempt: true }));
     // An export one worker could not render goes to another that can, if there is one.
     const handOver =
+      !stopped &&
       !returned &&
       operation.kind === MediaOperationKind.StudioExport &&
       (await this.studioExports.canRenderElsewhere(operation, [...failedRenderWorkersOf(operation.result), worker.id]));
     // The report is accepted whether the job fails outright or goes back to the queue for its one
     // automatic retry (FL-104); either way this worker's claim is spent.
-    const outcome = returned
-      ? 'retrying'
-      : await this.operations.fail(
-          operation.id,
-          dto.claimToken,
-          { error: dto.error, errorCode: dto.errorCode },
-          ...(handOver ? [{ handOverFrom: worker.id }] : []),
-        );
+    const outcome = stopped
+      ? 'stopped'
+      : returned
+        ? 'retrying'
+        : await this.operations.fail(
+            operation.id,
+            dto.claimToken,
+            { error: dto.error, errorCode: dto.errorCode },
+            ...(handOver ? [{ handOverFrom: worker.id }] : []),
+          );
     if (dto.errorCode === RENDER_DEVICE_LOST) {
       // FL-95: the GPU the session was admitted on is gone, so its evidence no longer holds. Every
       // session of the worker ends; it is given nothing until it re-admits with a fresh check.
@@ -1688,7 +1746,7 @@ export class RenderWorkerService {
     if (accepted) {
       const next = returned || handOver ? 'handed to another worker' : 'retrying once';
       this.logger.warn(
-        `Render worker ${worker.id} failed media operation ${operation.id}: ${dto.errorCode} (${outcome === 'retrying' ? next : 'reported'})`,
+        `Render worker ${worker.id} failed media operation ${operation.id}: ${dto.errorCode} (${outcome === 'retrying' ? next : outcome === 'stopped' ? 'its owner had stopped it' : 'reported'})`,
       );
     }
 
@@ -1708,15 +1766,27 @@ export class RenderWorkerService {
     const { worker } = await this.authenticate(sessionToken);
     const operation = await this.requireClaimed(worker.id, operationId, dto.claimToken);
 
-    if (operation.status !== MediaOperationStatus.Cancelling) {
-      return { accepted: false, refusal: null };
-    }
+    return { accepted: await this.settleCancel(operation, dto.claimToken, worker.id, dto.released), refusal: null };
+  }
 
-    const accepted = await this.operations.acknowledgeCancel(operation.id, dto.claimToken, { released: dto.released });
-    if (accepted && operation.kind === MediaOperationKind.StudioExport) {
-      await this.studioExports.onRenderCancelAcknowledged(operation, worker.id, dto.released);
+  private async settleCancel(operation: MediaOperation, claimToken: string, workerId: string, released: boolean) {
+    if (operation.status !== MediaOperationStatus.Cancelling) {
+      return false;
     }
-    return { accepted, refusal: null };
+    const accepted = await this.operations.acknowledgeCancel(operation.id, claimToken, { released });
+    if (accepted && operation.kind === MediaOperationKind.StudioExport) {
+      await this.studioExports.onRenderCancelAcknowledged(operation, workerId, released);
+    }
+    return accepted;
+  }
+
+  /** End a claim the way its owner asked to: cancelled, or paused with its attempt given back. */
+  private async settleStop(operation: MediaOperation, claimToken: string, workerId: string): Promise<boolean> {
+    return (
+      // The worker did not say that what it held is gone, so that stays on record.
+      (await this.settleCancel(operation, claimToken, workerId, false)) ||
+      (!!operation.pauseRequestedAt && (await this.operations.settlePause(operation.id, claimToken)))
+    );
   }
 
   /**
@@ -1781,7 +1851,8 @@ export class RenderWorkerService {
   /**
    * Serve one input under a grant.
    *
-   * Every check must hold: the session is live; the operation is claimed by *this* worker; the
+   * Every check must hold: the session is live; the operation is claimed by *this* worker, whose lease has
+   * not run out, and its owner has not asked to stop it (a grant lasts as long as that, FL-2511); the
    * operation-scoped grant verifies against this operation, this claim and this session; and the
    * resource is still readable by the owner right now. For a Studio resource that last check is
    * FL-90's `verifyReadGrant`, run as the operation owner, which re-checks live access and the
@@ -1794,15 +1865,23 @@ export class RenderWorkerService {
   async readInput(sessionToken: string | undefined, operationId: string, grant: string): Promise<FileDownloadResponse> {
     const { worker, session } = await this.authenticate(sessionToken);
 
-    const operation = (await this.repository.getClaimedByWorker(operationId, worker.id)) as unknown as
-      MediaOperation | undefined;
-    if (!operation?.claimToken) {
-      throw new NotFoundException('Media operation not found');
-    }
+    const claimed = async () => {
+      const held = (await this.repository.getClaimedByWorker(operationId, worker.id)) as unknown as
+        MediaOperation | undefined;
+      if (!held?.claimToken) {
+        throw new NotFoundException('Media operation not found');
+      }
+      if (held.cancelRequestedAt || held.pauseRequestedAt) {
+        // Not a refusal the worker would report as a failed export: its next heartbeat tells it to stop.
+        throw new ServiceUnavailableException('The owner asked to stop this operation');
+      }
+      return { operation: held, claimToken: held.claimToken };
+    };
+    const { operation, claimToken } = await claimed();
 
     const decision = verifyInputGrant(grant, {
       operationId: operation.id,
-      binding: { claimToken: operation.claimToken, sessionTokenHash: session.token },
+      binding: { claimToken, sessionTokenHash: session.token },
       now: new Date(),
     });
     if (!decision.valid) {
@@ -1812,6 +1891,11 @@ export class RenderWorkerService {
     const path = decision.payload.token
       ? await this.studioInputPath(operation, { worker, session }, decision.payload)
       : await this.assetInputPath(operation, { worker, session }, decision.payload);
+    // Reading a long external file can take minutes, in which the worker may have been removed or lost its claim.
+    await this.authenticate(sessionToken);
+    if ((await claimed()).claimToken !== claimToken) {
+      throw new NotFoundException('Media operation not found');
+    }
 
     return new FileDownloadResponse({
       path,
@@ -1831,8 +1915,9 @@ export class RenderWorkerService {
   private async resolveManifest(
     operation: MediaOperation,
     { worker, session }: AuthenticatedRenderWorker,
+    contentChecksums?: { waitMs: number },
   ): Promise<ResolvedManifest> {
-    const resolved = await this.resolveSources(operation, session.id);
+    const resolved = await this.resolveSources(operation, session.id, contentChecksums);
     if (!resolved.complete) {
       return resolved;
     }
@@ -1857,7 +1942,11 @@ export class RenderWorkerService {
    * read them would silently produce the wrong output. User-facing exposure is unchanged; only
    * the worker, under this claim, reads them.
    */
-  private async resolveSources(operation: MediaOperation, workerSessionId: string): Promise<ResolvedManifest> {
+  private async resolveSources(
+    operation: MediaOperation,
+    workerSessionId: string,
+    contentChecksums?: { waitMs: number },
+  ): Promise<ResolvedManifest> {
     const studio = studioContextOf(operation);
 
     if (studio) {
@@ -1900,8 +1989,16 @@ export class RenderWorkerService {
           destination: destination as StudioDestination,
           cloudConsent: studio.cloudConsent === true,
           backgroundRunner: true,
+          contentChecksums,
         });
       } catch (error: Error | any) {
+        if (error instanceof StudioSourcesNotReadyError) {
+          return {
+            complete: false,
+            refused: [{ key: 'source', reason: 'not-ready' }],
+            notReady: error.cause ? 'unreadable' : 'reading',
+          };
+        }
         // Consent missing, graph oversized, destination unknown: FL-90 refuses to enumerate at all.
         return { complete: false, refused: [{ key: 'graph', reason: String(error?.message ?? error) }] };
       }
@@ -1980,16 +2077,19 @@ export class RenderWorkerService {
     };
   }
 
-  /** Turn FL-90's worker-bound read grants into the inputs a claim hands out. */
+  /**
+   * Turn FL-90's worker-bound read grants into the inputs a claim hands out. Like the address around them, they
+   * can last as long as the session: `readInput` ends them with the claim and its lease.
+   */
   private studioInputs(
     operation: MediaOperation,
     manifest: StudioAuthorizedManifest,
-    workerId: string,
+    { worker, session }: AuthenticatedRenderWorker,
     now: Date,
   ): AuthorizedManifest {
     const grants = this.studioResources.issueReadGrants(manifest, {
-      workerId,
-      ttlSeconds: Math.floor(INPUT_GRANT_TTL_MS / 1000),
+      workerId: worker.id,
+      ttlSeconds: Math.max(1, Math.ceil((new Date(session.expiresAt).getTime() - Date.now()) / 1000)),
       now,
       sourceEpochs: operation.snapshot.sourceEpochs as StudioAuthorizedManifest['sourceEpochs'],
     });
@@ -2030,12 +2130,17 @@ export class RenderWorkerService {
       throw new NotFoundException('Input not available');
     }
 
-    const verification = await this.studioResources.verifyReadGrant(payload.token!, {
-      workerId: authenticated.worker.id,
-      auth,
-      backgroundRunner: true,
-      sourceEpochs: operation.snapshot.sourceEpochs as StudioAuthorizedManifest['sourceEpochs'],
-    });
+    const verification = await this.studioResources
+      .verifyReadGrant(payload.token!, {
+        workerId: authenticated.worker.id,
+        auth,
+        backgroundRunner: true,
+        sourceEpochs: operation.snapshot.sourceEpochs as StudioAuthorizedManifest['sourceEpochs'],
+        waitMs: INPUT_SOURCE_READ_MS,
+      })
+      .catch((error: unknown) => {
+        throw error instanceof StudioSourcesNotReadyError ? sourcesNotReady() : error;
+      });
     if (!verification.valid) {
       this.logger.warn(`Input grant refused on media operation ${operation.id}: ${verification.reason}`);
       throw new ForbiddenException('Input grant invalid');
@@ -2054,7 +2159,8 @@ export class RenderWorkerService {
       throw new ForbiddenException('Input grant invalid');
     }
 
-    // Even a live resource grant must belong to this operation's current resource set.
+    // Even a live resource grant must belong to this operation's current resource set. Its own file was
+    // compared above; the project's other files are not read for it.
     const resolved = await this.resolveManifest(operation, authenticated);
     const granted = resolved.complete ? (resolved.studio?.entries ?? []).filter((item) => item.grant === 'render') : [];
     const entry = granted.find((candidate) => candidate.key === payload.inputId);
@@ -2173,10 +2279,8 @@ export class RenderWorkerService {
 
   private grantInputs(
     manifest: AuthorizedManifest,
-    binding: { claimToken: string; sessionTokenHash: Buffer; now: Date },
+    binding: { claimToken: string; sessionTokenHash: Buffer; expiresAt: Date },
   ): RenderWorkerClaimDto['inputs'] {
-    const expiresAt = binding.now.getTime() + INPUT_GRANT_TTL_MS;
-
     return manifest.inputs.map((input) => {
       const grant = signInputGrant(
         {
@@ -2184,7 +2288,7 @@ export class RenderWorkerService {
           inputId: input.inputId,
           resourceId: input.resourceId,
           token: input.token,
-          expiresAt,
+          expiresAt: binding.expiresAt.getTime(),
         },
         { claimToken: binding.claimToken, sessionTokenHash: binding.sessionTokenHash },
       );
@@ -2195,7 +2299,7 @@ export class RenderWorkerService {
         resourceId: input.resourceId,
         checksum: input.checksum,
         url: `/api/render-workers/operations/${manifest.operationId}/inputs/${grant}`,
-        expiresAt: new Date(expiresAt).toISOString(),
+        expiresAt: binding.expiresAt.toISOString(),
       };
     });
   }

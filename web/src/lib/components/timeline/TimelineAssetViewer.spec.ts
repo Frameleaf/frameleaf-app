@@ -73,6 +73,27 @@ describe('TimelineAssetViewer suppression', () => {
   });
 });
 
+it('still knows a Locked rule hides the photo after a live update that does not say so (FL-2513)', async () => {
+  const asset = assetFactory.build({ hiddenByRules: true });
+  const { hiddenByRules: _, ...rest } = asset;
+  const manager = {
+    months: [],
+    getTimelineMonthByAssetId: vi.fn(),
+    getEarlierAsset: vi.fn().mockResolvedValue(undefined),
+    getLaterAsset: vi.fn().mockResolvedValue(undefined),
+  };
+  assetViewerManager.setAsset(asset);
+  assetViewerManager.showAssetViewer(true);
+  const view = renderWithTooltips(TimelineAssetViewer, {
+    timelineManager: manager as unknown as TimelineManager,
+    invisible: false,
+  });
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('hidden by rules'));
+  socketListeners.get('on_asset_update')!({ ...rest, originalFileName: 'renamed.jpg' });
+  await waitFor(() => expect(view.getByTestId('viewed')).toHaveTextContent('renamed.jpg'));
+  expect(view.getByTestId('viewed')).toHaveTextContent('hidden by rules');
+});
+
 it.each(['none', 'unmount', 'session', 'viewer'])('undo delete respects %s ownership changes', async (retire) => {
   vi.clearAllMocks();
   let current = true;

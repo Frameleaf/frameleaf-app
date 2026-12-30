@@ -137,11 +137,12 @@ it.each([{ type: AssetTypeEnum.Video }, { isTrashed: true }, { visibility: Asset
 it.each([
   { ownerId: 'owner', offered: true },
   { ownerId: 'somebody-else', offered: false },
-])('orders prints of a Locked photo after the PIN for its owner alone: %j', ({ ownerId, offered }) => {
+  { ownerId: 'owner', origin: { rootOwnerId: 'partner', rootOwnerName: 'Jamie' }, offered: false },
+])('orders prints of a Locked photo after the PIN for its owner alone: %j', ({ ownerId, origin, offered }) => {
   sessionAccess.isElevated = true;
   try {
     render(ViewerMoreMenu, {
-      asset: assetFactory.build({ ownerId, type: AssetTypeEnum.Image, visibility: AssetVisibility.Locked }),
+      asset: assetFactory.build({ ownerId, origin, type: AssetTypeEnum.Image, visibility: AssetVisibility.Locked }),
       preAction: vi.fn(),
       onAction: vi.fn(),
     });

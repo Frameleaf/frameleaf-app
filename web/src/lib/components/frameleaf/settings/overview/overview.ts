@@ -6,7 +6,7 @@ import type { AnalyticsBucketDto } from '@frameleaf/sdk';
 
 /**
  * How soon a need wants the person: today, or when they have a moment. An optional feature that is
- * not set up (Studio exports without a graphics card) is listed, but is not something wrong.
+ * not set up (Studio exports without a connected computer) is listed, but is not something wrong.
  */
 export type NeedLevel = 'now' | 'look' | 'optional';
 

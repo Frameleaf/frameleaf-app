@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Insertable, Kysely, Selectable, Transaction, sql } from 'kysely';
+import { DateTime } from 'luxon';
 import { InjectKysely } from 'nestjs-kysely';
 import { randomUUID } from 'node:crypto';
 import type { VideoPacketInfo } from 'src/types.js';
@@ -159,6 +160,8 @@ export type StudioExportPublication = {
     Pick<StudioExportVersionSource, 'key' | 'kind' | 'assetId' | 'checksum'> &
       Partial<Pick<StudioExportVersionSource, 'ownerId' | 'sourceEpoch'>>
   >;
+  /** External items (by asset id) whose file at this path was just read and has the recorded checksum (FL-2511). */
+  externalPaths?: ReadonlyMap<string, string>;
   /** The scope the service prepared the file for. A different union refuses rather than guesses. */
   expectedScope: StudioExportScope;
   /** Keep the result with its project even when every source is the owner's (FL-194). */
@@ -171,6 +174,8 @@ export type StudioExportPublication = {
   contentType: string;
   assetType: AssetType;
   originalFileName: string;
+  /** FL-2511: the time zone the film's own date is read in; UTC without one. */
+  timeZone?: string;
   subtitle?: RenderArtifact;
   /** Server-owned pair moves; runs only under the publication's source/claim/version/path locks. */
   files?: { paths: readonly string[]; move: () => Promise<void>; rollback: () => Promise<void> };
@@ -193,6 +198,7 @@ export type StudioExportLibrarySave = Pick<
   | 'versionId'
   | 'ownerId'
   | 'sources'
+  | 'externalPaths'
   | 'nsfwHiding'
   | 'path'
   | 'checksum'
@@ -203,7 +209,7 @@ export type StudioExportLibrarySave = Pick<
 > & { files?: NonNullable<StudioExportPublication['files']> & { sourcePath: string } };
 type StudioExportAssetInput = Pick<
   StudioExportPublication,
-  'ownerId' | 'path' | 'checksum' | 'sizeInBytes' | 'assetType' | 'originalFileName'
+  'ownerId' | 'path' | 'checksum' | 'sizeInBytes' | 'assetType' | 'originalFileName' | 'timeZone'
 >;
 export type StudioExportPublished = {
   status: 'published';
@@ -1177,11 +1183,12 @@ export class StudioExportRepository {
   /**
    * Share-lock every library source and read the union of their Locked and sensitive evidence. A
    * source gone, in the trash, offline or with another checksum refuses; a source of somebody
-   * else's must still be shared with the owner.
+   * else's must still be shared with the owner. The checksum of an external item's file is not in the
+   * database: it counts only when the caller read that very path just before (`externalPaths`).
    */
   private async lockSourcePrivacy(
     tx: Kysely<DB>,
-    input: Pick<StudioExportPublication, 'ownerId' | 'sources' | 'nsfwHiding'>,
+    input: Pick<StudioExportPublication, 'ownerId' | 'sources' | 'nsfwHiding' | 'externalPaths'>,
   ): Promise<{
     union: DerivativePrivacy;
     evidence: LockedSourceRow[];
@@ -1193,7 +1200,12 @@ export class StudioExportRepository {
       if (!row || row.deleted || row.offline) {
         throw new StudioExportRefusal('source-unavailable', 'A source of this export was deleted or went offline');
       }
-      if (source.checksum && this.checksumBearing(source.kind) && source.checksum !== row.checksum) {
+      if (
+        source.checksum &&
+        this.checksumBearing(source.kind) &&
+        source.checksum !== row.checksum &&
+        (row.externalPath === null || input.externalPaths?.get(row.assetId) !== row.externalPath)
+      ) {
         throw new StudioExportRefusal('source-changed', 'A source of this export changed after it was rendered');
       }
     }
@@ -1289,13 +1301,24 @@ export class StudioExportRepository {
         type: input.assetType,
         fileCreatedAt: now,
         fileModifiedAt: now,
-        localDateTime: now,
+        // Wall-clock time held as UTC, as for every other item.
+        localDateTime: DateTime.fromJSDate(now, { zone: input.timeZone ?? 'UTC' })
+          .setZone('UTC', { keepLocalTime: true })
+          .toJSDate(),
         // Locked is a lock record installed below, never a stored visibility.
         visibility: AssetVisibility.Timeline,
       })
       .execute();
     await recordLedgerAdded(tx, [assetId], 'studio', 'owner');
-    await tx.insertInto('asset_exif').values({ assetId, fileSizeInByte: input.sizeInBytes }).execute();
+    await tx
+      .insertInto('asset_exif')
+      .values({
+        assetId,
+        fileSizeInByte: input.sizeInBytes,
+        // The file says when it was made in UTC only; locked, so reading it does not move the film to UTC's day.
+        ...(input.timeZone && { timeZone: input.timeZone, lockedProperties: ['timeZone'] }),
+      })
+      .execute();
     await this.privacy.install(tx, assetId, privacy);
     return assetId;
   }

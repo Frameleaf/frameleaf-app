@@ -5,6 +5,7 @@
   import { AssetAction } from '$lib/constants';
   import { FILMSTRIP_REACH, filmstripWindow } from '$lib/frameleaf/viewer-filmstrip';
   import { positionInTimeline } from '$lib/frameleaf/viewer-position';
+  import { keepHiddenByRules } from '$lib/frameleaf/may-leave';
   import { look } from '$lib/frameleaf/look.svelte';
   import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -337,7 +338,7 @@
   $effect(() => {
     const handleAssetSync = (updated: AssetResponseDto) => {
       if (updated.id === cursorState.current.id) {
-        void refreshNeighbors(updated);
+        void refreshNeighbors(keepHiddenByRules(cursorState.current, updated));
       }
     };
 

@@ -1,4 +1,4 @@
-import { AssetMediaSize, AssetTypeEnum, type AssetResponseDto } from '@frameleaf/sdk';
+import { AssetMediaSize, AssetTypeEnum, AssetVisibility, type AssetResponseDto } from '@frameleaf/sdk';
 import { getAssetMediaUrl } from '$lib/utils';
 
 /** A library photo as the print pages need it: the server's own facts, nothing priced. */
@@ -10,6 +10,8 @@ export type PrintPhoto = {
   width: number;
   height: number;
   isVideo: boolean;
+  /** A partner's Locked photo: the server prints none, and refuses an order that has one. */
+  partnerLocked?: boolean;
   /** The photo's own date, YYYY-MM-DD. */
   date: string;
   place: string;
@@ -32,6 +34,8 @@ export function printPhoto(asset: AssetResponseDto): PrintPhoto {
     width,
     height,
     isVideo: asset.type === AssetTypeEnum.Video,
+    // only a photo read by itself says where it came from, as every photo of an order is
+    ...(asset.origin && asset.visibility === AssetVisibility.Locked && { partnerLocked: true }),
     date: (asset.localDateTime ?? asset.fileCreatedAt ?? '').slice(0, 10),
     place: [asset.exifInfo?.city, asset.exifInfo?.state, asset.exifInfo?.country].filter(Boolean).join(', '),
   };
