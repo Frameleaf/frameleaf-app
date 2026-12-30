@@ -103,6 +103,62 @@ export const ENGINE_CONTROLS_STRINGS = {
     engine: 'engineControls.text.removeStroke',
     values: ['number'],
   },
+  controlsTextDirection: {
+    host: 'frameleaf_studio_controls_text_direction',
+    engine: 'engineControls.text.direction',
+  },
+  controlsTextDirectionHorizontal: {
+    host: 'frameleaf_studio_controls_text_direction_horizontal',
+    engine: 'engineControls.text.directionHorizontal',
+  },
+  controlsTextDirectionVertical: {
+    host: 'frameleaf_studio_controls_text_direction_vertical',
+    engine: 'engineControls.text.directionVertical',
+  },
+  controlsTextPath: {
+    host: 'frameleaf_studio_controls_text_path',
+    engine: 'engineControls.text.path',
+  },
+  controlsTextPathNone: {
+    host: 'frameleaf_studio_controls_text_path_none',
+    engine: 'engineControls.text.pathNone',
+  },
+  controlsTextPathArc: {
+    host: 'frameleaf_studio_controls_text_path_arc',
+    engine: 'engineControls.text.pathArc',
+  },
+  controlsTextPathCircle: {
+    host: 'frameleaf_studio_controls_text_path_circle',
+    engine: 'engineControls.text.pathCircle',
+  },
+  controlsTextPathWave: {
+    host: 'frameleaf_studio_controls_text_path_wave',
+    engine: 'engineControls.text.pathWave',
+  },
+  controlsTextPathBend: {
+    host: 'frameleaf_studio_controls_text_path_bend',
+    engine: 'engineControls.text.pathBend',
+  },
+  controlsTextPathRadius: {
+    host: 'frameleaf_studio_controls_text_path_radius',
+    engine: 'engineControls.text.pathRadius',
+  },
+  controlsTextPathOffset: {
+    host: 'frameleaf_studio_controls_text_path_offset',
+    engine: 'engineControls.text.pathOffset',
+  },
+  controlsTextPathFlip: {
+    host: 'frameleaf_studio_controls_text_path_flip',
+    engine: 'engineControls.text.pathFlip',
+  },
+  controlsTextPathNormal: {
+    host: 'frameleaf_studio_controls_text_path_normal',
+    engine: 'engineControls.text.pathNormal',
+  },
+  controlsTextPathFlipped: {
+    host: 'frameleaf_studio_controls_text_path_flipped',
+    engine: 'engineControls.text.pathFlipped',
+  },
   controlsFontsKeptNote: { host: 'frameleaf_studio_controls_fonts_kept_note', engine: 'engineControls.fonts.keptNote' },
   controlsFontsNotServed: {
     host: 'frameleaf_studio_controls_fonts_not_served',

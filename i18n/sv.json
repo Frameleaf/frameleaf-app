@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Sida {page} av {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Föregående vinklar",
   "frameleaf_studio_controls_multicam_next_page": "Nästa vinklar",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Klipper vid uppspelningshuvudet fram till nästa klipp. Tryck 1–9, 0 (10) eller Skift+1–6 (11–16) när en vinkelknapp har fokus. Huvudljudet ändras inte."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Klipper vid uppspelningshuvudet fram till nästa klipp. Tryck 1–9, 0 (10) eller Skift+1–6 (11–16) när en vinkelknapp har fokus. Huvudljudet ändras inte.",
+  "frameleaf_studio_controls_text_direction": "Riktning",
+  "frameleaf_studio_controls_text_direction_horizontal": "Horisontell",
+  "frameleaf_studio_controls_text_direction_vertical": "Vertikal",
+  "frameleaf_studio_controls_text_path": "Textbana",
+  "frameleaf_studio_controls_text_path_none": "Ingen",
+  "frameleaf_studio_controls_text_path_arc": "Båge",
+  "frameleaf_studio_controls_text_path_circle": "Cirkel",
+  "frameleaf_studio_controls_text_path_wave": "Våg",
+  "frameleaf_studio_controls_text_path_bend": "Böjning",
+  "frameleaf_studio_controls_text_path_radius": "Radie",
+  "frameleaf_studio_controls_text_path_offset": "Förskjutning",
+  "frameleaf_studio_controls_text_path_flip": "Orientering",
+  "frameleaf_studio_controls_text_path_normal": "Utsida",
+  "frameleaf_studio_controls_text_path_flipped": "Insida"
 }

@@ -3141,6 +3141,14 @@ const TITLE_FIELDS = [
   ['gradientStartColor', colour],
   ['gradientEndColor', colour],
   ['gradientAngle', between(-180, 180)],
+  ['textDirection', among('horizontal', 'vertical')],
+];
+const TITLE_PATH_FIELDS = [
+  ['type', among('arc', 'circle', 'wave')],
+  ['bend', between(-100, 100)],
+  ['radius', between(40, 1000)],
+  ['offset', between(-180, 180)],
+  ['flip', bool],
 ];
 const TITLE_OBJECTS = [
   ['textShadow', [['offsetX', between(-100, 100)], ['offsetY', between(-100, 100)], ['blur', between(0, 160)], ['color', colour]]],
@@ -3153,8 +3161,8 @@ const TITLE_LISTS = [
 ];
 const SPAN_FIELDS = [['fontSize', between(8, 500)], ['fontFamily', font], ['fontWeight', weight], ['fontWeightValue', weightValue], ['fontStyle', slant], ['underline', bool], ['strikethrough', bool], ['textCase', textCase], ['color', colour], ['letterSpacing', between(-20, 100)]];
 
-/** 14.3.4: a preset's fields at a scale. */
-function scaledStyle(state, presetId, scale) {
+/** 14.3.4: a preset's fields at a scale, keeping custom gradient and further strokes/shadows. */
+function scaledStyle(state, presetId, scale, clip) {
   const { set, remove } = titleStyle(state, presetId);
   const scaled = { ...set, textStyleScale: scale };
   scaled.fontSize = Math.round(set.fontSize * scale);
@@ -3163,7 +3171,13 @@ function scaledStyle(state, presetId, scale) {
   scaled.textPadding = Math.round(set.textPadding * scale);
   if (set.textShadow) scaled.textShadow = { offsetX: set.textShadow.offsetX * scale, offsetY: set.textShadow.offsetY * scale, blur: set.textShadow.blur * scale, color: set.textShadow.color };
   if (set.stroke) scaled.stroke = { ...set.stroke, width: set.stroke.width * scale };
-  return { set: scaled, remove };
+  if (set.moreStrokes) scaled.moreStrokes = set.moreStrokes.map((s) => ({ ...s, width: s.width * scale }));
+  if (set.moreShadows) scaled.moreShadows = set.moreShadows.map((s) => ({ ...s, offsetX: s.offsetX * scale, offsetY: s.offsetY * scale, blur: s.blur * scale }));
+  const prevScale = clip?.textStyleScale > 0 ? clip.textStyleScale : 1;
+  const ratio = scale / prevScale;
+  if (!set.moreStrokes && clip?.moreStrokes) scaled.moreStrokes = clip.moreStrokes.map((s) => ({ ...s, width: s.width * ratio }));
+  if (!set.moreShadows && clip?.moreShadows) scaled.moreShadows = clip.moreShadows.map((s) => ({ ...s, offsetX: s.offsetX * ratio, offsetY: s.offsetY * ratio, blur: s.blur * ratio }));
+  return { set: scaled, remove: remove.filter((field) => !PAINT_A_PRESET_REMOVES.includes(field)) };
 }
 
 /* 14.3: titles */
@@ -3182,7 +3196,7 @@ function titleStyle(state, style) {
   const step = catalogue.titleStyles.sizes[preset.fontSize.size];
   const size = Math.min(step.max, Math.max(step.min, Math.round(state.canvas.height * step.heightFactor)));
   const set = { ...preset.fields, fontSize: Math.round(size * preset.fontSize.multiplier) };
-  return { set, remove: [...STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)), 'fontWeightValue', ...PAINT_A_PRESET_REMOVES] };
+  return { set, remove: [...STYLE_FIELDS_A_PRESET_MAY_OMIT.filter((field) => !(field in set)), 'fontWeightValue', ...PAINT_A_PRESET_REMOVES.filter((field) => !(field in set))] };
 }
 const withStyle = (state, clip, style) => {
   const { set, remove } = titleStyle(state, style);
@@ -3659,14 +3673,30 @@ Object.assign(commands, {
     if (!plainRecord(style)) invalid(`${command}: style must be an object`);
     refuseLocked(state, [clip.id], command);
     for (const key of Object.keys(style)) {
-      if (key !== 'textStyleScale' && ![...TITLE_FIELDS, ...TITLE_OBJECTS, ...TITLE_LISTS].some(([name]) => name === key)) invalid(`${command}: unknown style field "${key}"`);
+      if (key !== 'textStyleScale' && key !== 'textPath' && ![...TITLE_FIELDS, ...TITLE_OBJECTS, ...TITLE_LISTS].some(([name]) => name === key)) invalid(`${command}: unknown style field "${key}"`);
     }
     let next = { ...clip };
     if (style.textStyleScale !== undefined) {
       if (!finite(style.textStyleScale, 0.5, 6)) invalid(`${command}: style.textStyleScale must be a number from 0.5 to 6`);
       if (!clip.textStylePresetId) invalid(`${command}: style.textStyleScale needs a title with a style preset`);
-      const { set, remove } = scaledStyle(state, clip.textStylePresetId, style.textStyleScale);
+      const { set, remove } = scaledStyle(state, clip.textStylePresetId, style.textStyleScale, clip);
       next = { ...without(next, ...remove), ...set };
+    }
+    if (style.textPath !== undefined) {
+      if (style.textPath === null) next = without(next, 'textPath');
+      else {
+        if (!plainRecord(style.textPath)) invalid(`${command}: style.textPath must be an object`);
+        for (const key of Object.keys(style.textPath)) if (!TITLE_PATH_FIELDS.some(([n]) => n === key)) invalid(`${command}: unknown style.textPath field "${key}"`);
+        const typeRule = TITLE_PATH_FIELDS[0][1];
+        if (!typeRule.check(style.textPath.type)) invalid(`${command}: style.textPath.type must be ${typeRule.expects}`);
+        const written = { type: style.textPath.type };
+        for (const [field, rule] of TITLE_PATH_FIELDS.slice(1)) {
+          if (style.textPath[field] === undefined) continue;
+          if (!rule.check(style.textPath[field])) invalid(`${command}: style.textPath.${field} must be ${rule.expects}`);
+          written[field] = style.textPath[field];
+        }
+        next.textPath = written;
+      }
     }
     for (const [name, { check, expects }, clearable = true] of TITLE_FIELDS) {
       const given = style[name];

@@ -272,6 +272,16 @@ export type StudioTitleStyle = {
   gradientStartColor?: string | null;
   gradientEndColor?: string | null;
   gradientAngle?: number | null;
+  /** Horizontal (default) or stacked vertical columns. */
+  textDirection?: 'horizontal' | 'vertical' | null;
+  /** Optional path placement (arc, circle, or wave). */
+  textPath?: {
+    type: 'arc' | 'circle' | 'wave';
+    bend?: number;
+    radius?: number;
+    offset?: number;
+    flip?: boolean;
+  } | null;
   /** Only on a title that has a style preset: re-applies the preset at this scale. */
   textStyleScale?: number;
 };

@@ -343,6 +343,14 @@ const TITLE_STYLE_FIELDS: Record<string, { check: FieldCheck; kept?: boolean }> 
   gradientStartColor: { check: isHexColour },
   gradientEndColor: { check: isHexColour },
   gradientAngle: { check: within(-180, 180) },
+  textDirection: { check: oneOf('horizontal', 'vertical') },
+};
+const TITLE_PATH_FIELDS: Record<string, FieldCheck> = {
+  type: oneOf('arc', 'circle', 'wave'),
+  bend: within(-100, 100),
+  radius: within(40, 1000),
+  offset: within(-180, 180),
+  flip: isBoolean,
 };
 const TITLE_STYLE_OBJECTS: Record<string, Record<string, FieldCheck>> = {
   textShadow: { offsetX: within(-100, 100), offsetY: within(-100, 100), blur: within(0, 160), color: isHexColour },
@@ -375,6 +383,19 @@ const titleStyleProblem = (payload: Record<string, unknown>): string | undefined
     return 'style must be an object';
   }
   for (const [name, value] of Object.entries(style)) {
+    if (name === 'textPath') {
+      if (value === null) {
+        continue;
+      }
+      if (!isRecord(value) || typeof value.type !== 'string') {
+        return 'style.textPath must be null or an object with type';
+      }
+      const problem = closedObjectProblem('style.textPath', value, TITLE_PATH_FIELDS, false);
+      if (problem) {
+        return problem;
+      }
+      continue;
+    }
     if (Object.hasOwn(TITLE_STYLE_OBJECTS, name)) {
       const problem =
         value === null ? undefined : closedObjectProblem(`style.${name}`, value, TITLE_STYLE_OBJECTS[name], true);

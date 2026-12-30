@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Pagina {page} di {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Inquadrature precedenti",
   "frameleaf_studio_controls_multicam_next_page": "Inquadrature successive",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Taglia alla testina fino al taglio successivo. Premi 1–9, 0 (10) o Maiusc+1–6 (11–16) mentre un pulsante inquadratura ha il focus. L’audio principale non cambia."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Taglia alla testina fino al taglio successivo. Premi 1–9, 0 (10) o Maiusc+1–6 (11–16) mentre un pulsante inquadratura ha il focus. L’audio principale non cambia.",
+  "frameleaf_studio_controls_text_direction": "Direzione",
+  "frameleaf_studio_controls_text_direction_horizontal": "Orizzontale",
+  "frameleaf_studio_controls_text_direction_vertical": "Verticale",
+  "frameleaf_studio_controls_text_path": "Tracciato del testo",
+  "frameleaf_studio_controls_text_path_none": "Nessuno",
+  "frameleaf_studio_controls_text_path_arc": "Arco",
+  "frameleaf_studio_controls_text_path_circle": "Cerchio",
+  "frameleaf_studio_controls_text_path_wave": "Onda",
+  "frameleaf_studio_controls_text_path_bend": "Curvatura",
+  "frameleaf_studio_controls_text_path_radius": "Raggio",
+  "frameleaf_studio_controls_text_path_offset": "Scostamento",
+  "frameleaf_studio_controls_text_path_flip": "Orientamento",
+  "frameleaf_studio_controls_text_path_normal": "Esterno",
+  "frameleaf_studio_controls_text_path_flipped": "Interno"
 }

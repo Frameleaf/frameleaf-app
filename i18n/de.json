@@ -28371,5 +28371,19 @@
   "frameleaf_studio_controls_multicam_page_of": "Seite {page} von {total}",
   "frameleaf_studio_controls_multicam_previous_page": "Vorherige Winkel",
   "frameleaf_studio_controls_multicam_next_page": "Nächste Winkel",
-  "frameleaf_studio_controls_multicam_cut_note_16": "Schneidet am Abspielkopf bis zum nächsten Schnitt. Drücke 1–9, 0 (10) oder Umschalt+1–6 (11–16), während eine Winkeltaste fokussiert ist. Der Master-Ton bleibt unverändert."
+  "frameleaf_studio_controls_multicam_cut_note_16": "Schneidet am Abspielkopf bis zum nächsten Schnitt. Drücke 1–9, 0 (10) oder Umschalt+1–6 (11–16), während eine Winkeltaste fokussiert ist. Der Master-Ton bleibt unverändert.",
+  "frameleaf_studio_controls_text_direction": "Ausrichtung",
+  "frameleaf_studio_controls_text_direction_horizontal": "Horizontal",
+  "frameleaf_studio_controls_text_direction_vertical": "Vertikal",
+  "frameleaf_studio_controls_text_path": "Textpfad",
+  "frameleaf_studio_controls_text_path_none": "Keiner",
+  "frameleaf_studio_controls_text_path_arc": "Bogen",
+  "frameleaf_studio_controls_text_path_circle": "Kreis",
+  "frameleaf_studio_controls_text_path_wave": "Welle",
+  "frameleaf_studio_controls_text_path_bend": "Krümmung",
+  "frameleaf_studio_controls_text_path_radius": "Radius",
+  "frameleaf_studio_controls_text_path_offset": "Versatz",
+  "frameleaf_studio_controls_text_path_flip": "Orientierung",
+  "frameleaf_studio_controls_text_path_normal": "Außen",
+  "frameleaf_studio_controls_text_path_flipped": "Innen"
 }

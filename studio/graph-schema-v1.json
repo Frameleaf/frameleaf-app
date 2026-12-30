@@ -364,6 +364,19 @@
             "additionalProperties": false
           }
         },
+        "textDirection": { "enum": ["horizontal", "vertical"] },
+        "textPath": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "enum": ["arc", "circle", "wave"] },
+            "bend": { "type": "number", "minimum": -100, "maximum": 100 },
+            "radius": { "type": "number", "minimum": 40, "maximum": 1000 },
+            "offset": { "type": "number", "minimum": -180, "maximum": 180 },
+            "flip": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
         "textStylePresetId": { "type": "string", "minLength": 1 },
         "textStyleScale": { "type": "number", "exclusiveMinimum": 0 },
         "shapeType": { "enum": ["rectangle", "circle", "triangle", "ellipse", "star", "polygon", "heart", "path"] },
