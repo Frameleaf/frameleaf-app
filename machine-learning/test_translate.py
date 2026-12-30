@@ -13,16 +13,19 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
 from frameleaf_ml.models import get_model_class
-from frameleaf_ml.models.base import ModelUnavailableError
+from frameleaf_ml.models.base import ModelRuntimeUnavailable, ModelUnavailableError
 from frameleaf_ml.models.translate import (
     MAX_LINES,
     TRANSLATE_MODEL_ALIAS,
     TRANSLATE_MODELS,
+    TRANSLATEGEMMA_MODEL,
     TRANSLATION_LANGUAGES,
     TranslateModel,
     get_translate_model_file,
     m2m_language,
     resolve_translate_model,
+    translategemma_prompt,
+    translategemma_status,
 )
 from frameleaf_ml.schemas import ModelTask, ModelType, validate_options
 
@@ -83,7 +86,16 @@ class TestManifest:
 
     def test_unknown_model_is_none(self) -> None:
         assert get_translate_model_file("nllb-200") is None
-        assert set(TRANSLATE_MODELS) == {"m2m100-418m"}
+        assert set(TRANSLATE_MODELS) == {"m2m100-418m", TRANSLATEGEMMA_MODEL}
+
+    def test_translategemma_manifest_entry(self) -> None:
+        source = get_translate_model_file(TRANSLATEGEMMA_MODEL)
+        assert source is not None
+        assert source.repo == TRANSLATEGEMMA_MODEL
+        assert source.runtime == "llamacpp"
+        assert {path for path, _ in source.files} == {"textual/model.gguf"}
+        assert all(len(digest) == 64 for _, digest in source.files)
+        assert source.source == "mradermacher/translategemma-4b-it-GGUF@d37868f759d2f817a43d28dd80cf9f982ffa62fd"
 
     def test_registered_as_its_own_task(self) -> None:
         assert get_model_class(TRANSLATE_MODEL_ALIAS, ModelType.TEXTUAL, ModelTask.TRANSLATE) is TranslateModel
@@ -273,3 +285,48 @@ class TestRoute:
         )
         # 503 tells the server to try the next place in the processing order.
         assert response.status_code == 503
+
+
+class FakeLlamaServer:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def complete(self, body: dict[str, Any], timeout: float = 60) -> str:
+        self.calls.append({"body": body, "timeout": timeout})
+        text = str(body["prompt"]).split("\n\n\n", 1)[1].split("<end_of_turn>", 1)[0]
+        return f"  TG:{text}  "
+
+
+class TestTranslateGemma:
+    def test_prompt_uses_official_gemma_template_and_norwegian_bokmal(self) -> None:
+        prompt = translategemma_prompt("en", "nb", "  Good morning  ")
+        assert prompt.startswith("<start_of_turn>user\n")
+        assert "English (en) to Norwegian Bokmål (nb) translator" in prompt
+        assert prompt.endswith("\n\n\nGood morning<end_of_turn>\n<start_of_turn>model\n")
+
+    def test_predict_keeps_order_and_blank_lines(self, tmp_path: Path) -> None:
+        model = TranslateModel(TRANSLATEGEMMA_MODEL, cache_dir=tmp_path)
+        server = FakeLlamaServer()
+        model.session = {"runtime": "llamacpp", "server": server}
+        model.loaded = True
+
+        result = model.predict(["hello there", "", "  good morning  "], source="en", target="fr")
+        assert result == {"model": TRANSLATEGEMMA_MODEL, "translations": ["TG:hello there", "", "TG:good morning"]}
+        assert len(server.calls) == 2
+        assert server.calls[0]["body"]["stop"] == ["<end_of_turn>", "<eos>"]
+        assert server.calls[0]["body"]["temperature"] == 0
+
+    def test_requires_gpu_and_llama_server(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        model = TranslateModel(TRANSLATEGEMMA_MODEL, cache_dir=tmp_path)
+        mocker.patch("frameleaf_ml.models.translate.shutil.which", return_value="/opt/llama.cpp/llama-server")
+        mocker.patch("frameleaf_ml.models.translate._llama_gpu_devices", return_value=())
+        with pytest.raises(ModelRuntimeUnavailable):
+            model._load()
+        assert translategemma_status() == {"available": False, "model": TRANSLATEGEMMA_MODEL, "reason": "no-gpu"}
+
+        mocker.patch("frameleaf_ml.models.translate.shutil.which", return_value=None)
+        assert translategemma_status() == {"available": False, "model": TRANSLATEGEMMA_MODEL, "reason": "no-runtime"}
+
+        mocker.patch("frameleaf_ml.models.translate.shutil.which", return_value="/opt/llama.cpp/llama-server")
+        mocker.patch("frameleaf_ml.models.translate._llama_gpu_devices", return_value=("Vulkan0: NVIDIA RTX 4070",))
+        assert translategemma_status() == {"available": True, "model": TRANSLATEGEMMA_MODEL, "reason": None}

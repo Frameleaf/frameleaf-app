@@ -431,6 +431,13 @@ export const SERVER_WORDS: Readonly<Record<string, Words>> = Object.freeze({
     values: { faithful: 'frameleaf_restoration_mode_faithful', creative: 'frameleaf_restoration_mode_creative' },
   },
   'editing.restoration.smoothMotionEnabled': { label: 'frameleaf_editing_smooth_motion_toggle' },
+  'machineLearning.studioAudio.translateModel': {
+    label: 'frameleaf_editing_studio_translate_model',
+    values: {
+      'm2m100-418m': 'frameleaf_editing_studio_translate_model_m2m100',
+      'translategemma-4b': 'frameleaf_editing_studio_translate_model_translategemma',
+    },
+  },
 });
 
 const TOOLS: Record<string, string> = {

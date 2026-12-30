@@ -209,6 +209,7 @@ machineLearning.petRecognition.enabled | intelligence/faces | search | listed
 machineLearning.speech.modelName | editing/studio | editing | link and search
 machineLearning.studioAudio.movieMusic | editing/studio | editing | link and search
 machineLearning.studioAudio.translateCaptions | editing/studio | editing | link and search
+machineLearning.studioAudio.translateModel | editing/studio | editing | link and search
 machineLearning.studioAudio.voiceCleanup | editing/studio | editing | link and search
 machineLearning.urls | intelligence | search | listed
 machineLearning.videoUnderstanding.enabled | intelligence/faces | search | listed

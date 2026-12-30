@@ -60,7 +60,13 @@ from frameleaf_ml.models.transcribe import (
     wav_memory_bytes,
 )
 from frameleaf_ml.models.transforms import MAX_IMAGE_PIXELS, decode_pil
-from frameleaf_ml.models.translate import MAX_LINE_CHARS, MAX_LINES, TranslateModel
+from frameleaf_ml.models.translate import (
+    MAX_LINE_CHARS,
+    MAX_LINES,
+    TRANSLATEGEMMA_MODEL,
+    TranslateModel,
+    translategemma_status,
+)
 from frameleaf_ml.models.voice_cleanup import (
     MODEL_NOISES,
     VoiceAudioError,
@@ -604,6 +610,8 @@ def capabilities() -> ORJSONResponse:
                 ModelTask.GENERATIVE_EDIT.value: generative_edit.generative_edit_status(),
                 # The high version of Clean Up Remove; without it the server uses LaMa.
                 object_clear.MODEL_NAME: object_clear.object_clear_status(),
+                # FL-2377: optional higher-quality caption translation on GPU workers; M2M100 stays default.
+                TRANSLATEGEMMA_MODEL: translategemma_status(),
             },
         }
     )
@@ -1226,7 +1234,8 @@ TRANSLATE_FORM_PART_BYTES = MAX_LINES * (MAX_LINE_CHARS * 6 + 3) + 2
 
 @app.post("/translate")
 async def translate(request: Request) -> ORJSONResponse:
-    """Studio captions in other languages (FL-641): caption lines translated with M2M100 418M.
+    """Studio captions in other languages (FL-641, FL-2377): caption lines translated with M2M100 418M
+    (default) or optional TranslateGemma 4B on workers with a GPU.
 
     The request names one entry, `{"translate": {"textual": {"modelName": "frameleaf-translate", "options":
     {"source", "target"}}}}`, and `lines`, a JSON array of the caption lines as text. Only text is sent. The

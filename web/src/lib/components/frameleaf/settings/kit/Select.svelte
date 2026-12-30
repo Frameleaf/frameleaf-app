@@ -10,7 +10,7 @@
   }: {
     label: string;
     value: string;
-    options: { value: string; label: string }[];
+    options: { value: string; label: string; disabled?: boolean }[];
     disabled?: boolean;
     describedBy?: string;
     onChange: (value: string) => void;
@@ -26,7 +26,7 @@
   onchange={(event) => onChange(event.currentTarget.value)}
 >
   {#each options as option (option.value)}
-    <option value={option.value}>{option.label}</option>
+    <option value={option.value} disabled={option.disabled}>{option.label}</option>
   {/each}
 </select>
 

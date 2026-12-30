@@ -842,6 +842,11 @@ export enum Style {
   Rich = "rich",
 }
 
+export enum TranslateModel {
+  M2M100418M = "m2m100-418m",
+  Translategemma4B = "translategemma-4b",
+}
+
 /** Release channel */
 export enum ReleaseChannel {
   Stable = "stable",
