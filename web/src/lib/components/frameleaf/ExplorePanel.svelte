@@ -402,7 +402,12 @@
       </section>
     {/if}
 
-    <section class="el-section el-rise" style="--i: 1" aria-label={$t('frameleaf_explore_highlights_label')}>
+    <section
+      class="el-section el-rise"
+      class:el-hub-room={look.isV2}
+      style="--i: 1"
+      aria-label={$t('frameleaf_explore_highlights_label')}
+    >
       <div class="el-highlights" class:is-plain={!showBestPhotos} class:is-hub={look.isV2}>
         {#if showBestPhotos}
           <a class="el-best fl-continuous-corners" href={Route.bestPhotos()}>
@@ -1551,13 +1556,19 @@
     color: var(--fl-muted);
   }
   /* 2.0: Best Photos, the two photo cards over each other, and the shortcuts. */
+  .el-hub-room {
+    container-type: inline-size;
+  }
   .is-hub {
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 2fr);
     gap: var(--fl-space-3);
   }
   .is-hub .el-hub-side {
     display: grid;
-    grid-template-columns: minmax(220px, 0.85fr) minmax(240px, 0.95fr);
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 0.95fr);
+  }
+  .is-hub .el-shortcuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .is-hub .el-hub-cards {
     grid-template-columns: minmax(0, 1fr);
@@ -1867,15 +1878,27 @@
     font-size: var(--fl-font-small);
     color: var(--fl-muted);
   }
-  @media (max-width: 1050px) {
+  /* By the room the page has, not the window: the sidebar beside it can be dragged wider. */
+  @container (max-width: 1080px) {
+    .is-hub .el-shortcut {
+      gap: var(--fl-space-2);
+      padding: var(--fl-space-3);
+    }
+  }
+  @container (max-width: 960px) {
     .is-hub {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .is-hub .el-hub-side {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @container (max-width: 620px) {
+    .is-hub .el-hub-side {
       grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (max-width: 700px) {
-    .is-hub .el-hub-side {
-      grid-template-columns: minmax(0, 1fr);
-    }
     .el-hub-cards {
       grid-template-columns: 1fr;
     }

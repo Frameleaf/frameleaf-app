@@ -900,15 +900,19 @@ export const rebuiltGrowthRun = (report: AnalyticsReportResponseDto) => {
   return { from: first, to: last, firstReading: reading?.through ?? null };
 };
 
-/** The nightly count ran in the night before this report was read, by this device's clock. */
+/**
+ * The count ran in the night before this report was read: from 22:00 to 06:00 by this device's clock. The server's own
+ * overnight times are a setting only an administrator can read, and 00:00 to 06:00 unless changed; a count started by
+ * hand in the morning or the evening is not last night's.
+ */
 export const countedLastNight = ({ generatedAt, history }: AnalyticsReportResponseDto) => {
   if (!history.lastObservedAt) {
     return false;
   }
   const evening = new Date(generatedAt);
-  evening.setHours(-6, 0, 0, 0);
+  evening.setHours(-2, 0, 0, 0);
   const morning = new Date(generatedAt);
-  morning.setHours(9, 0, 0, 0);
+  morning.setHours(6, 0, 0, 0);
   const counted = new Date(history.lastObservedAt);
   return counted >= evening && counted <= morning;
 };

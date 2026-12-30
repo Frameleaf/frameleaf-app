@@ -20,7 +20,7 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { t } from 'svelte-i18n';
-  import { SvelteSet } from 'svelte/reactivity';
+  import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 
   let {
     here,
@@ -59,7 +59,8 @@
   const homeName = $derived(
     isAdmin && look.isAdvanced ? $menuName('frameleaf_settings_area_overview') : $t('settings'),
   );
-  /** On a phone the page's own search field shows only while it is used. */
+  /** On a phone the page's own search field shows only while it is used; wider, the top bar has one. */
+  const phone = new MediaQuery('max-width: 700px');
   const find = () => {
     sidebarStore.isOpen = false;
     document.querySelector<HTMLElement>('#settings-search')?.focus();
@@ -104,14 +105,11 @@
   aria-label={$t('frameleaf_settings_nav_label')}
   {@attach currentInView}
 >
-  <button
-    type="button"
-    class="fl2-set-link fl2-set-find"
-    aria-label={$t('frameleaf_settings_search_label')}
-    onclick={find}
-  >
-    <Icon icon={mdiMagnify} size="18" aria-hidden /><span>{$t('search')}</span>
-  </button>
+  {#if phone.current}
+    <button type="button" class="fl2-set-link" aria-label={$t('frameleaf_settings_search_label')} onclick={find}>
+      <Icon icon={mdiMagnify} size="18" aria-hidden /><span>{$t('search')}</span>
+    </button>
+  {/if}
   <a class="fl2-set-link" href={Route.photos()} title={$t('frameleaf_cc_back')} aria-label={$t('frameleaf_cc_back')}>
     <Icon icon={mdiArrowLeft} size="18" aria-hidden />
     {#if !small}<span>{$t('frameleaf_cc_back')}</span>{/if}

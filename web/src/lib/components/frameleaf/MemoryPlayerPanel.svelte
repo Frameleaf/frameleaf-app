@@ -936,6 +936,12 @@
     });
   });
 
+  /** For a choice that leaves the memory: it stays paused when the menu closes. */
+  const leaveBy = (action: () => unknown) => () => {
+    heldByMenu = false;
+    void action();
+  };
+
   const togglePlay = () => handlePromiseError(handleAction('togglePlay', paused ? 'play' : 'pause'));
 
   /**
@@ -1032,6 +1038,7 @@
     if (
       event.repeat ||
       assetViewerManager.isViewing ||
+      menuOpen ||
       event.defaultPrevented ||
       event.metaKey ||
       event.ctrlKey ||
@@ -1191,7 +1198,7 @@
 
 <svelte:document
   onkeydown={onKeydown}
-  use:shortcuts={assetViewerManager.isViewing
+  use:shortcuts={assetViewerManager.isViewing || menuOpen
     ? []
     : [
         { shortcut: { key: 'ArrowRight' }, onShortcut: () => (isForwardKey('ArrowRight') ? goNext() : goPrevious()) },
@@ -1700,20 +1707,20 @@
           <div class="fmp-menu">
             <Menu label={$t('more')} align="end" bind:open={menuOpen}>
               {#snippet trigger()}<Icon icon={mdiDotsHorizontal} size="20" aria-hidden="true" />{/snippet}
-              {@render menuRow('frameleaf_memories_open_item', mdiOpenInApp, () => void openItem())}
+              {@render menuRow('frameleaf_memories_open_item', mdiOpenInApp, leaveBy(openItem))}
               {#await currentMemoryAssetFull then asset}
                 {#if asset}
                   {@render menuRow(
                     'view_in_timeline',
                     mdiTimelineClockOutline,
-                    () => void goto(Route.photos({ at: asset.stack?.primaryAssetId ?? asset.id })),
+                    leaveBy(() => goto(Route.photos({ at: asset.stack?.primaryAssetId ?? asset.id }))),
                   )}
                 {/if}
               {/await}
               {@render menuRow('frameleaf_memories_remove_item', mdiPlaylistRemove, removeItem)}
               <hr />
               {#each highlight?.actions() ?? [] as { key, icon, onSelect, href } (key)}
-                {@render menuRow(key, icon, onSelect ?? (() => void goto(href!)))}
+                {@render menuRow(key, icon, onSelect ?? leaveBy(() => goto(href!)))}
               {/each}
               {#if exportRun?.isDownloadable && !exportActive}
                 {@render menuRow('frameleaf_memories_export_download', mdiDownload, () => void saveExport())}

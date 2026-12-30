@@ -454,11 +454,6 @@
     min-height: 44px;
   }
 }
-@media (min-width: 701px) {
-  :root[data-look='2'] .fl2-settings .fl2-set-nav > .fl2-set-find {
-    display: none;
-  }
-}
 @media (max-width: 700px) {
   :root[data-look='2'] .fl2-settings {
     /* The drawer lies over the page, so it is a shade of its own. */

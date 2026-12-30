@@ -162,6 +162,7 @@
     initialPart,
     onRemoveFromTopBar,
     removing = false,
+    ownMenu = $bindable(false),
   }: {
     /** A shoot to open first: the RAW develop editor's way back (FL-420). */
     initialShoot?: string;
@@ -173,6 +174,8 @@
     onRemoveFromTopBar?: () => void;
     /** Removing is being saved. */
     removing?: boolean;
+    /** Tells the page that 2.0's sidebar is drawn, which is the menu on a phone. */
+    ownMenu?: boolean;
   } = $props();
   /** Names of sections take capitals in 2.0. */
   const heading: typeof $menuName = $derived(look.isV2 ? $menuName : $t);
@@ -841,6 +844,9 @@
     }
   });
   const v2 = $derived(look.isV2 ? parts : undefined);
+  $effect(() => {
+    ownMenu = !!v2;
+  });
   const subtitle = $derived(
     v2 && section === 'orders'
       ? $t(part === 'edit' ? 'frameleaf_clients2_edit_lead' : 'frameleaf_clients2_deliver_lead')

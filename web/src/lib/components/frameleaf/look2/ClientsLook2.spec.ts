@@ -19,10 +19,22 @@ import {
   type Workflow,
 } from '$lib/frameleaf/photography/workflow-api';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
-import { sidebarStore } from '$lib/stores/sidebar.svelte';
+import { authManager } from '$lib/managers/auth-manager.svelte';
+import ClientsShellFixture from '@test-data/components/ClientsShellFixture.svelte';
 import PhotographyWorkspace from '../PhotographyWorkspace.svelte';
 
-vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn(() => Promise.resolve()) }));
+vi.mock('$lib/components/shared-components/navigation-bar/NavigationBar.svelte', async () => ({
+  menuButtonId: 'top-menu-button',
+  default: (await import('@test-data/components/MockMenuButton.svelte')).default,
+}));
+vi.mock('$lib/components/shared-components/side-bar/UserSidebar.svelte', async () => ({
+  default: (await import('@test-data/components/MockLibraryRail.svelte')).default,
+}));
+vi.mock('$app/navigation', () => ({
+  afterNavigate: vi.fn(),
+  beforeNavigate: vi.fn(),
+  goto: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('$lib/frameleaf/photography/api', async (original) => ({
   ...(await original<typeof import('$lib/frameleaf/photography/api')>()),
   loadWorkspace: vi.fn(),
@@ -389,18 +401,49 @@ describe('Clients in Frameleaf 2.0', () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'Shoots' })).toBeInTheDocument();
     });
 
-    it('opens its pages from the menu button on a phone, and closes on the one chosen (FL-2499)', async () => {
+    it('is the only menu on a phone, holds the keyboard while open, and closes on the page chosen (FL-2499)', async () => {
+      vi.mocked(matchMedia).mockImplementation(
+        (query: string) =>
+          ({
+            matches: query.includes('max-width: 700px'),
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+      (authManager.preferences as unknown as { clients: object }).clients = { enabled: true };
+      setLook(false);
+      const view = render(ClientsShellFixture);
+      // The classic look has no menu of its own here: the Library's is the one that opens.
+      expect(await screen.findByText('Library rail')).toBeInTheDocument();
       setLook(true);
-      render(PhotographyWorkspace, { onRemoveFromTopBar: vi.fn() });
       await waitFor(() => expect(document.querySelector('.fl2-cl-side')).not.toBeNull());
+      await waitFor(() => expect(screen.queryByText('Library rail')).toBeNull());
+
+      const button = screen.getByRole('button', { name: 'Main menu' });
       const side = document.querySelector<HTMLElement>('.fl2-cl-side')!;
-      const page = within(side).getByRole('button', { name: 'Bookings' });
       expect(within(side).getByRole('link', { name: 'RAW compatibility' })).toBeInTheDocument();
       expect(within(side).getByRole('button', { name: 'Stop using Clients' })).toBeInTheDocument();
-      sidebarStore.isOpen = true;
-      await waitFor(() => expect(side).toHaveClass('is-open'));
-      await fireEvent.click(page);
-      await waitFor(() => expect(side).not.toHaveClass('is-open'));
+      const openMenu = async () => {
+        await fireEvent.click(button);
+        await waitFor(() => expect(side).toHaveClass('is-open'));
+        await waitFor(() => expect(side).toContainElement(document.activeElement as HTMLElement));
+      };
+
+      await openMenu();
+      // Tab past the last control comes back to the first.
+      const first = document.activeElement;
+      side.querySelector<HTMLElement>('[data-focus-trap="end"]')!.focus();
+      expect(document.activeElement).toBe(first);
+      await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(side).not.toHaveClass('is-open');
+      expect(button).toHaveFocus();
+
+      await openMenu();
+      await fireEvent.click(within(side).getByRole('button', { name: 'Bookings' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Bookings' })).toBeInTheDocument();
+      expect(side).not.toHaveClass('is-open');
+      view.unmount();
     });
 
     it('opens another shoot from the name, on the same step', async () => {

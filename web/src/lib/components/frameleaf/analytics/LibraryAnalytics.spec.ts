@@ -545,7 +545,12 @@ describe('LibraryAnalytics', () => {
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
     unmount();
 
-    for (const observed of [new Date(2026, 8, 19, 13), new Date(2026, 8, 18, 0, 5)]) {
+    for (const observed of [
+      new Date(2026, 8, 19, 13),
+      new Date(2026, 8, 19, 7, 30),
+      new Date(2026, 8, 18, 19),
+      new Date(2026, 8, 18, 0, 5),
+    ]) {
       const view = render(LibraryAnalytics, { report: report(observed) });
       expect(screen.queryByText(/Counted last night\./)).not.toBeInTheDocument();
       view.unmount();

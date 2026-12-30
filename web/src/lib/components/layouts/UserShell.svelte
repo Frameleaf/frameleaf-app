@@ -25,9 +25,11 @@
   /**
    * UI review 2026-10-30 #8: phones have no top tabs, so the ☰ menu opens the rail on every page,
    * Studio's included; below the sidebar breakpoint the rail is an overlay and takes no width.
+   * A page with a phone menu of its own keeps the button and gets no rail, so only one drawer opens.
    */
   const phone = new MediaQuery('max-width: 700px');
-  const showRail = $derived(!!page && (page.rail || phone.current));
+  const hasMenu = $derived(!!page && (page.rail || phone.current));
+  const showRail = $derived(hasMenu && (page?.rail || !page?.ownMenu));
   const hideNavbar = $derived(!!page?.hideNavbar);
 
   // Everything below the Frameleaf top bar (FL-30), which is 56px, or two rows on phones.
@@ -102,7 +104,7 @@
 {#if page}
   <header>
     {#if !hideNavbar}
-      <NavigationBar onUploadClick={page.onUploadClick} hasRail={showRail} />
+      <NavigationBar onUploadClick={page.onUploadClick} hasRail={hasMenu} />
     {/if}
   </header>
 {/if}

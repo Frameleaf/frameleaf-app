@@ -370,4 +370,42 @@ describe('MemoryPlayerPanel (FL-62)', () => {
       vi.restoreAllMocks();
     },
   );
+
+  it('holds the shown item while "…" is open, and stays paused when a choice leaves the memory (FL-2499)', async () => {
+    vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    render(MemoryPlayerPanel);
+    // past the title card, playing
+    await fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    const toggle = (name: string) => screen.queryByRole('button', { name });
+    if (!toggle(en.frameleaf_memories_pause)) {
+      await fireEvent.click(toggle(en.frameleaf_memories_play)!);
+    }
+    await waitFor(() => expect(toggle(en.frameleaf_memories_pause)).toBeInTheDocument());
+    const openMenu = async () => {
+      await fireEvent.click(screen.getByRole('button', { name: en.more }));
+      await waitFor(() => expect(toggle(en.frameleaf_memories_play)).toBeInTheDocument());
+    };
+
+    await openMenu();
+    vi.mocked(goto).mockClear();
+    const shown = document.querySelector('.fmp-stage')?.innerHTML;
+    for (const key of ['ArrowRight', 'ArrowLeft', 'd', 'a', ' ', 'g']) {
+      await fireEvent.keyDown(document.body, { key });
+    }
+    expect(goto).not.toHaveBeenCalled();
+    expect(document.querySelector('.fmp-stage')?.innerHTML).toBe(shown);
+    expect(toggle(en.frameleaf_memories_play)).toBeInTheDocument();
+
+    // closed without a choice, it plays on
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => expect(toggle(en.frameleaf_memories_pause)).toBeInTheDocument());
+
+    await openMenu();
+    await fireEvent.click(screen.getByRole('menuitem', { name: en.frameleaf_memories_open_item }));
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(toggle(en.frameleaf_memories_play)).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
 });

@@ -24,6 +24,8 @@
     railExtra?: Snippet;
     /** Controls whether the library rail is visible for this route. */
     rail?: boolean;
+    /** The page draws its own phone menu, which ☰ opens instead of the library rail. */
+    ownMenu?: boolean;
     /** Edge-to-edge flex column workspace mode where child panes manage their own scrolling. */
     fill?: boolean;
     buttons?: Snippet;
@@ -40,6 +42,7 @@
     actions = [],
     railExtra,
     rail = true,
+    ownMenu = false,
     fill = false,
     buttons,
     children,
@@ -51,6 +54,9 @@
     },
     get rail() {
       return rail;
+    },
+    get ownMenu() {
+      return ownMenu;
     },
     get onUploadClick() {
       return onUploadClick;
