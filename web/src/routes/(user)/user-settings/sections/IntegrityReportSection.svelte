@@ -544,8 +544,8 @@
     width: 20px;
     height: 20px;
     border-radius: var(--fl-radius-pill);
-    background: rgba(0, 0, 0, 0.72);
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-canvas) 82%, transparent);
+    color: var(--fl-text);
   }
 
   .media-meta {

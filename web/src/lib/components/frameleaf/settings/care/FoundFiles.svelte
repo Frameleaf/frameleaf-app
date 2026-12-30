@@ -952,8 +952,8 @@
     width: 24px;
     height: 24px;
     border-radius: var(--fl-radius-pill);
-    background: rgba(0, 0, 0, 0.72);
-    color: #fff;
+    background: color-mix(in srgb, var(--fl-canvas) 82%, transparent);
+    color: var(--fl-text);
   }
   .picture.is-private {
     place-content: center;
