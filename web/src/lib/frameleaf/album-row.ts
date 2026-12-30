@@ -3,7 +3,7 @@ const ENOUGH_NAME = 140;
 
 const width = (element: Element | null | undefined) => (element instanceof HTMLElement ? element.offsetWidth : 0);
 const space = (style: CSSStyleDeclaration, ...sides: ('columnGap' | 'paddingLeft' | 'paddingRight')[]) =>
-  sides.reduce((sum, side) => sum + (Number.parseFloat(style[side]) || 0), 0);
+  sides.reduce((sum, side) => sum + (Number(style[side].replace('px', '')) || 0), 0);
 
 /** Whether the library's row is too narrow for the album's name and buttons beside its own tools. */
 export const needsOwnLine = (libraryRow: HTMLElement, albumRow: HTMLElement) => {
