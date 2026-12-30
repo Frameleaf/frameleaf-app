@@ -14,7 +14,7 @@ const setup = () => {
   mocks.sync.tag = tag as never;
   mocks.session.isPendingSyncReset.mockResolvedValue(false);
   mocks.syncCheckpoint.getAll.mockResolvedValue([]);
-  mocks.syncCheckpoint.getNow.mockResolvedValue({ nowId: 'now' });
+  mocks.syncCheckpoint.getSettledNow.mockResolvedValue({ nowId: 'now' });
   const chunks: string[] = [];
   const response = new Writable({
     write(chunk, _encoding, done) {
