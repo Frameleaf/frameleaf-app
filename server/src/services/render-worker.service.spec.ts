@@ -28,7 +28,7 @@ import {
   RenderWorkerSession,
 } from 'src/repositories/render-worker.repository.js';
 import { StudioProjectRepository } from 'src/repositories/studio-project.repository.js';
-import { RenderWorkerService } from 'src/services/render-worker.service.js';
+import { RENDER_DEVICE_LOST, RenderWorkerService } from 'src/services/render-worker.service.js';
 import { StudioExportService } from 'src/services/studio-export.service.js';
 import { StudioPreviewStreamService } from 'src/services/studio-preview-stream.service.js';
 import { StudioPreviewService } from 'src/services/studio-preview.service.js';
@@ -968,6 +968,15 @@ describe(RenderWorkerService.name, () => {
           }
         });
 
+        it('ends when the worker is removed while the file is being read', async () => {
+          const verify = studioResources.verifyReadGrant.getMockImplementation() as (token: string) => unknown;
+          studioResources.verifyReadGrant.mockImplementation((token) => {
+            vi.mocked(workers.getSessionByToken).mockResolvedValue(undefined);
+            return verify(token);
+          });
+          await expect(read()).rejects.toBeInstanceOf(UnauthorizedException);
+        });
+
         it('is refused to another worker, for another operation and under a later claim', async () => {
           at(11);
           await expect(read(SESSION_B)).rejects.toBeInstanceOf(NotFoundException);
@@ -1860,6 +1869,53 @@ describe(RenderWorkerService.name, () => {
       } as never);
 
       expect(result).toEqual({ accepted: true, refusal: null });
+    });
+
+    describe('a failure report on a job its owner already stopped (FL-2511)', () => {
+      // A paired desktop or an older container reports a download refused by the stop as a failed render.
+      const report = (errorCode = 'bundled_render_failed') =>
+        sut.fail(SESSION_A, claimedByA.id, { claimToken: 'claim-1', error: 'HTTP 503', errorCode } as never);
+      const hold = (overrides: Partial<MediaOperation>) =>
+        vi
+          .mocked(workers.getClaimed)
+          .mockResolvedValue({ ...claimedByA, kind: MediaOperationKind.StudioExport, ...overrides } as never);
+      const cancelling = { status: MediaOperationStatus.Cancelling, cancelRequestedAt: new Date() };
+
+      it('confirms the cancel, without claiming that the worker released anything', async () => {
+        hold(cancelling);
+        await expect(report()).resolves.toEqual({ accepted: true, refusal: null });
+        expect(operations.acknowledgeCancel).toHaveBeenCalledWith(claimedByA.id, 'claim-1', { released: false });
+        expect(studioExports.onRenderCancelAcknowledged).toHaveBeenCalledWith(
+          expect.objectContaining({ id: claimedByA.id }),
+          workerA.id,
+          false,
+        );
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
+      });
+
+      it('settles the pause and keeps the automatic retry', async () => {
+        hold({ pauseRequestedAt: new Date() });
+        await expect(report()).resolves.toEqual({ accepted: true, refusal: null });
+        expect(operations.settlePause).toHaveBeenCalledWith(claimedByA.id, 'claim-1');
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(studioExports.onRenderFailed).not.toHaveBeenCalled();
+      });
+
+      it('is still a failure when the pause cannot be settled any more', async () => {
+        hold({ pauseRequestedAt: new Date() });
+        vi.mocked(operations.settlePause).mockResolvedValue(false);
+        vi.mocked(operations.fail).mockResolvedValue('retrying');
+        await expect(report()).resolves.toEqual({ accepted: true, refusal: null });
+        expect(operations.fail).toHaveBeenCalled();
+      });
+
+      it('still ends the sessions of a worker that lost its GPU', async () => {
+        hold(cancelling);
+        await report(RENDER_DEVICE_LOST);
+        expect(operations.fail).not.toHaveBeenCalled();
+        expect(workers.revokeSessions).toHaveBeenCalledWith(workerA.id);
+      });
     });
 
     it('hands an export it could not render to another worker that can (FL-2197)', async () => {

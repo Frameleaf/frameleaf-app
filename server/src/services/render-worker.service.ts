@@ -1693,29 +1693,37 @@ export class RenderWorkerService {
     const { worker } = await this.authenticate(sessionToken);
     const operation = await this.requireClaimed(worker.id, operationId, dto.claimToken);
 
+    // FL-2511: the owner's cancel or pause comes first. It can be what made the worker fail, as when a download
+    // is refused before the worker's next heartbeat.
+    const stopped = await this.settleStop(operation, dto.claimToken, worker.id);
     // FL-2197: a source was Locked after another account's computer took the export. That is no failed
     // render, so the export goes back as it was for a worker that may read it.
     const returned =
+      !stopped &&
       (await this.repository.isLockedFromWorker(
         worker,
         operation.ownerId,
         studioSourceIdsOf(operation.snapshot) ?? [],
-      )) && (await this.operations.requeue(operation.id, dto.claimToken, { delayMs: 0, returnAttempt: true }));
+      )) &&
+      (await this.operations.requeue(operation.id, dto.claimToken, { delayMs: 0, returnAttempt: true }));
     // An export one worker could not render goes to another that can, if there is one.
     const handOver =
+      !stopped &&
       !returned &&
       operation.kind === MediaOperationKind.StudioExport &&
       (await this.studioExports.canRenderElsewhere(operation, [...failedRenderWorkersOf(operation.result), worker.id]));
     // The report is accepted whether the job fails outright or goes back to the queue for its one
     // automatic retry (FL-104); either way this worker's claim is spent.
-    const outcome = returned
-      ? 'retrying'
-      : await this.operations.fail(
-          operation.id,
-          dto.claimToken,
-          { error: dto.error, errorCode: dto.errorCode },
-          ...(handOver ? [{ handOverFrom: worker.id }] : []),
-        );
+    const outcome = stopped
+      ? 'stopped'
+      : returned
+        ? 'retrying'
+        : await this.operations.fail(
+            operation.id,
+            dto.claimToken,
+            { error: dto.error, errorCode: dto.errorCode },
+            ...(handOver ? [{ handOverFrom: worker.id }] : []),
+          );
     if (dto.errorCode === RENDER_DEVICE_LOST) {
       // FL-95: the GPU the session was admitted on is gone, so its evidence no longer holds. Every
       // session of the worker ends; it is given nothing until it re-admits with a fresh check.
@@ -1738,7 +1746,7 @@ export class RenderWorkerService {
     if (accepted) {
       const next = returned || handOver ? 'handed to another worker' : 'retrying once';
       this.logger.warn(
-        `Render worker ${worker.id} failed media operation ${operation.id}: ${dto.errorCode} (${outcome === 'retrying' ? next : 'reported'})`,
+        `Render worker ${worker.id} failed media operation ${operation.id}: ${dto.errorCode} (${outcome === 'retrying' ? next : outcome === 'stopped' ? 'its owner had stopped it' : 'reported'})`,
       );
     }
 
@@ -1758,15 +1766,27 @@ export class RenderWorkerService {
     const { worker } = await this.authenticate(sessionToken);
     const operation = await this.requireClaimed(worker.id, operationId, dto.claimToken);
 
-    if (operation.status !== MediaOperationStatus.Cancelling) {
-      return { accepted: false, refusal: null };
-    }
+    return { accepted: await this.settleCancel(operation, dto.claimToken, worker.id, dto.released), refusal: null };
+  }
 
-    const accepted = await this.operations.acknowledgeCancel(operation.id, dto.claimToken, { released: dto.released });
-    if (accepted && operation.kind === MediaOperationKind.StudioExport) {
-      await this.studioExports.onRenderCancelAcknowledged(operation, worker.id, dto.released);
+  private async settleCancel(operation: MediaOperation, claimToken: string, workerId: string, released: boolean) {
+    if (operation.status !== MediaOperationStatus.Cancelling) {
+      return false;
     }
-    return { accepted, refusal: null };
+    const accepted = await this.operations.acknowledgeCancel(operation.id, claimToken, { released });
+    if (accepted && operation.kind === MediaOperationKind.StudioExport) {
+      await this.studioExports.onRenderCancelAcknowledged(operation, workerId, released);
+    }
+    return accepted;
+  }
+
+  /** End a claim the way its owner asked to: cancelled, or paused with its attempt given back. */
+  private async settleStop(operation: MediaOperation, claimToken: string, workerId: string): Promise<boolean> {
+    return (
+      // The worker did not say that what it held is gone, so that stays on record.
+      (await this.settleCancel(operation, claimToken, workerId, false)) ||
+      (!!operation.pauseRequestedAt && (await this.operations.settlePause(operation.id, claimToken)))
+    );
   }
 
   /**
@@ -1871,7 +1891,8 @@ export class RenderWorkerService {
     const path = decision.payload.token
       ? await this.studioInputPath(operation, { worker, session }, decision.payload)
       : await this.assetInputPath(operation, { worker, session }, decision.payload);
-    // Reading a long external file can take minutes, in which the claim may have been lost.
+    // Reading a long external file can take minutes, in which the worker may have been removed or lost its claim.
+    await this.authenticate(sessionToken);
     if ((await claimed()).claimToken !== claimToken) {
       throw new NotFoundException('Media operation not found');
     }
