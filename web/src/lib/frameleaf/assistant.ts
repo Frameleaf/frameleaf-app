@@ -8,6 +8,7 @@ import {
   mdiPaw,
   mdiTextBoxOutline,
 } from '@mdi/js';
+import { formatUsd } from '$lib/frameleaf/cloud';
 
 /** Why the assistant could not answer: it is turned off, or the request failed. */
 export type AssistantProblem = 'disabled' | 'failed';
@@ -61,17 +62,10 @@ export const answeredWithRules = (response: AssistantAskResponseDto | undefined)
 /** Frameleaf Cloud planned this answer (FL-2048). */
 export const answeredWithCloud = (response: AssistantAskResponseDto | undefined) => response?.answeredBy === 'cloud';
 
-const assistantUsd = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 4,
-});
-
-/** Formats a Cloud assistant per-turn USD price (e.g. "$0.02" or "$0.004"). */
+/** Formats a Cloud assistant per-turn USD price (e.g. "$0.02" or "$0.0040"). */
 export const formatAssistantCloudPrice = (priceUsd: number | null | undefined) => {
   if (priceUsd === null || priceUsd === undefined || !Number.isFinite(priceUsd)) {
     return '—';
   }
-  return assistantUsd.format(priceUsd);
+  return formatUsd(priceUsd, priceUsd !== 0 && Math.abs(priceUsd) < 0.01 ? 4 : 2);
 };

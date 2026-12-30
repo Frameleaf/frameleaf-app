@@ -211,7 +211,7 @@
 
   const preferClassic = $derived(classicOverride ?? authManager.preferences?.search?.classic);
   const assistantCloudConsent = $derived(
-    cloudConsentOverride ?? authManager.preferences?.search?.cloudConsent ?? false,
+    cloudConsentOverride ?? (authManager.authenticated ? authManager.preferences.search?.cloudConsent : false) ?? false,
   );
   const assistantAvailable = $derived(
     featureFlagsManager.value.search && featureFlagsManager.value.assistant && !assistantDisabledByServer,
