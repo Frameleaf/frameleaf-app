@@ -1254,7 +1254,12 @@
       "path": "patches/0271-title-and-edge-transitions.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "037e4bb41955a16f19fef1fa3ddc1d03fd5cf7c8389d4005edae0f5fe8de08c8"
+    },
+    {
+      "path": "patches/0272-input-color-space-and-project-color.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "f97bc27dd4c972e2f6fc66faa983304884e5fefad7025cbe95560ae2e0743436"
     }
   ],
-  "sourceSha256": "9b2d4cb83669e417149be6baa819b56661cf57cff2f48810c1208c69acbb15ce"
+  "sourceSha256": "88d7f96606689cc11a0cb6a28440aaceb10f8e50a51c16aab526614bfc80110b"
 }

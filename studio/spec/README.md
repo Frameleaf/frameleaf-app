@@ -13,6 +13,7 @@ Where the engine's behaviour is accidental (a parameter that does nothing, a dea
 | `effects/<id>.md` | One page per effect of the parameter catalogue (57). |
 | `transitions/<id>.md` | One page per transition of the parameter catalogue (48). |
 | `hdr.md` | HDR and colour management: the `metadata.colorManagement` record, when a project is HDR, the working space, PQ, HLG and SDR sources, the SDR tone map, HDR delivery and refusals (rules H1 to H17). |
+| `color-management.md` | Per-clip input colour space and camera log decode (15 log curves including ARRI LogC3/C4, RED Log3G10, Blackmagic Film Gen 5 and DaVinci Intermediate) and project colour settings (`workingSpace`, `outputColorSpace`) (FL-1618). |
 | `goldens/hdr.json` | Its goldens: stage vectors and small images from the real engine; `../tools/hdr-goldens.{mjs,browser.mjs,test.mjs}` define, generate and check them. |
 | `index.json` | Machine-readable index: every id, its page, `full` or `partial`, what is not specifiable, its route and its golden counts. |
 | `goldens/effects.json` | Effect goldens: inputs, cases and outputs rendered by the real engine, with tolerances. |
