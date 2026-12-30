@@ -68,6 +68,40 @@ describe('Studio export dialog', () => {
     };
   };
 
+  describe('a worker too old to draw the film without a graphics card (FL-2511)', () => {
+    const film = (item: object, transitions: object[] = []) => ({ timeline: { items: [item], transitions } });
+    const look = film({ effects: [{ enabled: true }] });
+    const old = () => {
+      const row = evidence();
+      row.candidates![0].limitedDrawing = true;
+      return row;
+    };
+    const show = (graph: object, row = old()) =>
+      render(StudioExportDialog, { open: true, projectName: 'Trip', renderEvidence: [row], graph, onExport: vi.fn() });
+    const note = () => screen.queryByTestId('studio-export-outdated-worker');
+
+    it('says so before the export and holds it, with who can fix it', () => {
+      show(look);
+      expect(note()).toHaveTextContent('frameleaf_studio_export_outdated_worker');
+      expect(exportButton()).toBeDisabled();
+    });
+
+    it('holds a transition it would draw black, also inside a compound clip', () => {
+      show({ timeline: { items: [], compositions: [film({}, [{ presentation: 'dissolve' }]).timeline] } });
+      expect(note()).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a film without effects', film({ effects: [] }), true],
+      ['an effect that is switched off', film({ effects: [{ enabled: false }] }), true],
+      ['a current worker', look, false],
+    ])('exports %s', (_name, graph, outdated) => {
+      show(graph, outdated ? old() : evidence());
+      expect(note()).not.toBeInTheDocument();
+      expect(exportButton()).toBeEnabled();
+    });
+  });
+
   it('keeps HDR still choices unavailable without HDR document intent', () => {
     const row = evidence();
     row.candidates![0].outputFormats.push(StudioExportFormat.HdrJpeg, StudioExportFormat.HdrHeic);

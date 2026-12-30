@@ -20,6 +20,7 @@ import {
   activityIndicatorState,
   activityStatusText,
   activitySettingsDetails,
+  activityDetailText,
   buildActivityList,
   buildFinishedRows,
   formatActivityDuration,
@@ -505,6 +506,39 @@ describe('fromBulkOperation', () => {
   it('reports real progress against the frozen total', () => {
     expect(fromBulkOperation(bulk()).progress).toBe(25);
     expect(fromBulkOperation(bulk({ total: null })).progress).toBeNull();
+  });
+});
+
+describe('a Studio export in Activity (FL-2511)', () => {
+  const render = operation({
+    id: 'render-1',
+    status: MediaOperationStatus.Completed,
+    settings: { resolution: '1080p', format: 'mp4-h264' },
+  });
+  const saved = operation({
+    id: 'publish-1',
+    kind: MediaOperationKind.StudioExportPublish,
+    status: MediaOperationStatus.Completed,
+    resultAssetId: 'film-1',
+    renderOperationId: 'render-1',
+    settings: { resolution: '1080p', format: 'mp4-h264' },
+  });
+
+  it('is one row, the one that knows the film', () => {
+    const list = buildActivityList({ operations: [saved, render] });
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toContain('publish-1');
+  });
+
+  it('is still listed while only the render exists', () => {
+    expect(buildActivityList({ operations: [render] })).toHaveLength(1);
+  });
+
+  it('names the format as the export dialog does and leaves other details alone', () => {
+    const say = (key: string) => (en as unknown as Record<string, string>)[key];
+    expect(activityDetailText('mp4-h264', say)).toBe(en.frameleaf_studio_export_format_h264);
+    expect(activityDetailText('1080p', say)).toBe('1080p');
+    expect(activityDetailText('constructor', say)).toBe('constructor');
   });
 });
 

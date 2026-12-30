@@ -17,6 +17,11 @@ const original = {
 const request = { batch, original };
 
 describe('a single export', () => {
+  it('sends the time zone the finished film is dated in (FL-2511)', () => {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    expect(exportSubmission('project', original, null).original).toMatchObject({ timeZone });
+    expect(deliverySubmission('project', request, null).batch).toMatchObject({ timeZone });
+  });
   it('keeps its key when the same choice is asked for again, and takes a new one for another choice', () => {
     const first = exportSubmission('project', original, null);
     expect(exportSubmission('project', structuredClone(original), first)).toBe(first);

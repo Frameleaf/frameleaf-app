@@ -449,11 +449,11 @@
       (editorUp || (hasSavedProject && access !== null)),
   );
   const showState = $derived(!editorUp);
-  /** The server lacks what Studio needs and this person can change that. */
   /** A worker needs no graphics card (FL-2511), so a missing render worker is not also called a GPU worker. */
   const missingCapabilities = $derived(
     host.missingCapabilities.filter((id) => id !== 'gpuWorker' || !host.missingCapabilities.includes('renderWorker')),
   );
+  /** The server lacks what Studio needs and this person can change that. */
   const setupOffered = $derived(host.phase === 'unavailable' && onOpenSettings !== undefined);
   const offline = $derived(saveStatus === 'offline' || (!online && editorUp));
   /** The save states the person has to act on; each has its own banner. */
