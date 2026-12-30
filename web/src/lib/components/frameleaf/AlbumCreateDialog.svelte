@@ -150,7 +150,7 @@
           ? $t('frameleaf_albums_create_collection')
           : kind === AlbumKind.Space
             ? $t('frameleaf_albums_create_space')
-            : $t('frameleaf_albums_create_album_title'),
+            : $t('frameleaf_albums_create_album'),
   );
   /** Collections the album may live in; never itself (CollectionHeader.jsx `parentOptions`). */
   const parents = $derived(collections.filter((collection) => collection.id !== album?.id));

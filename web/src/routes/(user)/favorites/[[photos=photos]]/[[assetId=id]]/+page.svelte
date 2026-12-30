@@ -77,12 +77,6 @@
     onOpen={openAssetInViewer}
   >
     {#snippet subheader()}
-      {#if personalCount !== undefined && personalCount > 0}
-        <h2 class="favorites-yours" data-testid="favorites-yours">
-          <span>{$t('frameleaf_favorites_yours')}</span>
-          <span class="favorites-yours-count">{formatCount(personalCount, $locale)}</span>
-        </h2>
-      {/if}
       {#if !look.isV2 && showSplitSummary && personalCount !== undefined && sharedCount !== undefined}
         <p class="favorites-summary" data-testid="favorites-counts">
           {$t('frameleaf_favorites_counts', {
@@ -122,23 +116,6 @@
 </PageShell>
 
 <style>
-  .favorites-yours {
-    display: flex;
-    align-items: baseline;
-    gap: var(--fl-space-2);
-    margin: 0 0 var(--fl-space-2);
-    color: var(--fl-text);
-    font-size: var(--fl-font-callout);
-    font-weight: 600;
-  }
-
-  .favorites-yours-count {
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-
   .favorites-summary {
     margin: 0;
     color: var(--fl-muted);

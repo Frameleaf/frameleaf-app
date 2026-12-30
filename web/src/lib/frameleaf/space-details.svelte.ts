@@ -1,9 +1,5 @@
-import { getAssetInfo, undoSharedSpaceChange, updateSharedSpaceAsset, type AssetResponseDto } from '@frameleaf/sdk';
-import { t } from 'svelte-i18n';
-import { get } from 'svelte/store';
-import { toastUndo } from '$lib/frameleaf/toast';
+import { getAssetInfo, updateSharedSpaceAsset, type AssetResponseDto } from '@frameleaf/sdk';
 import { authManager } from '$lib/managers/auth-manager.svelte';
-import { handleError } from '$lib/utils/handle-error';
 
 /**
  * FL-794: an item opened from a shared space where the signed-in person may change details (the space's
@@ -25,10 +21,6 @@ export const detailSpaceId = (): string | null =>
 export const canEditAssetDetails = (asset: Pick<AssetResponseDto, 'ownerId'>): boolean =>
   !!detailSpaceId() || (authManager.authenticated && asset.ownerId === authManager.user.id);
 
-/** Whether saving this item's details goes through the shared space for everyone in it. */
-export const isSavingThroughSpace = (asset: Pick<AssetResponseDto, 'ownerId'>): boolean =>
-  !!detailSpaceId() && !(authManager.authenticated && asset.ownerId === authManager.user.id);
-
 type DetailPatch = {
   dateTimeOriginal?: string;
   timeZone?: string;
@@ -46,29 +38,17 @@ type DetailPatch = {
 export const saveThroughSpace = async (
   asset: Pick<AssetResponseDto, 'id' | 'ownerId'>,
   { dateTimeOriginal, timeZone, description, latitude, longitude }: DetailPatch,
-  onUndone?: (reverted: AssetResponseDto) => void,
 ): Promise<AssetResponseDto | null> => {
   const spaceId = detailSpaceId();
   if (!spaceId || (authManager.authenticated && asset.ownerId === authManager.user.id)) {
     return null;
   }
-  const spaceName = spaceDetails.spaceName;
-  const change = await updateSharedSpaceAsset({
+  await updateSharedSpaceAsset({
     id: spaceId,
     assetId: asset.id,
     sharedSpaceAssetUpdateDto: { dateTimeOriginal, timeZone, description, latitude, longitude },
   });
-  const updated = await getAssetInfo({ id: asset.id });
-  if (change?.id) {
-    const say = get(t);
-    toastUndo(say('frameleaf_spaces_saved_for_everyone', { values: { space: spaceName } }), () => {
-      void undoSharedSpaceChange({ id: spaceId, changeId: change.id })
-        .then(() => getAssetInfo({ id: asset.id }))
-        .then((reverted) => onUndone?.(reverted))
-        .catch((error) => handleError(error, say('frameleaf_space_changes_undo_error')));
-    });
-  }
-  return updated;
+  return getAssetInfo({ id: asset.id });
 };
 
 /** What one listed change did, so it can be put into words. */

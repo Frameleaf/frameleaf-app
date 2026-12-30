@@ -433,7 +433,7 @@ index a5037f7..055f8be 100644
          "announceRecording": "Recording shortcut for {{command}}. Press a key combination.",
          "announceCaptured": "Captured {{binding}}",
 -        "announceConflict": "{{binding}} conflicts with {{action}}"
-+        "announceConflict": "{{binding}} is already used for {{action}}",
++        "announceConflict": "{{binding}} conflicts with {{action}}",
 +        "showKeyboard": "Show keyboard",
 +        "hideKeyboard": "Hide keyboard"
        }
