@@ -1192,6 +1192,7 @@
 .frs-invites {
   display: grid;
   gap: var(--fl-space-3);
+  padding-top: var(--fl-space-2);
 }
 .frs-invites h2 {
   margin: 0;
@@ -1201,15 +1202,16 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: var(--fl-radius-card);
-  background: var(--fl-panel);
+  border-top: 1px solid var(--fl-border);
+  border-bottom: 1px solid var(--fl-border);
+  background: none;
 }
 .frs-invites li {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--fl-space-3) var(--fl-space-4);
-  padding: var(--fl-space-3) var(--fl-space-5);
+  padding: var(--fl-space-3) 0;
 }
 .frs-invites li + li {
   border-top: 1px solid var(--fl-border);
