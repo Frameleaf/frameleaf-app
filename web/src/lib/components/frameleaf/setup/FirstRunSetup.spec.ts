@@ -635,9 +635,7 @@ describe('FirstRunSetup (FL-176)', () => {
     };
 
     it('preselects authenticator app and disables passkey when WebAuthn is unavailable', async () => {
-      const original = globalThis.PublicKeyCredential;
-      // @ts-expect-error simulating browser/HTTP without passkeys
-      delete globalThis.PublicKeyCredential;
+      vi.stubGlobal('PublicKeyCredential', undefined);
       try {
         render(FirstRunSetup, { initial: accountStep(), authenticated: false });
         await waitFor(() => {
@@ -645,13 +643,12 @@ describe('FirstRunSetup (FL-176)', () => {
         });
         expect(screen.getByRole('radio', { name: /^Authenticator app/ })).toBeChecked();
       } finally {
-        globalThis.PublicKeyCredential = original;
+        vi.unstubAllGlobals();
       }
     });
 
     it('creates and signs in the admin first, then registers a passkey when Passkey is selected', async () => {
-      const original = globalThis.PublicKeyCredential;
-      globalThis.PublicKeyCredential = class {} as unknown as typeof PublicKeyCredential;
+      vi.stubGlobal('PublicKeyCredential', class {});
       sdkMock.signUpAdmin.mockResolvedValue({} as never);
       sdkMock.login.mockResolvedValue({ isAdmin: true } as never);
       sdkMock.updateFrameleafSetup.mockResolvedValue({} as never);
@@ -679,7 +676,7 @@ describe('FirstRunSetup (FL-176)', () => {
         expect(sdkMock.registerPasskey).toHaveBeenCalledTimes(1);
         expect(localStorage.getItem('frameleaf:setup:v1')).not.toContain('Correct-Horse-9');
       } finally {
-        globalThis.PublicKeyCredential = original;
+        vi.unstubAllGlobals();
       }
     });
 
