@@ -1,0 +1,27 @@
+diff --git a/src/runtime/composition-runtime/utils/preview-master-bus.test.ts b/src/runtime/composition-runtime/utils/preview-master-bus.test.ts
+--- a/src/runtime/composition-runtime/utils/preview-master-bus.test.ts
++++ b/src/runtime/composition-runtime/utils/preview-master-bus.test.ts
+@@ -62,6 +62,9 @@
+   const release = bindPreviewMasterBus(clock, context)
+   clock.play()
+   expect(nodes).toHaveLength(0)
++  // Every clip joins the mix here. 'discrete' would leave a mono clip in the left ear only as soon
++  // as something stereo plays; 'speakers' puts it on both sides, as the film does (FL-2511).
++  expect(gains[0]!.channelInterpretation).toBe('speakers')
+   expect(gains[1]!.gain.value).toBe(0)
+   loaded()
+   await vi.waitFor(() => expect(nodes).toHaveLength(1))
+diff --git a/src/runtime/composition-runtime/utils/preview-master-bus.ts b/src/runtime/composition-runtime/utils/preview-master-bus.ts
+--- a/src/runtime/composition-runtime/utils/preview-master-bus.ts
++++ b/src/runtime/composition-runtime/utils/preview-master-bus.ts
+@@ -30,7 +30,9 @@
+   const active = old?.active ?? false
+   old?.release()
+   const input = context.createGain()
+-  input.channelInterpretation = 'discrete'
++  // Clips of different channel counts meet here: a mono clip belongs on both sides of a stereo mix,
++  // as in the film. 'discrete' would leave it on the left only (FL-2511).
++  input.channelInterpretation = 'speakers'
+   const mute = context.createGain()
+   mute.channelInterpretation = 'discrete'
+   mute.gain.value = 0

@@ -1234,7 +1234,17 @@
       "path": "patches/0267-limited-range-exports.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "efbcb6bf800159b36204bc76b0c9daab18361f287ffc94c688f4d79f43d507e2"
+    },
+    {
+      "path": "patches/0268-preview-mono-both-sides.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "de3a2a2865d80debfaab9db4785a6e26723303331d64763301c456bca4817f10"
+    },
+    {
+      "path": "patches/0269-fade-beside-silent-clip.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "8f1344e738d02f8293bd7d70c5dfd0b39a540b71686151aae343e09d1213c820"
     }
   ],
-  "sourceSha256": "14ad9bee28f86a745c052f84b55ce29602bc008c8799bbb9cc1e190911e691d1"
+  "sourceSha256": "0c228ee199ff348d620d1ed2ecde2382d9e760f299cbafa6dbabb3971ed0196c"
 }
