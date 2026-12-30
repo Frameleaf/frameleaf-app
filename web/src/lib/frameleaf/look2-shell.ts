@@ -2,6 +2,7 @@
  * Frameleaf 2.0's own part of the shell (FL-2481): one chunk, loaded by `look.loadShell()` only when 2.0 is on.
  * The classic components read it through `look.shell`, which is undefined in the classic look.
  */
+import '$lib/frameleaf/look2-album.css';
 import '$lib/frameleaf/look2-library.css';
 import '$lib/frameleaf/look2-people.css';
 import '$lib/frameleaf/look2-sharing.css';

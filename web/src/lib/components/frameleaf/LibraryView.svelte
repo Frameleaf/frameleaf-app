@@ -63,6 +63,7 @@
     type DiscoveryFilterSection,
     type DiscoveryQuery,
   } from '$lib/components/discovery/query';
+  import type { LibraryHead } from '$lib/frameleaf/library-head';
   import { namedEntitySegments, withArchiveDetail } from '$lib/frameleaf/archive-name';
   import { preparesArchiveOnServer } from '$lib/frameleaf/archive-operations';
   import type { BulkAsset, BulkActionContext, BulkActionId } from '$lib/frameleaf/bulk-actions';
@@ -205,7 +206,9 @@
      */
     title?: string;
     /** Rendered above the results toolbar, inside the scrolling area. */
-    children?: Snippet;
+    children?: Snippet<[LibraryHead | undefined]>;
+    /** In 2.0 `children` is a head that takes the row above the photos into itself (`LibraryHead`). */
+    headHoldsRow?: boolean;
     /**
      * A strip under the header row (the title and the layout switch), above the toolbar band: Best
      * Photos' "Best moments in your videos" (LIB-P3).
@@ -322,6 +325,7 @@
     selectionBar,
     noSelectionBar = false,
     headerHasSlideshow = false,
+    headHoldsRow = false,
     selectionMode = false,
     singleSelect = false,
     onSelect,
@@ -403,6 +407,8 @@
    */
   const look2 = $derived(publicView || selectionMode ? undefined : look.shell);
   const everyday = $derived(!!look2 && !look.isAdvanced);
+  const ownHead = $derived(!!look2 && headHoldsRow);
+  let barStart = $state<HTMLElement>();
   const gridLayout = $derived(
     publicView
       ? 'browse'
@@ -1341,6 +1347,8 @@
   const TABS_IN_TOOLBAR = 960;
   const GROUPING_IN_TOOLBAR = 1180;
   const LOOK2_GROUPING_IN_ROW = 960;
+  /** With a page's own name and buttons in the row (an album's), Years, Months, Days and All wait in View for longer. */
+  const OWN_HEAD_GROUPING_IN_ROW = 1200;
   const ADVANCED_OPENED_KEY = 'frameleaf-advanced-opened';
   let mainWidth = $state(0);
   const tabsInToolbar = $derived(mainWidth >= TABS_IN_TOOLBAR);
@@ -2010,7 +2018,9 @@
     session.patchView({ view: 'grid' });
     showLibraryLayout(session, choice);
   };
-  const groupingInRow = $derived(!everyday && mainWidth >= LOOK2_GROUPING_IN_ROW);
+  const groupingInRow = $derived(
+    !everyday && mainWidth >= (ownHead ? OWN_HEAD_GROUPING_IN_ROW : LOOK2_GROUPING_IN_ROW),
+  );
 
   /** The tile that holds keyboard focus, if any. The scroll anchor is not a focus. */
   const focusedTileAsset = () => {
@@ -2317,7 +2327,11 @@
         >
           {#snippet header(groupingControl: Snippet | undefined)}
             {#if look2}
-              {@render look2Top()}
+              {@render look2Top(
+                ownHead && !bare
+                  ? { tools: everyday ? libraryRow : undefined, more: moreActions, bar: barStart }
+                  : undefined,
+              )}
             {:else}
               <!-- Prototype `.collection-header`: the page's own header and the layout switch beside it. -->
               <div class="fl-library-header" class:has-title={!!title} class:has-toolbar={!publicView && !bare}>
@@ -2325,7 +2339,7 @@
                   {#if title}
                     <h1 class="fl-library-title">{title}</h1>
                   {/if}
-                  {@render children?.()}
+                  {@render children?.(undefined)}
                 </div>
               </div>
               {#if subheader}
@@ -2336,7 +2350,7 @@
                  toolbar, where each tab's tooltip says what it is for. -->
             {#snippet look2Start()}
               {#if !everyday}
-                <div class="fl2-bar-title">
+                <div class="fl2-bar-title" bind:this={barStart}>
                   {#if title}<h1>{title}</h1>{/if}
                   {@render look2Count()}
                 </div>
@@ -2347,7 +2361,7 @@
                   />
                 {/if}
                 {#if groupingInRow}{@render groupingControl?.()}{/if}
-              {:else if !title}
+              {:else if !title && (!ownHead || appliedFilterCount > 0)}
                 {@render look2Count()}
               {/if}
             {/snippet}
@@ -2420,6 +2434,9 @@
                   onOpenSearch={openPinnedSearch}
                 />
               {/if}
+              {#if !(ownHead && everyday)}{@render libraryRow()}{/if}
+            {/if}
+            {#snippet libraryRow()}
               <div class="fl-library-toolbar" bind:this={toolbarStrip}>
                 <!-- Compare, Quick edit and Open in Studio live on the selection bar (September 24). -->
                 <ResultsToolbar
@@ -2446,7 +2463,7 @@
                   unappliedFields={queryApplied.unapplied}
                   view={toolbarView}
                   onViewChange={changeView}
-                  moreMenu={libraryChrome ? moreActions : undefined}
+                  moreMenu={libraryChrome && !ownHead ? moreActions : undefined}
                   leading={toolbarStart}
                   start={look2 ? look2Start : tabsInToolbar ? toolbarTabs : undefined}
                   countElsewhere={tabsInToolbar && showStatusBar}
@@ -2462,6 +2479,8 @@
                   {@render toolbar?.()}
                 </ResultsToolbar>
               </div>
+            {/snippet}
+            {#if !publicView && !bare}
               {#if showHighlightsRail && loadedMemoryManager}
                 <LibraryHighlightsRail memories={loadedMemoryManager.memories} onMakeMovie={makeHighlightMovie} />
               {/if}
@@ -2591,7 +2610,7 @@
 </div>
 
 <!-- 2.0 (FL-2482): the page's name first, then its row, then whatever the page has to say. -->
-{#snippet look2Top()}
+{#snippet look2Top(head: LibraryHead | undefined)}
   {#if title && look2 && everyday}
     <look2.LibraryCover
       {title}
@@ -2604,11 +2623,11 @@
   {:else if title && bare}
     <h1 class="fl2-page-title">{title}</h1>
   {:else if !title}
-    {@render look2Notes()}
+    {@render look2Notes(head)}
   {/if}
 {/snippet}
-{#snippet look2Notes()}
-  <div class="fl2-notes">{@render children?.()}</div>
+{#snippet look2Notes(head?: LibraryHead)}
+  <div class={ownHead ? undefined : 'fl2-notes'}>{@render children?.(head)}</div>
   {#if subheader}<div class="fl2-notes">{@render subheader()}</div>{/if}
 {/snippet}
 {#snippet look2Count()}

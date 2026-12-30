@@ -161,3 +161,5 @@ export const automationsView = persisted<'simple' | 'advanced'>('frameleaf-autom
 export const sidebarWidth = persisted<number>('sidebar-width', SIDEBAR_DEFAULT_WIDTH);
 export const sidebarCollapsed = persisted<boolean>('sidebar-collapsed', false);
 export const albumDetailsHidden = persisted<boolean>('album-details-hidden', false);
+/** The same for 2.0's Advanced, whose album header is one row until its details are asked for (FL-2499). */
+export const albumDetailsInAdvanced = persisted<boolean>('album-details-in-advanced', false);

@@ -21,6 +21,7 @@ import { savedSearchesStore } from '$lib/stores/saved-searches.svelte';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { fromISODateTimeUTCToObject } from '$lib/utils/timeline-util';
 import { renderWithTooltips } from '$tests/helpers';
+import LibraryHeadFixture from '@test-data/components/LibraryHeadFixture.svelte';
 import { assetFactory, timelineAssetFactory, toResponseDto } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
@@ -1534,13 +1535,13 @@ describe('LibraryView', () => {
 });
 
 describe('the 2.0 Library (FL-2482)', () => {
-  const show = async (view: LookView, props = {}) => {
+  const show = async (view: LookView, props = {}, View = LibraryView) => {
     const preferences = preferencesFactory.build();
     authManager.setUser(userAdminFactory.build({ id: 'owner' }));
     authManager.setPreferences({ ...preferences, look: { ...preferences.look!, design: LookDesign.V2, view } });
     await look.loadShell();
     sdkMock.getTimeBuckets.mockResolvedValue(SOME_PHOTOS);
-    render(LibraryView, {
+    render(View, {
       title: 'Archive',
       options: { visibility: AssetVisibility.Archive },
       destination: { kind: 'library' },
@@ -1577,6 +1578,33 @@ describe('the 2.0 Library (FL-2482)', () => {
     await tick();
     cleanup();
     expect(await show(LookView.Advanced)).toHaveAttribute('data-layout', 'browse');
+  });
+
+  it.each([
+    [LookView.Everyday, true, false],
+    [LookView.Advanced, false, true],
+  ])('hands its row to a page with its own head in %s (FL-2499)', async (view, inHead, bar) => {
+    const library = await show(view, { title: undefined }, LibraryHeadFixture as never);
+    const head = screen.getByTestId('head');
+    await waitFor(() => expect(head).toHaveAttribute('data-bar', String(bar)));
+    expect(!!within(head).queryByRole('button', { name: 'select' })).toBe(inHead);
+    // One row, wherever it stands, and no second "…": the page has its own.
+    expect(within(library).getAllByTestId('frameleaf-results-toolbar')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'frameleaf_library_more_actions' })).toBeNull();
+  });
+
+  it.each([
+    ['a page with its own head', LibraryHeadFixture, 1100, false],
+    ['a page with its own head', LibraryHeadFixture, 1200, true],
+    ['any other page', LibraryView, 1100, true],
+  ])('puts Years, Months and Days in the row of %s at the right width (FL-2499)', async (_, page, width, inRow) => {
+    const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    const library = await show(LookView.Advanced, {}, page as never);
+    await waitFor(() => expect(library).toHaveAttribute('data-layout', 'work'));
+    librarySession.setLayout('timeline');
+    const row = screen.getByTestId('frameleaf-results-toolbar');
+    await waitFor(() => expect(!!within(row).queryByRole('group', { name: 'frameleaf_library_grouping' })).toBe(inRow));
+    room.mockRestore();
   });
 
   it('picks photos with Select, and Done puts it away', async () => {

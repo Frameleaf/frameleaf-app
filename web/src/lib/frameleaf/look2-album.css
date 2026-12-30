@@ -1,0 +1,264 @@
+/*
+ * Frameleaf 2.0's page of one album (FL-2499): the album's own cover, its name, one line of facts and one quiet
+ * row in Everyday; the name and three buttons in the library's bar in Advanced. Loaded with look2-shell.ts.
+ * The cover, its shades and the large title are look2-library.css's.
+ */
+.fl2-album {
+  --fl2-inset: 0px;
+
+  position: relative;
+  color: var(--fl-text);
+
+  .fl2-cover-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--fl-space-2);
+
+    p {
+      margin: 0;
+    }
+  }
+  .fl2-cover-title.has-picture {
+    padding-top: 190px; /* fl-tokens-allow: the cover's open space above its title */
+  }
+  .fl2-cover-title h1 {
+    max-width: 100%;
+    font-size: var(--fl-font-display);
+    font-weight: 700;
+    line-height: 1.05;
+    overflow-wrap: anywhere;
+  }
+  .fl2-cover-title.has-picture h1 {
+    font-size: clamp(44px, 5.4vw, 76px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  /* Editing the name keeps its size. */
+  .fl2-cover-title .field.title {
+    max-width: 100%;
+    font-size: var(--fl-font-display);
+    font-weight: 700;
+  }
+  .fl2-cover-title.has-picture .field.title {
+    font-size: clamp(44px, 5.4vw, 76px);
+    letter-spacing: -0.04em;
+  }
+  .fl2-cover-title :is(p, .summary, .rule-row .muted) {
+    color: var(--fl-text);
+    font-size: var(--fl-font-callout);
+    font-weight: 500;
+  }
+  /* The pencil comes up when the words are pointed at or reached. */
+  :is(h1, p) .trigger {
+    min-height: 0;
+  }
+  .actions {
+    flex-wrap: wrap;
+    margin-block: var(--fl-space-2) var(--fl-space-4);
+  }
+  .spacer {
+    display: none;
+  }
+}
+/* The page's edge, less what the photo area already leaves at its side; any other list leaves all of it. */
+.fl-library .fl2-album {
+  --fl2-inset: calc(var(--fl-gutter) - var(--fl-library-gutter-start, 0px));
+}
+/* One line of facts: what the album is reads as the first of them. */
+.fl2-album .summary .badge-pill,
+.fl2-album-details .badge-pill {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.fl2-album .summary :is(.members, .shared-by) {
+  color: inherit;
+  font: inherit;
+}
+
+/* ---- Everyday's row: the album's buttons and the library's Select and View, alike ---- */
+.fl2-cover-title .actions :is(.fl-library-toolbar, .fl2-library-row, .fl2-tools) {
+  display: contents;
+}
+.fl2-cover-title
+  .actions
+  :is(.action:not(.primary), .menu-root > button, .fl2-tool.fl2-tool, .fl-view-button.fl-view-button) {
+  min-height: 40px;
+  height: 40px;
+  padding-inline: var(--fl-space-3);
+  border: 0;
+  border-radius: var(--fl-shape-chip);
+  background: color-mix(in srgb, var(--fl-raised) 80%, transparent);
+  font-size: var(--fl-font-size);
+  font-weight: 550;
+}
+.fl2-cover-title
+  .actions
+  :is(.action:not(.primary), .menu-root > button, .fl2-tool.fl2-tool, .fl-view-button.fl-view-button):hover:not(
+    :disabled
+  ) {
+  background: color-mix(in srgb, var(--fl-raised), var(--fl-text) 12%);
+}
+.fl2-cover-title .actions :is(.action.primary, .primary-menu .menu-root > button) {
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--fl-shape-button);
+  background: var(--fl-accent);
+  color: var(--fl-accent-text);
+}
+
+/* ---- Advanced: the same buttons as icons beside the name ---- */
+.fl2-album-row {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--fl-space-2);
+  min-width: 0;
+  min-height: 40px;
+
+  .fl2-album-name {
+    min-width: 0;
+  }
+  /* Twice the class, to win over AlbumInlineEdit's own size. */
+  h1.text.text,
+  .field.title.title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  h1.plain.plain,
+  h1.text .label.label {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  h1.text .pencil {
+    display: none;
+  }
+  .actions.actions {
+    flex: none;
+    flex-wrap: nowrap;
+    margin-block: 0;
+    padding-block: 0;
+    gap: 0;
+  }
+  .spacer {
+    display: none;
+  }
+  .actions :is(.action, .menu-root > button) {
+    justify-content: center;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--fl-shape-chip);
+    background: none;
+    color: var(--fl-text);
+  }
+  .actions .primary-menu .menu-root > button {
+    background: none;
+    color: var(--fl-text);
+  }
+  .actions :is(.action, .menu-root > button):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fl-text) 12%, transparent);
+  }
+  /* The amber mark alone; its words are its accessible name. */
+  .fl-dates-check.fl-dates-check {
+    flex: none;
+    gap: 0;
+    padding-inline: var(--fl-space-2);
+    font-size: 0;
+  }
+  :is(.action > span, .primary-menu .trigger-content > span) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Where there is no bar to stand in, it keeps the page's own edge. */
+.fl2-album > .fl2-album-row {
+  padding-inline: var(--fl2-inset);
+}
+.fl2-bar-title:has(.fl2-album-row) {
+  flex-direction: row;
+  align-items: center;
+
+  /* The wrapper the row is moved in with must give way too, or a long name runs over the tools. */
+  > div {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .fl2-bar-count {
+    order: 1;
+  }
+}
+@container fl-timeline (max-width: 1200px) {
+  .fl2-bar-title:has(.fl2-album-row) .fl2-bar-count {
+    display: none;
+  }
+}
+/* Too narrow for the name and the tools together (album-row.ts measures): the name has the first line. */
+.fl2-library-row.has-own-line {
+  flex-wrap: wrap;
+  row-gap: 0;
+
+  > .fl2-bar-title {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .fl2-layouts {
+    margin-inline: calc(-1 * var(--fl-space-2)) auto;
+    border: 0;
+  }
+}
+
+/* ---- Under it: the albums inside, and Advanced's details when they are asked for ---- */
+.fl2-album-below {
+  padding-inline: var(--fl2-inset);
+}
+.fl2-album-details {
+  display: grid;
+  gap: var(--fl-space-2);
+  padding-block: var(--fl-space-2) var(--fl-space-3);
+}
+.fl2-album-details:not(:has(:is(p, .rule-row, .summary > *))) {
+  display: none;
+}
+.fl2-cover-title + .fl2-album-below .strip-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 44%), 1fr));
+}
+.fl2-album .fl2-album-below .strip {
+  margin-block: 0 var(--fl-space-5);
+  padding-block-start: var(--fl-space-3);
+  border: 0;
+}
+/* With the photos right under Advanced's bar, the albums inside wait with the details (the rail has them too). */
+.fl2-album.is-folded section.strip {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .fl2-album {
+    .fl2-cover-title.has-picture {
+      padding-top: 130px; /* fl-tokens-allow: the cover's open space above its title */
+    }
+    .fl2-cover-title .actions .fl2-tool-label {
+      display: inline;
+    }
+    .fl2-cover-title .actions .fl-tool.fl-view-button.fl-view-button {
+      width: auto;
+      font-size: var(--fl-font-size);
+      gap: var(--fl-space-1h);
+    }
+    .fl2-cover-title .actions {
+      gap: var(--fl-space-1h);
+    }
+  }
+}

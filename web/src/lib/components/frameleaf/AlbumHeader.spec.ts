@@ -4,8 +4,9 @@ import { init, register, waitLocale } from 'svelte-i18n';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { look } from '$lib/frameleaf/look.svelte';
 import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
-import { albumDetailsHidden } from '$lib/stores/preferences.store';
+import { albumDetailsHidden, albumDetailsInAdvanced } from '$lib/stores/preferences.store';
 import { albumFactory } from '@test-data/factories/album-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumHeader from './AlbumHeader.svelte';
@@ -862,5 +863,130 @@ describe('AlbumHeader in Boards', () => {
   it('shows no folder badge on an ordinary album', () => {
     renderHeader(albumAs(AlbumUserRole.Owner));
     expect(screen.queryByTestId('album-folder-badge')).toBeNull();
+  });
+});
+
+describe('AlbumHeader in the 2.0 look (FL-2499)', () => {
+  let v2: { mockRestore: () => void };
+  let advanced: { mockReturnValue: (value: boolean) => unknown; mockRestore: () => void };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    albumDetailsHidden.set(false);
+    albumDetailsInAdvanced.set(false);
+    sdkMock.getAlbumMapMarkers.mockResolvedValue([]);
+    sdkMock.getWorkflowCapabilities.mockResolvedValue({ sourceFilters: false } as never);
+    v2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+    advanced = vi.spyOn(look, 'isAdvanced', 'get').mockReturnValue(false);
+    await look.loadShell();
+  });
+  afterEach(() => {
+    v2.mockRestore();
+    advanced.mockRestore();
+  });
+
+  const cover = () => document.querySelector<HTMLImageElement>('.fl2-cover img');
+
+  it("draws the album's own cover behind its name, and only the name when the server sends none", async () => {
+    sdkMock.getAssetThumbnailPath.mockImplementation((id) => `/assets/${id}/thumbnail`);
+    const { rerender } = renderHeader(albumAs(AlbumUserRole.Owner, { albumThumbnailAssetId: 'cover-1' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Summer');
+    await waitFor(() => expect(cover()?.src).toContain('cover-1'));
+    // A Locked cover the server no longer names (FL-2210) leaves with the album it re-sends.
+    await rerender({ album: albumAs(AlbumUserRole.Owner, { albumThumbnailAssetId: null }) });
+    expect(cover()).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Summer');
+  });
+
+  it('keeps a quiet row in Everyday and everything else in "…"', async () => {
+    renderHeader(albumAs(AlbumUserRole.Owner));
+    const row = within(screen.getByRole('toolbar'));
+    for (const name of ['Add photos', 'Share', 'Slideshow', 'Comments']) {
+      expect(row.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(row.queryByRole('button', { name: 'Order prints' })).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    const more = await openMore();
+    for (const name of ['Make a movie', 'Download', 'Order prints', 'Icon and color…', 'Albums', 'Hide details']) {
+      expect(more.getByRole('menuitem', { name })).toBeInTheDocument();
+    }
+    // The path's own links, so that they open in a new tab too.
+    expect(more.getByRole('menuitem', { name: 'Albums' })).toHaveAttribute('href', '/albums');
+  });
+
+  it('is one row in Advanced, with its details when they are asked for', async () => {
+    advanced.mockReturnValue(true);
+    renderHeader(albumAs(AlbumUserRole.Owner, { albumThumbnailAssetId: 'cover-1', description: 'By the lake' }));
+    expect(cover()).toBeNull();
+    expect(screen.queryByText('By the lake')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Slideshow' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Share' })).toBeInTheDocument();
+    const more = await openMore();
+    expect(more.getByRole('menuitem', { name: 'Slideshow' })).toBeInTheDocument();
+    await fireEvent.click(more.getByRole('menuitem', { name: 'Show details' }));
+    expect(await screen.findByText('By the lake')).toBeInTheDocument();
+  });
+
+  it('says who shared the album in Advanced too, with its details hidden', () => {
+    advanced.mockReturnValue(true);
+    renderHeader(albumAs(AlbumUserRole.Viewer, { isSmart: true, icloudSharedAlbum: 'ended' as never }));
+    expect(screen.getByText(/Shared by Jamie · View only/)).toBeInTheDocument();
+    expect(screen.getByText('Smart')).toBeInTheDocument();
+    expect(screen.getByTestId('album-icloud-shared-ended')).toBeInTheDocument();
+    expect(screen.queryByText('3 items')).toBeNull();
+    // The row may shorten the name; pointing at it gives all of it.
+    expect(screen.getByTitle('Summer')).toContainElement(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it("keeps the way to a smart album's suggestions in Advanced with its details hidden", async () => {
+    advanced.mockReturnValue(true);
+    sdkMock.getAllPeople.mockResolvedValue({ people: [], total: 0, hidden: 0 } as never);
+    sdkMock.getAllTags.mockResolvedValue([]);
+    sdkMock.getClassificationRule.mockResolvedValue({
+      id: 'rule-1',
+      enabled: true,
+      personIds: [],
+      tagIds: [],
+      counts: { suggested: 4 },
+    } as never);
+    renderHeader(albumAs(AlbumUserRole.Owner, { isSmart: true, smartRuleId: 'rule-1' }));
+    expect(await screen.findByRole('button', { name: /4 .*review/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    [undefined, 1],
+    [{ tools: (() => {}) as never }, 0],
+  ])('says "dates to check" once: not where the row\'s "…" has Fix dates (%#)', (head, shown) => {
+    render(AlbumHeader, {
+      album: albumAs(AlbumUserRole.Owner),
+      assetCount: 3,
+      datesToCheck: 2,
+      onFixDates: vi.fn(),
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+      head,
+    } as never);
+    expect(screen.queryAllByTestId('frameleaf-dates-to-check')).toHaveLength(shown);
+  });
+
+  it('offers a viewer nothing that changes the album', async () => {
+    renderHeader(albumAs(AlbumUserRole.Viewer));
+    expect(screen.getByRole('button', { name: 'Members' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add photos' })).toBeNull();
+    const more = await openMore();
+    expect(more.queryByRole('menuitem', { name: /Edit details|Select cover|Icon and color|Delete/ })).toBeNull();
+    expect(more.getByRole('menuitem', { name: 'Leave album' })).toBeInTheDocument();
+  });
+
+  it('leaves a Boards collection the header it has', () => {
+    render(AlbumHeader, {
+      album: albumAs(AlbumUserRole.Owner, { albumThumbnailAssetId: 'cover-1' }),
+      assetCount: 3,
+      uploadScope: LibraryScope.Design,
+      onAlbumChange: vi.fn(),
+      onRefresh: vi.fn(),
+    } as never);
+    expect(document.querySelector('.album-header')).not.toBeNull();
+    expect(cover()).toBeNull();
   });
 });

@@ -39,6 +39,7 @@
   import { publishCollectionPage } from '$lib/frameleaf/collection-page-request';
   import { onLibraryAccessChange } from '$lib/frameleaf/library-access';
   import { createLibrarySession, readLibraryView, writeLibraryView } from '$lib/frameleaf/library-session';
+  import type { LibraryHead } from '$lib/frameleaf/library-head';
   import { librarySession } from '$lib/frameleaf/library-session.svelte';
   import { HERO_PAGE_ATTRIBUTE, HERO_SHARED_ATTRIBUTE } from '$lib/frameleaf/motion';
   import { rememberOpenedAlbum } from '$lib/frameleaf/pinned-albums';
@@ -574,9 +575,13 @@
   });
 
   onDestroy(
-    onLibraryAccessChange(() => {
+    onLibraryAccessChange((change) => {
       bookmarkTotal = 0;
       itemReloadVersion += 1;
+      if (look.isV2 && (change === 'expanded' || change === 'restricted')) {
+        // The cover behind the title may be a Locked photo, which the server names only after the PIN.
+        handlePromiseError(refreshCurrentAlbum());
+      }
     }),
   );
 
@@ -952,6 +957,7 @@
   filteredCount: number | null = null,
   addMenu: Snippet | undefined = undefined,
   narrowed = false,
+  head: LibraryHead | undefined = undefined,
 )}
   {#key currentAlbumId}
     {@const viewIdentity = activeViewIdentity}
@@ -995,6 +1001,7 @@
           }
         : undefined}
       {addMenu}
+      {head}
     />
     {#if isMixedAlbum}
       {@render tripSuggestionsBlock()}
@@ -1113,6 +1120,7 @@
       options={timelineQueryOptions}
       destination={{ kind: 'album', id: currentAlbumId }}
       headerHasSlideshow
+      headHoldsRow={!isDesignWorkspace}
       bulkContext={activeBulkContext}
       downloadFileName={archiveDownloadName}
       tagOptions={availableTags}
@@ -1120,9 +1128,13 @@
       sidePanelOpen={isActivityPanelOpen}
       onOpen={openAssetInViewer}
     >
-      <SurfaceTheme theme={surfaceTheme}>
-        <section class="pt-2">{@render albumHeaderBlock()}</section>
-      </SurfaceTheme>
+      {#snippet children(head)}
+        <SurfaceTheme theme={surfaceTheme}>
+          <section class={look.shell && !isDesignWorkspace ? '' : 'pt-2'}>
+            {@render albumHeaderBlock(null, undefined, false, head)}
+          </section>
+        </SurfaceTheme>
+      {/snippet}
 
       {#snippet subheader()}
         {#if hasFolderStrip && folderMetadata}

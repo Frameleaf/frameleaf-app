@@ -18,6 +18,7 @@ import { get } from 'svelte/store';
 import { goto, invalidate, onNavigate } from '$app/navigation';
 import { libraryTransientKey } from '$lib/frameleaf/library-session';
 import { librarySession } from '$lib/frameleaf/library-session.svelte';
+import { look } from '$lib/frameleaf/look.svelte';
 import { railSession } from '$lib/frameleaf/rail-session.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -126,6 +127,22 @@ beforeEach(() => {
 });
 
 const data = (value: AlbumResponseDto) => ({ album: value });
+
+it('reads the album again after the PIN in 2.0, for a cover that may be a Locked photo (FL-2499)', async () => {
+  const v2 = vi.spyOn(look, 'isV2', 'get').mockReturnValue(true);
+  const album = albumFactory.build({ id: 'locked-cover', kind: AlbumKind.Collection, albumThumbnailAssetId: 'open' });
+  render(AlbumPage, { data: data(album) as never });
+  await waitFor(() => expect(owners.header?.album.albumThumbnailAssetId).toBe('open'));
+  for (const [isElevated, cover] of [
+    [true, 'locked'],
+    [false, 'open'],
+  ] as const) {
+    vi.mocked(getAlbumInfo).mockResolvedValue({ ...album, albumThumbnailAssetId: cover });
+    eventManager.emit('SessionAccessChanged', { isElevated });
+    await waitFor(() => expect(owners.header?.album.albumThumbnailAssetId).toBe(cover));
+  }
+  v2.mockRestore();
+});
 
 it('restores a collection selection after remounting its flat results view (FL-40)', async () => {
   const collection = albumFactory.build({
