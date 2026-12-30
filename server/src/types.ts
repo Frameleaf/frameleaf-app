@@ -1311,6 +1311,13 @@ export type ModelDownloadKeyState = {
   checkedAt: string;
 };
 
+/** Sealed server-generated C2PA signing keypair and certificate chain (FL-913). */
+export type ContentCredentialSigningKeyState = {
+  sealed: string;
+  createdAt: string;
+  fingerprint: string;
+};
+
 /** One-time administrator notice summarizing migrated cloud ML destinations. */
 export type FrameleafCloudMigrationNotice = {
   removedDestinations: Array<{ name: string; workloads: string[] }>;
@@ -1789,6 +1796,7 @@ export interface SystemMetadata extends Record<SystemMetadataKey, Record<string,
   [SystemMetadataKey.FrameleafServiceDiscovery]: FrameleafServiceDiscovery;
   [SystemMetadataKey.FrameleafMlWallet]: FrameleafMlWallet;
   [SystemMetadataKey.ModelDownloadKey]: ModelDownloadKeyState;
+  [SystemMetadataKey.ContentCredentialSigningKey]: ContentCredentialSigningKeyState;
   [SystemMetadataKey.ClientsPayments]: ClientsPaymentsState;
   [SystemMetadataKey.FrameleafLicense]: FrameleafLicenseStore;
   [SystemMetadataKey.FrameleafPricing]: FrameleafPricingState;

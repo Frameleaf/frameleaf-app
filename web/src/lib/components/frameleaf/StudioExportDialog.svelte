@@ -21,10 +21,20 @@
     /** Reviewed independent deliveries; absent retains the existing single export. */
     deliveries?: StudioDeliveryChoice[];
     reviewedRevision?: number;
+    /** FL-913: embed C2PA Content Credentials on AI exports (default on for AI output). */
+    addContentCredentials?: boolean;
   };
   export type StudioDeliveryChoice = Pick<
     StudioExportChoice,
-    'format' | 'color' | 'resolution' | 'quality' | 'mastering' | 'subtitleMode' | 'range' | 'framing'
+    | 'format'
+    | 'color'
+    | 'resolution'
+    | 'quality'
+    | 'mastering'
+    | 'subtitleMode'
+    | 'range'
+    | 'framing'
+    | 'addContentCredentials'
   > & {
     shape: StudioExportRequestShape;
   };
@@ -86,13 +96,14 @@
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { getCloudManager } from '$lib/managers/get-cloud-manager.svelte';
   import { Icon } from '@frameleaf/ui';
-  import { mdiAlertOutline, mdiExportVariant, mdiFileExportOutline } from '@mdi/js';
+  import { mdiAlertOutline, mdiExportVariant, mdiFileExportOutline, mdiShieldCheckOutline } from '@mdi/js';
   import type { Translations } from 'svelte-i18n';
   import Button from '$lib/components/frameleaf/Button.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import Dialog from '$lib/components/frameleaf/Dialog.svelte';
   import type { StudioRenderEvidence } from '$lib/frameleaf/studio/host-contract';
   import { isBeyondOutdatedWorker, isSlowHdr } from '$lib/frameleaf/studio/outdated-worker';
+  import { studioGraphUsesAi } from '$lib/frameleaf/studio/ai-features';
   import {
     STUDIO_AUDIO_FORMATS,
     STUDIO_SHORT_SIDES,
@@ -298,6 +309,8 @@
   let inPoint = $state<number | undefined>(0);
   let outPoint = $state<number | undefined>(1);
   let destination = $state(MediaOperationDestination.Local);
+  const graphUsesAi = $derived(studioGraphUsesAi(graph));
+  let addContentCredentials = $state(true);
   let advancedOpen = $state(false);
   const fieldId = $props.id();
   const resolutions = $derived(photo ? stillResolutions : videoResolutions);
@@ -600,6 +613,7 @@
     inPoint = 0;
     outPoint = 1;
     destination = MediaOperationDestination.Local;
+    addContentCredentials = true;
     smoothFactor = null;
     // A failed read is asked again in a new opening, not remembered until the page reloads.
     capabilitiesFailed = false;
@@ -1139,6 +1153,7 @@
         ...(!photo && !audioOnly && { subtitleMode }),
         ...(selectedRange && { range: selectedRange }),
         destination,
+        ...(graphUsesAi && { addContentCredentials }),
         ...(smoothFactor !== null &&
           smoothDestination && {
             smoothMotion: {
@@ -1160,6 +1175,7 @@
               ...(!photo && !audioOnly && { subtitleMode }),
               shape: value,
               ...(selectedRange && { range: selectedRange }),
+              ...(graphUsesAi && { addContentCredentials }),
               ...(isReshaped(value) && { framing: variantFraming(value) }),
             })),
           }),
@@ -1387,6 +1403,30 @@
         {/if}
       {/if}
     </div>
+
+    {#if graphUsesAi}
+      <div class="credentials-row" data-testid="studio-export-content-credentials">
+        <label class="credentials-toggle" for="{fieldId}-content-credentials">
+          <input
+            id="{fieldId}-content-credentials"
+            type="checkbox"
+            bind:checked={addContentCredentials}
+            data-testid="studio-export-content-credentials-toggle"
+          />
+          <span class="credentials-copy">
+            <span class="credentials-title">
+              <Icon icon={mdiShieldCheckOutline} size="16" aria-hidden={true} />
+              {$t('frameleaf_studio_export_add_content_credentials')}
+            </span>
+            <span class="credentials-hint">
+              {addContentCredentials
+                ? $t('frameleaf_studio_export_add_content_credentials_hint')
+                : $t('frameleaf_studio_export_add_content_credentials_off_hint')}
+            </span>
+          </span>
+        </label>
+      </div>
+    {/if}
 
     {#snippet unavailableList()}
       <ul>
@@ -1723,6 +1763,44 @@
     background: var(--fl-panel);
     color: var(--fl-text);
     font: inherit;
+  }
+  .credentials-row {
+    padding-top: var(--fl-space-3);
+    border-top: 1px solid var(--fl-border);
+  }
+  .credentials-toggle {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--fl-space-3);
+    cursor: pointer;
+  }
+  .credentials-toggle input[type='checkbox'] {
+    margin-top: 0.15rem;
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--fl-accent);
+    cursor: pointer;
+  }
+  .credentials-copy {
+    display: grid;
+    gap: var(--fl-space-1);
+  }
+  .credentials-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+    color: var(--fl-text);
+    font-size: var(--fl-font-small);
+    font-weight: 600;
+  }
+  .credentials-title :global(svg) {
+    color: var(--fl-accent);
+  }
+  .credentials-hint {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-micro);
+    line-height: 1.45;
   }
   .note {
     display: flex;

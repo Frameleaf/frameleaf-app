@@ -173,6 +173,13 @@ const StudioExportCreateSchema = z
         'Smooth motion of the exported video as its own job after it is published. The export itself always renders at home; a Frameleaf Cloud job is confirmed and billed on its own.',
       )
       .meta({ id: 'StudioExportSmoothMotionDto' }),
+    // FL-913
+    addContentCredentials: z
+      .boolean()
+      .optional()
+      .describe(
+        'Embed C2PA Content Credentials on AI exports. Defaults to true when the timeline uses AI features; set false to omit.',
+      ),
   })
   .strict()
   .meta({ id: 'StudioExportCreateDto' });
@@ -227,6 +234,10 @@ const StudioExportSettingsSchema = z
       .string()
       .optional()
       .describe('Actual delivery shape, including future values; fall back to shape when absent'),
+    addContentCredentials: z
+      .boolean()
+      .optional()
+      .describe('Whether C2PA Content Credentials were requested for this export (defaults to true for AI outputs)'),
   })
   .meta({ id: 'StudioExportSettingsDto' });
 

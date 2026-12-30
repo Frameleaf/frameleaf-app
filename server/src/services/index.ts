@@ -62,6 +62,7 @@ import { ClusterGroupService } from 'src/services/cluster-group.service.js';
 import { ConnectEventService } from 'src/services/connect-event.service.js';
 import { ConnectMediaService } from 'src/services/connect-media.service.js';
 import { ConnectService } from 'src/services/connect.service.js';
+import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
 import { DatabaseBackupService } from 'src/services/database-backup.service.js';
 import { DatabaseService } from 'src/services/database.service.js';
 import { DateDoctorService } from 'src/services/date-doctor.service.js';
@@ -432,6 +433,7 @@ const searchDiscoveryAndAiServices = [
 ] as const;
 
 const studioAndDevelopServices = [
+  ContentCredentialSigningService,
   DevelopBatchService,
   DevelopImportService,
   DevelopStyleService,

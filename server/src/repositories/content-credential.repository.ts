@@ -240,6 +240,7 @@ export class ContentCredentialRepository {
           DELETE FROM asset_content_credential acc
           USING inspected
           WHERE acc."assetId" = inspected.id
+            AND NOT (COALESCE(acc."validationErrors", ARRAY[]::text[]) @> ARRAY['frameleaf.signingFailed']::text[])
         )
         SELECT id FROM inspected
       `.execute(this.db);

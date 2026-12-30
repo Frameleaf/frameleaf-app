@@ -101,6 +101,14 @@
           sentence: $t('frameleaf_content_credentials_tampered_description'),
         };
       }
+      case 'unsigned': {
+        return {
+          tone: 'warn',
+          icon: mdiShieldAlertOutline,
+          title: $t('frameleaf_content_credentials_unsigned_title'),
+          sentence: $t('frameleaf_content_credentials_unsigned_description'),
+        };
+      }
       default: {
         return {
           tone: 'off',
@@ -313,9 +321,11 @@
         {/if}
       {/if}
 
-      <p class="crd-download-note" data-testid="content-credentials-download-note">
-        {$t('frameleaf_content_credentials_download_note')}
-      </p>
+      {#if uiState !== 'unsigned'}
+        <p class="crd-download-note" data-testid="content-credentials-download-note">
+          {$t('frameleaf_content_credentials_download_note')}
+        </p>
+      {/if}
     {/if}
   </section>
 {/if}

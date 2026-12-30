@@ -365,7 +365,7 @@ export class AssetDevelopController {
   async viewAssetDevelopFile(
     @Auth() auth: AuthDto,
     @Param() { id, revisionId }: AssetDevelopRevisionParamDto,
-    @Query() { kind, dynamicRange, format }: AssetDevelopFileQueryDto,
+    @Query() { kind, dynamicRange, format, addContentCredentials }: AssetDevelopFileQueryDto,
     @Res() res: Response,
     @Next() next: NextFunction,
   ) {
@@ -375,7 +375,16 @@ export class AssetDevelopController {
     if (res.destroyed) abandon();
     try {
       // Resolve admission/format errors before sendFile's filesystem-only 404 handling.
-      const file = await this.service.getFile(auth, id, revisionId, kind, dynamicRange, format, controller.signal);
+      const file = await this.service.getFile(
+        auth,
+        id,
+        revisionId,
+        kind,
+        dynamicRange,
+        format,
+        controller.signal,
+        addContentCredentials,
+      );
       await sendFile(res, next, () => file, this.logger);
     } finally {
       res.removeListener('close', abandon);

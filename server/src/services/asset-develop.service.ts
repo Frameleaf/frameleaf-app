@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -95,6 +96,8 @@ import { type DevelopExport, PhotoToolsRepository } from 'src/repositories/photo
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { CloudMlJobService } from 'src/services/cloud-ml-job.service.js';
+import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
+import type { ContentCredentialDigitalSourceType } from 'src/utils/content-credential-signing.js';
 import { checkAccess, isGranted, requireAccess } from 'src/utils/access.js';
 import { getDimensions } from 'src/utils/asset.util.js';
 import { getConfig } from 'src/utils/config.js';
@@ -274,6 +277,8 @@ export class AssetDevelopService {
     private cloudMlJobService?: CloudMlJobService,
     /** FL-945: a Move in's subject is cut out at home, by the worker Studio cut-outs use. */
     private mlDestinationRepository?: MlDestinationRepository,
+    /** FL-913: signs AI-edited and generative-develop renditions with C2PA Content Credentials. */
+    @Optional() private contentCredentialSigningService?: ContentCredentialSigningService,
   ) {
     this.logger.setContext(AssetDevelopService.name);
     this.editOperations = new EditOperationTracker(mediaOperationRepository, jobRepository, logger);
@@ -565,6 +570,7 @@ export class AssetDevelopService {
     dynamicRange: 'auto' | 'sdr' | 'hdr' = 'sdr',
     format?: 'sdr-jpeg' | 'hdr-jpeg' | 'hdr-heic',
     signal?: AbortSignal,
+    addContentCredentials?: boolean,
   ): Promise<FileDownloadResponse> {
     signal?.throwIfAborted();
     await requireAccess(this.accessRepository, { auth, permission: Permission.AssetEditGet, ids: [assetId] });
@@ -636,6 +642,9 @@ export class AssetDevelopService {
           },
           { viewerId: lockedViewerOf(auth) },
         );
+        if (addContentCredentials !== false) {
+          await this.signAiDevelopExportIfNeeded(assetId, revision, output);
+        }
         signal?.throwIfAborted();
         await requireAccess(this.accessRepository, { auth, permission: Permission.AssetDownload, ids: [assetId] });
         const current = await this.requireRevision(assetId, revisionId);
@@ -2322,6 +2331,10 @@ export class AssetDevelopService {
     let attached: 'attached' | 'taken' | 'stale' | undefined;
     try {
       await this.storageRepository.createFile(masterPath, result.png);
+      await this.signAiDevelopFile(masterPath, source, {
+        description: generativeLabel(edit),
+        digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+      });
       const renditionChecksum = await this.cryptoRepository.hashFile(masterPath, 'sha256');
       // Attach only while this attempt still holds the render and the edit is not cancelled.
       await this.progress(revision.id, 20);
@@ -3182,6 +3195,19 @@ export class AssetDevelopService {
       sourceChecksum,
     );
     await this.progress(revision.id, 95);
+    if (this.recipeUsesAi(recipe)) {
+      const description = this.recipeAiDescription(recipe);
+      await this.signAiDevelopFile(tmp.master, source, {
+        description,
+        digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+        sourceChecksum,
+      });
+      await this.signAiDevelopFile(tmp.hdrMaster, source, {
+        description,
+        digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+        sourceChecksum,
+      });
+    }
     const renditionChecksum = await this.cryptoRepository.hashFile(tmp.master, 'sha256');
     const hdrRenditionChecksum = await this.cryptoRepository.hashFile(tmp.hdrMaster, 'sha256');
     for (const key of ['master', 'preview', 'hdrMaster', 'hdrPreview'] as const)
@@ -3296,6 +3322,13 @@ export class AssetDevelopService {
       tmp.preview,
     );
     await this.progress(revision.id, 95);
+    if (this.recipeUsesAi(recipe)) {
+      await this.signAiDevelopFile(tmp.master, source, {
+        description: this.recipeAiDescription(recipe),
+        digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+        sourceChecksum,
+      });
+    }
     const renditionChecksum = await this.cryptoRepository.hashFile(tmp.master, 'sha256');
 
     // Both outputs stay attempt-private until the accepted claim adopts their references.
@@ -3498,6 +3531,89 @@ export class AssetDevelopService {
       updatedAt: asDateTimeString(revision.updatedAt),
       renderedAt: revision.renderedAt ? asDateTimeString(revision.renderedAt) : null,
     };
+  }
+
+  /** FL-913: true when a develop recipe uses AI cleanup / generative fill operations. */
+  private recipeUsesAi(recipe: unknown): boolean {
+    if (!recipe || typeof recipe !== 'object') {
+      return false;
+    }
+    const cleanup = (recipe as { cleanup?: Array<{ enabled?: boolean }> }).cleanup;
+    return Array.isArray(cleanup) && cleanup.some((op) => op?.enabled === true);
+  }
+
+  private recipeAiDescription(recipe: unknown): string {
+    const cleanup = ((recipe as { cleanup?: Array<{ enabled?: boolean; method?: string }> })?.cleanup ?? []).filter(
+      (op) => op?.enabled === true,
+    );
+    const hasGenerativeFill = cleanup.some((op) => op.method === AssetDevelopCleanupMethod.Remove);
+    return hasGenerativeFill ? 'Generative fill' : 'Cleaned up with AI';
+  }
+
+  private async signAiDevelopFile(
+    filePath: string,
+    source: Pick<DevelopSource, 'originalPath' | 'originalFileName'>,
+    options: {
+      description: string;
+      digitalSourceType: ContentCredentialDigitalSourceType;
+      sourceChecksum?: Buffer;
+    },
+  ): Promise<void> {
+    if (!this.contentCredentialSigningService) {
+      return;
+    }
+    await this.contentCredentialSigningService.signFile({
+      filePath,
+      action: 'c2pa.edited',
+      digitalSourceType: options.digitalSourceType,
+      description: options.description,
+      softwareAgent: 'Frameleaf',
+      title: source.originalFileName,
+      ingredients: [
+        {
+          filePath: source.originalPath,
+          title: source.originalFileName,
+          relationship: 'parentOf',
+          hashHex: options.sourceChecksum?.toString('hex') ?? null,
+        },
+      ],
+    });
+  }
+
+  private async signAiDevelopExportIfNeeded(
+    assetId: string,
+    revision: AssetDevelopRevision,
+    outputPath: string,
+  ): Promise<void> {
+    if (!this.contentCredentialSigningService) {
+      return;
+    }
+    const generative =
+      revision.kind === AssetDevelopRevisionKind.External
+        ? await this.assetDevelopRepository.getGenerativeEditOfRevision(revision.id)
+        : undefined;
+    const isAiRecipe = revision.kind === AssetDevelopRevisionKind.Recipe && this.recipeUsesAi(revision.recipe);
+    if (!generative && !isAiRecipe) {
+      return;
+    }
+    const source = await this.assetJobRepository.getForGenerateThumbnailJob(assetId).catch(() => null);
+    await this.contentCredentialSigningService.signFile({
+      filePath: outputPath,
+      action: 'c2pa.edited',
+      digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+      description: generative ? generativeLabel(generative) : this.recipeAiDescription(revision.recipe),
+      softwareAgent: 'Frameleaf',
+      title: source?.originalFileName ?? path.basename(outputPath),
+      ingredients: source
+        ? [
+            {
+              filePath: source.originalPath,
+              title: source.originalFileName,
+              relationship: 'parentOf',
+            },
+          ]
+        : [],
+    });
   }
 }
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
@@ -36,6 +36,7 @@ import { MediaRepository } from 'src/repositories/media.repository.js';
 import { MlDestinationRepository } from 'src/repositories/ml-destination.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
+import { ContentCredentialSigningService } from 'src/services/content-credential-signing.service.js';
 import { getConfig } from 'src/utils/config.js';
 import {
   LOCKED_DEFERRAL_DELAY_MS,
@@ -229,6 +230,8 @@ export class RestorationWorkerService {
     private databaseRepository: DatabaseRepository,
     /** FL-721: a restoration of a Locked item is sealed once published. */
     private lockedFileRepository?: LockedFileRepository,
+    /** FL-913: signs restored AI outputs with C2PA Content Credentials. */
+    @Optional() private contentCredentialSigningService?: ContentCredentialSigningService,
   ) {
     this.logger.setContext(RestorationWorkerService.name);
   }
@@ -1225,6 +1228,29 @@ export class RestorationWorkerService {
         finishedAt: now.toISOString(),
       },
     };
+
+    if (stage === 'full' && this.contentCredentialSigningService) {
+      const mainFile = output.files.find((file) => file.column === 'resultPath');
+      if (mainFile) {
+        const sourceAsset = await this.assetJobRepository.getForGenerateThumbnailJob(snapshot.assetId).catch(() => null);
+        await this.contentCredentialSigningService.signFile({
+          filePath: mainFile.tmp,
+          action: 'c2pa.edited',
+          digitalSourceType: 'compositeWithTrainedAlgorithmicMedia',
+          description: `Enhanced with AI restoration (${snapshot.mode})`,
+          softwareAgent: 'Frameleaf',
+          title: sourceAsset?.originalFileName ?? path.basename(mainFile.final),
+          ingredients: [
+            {
+              filePath: sourceAsset?.originalPath ?? null,
+              title: sourceAsset?.originalFileName ?? null,
+              relationship: 'parentOf',
+              hashHex: snapshot.sourceChecksumHex,
+            },
+          ],
+        });
+      }
+    }
 
     const columns: Partial<Record<PublishedFile['column'], string>> = {};
     for (const file of output.files) columns[file.column] = file.final;

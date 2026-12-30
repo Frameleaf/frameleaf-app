@@ -28299,6 +28299,8 @@ export type StudioExportVersionDto = {
 };
 
 export type StudioExportSettingsDto = {
+  /** Whether C2PA Content Credentials were requested for this export (defaults to true for AI outputs) */
+  addContentCredentials?: boolean;
   /** Absent on exports made before audio was a choice */
   audio?: StudioExportAudio;
   color: StudioExportColor;
@@ -28919,6 +28921,8 @@ export type StudioExportBatchCreateDto = {
 };
 
 export type StudioExportBatchVariantDto = {
+  /** Embed C2PA Content Credentials on AI exports. Defaults to true when the timeline uses AI features; set false to omit. */
+  addContentCredentials?: boolean;
   /** Defaults to `preserve`; a stereo downmix happens only when asked for */
   audio?: StudioExportAudio;
   color: StudioExportColor;
@@ -28976,6 +28980,8 @@ export type StudioExportListResponseDto = {
 };
 
 export type StudioExportCreateDto = {
+  /** Embed C2PA Content Credentials on AI exports. Defaults to true when the timeline uses AI features; set false to omit. */
+  addContentCredentials?: boolean;
   /** Defaults to `preserve`; a stereo downmix happens only when asked for */
   audio?: StudioExportAudio;
   /** You agree to the media leaving your network for this export */

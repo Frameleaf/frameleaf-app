@@ -80,7 +80,7 @@ export const contentCredentialsMimeType = (filePath: string): string | null => {
   return SUPPORTED_EXTENSIONS[ext] ?? null;
 };
 
-export type ContentCredentialValidationState = 'valid' | 'unknown' | 'tampered';
+export type ContentCredentialValidationState = 'valid' | 'unknown' | 'tampered' | 'unsigned';
 
 export type ContentCredentialActionSummary = {
   action: string;
@@ -350,6 +350,9 @@ export const deriveValidationState = (
   validationErrors: string[],
   rawState?: string,
 ): ContentCredentialValidationState => {
+  if (validationErrors.includes('frameleaf.signingFailed')) {
+    return 'unsigned';
+  }
   if (validationErrors.some((code) => isTamperingValidationCode(code))) {
     return 'tampered';
   }
