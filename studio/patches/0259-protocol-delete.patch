@@ -1,0 +1,26 @@
+diff --git a/src/features/timeline/stores/actions/item-actions.ts b/src/features/timeline/stores/actions/item-actions.ts
+--- a/src/features/timeline/stores/actions/item-actions.ts
++++ b/src/features/timeline/stores/actions/item-actions.ts
+@@ -912,8 +912,11 @@
+   )
+ }
+ 
+-/** False when nothing was removed: a clip the edit would take is on a locked track. */
+-export function removeItems(ids: string[]): boolean {
++/**
++ * False when nothing was removed: a clip the edit would take is on a locked track. A command of the
++ * published edit protocol asks with `lockedToo`: `clip.delete` never checked locks.
++ */
++export function removeItems(ids: string[], lockedToo = false): boolean {
+   const items = useItemsStore.getState().items
+   const expandedIds = expandIdsWithLinkedItems(
+     items,
+@@ -922,7 +925,7 @@
+   )
+   if (expandedIds.length === 0) return false
+   const removed = new Set(expandedIds)
+-  if (refuseLockedEdit(items.filter((item) => removed.has(item.id)))) return false
++  if (!lockedToo && refuseLockedEdit(items.filter((item) => removed.has(item.id)))) return false
+ 
+   execute(
+     'REMOVE_ITEMS',

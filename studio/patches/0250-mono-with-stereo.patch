@@ -1,0 +1,72 @@
+diff --git a/src/features/export/utils/canvas-audio-channel-map.test.ts b/src/features/export/utils/canvas-audio-channel-map.test.ts
+--- a/src/features/export/utils/canvas-audio-channel-map.test.ts
++++ b/src/features/export/utils/canvas-audio-channel-map.test.ts
+@@ -190,6 +190,28 @@
+       )
+     })
+ 
++    for (const order of [
++      [1, 2],
++      [2, 1],
++      [1, 2, 1],
++    ]) {
++      it(`${mixer} mix: ${order.join(' + ')} planes mix as stereo, mono on both sides`, async () => {
++        const input = composition(
++          order.map((channels) => ({ channels })),
++          `${mixer}-${order.join('-')}`,
++        )
++        expect(await getAudioOutputChannelCount(input)).toBe(2)
++        const mixed = await mix(input, windowed)
++        expect(mixed.channels).toBe(2)
++        expect(mixed.samples).toHaveLength(2)
++        // Every clip's plane 0 pulses at 32; only the stereo clip has a plane 1, at 49.
++        const left = 0.25 * order.length
++        const right = 0.25 * order.filter((channels) => channels === 1).length
++        expect([32, 49].map((sample) => mixed.samples[0]![sample])).toEqual([left, 0])
++        expect([32, 49].map((sample) => mixed.samples[1]![sample])).toEqual([right, 0.25])
++      })
++    }
++
+     it(`${mixer} mix: track pan applies after the map, so 5.1 can be panned`, async () => {
+       const mixed = await mix(
+         composition([{ channels: 6, map: { left: [2], right: [2] }, pan: 0.5 }], `${mixer}-pan`),
+diff --git a/src/features/export/utils/canvas-audio.ts b/src/features/export/utils/canvas-audio.ts
+--- a/src/features/export/utils/canvas-audio.ts
++++ b/src/features/export/utils/canvas-audio.ts
+@@ -2506,12 +2506,17 @@
+   return getAudioChannelMapPlaneCount(segment.channelMap, decodedPlanes)
+ }
+ 
++/**
++ * The planes of a mix that has `expected` planes (0: none yet) once a clip of `actual` joins it. Mono
++ * and stereo mix as stereo, the mono clip on both sides as preview plays it (FL-2511); any other
++ * difference would need a speaker layout nobody named.
++ */
+ function requireMatchingAudioPlaneCount(actual: number, expected: number): number {
+   if (!Number.isSafeInteger(actual) || actual < 1)
+     throw new Error('Audio decode produced an invalid channel count')
+-  if (expected !== 0 && actual !== expected)
++  if (expected !== 0 && actual !== expected && Math.max(actual, expected) > 2)
+     throw new Error('Mixed audio channel counts require an explicit layout mapping')
+-  return actual
++  return Math.max(actual, expected)
+ }
+ 
+ /** Actual source plane counts, without inventing speaker-layout metadata. */
+@@ -2757,10 +2762,14 @@
+       if (hasPan) processedChannels = downmixToOutputChannels(processedChannels, 2)
+ 
+       // Retiming and gain edits keep the same admitted source planes.
+-      requireMatchingAudioPlaneCount(processedChannels.length, config.channels)
++      const channels = requireMatchingAudioPlaneCount(processedChannels.length, config.channels)
+       if (config.channels === 0) {
+-        config.channels = processedChannels.length
++        config.channels = channels
+         mixedSamples.push(...createAudioMixBuffer(config))
++      } else if (channels > config.channels) {
++        // The clips mixed so far were mono: they play on both sides of the stereo mix.
++        config.channels = channels
++        mixedSamples.push(mixedSamples[0]!.slice())
+       }
+ 
+       // Apply per-channel volume, fades, and resampling

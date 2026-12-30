@@ -5,7 +5,7 @@
 @import '../../../../../web/src/lib/frameleaf/look2.css';
 
 body:has(.fl-pro) {
-  font-family: 'Instrument Sans', Inter, system-ui, sans-serif;
+  font-family: 'Instrument Sans', 'Frameleaf Inter', system-ui, sans-serif;
   font-variant-ligatures: no-contextual;
 }
 .fl-pro {
@@ -422,4 +422,25 @@ body:has(.fl-pro) {
   .fl-pro * {
     transition-duration: 0s;
   }
+}
+
+/* All color controls: names stay whole. The four pickers stand two by two, the wheels use the room at the
+   edges, and Add effect gets a line of its own. */
+.fl-pro .grid > .gap-0\.5.pr-1 {
+  flex-wrap: wrap;
+  width: 54px;
+}
+.fl-pro .px-6.py-1\.5 {
+  padding-inline: 8px;
+}
+.fl-pro .px-6.py-1\.5 > .gap-4 {
+  gap: 8px;
+}
+.fl-pro [data-testid='effects-section-dock'] > .h-8 {
+  flex-wrap: wrap;
+  height: auto;
+  padding-block: 6px;
+}
+.fl-pro [data-testid='effects-section-dock'] > .h-8 > .flex-1 {
+  flex-basis: 100%;
 }

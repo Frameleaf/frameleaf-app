@@ -9,6 +9,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const JSON_LIMIT = 32 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -17,6 +18,10 @@ const DEFAULT_TIMEOUT_MS = 15_000;
  * export on a slow disk takes many minutes; the lease signal still stops the wait when it is lost.
  */
 export const VERIFY_TIMEOUT_MS = 2 * 60 * 60_000;
+
+/** After a restart the server may still be reading a very large original; it answers 503 until it is done. */
+const INPUT_RETRY_MS = 15_000;
+const INPUT_WAIT_MS = 60 * 60_000;
 
 export class WorkerHttpError extends Error {
   constructor(status) {
@@ -77,6 +82,8 @@ export function createWorkerClient({
   sessionToken = null,
   fetchImpl = fetch,
   patientFetchImpl = fetchImpl === fetch ? patientFetch : fetchImpl,
+  inputRetryMs = INPUT_RETRY_MS,
+  inputWaitMs = INPUT_WAIT_MS,
 }) {
   const origin = serverOrigin(serverUrl);
   const headers = (extra = {}) => ({
@@ -107,7 +114,8 @@ export function createWorkerClient({
   };
   return {
     origin,
-    withSession: (token) => createWorkerClient({ serverUrl, sessionToken: token, fetchImpl, patientFetchImpl }),
+    withSession: (token) =>
+      createWorkerClient({ serverUrl, sessionToken: token, fetchImpl, patientFetchImpl, inputRetryMs, inputWaitMs }),
     post: (pathname, body, options) => request('POST', pathname, { ...options, body }),
 
     /**
@@ -123,14 +131,21 @@ export function createWorkerClient({
         'INVALID_INPUT_GRANT_URL',
       );
       const expected = checksumOf(input.checksum);
-      const response = await fetchImpl(new URL(input.url, origin), {
-        headers: headers(),
-        redirect: 'error',
-        signal,
-      });
-      if (!response.ok || !response.body) {
+      const giveUpAt = Date.now() + inputWaitMs;
+      let response;
+      for (;;) {
+        response = await fetchImpl(new URL(input.url, origin), {
+          headers: headers(),
+          redirect: 'error',
+          signal,
+        });
+        if (response.ok && response.body) break;
         await response.body?.cancel();
-        throw new WorkerHttpError(response.status);
+        if (response.status !== 503 || Date.now() >= giveUpAt) throw new WorkerHttpError(response.status);
+        // The lease is renewed on its own timer; losing it, a pause or a cancel ends the wait at once.
+        await sleep(inputRetryMs, undefined, { signal }).catch((error) => {
+          throw signal?.aborted ? signal.reason : error;
+        });
       }
       const sha1 = createHash('sha1');
       const sha256 = createHash('sha256');

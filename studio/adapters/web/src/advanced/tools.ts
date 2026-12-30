@@ -155,6 +155,18 @@ export function followSelection(): () => void {
  * but only while nothing is chosen or the choice was made here. What the person chose is never replaced.
  */
 export function gradeUnderPlayhead(): () => void {
+  /** The other way round for a clip the person chose (FL-2511): the preview shows the one being graded. */
+  const showChosen = () => {
+    const { currentFrame, isPlaying, setCurrentFrame } = usePlaybackStore.getState()
+    const pictures = choiceNow().items.filter((item) => !isSound(item))
+    const covers = ({ from, durationInFrames }: TimelineItem) => currentFrame >= from && currentFrame < from + durationInFrames
+    const mine = useSelectionStore.getState().selectedItemIds === made
+    if (mine || isPlaying || pictures.length === 0 || pictures.some(covers)) return
+    const clip = pictures[0]!
+    // Past the transition into it, where it stands alone.
+    const into = useTransitionsStore.getState().transitions.find(({ rightClipId }) => rightClipId === clip.id)
+    setCurrentFrame(clip.from + Math.min(into?.durationInFrames ?? 0, clip.durationInFrames - 1))
+  }
   const follow = () => {
     const { currentFrame, previewFrame } = usePlaybackStore.getState()
     const { selectedItemIds } = useSelectionStore.getState()
@@ -166,8 +178,17 @@ export function gradeUnderPlayhead(): () => void {
     useSelectionStore.getState().selectItems([target.id])
     made = useSelectionStore.getState().selectedItemIds
   }
+  showChosen()
   follow()
-  return usePlaybackStore.subscribe((state, before) => {
+  const offPlayback = usePlaybackStore.subscribe((state, before) => {
     if (state.currentFrame !== before.currentFrame || state.previewFrame !== before.previewFrame) follow()
   })
+  const offSelection = useSelectionStore.subscribe((state, before) => {
+    // Several at once are still being gathered: the playhead stays.
+    if (state.selectedItemIds !== before.selectedItemIds && choiceNow().items.filter((item) => !isSound(item)).length === 1) showChosen()
+  })
+  return () => {
+    offPlayback()
+    offSelection()
+  }
 }

@@ -6,7 +6,7 @@ import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { TimelineTools } from '../src/advanced/timeline-tools'
-import { followSelection, openTool, toolOf } from '../src/advanced/tools'
+import { followSelection, gradeUnderPlayhead, openTool, toolOf } from '../src/advanced/tools'
 import { useStory } from '../src/storyboard/story-store'
 import { TRACKS, at, film, load, title } from './story-fixtures'
 
@@ -54,10 +54,40 @@ describe('the tool panel', () => {
   })
 })
 
+describe('Color on a clip away from the playhead (FL-2511)', () => {
+  const now = () => usePlaybackStore.getState().currentFrame
+  const clip = (id: string) => useItemsStore.getState().itemById[id]!
+
+  it('shows the clip being graded, when Color opens and when another clip is chosen', () => {
+    goTo(0)
+    choose('b')
+    const off = gradeUnderPlayhead()
+    expect(now()).toBe(clip('b').from)
+    expect(useSelectionStore.getState().selectedItemIds).toEqual(['b'])
+    choose('c')
+    expect(now()).toBe(clip('c').from)
+    // Already in sight, or only a sound: the playhead stays.
+    goTo(clip('c').from + 5)
+    choose('c')
+    choose('song')
+    expect(now()).toBe(clip('c').from + 5)
+    off()
+  })
+
+  it('leaves a playing film alone', () => {
+    goTo(0)
+    choose('b')
+    usePlaybackStore.setState({ isPlaying: true })
+    gradeUnderPlayhead()()
+    usePlaybackStore.setState({ isPlaying: false })
+    expect(now()).toBe(0)
+  })
+})
+
 describe('split and delete in the toolbar', () => {
   const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
   beforeEach(() => {
-    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proTrackLocked: 'locked', proCloseBlocked: 'choose a clip', proSplitLinked: 'no sound here' } })
+    useStory.setState({ strings: { proSplit: 'Split', proSplitBlocked: 'not here', proDelete: 'Leave', proDeleteClose: 'Close', proDeleteBlocked: 'choose', proCloseBlocked: 'choose a clip', proSplitLinked: 'no sound here' } })
     render(createElement(TimelineTools))
   })
 
@@ -93,9 +123,11 @@ describe('split and delete in the toolbar', () => {
     const before = useItemsStore.getState().items
     choose('b')
     goTo(130)
+    press(/^Leave/)
     press(/^Close/)
     press(/^Split/)
-    expect(info.mock.calls.flat()).toEqual(['locked', 'locked'])
+    const locked = ['A locked track is in the way. Unlock it first.', { id: 'locked-edit' }]
+    expect(info.mock.calls).toEqual([locked, locked, locked])
     expect(useItemsStore.getState().items).toBe(before)
     expect(useSelectionStore.getState().selectedItemIds).toEqual(['b'])
   })

@@ -77,7 +77,7 @@ export type StudioFrameToHostMessage =
   /** The editor's Export: the host opens its own export dialog (render workers, rights, Activity). */
   | { type: 'request-export'; kind: 'video' }
   /** The editor's Restore tab (FL-1822): the host opens its own Restore panel. */
-  | { type: 'request-restore' }
+  | { type: 'request-restore'; assetId?: string | null }
   /** A workspace tab was chosen while that panel was open (FL-2118). */
   | { type: 'close-restore' }
   /** Whether the editor has a change to undo or to redo (FL-2495); 2.0's bar holds the buttons. */

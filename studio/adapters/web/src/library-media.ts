@@ -188,7 +188,9 @@ export async function probeProjectImport(
     const audioCodec = audio ? ((await audio.getCodecParameterString()) ?? audio.codec ?? undefined) : undefined
     const video = item.kind === 'video' ? await input.getPrimaryVideoTrack() : null
     if (!video) {
-      return { duration, codec: audioCodec ?? 'unknown', audioCodec, audioCodecSupported: !!audio }
+      // A recording comes back as video/webm: without a picture it belongs with the sounds (FL-2511).
+      const mimeType = audio ? item.mimeType.replace(/^video\//, 'audio/') : item.mimeType
+      return { mimeType, duration, codec: audioCodec ?? 'unknown', audioCodec, audioCodecSupported: !!audio }
     }
     const stats = await video.computePacketStats(120)
     return {

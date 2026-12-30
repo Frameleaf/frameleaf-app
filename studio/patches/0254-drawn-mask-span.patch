@@ -1,0 +1,238 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.test.ts b/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.test.ts
+--- a/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.test.ts
++++ b/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.test.ts
+@@ -1,8 +1,12 @@
+ // @vitest-environment node
+ 
+ import { describe, expect, it } from 'vite-plus/test'
+-import type { ShapeItem } from '@/types/timeline'
+-import { getPathClosureUpdates, getShapeSectionControlVisibility } from './shape-section-visibility'
++import type { ShapeItem, TimelineItem } from '@/types/timeline'
++import {
++  getDrawnMaskSpan,
++  getPathClosureUpdates,
++  getShapeSectionControlVisibility,
++} from './shape-section-visibility'
+ 
+ function path(overrides: Partial<ShapeItem> = {}): ShapeItem {
+   return {
+@@ -121,3 +125,57 @@
+     ).toEqual({ pathClosed: false, fillEnabled: false })
+   })
+ })
++
++describe('getDrawnMaskSpan (FL-2511)', () => {
++  const tracks = [
++    { id: 'track', order: 0 },
++    { id: 'film', order: 1 },
++  ]
++  const clip = (from: number, durationInFrames: number, extra: object = {}) =>
++    ({
++      id: `c${from}`,
++      type: 'video',
++      trackId: 'film',
++      from,
++      durationInFrames,
++      ...extra,
++    }) as TimelineItem
++  const drawn = (from: number, extra: Partial<ShapeItem> = {}) =>
++    path({ from, durationInFrames: 150, ...extra })
++
++  it('covers the clip under it, longer or shorter than it was drawn', () => {
++    expect(getDrawnMaskSpan(drawn(0), [clip(0, 180)], tracks, 30)).toEqual({
++      from: 0,
++      durationInFrames: 180,
++    })
++    expect(getDrawnMaskSpan(drawn(40), [clip(0, 180)], tracks, 30)).toEqual({
++      from: 0,
++      durationInFrames: 180,
++    })
++    expect(getDrawnMaskSpan(drawn(10), [clip(0, 60)], tracks, 30)).toEqual({
++      from: 0,
++      durationInFrames: 60,
++    })
++  })
++
++  it('stops at what else lies on its own track', () => {
++    const others = [
++      clip(0, 300),
++      clip(0, 20, { trackId: 'track' }),
++      clip(250, 20, { trackId: 'track' }),
++    ]
++    expect(getDrawnMaskSpan(drawn(40), others, tracks, 30)).toEqual({
++      from: 20,
++      durationInFrames: 230,
++    })
++  })
++
++  it('leaves alone a length someone chose, a ready-made shape, and a path with no picture under it', () => {
++    expect(
++      getDrawnMaskSpan(drawn(0, { durationInFrames: 90 }), [clip(0, 180)], tracks, 30),
++    ).toBeNull()
++    expect(getDrawnMaskSpan(drawn(0, { shapeType: 'star' }), [clip(0, 180)], tracks, 30)).toBeNull()
++    expect(getDrawnMaskSpan(drawn(200), [clip(0, 180)], tracks, 30)).toBeNull()
++    expect(getDrawnMaskSpan(drawn(0), [clip(0, 180, { type: 'audio' })], tracks, 30)).toBeNull()
++  })
++})
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.ts b/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.ts
+--- a/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.ts
++++ b/src/features/editor/components/properties-sidebar/clip-panel/shape-section-visibility.ts
+@@ -1,4 +1,4 @@
+-import type { ShapeItem } from '@/types/timeline'
++import type { ShapeItem, TimelineItem, TimelineTrack } from '@/types/timeline'
+ 
+ export interface ShapeSectionControlVisibility {
+   isSingleOpenPath: boolean
+@@ -86,3 +86,45 @@
+     strokeLineCap: shape.strokeLineCap ?? 'round',
+   }
+ }
++
++/** What a drawn path lasts until someone changes it. */
++const DRAWN_PATH_SECONDS = 5
++
++/**
++ * Where a drawn mask lies: as long as the picture under it (FL-2511), or the last of a longer clip would
++ * stay unmasked. Only while it still has the length it was drawn with, and only as far as its track is free.
++ */
++export function getDrawnMaskSpan(
++  shape: ShapeItem,
++  items: readonly TimelineItem[],
++  tracks: readonly Pick<TimelineTrack, 'id' | 'order'>[],
++  fps: number,
++): Pick<ShapeItem, 'from' | 'durationInFrames'> | null {
++  if (shape.shapeType !== 'path') return null
++  if (shape.durationInFrames !== Math.max(1, Math.round(fps * DRAWN_PATH_SECONDS))) return null
++  const orderOf = (trackId: string) => tracks.find(({ id }) => id === trackId)?.order ?? 0
++  const above = orderOf(shape.trackId)
++  const picture = items
++    .filter(
++      (item) =>
++        ['video', 'image', 'composition', 'lottie'].includes(item.type) &&
++        orderOf(item.trackId) > above &&
++        item.from <= shape.from &&
++        item.from + item.durationInFrames > shape.from,
++    )
++    .sort((a, b) => orderOf(a.trackId) - orderOf(b.trackId))[0]
++  if (!picture) return null
++  let start = picture.from
++  let end = picture.from + picture.durationInFrames
++  for (const item of items) {
++    if (item.trackId !== shape.trackId || item.id === shape.id) continue
++    if (item.from + item.durationInFrames <= shape.from) {
++      start = Math.max(start, item.from + item.durationInFrames)
++    } else if (item.from >= shape.from) {
++      end = Math.min(end, item.from)
++    } else {
++      return null
++    }
++  }
++  return end > start ? { from: start, durationInFrames: end - start } : null
++}
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/shape-section.test.tsx b/src/features/editor/components/properties-sidebar/clip-panel/shape-section.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/features/editor/components/properties-sidebar/clip-panel/shape-section.test.tsx
+@@ -0,0 +1,54 @@
++import { cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { afterEach, expect, it } from 'vite-plus/test'
++import { TooltipProvider } from '@/components/ui/tooltip'
++import { useItemsStore, useTimelineStore } from '@/features/editor/deps/timeline-store'
++import type { ShapeItem, TimelineItem, TimelineTrack } from '@/types/timeline'
++import { ShapeSection } from './shape-section'
++
++afterEach(cleanup)
++
++const mask = {
++  id: 'mask',
++  type: 'shape',
++  trackId: 'top',
++  from: 0,
++  durationInFrames: 150,
++  label: 'Path',
++  shapeType: 'path',
++  pathClosed: true,
++  pathVertices: [],
++  fillColor: '#fff',
++} as unknown as ShapeItem
++
++it('FL-2511 a drawn path says what it is, and as a mask lasts as long as the clip under it', () => {
++  const store = useItemsStore.getState()
++  const tracks = [
++    { id: 'top', name: 'V2', kind: 'video', order: 0, items: [] },
++    { id: 'film', name: 'V1', kind: 'video', order: 1, items: [] },
++  ] as unknown as TimelineTrack[]
++  store.setTracks(tracks)
++  store.setItems([
++    mask,
++    {
++      id: 'clip',
++      type: 'video',
++      trackId: 'film',
++      from: 0,
++      durationInFrames: 180,
++      label: 'clip',
++      src: '',
++    } as TimelineItem,
++  ])
++  render(
++    <TooltipProvider>
++      <ShapeSection items={[mask]} />
++    </TooltipProvider>,
++  )
++  expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Path')
++  fireEvent.click(screen.getAllByRole('button', { name: 'Off' }).at(-1)!)
++  expect(useTimelineStore.getState().items.find(({ id }) => id === 'mask')).toMatchObject({
++    isMask: true,
++    from: 0,
++    durationInFrames: 180,
++  })
++})
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/shape-section.tsx b/src/features/editor/components/properties-sidebar/clip-panel/shape-section.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/shape-section.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/shape-section.tsx
+@@ -35,7 +35,11 @@
+   DEFAULT_SHAPE_GRADIENT_END_COLOR,
+   getSwappedShapeLinearGradientColors,
+ } from '@/shared/graphics/shapes/linear-gradient'
+-import { getPathClosureUpdates, getShapeSectionControlVisibility } from './shape-section-visibility'
++import {
++  getDrawnMaskSpan,
++  getPathClosureUpdates,
++  getShapeSectionControlVisibility,
++} from './shape-section-visibility'
+ 
+ // Shape type options
+ const SHAPE_TYPE_OPTIONS: { value: ShapeType; labelKey: string }[] = [
+@@ -625,9 +629,17 @@
+         maskOpacity: checked ? 100 : undefined,
+         maskInvert: checked ? false : undefined,
+         pathClosed: checked ? true : undefined,
++        ...(checked && singlePathShape && !singlePathKeyframes
++          ? getDrawnMaskSpan(
++              singlePathShape,
++              useTimelineStore.getState().items,
++              useTimelineStore.getState().tracks,
++              useTimelineStore.getState().fps,
++            )
++          : {}),
+       })
+     },
+-    [updateShapeItems],
++    [singlePathKeyframes, singlePathShape, updateShapeItems],
+   )
+ 
+   // Mask type handler
+@@ -713,6 +725,12 @@
+             />
+           </SelectTrigger>
+           <SelectContent>
++            {/* A drawn path is none of the ready-made shapes, but the box still says what it is. */}
++            {sharedValues.shapeType === 'path' && (
++              <SelectItem value="path" className="text-xs">
++                {t('editor.shapeSection.path')}
++              </SelectItem>
++            )}
+             {SHAPE_TYPE_OPTIONS.map((shape) => (
+               <SelectItem key={shape.value} value={shape.value} className="text-xs">
+                 {t(shape.labelKey)}

@@ -1,0 +1,56 @@
+diff --git a/src/features/editor/deps/export-contract.test.ts b/src/features/editor/deps/export-contract.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/features/editor/deps/export-contract.test.ts
+@@ -0,0 +1,21 @@
++import { expect, it, vi } from 'vite-plus/test'
++import type { CompositionInputProps } from '@/types/export'
++import { loadVoiceMixRenderer } from './export-contract'
++
++const mocks = vi.hoisted(() => ({ processAudio: vi.fn(), resolveMediaUrl: vi.fn() }))
++vi.mock('@/features/export/utils/canvas-audio', () => ({ processAudio: mocks.processAudio }))
++vi.mock('@/features/export/deps/media-library', () => ({ resolveMediaUrls: mocks.resolveMediaUrl }))
++
++it('FL-2511 a voice mix finds its sound again after the project was reopened', async () => {
++  // A saved project keeps media ids only: the addresses of last time are gone.
++  const tracks = [{ id: 'music', items: [{ id: 'bed', type: 'audio', mediaId: 'bed' }] }]
++  const resolved = [{ id: 'music', items: [{ id: 'bed', type: 'audio', src: 'blob:bed' }] }]
++  mocks.resolveMediaUrl.mockResolvedValue(resolved)
++  const { signal } = new AbortController()
++
++  const { render } = await loadVoiceMixRenderer()
++  await render({ fps: 30, tracks } as unknown as CompositionInputProps, signal)
++
++  expect(mocks.resolveMediaUrl).toHaveBeenCalledWith(tracks, { useProxy: false, signal })
++  expect(mocks.processAudio).toHaveBeenCalledWith({ fps: 30, tracks: resolved }, signal)
++})
+diff --git a/src/features/editor/deps/export-contract.ts b/src/features/editor/deps/export-contract.ts
+--- a/src/features/editor/deps/export-contract.ts
++++ b/src/features/editor/deps/export-contract.ts
+@@ -17,9 +17,24 @@
+ 
+ /** Load the same PCM mixer used by delivery only when a mix is reviewed or auditioned. */
+ export async function loadVoiceMixRenderer() {
+-  const [composition, audio] = await Promise.all([
++  const [composition, audio, media] = await Promise.all([
+     import('@/features/export/utils/timeline-to-composition'),
+     import('@/features/export/utils/canvas-audio'),
++    import('@/features/export/deps/media-library'),
+   ])
+-  return { build: composition.convertTimelineToComposition, render: audio.processAudio }
++  return {
++    build: composition.convertTimelineToComposition,
++    // A saved project keeps no media addresses, so they are looked up here as an export does.
++    render: async (
++      input: Parameters<typeof audio.processAudio>[0],
++      signal?: AbortSignal,
++    ): ReturnType<typeof audio.processAudio> =>
++      audio.processAudio(
++        {
++          ...input,
++          tracks: await media.resolveMediaUrls(input.tracks ?? [], { useProxy: false, signal }),
++        },
++        signal,
++      ),
++  }
+ }

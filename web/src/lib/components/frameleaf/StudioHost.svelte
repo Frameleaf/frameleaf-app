@@ -141,6 +141,7 @@
   import { binStrings } from '$lib/frameleaf/studio/bin-strings';
   import { dialogStrings } from '$lib/frameleaf/studio/dialog-strings';
   import { timelineStrings } from '$lib/frameleaf/studio/timeline-strings';
+  import { advancedStrings } from '$lib/frameleaf/studio/advanced-strings';
   import { stabiliseEngineStrings } from '$lib/frameleaf/studio/stabilise-strings';
   import { transcriptEngineStrings } from '$lib/frameleaf/studio/transcript-strings';
   import { cutoutEngineStrings } from '$lib/frameleaf/studio/cutout-strings';
@@ -646,6 +647,7 @@
     ...binStrings($t),
     ...dialogStrings($t),
     ...libraryPanelStrings($t),
+    ...advancedStrings($t, auth.locale),
     ...(v2 && storyboardStrings($t, narrow)),
   });
 

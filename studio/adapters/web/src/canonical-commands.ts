@@ -1651,7 +1651,7 @@ const handlers: Record<string, Handler> = {
     const subtitles = items().filter((item) => item.type === 'subtitle')
     const virtual = items().filter((item) => item.transcriptCaptions?.enabled)
     assertUnlocked([...previous, ...subtitles, ...virtual].map((item) => item.id), 'captions.set')
-    withLinkedSelection(false, () => removeItems([...previous.filter((item) => !ids.has(item.id)), ...subtitles].map((item) => item.id)))
+    withLinkedSelection(false, () => removeItems([...previous.filter((item) => !ids.has(item.id)), ...subtitles].map((item) => item.id), true))
     for (const item of virtual) updateItem(item.id, { transcriptCaptions: { ...item.transcriptCaptions!, enabled: false } })
     const additions: TextItem[] = []
     const planned = items().filter((item) => !byId.has(item.id))
@@ -1776,7 +1776,7 @@ const handlers: Record<string, Handler> = {
       if ((ids as string[]).some((id) => items().some((item) => item.id === id))) {
         failed('clip.delete: a clip it would change is on a locked track')
       }
-    } else removeItems(ids as string[])
+    } else removeItems(ids as string[], true)
   },
 
   'clip.move'(payload, { cadence }) {
@@ -3032,7 +3032,7 @@ const handlers: Record<string, Handler> = {
     partitionSourceEditAt(targets, end)
     const covered = items().filter((item) => targets.has(item.trackId) &&
       item.from >= start && item.from + item.durationInFrames <= end)
-    withLinkedSelection(false, () => removeItems(covered.map((item) => item.id)))
+    withLinkedSelection(false, () => removeItems(covered.map((item) => item.id), true))
     applyTransitionRepairs(items().filter((item) => edit.trackIds.includes(item.trackId)).map((item) => item.id))
     assertNoOverlap(edit.trackIds, 'clip.overwrite')
     landSourceEdit(edit.placed, 'clip.overwrite')
@@ -3243,7 +3243,7 @@ const handlers: Record<string, Handler> = {
     if (remaining.length === 0) invalid('track.remove: a sequence keeps at least one track')
     const onTrack = items().filter((item) => item.trackId === track.id).map((item) => item.id)
     // The clips on the track go with it; linked media on other tracks stays.
-    if (onTrack.length > 0) withLinkedSelection(false, () => removeItems(onTrack))
+    if (onTrack.length > 0) withLinkedSelection(false, () => removeItems(onTrack, true))
     setTracks(tracks().filter((candidate) => candidate.id !== track.id))
     if (items().some((item) => item.trackId === track.id)) failed('track.remove: clips remain on the track')
   },

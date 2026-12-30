@@ -8,6 +8,7 @@
  * travels as an i18next `{{name}}` marker. Several engine keys can share one host message.
  */
 export const TIMELINE_STRINGS = {
+  timelineLockedEdit: { host: 'frameleaf_story_track_locked', engine: 'timeline.track.lockedEditRefused' },
   timelineToolSelect: { host: 'frameleaf_studio_timeline_tool_select', engine: 'timeline.header.tools.select' },
   timelineToolSelectNote: {
     host: 'frameleaf_studio_timeline_tool_select_note',

@@ -16,19 +16,16 @@ function deleteChosen(): void {
   const { removeItems, removeMarker, removeTransition } = useTimelineStore.getState()
   if (selectedTransitionId) removeTransition(selectedTransitionId)
   else if (selectedMarkerId) removeMarker(selectedMarkerId)
-  else return removeItems(selectedItemIds)
+  else return void removeItems(selectedItemIds)
   clearSelection()
 }
 
-/** An edit answers with why it was not made. A locked track refuses the whole edit, and then the choice stays. */
-type Refused = 'proTrackLocked' | 'proSplitLinked' | undefined
+/** An edit answers with why it was not made. The editor itself says when a locked track refuses it; the choice stays. */
+type Refused = 'proSplitLinked' | undefined
 
-function deleteAndClose(): Refused {
+function deleteAndClose(): void {
   const { selectedItemIds, clearSelection } = useSelectionStore.getState()
-  const before = useItemsStore.getState().items
-  useTimelineStore.getState().rippleDeleteItems(selectedItemIds)
-  if (useItemsStore.getState().items === before) return 'proTrackLocked'
-  clearSelection()
+  if (useTimelineStore.getState().rippleDeleteItems(selectedItemIds)) clearSelection()
 }
 
 function splitHere(): Refused {
@@ -38,7 +35,7 @@ function splitHere(): Refused {
   const { items } = useItemsStore.getState()
   const inside = (item: TimelineItem) => frame > item.from && frame < item.from + item.durationInFrames
   const parts = items.filter(inside).flatMap((item) => getLinkedItems(items, item.id))
-  if (hasLockedEditParticipants(parts)) return 'proTrackLocked'
+  if (hasLockedEditParticipants(parts)) return
   // Its picture or its sound is not there at this moment. Inside a transition the editor says so itself.
   return parts.every(inside) ? undefined : 'proSplitLinked'
 }

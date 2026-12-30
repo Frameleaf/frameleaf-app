@@ -1,0 +1,111 @@
+diff --git a/src/features/timeline/components/mic-record-control.test.tsx b/src/features/timeline/components/mic-record-control.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/features/timeline/components/mic-record-control.test.tsx
+@@ -0,0 +1,29 @@
++import { act, cleanup, render, screen } from '@testing-library/react'
++import { afterEach, expect, it, vi } from 'vite-plus/test'
++import { TooltipProvider } from '@/components/ui/tooltip'
++import { useMicRecordingStore } from '@/shared/state/mic-recording-store'
++import { MicRecordControl } from './mic-record-control'
++
++vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
++vi.mock('../services/mic-recording-controller', () => ({
++  refreshMicDevices: vi.fn(async () => {}),
++  isMicRecordingSupported: () => true,
++  cancelMicRecording: vi.fn(),
++  stopMicMonitor: vi.fn(),
++  cancelPendingMicRecording: vi.fn(),
++}))
++vi.mock('@/infrastructure/audio/mic-recorder', () => ({
++  onAudioInputDevicesChanged: () => () => {},
++}))
++afterEach(cleanup)
++
++it('FL-2511 a second press where the microphone was pauses the take, and never discards it', () => {
++  render(<MicRecordControl />, { wrapper: TooltipProvider })
++  act(() => useMicRecordingStore.setState({ status: 'recording' }))
++  expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
++    'recording.cancel',
++    'recording.stop',
++    'recording.pause',
++  ])
++  act(() => useMicRecordingStore.setState({ status: 'idle' }))
++})
+diff --git a/src/features/timeline/components/mic-record-control.tsx b/src/features/timeline/components/mic-record-control.tsx
+--- a/src/features/timeline/components/mic-record-control.tsx
++++ b/src/features/timeline/components/mic-record-control.tsx
+@@ -318,15 +318,16 @@
+           <div className="w-10">
+             <MicLevelMeter />
+           </div>
++          {/* Whoever presses twice hits what now stands where the microphone was: that pauses, and loses nothing. */}
+           <Button
+             variant="ghost"
+             size="icon"
+             className="h-8 w-8 shrink-0"
+-            onClick={() => (isPaused ? resumeMicRecording() : pauseMicRecording())}
+-            aria-label={isPaused ? t('recording.resume') : t('recording.pause')}
+-            data-tooltip={isPaused ? t('recording.resume') : t('recording.pause')}
++            onClick={cancelMicRecording}
++            aria-label={t('recording.cancel')}
++            data-tooltip={t('recording.cancelTooltip')}
+           >
+-            {isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
++            <X className="h-4 w-4" />
+           </Button>
+           <Button
+             variant="ghost"
+@@ -342,11 +343,11 @@
+             variant="ghost"
+             size="icon"
+             className="h-8 w-8 shrink-0"
+-            onClick={cancelMicRecording}
+-            aria-label={t('recording.cancel')}
+-            data-tooltip={t('recording.cancelTooltip')}
++            onClick={() => (isPaused ? resumeMicRecording() : pauseMicRecording())}
++            aria-label={isPaused ? t('recording.resume') : t('recording.pause')}
++            data-tooltip={isPaused ? t('recording.resume') : t('recording.pause')}
+           >
+-            <X className="h-4 w-4" />
++            {isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+           </Button>
+         </>
+       )}
+diff --git a/src/features/timeline/services/mic-recording-authority.test.ts b/src/features/timeline/services/mic-recording-authority.test.ts
+--- a/src/features/timeline/services/mic-recording-authority.test.ts
++++ b/src/features/timeline/services/mic-recording-authority.test.ts
+@@ -58,6 +58,19 @@
+   const promise = new Promise<T>((accept, refuse) => { resolve = accept; reject = refuse })
+   return { promise, resolve, reject }
+ }
++it('FL-2511 names a take by the clock on the wall, not by UTC', async () => {
++  const zone = process.env.TZ
++  process.env.TZ = 'Pacific/Honolulu'
++  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T00:10:36Z') })
++  try {
++    await startMicRecording(); await stopMicRecording()
++    expect(mocks.importAudio.mock.calls[0]![0].name).toBe('recording.fileNamePrefix-2026-12-29_14-10-36.webm')
++  } finally {
++    vi.useRealTimers()
++    if (zone === undefined) delete process.env.TZ
++    else process.env.TZ = zone
++  }
++})
+ describe('recording finalization admission', () => {
+   it.each(['recording', 'paused'] as const)('finalizes a device-ended %s take through the existing ownership and history path', async (status) => {
+     let onStopped!: () => void
+diff --git a/src/features/timeline/services/mic-recording-controller.ts b/src/features/timeline/services/mic-recording-controller.ts
+--- a/src/features/timeline/services/mic-recording-controller.ts
++++ b/src/features/timeline/services/mic-recording-controller.ts
+@@ -480,7 +480,9 @@
+   }
+ 
+   const extension = extensionForMimeType(result.mimeType)
+-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19)
++  // The time on the person's own clock.
++  const local = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
++  const stamp = local.toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19)
+   const fileName = `${i18n.t('recording.fileNamePrefix')}-${stamp}.${extension}`
+   const file = new File([result.blob], fileName, {
+     type: result.mimeType || 'audio/webm',

@@ -474,6 +474,8 @@ COPY ./web/src/lib/frameleaf/studio ./web/src/lib/frameleaf/studio/
 COPY ./web/src/lib/assets/fonts/Inter ./web/src/lib/assets/fonts/Inter/
 # The 2.0 look and its typeface, which the storyboard shares with the web app (storyboard.css).
 COPY ./web/src/lib/assets/fonts/InstrumentSans ./web/src/lib/assets/fonts/InstrumentSans/
+# The title fonts, the same files a render gets (title-fonts.ts).
+COPY ./server/resources/studio-fonts ./server/resources/studio-fonts/
 COPY ./web/src/lib/frameleaf/brand-tokens.json ./web/src/lib/frameleaf/look2.css ./web/src/lib/frameleaf/
 RUN node studio/tools/engine.mjs prepare && \
   npm --prefix studio/engine ci --ignore-scripts --no-audit --no-fund && \

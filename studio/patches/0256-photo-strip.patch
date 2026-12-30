@@ -1,0 +1,51 @@
+diff --git a/src/features/timeline/components/clip-filmstrip/image-filmstrip.tsx b/src/features/timeline/components/clip-filmstrip/image-filmstrip.tsx
+--- a/src/features/timeline/components/clip-filmstrip/image-filmstrip.tsx
++++ b/src/features/timeline/components/clip-filmstrip/image-filmstrip.tsx
+@@ -262,7 +262,7 @@
+             height,
+             backgroundImage: `url(${resolvedSrc})`,
+             backgroundRepeat: 'repeat-x',
+-            backgroundSize: `${tileWidth}px ${height}px`,
++            backgroundSize: `auto ${height}px`,
+             backgroundPosition: 'left center',
+           }}
+         />
+diff --git a/src/features/timeline/components/timeline-item/clip-content.test.tsx b/src/features/timeline/components/timeline-item/clip-content.test.tsx
+--- a/src/features/timeline/components/timeline-item/clip-content.test.tsx
++++ b/src/features/timeline/components/timeline-item/clip-content.test.tsx
+@@ -1005,6 +1005,22 @@
+     })
+     expect(await screen.findByTestId('clip-waveform')).toBeInTheDocument()
+     expect(onRender.mock.calls.length).toBeGreaterThan(settledCommitCount)
++  })
++
++  it('FL-2511 shows a photo whose saved project holds no address for it', async () => {
++    useSettingsStore.setState({ showFilmstrips: true })
++    const item = {
++      id: 'reopened-photo',
++      type: 'image',
++      trackId: 'track-1',
++      from: 0,
++      durationInFrames: 60,
++      label: 'Reopened photo',
++      mediaId: 'media-1',
++      src: '',
++    } as TimelineItem
++    render(<ClipContent item={item} clipLeftFrames={0} clipWidthFrames={96} fps={30} />)
++    expect(await screen.findByTestId('image-filmstrip')).toBeInTheDocument()
+   })
+ 
+   it('isolates detailed images from waveform and composition updates', async () => {
+diff --git a/src/features/timeline/components/timeline-item/clip-content.tsx b/src/features/timeline/components/timeline-item/clip-content.tsx
+--- a/src/features/timeline/components/timeline-item/clip-content.tsx
++++ b/src/features/timeline/components/timeline-item/clip-content.tsx
+@@ -855,7 +855,8 @@
+   if (item.type === 'audio') {
+     return !!item.mediaId && !item.compositionId
+   }
+-  return item.type === 'image' && !!item.src && !!item.mediaId
++  // The strip finds the picture by its id: a saved project keeps no address (FL-2511).
++  return item.type === 'image' && !!item.mediaId
+ }
+ 
+ function getMediaVisualMinWidthPx(item: TimelineItem): number {

@@ -109,7 +109,7 @@ Frameleaf is built on the work of other open-source projects and model authors. 
 
 ## Fonts (Studio titles)
 
-Title fonts come from [Google Fonts](https://fonts.google.com) and are loaded from Google Fonts when a title uses them; not bundled, except the seven title families marked bundled, whose files ship with the server from the named @fontsource package, as WOFF2 and decompressed to TrueType with no other change, and are served to the native apps. Designers and licences: google/fonts @ 23e54b51ddffbc7713c583748e3bd86f62b1fa4a (licence directory and METADATA.pb designer per family), retrieved 2026-09-25.
+The title fonts are families of [Google Fonts](https://fonts.google.com), not loaded from Google Fonts; the seven title families marked bundled ship with the server from the named @fontsource package, as WOFF2 and decompressed to TrueType with no other change, and are served to the editor, the render worker and the native apps. Designers and licences: google/fonts @ 23e54b51ddffbc7713c583748e3bd86f62b1fa4a (licence directory and METADATA.pb designer per family), retrieved 2026-09-25.
 
 | Family                                                                           | Designer                                                                                                     | Licence                                                                                                                     |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |

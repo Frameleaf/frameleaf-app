@@ -3,10 +3,11 @@
  * every device fell back to its system font. This is the web app's Inter (the same files and ranges as
  * `web/src/lib/frameleaf/base.css`; licence in `web/src/lib/assets/fonts/Inter`), with tabular
  * figures where the engine wanted a monospace face, as the approved Studio sets its timecodes.
+ * It has its own name because "Inter" is also a title font, with more weights (title-fonts.ts, FL-2511).
  * Colours, the radius and the timeline's signals are set as variables in `theme-map.ts`.
  */
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Frameleaf Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
@@ -17,7 +18,7 @@
 }
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Frameleaf Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
@@ -28,7 +29,7 @@
 }
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Frameleaf Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 500;
@@ -39,7 +40,7 @@
 }
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Frameleaf Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 500;
@@ -50,7 +51,7 @@
 }
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Frameleaf Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 600;
@@ -61,7 +62,7 @@
 }
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Frameleaf Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 600;
@@ -72,11 +73,11 @@
 }
 
 body {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
+  font-family: 'Frameleaf Inter', -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
 }
 
 .font-mono,
 [data-mono] {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
+  font-family: 'Frameleaf Inter', -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
   font-variant-numeric: tabular-nums;
 }

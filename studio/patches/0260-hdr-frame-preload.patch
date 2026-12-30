@@ -1,0 +1,46 @@
+diff --git a/src/headless/signal-frame.test.ts b/src/headless/signal-frame.test.ts
+--- a/src/headless/signal-frame.test.ts
++++ b/src/headless/signal-frame.test.ts
+@@ -18,7 +18,11 @@
+     },
+   )
+   const signal = { width: 16, height: 16, rgba: new Float32Array([-0.5, 2, 0.333251953125, 0.5]) }
+-  const renderer = { renderFrameSignal: vi.fn().mockResolvedValue(signal), dispose: vi.fn() }
++  const renderer = {
++    preload: vi.fn().mockResolvedValue(undefined),
++    renderFrameSignal: vi.fn().mockResolvedValue(signal),
++    dispose: vi.fn(),
++  }
+   boundary.create.mockResolvedValue(renderer)
+   return { signal, renderer }
+ }
+@@ -37,6 +41,14 @@
+     expect(renderer.renderFrameSignal).toHaveBeenCalledWith(3, 'pq')
+     expect(renderer.dispose).toHaveBeenCalledTimes(1)
+   })
++  it('FL-2511 opens the media before it draws the frame', async () => {
++    const { renderer } = setup()
++    await renderCompositionSignalFrame(composition, 3, 'pq')
++    expect(renderer.preload.mock.calls[0]?.[0]).toMatchObject({ priorityFrame: 3 })
++    expect(renderer.preload.mock.invocationCallOrder[0]).toBeLessThan(
++      renderer.renderFrameSignal.mock.invocationCallOrder[0]!,
++    )
++  })
+   it('disposes the renderer when the real float route refuses a frame', async () => {
+     const { renderer } = setup()
+     renderer.renderFrameSignal.mockRejectedValue(new Error('float route unavailable'))
+diff --git a/src/headless/signal-frame.ts b/src/headless/signal-frame.ts
+--- a/src/headless/signal-frame.ts
++++ b/src/headless/signal-frame.ts
+@@ -45,6 +45,11 @@
+   try {
+     // Creation can finish after cancellation; the acquired renderer still belongs to this call.
+     signal?.throwIfAborted()
++    // Frameleaf (FL-2511): as every other export does. Without it a frame came from a video element that
++    // gives up seeking after 150 ms, and compound clips had nothing to draw.
++    // ponytail: opens every file of the project for each frame; keep one renderer if long films crawl.
++    await Promise.race([renderer.preload({ priorityFrame: frame, signal }), aborted])
++    signal?.throwIfAborted()
+     const result = await Promise.race([renderer.renderFrameSignal(frame, target), aborted])
+     signal?.throwIfAborted()
+     return result

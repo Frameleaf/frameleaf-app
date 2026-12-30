@@ -9,6 +9,7 @@ import { SHELL_STRINGS } from '@frameleaf/host/shell-strings'
 import { TIMELINE_STRINGS } from '@frameleaf/host/timeline-strings'
 import { BIN_STRINGS } from '@frameleaf/host/bin-strings'
 import { DIALOG_STRINGS } from '@frameleaf/host/dialog-strings'
+import { ADVANCED_STRINGS, advancedStrings } from '@frameleaf/host/advanced-strings'
 import { applyHostEngineStrings, spellAmerican } from '../src/host-engine-strings'
 
 describe('FL-450 host-translated engine messages', () => {
@@ -28,6 +29,32 @@ describe('FL-450 host-translated engine messages', () => {
     }
     applyHostEngineStrings(engine, { lockedTrackRefused: 'Diese Spur ist gesperrt.', previewTitle: 'Vorschau' })
     expect(writes).toEqual([['de', 'translation', 'timeline.track.lockedTrackRefused', 'Diese Spur ist gesperrt.']])
+  })
+
+  it('FL-2511: fills in the words the editor lacks in a language, and leaves its own', async () => {
+    await changeAppLanguage('en')
+    const english = Object.values(ADVANCED_STRINGS).flat()
+    for (const key of english) expect(typeof i18n.getResource('en', 'translation', key), key).toBe('string')
+    expect(advancedStrings((key) => key, 'en')).toEqual({})
+    const strings = advancedStrings((key) => `[${key}]`, 'ar')
+    const has: Record<string, string> = { 'editor.propertiesSidebar.title': 'Eigenschaften' }
+    const written = (language: string) => {
+      const writes = new Map<string, string>()
+      applyHostEngineStrings(
+        {
+          resolvedLanguage: language,
+          getResource: (_language: string, _namespace: string, key: string) => has[key],
+          addResource: (_language: string, _namespace: string, key: string, value: string) => writes.set(key, value),
+          getResourceBundle: () => ({}),
+        },
+        strings,
+      )
+      return writes
+    }
+    const properties = '[frameleaf_studio_advanced_properties]'
+    expect(written('en').get('editor.propertiesSidebar.title')).toBe(properties)
+    expect(written('de').has('editor.propertiesSidebar.title')).toBe(false)
+    expect(written('de').get('editor.lottieSection.properties')).toBe(properties)
   })
 
   it('FL-562: every transcript panel string has engine English with the same run-time values', async () => {
@@ -145,6 +172,17 @@ describe('FL-450 host-translated engine messages', () => {
     spellAmerican(i18n, true)
     spellAmerican(i18n, false)
     expect(read()).toBe(before)
+  })
+
+  it('FL-2511: English comes back after a language the editor lacks', async () => {
+    await changeAppLanguage('en')
+    const [name, [key]] = Object.entries(ADVANCED_STRINGS)[0]!
+    const was = i18n.getResource('en', 'translation', key!)
+    applyHostEngineStrings(i18n, { [name]: 'Dansk' } as never)
+    expect(i18n.getResource('en', 'translation', key!)).toBe('Dansk')
+    applyHostEngineStrings(i18n, { [name]: 'Svenska' } as never)
+    applyHostEngineStrings(i18n, {} as never)
+    expect(i18n.getResource('en', 'translation', key!)).toBe(was)
   })
 
   it('FL-2496: a text the page changed meanwhile stays when the classic look is back', async () => {

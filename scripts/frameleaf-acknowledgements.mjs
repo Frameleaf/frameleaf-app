@@ -277,7 +277,7 @@ export const buildDocs = (acknowledgements, files) => {
   lines.push(
     `## ${mdx(acknowledgements.groups.fonts)}`,
     '',
-    `Title fonts come from [Google Fonts](https://fonts.google.com) and are ${mdx(acknowledgements.fonts.shipped)}. Designers and licences: ${mdx(acknowledgements.fonts.source)}.`,
+    `The title fonts are families of [Google Fonts](https://fonts.google.com), ${mdx(acknowledgements.fonts.shipped)}. Designers and licences: ${mdx(acknowledgements.fonts.source)}.`,
     '',
     ...table(
       ['Family', 'Designer', 'Licence'],
