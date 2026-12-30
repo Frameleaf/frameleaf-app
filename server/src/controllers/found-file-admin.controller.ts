@@ -18,9 +18,13 @@ import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   FoundFileDetailResponseDto,
+  FoundFileLeftoverListDto,
+  FoundFileLeftoverListResponseDto,
   FoundFileListDto,
   FoundFileListResponseDto,
   FoundFilesArchiveDto,
+  FoundFilesDeleteLeftoversDto,
+  FoundFilesDeleteLeftoversResponseDto,
   FoundFilesDeleteSpareDto,
   FoundFilesDeleteSpareResponseDto,
   FoundFilesResolveDto,
@@ -181,5 +185,50 @@ export class FoundFileAdminController {
   @Authenticated({ permission: Permission.Maintenance, admin: true })
   deleteSpareFoundFiles(@Body() dto: FoundFilesDeleteSpareDto): Promise<FoundFilesDeleteSpareResponseDto> {
     return this.service.deleteSpares(dto);
+  }
+
+  @Get('leftovers')
+  @Endpoint({
+    summary: 'List leftover XMP files',
+    description: 'A page of unmatched XMP files, oldest first. Each says whether the signed-in person may download it.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  @Authenticated({ permission: Permission.Maintenance, admin: true })
+  getLeftoverFoundFiles(
+    @Auth() auth: AuthDto,
+    @Query() dto: FoundFileLeftoverListDto,
+  ): Promise<FoundFileLeftoverListResponseDto> {
+    return this.service.listLeftovers(auth, dto);
+  }
+
+  @Get('leftovers/archive')
+  @Header('Cache-Control', 'no-store')
+  @Endpoint({
+    summary: 'Download your leftover XMP files',
+    description:
+      'The unmatched XMP files from your own folders (and folders no account uses) in one archive. Another account’s files are left out.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  @FileResponse('application/zip')
+  @Authenticated({ permission: Permission.Maintenance, admin: true })
+  @OriginalTransfer()
+  async downloadLeftoverFoundFiles(@Auth() auth: AuthDto): Promise<StreamableFile> {
+    return new StreamableFile(await this.service.downloadLeftovers(auth), {
+      type: 'application/zip',
+      disposition: 'attachment; filename="frameleaf-leftover-xmp-files.zip"',
+    });
+  }
+
+  @Post('leftovers/delete')
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Remove leftover XMP files',
+    description:
+      'Remove unmatched XMP files from the drive. Each file is rechecked at that moment and kept if a photo of that name has turned up in a library (including Trash and missing) or beside it on the drive. Nothing other than unmatched XMP files is ever removed. Works through a batch; call again with `nextCursor` until it is null.',
+    history: new HistoryBuilder().added('v3').alpha('v3'),
+  })
+  @Authenticated({ permission: Permission.Maintenance, admin: true })
+  deleteLeftoverFoundFiles(@Body() dto: FoundFilesDeleteLeftoversDto): Promise<FoundFilesDeleteLeftoversResponseDto> {
+    return this.service.deleteLeftovers(dto);
   }
 }

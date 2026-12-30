@@ -715,7 +715,7 @@ describe(IntegrityService.name, () => {
         fileAssetId,
       });
 
-      await sut.deleteIntegrityReport('userId', report.id);
+      await sut.deleteIntegrityReport(user.id, report.id);
 
       await expect(ctx.get(AssetRepository).getForThumbnail(asset.id, AssetFileType.Thumbnail, false)).resolves.toEqual(
         expect.objectContaining({ path: null }),

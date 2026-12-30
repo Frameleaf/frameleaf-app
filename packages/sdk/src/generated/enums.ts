@@ -1157,6 +1157,15 @@ export enum IntegrityUnreachableFolderKind {
   Library = "library",
 }
 
+/** What kind of file the finding is about: a photo, a video, an XMP file, a file made by Frameleaf, or another file */
+export enum IntegrityReportFileKind {
+  Photo = "photo",
+  Video = "video",
+  Sidecar = "sidecar",
+  Made = "made",
+  Other = "other",
+}
+
 /** search: Visual search; faces: Faces; text: Text in photos; captions: Descriptions; locked: Locked detection */
 export enum LibraryProgressFeature {
   Search = "search",

@@ -26,6 +26,8 @@ export interface CrawlOptionsDto {
 
 export interface WalkOptionsDto extends CrawlOptionsDto {
   take: number;
+  /** FL-2468: include XMP sidecar files when scanning for untracked files. */
+  includeSidecars?: boolean;
 }
 
 const nonNegativeIntField = () => z.int().min(0);

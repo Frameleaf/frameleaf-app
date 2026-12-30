@@ -62,10 +62,18 @@ select
   "integrity_report"."assetId",
   "integrity_report"."fileAssetId",
   "integrity_report"."createdAt",
-  "asset"."originalFileName"
+  CASE
+    WHEN integrity_report."assetId" IS NOT NULL THEN asset."originalFileName"
+  END as "originalFileName",
+  "asset"."ownerId" as "photoOwnerId",
+  "asset_file"."type" as "fileAssetType"
 from
   "integrity_report"
-  left join "asset" on "asset"."id" = "integrity_report"."assetId"
+  left join "asset_file" on "asset_file"."id" = "integrity_report"."fileAssetId"
+  left join "asset" on (
+    "asset"."id" = "integrity_report"."assetId"
+    or "asset"."id" = "asset_file"."assetId"
+  )
 where
   "integrity_report"."type" = $1
   and NOT EXISTS (

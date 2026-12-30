@@ -1,19 +1,34 @@
 <script lang="ts">
   import {
+    AssetMediaSize,
     getIntegrityCheckRuns,
     getIntegrityReport,
     getQueue,
     IntegrityReport,
+    IntegrityReportFileKind,
     ManualJobName,
     QueueName,
     type IntegrityReportResponseDto,
   } from '@frameleaf/sdk';
   import { Icon } from '@frameleaf/ui';
-  import { mdiDownload, mdiFileDocumentOutline, mdiImageMultipleOutline, mdiRefresh } from '@mdi/js';
+  import {
+    mdiDownload,
+    mdiFileDocumentEditOutline,
+    mdiFileDocumentOutline,
+    mdiFileOutline,
+    mdiImageMultipleOutline,
+    mdiImageOutline,
+    mdiImageSizeSelectLarge,
+    mdiLockOutline,
+    mdiPlay,
+    mdiRefresh,
+    mdiVideoOutline,
+  } from '@mdi/js';
   import { onDestroy, onMount } from 'svelte';
   import { t, type Translations } from 'svelte-i18n';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import Notice from '$lib/components/frameleaf/settings/kit/Notice.svelte';
+  import Pill from '$lib/components/frameleaf/settings/kit/Pill.svelte';
   import TextLink from '$lib/components/frameleaf/settings/kit/TextLink.svelte';
   import {
     filterMaintenanceReportItems,
@@ -30,7 +45,7 @@
     integrityFindingActionKey,
   } from '$lib/services/integrity.service';
   import { handleCreateJob } from '$lib/services/job.service';
-  import { asyncTimeout, downloadBlob } from '$lib/utils';
+  import { asyncTimeout, downloadBlob, getAssetMediaUrl } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
 
   interface IntegrityReportSectionProps {
@@ -48,6 +63,56 @@
     [IntegrityReport.MissingFile]: 'frameleaf_care_fc_missing_name',
     [IntegrityReport.ChecksumMismatch]: 'frameleaf_care_fc_damaged_name',
     [IntegrityReport.UntrackedFile]: 'frameleaf_care_fc_stray_name',
+  };
+
+  const KIND_LABEL_KEYS: Record<IntegrityReportFileKind, Translations> = {
+    [IntegrityReportFileKind.Photo]: 'frameleaf_care_list_kind_photo',
+    [IntegrityReportFileKind.Video]: 'frameleaf_care_list_kind_video',
+    [IntegrityReportFileKind.Sidecar]: 'frameleaf_care_list_kind_sidecar',
+    [IntegrityReportFileKind.Made]: 'frameleaf_care_list_kind_made',
+    [IntegrityReportFileKind.Other]: 'frameleaf_care_list_kind_other',
+  };
+
+  const WEB_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']);
+
+  const previewUrl = (item: IntegrityReportResponseDto['items'][number]): string | undefined => {
+    if (!item.viewable) {
+      return undefined;
+    }
+    if (item.assetId) {
+      return getAssetMediaUrl({ id: item.assetId, size: AssetMediaSize.Thumbnail });
+    }
+    if (item.type === IntegrityReport.UntrackedFile) {
+      const ext = item.path.split('.').pop()?.toLowerCase() ?? '';
+      if (WEB_IMAGE_EXTS.has(ext)) {
+        return Route.integrityReportFile(item.id);
+      }
+    }
+    return undefined;
+  };
+
+  const fallbackIcon = (kind?: IntegrityReportFileKind) => {
+    switch (kind) {
+      case IntegrityReportFileKind.Photo: {
+        return mdiImageOutline;
+      }
+      case IntegrityReportFileKind.Video: {
+        return mdiVideoOutline;
+      }
+      case IntegrityReportFileKind.Sidecar: {
+        return mdiFileDocumentEditOutline;
+      }
+      case IntegrityReportFileKind.Made: {
+        return mdiImageSizeSelectLarge;
+      }
+      default: {
+        return mdiFileOutline;
+      }
+    }
+  };
+
+  const hideBroken = (event: Event) => {
+    (event.currentTarget as HTMLImageElement).hidden = true;
   };
 
   let { type, pollMs = 2000 }: IntegrityReportSectionProps = $props();
@@ -239,16 +304,48 @@
     <table>
       <thead>
         <tr>
-          <th scope="col">{$t('admin.frameleaf_maintenance_report_path')}</th>
+          <th scope="col">{$t('frameleaf_care_list_kind_heading')}</th>
           <th scope="col"><span class="sr-only">{$t('actions')}</span></th>
         </tr>
       </thead>
       <tbody>
-        {#each matchingFindings as { id, path } (id)}
+        {#each matchingFindings as item (item.id)}
+          {@const { id, path, fileKind, ownerName, viewable } = item}
+          {@const src = previewUrl(item)}
+          {@const kind = fileKind ?? IntegrityReportFileKind.Other}
           <tr>
-            <td><code>{path}</code></td>
+            <td>
+              <div class="media-cell">
+                <span class="thumb" class:is-locked={!viewable} aria-hidden="true">
+                  {#if !viewable}
+                    <Icon icon={mdiLockOutline} size="20" />
+                  {:else}
+                    <Icon icon={fallbackIcon(kind)} size="20" />
+                    {#if src}
+                      <img {src} alt="" loading="lazy" onerror={hideBroken} />
+                    {/if}
+                    {#if kind === IntegrityReportFileKind.Video}
+                      <span class="play-badge"><Icon icon={mdiPlay} size="12" /></span>
+                    {/if}
+                  {/if}
+                </span>
+                <div class="media-meta">
+                  <div class="media-title">
+                    <Pill tone="off">{$t(KIND_LABEL_KEYS[kind])}</Pill>
+                  </div>
+                  <code class="raw-path" title={path}>{path}</code>
+                </div>
+              </div>
+            </td>
             <td class="row-actions">
-              {#if supportsFileDownload}
+              {#if !viewable}
+                <span class="locked-owner">
+                  <Icon icon={mdiLockOutline} size="16" aria-hidden={true} />
+                  {ownerName
+                    ? $t('frameleaf_care_list_owner_locked', { values: { owner: ownerName } })
+                    : $t('frameleaf_care_list_owner_locked_unnamed')}
+                </span>
+              {:else if supportsFileDownload}
                 <a class="button" href={Route.integrityReportFile(id)} aria-label="{$t('download')} {path}">
                   {$t('download')}
                 </a>
@@ -262,15 +359,17 @@
               >
                 {$t('frameleaf_care_fc_remove')}
               </button>
-              <button
-                type="button"
-                class="button danger"
-                disabled={pendingRowDeletes.has(id)}
-                aria-label="{$t(integrityFindingActionKey(type))} {path}"
-                onclick={() => void handleRemoveIntegrityReportItem(id, type)}
-              >
-                {$t(integrityFindingActionKey(type))}
-              </button>
+              {#if viewable}
+                <button
+                  type="button"
+                  class="button danger"
+                  disabled={pendingRowDeletes.has(id)}
+                  aria-label="{$t(integrityFindingActionKey(type))} {path}"
+                  onclick={() => void handleRemoveIntegrityReportItem(id, type)}
+                >
+                  {$t(integrityFindingActionKey(type))}
+                </button>
+              {/if}
             </td>
           </tr>
         {/each}
@@ -296,10 +395,7 @@
 
 <style>
   .report {
-    background: var(--fl-panel);
-    border: 1px solid var(--fl-border);
-    border-radius: var(--fl-radius-card);
-    padding: var(--fl-space-6);
+    padding: var(--fl-space-2) 0;
     min-width: 0;
     max-width: 1120px;
   }
@@ -310,7 +406,9 @@
     justify-content: space-between;
     gap: var(--fl-space-4);
     flex-wrap: wrap;
+    padding-bottom: var(--fl-space-4);
     margin-bottom: var(--fl-space-4);
+    border-bottom: 1px solid var(--fl-border);
   }
 
   h2 {
@@ -409,8 +507,72 @@
     vertical-align: middle;
   }
 
-  td code {
+  .media-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-3);
+    min-width: 0;
+  }
+
+  .thumb {
+    position: relative;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    overflow: hidden;
+    border-radius: var(--fl-radius-control);
+    background: var(--fl-raised);
+    color: var(--fl-muted);
+  }
+
+  .thumb img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .play-badge {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--fl-radius-pill);
+    background: color-mix(in srgb, var(--fl-canvas) 82%, transparent);
+    color: var(--fl-text);
+  }
+
+  .media-meta {
+    display: grid;
+    gap: var(--fl-space-1);
+    min-width: 0;
+  }
+
+  .media-title {
+    display: flex;
+    align-items: center;
+    gap: var(--fl-space-2);
+  }
+
+  .raw-path {
+    color: var(--fl-muted);
+    font-size: var(--fl-font-micro);
     word-break: break-all;
+  }
+
+  .locked-owner {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--fl-space-1);
+    color: var(--fl-muted);
+    font-size: var(--fl-font-small);
+    white-space: nowrap;
   }
 
   .empty {
@@ -439,7 +601,7 @@
 
   @media (max-width: 620px) {
     .report {
-      padding: var(--fl-space-4);
+      padding: var(--fl-space-1) 0;
     }
   }
 </style>

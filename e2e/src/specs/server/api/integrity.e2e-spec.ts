@@ -519,12 +519,17 @@ describe('/admin/integrity API', () => {
         expect.objectContaining({ isTrashed: false }),
       );
 
-      // one at a time still works
+      // FL-2468: another account's file is locked against Delete, while Remove from list still works
       const single = await removeReport(adminSession, items[0].id);
-      expect(single.status).toBe(200);
+      expect(single.status).toBe(403);
       await expect(utils.getAssetInfo(memberA.accessToken, memberAAsset.id)).resolves.toEqual(
-        expect.objectContaining({ isTrashed: true }),
+        expect.objectContaining({ isTrashed: false }),
       );
+      const dismissed = await request(app)
+        .post(`/admin/integrity/report/${items[0].id}/dismiss`)
+        .set(bearer(adminSession));
+      expect(dismissed.status).toBe(200);
+      await request(app).delete('/assets').set(bearer(memberA)).send({ ids: [memberAAsset.id] });
     });
 
     it('detects truncated files as checksum mismatches', { concurrent: false }, async () => {
@@ -567,12 +572,17 @@ describe('/admin/integrity API', () => {
         expect.objectContaining({ isTrashed: false }),
       );
 
-      // one at a time still works
+      // FL-2468: another account's file is locked against Delete, while Remove from list still works
       const single = await removeReport(adminSession, items[0].id);
-      expect(single.status).toBe(200);
+      expect(single.status).toBe(403);
       await expect(utils.getAssetInfo(memberB.accessToken, memberBAsset.id)).resolves.toEqual(
-        expect.objectContaining({ isTrashed: true }),
+        expect.objectContaining({ isTrashed: false }),
       );
+      const dismissed = await request(app)
+        .post(`/admin/integrity/report/${items[0].id}/dismiss`)
+        .set(bearer(adminSession));
+      expect(dismissed.status).toBe(200);
+      await request(app).delete('/assets').set(bearer(memberB)).send({ ids: [memberBAsset.id] });
     });
   });
 
@@ -587,7 +597,7 @@ describe('/admin/integrity API', () => {
       expect(res.body).toEqual({
         nextCursor: undefined,
         items: expect.arrayContaining([
-          {
+          expect.objectContaining({
             id: expect.any(String),
             type: 'untracked_file',
             path: strayPath,
@@ -595,7 +605,9 @@ describe('/admin/integrity API', () => {
             fileAssetId: null,
             createdAt: expect.any(String),
             originalFileName: null,
-          },
+            fileKind: 'photo',
+            viewable: true,
+          }),
         ]),
       });
     });
@@ -609,7 +621,7 @@ describe('/admin/integrity API', () => {
       expect(res.body).toEqual({
         nextCursor: undefined,
         items: expect.arrayContaining([
-          {
+          expect.objectContaining({
             id: expect.any(String),
             type: 'missing_file',
             path: expect.any(String),
@@ -617,7 +629,9 @@ describe('/admin/integrity API', () => {
             fileAssetId: null,
             createdAt: expect.any(String),
             originalFileName: expect.any(String),
-          },
+            fileKind: 'photo',
+            viewable: true,
+          }),
         ]),
       });
     });
@@ -631,7 +645,7 @@ describe('/admin/integrity API', () => {
       expect(res.body).toEqual({
         nextCursor: undefined,
         items: expect.arrayContaining([
-          {
+          expect.objectContaining({
             id: expect.any(String),
             type: 'checksum_mismatch',
             path: expect.any(String),
@@ -639,7 +653,9 @@ describe('/admin/integrity API', () => {
             fileAssetId: null,
             createdAt: expect.any(String),
             originalFileName: expect.any(String),
-          },
+            fileKind: 'photo',
+            viewable: true,
+          }),
         ]),
       });
     });

@@ -39,6 +39,8 @@ const FoundFilesSummaryResponseSchema = z
     spareSizeInBytes: count,
     needs: count.describe('Files waiting for a person'),
     left: count.describe('Files a person chose to leave alone'),
+    leftovers: count.describe('XMP files that match no photo in a library or beside them on the drive'),
+    leftoverSizeInBytes: count,
     tidied: z
       .object({
         previews: count.describe('Previews cleared because their photo is gone'),
@@ -76,6 +78,7 @@ const item = {
   viewable: z
     .boolean()
     .describe('Whether the person asking may see the picture: it is their own, or it belongs to no account'),
+  modifiedAt: dateTime.optional().describe('When the file was last changed on the drive'),
   sortedAt: dateTime,
 };
 
@@ -144,6 +147,50 @@ const FoundFilesDeleteSpareResponseSchema = z
   })
   .meta({ id: 'FoundFilesDeleteSpareResponseDto' });
 
+const FoundFileLeftoverListSchema = z
+  .object({
+    cursor: z.uuidv7().optional().describe('The id of the last file of the page before'),
+    size: z.coerce.number().int().positive().max(500).default(100).optional().describe('Files per page'),
+  })
+  .meta({ id: 'FoundFileLeftoverListDto' });
+
+const FoundFileLeftoverResponseSchema = z
+  .object({
+    id: z.uuidv7(),
+    fileName: z.string(),
+    path: z.string(),
+    sizeInBytes: count,
+    ownerId: z.uuidv4().nullable().describe('The account whose folder the file is in; null when unowned'),
+    viewable: z
+      .boolean()
+      .describe('Whether the person asking may download this file: it is their own, or it belongs to no account'),
+    modifiedAt: dateTime.describe('When the file was last changed on the drive'),
+    sortedAt: dateTime,
+  })
+  .meta({ id: 'FoundFileLeftoverResponseDto' });
+
+const FoundFileLeftoverListResponseSchema = z
+  .object({
+    items: z.array(FoundFileLeftoverResponseSchema),
+    nextCursor: z.uuidv7().nullable().describe('Pass as `cursor` for the next page; null on the last page'),
+  })
+  .meta({ id: 'FoundFileLeftoverListResponseDto' });
+
+const FoundFilesDeleteLeftoversSchema = z
+  .object({
+    cursor: z.uuidv7().optional().describe('`nextCursor` of the call before'),
+  })
+  .meta({ id: 'FoundFilesDeleteLeftoversDto' });
+
+const FoundFilesDeleteLeftoversResponseSchema = z
+  .object({
+    deleted: count,
+    freedBytes: count,
+    kept: count.describe('Files kept: a photo turned up for them or they could not be shown to be unmatched XMP files'),
+    nextCursor: z.uuidv7().nullable().describe('Call again with this as `cursor`; null when all were looked at'),
+  })
+  .meta({ id: 'FoundFilesDeleteLeftoversResponseDto' });
+
 const FoundFilesArchiveSchema = z
   .object({
     folder: z.string().min(1).optional().describe('Only the files in this folder no account uses'),
@@ -160,4 +207,9 @@ export class FoundFilesResolveDto extends createZodDto(FoundFilesResolveSchema) 
 export class FoundFilesResolveResponseDto extends createZodDto(FoundFilesResolveResponseSchema) {}
 export class FoundFilesDeleteSpareDto extends createZodDto(FoundFilesDeleteSpareSchema) {}
 export class FoundFilesDeleteSpareResponseDto extends createZodDto(FoundFilesDeleteSpareResponseSchema) {}
+export class FoundFileLeftoverListDto extends createZodDto(FoundFileLeftoverListSchema) {}
+export class FoundFileLeftoverResponseDto extends createZodDto(FoundFileLeftoverResponseSchema) {}
+export class FoundFileLeftoverListResponseDto extends createZodDto(FoundFileLeftoverListResponseSchema) {}
+export class FoundFilesDeleteLeftoversDto extends createZodDto(FoundFilesDeleteLeftoversSchema) {}
+export class FoundFilesDeleteLeftoversResponseDto extends createZodDto(FoundFilesDeleteLeftoversResponseSchema) {}
 export class FoundFilesArchiveDto extends createZodDto(FoundFilesArchiveSchema) {}

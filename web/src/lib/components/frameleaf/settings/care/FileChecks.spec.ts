@@ -4,6 +4,7 @@ import {
   IntegrityCheckOutcome,
   IntegrityFindingKind,
   IntegrityReport,
+  IntegrityReportFileKind,
   IntegrityUnreachableFolderKind,
   type AdminConfigDto,
   type IntegrityOverviewResponseDto,
@@ -76,7 +77,20 @@ const ran = '2026-10-14T09:40:00.000Z';
 const paths = (type: IntegrityReport, list: string[]) =>
   sdkMock.getIntegrityReport.mockImplementation(({ $type }) =>
     Promise.resolve({
-      items: $type === type ? list.map((path, index) => ({ id: `f${index}`, path, type, originalFileName: null })) : [],
+      items:
+        $type === type
+          ? list.map((path, index) => ({
+              id: `f${index}`,
+              path,
+              assetId: null,
+              type,
+              originalFileName: null,
+              fileKind: IntegrityReportFileKind.Photo,
+              ownerId: null,
+              ownerName: null,
+              viewable: true,
+            }))
+          : [],
     }),
   );
 
@@ -329,9 +343,33 @@ describe('File checks (FL-366)', () => {
       Promise.resolve({
         items:
           $type === IntegrityReport.MissingFile
-            ? [{ id: 'm', type: $type, path: '/data/upload/u/0b/fb/0bfb7144.jpg', originalFileName: 'beach-1.jpg' }]
+            ? [
+                {
+                  id: 'm',
+                  type: $type,
+                  path: '/data/upload/u/0b/fb/0bfb7144.jpg',
+                  assetId: null,
+                  originalFileName: 'beach-1.jpg',
+                  fileKind: IntegrityReportFileKind.Photo,
+                  ownerId: null,
+                  ownerName: null,
+                  viewable: true,
+                },
+              ]
             : $type === IntegrityReport.UntrackedFile
-              ? [{ id: 's', type: $type, path: '/data/upload/u/ab/cd/extra.jpg', originalFileName: null }]
+              ? [
+                  {
+                    id: 's',
+                    type: $type,
+                    path: '/data/upload/u/ab/cd/extra.jpg',
+                    assetId: null,
+                    originalFileName: null,
+                    fileKind: IntegrityReportFileKind.Photo,
+                    ownerId: null,
+                    ownerName: null,
+                    viewable: true,
+                  },
+                ]
               : [],
       }),
     );
@@ -457,6 +495,8 @@ describe('File checks (FL-366)', () => {
       spareSizeInBytes: 14_000_000,
       needs: 1,
       left: 0,
+      leftovers: 0,
+      leftoverSizeInBytes: 0,
       tidied: { previews: 0, previewSizeInBytes: 0, sidecars: 0 },
       groups: [],
     });

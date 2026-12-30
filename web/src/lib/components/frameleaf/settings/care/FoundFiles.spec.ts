@@ -82,6 +82,8 @@ const summary = (value: Partial<FoundFilesSummaryResponseDto> = {}): FoundFilesS
   spareSizeInBytes: 4_200_000,
   needs: 64,
   left: 0,
+  leftovers: 0,
+  leftoverSizeInBytes: 0,
   tidied: { previews: 18_306, previewSizeInBytes: 3_400_000_000, sidecars: 2114 },
   groups: [
     {
@@ -107,6 +109,7 @@ const serve = (counts = summary()) => {
     }[outcome];
     return Promise.resolve({ items, nextCursor: null });
   });
+  sdkMock.getLeftoverFoundFiles.mockResolvedValue({ items: [], nextCursor: null });
   sdkMock.searchUsersAdmin.mockResolvedValue([
     { id: ME, name: 'Taylor' },
     { id: EMMA, name: 'Emma' },
@@ -460,6 +463,52 @@ describe('FoundFiles (FL-1533)', () => {
     sdkMock.getFoundFilesSummary.mockRejectedValue(new Error('offline'));
     render(FoundFiles);
     expect(await screen.findByText('Couldn’t load the list just now. Try again in a moment.')).toBeInTheDocument();
+  });
+
+  it('FL-2468: shows Leftovers tab, hides Download for another account’s XMP, and removes all after confirmation', async () => {
+    const mineXmp = {
+      id: 'xmp-1',
+      fileName: 'DSC_1180.NEF.xmp',
+      path: `/data/library/taylor/2017/10/DSC_1180.NEF.xmp`,
+      sizeInBytes: 11_264,
+      ownerId: ME,
+      viewable: true,
+      modifiedAt: '2017-10-22T12:00:00.000Z',
+      sortedAt: '2026-11-12T08:40:00.000Z',
+    };
+    const emmasXmp = {
+      id: 'xmp-2',
+      fileName: 'PXL_2023.dng.xmp',
+      path: `/data/library/emma/2023/02/PXL_2023.dng.xmp`,
+      sizeInBytes: 7168,
+      ownerId: EMMA,
+      viewable: false,
+      modifiedAt: '2023-02-11T12:00:00.000Z',
+      sortedAt: '2026-11-12T08:40:00.000Z',
+    };
+    sdkMock.getFoundFilesSummary.mockResolvedValue(summary({ leftovers: 2, leftoverSizeInBytes: 18_432 }));
+    sdkMock.getFoundFiles.mockResolvedValue({ items: [], nextCursor: null });
+    sdkMock.getLeftoverFoundFiles.mockResolvedValue({ items: [mineXmp, emmasXmp], nextCursor: null });
+    sdkMock.deleteLeftoverFoundFiles.mockResolvedValue({ deleted: 1, freedBytes: 11_264, kept: 1, nextCursor: null });
+
+    await show();
+    await tab(/Leftovers · 2/);
+
+    expect(await screen.findByText('DSC_1180.NEF.xmp')).toBeInTheDocument();
+    expect(screen.getByText('PXL_2023.dng.xmp')).toBeInTheDocument();
+    expect(screen.getByText('Emma’s folder')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download DSC_1180.NEF.xmp' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download PXL_2023.dng.xmp' })).toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove all 2…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove 2 leftover XMP files?' });
+    expect(within(dialog).getByRole('button', { name: 'Download yours first' })).toBeInTheDocument();
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove 2 files' }));
+
+    expect(sdkMock.deleteLeftoverFoundFiles).toHaveBeenCalledExactlyOnceWith({
+      foundFilesDeleteLeftoversDto: { cursor: undefined },
+    });
+    expect(await screen.findByText(/1 leftover file removed, freeing .*1 was kept/)).toBeInTheDocument();
   });
 
   it('shows Left alone tab with Sort it again and Add to library actions (FL-2466)', async () => {

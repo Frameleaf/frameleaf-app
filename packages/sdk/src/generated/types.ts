@@ -368,6 +368,7 @@ import type {
   IntegrityCheckOutcome,
   IntegrityFindingKind,
   IntegrityReport,
+  IntegrityReportFileKind,
   IntegrityResult,
   IntegrityUnreachableFolderKind,
   Intent,
@@ -3929,6 +3930,9 @@ export type FoundFilesSummaryResponseDto = {
   groups: FoundFileGroupDto[];
   /** Files a person chose to leave alone */
   left: number;
+  leftoverSizeInBytes: number;
+  /** XMP files that match no photo in a library or beside them on the drive */
+  leftovers: number;
   /** Files waiting for a person */
   needs: number;
   /** Second copies of photos that are in a library */
@@ -3966,6 +3970,8 @@ export type FoundFileResponseDto = {
   assetId: string | null;
   fileName: string;
   id: string;
+  /** When the file was last changed on the drive */
+  modifiedAt?: string;
   outcome: FoundFileOutcome;
   /** The account the file belongs to: its folder’s, else its photo’s; null when neither is known */
   ownerId: string | null;
@@ -3982,6 +3988,8 @@ export type FoundFileDetailResponseDto = {
   assetId: string | null;
   fileName: string;
   id: string;
+  /** When the file was last changed on the drive */
+  modifiedAt?: string;
   outcome: FoundFileOutcome;
   /** The account the file belongs to: its folder’s, else its photo’s; null when neither is known */
   ownerId: string | null;
@@ -4005,6 +4013,40 @@ export type FoundFileStepDto = {
   outcome?: string;
   /** What was done: found, read, back, added, spare, undone, again, … */
   step: string;
+};
+
+export type FoundFileLeftoverListResponseDto = {
+  items: FoundFileLeftoverResponseDto[];
+  /** Pass as `cursor` for the next page; null on the last page */
+  nextCursor: string | null;
+};
+
+export type FoundFileLeftoverResponseDto = {
+  fileName: string;
+  id: string;
+  /** When the file was last changed on the drive */
+  modifiedAt: string;
+  /** The account whose folder the file is in; null when unowned */
+  ownerId: string | null;
+  path: string;
+  sizeInBytes: number;
+  sortedAt: string;
+  /** Whether the person asking may download this file: it is their own, or it belongs to no account */
+  viewable: boolean;
+};
+
+export type FoundFilesDeleteLeftoversDto = {
+  /** `nextCursor` of the call before */
+  cursor?: string;
+};
+
+export type FoundFilesDeleteLeftoversResponseDto = {
+  deleted: number;
+  freedBytes: number;
+  /** Files kept: a photo turned up for them or they could not be shown to be unmatched XMP files */
+  kept: number;
+  /** Call again with this as `cursor`; null when all were looked at */
+  nextCursor: string | null;
 };
 
 export type FoundFilesResolveDto = {
@@ -4454,13 +4496,22 @@ export type IntegrityUnreachableFolderDto = {
 
 export type IntegrityReportResponseDto = {
   items: ({
+    /** The photo id when the finding is about an indexed photo; null otherwise */
+    assetId: string | null;
+    fileKind: IntegrityReportFileKind;
     /** Integrity report item id */
     id: string;
     /** The photo's own file name (FL-737) when the finding is about its original; null for a thumbnail or other derived file, and for a file that belongs to no photo */
     originalFileName: string | null;
+    /** The account the file belongs to, when known; null when it belongs to no account */
+    ownerId: string | null;
+    /** The name of the account the file belongs to, when known */
+    ownerName: string | null;
     /** Integrity report item path */
     path: string;
     type: IntegrityReport;
+    /** Whether the signed-in person may download or delete this file: it is their own, or it belongs to no account */
+    viewable: boolean;
   })[];
   nextCursor?: string;
 };
@@ -31916,6 +31967,13 @@ export type FolderAssetsDto = {
   path: string;
   /** Most assets to return. With it the folder is read a page at a time, in file name order (numbers by value, then asset ID): a page shorter than this is the last one. Without it every asset is returned, in file name order. */
   take?: number;
+};
+
+export type FoundFileLeftoverListDto = {
+  /** The id of the last file of the page before */
+  cursor?: string;
+  /** Files per page */
+  size?: number;
 };
 
 export type FoundFileListDto = {

@@ -118,6 +118,7 @@ describe(IntegrityAdminController.name, () => {
       expect(body).toEqual({ items: [] });
       expect(service.getIntegrityReport).toHaveBeenCalledWith(
         expect.objectContaining({ type: IntegrityReport.MissingFile, limit: 50 }),
+        undefined,
       );
     });
 

@@ -7391,6 +7391,189 @@
         "x-frameleaf-state": "Alpha"
       }
     },
+    "/admin/found-files/leftovers": {
+      "get": {
+        "description": "A page of unmatched XMP files, oldest first. Each says whether the signed-in person may download it.",
+        "operationId": "getLeftoverFoundFiles",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The id of the last file of the page before",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Files per page",
+            "schema": {
+              "maximum": 500,
+              "exclusiveMinimum": true,
+              "default": 100,
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFileLeftoverListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List leftover XMP files",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/admin/found-files/leftovers/archive": {
+      "get": {
+        "description": "The unmatched XMP files from your own folders (and folders no account uses) in one archive. Another account’s files are left out.",
+        "operationId": "downloadLeftoverFoundFiles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Download your leftover XMP files",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
+    "/admin/found-files/leftovers/delete": {
+      "post": {
+        "description": "Remove unmatched XMP files from the drive. Each file is rechecked at that moment and kept if a photo of that name has turned up in a library (including Trash and missing) or beside it on the drive. Nothing other than unmatched XMP files is ever removed. Works through a batch; call again with `nextCursor` until it is null.",
+        "operationId": "deleteLeftoverFoundFiles",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FoundFilesDeleteLeftoversDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundFilesDeleteLeftoversResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Remove leftover XMP files",
+        "tags": [
+          "Maintenance (admin)"
+        ],
+        "x-frameleaf-admin-only": true,
+        "x-frameleaf-history": [
+          {
+            "version": "v3",
+            "state": "Added"
+          },
+          {
+            "version": "v3",
+            "state": "Alpha"
+          }
+        ],
+        "x-frameleaf-permission": "maintenance",
+        "x-frameleaf-state": "Alpha"
+      }
+    },
     "/admin/found-files/resolve": {
       "post": {
         "description": "Choose the account the files of a folder no account uses go to, add an account’s files over its storage limit this once, or sort the files held back while putting back was switched off. Works through a batch; call again with `nextCursor` until it is null.",
@@ -135349,6 +135532,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "modifiedAt": {
+            "description": "When the file was last changed on the drive",
+            "format": "date-time",
+            "type": "string"
+          },
           "outcome": {
             "$ref": "#/components/schemas/FoundFileOutcome"
           },
@@ -135446,6 +135634,98 @@
           "ownerId",
           "reason",
           "sizeInBytes"
+        ],
+        "type": "object"
+      },
+      "FoundFileLeftoverListDto": {
+        "properties": {
+          "cursor": {
+            "description": "The id of the last file of the page before",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "size": {
+            "default": 100,
+            "description": "Files per page",
+            "exclusiveMinimum": true,
+            "maximum": 500,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "FoundFileLeftoverListResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FoundFileLeftoverResponseDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next page; null on the last page",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "FoundFileLeftoverResponseDto": {
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "modifiedAt": {
+            "description": "When the file was last changed on the drive",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ownerId": {
+            "description": "The account whose folder the file is in; null when unowned",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sizeInBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sortedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "viewable": {
+            "description": "Whether the person asking may download this file: it is their own, or it belongs to no account",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fileName",
+          "id",
+          "modifiedAt",
+          "ownerId",
+          "path",
+          "sizeInBytes",
+          "sortedAt",
+          "viewable"
         ],
         "type": "object"
       },
@@ -135548,6 +135828,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
+          "modifiedAt": {
+            "description": "When the file was last changed on the drive",
+            "format": "date-time",
+            "type": "string"
+          },
           "outcome": {
             "$ref": "#/components/schemas/FoundFileOutcome"
           },
@@ -135635,6 +135920,51 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "FoundFilesDeleteLeftoversDto": {
+        "properties": {
+          "cursor": {
+            "description": "`nextCursor` of the call before",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FoundFilesDeleteLeftoversResponseDto": {
+        "properties": {
+          "deleted": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "freedBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kept": {
+            "description": "Files kept: a photo turned up for them or they could not be shown to be unmatched XMP files",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nextCursor": {
+            "description": "Call again with this as `cursor`; null when all were looked at",
+            "format": "uuid",
+            "nullable": true,
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted",
+          "freedBytes",
+          "kept",
+          "nextCursor"
+        ],
         "type": "object"
       },
       "FoundFilesDeleteSpareDto": {
@@ -135795,6 +136125,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "leftoverSizeInBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "leftovers": {
+            "description": "XMP files that match no photo in a library or beside them on the drive",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "needs": {
             "description": "Files waiting for a person",
             "maximum": 9007199254740991,
@@ -135821,6 +136162,8 @@
           "back",
           "groups",
           "left",
+          "leftoverSizeInBytes",
+          "leftovers",
           "needs",
           "spare",
           "spareSizeInBytes",
@@ -145207,11 +145550,32 @@
         ],
         "type": "object"
       },
+      "IntegrityReportFileKind": {
+        "description": "What kind of file the finding is about: a photo, a video, an XMP file, a file made by Frameleaf, or another file",
+        "enum": [
+          "photo",
+          "video",
+          "sidecar",
+          "made",
+          "other"
+        ],
+        "type": "string"
+      },
       "IntegrityReportResponseDto": {
         "properties": {
           "items": {
             "items": {
               "properties": {
+                "assetId": {
+                  "description": "The photo id when the finding is about an indexed photo; null otherwise",
+                  "format": "uuid",
+                  "nullable": true,
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "fileKind": {
+                  "$ref": "#/components/schemas/IntegrityReportFileKind"
+                },
                 "id": {
                   "description": "Integrity report item id",
                   "format": "uuid",
@@ -145223,19 +145587,40 @@
                   "nullable": true,
                   "type": "string"
                 },
+                "ownerId": {
+                  "description": "The account the file belongs to, when known; null when it belongs to no account",
+                  "format": "uuid",
+                  "nullable": true,
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                "ownerName": {
+                  "description": "The name of the account the file belongs to, when known",
+                  "nullable": true,
+                  "type": "string"
+                },
                 "path": {
                   "description": "Integrity report item path",
                   "type": "string"
                 },
                 "type": {
                   "$ref": "#/components/schemas/IntegrityReport"
+                },
+                "viewable": {
+                  "description": "Whether the signed-in person may download or delete this file: it is their own, or it belongs to no account",
+                  "type": "boolean"
                 }
               },
               "required": [
                 "id",
                 "type",
                 "path",
-                "originalFileName"
+                "assetId",
+                "originalFileName",
+                "fileKind",
+                "ownerId",
+                "ownerName",
+                "viewable"
               ],
               "type": "object"
             },

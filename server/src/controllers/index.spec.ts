@@ -174,6 +174,7 @@ const EXPECTED_SHARED_LINK_ROUTES = new Set([
 const EXPECTED_ORIGINAL_TRANSFER_ROUTES = new Set([
   'GET admin/database-backups/:filename',
   'GET admin/found-files/files/:id/file',
+  'GET admin/found-files/leftovers/archive',
   'GET admin/found-files/wont-open/archive',
   'GET admin/integrity/report/:id/file',
   'GET albums/:id/desktop-offline/originals/:assetId',

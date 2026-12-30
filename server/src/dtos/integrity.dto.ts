@@ -60,15 +60,34 @@ const IntegrityCheckRunsResponseSchema = z
   })
   .meta({ id: 'IntegrityCheckRunsResponseDto' });
 
+const IntegrityReportFileKindSchema = z
+  .enum(['photo', 'video', 'sidecar', 'made', 'other'])
+  .describe(
+    'What kind of file the finding is about: a photo, a video, an XMP file, a file made by Frameleaf, or another file',
+  )
+  .meta({ id: 'IntegrityReportFileKind' });
+
 const IntegrityReportResponseItemSchema = z.object({
   id: z.uuidv4().describe('Integrity report item id'),
   type: IntegrityReportSchema,
   path: z.string().describe('Integrity report item path'),
+  assetId: z.uuidv4().nullable().describe('The photo id when the finding is about an indexed photo; null otherwise'),
   originalFileName: z
     .string()
     .nullable()
     .describe(
       "The photo's own file name (FL-737) when the finding is about its original; null for a thumbnail or other derived file, and for a file that belongs to no photo",
+    ),
+  fileKind: IntegrityReportFileKindSchema,
+  ownerId: z
+    .uuidv4()
+    .nullable()
+    .describe('The account the file belongs to, when known; null when it belongs to no account'),
+  ownerName: z.string().nullable().describe('The name of the account the file belongs to, when known'),
+  viewable: z
+    .boolean()
+    .describe(
+      'Whether the signed-in person may download or delete this file: it is their own, or it belongs to no account',
     ),
 });
 
