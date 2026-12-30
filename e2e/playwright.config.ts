@@ -22,6 +22,18 @@ export const playwriteBaseUrl = process.env.PLAYWRIGHT_BASE_URL ?? `http://${pla
 export const playwriteSlowMo = Number.parseInt(process.env.PLAYWRIGHT_SLOW_MO ?? '0');
 export const playwrightDisableWebserver = process.env.PLAYWRIGHT_DISABLE_WEBSERVER;
 
+/**
+ * FL-2499: the browser tests describe the classic look, so every test browser starts as one where it was chosen.
+ * Tests that sign in to a real account get it there too, from `utils.setAuthCookies`.
+ */
+const classicLook = {
+  cookies: [],
+  origins: [playwriteBaseUrl, playwriteBaseUrl.replace(playwrightHost, 'localhost')].map((url) => ({
+    origin: new URL(url).origin,
+    localStorage: [{ name: 'frameleaf-look', value: 'original everyday' }],
+  })),
+};
+
 const isCi = Boolean(process.env.CI);
 const cpuCount = cpus().length;
 
@@ -113,6 +125,7 @@ const playwrightConfig: PlaywrightTestConfig = {
   reporter: 'html',
   use: {
     baseURL: playwriteBaseUrl,
+    storageState: classicLook,
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
     launchOptions: {

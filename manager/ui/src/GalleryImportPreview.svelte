@@ -24,7 +24,7 @@
 </script>
 
 {#snippet title()}
-  <h2 id="gip-title">What Noodle Gallery adds <span class="gip-beta">Beta</span></h2>
+  <h2 id="gip-title">What Noodle Gallery Adds <span class="gip-beta">Beta</span></h2>
 {/snippet}
 {#snippet leftOut(items: { kind: string; title: string; detail: string }[])}
   {#each items as item (item.kind)}
@@ -47,7 +47,7 @@
   <section class="gip" aria-labelledby="gip-title">
     <header>{@render title()}<p>{GALLERY_INTRO}</p></header>
     {#if review.carried.length}
-      <h3>Comes across</h3>
+      <h3>Comes Across</h3>
       <ul class="gip-carried">
         {#each review.carried as item (item.kind)}
           <li><Icon name={item.icon} /><strong>{galleryNumber(item.value)}</strong><span>{item.name}</span><small>{item.detail}</small></li>
@@ -67,7 +67,7 @@
     {/if}
     {@render leftOut(review.leftOut)}
     {#if review.behind.length}
-      <h3>Stays behind</h3>
+      <h3>Stays Behind</h3>
       <ul class="gip-behind">
         {#each review.behind as item (item.name)}
           <li><Icon name="minus-circle" /><div><strong>{item.name}</strong><p>{item.detail}</p></div></li>

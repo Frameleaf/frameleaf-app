@@ -75,6 +75,14 @@ describe('AccountMenu', () => {
     vi.restoreAllMocks();
   });
 
+  it('leads from the classic look to 2.0', async () => {
+    const set = vi.spyOn(look, 'set').mockResolvedValue();
+    await open(false);
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'frameleaf_look_try_v2' }));
+    expect(set).toHaveBeenLastCalledWith({ design: 'v2' });
+    vi.restoreAllMocks();
+  });
+
   it('draws Sign out as the danger item', async () => {
     await open(false);
     expect(screen.getByRole('menuitem', { name: 'sign_out' })).toHaveClass('danger');

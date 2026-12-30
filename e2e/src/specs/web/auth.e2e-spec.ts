@@ -115,10 +115,11 @@ test.describe('Authentication session lifecycle', () => {
   const provisionAccount = async (tag: string, opts: { shouldChangePassword?: boolean; onboarded?: boolean } = {}) => {
     const { shouldChangePassword = false, onboarded = true } = opts;
     const creds = createUserDto.create(tag);
-    await createUserAdmin(
+    const { id } = await createUserAdmin(
       { userAdminCreateDto: { ...creds, shouldChangePassword } },
       { headers: asBearerAuth(owner.accessToken) },
     );
+    await utils.useClassicLook(owner.accessToken, id);
     if (onboarded) {
       const auth = await login({ loginCredentialDto: { email: creds.email, password: creds.password } });
       await setUserOnboarding({ onboardingDto: { isOnboarded: true } }, { headers: asBearerAuth(auth.accessToken) });

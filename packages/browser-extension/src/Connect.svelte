@@ -8,7 +8,8 @@
    */
   import { CaptureFailure, homeHost } from "./api";
   import Icon from "./Icon.svelte";
-  import LocalSwitch from "./LocalSwitch.svelte";
+  import PlainServer from "./PlainServer.svelte";
+  import { pointTo } from "./point";
   import Promises from "./Promises.svelte";
   import {
     checkServerAddress,
@@ -75,6 +76,12 @@
     secure && plainHomeAddress(address) === secure.plain ? secure : null,
   );
 
+  let serverField = $state<HTMLElement>();
+  let keyField = $state<HTMLElement>();
+  let noKey = $state(false);
+  let plainOpen = $state(false);
+  /** The secure address is blocked: the switch, which is the way on, moves right under the reason. */
+  const blocked = $derived(!!secureFor && !secureFor.origin);
   const currentProblem = $derived(met ?? problem);
   const shown = $derived(
     currentProblem ? SIGN_IN_PROBLEMS[currentProblem.problem] : null,
@@ -144,6 +151,12 @@
     // a home address without the switch is not refused yet: it may have a secure one
     if (!checked.ok && !plainHomeAddress(address)) {
       invalid = checked.problem;
+      void pointTo(() => serverField);
+      return;
+    }
+    if (mode === "key" && !token.trim()) {
+      noKey = true;
+      void pointTo(() => keyField);
       return;
     }
     invalid = "";
@@ -188,6 +201,15 @@
   }
 </script>
 
+{#snippet plainServer()}
+  <PlainServer
+    bind:checked={allowLocalhost}
+    bind:open={plainOpen}
+    disabled={working}
+    needed={blocked || invalid.includes("without HTTPS")}
+  />
+{/snippet}
+
 <form class="sheet-form" onsubmit={submit} novalidate>
   <div class="sheet-body">
     {#if mode === "switch"}
@@ -214,7 +236,9 @@
         role={shown.tone === "info" ? "status" : "alert"}
       >
         <Icon
-          name={shown.tone === "info" ? "informationOutline" : "alertCircleOutline"}
+          name={shown.tone === "info"
+            ? "informationOutline"
+            : "alertCircleOutline"}
           size={18}
         />
         <span><strong>{shown.title}</strong>{shown.body(problemHost)}</span>
@@ -258,13 +282,16 @@
         {:else}
           <span
             ><strong>The secure address didn’t answer</strong><span
-              >Your server has one, but it couldn’t be reached from this computer. Some routers
-            block it.
-            <a href={SECURE_ADDRESS_GUIDE} target="_blank" rel="noopener noreferrer"
-              >How to fix this<span class="visually-hidden">
-                (opens a new tab)</span
-              ></a
-            >, or turn on “Allow a local server without HTTPS” below.</span
+              >Your server has one, but it couldn’t be reached from this
+              computer. Some routers block it.
+              <a
+                href={SECURE_ADDRESS_GUIDE}
+                target="_blank"
+                rel="noopener noreferrer"
+                >How to fix this<span class="visually-hidden">
+                  (opens a new tab)</span
+                ></a
+              >, or turn on “Allow a local server without HTTPS” below.</span
             ></span
           >
         {/if}
@@ -275,7 +302,7 @@
         Finish signing in in the window that opened. You can close this one.
       </p>
     {/if}
-    <div class="field">
+    <div class="field" bind:this={serverField}>
       <label for="server">Server address</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input
@@ -301,9 +328,10 @@
         >
       {/if}
     </div>
+    {#if blocked}{@render plainServer()}{/if}
     {#if mode !== "key" && choices.length > 0}
       <div class="field">
-        <span class="label" id="recent-label">Recently used</span>
+        <span class="label" id="recent-label">Recently Used</span>
         <ul class="recent" aria-labelledby="recent-label">
           {#each choices as item (item.origin)}
             {@const when = lastUsed(item)}
@@ -318,7 +346,7 @@
                 <span>
                   <strong>{hostOf(item.origin)}</strong>
                   {#if item.account || when}<small
-                      >{[item.account, when].filter(Boolean).join(" · ")}</small
+                      >{[item.account, when].filter(Boolean).join(", ")}</small
                     >{/if}
                 </span>
                 {#if typedHost === hostOf(item.origin)}<Icon
@@ -332,51 +360,62 @@
       </div>
     {/if}
     {#if mode === "key"}
-      <div class="field">
+      <div class="field" bind:this={keyField}>
         <label for="capture-key">Key from Frameleaf</label>
         <input
           id="capture-key"
           type="password"
           required
           bind:value={token}
+          oninput={() => (noKey = false)}
+          aria-invalid={noKey ? true : undefined}
           placeholder="Paste the key"
           autocomplete="off"
           spellcheck="false"
           disabled={working}
           aria-describedby="key-help"
         />
+        {#if noKey}<small class="error" role="alert">Paste the key first.</small
+          >{/if}
         <small class="hint" id="key-help"
           >Make one in Frameleaf: Settings › API keys › New key › For a browser
-          that can’t sign in.{#if keysLink}
-            <a href={keysLink} target="_blank" rel="noopener noreferrer"
-              >Open<span class="visually-hidden"> API keys (opens a new tab)</span
+          that can’t sign in.{#if keysLink}{" "}<a
+              href={keysLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              >Open<span class="visually-hidden">
+                API keys (opens a new tab)</span
               ></a
             >{/if}</small
         >
       </div>
     {/if}
-    <LocalSwitch bind:checked={allowLocalhost} disabled={working} />
     <Promises />
+    {#if !blocked}{@render plainServer()}{/if}
     {#if mode !== "key"}
       <p class="hint">
-        You sign in on your server’s own page. Your password never goes into
-        the extension.
+        You sign in on your server’s own page. Your password never goes into the
+        extension.
       </p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>
   <footer class="sheet-foot">
     {#if onBack}
-      <button type="button" class="foot-back" disabled={working} onclick={onBack}
-        ><Icon name="arrowLeft" size={16} />Back</button
+      <button
+        type="button"
+        class="foot-back"
+        disabled={working}
+        onclick={onBack}><Icon name="arrowLeft" size={16} />Back</button
       >
     {/if}
     {#if mode === "key"}
-      <button
-        class="primary"
-        type="submit"
-        disabled={working || !address.trim() || !token.trim()}
-        >{working ? "Connecting…" : secureFor?.origin ? "Continue" : "Connect"}</button
+      <button class="primary" type="submit" disabled={working}
+        >{working
+          ? "Connecting…"
+          : secureFor?.origin
+            ? "Continue"
+            : "Connect"}</button
       >
     {:else if shown?.key}
       <button type="submit" disabled={working}>Try again</button>

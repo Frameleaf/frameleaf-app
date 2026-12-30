@@ -2075,6 +2075,8 @@ export type UserPreferences = {
     used: (typeof LOOK_WORKSPACES)[number][];
     /** Null until the account arranges that view. */
     layouts: Record<(typeof LOOK_VIEWS)[number], LookLayout | null>;
+    /** Whether this account knows about Frameleaf 2.0: it chose a look, or it was created with 2.0 as the default. */
+    noteSeen: boolean;
   };
   topNav: {
     boards: boolean;

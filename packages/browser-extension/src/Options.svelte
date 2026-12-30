@@ -80,7 +80,10 @@
 </script>
 
 <main class="sheet options-sheet">
-  <Header origin={connected ? connection?.binding.origin : null} />
+  <Header
+    origin={connected ? connection?.binding.origin : null}
+    name={connection?.binding.userName}
+  />
   {#if loading}
     <div class="sheet-body"><p class="hint">Checking your connection…</p></div>
   {:else if view === "key"}

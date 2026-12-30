@@ -22,6 +22,12 @@ import { handleError } from '$lib/utils/handle-error';
  */
 export const LOOK_KEY = 'frameleaf-look';
 
+/**
+ * How the copy names the classic look. Before 2.0 became the default every browser held `classic`, chosen or not,
+ * so that word says nothing; app.html reads this one too.
+ */
+export const CLASSIC_COPY = 'original';
+
 /** Everything only 2.0 draws, loaded when it is on, so the classic look never downloads it. */
 type Look2Shell = typeof import('$lib/frameleaf/look2-shell');
 
@@ -32,11 +38,11 @@ const readCopy = (): LookChoice => {
   try {
     saved = browser ? localStorage.getItem(LOOK_KEY) : null;
   } catch {
-    // Storage blocked: the classic look until the account answers.
+    // Storage blocked: 2.0 until the account answers.
   }
   const [design, view] = (saved ?? '').split(' ', 2);
   return {
-    design: design === 'v2' ? LookDesign.V2 : LookDesign.Classic,
+    design: design === CLASSIC_COPY ? LookDesign.Classic : LookDesign.V2,
     view: view === 'advanced' ? LookView.Advanced : LookView.Everyday,
   };
 };
@@ -77,6 +83,39 @@ export class LookStore {
 
   get isAdvanced(): boolean {
     return this.isV2 && this.view === LookView.Advanced;
+  }
+
+  /** An account from before 2.0 became the default is told once. Choosing a look, in the note or elsewhere, is the answer. */
+  get noteDue(): boolean {
+    return this.#account() && this.isV2 && !this.#unsaved.design && authManager.preferences.look?.noteSeen === false;
+  }
+
+  /**
+   * The note was closed without an answer. Another tab or device may have answered meanwhile, so read the account
+   * again and mark the note as seen only when it is still due and nothing changed since. When either fails the
+   * note comes once more.
+   */
+  async dismissNote() {
+    const isCurrentSession = authManager.captureSession();
+    if (!(await authManager.refreshPreferences()) || !this.noteDue) {
+      return;
+    }
+    try {
+      const preferences = await updateMyPreferences({
+        userPreferencesUpdateDto: {
+          look: { design: LookDesign.V2 },
+          expectedRevision: authManager.preferences.revision,
+        },
+      });
+      if (isCurrentSession()) {
+        authManager.setPreferences(preferences);
+      }
+    } catch {
+      // Most likely a choice made elsewhere in between: show that one.
+      if (isCurrentSession()) {
+        await authManager.refreshPreferences();
+      }
+    }
   }
 
   /** The workspaces this account has opened; they join the Everyday menu. */
@@ -131,7 +170,7 @@ export class LookStore {
       delete target.dataset.view;
     }
     try {
-      localStorage.setItem(LOOK_KEY, `${design} ${view}`);
+      localStorage.setItem(LOOK_KEY, `${design === LookDesign.V2 ? design : CLASSIC_COPY} ${view}`);
     } catch {
       // Storage blocked: the account still remembers.
     }

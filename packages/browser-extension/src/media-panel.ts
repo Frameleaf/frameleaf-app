@@ -126,6 +126,7 @@ export interface PageChoice {
   title: string;
   hint: string;
 }
+const titled = (word: string) => word[0].toUpperCase() + word.slice(1);
 /**
  * What the second half of the Page tab is on this page, from its address alone. A page that is not
  * one creator's and not one post (a site's home page, any other site) lists its media instead.
@@ -138,7 +139,7 @@ export function pageChoice(url: string | null | undefined): PageChoice {
       platform: 'other',
       what: 'page',
       icon: 'download',
-      title: 'Download its media',
+      title: 'Download Its Media',
       hint: 'Video, pictures and sound',
     };
   return read.action === 'follow'
@@ -147,7 +148,7 @@ export function pageChoice(url: string | null | undefined): PageChoice {
         platform: read.platform,
         what: read.what,
         icon: 'rss',
-        title: `Follow this ${read.what}`,
+        title: `Follow This ${titled(read.what)}`,
         hint: `Save what they post on ${MEDIA_PLATFORMS[read.platform].name}`,
       }
     : {
@@ -155,7 +156,7 @@ export function pageChoice(url: string | null | undefined): PageChoice {
         platform: read.platform,
         what: read.what,
         icon: 'download',
-        title: `Download this ${read.what}`,
+        title: `Download This ${titled(read.what)}`,
         hint: 'Just this, with its title and tags',
       };
 }

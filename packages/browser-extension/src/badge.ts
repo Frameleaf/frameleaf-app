@@ -3,8 +3,8 @@ import { listMediaReceipts, mediaReceiptPending } from './media-queue';
 import { listCaptures } from './queue';
 
 const TITLE = 'Save to Frameleaf';
-const BLUE = '#2563eb';
-const AMBER = '#d97706';
+const GREEN = '#23714f';
+const AMBER = '#9a5b00';
 
 /** FL-1729: the toolbar badge. Nothing shows while nothing waits; an item that needs you wins. */
 export function badgeFor(waiting: number, attention: number) {
@@ -17,10 +17,10 @@ export function badgeFor(waiting: number, attention: number) {
   if (waiting > 0)
     return {
       text: waiting > 99 ? '99+' : String(waiting),
-      color: BLUE,
+      color: GREEN,
       title: `${TITLE} · ${waiting} waiting for your server`,
     };
-  return { text: '', color: BLUE, title: TITLE };
+  return { text: '', color: GREEN, title: TITLE };
 }
 
 /** Counts what this server and account still has waiting, from the save and media queues. */
