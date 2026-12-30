@@ -167,11 +167,15 @@ describe('IntegrityReportSection (FL-81)', () => {
 
     // Own file has Download, Remove from list, and Delete file
     expect(screen.getByRole('link', { name: 'Download /photos/library/taylor/DSC_1180.NEF.xmp' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete file /photos/library/taylor/DSC_1180.NEF.xmp' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Delete file /photos/library/taylor/DSC_1180.NEF.xmp' }),
+    ).toBeInTheDocument();
 
     // Another account's file has a lock in place of Download and Delete, while keeping Remove from list
     expect(screen.queryByRole('link', { name: 'Download /photos/upload/mia/IMG_9002.jpg' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete file /photos/upload/mia/IMG_9002.jpg' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Remove from list /photos/upload/mia/IMG_9002.jpg' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Remove from list /photos/upload/mia/IMG_9002.jpg' }),
+    ).toBeInTheDocument();
   });
 });
