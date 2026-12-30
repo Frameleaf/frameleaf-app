@@ -118,7 +118,7 @@ describe('People and Pets in Frameleaf 2.0', () => {
     expect(pageFinder.current).toBeUndefined();
   });
 
-  it('has Edit categories on the page and New pet under the pets in Advanced (FL-2499)', async () => {
+  it('has Edit categories on the page in Advanced, and New pet under the pets (FL-2499)', async () => {
     view.isAdvanced = true;
     turnTo('/people?show=pets');
     const page = tools([person('Ada')]);

@@ -981,13 +981,11 @@
       {/if}
 
       {#if show === 'pets' && !search.trim()}
-        {#if !everyday}
-          <div class="fl2-pp-new">
-            <Button onclick={() => pets.ask({ type: 'create' })}>
-              <Icon icon={mdiPlus} size="18" aria-hidden={true} />{$t('frameleaf_pets_create')}
-            </Button>
-          </div>
-        {/if}
+        <div class="fl2-pp-new">
+          <Button onclick={() => pets.ask({ type: 'create' })}>
+            <Icon icon={mdiPlus} size="18" aria-hidden={true} />{$t('frameleaf_pets_create')}
+          </Button>
+        </div>
         <div class="fl2-pp-recognition">
           {#if pets.recognition}
             <PetRecognitionPanel

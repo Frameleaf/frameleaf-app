@@ -993,9 +993,6 @@
   padding: 0 0 calc(var(--fl-space-16) + var(--fl-space-3));
 }
 :root:has(.fl2-person-cover) .fl2-cover {
-  img {
-    object-position: 50% 38%;
-  }
   &::after {
     background:
       linear-gradient(to right, color-mix(in srgb, var(--fl-canvas) 92%, transparent) 150px, transparent 420px),
