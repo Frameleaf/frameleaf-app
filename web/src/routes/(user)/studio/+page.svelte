@@ -136,6 +136,7 @@
     StudioDeliveryDestination,
     StudioDeliveryShape,
     StudioExportShape,
+    LookWorkspace,
     getStudioCutout,
     getStudioCutoutSubjects,
     getMediaOperation,
@@ -1836,6 +1837,14 @@
       handleError(error, $t('frameleaf_studio_save_failed'));
     }
   };
+
+  // An open project has no top bar in 2.0, and that is what notes the other pages (TopBar): without this, somebody
+  // who came straight from Make a Movie would not find Studio in it.
+  $effect(() => {
+    if (look.isV2) {
+      untrack(() => look.noteUsed(LookWorkspace.Studio));
+    }
+  });
 
   onMount(() => {
     online = globalThis.navigator?.onLine;
