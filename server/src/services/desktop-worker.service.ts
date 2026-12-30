@@ -57,6 +57,8 @@ import {
   type DesktopMemoryBudget,
   type DesktopSleepState,
   computeDesktopMemoryBudget,
+  desktopDurationMsToPerHour,
+  mergeDesktopWorkloadRates,
   stripDesktopV3ConfigEnvelope,
 } from 'src/utils/desktop-gpu-policy.js';
 import { type DesktopV3ModelProfile, loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
@@ -100,6 +102,10 @@ const LEASE_LOST = new Set([
 export class DesktopWorkerService {
   private logger = LoggingRepository.create(DesktopWorkerService.name);
   private wakeListeners = new Set<(deviceId: string) => Promise<void> | void>();
+  private observedRates = new Map<
+    string,
+    { lastFlushedAt: number; entries: Map<string, { emaMs: number; samples: number }> }
+  >();
 
   /** The catalogue's profiles for `modelKey`; empty when the catalogue cannot be read (isolated unit tests). */
   private catalogueProfiles(modelKey: string): readonly DesktopV3ModelProfile[] {
@@ -215,9 +221,11 @@ export class DesktopWorkerService {
     if (!this.systemMetadataRepository) return;
     const sleepState = patch.sleepState ?? patch.hardwareProfile?.sleepState ?? 'awake';
     const sleepingSince = sleepState === 'sleeping' || sleepState === 'offline' ? new Date().toISOString() : null;
+    const workloadRates = mergeDesktopWorkloadRates(patch.hardwareProfile?.workloadRates);
     const entryPatch = {
       ...(patch.protocolVersion !== undefined ? { protocolVersion: patch.protocolVersion } : {}),
       ...(patch.hardwareProfile !== undefined ? { hardwareProfile: patch.hardwareProfile } : {}),
+      ...(Object.keys(workloadRates).length > 0 ? { workloadRates } : {}),
       sleepState,
       sleepingSince,
       updatedAt: new Date().toISOString(),
@@ -284,21 +292,101 @@ export class DesktopWorkerService {
   private async attempt(
     grant: DesktopWorkerGrant,
     id: string,
-  ): Promise<{ label: string; modelKey?: string; taskId?: string }> {
+  ): Promise<{ label: string; modelKey?: string; taskId?: string; inputKind?: 'image' | 'text'; createdAt?: Date }> {
     let modelKey: string | undefined;
     let taskId: string | undefined;
+    let inputKind: 'image' | 'text' | undefined;
+    let createdAt: Date | undefined;
     try {
       if (typeof this.broker.attemptTaskInfo === 'function') {
         const info = await this.broker.attemptTaskInfo(grant, id);
         modelKey = info?.modelKey;
         taskId = info?.taskId;
+        inputKind = info?.inputKind;
+        createdAt = info?.createdAt;
       } else {
         modelKey = await this.broker.attemptModelKey(grant, id);
       }
     } catch {
       // The log line goes without the model key; the refusal itself is unchanged.
     }
-    return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey, taskId };
+    return { label: `attempt ${id}${modelKey ? `, ${modelKey}` : ''}`, modelKey, taskId, inputKind, createdAt };
+  }
+
+  private async recordObservedTaskRate(
+    deviceId: string,
+    modelKey: string,
+    inputKind: 'image' | 'text' | undefined,
+    createdAt: Date | undefined,
+  ): Promise<void> {
+    if (!createdAt || !this.systemMetadataRepository) return;
+    const elapsedMs = Date.now() - new Date(createdAt).getTime();
+    if (desktopDurationMsToPerHour(elapsedMs) === null) return;
+    if (!this.observedRates.has(deviceId) && this.observedRates.size >= 256) {
+      const oldest = this.observedRates.keys().next().value;
+      if (oldest !== undefined) this.observedRates.delete(oldest);
+    }
+    let state = this.observedRates.get(deviceId);
+    if (!state) {
+      state = { lastFlushedAt: 0, entries: new Map() };
+      this.observedRates.set(deviceId, state);
+    }
+    const workload = modelKey.split(':', 1)[0];
+    const skipAggregate = workload === 'clip' && inputKind === 'text';
+    const keys = skipAggregate || !workload || workload === modelKey ? [modelKey] : [modelKey, workload];
+    let hasNewKey = false;
+    for (const key of keys) {
+      const prev = state.entries.get(key);
+      if (!prev) {
+        if (state.entries.size >= 64) continue;
+        state.entries.set(key, { emaMs: elapsedMs, samples: 1 });
+        hasNewKey = true;
+      } else {
+        const samples = prev.samples + 1;
+        const alpha = Math.max(0.25, 1 / samples);
+        prev.emaMs = alpha * elapsedMs + (1 - alpha) * prev.emaMs;
+        prev.samples = samples;
+      }
+    }
+    const now = Date.now();
+    if (!hasNewKey && now - state.lastFlushedAt < 30_000) return;
+    state.lastFlushedAt = now;
+    const observedWorkloadRates: Record<string, number> = {};
+    for (const [key, entry] of state.entries) {
+      const rate = desktopDurationMsToPerHour(entry.emaMs);
+      if (rate !== null) observedWorkloadRates[key] = rate;
+    }
+    if (Object.keys(observedWorkloadRates).length === 0) return;
+    try {
+      const patch = { observedWorkloadRates, updatedAt: new Date().toISOString() };
+      if (typeof this.systemMetadataRepository.mergeEntry === 'function') {
+        const merged = await this.systemMetadataRepository
+          .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, patch)
+          .catch(() => false);
+        if (merged) return;
+      }
+      if (!this.systemMetadataRepository.setEntry) return;
+      const existing =
+        typeof this.systemMetadataRepository.get === 'function'
+          ? ((
+              (await this.systemMetadataRepository
+                .get(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)
+                .catch(() => null)) as { devices?: Record<string, Record<string, unknown>> } | null
+            )?.devices?.[deviceId] ?? {})
+          : {};
+      await this.systemMetadataRepository.setEntry(
+        DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        deviceId,
+        {
+          ...existing,
+          observedWorkloadRates: mergeDesktopWorkloadRates(existing.observedWorkloadRates, observedWorkloadRates),
+          updatedAt: new Date().toISOString(),
+        },
+      );
+    } catch {
+      // Best-effort throughput tracking; never interfere with task completion.
+    }
   }
 
   registerReady(
@@ -815,7 +903,7 @@ export class DesktopWorkerService {
   ): Promise<DesktopWorkerAckDto> {
     return this.logged('result', authorization, proof, `result:${id}`, payload, async (grant, note) => {
       const request = parse(DesktopResultSchema, payload, 12 * 1024 * 1024);
-      const { label, modelKey, taskId } = await this.attempt(grant, id);
+      const { label, modelKey, taskId, inputKind, createdAt } = await this.attempt(grant, id);
       note(label);
       const workload = modelKey?.split(':', 1)[0];
       const isLegacyWorkload = workload !== undefined && ['clip', 'ocr', 'face', 'description'].includes(workload);
@@ -851,7 +939,10 @@ export class DesktopWorkerService {
         throw error;
       }
       if (!accepted) logDesktopNotAccepted(this.logger, 'result', `device ${grant.deviceId}, ${label}`);
-      else if (modelKey) await this.broker.clearFailures(grant, modelKey);
+      else if (modelKey) {
+        await this.broker.clearFailures(grant, modelKey);
+        await this.recordObservedTaskRate(grant.deviceId, modelKey, inputKind, createdAt);
+      }
       return { accepted };
     });
   }

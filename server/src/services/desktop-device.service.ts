@@ -26,6 +26,7 @@ import {
   DESKTOP_V3_WORKLOAD_KEYS,
   DesktopAffinityConfigSchema,
   DesktopCategorySwitchesSchema,
+  mergeDesktopWorkloadRates,
 } from 'src/utils/desktop-gpu-policy.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
 
@@ -108,6 +109,7 @@ export class DesktopDeviceService {
     );
     if (!row) throw new ConflictException('desktop_identity_revoked_or_changed');
     if ((dto.hardwareProfile || dto.protocolVersion > 1) && this.systemMetadataRepository?.setEntry) {
+      const workloadRates = mergeDesktopWorkloadRates(dto.hardwareProfile?.workloadRates);
       await this.systemMetadataRepository.setEntry(
         DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
         'devices',
@@ -118,6 +120,7 @@ export class DesktopDeviceService {
           sleepingSince: null,
           updatedAt: new Date().toISOString(),
           ...(dto.hardwareProfile ? { hardwareProfile: dto.hardwareProfile } : {}),
+          ...(Object.keys(workloadRates).length > 0 ? { workloadRates } : {}),
         },
       );
     }

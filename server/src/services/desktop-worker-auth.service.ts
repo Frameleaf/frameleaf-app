@@ -17,7 +17,11 @@ import { DesktopWorkerGrant, DesktopWorkerRepository } from 'src/repositories/de
 import { JobRepository } from 'src/repositories/job.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
-import { DESKTOP_TELEMETRY_METADATA_KEY, type DesktopHardwareProfile } from 'src/utils/desktop-gpu-policy.js';
+import {
+  DESKTOP_TELEMETRY_METADATA_KEY,
+  type DesktopHardwareProfile,
+  mergeDesktopWorkloadRates,
+} from 'src/utils/desktop-gpu-policy.js';
 import { logDesktopRefusals } from 'src/utils/desktop-refusal-log.js';
 import { stableServerId } from 'src/utils/frameleaf-server-identity.js';
 
@@ -221,9 +225,11 @@ export class DesktopWorkerAuthService {
   ): Promise<void> {
     const sleepState = sleepStateOverride ?? hardwareProfile?.sleepState ?? 'awake';
     const sleepingSince = sleepState === 'sleeping' || sleepState === 'offline' ? new Date().toISOString() : null;
+    const workloadRates = mergeDesktopWorkloadRates(hardwareProfile?.workloadRates);
     const patch = {
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
       ...(hardwareProfile ? { hardwareProfile } : {}),
+      ...(Object.keys(workloadRates).length > 0 ? { workloadRates } : {}),
       sleepState,
       sleepingSince,
       updatedAt: new Date().toISOString(),

@@ -160,6 +160,10 @@ const WorkerDesktopHelperSchema = z
     proGpuPack: DesktopProGpuPackStatusSchema.nullable().optional(),
     linkedRenderWorkerId: z.string().nullable().optional(),
     protocolVersion: z.number().int().optional(),
+    workloadRates: z
+      .record(z.string(), z.number().meta({ format: 'double' }))
+      .optional()
+      .describe('Measured throughput in items per hour by workload or model key'),
   })
   .meta({ id: 'WorkerDesktopHelperDto' });
 

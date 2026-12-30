@@ -804,4 +804,104 @@ describe(HardwareCheckService.name, () => {
     expect(fleet.get('integrated')).toMatchObject({ usableMemoryBytes: 24 * gib, totalMemoryBytes: 32 * gib });
     expect(fleet.get('unknown')).toMatchObject({ usableMemoryBytes: null, totalMemoryBytes: null, memoryBudgets: [] });
   });
+
+  it('FL-2380: returns server processor name and memory, runs warm check embedding, and populates desktopFleet perHour', async () => {
+    const gib = 1024 ** 3;
+    mocks.hardwareProbe.readServer.mockResolvedValue({
+      nvidia: null,
+      nvidiaError: null,
+      nvidiaRequested: false,
+      nvidiaDevice: false,
+      renderNodes: [],
+      encoders: ['libx264'],
+      test: { encoder: 'libx264', gpu: false, speed: 1.1, error: null },
+      host: { kernel: '6.8.0-45-generic', gpus: [], dxg: false, groups: [0], root: true },
+      cpuModel: 'Intel Celeron J4125',
+      memoryBytes: 8 * gib,
+    });
+    vi.spyOn(
+      sut as unknown as { selectRoutedMlDestination: () => Promise<MlSelection> },
+      'selectRoutedMlDestination',
+    ).mockResolvedValue(mlSelectionStub(MlWorkload.Clip));
+    mocks.mlDestination.getDesktopHelpers.mockResolvedValue([
+      {
+        id: 'desk-measured',
+        name: 'Studio Mac',
+        platform: 'macos',
+        architecture: 'arm64',
+        ready: true,
+        sleeping: false,
+        sleepState: 'awake',
+        lastSeenAt: new Date('2026-12-30T10:00:00.000Z'),
+        ownerName: 'Taylor',
+        household: true,
+        withdrawn: [],
+        qualifiedWorkloads: ['clip', 'face', 'ocr'],
+        workloadRates: { clip: 12_000, face: 9000 },
+        hardwareProfile: {
+          schemaVersion: 1,
+          platform: 'macos',
+          architecture: 'aarch64',
+          cpuModel: 'Apple M3 Max',
+          cpuCores: 14,
+          systemMemoryBytes: 64 * gib,
+          unifiedMemoryBytes: 48 * gib,
+          gpus: [
+            {
+              vendor: 'apple',
+              name: 'Apple M3 Max',
+              vramBytes: null,
+              integrated: true,
+              driverVersion: null,
+              backend: 'metal',
+            },
+          ],
+          installedEngines: ['CoreMLExecutionProvider'],
+          proGpuPack: { available: true, installed: false, backend: null, version: null, error: null },
+          hardwareEncoders: ['h264_videotoolbox'],
+          workloadRates: { clip: 15_000, ocr: 8000 },
+          reportedAt: '2026-12-30T10:00:00.000Z',
+        },
+      } as never,
+    ]);
+
+    const result = await sut.runCheck();
+
+    // Standard hardware check runs 1 warmup + 1 timed warm embedding so cold load does not skew estimates.
+    expect(mocks.machineLearning.encodeText).toHaveBeenCalledTimes(2);
+    expect(result.server).toMatchObject({
+      cpuModel: 'Intel Celeron J4125',
+      memoryBytes: 8 * gib,
+    });
+    expect(result.desktopFleet).toEqual([
+      expect.objectContaining({
+        deviceId: 'desk-measured',
+        // hardwareProfile.workloadRates overrides older stored workloadRates for clip, while keeping face.
+        workloadRates: { clip: 15_000, face: 9000, ocr: 8000 },
+        qualifiedWorkloads: [
+          { workload: 'clip', modelName: null, provider: 'metal', perHour: 15_000 },
+          { workload: 'face', modelName: null, provider: 'metal', perHour: 9000 },
+          { workload: 'ocr', modelName: null, provider: 'metal', perHour: 8000 },
+        ],
+      }),
+    ]);
+
+    // A cached check from an older version without cpuModel/memoryBytes backfills them without re-running ffmpeg.
+    stored = {
+      ...result,
+      server: { ...result.server, cpuModel: undefined, memoryBytes: undefined },
+      benchmarkScope: 'old-scope',
+    };
+    mocks.hardwareProbe.readServer.mockClear();
+    mocks.hardwareProbe.readHostCpuAndMemory.mockResolvedValue({
+      cpuModel: 'Intel Celeron J4125',
+      memoryBytes: 8 * gib,
+    });
+    const backfilled = await sut.getCheck();
+    expect(mocks.hardwareProbe.readServer).not.toHaveBeenCalled();
+    expect(backfilled.server).toMatchObject({
+      cpuModel: 'Intel Celeron J4125',
+      memoryBytes: 8 * gib,
+    });
+  });
 });

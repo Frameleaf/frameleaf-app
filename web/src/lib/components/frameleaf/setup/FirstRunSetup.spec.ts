@@ -609,5 +609,147 @@ describe('FirstRunSetup (FL-176)', () => {
       await waitFor(() => expect(screen.queryByRole('radio', { name: /Your computer/ })).toBeNull());
       expect(screen.getByRole('radio', { name: /On this server/ })).toBeChecked();
     });
+
+    it('shows server CPU and memory with a measured rate, and labels Desktop as a rough guide until signed in (FL-2380)', async () => {
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [] } as never);
+      sdkMock.getHardwareCheck.mockResolvedValue({
+        checkedAt: '2026-12-30T10:00:00.000Z',
+        mlImage: 'cpu',
+        issues: [],
+        findings: [],
+        workers: [],
+        benchmark: null,
+        server: {
+          reachable: true,
+          vendor: null,
+          model: null,
+          vramGb: null,
+          integrated: null,
+          driver: null,
+          cpuModel: 'Intel Celeron J4125',
+          memoryBytes: 8 * 1024 ** 3,
+          backend: 'CPU',
+          test: null,
+          gpu: { present: false, visible: false, usable: false },
+        },
+        ml: {
+          reachable: true,
+          vendor: null,
+          model: null,
+          vramGb: null,
+          integrated: null,
+          driver: null,
+          backend: 'CPU',
+          test: { kind: 'embedding', ok: true, gpu: false, value: 1500, error: null },
+          gpu: { present: false, visible: false, usable: false },
+        },
+      } as never);
+
+      render(FirstRunSetup, { initial: onStep('new', 'desktop'), authenticated: true });
+      const compare = screen.getByRole('group', { name: 'The first scan of every 10,000 photos' });
+      // Server card: 1500ms warm test -> 600/h balanced -> 960/h light -> ~10 h for 10,000 photos
+      expect(await within(compare).findByText('Intel Celeron J4125 · 8 GB')).toBeInTheDocument();
+      expect(within(compare).getByText('Measured on this server')).toBeInTheDocument();
+      expect(within(compare).getByText('About 10 h')).toBeInTheDocument();
+      // Desktop card: before any Desktop signs in, shows typical estimate labeled as rough guide
+      expect(within(compare).getByText('Rough guide')).toBeInTheDocument();
+      expect(within(compare).getByText('About 4 h')).toBeInTheDocument();
+    });
+
+    it('uses measured Desktop workload rates on the Desktop comparison card and Processing step (FL-2380)', async () => {
+      const measuredStudio = {
+        ...studio,
+        workloadRates: { clip: 36_000, face: 36_000, ocr: 36_000 },
+      };
+      sdkMock.getWorkerInventory.mockResolvedValue({ desktopHelpers: [measuredStudio] } as never);
+      sdkMock.getHardwareCheck.mockResolvedValue({
+        checkedAt: '2026-12-30T10:00:00.000Z',
+        mlImage: 'cpu',
+        issues: [],
+        findings: [],
+        workers: [],
+        benchmark: null,
+        server: {
+          reachable: true,
+          vendor: null,
+          model: null,
+          vramGb: null,
+          integrated: null,
+          driver: null,
+          cpuModel: 'Intel Celeron J4125',
+          memoryBytes: 8 * 1024 ** 3,
+          backend: 'CPU',
+          test: null,
+          gpu: { present: false, visible: false, usable: false },
+        },
+        ml: {
+          reachable: true,
+          vendor: null,
+          model: null,
+          vramGb: null,
+          integrated: null,
+          driver: null,
+          backend: 'CPU',
+          test: null,
+          gpu: { present: false, visible: false, usable: false },
+        },
+      } as never);
+      sdkMock.getFrameleafSetupLibrary.mockResolvedValue({
+        items: 60_000,
+        people: 12,
+        albums: 20,
+        bytes: 1e11,
+      } as never);
+      sdkMock.getSummary.mockResolvedValue({
+        queues: { missing: 0, damagedConfirmed: 0, damagedSuspected: 0 },
+      } as never);
+      sdkMock.searchUsersAdmin.mockResolvedValue([] as never);
+      sdkMock.getFrameleafSetupStorage.mockResolvedValue({
+        path: '/library',
+        writable: true,
+        freeBytes: 65_000_000_000,
+        totalBytes: 270_553_174_016,
+      } as never);
+      sdkMock.getConfig.mockResolvedValue({
+        storageTemplate: { enabled: false, template: '{{y}}/{{filename}}' },
+        machineLearning: {
+          clip: { enabled: true, modelName: 'ViT-B-16-SigLIP-384__webli' },
+          facialRecognition: { enabled: true, modelName: 'buffalo_l' },
+        },
+        backup: { database: { enabled: true } },
+        newVersionCheck: { enabled: true },
+        map: { enabled: true },
+      } as never);
+
+      const { unmount } = render(FirstRunSetup, {
+        initial: onStep('existing', 'desktop', connected),
+        authenticated: true,
+      });
+      const compare = await screen.findByRole('group', { name: 'The first scan of your 60,000 items' });
+      // Desktop combined balanced rate = 12,000/h -> 6,000/h at best -> 10 h for 60,000 items
+      expect(await within(compare).findByText('Measured on Studio Mac')).toBeInTheDocument();
+      expect(within(compare).getByText('About 10 h')).toBeInTheDocument();
+      expect(within(compare).getByText('Studio Mac · Apple M3 Max')).toBeInTheDocument();
+      // Server had no embedding test -> clearly labeled rough guide
+      expect(within(compare).getByText('Rough guide')).toBeInTheDocument();
+      unmount();
+
+      // Processing step: shows Processor and memory, measured Desktop hours (5 h at balanced), and rough guide for server
+      render(FirstRunSetup, {
+        initial: onStep('existing', 'processing', connected),
+        authenticated: true,
+      });
+      expect(await screen.findByText('Processor and memory')).toBeInTheDocument();
+      expect(screen.getByText('Intel Celeron J4125 · 8 GB')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Re-indexing 60,000 items takes about 5 h on Studio Mac. Your library stays usable the whole time.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("About 5 h. Studio Mac's GPU does the work. Nothing leaves your network."),
+      ).toBeInTheDocument();
+      expect(screen.getByText('About 50 h (rough guide). Free, and nothing leaves your network.')).toBeInTheDocument();
+    });
   });
 });

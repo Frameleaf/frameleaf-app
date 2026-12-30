@@ -26,6 +26,7 @@
   import { desktopFleetFromHardware, hardwareConsequences, workerFromHardware } from '$lib/frameleaf/cloud-ml';
   import { formatDateTime } from '$lib/frameleaf/date-format';
   import { applyDescriptionHardwarePreset } from '$lib/frameleaf/enrichment-tasks';
+  import { memoryGbFromBytes } from '$lib/frameleaf/first-run-setup';
   import { LOCAL_DESCRIPTION_MODELS } from '$lib/frameleaf/local-models';
   import {
     composeFixes,
@@ -520,29 +521,69 @@
       ? $t('frameleaf_hardware_test_embedding_failed', { values: { error: test.error ?? '' } })
       : $t('frameleaf_hardware_test_embedding', { values: { where, ms: test.value } });
   };
-  const grid = (result: HardwareContainerCheckDto): Fact[] => [
-    { label: $t('frameleaf_gpucheck_fact_maker'), value: result.vendor ?? $t('frameleaf_gpucheck_fact_none') },
-    { label: $t('frameleaf_gpucheck_fact_model'), value: result.model ?? '—' },
-    {
-      label: $t('frameleaf_gpucheck_fact_memory'),
-      value: result.vramGb ? $t('frameleaf_hardware_memory_value', { values: { gb: result.vramGb } }) : '—',
-      detail: $t('frameleaf_gpucheck_fact_memory_detail'),
-    },
-    { label: $t('frameleaf_gpucheck_fact_driver'), value: result.driver ?? '—' },
-    {
-      label: $t('frameleaf_gpucheck_fact_through'),
-      value: $t(BACKEND_KEY[result.backend]),
-      detail: $t('frameleaf_gpucheck_fact_through_detail'),
-    },
-    { label: $t('frameleaf_gpucheck_fact_present'), value: yesNo(result.gpu?.present) },
-    {
-      label: $t('frameleaf_gpucheck_fact_visible'),
-      value: yesNo(result.gpu?.visible),
-      detail: $t('frameleaf_gpucheck_fact_visible_detail'),
-    },
-    { label: $t('frameleaf_gpucheck_fact_usable'), value: yesNo(result.gpu?.usable) },
-    { label: $t('frameleaf_gpucheck_fact_test'), value: testText(result) },
-  ];
+  const grid = (result: HardwareContainerCheckDto): Fact[] => {
+    const cpuModel = result.cpuModel?.trim() || '';
+    const memoryGb = memoryGbFromBytes(result.memoryBytes);
+    return [
+      ...(cpuModel ? [{ label: $t('frameleaf_gpucheck_fact_processor'), value: cpuModel }] : []),
+      ...(memoryGb
+        ? [
+            {
+              label: $t('frameleaf_gpucheck_fact_system_memory'),
+              value: $t('frameleaf_hardware_memory_value', { values: { gb: memoryGb } }),
+            },
+          ]
+        : []),
+      { label: $t('frameleaf_gpucheck_fact_maker'), value: result.vendor ?? $t('frameleaf_gpucheck_fact_none') },
+      { label: $t('frameleaf_gpucheck_fact_model'), value: result.model ?? '—' },
+      {
+        label: $t('frameleaf_gpucheck_fact_memory'),
+        value: result.vramGb ? $t('frameleaf_hardware_memory_value', { values: { gb: result.vramGb } }) : '—',
+        detail: $t('frameleaf_gpucheck_fact_memory_detail'),
+      },
+      { label: $t('frameleaf_gpucheck_fact_driver'), value: result.driver ?? '—' },
+      {
+        label: $t('frameleaf_gpucheck_fact_through'),
+        value: $t(BACKEND_KEY[result.backend]),
+        detail: $t('frameleaf_gpucheck_fact_through_detail'),
+      },
+      { label: $t('frameleaf_gpucheck_fact_present'), value: yesNo(result.gpu?.present) },
+      {
+        label: $t('frameleaf_gpucheck_fact_visible'),
+        value: yesNo(result.gpu?.visible),
+        detail: $t('frameleaf_gpucheck_fact_visible_detail'),
+      },
+      { label: $t('frameleaf_gpucheck_fact_usable'), value: yesNo(result.gpu?.usable) },
+      { label: $t('frameleaf_gpucheck_fact_test'), value: testText(result) },
+    ];
+  };
+  const desktopMeasuredRate = (
+    device: NonNullable<HardwareCheckResponseDto['desktopFleet']>[number] | undefined,
+  ): number | null => {
+    if (!device) {
+      return null;
+    }
+    const rates = new Map<string, number>();
+    for (const qualified of device.qualifiedWorkloads ?? []) {
+      if (typeof qualified.perHour === 'number' && Number.isFinite(qualified.perHour) && qualified.perHour > 0) {
+        rates.set(qualified.workload, qualified.perHour);
+      }
+    }
+    for (const [key, value] of Object.entries(device.workloadRates ?? {})) {
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        rates.set(key, value);
+      }
+    }
+    const scanStages = (['clip', 'face', 'ocr'] as const)
+      .map((stage) => rates.get(stage))
+      .filter((rate): rate is number => rate !== undefined);
+    if (scanStages.length > 0) {
+      const avgSecondsPerStage = scanStages.reduce((sum, rate) => sum + 3600 / rate, 0) / scanStages.length;
+      return Math.max(1, Math.round(3600 / (avgSecondsPerStage * 3)));
+    }
+    const first = [...rates.values()][0];
+    return first ? Math.round(first) : null;
+  };
   /** The model each kind of work can run here: an answer for whoever looks after the server. */
   const models = $derived(
     aiDown
@@ -805,6 +846,7 @@
         <ItemList>
           {#each desktopFleet as entry (entry.id)}
             {@const raw = rawDesktopFleet.find((d) => d.deviceId === entry.id)}
+            {@const measuredRate = desktopMeasuredRate(raw)}
             {@const packLabel = entry.proPack
               ? $t('frameleaf_computers_pack_pro')
               : raw?.proGpuPack?.available
@@ -831,6 +873,11 @@
                 entry.qualifiedWorkloads?.length
                   ? $t('frameleaf_gpucheck_desktop_workloads', {
                       values: { count: entry.qualifiedWorkloads.length },
+                    })
+                  : undefined,
+                measuredRate
+                  ? $t('frameleaf_gpucheck_desktop_measured_rate', {
+                      values: { perHour: formatCount(measuredRate, $locale) },
                     })
                   : undefined,
               ]

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import { access, constants, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
@@ -27,6 +27,34 @@ const firstLine = (text: string) =>
     .find(Boolean)
     ?.slice(0, 300) ?? null;
 
+const normalizeCpuModel = (raw: string | null | undefined): string | null => {
+  if (!raw) return null;
+  const cleaned = raw.replaceAll(/\s+/g, ' ').trim().slice(0, 256);
+  return cleaned || null;
+};
+
+/**
+ * Extracts a human-readable processor name from Linux `/proc/cpuinfo` text.
+ * Checks x86 `model name` first, then ARM `Model` / `Hardware`.
+ */
+export const parseCpuInfoModel = (text: string): string | null => {
+  let fallback: string | null = null;
+  for (const line of text.split('\n')) {
+    const colon = line.indexOf(':');
+    if (colon === -1) continue;
+    const key = line.slice(0, colon).trim();
+    const value = normalizeCpuModel(line.slice(colon + 1));
+    if (!value) continue;
+    if (key === 'model name' || key === 'Model') {
+      return value;
+    }
+    if (key === 'Hardware' && !fallback) {
+      fallback = value;
+    }
+  }
+  return fallback;
+};
+
 /**
  * Reads this (server) container's GPU for Hardware & GPU (FL-159): the NVIDIA card through
  * nvidia-smi, the render nodes passed in and whether they open, the encoders ffmpeg has, and a
@@ -35,12 +63,13 @@ const firstLine = (text: string) =>
 @Injectable()
 export class HardwareProbeRepository {
   async readServer(): Promise<ServerHardwareFacts> {
-    const [nvidia, renderNodes, encoders, nvidiaDevice, host] = await Promise.all([
+    const [nvidia, renderNodes, encoders, nvidiaDevice, host, hostCpuMemory] = await Promise.all([
       this.nvidiaSmi(),
       this.renderNodes(),
       this.encoders(),
       this.exists('/dev/nvidiactl'),
       this.readHost(),
+      this.readHostCpuAndMemory(),
     ]);
     const facts: ServerHardwareFacts = {
       nvidia: nvidia.gpu,
@@ -51,9 +80,45 @@ export class HardwareProbeRepository {
       encoders,
       test: null,
       host,
+      cpuModel: hostCpuMemory.cpuModel,
+      memoryBytes: hostCpuMemory.memoryBytes,
     };
     facts.test = await this.testTranscode(facts);
     return facts;
+  }
+
+  /**
+   * Reads this server's processor name and total system memory, preferring Linux `/proc/cpuinfo`
+   * with safe fallbacks to Node's `os.cpus()` and `os.totalmem()`.
+   */
+  async readHostCpuAndMemory(): Promise<{ cpuModel: string | null; memoryBytes: number | null }> {
+    const cpuModel = await this.readCpuModel();
+    const memoryBytes = this.readMemoryBytes();
+    return { cpuModel, memoryBytes };
+  }
+
+  async readCpuModel(): Promise<string | null> {
+    try {
+      const text = await readFile('/proc/cpuinfo', 'utf8');
+      const parsed = parseCpuInfoModel(text);
+      if (parsed) return parsed;
+    } catch {
+      // Non-Linux hosts or restricted procfs fall back to `os.cpus()`.
+    }
+    try {
+      return normalizeCpuModel(cpus()[0]?.model);
+    } catch {
+      return null;
+    }
+  }
+
+  readMemoryBytes(): number | null {
+    try {
+      const bytes = totalmem();
+      return Number.isFinite(bytes) && bytes > 0 ? Math.trunc(bytes) : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

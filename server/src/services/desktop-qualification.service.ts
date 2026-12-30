@@ -41,6 +41,8 @@ import {
   DesktopCategorySwitchesSchema,
   type DesktopHardwareProfile,
   DesktopHardwareProfileSchema,
+  extractQualificationPerHour,
+  mergeDesktopWorkloadRates,
 } from 'src/utils/desktop-gpu-policy.js';
 import {
   type DesktopModelProfile,
@@ -173,12 +175,14 @@ export class DesktopQualificationService {
     ) {
       return;
     }
+    const workloadRates = mergeDesktopWorkloadRates(existing?.workloadRates, hardwareProfile.workloadRates);
     const patch = {
       protocolVersion,
       sleepState,
       sleepingSince: null,
       updatedAt: new Date().toISOString(),
       hardwareProfile,
+      ...(Object.keys(workloadRates).length > 0 ? { workloadRates } : {}),
     };
     if (typeof repository.mergeEntry === 'function') {
       const merged = await repository
@@ -461,9 +465,50 @@ export class DesktopQualificationService {
         else await this.activation.activateModel(grant, qualification, profile.modelKey, current);
         // Granted again: a model that had been taken away from this computer is its own once more.
         await this.broker.clearWithdrawal(grant.deviceId, profile.modelKey);
+        await this.recordQualificationRate(grant.deviceId, profile, request.report);
         return { accepted: true };
       },
     );
+  }
+
+  private async recordQualificationRate(
+    deviceId: string,
+    profile: DesktopModelProfile,
+    report: Record<string, unknown>,
+  ): Promise<void> {
+    const perHour = extractQualificationPerHour(report);
+    if (perHour === null || !this.systemMetadataRepository) return;
+    const isClipText = profile.workload === 'clip' && profile.spec.fixtureKind === 'text';
+    const incoming: Record<string, number> = {
+      [profile.modelKey]: perHour,
+      ...(isClipText ? {} : { [profile.workload]: perHour }),
+    };
+    try {
+      const raw = (await this.systemMetadataRepository.get?.(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey)) as {
+        devices?: Record<string, Record<string, unknown> & { workloadRates?: unknown }>;
+      } | null;
+      const existing = raw?.devices?.[deviceId];
+      const workloadRates = mergeDesktopWorkloadRates(existing?.workloadRates, incoming);
+      if (Object.keys(workloadRates).length === 0) return;
+      const patch = { workloadRates, updatedAt: new Date().toISOString() };
+      if (typeof this.systemMetadataRepository.mergeEntry === 'function') {
+        const merged = await this.systemMetadataRepository
+          .mergeEntry(DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey, 'devices', deviceId, patch)
+          .catch(() => false);
+        if (merged) return;
+      }
+      await this.systemMetadataRepository.setEntry?.(
+        DESKTOP_TELEMETRY_METADATA_KEY as SystemMetadataKey,
+        'devices',
+        deviceId,
+        {
+          ...existing,
+          ...patch,
+        },
+      );
+    } catch {
+      // Best-effort throughput recording; never fail qualification on metadata errors.
+    }
   }
 
   accepted(

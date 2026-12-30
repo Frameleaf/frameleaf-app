@@ -127703,6 +127703,16 @@
                 "minimum": 0,
                 "nullable": true,
                 "type": "integer"
+              },
+              "workloadRates": {
+                "additionalProperties": {
+                  "exclusiveMinimum": true,
+                  "format": "double",
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "type": "object"
               }
             },
             "required": [
@@ -127982,6 +127992,14 @@
             "minimum": -9007199254740991,
             "nullable": true,
             "type": "integer"
+          },
+          "workloadRates": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Measured throughput in items per hour by workload or model key",
+            "type": "object"
           }
         },
         "required": [
@@ -128642,6 +128660,16 @@
                 "minimum": 0,
                 "nullable": true,
                 "type": "integer"
+              },
+              "workloadRates": {
+                "additionalProperties": {
+                  "exclusiveMinimum": true,
+                  "format": "double",
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "type": "object"
               }
             },
             "required": [
@@ -137497,6 +137525,11 @@
           "backend": {
             "$ref": "#/components/schemas/HardwareBackend"
           },
+          "cpuModel": {
+            "description": "Processor model name of this server, when reported",
+            "nullable": true,
+            "type": "string"
+          },
           "driver": {
             "description": "Driver and runtime, or what the driver reported instead",
             "nullable": true,
@@ -137509,6 +137542,13 @@
             "description": "The GPU is an integrated one sharing the computer's memory; null when not known",
             "nullable": true,
             "type": "boolean"
+          },
+          "memoryBytes": {
+            "description": "Total system memory of this server in bytes, when reported",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
           },
           "model": {
             "nullable": true,
@@ -224921,6 +224961,16 @@
                 "minimum": 0,
                 "nullable": true,
                 "type": "integer"
+              },
+              "workloadRates": {
+                "additionalProperties": {
+                  "exclusiveMinimum": true,
+                  "format": "double",
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "type": "object"
               }
             },
             "required": [
@@ -225085,6 +225135,14 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "workloadRates": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Measured throughput in items per hour by workload or model key",
+            "type": "object"
           }
         },
         "required": [

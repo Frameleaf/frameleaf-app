@@ -582,7 +582,197 @@ export type SetupDesktop = {
   id: string;
   name: string;
   lastSeenAt: string | null;
-  hardwareProfile?: { gpus?: { name: string }[] } | null;
+  hardwareProfile?: {
+    gpus?: { name: string }[];
+    cpuModel?: string | null;
+    systemMemoryBytes?: number | null;
+    unifiedMemoryBytes?: number | null;
+    workloadRates?: Record<string, number>;
+  } | null;
+  workloadRates?: Record<string, number>;
+};
+
+/** Subset of `HardwareCheckResponseDto` needed for server and Desktop first-scan estimates. */
+export type HardwareEstimateSource = {
+  server?: {
+    cpuModel?: string | null;
+    memoryBytes?: number | null;
+  } | null;
+  ml?: {
+    reachable: boolean;
+    backend: string;
+    test?: { kind: string; ok: boolean; value: number | null } | null;
+  } | null;
+  benchmark?: {
+    embeddingMs: number | null;
+  } | null;
+  desktopFleet?:
+    | readonly {
+        deviceId: string;
+        workloadRates?: Record<string, number>;
+        qualifiedWorkloads?: readonly {
+          workload: string;
+          modelName?: string | null;
+          perHour?: number | null;
+        }[];
+      }[]
+    | null;
+};
+
+export type ScanRateEstimate = {
+  /** Balanced-tier equivalent items per hour (scaled by `tier.speed` in `reindexHours`). */
+  perHour: number;
+  /** True when backed by a real timing on that hardware; false when using a rough-guide default. */
+  measured: boolean;
+};
+
+/** Whole gigabytes for hardware memory display (`1024^3`, matching the Hardware page). */
+export const memoryGbFromBytes = (bytes: number | null | undefined): number | null =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? Math.max(1, Math.round(bytes / 1024 ** 3)) : null;
+
+/** Host processor name and system memory reported by this server's hardware check. */
+export const serverHardwareFacts = (hardware: HardwareEstimateSource | null | undefined) => ({
+  cpuModel: hardware?.server?.cpuModel?.trim() || '',
+  memoryGb: memoryGbFromBytes(hardware?.server?.memoryBytes),
+});
+
+const FIRST_SCAN_WORKLOADS = ['clip', 'face', 'ocr'] as const;
+
+const tierSpeed = (tierId: ModelTier | null | undefined) => modelTiers.find((entry) => entry.id === tierId)?.speed ?? 1;
+
+const tierForFaceModel = (modelName: string | null | undefined): ModelTier | null =>
+  modelTiers.find((entry) => entry.face === modelName)?.id ?? null;
+
+const positiveRate = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+
+/**
+ * First-scan throughput for this server, normalized to the balanced tier. Prefers the full
+ * benchmark's embedding timing, then the hardware check's own warm embedding test, and falls back
+ * to a rough guide only when neither has measured the server yet.
+ */
+export const serverScanRate = (
+  hardware: HardwareEstimateSource | null | undefined,
+  currentModel?: string | null,
+): ScanRateEstimate => {
+  const gpu = !!hardware?.ml && hardware.ml.backend !== 'CPU' && hardware.ml.reachable;
+  const benchmarkMs = positiveRate(hardware?.benchmark?.embeddingMs);
+  const testMs =
+    hardware?.ml?.test?.kind === 'embedding' && hardware.ml.test.ok ? positiveRate(hardware.ml.test.value) : null;
+  const embeddingMs = benchmarkMs ?? testMs;
+  if (embeddingMs !== null) {
+    const measuredSpeed = tierSpeed(tierForModel(currentModel ?? undefined));
+    const rawPerHour = itemsPerHour(gpu, embeddingMs);
+    return { perHour: Math.max(300, Math.round(rawPerHour / measuredSpeed)), measured: true };
+  }
+  return { perHour: itemsPerHour(gpu, null), measured: false };
+};
+
+const normalizedStageRate = (
+  workload: (typeof FIRST_SCAN_WORKLOADS)[number],
+  rates: Record<string, number>,
+  qualifiedModel: string | null,
+  currentModel: string | null | undefined,
+): number | null => {
+  if (workload === 'clip') {
+    // Prefer an exact tier model measurement so we know which tier speed it represents.
+    for (const tier of modelTiers) {
+      const exact = positiveRate(rates[`clip:${tier.model}`]);
+      if (exact !== null) {
+        return exact / tier.speed;
+      }
+    }
+    const bare = positiveRate(rates.clip);
+    if (bare !== null) {
+      const speed = tierSpeed(tierForModel(qualifiedModel ?? currentModel ?? undefined));
+      return bare / speed;
+    }
+    return null;
+  }
+  if (workload === 'face') {
+    for (const tier of modelTiers) {
+      const exact = positiveRate(rates[`face:${tier.face}`]);
+      if (exact !== null) {
+        return exact / tier.speed;
+      }
+    }
+    const bare = positiveRate(rates.face);
+    if (bare !== null) {
+      const speed = tierSpeed(tierForFaceModel(qualifiedModel));
+      return bare / speed;
+    }
+    return null;
+  }
+  const bare = positiveRate(rates.ocr);
+  if (bare !== null) {
+    return bare;
+  }
+  for (const [key, value] of Object.entries(rates)) {
+    if (key.startsWith('ocr:')) {
+      const parsed = positiveRate(value);
+      if (parsed !== null) {
+        return parsed;
+      }
+    }
+  }
+  return null;
+};
+
+/**
+ * First-scan throughput for a connected Frameleaf Desktop, normalized to the balanced tier.
+ * Combines measured per-stage rates (`clip`, `face`, `ocr`) reported by the Desktop or recorded on
+ * the server. Before a Desktop has signed in — or before it reports any first-scan measurement —
+ * returns the typical rough guide (`DESKTOP_ITEMS_PER_HOUR`, `measured: false`).
+ */
+export const desktopScanRate = (
+  computer: SetupDesktop | null | undefined,
+  hardware: HardwareEstimateSource | null | undefined,
+  currentModel?: string | null,
+): ScanRateEstimate => {
+  if (!computer) {
+    return { perHour: DESKTOP_ITEMS_PER_HOUR, measured: false };
+  }
+  const fleetEntry = hardware?.desktopFleet?.find((entry) => entry.deviceId === computer.id);
+  const rates: Record<string, number> = {};
+  const qualifiedModels = new Map<string, string>();
+  const mergeRates = (source: Record<string, number> | null | undefined) => {
+    if (!source) {
+      return;
+    }
+    for (const [key, value] of Object.entries(source)) {
+      const rate = positiveRate(value);
+      if (rate !== null) {
+        rates[key] = rate;
+      }
+    }
+  };
+  for (const qualified of fleetEntry?.qualifiedWorkloads ?? []) {
+    if (qualified.modelName) {
+      qualifiedModels.set(qualified.workload, qualified.modelName);
+    }
+    const rate = positiveRate(qualified.perHour);
+    if (rate !== null) {
+      rates[qualified.workload] = rate;
+      if (qualified.modelName) {
+        rates[`${qualified.workload}:${qualified.modelName}`] = rate;
+      }
+    }
+  }
+  mergeRates(fleetEntry?.workloadRates);
+  mergeRates(computer.hardwareProfile?.workloadRates);
+  mergeRates(computer.workloadRates);
+
+  const stageRates = FIRST_SCAN_WORKLOADS.map((workload) =>
+    normalizedStageRate(workload, rates, qualifiedModels.get(workload) ?? null, currentModel),
+  ).filter((rate): rate is number => rate !== null);
+  if (stageRates.length === 0) {
+    return { perHour: DESKTOP_ITEMS_PER_HOUR, measured: false };
+  }
+  // Harmonic combination across the three first-scan stages (exact when all 3 are measured;
+  // proportional across the remaining stages when 1 or 2 are measured so far).
+  const avgSecondsPerStage = stageRates.reduce((sum, rate) => sum + 3600 / rate, 0) / stageRates.length;
+  const combinedPerHour = Math.max(100, Math.round(3600 / (avgSecondsPerStage * FIRST_SCAN_WORKLOADS.length)));
+  return { perHour: combinedPerHour, measured: true };
 };
 
 /** How recently a Desktop must have checked in to count as signed in now (the server's own window). */
@@ -606,9 +796,8 @@ export const signedInDesktop = <T extends SetupDesktop>(
 };
 
 /**
- * Typical items an hour on a computer with a GPU at the balanced tier. No Desktop has been measured
- * before one signs in (and the server records no per-Desktop rate yet, FL-2380), so the comparison
- * uses the same figure the tier step uses for a GPU.
+ * Typical items an hour on a computer with a GPU at the balanced tier, used as a rough guide before
+ * a Frameleaf Desktop has signed in and reported measured throughput.
  */
 export const DESKTOP_ITEMS_PER_HOUR = 5400;
 /** A new library has no count yet, so the first scan is quoted per this many photos. */
@@ -620,13 +809,33 @@ export const SCAN_SAMPLE_ITEMS = 10_000;
  */
 export const scanComparison = (
   flow: SetupFlow,
-  { items, serverPerHour, serverTier }: { items: number; serverPerHour: number; serverTier: ModelTier },
+  {
+    items,
+    serverPerHour,
+    serverTier,
+    serverMeasured = false,
+    desktopPerHour = DESKTOP_ITEMS_PER_HOUR,
+    desktopMeasured = false,
+    desktopTier = 'best',
+  }: {
+    items: number;
+    serverPerHour: number;
+    serverTier: ModelTier;
+    serverMeasured?: boolean;
+    desktopPerHour?: number;
+    desktopMeasured?: boolean;
+    desktopTier?: ModelTier;
+  },
 ) => {
   const count = flow === 'existing' ? items : SCAN_SAMPLE_ITEMS;
   return {
     items: count,
-    server: { tier: serverTier, hours: reindexHours(count, serverTier, serverPerHour) },
-    desktop: { tier: 'best' as ModelTier, hours: reindexHours(count, 'best', DESKTOP_ITEMS_PER_HOUR) },
+    server: { tier: serverTier, hours: reindexHours(count, serverTier, serverPerHour), measured: serverMeasured },
+    desktop: {
+      tier: desktopTier,
+      hours: reindexHours(count, desktopTier, desktopPerHour),
+      measured: desktopMeasured,
+    },
   };
 };
 

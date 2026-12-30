@@ -22,7 +22,7 @@
   /** Where Frameleaf Desktop is downloaded; shown as text for a computer other than this one. */
   const DESKTOP_DOWNLOAD = 'frameleaf.app/desktop';
 
-  type Scan = { tier: ModelTier; hours: number };
+  type Scan = { tier: ModelTier; hours: number; measured: boolean };
   type Props = {
     flow: SetupFlow;
     status: DesktopState;
@@ -32,6 +32,8 @@
     library: string;
     /** This server's graphics card, or empty when it has none. */
     serverGpu: string;
+    /** This server's processor and memory (e.g. "Intel Celeron J4125 · 8 GB"), when reported. */
+    serverSpec?: string;
     /** The address Desktop signs in to. */
     address: string;
     /** The Desktop that signed in, once one has. */
@@ -40,7 +42,18 @@
     /** "Use another computer": pass over the connected one and wait again. */
     onanother: () => void;
   };
-  const { flow, status, comparison, library, serverGpu, address, computer, onset, onanother }: Props = $props();
+  const {
+    flow,
+    status,
+    comparison,
+    library,
+    serverGpu,
+    serverSpec = '',
+    address,
+    computer,
+    onset,
+    onanother,
+  }: Props = $props();
 
   const tierLabel = (id: ModelTier) => $t(modelTiers.find((entry) => entry.id === id)!.label);
   const about = (hours: number) => {
@@ -48,6 +61,7 @@
     return $t(key, { values });
   };
   const computerGpu = $derived(computer?.hardwareProfile?.gpus?.[0]?.name ?? '');
+  const desktopHardwareLine = $derived(computer ? [computer.name, computerGpu].filter(Boolean).join(' · ') : '');
 </script>
 
 <p class="frs-lead">
@@ -59,12 +73,19 @@
       <Icon icon={mdiServerOutline} size="18" aria-hidden={true} />{$t('frameleaf_setup_desktop_server_alone')}
     </span>
     <strong>{about(comparison.server.hours)}</strong>
+    <span class="frs-compare-basis" data-measured={comparison.server.measured || undefined}>
+      {$t(
+        comparison.server.measured
+          ? 'frameleaf_setup_estimate_measured_server'
+          : 'frameleaf_setup_estimate_rough_guide',
+      )}
+    </span>
     <span>
       {$t(serverGpu ? 'frameleaf_setup_tier_models' : 'frameleaf_setup_desktop_server_models', {
         values: { tier: tierLabel(comparison.server.tier) },
       })}
     </span>
-    <small>{serverGpu || $t('frameleaf_setup_desktop_no_gpu')}</small>
+    <small>{serverGpu || serverSpec || $t('frameleaf_setup_desktop_no_gpu')}</small>
   </div>
   <div class="frs-compare-card best">
     <span class="frs-compare-who">
@@ -72,10 +93,17 @@
       <SetupRecommended />
     </span>
     <strong>{about(comparison.desktop.hours)}</strong>
+    <span class="frs-compare-basis" data-measured={comparison.desktop.measured || undefined}>
+      {comparison.desktop.measured
+        ? computer
+          ? $t('frameleaf_setup_estimate_measured_computer', { values: { name: computer.name } })
+          : $t('frameleaf_setup_estimate_measured')
+        : $t('frameleaf_setup_estimate_rough_guide')}
+    </span>
     <span>
       {$t('frameleaf_setup_desktop_computer_models', { values: { tier: tierLabel(comparison.desktop.tier) } })}
     </span>
-    <small>{$t('frameleaf_setup_desktop_same_network')}</small>
+    <small>{desktopHardwareLine || $t('frameleaf_setup_desktop_same_network')}</small>
   </div>
 </div>
 <p class="auth-note frs-compare-note">{$t('frameleaf_setup_desktop_estimate_note', { values: { library } })}</p>
@@ -155,13 +183,16 @@
         checked={status === 'skip'}
         onchange={() => onset('skip')}
         title={$t('frameleaf_setup_desktop_skip')}
-        detail={$t('frameleaf_setup_desktop_skip_body', {
-          values: {
-            time: about(comparison.server.hours),
-            library,
-            tier: tierLabel(comparison.server.tier),
+        detail={$t(
+          comparison.server.measured ? 'frameleaf_setup_desktop_skip_body' : 'frameleaf_setup_desktop_skip_body_rough',
+          {
+            values: {
+              time: about(comparison.server.hours),
+              library,
+              tier: tierLabel(comparison.server.tier),
+            },
           },
-        })}
+        )}
       />
     </div>
   </section>

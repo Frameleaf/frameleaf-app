@@ -128,6 +128,17 @@ export const DesktopHardwareProfileArchitectureSchema = z
   .enum(['aarch64', 'x86_64'])
   .meta({ id: 'DesktopHardwareProfileArchitecture' });
 
+export const DESKTOP_WORKLOAD_RATE_MAX_PER_HOUR = 1_000_000;
+export const DESKTOP_WORKLOAD_RATE_MAX_KEYS = 64;
+
+export const DesktopWorkloadRatesSchema = z
+  .record(
+    z.string().min(1).max(256),
+    z.number().meta({ format: 'double' }).finite().positive().max(DESKTOP_WORKLOAD_RATE_MAX_PER_HOUR),
+  )
+  .refine((value) => Object.keys(value).length <= DESKTOP_WORKLOAD_RATE_MAX_KEYS, 'Too many workload rate entries');
+export type DesktopWorkloadRates = z.infer<typeof DesktopWorkloadRatesSchema>;
+
 /**
  * Desktop hardware profile reported on enroll, device/worker sessions, `/worker/models`, and `/worker/ready`.
  * Matches `SPEC.md` §2.1 & `frameleaf-desktop` `hardware_profile.rs` verbatim.
@@ -147,9 +158,92 @@ export const DesktopHardwareProfileSchema = z.object({
   runtimeEpoch: z.number().int().min(0).nullable().optional(),
   catalogueEpoch: z.number().int().min(0).nullable().optional(),
   sleepState: DesktopSleepStateSchema.optional(),
+  workloadRates: DesktopWorkloadRatesSchema.optional(),
   reportedAt: z.string().max(64),
 });
 export type DesktopHardwareProfile = z.infer<typeof DesktopHardwareProfileSchema>;
+
+const sanitizeWorkloadRates = (raw: unknown): Record<string, number> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const cleaned: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(cleaned).length >= DESKTOP_WORKLOAD_RATE_MAX_KEYS) break;
+    if (!key || key.length > 256) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) continue;
+    cleaned[key] = Math.max(1, Math.min(DESKTOP_WORKLOAD_RATE_MAX_PER_HOUR, Math.round(value)));
+  }
+  return cleaned;
+};
+
+/**
+ * Merges desktop throughput rate maps (`perHour`, items/hour) in ascending priority order:
+ * later sources override earlier ones per key, invalid values are dropped, and size stays bounded.
+ */
+export function mergeDesktopWorkloadRates(...sources: ReadonlyArray<unknown>): Record<string, number> {
+  const merged: Record<string, number> = {};
+  for (const source of sources) {
+    for (const [key, rate] of Object.entries(sanitizeWorkloadRates(source))) {
+      if (!(key in merged) && Object.keys(merged).length >= DESKTOP_WORKLOAD_RATE_MAX_KEYS) continue;
+      merged[key] = rate;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Converts a single item's execution time (milliseconds) to items/hour, bounded to positive finite values.
+ */
+export function desktopDurationMsToPerHour(ms: number): number | null {
+  if (!Number.isFinite(ms) || ms <= 0 || ms > 600_000) return null;
+  const effectiveMs = Math.max(1, ms);
+  return Math.max(1, Math.min(DESKTOP_WORKLOAD_RATE_MAX_PER_HOUR, Math.round(3_600_000 / effectiveMs)));
+}
+
+/**
+ * Extracts a measured items/hour throughput from a validated desktop qualification report.
+ */
+export function extractQualificationPerHour(report: Record<string, unknown>): number | null {
+  if (typeof report.warmMilliseconds === 'number') {
+    const rate = desktopDurationMsToPerHour(report.warmMilliseconds);
+    if (rate !== null) return rate;
+  }
+  const qwen = report.qwenExecution as { coldMilliseconds?: unknown } | undefined;
+  if (qwen && Array.isArray(qwen.coldMilliseconds)) {
+    const valid = qwen.coldMilliseconds.filter(
+      (value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0,
+    );
+    const sample = valid[1] ?? valid[0];
+    if (sample !== undefined) return desktopDurationMsToPerHour(sample);
+  }
+  return null;
+}
+
+/**
+ * Looks up a desktop's measured `perHour` rate for a qualified workload entry:
+ * prefers exact `entry` (full modelKey or workload), then bare `workload`, then median of `${workload}:*` keys.
+ */
+export function resolveDesktopWorkloadRate(
+  rates: Record<string, number> | null | undefined,
+  entry: string,
+  workload: string,
+): number | null {
+  if (!rates) return null;
+  const direct = rates[entry];
+  if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) return Math.round(direct);
+  const byWorkload = rates[workload];
+  if (typeof byWorkload === 'number' && Number.isFinite(byWorkload) && byWorkload > 0) return Math.round(byWorkload);
+  const prefix = `${workload}:`;
+  const matching = Object.entries(rates)
+    .filter(
+      ([key, value]) => key.startsWith(prefix) && typeof value === 'number' && Number.isFinite(value) && value > 0,
+    )
+    .map(([, value]) => value)
+    .toSorted((a, b) => a - b);
+  if (matching.length === 0) return null;
+  const middle = Math.floor(matching.length / 2);
+  const medianRate = matching.length % 2 ? matching[middle] : (matching[middle - 1] + matching[middle]) / 2;
+  return Math.round(medianRate);
+}
 
 export const DesktopCategorySwitchesSchema = z.object({
   ai: z.boolean().default(true),

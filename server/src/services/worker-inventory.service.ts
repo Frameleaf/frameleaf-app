@@ -181,6 +181,9 @@ export class WorkerInventoryService {
         ...(desktop.proGpuPack !== undefined ? { proGpuPack: desktop.proGpuPack } : {}),
         ...(desktop.linkedRenderWorkerId !== undefined ? { linkedRenderWorkerId: desktop.linkedRenderWorkerId } : {}),
         ...(desktop.protocolVersion !== undefined ? { protocolVersion: desktop.protocolVersion } : {}),
+        ...(desktop.workloadRates && Object.keys(desktop.workloadRates).length > 0
+          ? { workloadRates: desktop.workloadRates }
+          : {}),
       })),
       libraryRoutes: Object.values(MlWorkload)
         .filter((workload) => LIBRARY_ML_WORKLOADS.includes(workload))

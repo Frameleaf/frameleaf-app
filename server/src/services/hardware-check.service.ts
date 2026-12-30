@@ -17,7 +17,12 @@ import { MlDestinationRow } from 'src/repositories/ml-destination.repository.js'
 import { BaseService } from 'src/services/base.service.js';
 import { RENDER_WORKER_STALE_MS } from 'src/services/worker-inventory.service.js';
 import { isServerEnrolledRenderWorker } from 'src/utils/bundled-render-worker.js';
-import { computeDesktopMemoryBudget, computeDesktopMemoryBudgetsByProvider } from 'src/utils/desktop-gpu-policy.js';
+import {
+  computeDesktopMemoryBudget,
+  computeDesktopMemoryBudgetsByProvider,
+  mergeDesktopWorkloadRates,
+  resolveDesktopWorkloadRate,
+} from 'src/utils/desktop-gpu-policy.js';
 import { loadDesktopV3ModelProfilesByKey } from 'src/utils/desktop-model-catalogue.js';
 import { evaluateApprovedRenderSession } from 'src/utils/gpu-working-budget-policy.js';
 import {
@@ -42,6 +47,8 @@ import {
 } from 'src/utils/hardware-check.js';
 import { mlWorkerRoleOf, resolveEndpoint } from 'src/utils/ml-destination.js';
 
+/** Search embeddings the standard hardware check times: 1 warmup (model load) + 1 warm measurement. */
+const CHECK_EMBEDDINGS = 2;
 /** Search embeddings the benchmark times; the median decides, so the first (model load) does not. */
 const BENCHMARK_EMBEDDINGS = 5;
 /** Test photos the description benchmark times after one that loads the model. */
@@ -132,7 +139,19 @@ export class HardwareCheckService extends BaseService {
       typeof stored.benchmarkScope === 'string'
     ) {
       const { benchmarkScope: _scope, ...result } = stored;
-      return { ...result, desktopFleet };
+      let server = result.server;
+      if (
+        server &&
+        server.cpuModel === undefined &&
+        server.memoryBytes === undefined &&
+        typeof this.hardwareProbeRepository.readHostCpuAndMemory === 'function'
+      ) {
+        const hostInfo = await this.hardwareProbeRepository.readHostCpuAndMemory().catch(() => null);
+        if (hostInfo) {
+          server = { ...server, cpuModel: hostInfo.cpuModel, memoryBytes: hostInfo.memoryBytes };
+        }
+      }
+      return { ...result, server, desktopFleet };
     }
     return this.runCheck();
   }
@@ -140,7 +159,7 @@ export class HardwareCheckService extends BaseService {
   async runCheck(): Promise<HardwareCheckResponseDto> {
     const previous = await this.systemMetadataRepository.get(SystemMetadataKey.HardwareCheck);
     const source = await this.readMeasurementSource();
-    const check = await this.check(1, source);
+    const check = await this.check(CHECK_EMBEDDINGS, source);
     // A benchmark measured on other hardware says nothing about this one.
     const same =
       previous?.benchmark &&
@@ -247,6 +266,8 @@ export class HardwareCheckService extends BaseService {
       const backends = [...new Set(gpus.map((gpu) => gpu.backend))];
       const defaultProvider = gpus[0]?.backend ?? null;
       const budget = computeDesktopMemoryBudget(profile);
+      const rates = mergeDesktopWorkloadRates(helper.workloadRates, profile?.workloadRates);
+      const hasRates = Object.keys(rates).length > 0;
       return {
         deviceId: helper.id,
         name: helper.name,
@@ -272,6 +293,7 @@ export class HardwareCheckService extends BaseService {
         usableMemoryBytes: budget?.usableBytes ?? null,
         totalMemoryBytes: budget?.totalBytes ?? null,
         memoryBudgets: computeDesktopMemoryBudgetsByProvider(profile),
+        ...(hasRates ? { workloadRates: rates } : {}),
         qualifiedWorkloads: (helper.qualifiedWorkloads ?? []).map((entry) => {
           const matched = catalogueByKey.get(entry)?.[0];
           if (matched) {
@@ -279,7 +301,7 @@ export class HardwareCheckService extends BaseService {
               workload: matched.workload,
               modelName: matched.modelName,
               provider: defaultProvider,
-              perHour: null,
+              perHour: resolveDesktopWorkloadRate(rates, entry, matched.workload),
             };
           }
           const [workload, remainder] = entry.includes(':') ? entry.split(':', 2) : [entry, ''];
@@ -287,7 +309,7 @@ export class HardwareCheckService extends BaseService {
             workload,
             modelName: remainder || null,
             provider: defaultProvider,
-            perHour: null,
+            perHour: resolveDesktopWorkloadRate(rates, entry, workload),
           };
         }),
       };

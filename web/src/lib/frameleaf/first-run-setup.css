@@ -1060,6 +1060,14 @@
   color: var(--fl-muted);
   font-size: var(--fl-font-micro);
 }
+.frs-compare-basis {
+  color: var(--fl-muted);
+  font-size: var(--fl-font-micro);
+  font-weight: 600;
+}
+.frs-compare-basis[data-measured] {
+  color: var(--fl-teal);
+}
 .frs-compare-note {
   margin: calc(var(--fl-space-3) * -1) 0 0;
 }

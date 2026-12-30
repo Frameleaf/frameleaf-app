@@ -433,4 +433,50 @@ describe('Graphics card check (FL-364)', () => {
     expect(await screen.findByRole('heading', { name: 'Studio Mac graphics card is working' })).toBeInTheDocument();
     expect(screen.getAllByText(/Studio Mac \(Apple M4 Max\)/).length).toBeGreaterThan(0);
   });
+
+  it('shows server processor, system memory, and Desktop measured throughput when reported (FL-2380)', async () => {
+    sdkMock.getHardwareCheck.mockResolvedValue(
+      check({
+        server: container({
+          cpuModel: 'Intel Celeron J4125',
+          memoryBytes: 8 * 1024 ** 3,
+        }),
+        desktopFleet: [
+          {
+            deviceId: 'desk-mac',
+            name: 'Studio Mac',
+            platform: 'macos',
+            architecture: 'aarch64',
+            gpus: [
+              {
+                vendor: 'apple',
+                name: 'Apple M4 Max',
+                vramBytes: 48 * 1024 ** 3,
+                integrated: true,
+                driverVersion: null,
+                backend: 'metal',
+              },
+            ],
+            ready: true,
+            sleeping: false,
+            lastSeenAt: '2026-12-30T12:00:00.000Z',
+            qualifiedWorkloads: [
+              { workload: 'clip', modelName: 'ViT-B-16-SigLIP-384__webli', provider: 'coreml', perHour: 18_000 },
+              { workload: 'face', modelName: 'buffalo_l', provider: 'coreml', perHour: 18_000 },
+              { workload: 'ocr', modelName: 'PP-OCRv5_mobile', provider: 'coreml', perHour: 18_000 },
+            ],
+          },
+        ],
+      } as never),
+    );
+    render(HardwareSection);
+
+    await screen.findByRole('heading', { name: 'Studio Mac graphics card is working' });
+    expect(screen.getByText(/Measured: 6,000 items an hour/)).toBeInTheDocument();
+    const technical = within(screen.getByText('Technical details').closest('details')!);
+    expect(technical.getByText('Processor')).toBeInTheDocument();
+    expect(technical.getByText('Intel Celeron J4125')).toBeInTheDocument();
+    expect(technical.getByText('System memory')).toBeInTheDocument();
+    expect(technical.getByText('8 GB')).toBeInTheDocument();
+  });
 });

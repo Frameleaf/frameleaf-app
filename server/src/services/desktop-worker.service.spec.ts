@@ -17,6 +17,7 @@ const broker = {
   complete: vi.fn(),
   fail: vi.fn(),
   attemptModelKey: vi.fn(),
+  attemptTaskInfo: undefined as ReturnType<typeof vi.fn> | undefined,
   withdraw: vi.fn(),
   countFailure: vi.fn(),
   countCancel: vi.fn(),
@@ -32,6 +33,7 @@ const sessions = { revoke: vi.fn(), registerReadyModels: vi.fn(), deviceName: vi
 let service: DesktopWorkerService;
 beforeEach(() => {
   vi.resetAllMocks();
+  broker.attemptTaskInfo = undefined;
   warn.mockImplementation(() => {});
   auth.authenticate.mockResolvedValue(grant);
   broker.hasPendingWork.mockResolvedValue(true);
@@ -823,6 +825,58 @@ describe('FL-2189 desktop GPU memory policy', () => {
     await expect(service.renew('token', 'proof', '')).rejects.toThrow('desktop_worker_payload_invalid');
     await expect(service.renew('token', 'proof', '{"protocolVersion":9}')).rejects.toThrow();
     await expect(service.renew('token', 'proof', '{"other":true}')).rejects.toThrow();
+  });
+
+  it('FL-2380: persists Desktop-reported workloadRates on ready and observes completed task duration', async () => {
+    const mergeEntry = vi.fn().mockResolvedValue(true);
+    const withMetadata = new DesktopWorkerService(
+      auth as never,
+      broker as never,
+      sessions as never,
+      broker as never,
+      undefined,
+      { mergeEntry, get: vi.fn() } as never,
+    );
+    sessions.registerReadyModels.mockResolvedValue(['clip:a']);
+    const withRates = { ...vulkanPc, workloadRates: { clip: 11_200, face: 7400 } };
+    await expect(
+      withMetadata.registerReady(
+        'token',
+        'proof',
+        JSON.stringify({ modelKeys: ['clip:a'], protocolVersion: 3, hardwareProfile: withRates }),
+      ),
+    ).resolves.toEqual({ accepted: true, modelKeys: ['clip:a'] });
+    expect(mergeEntry).toHaveBeenCalledWith(
+      'frameleaf-desktop-telemetry',
+      'devices',
+      grant.deviceId,
+      expect.objectContaining({
+        workloadRates: { clip: 11_200, face: 7400 },
+      }),
+    );
+
+    mergeEntry.mockClear();
+    broker.attemptTaskInfo = vi.fn().mockResolvedValue({
+      taskId: 'task-1',
+      modelKey: 'clip:deadbeef',
+      inputKind: 'image',
+      createdAt: new Date(Date.now() - 400),
+    });
+    broker.complete.mockResolvedValue(true);
+    await expect(
+      withMetadata.complete('token', 'proof', 'attempt-1', JSON.stringify({ result: { embedding: [0.1] } })),
+    ).resolves.toEqual({ accepted: true });
+    expect(mergeEntry).toHaveBeenCalledWith(
+      'frameleaf-desktop-telemetry',
+      'devices',
+      grant.deviceId,
+      expect.objectContaining({
+        observedWorkloadRates: expect.objectContaining({
+          clip: expect.any(Number),
+          'clip:deadbeef': expect.any(Number),
+        }),
+      }),
+    );
   });
 });
 

@@ -44,6 +44,7 @@ import {
   DesktopHardwareProfileSchema,
   type DesktopProGpuPackStatus,
   type DesktopSleepState,
+  mergeDesktopWorkloadRates,
 } from 'src/utils/desktop-gpu-policy.js';
 import {
   desktopTranscodeClaimantDevice,
@@ -107,6 +108,7 @@ export type DesktopHelperRow = {
   linkedRenderWorkerId?: string | null;
   protocolVersion?: number;
   qualifiedWorkloads?: string[];
+  workloadRates?: Record<string, number>;
 };
 export type MlCloudModelChoiceRow = Selectable<MlCloudModelChoiceTable>;
 export type MlWorkloadRouteRow = Selectable<MlWorkloadRouteTable>;
@@ -609,6 +611,8 @@ export class MlDestinationRepository {
               protocolVersion?: number;
               sleepState?: DesktopSleepState;
               sleepingSince?: string | null;
+              workloadRates?: Record<string, unknown>;
+              observedWorkloadRates?: Record<string, unknown>;
             }
           >;
         } | null
@@ -651,6 +655,11 @@ export class MlDestinationRepository {
           telemetry?.sleepState ?? (ready ? 'awake' : lastSeenAt ? 'sleeping' : 'offline');
         const sleeping = sleepState === 'sleeping' || sleepState === 'offline' || !ready;
         const sleepingSince = sleeping && telemetry?.sleepingSince ? new Date(telemetry.sleepingSince) : null;
+        const workloadRates = mergeDesktopWorkloadRates(
+          telemetry?.observedWorkloadRates,
+          telemetry?.workloadRates,
+          hardwareProfile?.workloadRates,
+        );
         return {
           id,
           name,
@@ -674,6 +683,7 @@ export class MlDestinationRepository {
           linkedRenderWorkerId: renderLinksByDevice[id]?.renderWorkerId ?? null,
           protocolVersion: telemetry?.protocolVersion ?? 1,
           qualifiedWorkloads: qualifiedWorkloads ?? [],
+          ...(Object.keys(workloadRates).length > 0 ? { workloadRates } : {}),
         };
       });
   }

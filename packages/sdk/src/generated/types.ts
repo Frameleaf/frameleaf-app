@@ -4134,6 +4134,10 @@ export type DesktopFleetDeviceDto = {
   unifiedMemoryBytes?: number | null;
   /** The server's memory budget for AI models on this computer's main accelerator (unified memory, its largest discrete GPU, or the processor); null when it reported no hardware */
   usableMemoryBytes?: number | null;
+  /** Measured throughput in items per hour by workload or model key */
+  workloadRates?: {
+    [key: string]: number;
+  };
 };
 
 export type DesktopFleetMemoryBudgetDto = {
@@ -4166,11 +4170,15 @@ export type HardwareFindingDto = {
 
 export type HardwareContainerCheckDto = {
   backend: HardwareBackend;
+  /** Processor model name of this server, when reported */
+  cpuModel?: string | null;
   /** Driver and runtime, or what the driver reported instead */
   driver: string | null;
   gpu: HardwareGpuFactsDto;
   /** The GPU is an integrated one sharing the computer's memory; null when not known */
   integrated: boolean | null;
+  /** Total system memory of this server in bytes, when reported */
+  memoryBytes?: number | null;
   model: string | null;
   /** The container answered the check */
   reachable: boolean;
@@ -6943,6 +6951,9 @@ export type WorkerDesktopHelperDto = {
     sleepState?: DesktopSleepState;
     systemMemoryBytes: number;
     unifiedMemoryBytes: number | null;
+    workloadRates?: {
+      [key: string]: number;
+    };
   } | null;
   /** Works on everyone's photos at home, not only its own account's */
   household?: boolean;
@@ -6987,6 +6998,10 @@ export type WorkerDesktopHelperDto = {
     until: string | null;
     workload: string;
   })[];
+  /** Measured throughput in items per hour by workload or model key */
+  workloadRates?: {
+    [key: string]: number;
+  };
 };
 
 export type WorkerDesktopTranscodingDto = {
@@ -13527,6 +13542,9 @@ export type DesktopEnrollmentDto = {
     sleepState?: DesktopSleepState;
     systemMemoryBytes: number;
     unifiedMemoryBytes: number | null;
+    workloadRates?: {
+      [key: string]: number;
+    };
   };
   installationId: string;
   mode: DesktopMode;
@@ -13572,6 +13590,9 @@ export type DesktopSessionRequestDto = {
     sleepState?: DesktopSleepState;
     systemMemoryBytes: number;
     unifiedMemoryBytes: number | null;
+    workloadRates?: {
+      [key: string]: number;
+    };
   };
   protocolVersion?: number;
   requestId: string;

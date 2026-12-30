@@ -425,6 +425,7 @@ describe(WorkerInventoryService.name, () => {
         proGpuPack: { available: true, installed: false, backend: 'cuda', version: null, error: null },
         linkedRenderWorkerId: '0199a000-0000-7000-8000-000000000001',
         protocolVersion: 3,
+        workloadRates: { clip: 14_400, face: 9000 },
         hardwareProfile: {
           schemaVersion: 1,
           platform: 'windows',
@@ -437,6 +438,7 @@ describe(WorkerInventoryService.name, () => {
           installedEngines: ['onnxruntime-cuda'],
           proGpuPack: { available: true, installed: false, backend: 'cuda', version: null, error: null },
           hardwareEncoders: ['h264_nvenc'],
+          workloadRates: { clip: 14_400, face: 9000 },
           reportedAt: seen.toISOString(),
         },
       } as never,
@@ -454,6 +456,7 @@ describe(WorkerInventoryService.name, () => {
         proGpuPack: { available: true, installed: false, backend: 'cuda', version: null, error: null },
         linkedRenderWorkerId: '0199a000-0000-7000-8000-000000000001',
         protocolVersion: 3,
+        workloadRates: { clip: 14_400, face: 9000 },
       }),
     ]);
   });

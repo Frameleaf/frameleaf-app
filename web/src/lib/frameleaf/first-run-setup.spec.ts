@@ -8,7 +8,9 @@ import {
   chapterCount,
   createSetup,
   defaultTier,
+  DESKTOP_ITEMS_PER_HOUR,
   desktopScanAffinity,
+  desktopScanRate,
   firstInvalidStep,
   flowSteps,
   frameleafAccountForm,
@@ -21,6 +23,7 @@ import {
   loadAccountTool,
   loadLocalSetup,
   markSection,
+  memoryGbFromBytes,
   needsReindex,
   parseSetup,
   processingOptions,
@@ -33,6 +36,8 @@ import {
   saveLocalSetup,
   scanComparison,
   scanDuration,
+  serverHardwareFacts,
+  serverScanRate,
   setDesktop,
   setLinked,
   setupRedirect,
@@ -709,15 +714,119 @@ describe('Frameleaf Desktop step (FL-2378)', () => {
     // a new library has no count yet: quoted per 10,000 photos
     expect(scanComparison('new', { items: 0, ...server })).toEqual({
       items: 10_000,
-      server: { tier: 'light', hours: 5 },
-      desktop: { tier: 'best', hours: 4 },
+      server: { tier: 'light', hours: 5, measured: false },
+      desktop: { tier: 'best', hours: 4, measured: false },
     });
-    const existing = scanComparison('existing', { items: 480_000, ...server });
+    const existing = scanComparison('existing', {
+      items: 480_000,
+      ...server,
+      serverMeasured: true,
+      desktopPerHour: 10_800,
+      desktopMeasured: true,
+    });
     expect(existing.items).toBe(480_000);
-    expect(existing.server.hours).toBe(250);
-    expect(existing.desktop.hours).toBe(178);
+    expect(existing.server).toEqual({ tier: 'light', hours: 250, measured: true });
+    expect(existing.desktop).toEqual({ tier: 'best', hours: 89, measured: true });
     expect(scanDuration(47)).toEqual({ key: 'frameleaf_setup_desktop_about_hours', values: { count: 47 } });
     expect(scanDuration(250)).toEqual({ key: 'frameleaf_setup_desktop_about_days', values: { count: 10 } });
+  });
+
+  describe('measured first-scan estimates (FL-2380)', () => {
+    it('extracts host processor and rounded GiB memory safely', () => {
+      expect(memoryGbFromBytes(8 * 1024 ** 3)).toBe(8);
+      expect(memoryGbFromBytes(512 * 1024 ** 2)).toBe(1);
+      expect(memoryGbFromBytes(0)).toBeNull();
+      expect(memoryGbFromBytes(null)).toBeNull();
+      expect(
+        serverHardwareFacts({
+          server: { cpuModel: '  Intel Celeron J4125  ', memoryBytes: 8 * 1024 ** 3 },
+        }),
+      ).toEqual({ cpuModel: 'Intel Celeron J4125', memoryGb: 8 });
+      expect(serverHardwareFacts(null)).toEqual({ cpuModel: '', memoryGb: null });
+    });
+
+    it('prefers measured server timings (benchmark, then warm check test) and labels defaults as rough guides', () => {
+      // No measurement yet -> rough guide fallback
+      expect(serverScanRate(null)).toEqual({ perHour: 1200, measured: false });
+      expect(serverScanRate({ ml: { reachable: true, backend: 'CUDA', test: null } })).toEqual({
+        perHour: 5400,
+        measured: false,
+      });
+      // Failed test does not count as measured
+      expect(
+        serverScanRate({
+          ml: { reachable: true, backend: 'CPU', test: { kind: 'embedding', ok: false, value: 400 } },
+        }),
+      ).toEqual({ perHour: 1200, measured: false });
+      // Warm embedding test from runCheck() -> measured (1500 ms * 4 = 6000 ms/photo -> 600/h)
+      expect(
+        serverScanRate({
+          ml: { reachable: true, backend: 'CPU', test: { kind: 'embedding', ok: true, value: 1500 } },
+        }),
+      ).toEqual({ perHour: 600, measured: true });
+      // Full benchmark wins over check test
+      expect(
+        serverScanRate({
+          ml: { reachable: true, backend: 'CPU', test: { kind: 'embedding', ok: true, value: 1500 } },
+          benchmark: { embeddingMs: 500 },
+        }),
+      ).toEqual({ perHour: 1800, measured: true });
+      // Normalizes by configured model tier speed so switching tiers scales accurately
+      expect(
+        serverScanRate(
+          {
+            ml: { reachable: true, backend: 'CPU', test: { kind: 'embedding', ok: true, value: 500 } },
+          },
+          'ViT-B-32__openai', // light tier (speed 1.6)
+        ),
+      ).toEqual({ perHour: 1125, measured: true });
+    });
+
+    it('uses measured Desktop workload rates when connected and falls back to a rough guide before sign-in', () => {
+      expect(desktopScanRate(null, null)).toEqual({ perHour: DESKTOP_ITEMS_PER_HOUR, measured: false });
+      const connectedDesktop = {
+        id: 'desk-1',
+        name: 'Studio Mac',
+        lastSeenAt: new Date(now).toISOString(),
+      };
+      // Connected but no first-scan measurements yet (or only description measured) -> rough guide
+      expect(desktopScanRate(connectedDesktop, null)).toEqual({ perHour: DESKTOP_ITEMS_PER_HOUR, measured: false });
+      expect(desktopScanRate({ ...connectedDesktop, workloadRates: { description: 600 } }, null)).toEqual({
+        perHour: DESKTOP_ITEMS_PER_HOUR,
+        measured: false,
+      });
+
+      // Harmonic combination of clip, face and ocr (18000 each -> 6000/h combined)
+      expect(
+        desktopScanRate({ ...connectedDesktop, workloadRates: { clip: 18_000, face: 18_000, ocr: 18_000 } }, null),
+      ).toEqual({ perHour: 6000, measured: true });
+
+      // Exact best-tier CLIP measurement is normalized to balanced baseline (9000 / 0.5 = 18000 -> 6000/h balanced -> 3000/h at best)
+      const bestMeasured = desktopScanRate(
+        {
+          ...connectedDesktop,
+          workloadRates: { 'clip:ViT-SO400M-16-SigLIP2-384__webli': 9000, clip: 9000 },
+        },
+        null,
+      );
+      expect(bestMeasured).toEqual({ perHour: 6000, measured: true });
+
+      // Reads qualifiedWorkloads[].perHour from hardware.desktopFleet when helper.workloadRates is absent
+      expect(
+        desktopScanRate(connectedDesktop, {
+          desktopFleet: [
+            {
+              deviceId: 'desk-1',
+              qualifiedWorkloads: [
+                { workload: 'clip', modelName: 'ViT-B-16-SigLIP-384__webli', perHour: 15_000 },
+                { workload: 'face', modelName: 'buffalo_l', perHour: 15_000 },
+                { workload: 'ocr', modelName: null, perHour: 15_000 },
+              ],
+            },
+          ],
+        }),
+      ).toEqual({ perHour: 5000, measured: true });
+    });
   });
 
   it('applies the chosen models whether the scan runs here, on the computer or is held', () => {

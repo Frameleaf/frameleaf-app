@@ -53,6 +53,13 @@ const ContainerCheckSchema = z
     backend: HardwareBackendSchema,
     test: ContainerTestSchema.nullable(),
     gpu: GpuFactsSchema,
+    cpuModel: z.string().nullable().optional().describe('Processor model name of this server, when reported'),
+    memoryBytes: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe('Total system memory of this server in bytes, when reported'),
   })
   .meta({ id: 'HardwareContainerCheckDto' });
 
@@ -173,6 +180,10 @@ const DesktopFleetDeviceSchema = z
     runtimeEpoch: z.number().int().nullable().optional(),
     catalogueEpoch: z.number().int().nullable().optional(),
     qualifiedWorkloads: z.array(DesktopFleetWorkloadEstimateSchema).default([]),
+    workloadRates: z
+      .record(z.string(), z.number().meta({ format: 'double' }))
+      .optional()
+      .describe('Measured throughput in items per hour by workload or model key'),
     usableMemoryBytes: z
       .number()
       .int()

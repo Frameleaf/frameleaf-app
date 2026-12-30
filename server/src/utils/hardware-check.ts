@@ -59,6 +59,10 @@ export type ServerHardwareFacts = {
   encoders: string[];
   test: TestTranscode | null;
   host: HostFacts | null;
+  /** Processor model name of this server, when readable. */
+  cpuModel?: string | null;
+  /** Total system memory of this server in bytes, when readable. */
+  memoryBytes?: number | null;
 };
 
 export type TestTranscode = {
@@ -127,6 +131,10 @@ export type ContainerCheck = {
   backend: HardwareBackend;
   test: ContainerTest | null;
   gpu: GpuFacts;
+  /** Processor model name of this server, when reported. */
+  cpuModel?: string | null;
+  /** Total system memory of this server in bytes, when reported. */
+  memoryBytes?: number | null;
 };
 
 export type HardwareContainer = 'server' | 'ml';
@@ -270,6 +278,11 @@ export const serverCheckFrom = (facts: ServerHardwareFacts): ContainerCheck => {
       }
     : null;
   const gpu = serverGpuFacts(facts);
+  const cpuModel = facts.cpuModel ?? null;
+  const memoryBytes =
+    typeof facts.memoryBytes === 'number' && Number.isFinite(facts.memoryBytes) && facts.memoryBytes > 0
+      ? Math.trunc(facts.memoryBytes)
+      : null;
   if (facts.nvidia) {
     return {
       reachable: true,
@@ -281,6 +294,8 @@ export const serverCheckFrom = (facts: ServerHardwareFacts): ContainerCheck => {
       backend,
       test,
       gpu,
+      cpuModel,
+      memoryBytes,
     };
   }
   return {
@@ -293,6 +308,8 @@ export const serverCheckFrom = (facts: ServerHardwareFacts): ContainerCheck => {
     backend,
     test,
     gpu,
+    cpuModel,
+    memoryBytes,
   };
 };
 
