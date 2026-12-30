@@ -176,7 +176,14 @@ export class MemoryHighlightService {
             ({ version } = await this.studioExports.create(
               auth,
               project.id,
-              { destination: settings.destination, format, color: HIGHLIGHT_COLOR, resolution, requestKey: key },
+              {
+                destination: settings.destination,
+                format,
+                color: HIGHLIGHT_COLOR,
+                resolution,
+                requestKey: key,
+                ...(options.timeZone && { timeZone: options.timeZone }),
+              },
               { retainInProject: true },
             ));
             settings.resolution = resolution;

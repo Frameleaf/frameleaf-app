@@ -18878,6 +18878,8 @@ export type MemoryHighlightOptionsDto = {
   lengthSeconds?: number;
   /** Output resolution, 2160p by default */
   resolution?: StudioExportResolution;
+  /** Your time zone, such as `America/Edmonton`: when saved to the library, the highlight gets the date it has there. Server time zone when absent or unknown */
+  timeZone?: string;
 };
 
 export type MemoryStopResponseDto = {
@@ -33879,6 +33881,8 @@ export type TimeBucketAssetDto = {
   take?: number;
   /** Time bucket identifier in YYYY-MM-DDT00:00:00.000Z format */
   timeBucket: string;
+  /** IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted. */
+  timeZone?: string;
   /** Filter assets by specific user ID */
   userId?: string;
   /** Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED) */
@@ -33942,6 +33946,8 @@ export type TimeBucketDto = {
   suppressedOnly?: boolean;
   /** Filter assets with a specific tag */
   tagId?: string;
+  /** IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted. */
+  timeZone?: string;
   /** Filter assets by specific user ID */
   userId?: string;
   /** Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED) */
@@ -33999,6 +34005,8 @@ export type TimelineDatesToCheckDto = {
   suppressedOnly?: boolean;
   /** Filter assets with a specific tag */
   tagId?: string;
+  /** IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted. */
+  timeZone?: string;
   /** Filter assets by specific user ID */
   userId?: string;
   /** Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED) */
@@ -34059,6 +34067,8 @@ export type TimelineHighlightsDto = {
   suppressedOnly?: boolean;
   /** Filter assets with a specific tag */
   tagId?: string;
+  /** IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted. */
+  timeZone?: string;
   /** Filter assets by specific user ID */
   userId?: string;
   /** Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED) */
@@ -34125,6 +34135,8 @@ export type TimelineOrderedDto = {
   tagId?: string;
   /** Items to return (at most 1000) */
   take?: number;
+  /** IANA time zone (such as `America/Edmonton`) for added-date views: groups photos by their local calendar day and month there instead of UTC. Ignored for capture-date views; defaults to UTC when omitted. */
+  timeZone?: string;
   /** Filter assets by specific user ID */
   userId?: string;
   /** Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED) */

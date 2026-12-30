@@ -28,6 +28,7 @@ import { hiddenByOwnerRules } from 'src/utils/database.js';
 import { displayPathSql } from 'src/utils/library-path.js';
 import { isNotLocked, lockedAssetIdExists } from 'src/utils/locked.js';
 import { savedDevelopId } from 'src/utils/saved-develop.js';
+import { calendarDayInZone } from 'src/utils/server-time-zone.js';
 
 /** One site-owned copy of a portfolio photograph at each width (FL-702). */
 export type StudioSiteMedia = {
@@ -465,7 +466,13 @@ export class PhotographyWorkflowRepository {
       return { revision, record, result };
     });
   }
-  async createBulkShoot(tx: Transaction<DB>, ownerId: string, id: string, row: PhotographyBulkRow) {
+  async createBulkShoot(
+    tx: Transaction<DB>,
+    ownerId: string,
+    id: string,
+    row: PhotographyBulkRow,
+    date = calendarDayInZone('UTC'),
+  ) {
     const owner = await tx
       .selectFrom('user_metadata')
       .select(['value', 'updateId'])
@@ -522,7 +529,7 @@ export class PhotographyWorkflowRepository {
       name: row.title,
       client: row.clientName,
       type: 'Event',
-      date: new Date().toISOString().slice(0, 10),
+      date,
       stage: 'Imported',
     };
     const value = { shoots: [...shoots, shoot] };

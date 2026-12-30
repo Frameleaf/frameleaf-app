@@ -428,13 +428,14 @@ export class TimelineMonth {
       if (this.timelineManager.isExcluded(timelineAsset)) {
         continue;
       }
-      const dateTime = getOrderingDate(timelineAsset, this.#dateType);
+      const timeZone = this.timelineManager?.getAddedTimeZone?.();
+      const dateTime = getOrderingDate(timelineAsset, this.#dateType, timeZone);
       if (month !== dateTime.month || year !== dateTime.year) {
         unprocessedAssets.push(timelineAsset);
         continue;
       }
 
-      const groupDay = getTimelineGroupDay(timelineAsset, this.#dateType);
+      const groupDay = getTimelineGroupDay(timelineAsset, this.#dateType, timeZone);
       let entry = grouped.get(groupDay);
       if (!entry) {
         entry = { day: groupDay, dateTime, viewerAssets: [] };
@@ -468,7 +469,14 @@ export class TimelineMonth {
         const groupTitle = accuracy
           ? (formatApproximateDate(year, accuracy, get(locale), { heading: true }) ?? '')
           : formatGroupTitle(fromTimelinePlainDate(entry.dateTime));
-        day = new TimelineDay(this, index, entry.day, groupTitle, this.#dateType);
+        day = new TimelineDay(
+          this,
+          index,
+          entry.day,
+          groupTitle,
+          this.#dateType,
+          this.timelineManager?.getAddedTimeZone?.(),
+        );
         layoutChanged = true;
       }
       if (
@@ -534,7 +542,14 @@ export class TimelineMonth {
 
     let timelineDay = this.timelineDays[0];
     if (!timelineDay) {
-      timelineDay = new TimelineDay(this, 0, 1, this.toCheck ? this.title : '', this.#dateType);
+      timelineDay = new TimelineDay(
+        this,
+        0,
+        1,
+        this.toCheck ? this.title : '',
+        this.#dateType,
+        this.timelineManager?.getAddedTimeZone?.(),
+      );
       this.timelineDays = [timelineDay];
       layoutChanged = true;
     } else if (this.timelineDays.length > 1) {
@@ -578,7 +593,14 @@ export class TimelineMonth {
   addOrderedAssets(bucketAssets: TimeBucketAssetResponseDto): void {
     let day = this.timelineDays[0];
     if (!day) {
-      day = new TimelineDay(this, 0, 1, this.toCheck ? this.title : '', this.#dateType);
+      day = new TimelineDay(
+        this,
+        0,
+        1,
+        this.toCheck ? this.title : '',
+        this.#dateType,
+        this.timelineManager?.getAddedTimeZone?.(),
+      );
       this.timelineDays.push(day);
     }
 
@@ -590,7 +612,8 @@ export class TimelineMonth {
   }
 
   addTimelineAsset(timelineAsset: TimelineAsset, addContext: GroupInsertionCache): void {
-    const orderingDate = getOrderingDate(timelineAsset, this.#dateType);
+    const timeZone = this.timelineManager?.getAddedTimeZone?.();
+    const orderingDate = getOrderingDate(timelineAsset, this.#dateType, timeZone);
     const { year, month } = this.yearMonth;
 
     if (orderingDate.year !== year || orderingDate.month !== month) {
@@ -598,7 +621,7 @@ export class TimelineMonth {
       return;
     }
 
-    const groupDay = getTimelineGroupDay(timelineAsset, this.#dateType);
+    const groupDay = getTimelineGroupDay(timelineAsset, this.#dateType, timeZone);
     const lookupDate = groupDay === orderingDate.day ? orderingDate : { year, month, day: groupDay };
 
     let day = addContext.getTimelineDay(lookupDate) ?? this.findTimelineDayByDay(groupDay);
@@ -609,7 +632,7 @@ export class TimelineMonth {
       const groupTitle = accuracy
         ? (formatApproximateDate(year, accuracy, get(locale), { heading: true }) ?? '')
         : formatGroupTitle(fromTimelinePlainDate(orderingDate));
-      day = new TimelineDay(this, this.timelineDays.length, groupDay, groupTitle, this.#dateType);
+      day = new TimelineDay(this, this.timelineDays.length, groupDay, groupTitle, this.#dateType, timeZone);
       this.timelineDays.push(day);
       addContext.setTimelineDay(day, lookupDate);
       addContext.newTimelineDays.add(day);

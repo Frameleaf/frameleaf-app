@@ -123,6 +123,7 @@ describe('MemoryHighlightControl (FL-194)', () => {
           resolution: StudioExportResolution.$1080P,
           audio: MemoryHighlightAudio.Silent,
           destination: MemoryHighlightDestination.Local,
+          timeZone: expect.any(String),
         },
       },
     });
