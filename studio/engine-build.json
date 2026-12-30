@@ -1209,7 +1209,12 @@
       "path": "patches/0262-readable-video-in-node.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "88b7adc21417c95588f5bca2251a88e4d3ed172824ab21e2098276324ea624e8"
+    },
+    {
+      "path": "patches/0263-check-the-whole-range.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "c8fe0580b275f4c4d566ca34dc970e8641725b78e23fc376b9525e1fdfa889cc"
     }
   ],
-  "sourceSha256": "7d05ffeb04b44a77117e9b2ee60c8ef94dd0df7f73739b95bfb29213b84ebd21"
+  "sourceSha256": "b5deaa0a939009e344f8e673132a6db3ac6679a20e0ad4f9e9973ff81590ff50"
 }

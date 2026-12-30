@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf フォント",
   "frameleaf_studio_controls_fonts_full": "このプロジェクトにはこれ以上フォントを保存できません。",
   "frameleaf_studio_controls_fonts_kept_note": "追加したフォントはプロジェクトに保存されるため、どのコンピューターでも同じように開けます。",
+  "frameleaf_studio_controls_fonts_not_served": "「{name}」はサーバーにありません。このテキストは別のフォントで表示され、書き出しは拒否されます。別のフォントを選ぶか、フォントファイルを追加してください。",
   "frameleaf_studio_controls_fonts_too_large": "このフォントファイルは 32 MB を超えています。",
   "frameleaf_studio_controls_fonts_weight_count": "ウェイト数: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "シン",

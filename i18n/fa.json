@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "فونت‌های Frameleaf",
   "frameleaf_studio_controls_fonts_full": "این پروژه در حال حاضر حداکثر تعداد فونت مجاز را نگه می‌دارد.",
   "frameleaf_studio_controls_fonts_kept_note": "فونت‌هایی که اضافه می‌کنید همراه پروژه نگه داشته می‌شوند تا در هر رایانه‌ای به‌یک‌شکل باز شود.",
+  "frameleaf_studio_controls_fonts_not_served": "«{name}» روی سرور شما نیست. این متن با فونت دیگری نمایش داده می‌شود و خروجی گرفتن رد می‌شود. فونت دیگری انتخاب کنید یا فایل آن را اضافه کنید.",
   "frameleaf_studio_controls_fonts_too_large": "این فایل فونت بزرگ‌تر از 32 مگابایت است.",
   "frameleaf_studio_controls_fonts_weight_count": "وزن‌ها: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "نازک",

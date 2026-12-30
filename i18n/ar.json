@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "خطوط Frameleaf",
   "frameleaf_studio_controls_fonts_full": "يحتفظ هذا المشروع بالفعل بأقصى عدد ممكن من الخطوط.",
   "frameleaf_studio_controls_fonts_kept_note": "تُحفظ الخطوط التي تضيفها مع المشروع، بحيث يُفتح بالشكل نفسه على أي حاسوب.",
+  "frameleaf_studio_controls_fonts_not_served": "الخط «{name}» غير موجود على خادمك. يظهر هذا النص بخط آخر، ويُرفض التصدير. اختر خطًا آخر أو أضف ملفه.",
   "frameleaf_studio_controls_fonts_too_large": "حجم ملف الخط هذا أكبر من 32 ميجابايت.",
   "frameleaf_studio_controls_fonts_weight_count": "الأوزان: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "رفيع",

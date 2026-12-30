@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Mga font ng Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Pinakamarami nang font ang hawak ng proyektong ito.",
   "frameleaf_studio_controls_fonts_kept_note": "Isinasama sa proyekto ang mga font na idadagdag mo, kaya pareho itong magbubukas sa alinmang computer.",
+  "frameleaf_studio_controls_fonts_not_served": "Wala sa server mo ang “{name}”. Ibang font ang ipinapakita sa text na ito, at tatanggihan ang pag-export. Pumili ng ibang font o idagdag ang file nito.",
   "frameleaf_studio_controls_fonts_too_large": "Mas malaki sa 32 MB ang font file na ito.",
   "frameleaf_studio_controls_fonts_weight_count": "Mga kapal: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Manipis",

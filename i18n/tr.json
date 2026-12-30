@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf yazı tipleri",
   "frameleaf_studio_controls_fonts_full": "Bu proje zaten tutabileceği en fazla yazı tipini barındırıyor.",
   "frameleaf_studio_controls_fonts_kept_note": "Eklediğiniz yazı tipleri projeyle birlikte saklanır, böylece her bilgisayarda aynı şekilde açılır.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” sunucunuzda yok. Bu metin başka bir yazı tipiyle gösteriliyor ve dışa aktarma reddedilir. Başka bir yazı tipi seçin veya dosyasını ekleyin.",
   "frameleaf_studio_controls_fonts_too_large": "Bu yazı tipi dosyası 32 MB'tan büyük.",
   "frameleaf_studio_controls_fonts_weight_count": "Kalınlıklar: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "İnce",

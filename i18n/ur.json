@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf فونٹس",
   "frameleaf_studio_controls_fonts_full": "اس پروجیکٹ میں پہلے ہی زیادہ سے زیادہ فونٹس محفوظ ہیں۔",
   "frameleaf_studio_controls_fonts_kept_note": "آپ کے شامل کردہ فونٹس پروجیکٹ کے ساتھ محفوظ رہتے ہیں، تاکہ یہ کسی بھی کمپیوٹر پر یکساں طور پر کھلے۔",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” آپ کے سرور پر نہیں ہے۔ یہ متن کسی اور فونٹ میں دکھایا جا رہا ہے اور ایکسپورٹ مسترد کر دیا جائے گا۔ کوئی اور فونٹ منتخب کریں یا اس کی فائل شامل کریں۔",
   "frameleaf_studio_controls_fonts_too_large": "یہ فونٹ فائل 32 MB سے بڑی ہے۔",
   "frameleaf_studio_controls_fonts_weight_count": "اوزان: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "باریک",

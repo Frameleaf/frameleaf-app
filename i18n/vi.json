@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Phông chữ Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Dự án này đã lưu số lượng phông chữ tối đa.",
   "frameleaf_studio_controls_fonts_kept_note": "Phông chữ bạn thêm được lưu cùng dự án để mở lên giống hệt nhau trên mọi máy tính.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” không có trên máy chủ của bạn. Văn bản này hiển thị bằng phông chữ khác và việc xuất sẽ bị từ chối. Hãy chọn phông chữ khác hoặc thêm tệp của phông chữ này.",
   "frameleaf_studio_controls_fonts_too_large": "Tệp phông chữ này lớn hơn 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Độ đậm: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Mảnh",

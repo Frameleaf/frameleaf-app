@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf फॉन्ट",
   "frameleaf_studio_controls_fonts_full": "हा प्रोजेक्ट आधीच शक्य तितके जास्तीत जास्त फॉन्ट ठेवतो.",
   "frameleaf_studio_controls_fonts_kept_note": "तुम्ही जोडलेले फॉन्ट प्रोजेक्टसोबत ठेवले जातात, त्यामुळे तो कोणत्याही संगणकावर सारखाच उघडतो.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” तुमच्या सर्व्हरवर नाही. हा मजकूर दुसऱ्या फॉन्टमध्ये दिसतो आणि एक्सपोर्ट नाकारला जातो. दुसरा फॉन्ट निवडा किंवा त्याची फाइल जोडा.",
   "frameleaf_studio_controls_fonts_too_large": "ही फॉन्ट फाइल 32 MB पेक्षा मोठी आहे.",
   "frameleaf_studio_controls_fonts_weight_count": "वेट्स: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "अतिपातळ",

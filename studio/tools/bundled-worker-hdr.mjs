@@ -35,6 +35,24 @@ export const HDR_TRANSFERS = Object.freeze(['pq', 'hlg']);
 /** Exact evidence that this session wrote and decoded back `format` with `transfer` (≤ 30 chars). */
 export const hdrEvidenceToken = (transfer, format = HDR_MASTER_FORMAT) => `${format}+${transfer}`;
 
+/**
+ * How long one picture, or an ffmpeg that neither reads nor writes, may stand still. Far longer than either
+ * takes, and the only end of a stuck export besides a cancel: the server's own time limit is off by default.
+ */
+export const STALL_MS = 60 * 60_000;
+
+/** Kill `child` once nothing has moved for `stallMs`; call `moved` whenever something did. */
+const endWhenIdle = (child, stallMs) => {
+  const idle = { stalled: false, moved: () => timer.refresh() };
+  const timer = setTimeout(() => {
+    idle.stalled = true;
+    child.kill('SIGKILL');
+  }, stallMs);
+  child.once('close', () => clearTimeout(timer));
+  child.once('error', () => clearTimeout(timer));
+  return idle;
+};
+
 /** Mean decoded-luma error (ten-bit codes) a lossy master may show against the rendered signal. */
 export const LUMA_MEAN_TOLERANCE = 4;
 
@@ -119,6 +137,7 @@ export async function streamHdrMaster({
   signal,
   onFrame,
   lossless = false,
+  stallMs = STALL_MS,
 }) {
   if (!HDR_TRANSFERS.includes(transfer)) throw new Error(`Unsupported HDR transfer ${transfer}`);
   if (transfer === 'pq') validateMastering(light, mastering);
@@ -148,6 +167,7 @@ export async function streamHdrMaster({
     child.once('error', reject);
     child.once('close', (code) => resolve(code));
   });
+  const idle = endWhenIdle(child, stallMs);
   // A failed spawn rejects while the first frame renders; it is reported at `await closed`, and
   // unobserved until then it would end the whole worker as an unhandled rejection.
   closed.catch(() => {});
@@ -172,16 +192,19 @@ export async function streamHdrMaster({
           }),
         ]);
       }
+      idle.moved();
       written++;
       onFrame?.(written);
     }
     child.stdin.end();
+    idle.moved();
     const code = await closed;
     signal?.throwIfAborted();
     if (code !== 0) throw new Error(`ffmpeg exited ${code}: ${stderr.trim()}`);
   } catch (error) {
     abort();
     await closed.catch(() => {});
+    if (idle.stalled && !signal?.aborted) throw new Error('ffmpeg stopped making progress');
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);
@@ -234,12 +257,14 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
       return;
     }
     const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const idle = endWhenIdle(child, STALL_MS);
     const chunks = [];
     let size = 0;
     let stderr = '';
     const abort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', abort, { once: true });
     child.stdout.on('data', (chunk) => {
+      idle.moved();
       size += chunk.length;
       if (size > maxBytes) abort();
       else chunks.push(chunk);
@@ -254,6 +279,7 @@ const collect = (file, args, { signal, maxBytes = 64 * 1024 * 1024 } = {}) =>
     child.once('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) reject(signal.reason);
+      else if (idle.stalled) reject(new Error(`${path.basename(file)} stopped making progress`));
       else if (size > maxBytes) reject(new Error(`${path.basename(file)} wrote more than ${maxBytes} bytes`));
       else if (code !== 0) reject(new Error(`${path.basename(file)} exited ${code}: ${stderr.trim()}`));
       else resolve(Buffer.concat(chunks));
@@ -383,12 +409,14 @@ export async function verifyHdrMaster({
     child.once('close', resolve);
   });
   closed.catch(() => {});
+  const idle = endWhenIdle(child, STALL_MS);
   const luma = {};
   let decoded = 0;
   let pending = [];
   let pendingBytes = 0;
   try {
     for await (const chunk of child.stdout) {
+      idle.moved();
       pending.push(chunk);
       pendingBytes += chunk.length;
       while (pendingBytes >= frameBytes) {
@@ -415,6 +443,7 @@ export async function verifyHdrMaster({
   } catch (error) {
     abort();
     await closed.catch(() => {});
+    if (idle.stalled && !signal?.aborted) throw new Error('ffmpeg stopped making progress');
     throw signal?.aborted ? signal.reason : error;
   } finally {
     signal?.removeEventListener('abort', abort);

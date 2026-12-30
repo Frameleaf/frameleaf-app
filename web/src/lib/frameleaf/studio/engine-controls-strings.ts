@@ -104,6 +104,11 @@ export const ENGINE_CONTROLS_STRINGS = {
     values: ['number'],
   },
   controlsFontsKeptNote: { host: 'frameleaf_studio_controls_fonts_kept_note', engine: 'engineControls.fonts.keptNote' },
+  controlsFontsNotServed: {
+    host: 'frameleaf_studio_controls_fonts_not_served',
+    engine: 'engineControls.fonts.notServed',
+    values: ['name'],
+  },
   controlsFontsAddFailed: {
     host: 'frameleaf_studio_controls_fonts_add_failed',
     engine: 'engineControls.fonts.addFailed',

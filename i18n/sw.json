@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Fonti za Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Mradi huu tayari unahifadhi idadi ya juu kabisa ya fonti unazoweza kuhifadhi.",
   "frameleaf_studio_controls_fonts_kept_note": "Fonti unazoongeza huhifadhiwa pamoja na mradi, kwa hivyo hufunguka sawa kwenye kompyuta yoyote.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” haipo kwenye seva yako. Maandishi haya yanaonyeshwa kwa fonti nyingine, na uhamishaji utakataliwa. Chagua fonti nyingine au ongeza faili yake.",
   "frameleaf_studio_controls_fonts_too_large": "Faili hii ya fonti ni kubwa kuliko 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Uzito: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Nyembamba",

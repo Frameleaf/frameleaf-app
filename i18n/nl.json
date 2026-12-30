@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf-lettertypen",
   "frameleaf_studio_controls_fonts_full": "Dit project bewaart al het maximale aantal lettertypen.",
   "frameleaf_studio_controls_fonts_kept_note": "Lettertypen die je toevoegt, worden bij het project bewaard, zodat het op elke computer hetzelfde opent.",
+  "frameleaf_studio_controls_fonts_not_served": "‘{name}’ staat niet op je server. Deze tekst verschijnt in een ander lettertype en een export wordt geweigerd. Kies een ander lettertype of voeg het bestand toe.",
   "frameleaf_studio_controls_fonts_too_large": "Dit lettertypebestand is groter dan 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Diktes: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Dun",

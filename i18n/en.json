@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf fonts",
   "frameleaf_studio_controls_fonts_full": "This project already keeps as many fonts as it can.",
   "frameleaf_studio_controls_fonts_kept_note": "Fonts you add are kept with the project, so it opens the same on any computer.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
   "frameleaf_studio_controls_fonts_too_large": "This font file is larger than 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Weights: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Thin",

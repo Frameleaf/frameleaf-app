@@ -160,6 +160,33 @@ describe('bundled worker formats: every combination, encoded and probed', () => 
     assert.deepEqual(await make('plain.mkv', '-c:v', 'libx264', '-c:a', 'libopus'), [true, 'matroska', 'h264', 'opus']);
   });
 
+  it('FL-2511 takes the main sound of a disc, as the playback copy on the server does', { skip: !encoders.has('dca') && 'this ffmpeg writes no DTS' }, async () => {
+    const file = path.join(folder, 'dts.ts');
+    // prettier-ignore
+    await execFileAsync('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=1', '-f', 'lavfi', '-i', 'sine=d=1:r=48000',
+      '-map', '0', '-map', '1', '-map', '1', '-c:v', 'libx264', '-c:a:0', 'ac3', '-b:a:0', '192k', '-c:a:1', 'dca', '-strict', '-2', '-b:a:1', '768k', '-ac', '2',
+      '-disposition:a', '0', file,
+    ]);
+    const main = (await probeMedia(file)).streams.filter((stream) => stream.codec_type === 'audio');
+    assert.deepEqual(main.map((stream) => [stream.codec_name, stream.disposition.default, Number(stream.bit_rate) > 500_000]), [['ac3', 0, false], ['dts', 0, true]]);
+    // The commentary could be copied into the MOV as it is; the DTS sound becomes PCM there.
+    assert.deepEqual((await probeMedia(await readableVideo(file))).streams.map((stream) => stream.codec_name), ['h264', 'pcm_s24le']);
+  });
+
+  it('FL-2511 ends an ffmpeg whose file stops growing, not one that takes long', { skip: process.platform === 'win32' }, async () => {
+    const script = async (name, body) => {
+      const file = path.join(folder, name);
+      await writeFile(file, `#!/bin/sh\n${body}\n`);
+      await chmod(file, 0o755);
+      return file;
+    };
+    const out = path.join(folder, 'grows');
+    const stuck = await script('stuck', 'echo x > "$1"; exec sleep 30');
+    await assert.rejects(runFfmpeg([out], { ffmpeg: stuck, stallMs: 300 }), /stopped making progress/);
+    await runFfmpeg([out], { ffmpeg: await script('slow', 'for i in 1 2 3 4 5 6 7 8; do echo x >> "$1"; sleep 0.1; done'), stallMs: 400 });
+  });
+
   it('FL-2511 starts a clip at its first picture, as the editor does', { skip: !encoders.has('libx265') && 'this ffmpeg has no HEVC' }, async () => {
     const h265 = ['-c:v', 'libx265', '-x265-params', 'log-level=error', '-c:a', 'aac'];
     const h264 = ['-c:v', 'libx264', '-c:a', 'aac'];

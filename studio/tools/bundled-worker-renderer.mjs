@@ -14,6 +14,7 @@ import {
   probeExportMatrix,
   probeMedia,
 } from './bundled-worker-formats.mjs';
+import { STALL_MS } from './bundled-worker-hdr.mjs';
 import { loadAdmissionFonts, registerClaimFonts, requireGraphFonts } from './bundled-worker-fonts.mjs';
 import { BundledRefusal, EFFECTS_NEED_GPU, UNREADABLE_VIDEO, avDrift } from './bundled-worker-recipe.mjs';
 
@@ -147,8 +148,8 @@ export async function createEngineRenderer({
   ffprobe = 'ffprobe',
   ffmpeg = 'ffmpeg',
   log = () => {},
-  // Far longer than any one picture or the closing of a film takes; the engine reports each picture.
-  stallMs = 60 * 60_000,
+  // The engine reports each picture; an hour without one ends the export.
+  stallMs = STALL_MS,
   signal,
 } = {}) {
   signal?.throwIfAborted();
@@ -474,7 +475,7 @@ export async function createEngineRenderer({
           {
             onWarn: () => {},
             softwareGpu: !session.drawsEffects,
-            // No limit on a film that moves: the lease and the server's own limit end one that must stop.
+            // No limit on a film that moves; `stallMs` ends one that does not.
             downloadTimeoutMs: 0,
           },
         );
@@ -538,13 +539,15 @@ export async function createEngineRenderer({
         for (let frame = bounds.inPoint; frame < bounds.outPoint; frame++) {
           signal?.throwIfAborted();
           let result;
+          let stall;
           try {
-            result = await session.page.evaluate(
-              async ({ project, media, frame, target }) => {
+            const drawn = session.page.evaluate(
+              async ({ project, media, frame, range, target }) => {
                 const rendered = await window.freecut.renderFrameSignal({
                   project,
                   media,
                   frame,
+                  range,
                   target,
                   strict: true,
                 });
@@ -567,8 +570,15 @@ export async function createEngineRenderer({
                   warnings: (rendered.warnings ?? []).map((warning) => warning?.code ?? 'UNKNOWN'),
                 };
               },
-              { project, media, frame, target },
+              { project, media, frame, range: { inPoint: bounds.inPoint, outPoint: bounds.outPoint }, target },
             );
+            // Closing the session, below, ends the picture that never comes.
+            result = await Promise.race([
+              drawn,
+              new Promise((_, reject) => {
+                stall = setTimeout(() => reject(new Error('The Studio engine stopped making progress')), stallMs);
+              }),
+            ]);
           } catch (error) {
             if (signal?.aborted) throw signal.reason;
             const message = String(error?.message ?? error);
@@ -588,6 +598,8 @@ export async function createEngineRenderer({
             if (/MISSING_MEDIA/.test(message))
               throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');
             throw error;
+          } finally {
+            clearTimeout(stall);
           }
           if (result.warnings.length > 0) {
             throw new BundledRefusal(

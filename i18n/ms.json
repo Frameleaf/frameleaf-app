@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Fon Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Projek ini sudah menyimpan seberapa banyak fon yang boleh.",
   "frameleaf_studio_controls_fonts_kept_note": "Fon yang anda tambah disimpan bersama projek, jadi ia dibuka dengan paparan yang sama pada mana-mana komputer.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” tiada pada pelayan anda. Teks ini dipaparkan dengan fon lain dan eksport akan ditolak. Pilih fon lain atau tambah failnya.",
   "frameleaf_studio_controls_fonts_too_large": "Fail fon ini lebih besar daripada 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Ketebalan: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Nipis",

@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Fuentes de Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Este proyecto ya guarda todas las fuentes que puede.",
   "frameleaf_studio_controls_fonts_kept_note": "Las fuentes que añades se guardan con el proyecto, así se abre igual en cualquier ordenador.",
+  "frameleaf_studio_controls_fonts_not_served": "«{name}» no está en tu servidor. Este texto se muestra con otra fuente y la exportación se rechaza. Elige otra fuente o añade su archivo.",
   "frameleaf_studio_controls_fonts_too_large": "Este archivo de fuente supera los 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Grosores: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Fina",

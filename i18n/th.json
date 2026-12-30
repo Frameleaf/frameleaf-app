@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "ฟอนต์ของ Frameleaf",
   "frameleaf_studio_controls_fonts_full": "โปรเจกต์นี้เก็บฟอนต์ครบตามจำนวนสูงสุดที่รองรับแล้ว",
   "frameleaf_studio_controls_fonts_kept_note": "ฟอนต์ที่คุณเพิ่มจะถูกเก็บไว้กับโปรเจกต์ จึงเปิดแสดงผลได้เหมือนกันบนทุกเครื่อง",
+  "frameleaf_studio_controls_fonts_not_served": "ไม่มี “{name}” บนเซิร์ฟเวอร์ของคุณ ข้อความนี้จะแสดงด้วยฟอนต์อื่น และการส่งออกจะถูกปฏิเสธ เลือกฟอนต์อื่นหรือเพิ่มไฟล์ของฟอนต์นี้",
   "frameleaf_studio_controls_fonts_too_large": "ไฟล์ฟอนต์นี้มีขนาดใหญ่กว่า 32 MB",
   "frameleaf_studio_controls_fonts_weight_count": "น้ำหนักฟอนต์: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "บางมาก",

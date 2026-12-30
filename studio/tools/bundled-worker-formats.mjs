@@ -10,10 +10,10 @@
 // from the engine's float route (`bundled-worker-hdr.mjs`), and only for the transfers the same
 // admission check wrote and decoded back. 10-bit AV1 and ProRes 422 HQ stay refused.
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HDR_MASTER_FORMAT, hdrEvidenceToken, probeHdrMasters } from './bundled-worker-hdr.mjs';
+import { HDR_MASTER_FORMAT, STALL_MS, hdrEvidenceToken, probeHdrMasters } from './bundled-worker-hdr.mjs';
 import { REFRAME_PROFILE, LANDSCAPE_REFRAME_PROFILE } from './bundled-worker-reframe.mjs';
 
 /** Cancellation must join the child before its output directory can be removed. */
@@ -391,13 +391,32 @@ export const formatMismatch = (format, probed, expect = {}) => {
   return null;
 };
 
-/** Run ffmpeg, killing it on abort (the lease ends one that must stop) or after `timeoutMs`, if given. */
-export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0 } = {}) {
-  await execFileClosed(ffmpeg, args, {
-    signal,
-    timeout: timeoutMs,
-    maxBuffer: 4 * 1024 * 1024,
-  });
+/**
+ * Run ffmpeg, killing it on abort, after `timeoutMs`, if given, or once the file it writes (its last
+ * argument) has not changed for `stallMs`.
+ */
+export async function runFfmpeg(args, { ffmpeg = 'ffmpeg', signal, timeoutMs = 0, stallMs = STALL_MS } = {}) {
+  const stalled = new AbortController();
+  let seen;
+  let movedAt = Date.now();
+  const watch = setInterval(async () => {
+    const file = await stat(args.at(-1)).catch(() => null);
+    const now = `${file?.size} ${file?.mtimeMs}`;
+    if (now !== seen) [seen, movedAt] = [now, Date.now()];
+    else if (Date.now() - movedAt >= stallMs) stalled.abort();
+  }, Math.min(stallMs / 4, 60_000));
+  try {
+    await execFileClosed(ffmpeg, args, {
+      signal: signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal,
+      timeout: timeoutMs,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+  } catch (error) {
+    if (stalled.signal.aborted && !signal?.aborted) throw new Error('ffmpeg stopped making progress');
+    throw error;
+  } finally {
+    clearInterval(watch);
+  }
 }
 
 /** What the engine reads in every Chromium: its own decoders, and the ProRes one it brings. */
@@ -429,12 +448,12 @@ export async function readableVideo(file, { probe = (path, options) => probeMedi
   // A QuickTime or MP4 file with such a gap plays as it is in the editor, gap and all.
   const late = startsLate && container.startsWith('matroska') && video.codec_name === 'h264';
   if (decodes && ENGINE_CONTAINERS.test(container) && !late) return file;
-  // The engine reads one sound track: the default one, then the one with the highest bitrate. Only that one
+  // The engine reads one sound track, and so does the server's playback copy (`compareStreams` in
+  // media-probe.ts): the default one, then the one with the highest bitrate. Only that one
   // comes along, so another cannot fail the clip. ffprobe gives a sample format only for a track ffmpeg can
   // decode, which the spatial sound of an iPhone (APAC, beside an ordinary AAC track) is not.
   const byUse = (a, b) =>
     (b.disposition?.default ?? 0) - (a.disposition?.default ?? 0) ||
-    MOV_AUDIO.test(b.codec_name) - MOV_AUDIO.test(a.codec_name) ||
     (Number(b.bit_rate) || 0) - (Number(a.bit_rate) || 0);
   const [sound] = streams.filter((stream) => stream.codec_type === 'audio' && stream.sample_fmt).sort(byUse);
   const copy = `${file}-h264.mov`;

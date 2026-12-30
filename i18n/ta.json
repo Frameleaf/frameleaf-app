@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf எழுத்துருக்கள்",
   "frameleaf_studio_controls_fonts_full": "இந்தத் திட்டம் ஏற்கனவே தன்னால் முடிந்த அளவு எழுத்துருக்களை வைத்துள்ளது.",
   "frameleaf_studio_controls_fonts_kept_note": "நீங்கள் சேர்க்கும் எழுத்துருக்கள் திட்டத்துடன் சேமிக்கப்படும், எனவே எந்தக் கணினியிலும் இது ஒரே மாதிரியாகத் திறக்கும்.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” உங்கள் சேவையகத்தில் இல்லை. இந்த உரை வேறு எழுத்துருவில் காட்டப்படுகிறது, ஏற்றுமதி நிராகரிக்கப்படும். வேறு எழுத்துருவைத் தேர்வுசெய்யவும் அல்லது அதன் கோப்பைச் சேர்க்கவும்.",
   "frameleaf_studio_controls_fonts_too_large": "இந்த எழுத்துருக் கோப்பு 32 MB-ஐ விடப் பெரியது.",
   "frameleaf_studio_controls_fonts_weight_count": "தடிமன்கள்: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "மெல்லிய",

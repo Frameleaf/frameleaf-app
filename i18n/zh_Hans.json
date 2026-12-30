@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf字体",
   "frameleaf_studio_controls_fonts_full": "此项目已达到可保存的字体数量上限。",
   "frameleaf_studio_controls_fonts_kept_note": "您添加的字体会随项目一并保存，因此在任何电脑上打开效果都保持一致。",
+  "frameleaf_studio_controls_fonts_not_served": "您的服务器上没有“{name}”。此文字以其他字体显示，导出会被拒绝。请选择其他字体或添加该字体文件。",
   "frameleaf_studio_controls_fonts_too_large": "此字体文件大于32 MB。",
   "frameleaf_studio_controls_fonts_weight_count": "字重：{number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "极细体",

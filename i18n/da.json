@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf-skrifttyper",
   "frameleaf_studio_controls_fonts_full": "Projektet gemmer allerede så mange skrifttyper, som det kan.",
   "frameleaf_studio_controls_fonts_kept_note": "Skrifttyper, du tilføjer, gemmes sammen med projektet, så det åbner ens på alle computere.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” findes ikke på din server. Denne tekst vises med en anden skrifttype, og en eksport afvises. Vælg en anden skrifttype, eller tilføj dens fil.",
   "frameleaf_studio_controls_fonts_too_large": "Skrifttypefilen er større end 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Vægte: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Tynd",

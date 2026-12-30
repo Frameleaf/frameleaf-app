@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf 글꼴",
   "frameleaf_studio_controls_fonts_full": "이 프로젝트에 저장할 수 있는 최대 글꼴 수에 이미 도달했습니다.",
   "frameleaf_studio_controls_fonts_kept_note": "추가한 글꼴은 프로젝트와 함께 저장되므로 어느 컴퓨터에서 열어도 동일하게 표시됩니다.",
+  "frameleaf_studio_controls_fonts_not_served": "‘{name}’ 글꼴이 서버에 없습니다. 이 텍스트는 다른 글꼴로 표시되며 내보내기가 거부됩니다. 다른 글꼴을 선택하거나 글꼴 파일을 추가하세요.",
   "frameleaf_studio_controls_fonts_too_large": "이 글꼴 파일의 크기가 32 MB를 초과합니다.",
   "frameleaf_studio_controls_fonts_weight_count": "굵기: {number}개",
   "frameleaf_studio_controls_fonts_weight_name_100": "가장 얇게",

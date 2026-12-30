@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +22,7 @@ import {
   sampledFrames,
   verifyHdrMaster,
   writeHdrMaster,
+  streamHdrMaster,
 } from './bundled-worker-hdr.mjs';
 import { BundledRefusal, bundledRecipe, hdrMasterOf } from './bundled-worker-recipe.mjs';
 import { createEngineRenderer } from './bundled-worker-renderer.mjs';
@@ -521,6 +522,58 @@ describe('renderer: float-route signal frames', () => {
     );
     assert.ok(frames.every((frame) => frame.width === 2 && frame.height === 2 && frame.rgb48.byteLength === 24));
   });
+
+  it('names the whole range with every frame, so each clip is checked before the first is drawn (FL-2511)', async () => {
+    const engineDir = await fakeEngine(`({ range }) => {
+      const samples = new Uint16Array(12).fill(range.inPoint * 100 + range.outPoint);
+      return { width: 2, height: 2, base64: Buffer.from(samples.buffer).toString('base64'), warnings: [] };
+    }`);
+    const renderer = await createEngineRenderer({ engineDir });
+    const frames = await drain(
+      renderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 3, outPoint: 5 }, target: 'hlg' }),
+    );
+    assert.deepEqual(frames.map((frame) => frame.rgb48.readUInt16LE(0)), [305, 305]);
+  });
+
+  it('ends a frame that never comes (FL-2511)', async () => {
+    const renderer = await createEngineRenderer({ engineDir: await fakeEngine('() => new Promise(() => {})'), stallMs: 300 });
+    await assert.rejects(
+      drain(renderer.renderSignalFrames({ project, files: new Map(), bounds: { inPoint: 0, outPoint: 2 }, target: 'pq' })),
+      /stopped making progress/,
+    );
+  });
+
+  for (const [name, args] of [
+    // Reads nothing: the frames fill the pipe and the write never drains.
+    ['takes no more pictures', 'exec sleep 30'],
+    ['never finishes the file', 'cat > /dev/null; exec sleep 30'],
+  ])
+    it(`ends an ffmpeg that ${name} (FL-2511)`, { skip: process.platform === 'win32' }, async () => {
+      const ffmpeg = path.join(await mkdtemp(path.join(os.tmpdir(), 'fl2511-stuck-')), 'ffmpeg');
+      await writeFile(ffmpeg, `#!/bin/sh\n${args}\n`);
+      await chmod(ffmpeg, 0o755);
+      const picture = { width: 256, height: 256, rgb48: Buffer.alloc(256 * 256 * 6) };
+      try {
+        await assert.rejects(
+          streamHdrMaster({
+            ffmpeg,
+            frames: (async function* () {
+              for (let index = 0; index < 3; index++) yield picture;
+            })(),
+            frameCount: 3,
+            width: 256,
+            height: 256,
+            fps: 30,
+            transfer: 'hlg',
+            output: '/dev/null',
+            stallMs: 300,
+          }),
+          /stopped making progress/,
+        );
+      } finally {
+        await rm(path.dirname(ffmpeg), { recursive: true, force: true });
+      }
+    });
 
   for (const [name, script, code] of [
     ['an engine HDR refusal', "() => { throw new Error('HdrRenderUnavailableError: Blend mode is not migrated to linear HDR working colour'); }", 'hdr_unsupported'],

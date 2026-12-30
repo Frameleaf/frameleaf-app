@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Шрифты Frameleaf",
   "frameleaf_studio_controls_fonts_full": "В этом проекте уже сохранено максимально допустимое количество шрифтов.",
   "frameleaf_studio_controls_fonts_kept_note": "Добавленные шрифты сохраняются вместе с проектом, поэтому он открывается одинаково на любом компьютере.",
+  "frameleaf_studio_controls_fonts_not_served": "Шрифта «{name}» нет на вашем сервере. Этот текст показан другим шрифтом, а экспорт будет отклонён. Выберите другой шрифт или добавьте его файл.",
   "frameleaf_studio_controls_fonts_too_large": "Размер этого файла шрифта превышает 32 МБ.",
   "frameleaf_studio_controls_fonts_weight_count": "Начертания: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Тонкий",

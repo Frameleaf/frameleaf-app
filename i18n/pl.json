@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Czcionki Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Ten projekt przechowuje już maksymalną liczbę czcionek.",
   "frameleaf_studio_controls_fonts_kept_note": "Dodane czcionki są przechowywane z projektem, więc otwiera się on tak samo na każdym komputerze.",
+  "frameleaf_studio_controls_fonts_not_served": "Czcionki „{name}” nie ma na Twoim serwerze. Ten tekst jest wyświetlany inną czcionką, a eksport zostanie odrzucony. Wybierz inną czcionkę lub dodaj jej plik.",
   "frameleaf_studio_controls_fonts_too_large": "Ten plik czcionki jest większy niż 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Grubości: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Cienka",

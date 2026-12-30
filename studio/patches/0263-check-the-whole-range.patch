@@ -1,0 +1,363 @@
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/font-picker.test.tsx b/src/features/editor/components/properties-sidebar/clip-panel/font-picker.test.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/font-picker.test.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/font-picker.test.tsx
+@@ -8,7 +8,7 @@
+   }),
+ }))
+ vi.mock('@/shared/typography/fonts', () => ({
+-  FONT_CATALOG: [
++  OFFERED_FONTS: [
+     { value: 'Inter', label: 'Inter', family: 'Inter', weights: [400, 700] },
+     { value: 'Lora', label: 'Lora', family: 'Lora', weights: [400] },
+   ],
+@@ -172,3 +172,33 @@
+     expect(PROJECT_FONT_LIMIT).toBe('project_font_limit')
+   })
+ })
++
++describe('font picker: a family nobody serves (FL-2511)', () => {
++  it('keeps its name and says what happens, unless the project keeps the font', async () => {
++    const onValueChange = vi.fn()
++    const { unmount } = render(<FontPicker value="Roboto" onValueChange={onValueChange} />)
++    expect(screen.getByRole('button').textContent).toBe('Roboto')
++    expect(screen.getByText('engineControls.fonts.notServed {"name":"Roboto"}')).toBeTruthy()
++    expect(onValueChange).not.toHaveBeenCalled()
++    unmount()
++
++    setProjectFonts([face(LIGHT, 400, 'Roboto')])
++    render(<FontPicker value="Roboto" onValueChange={onValueChange} />)
++    expect(screen.queryByText(/notServed/)).toBeNull()
++  })
++
++  it('offers only the families Frameleaf serves', async () => {
++    const { OFFERED_FONTS } = await vi.importActual<
++      typeof import('@/shared/typography/font-catalog')
++    >('@/shared/typography/font-catalog')
++    expect(OFFERED_FONTS.map((font) => font.value).sort()).toEqual([
++      'Anton',
++      'Bebas Neue',
++      'Inter',
++      'Inter Tight',
++      'Orbitron',
++      'Playfair Display',
++      'Space Grotesk',
++    ])
++  })
++})
+diff --git a/src/features/editor/components/properties-sidebar/clip-panel/font-picker.tsx b/src/features/editor/components/properties-sidebar/clip-panel/font-picker.tsx
+--- a/src/features/editor/components/properties-sidebar/clip-panel/font-picker.tsx
++++ b/src/features/editor/components/properties-sidebar/clip-panel/font-picker.tsx
+@@ -13,7 +13,7 @@
+ import { Button } from '@/components/ui/button'
+ import { Input } from '@/components/ui/input'
+ import {
+-  FONT_CATALOG,
++  OFFERED_FONTS,
+   ensureFontsLoaded,
+   getGoogleFontsCatalog,
+   type FontCatalogEntry,
+@@ -46,7 +46,7 @@
+   const [open, setOpen] = useState(false)
+   const [searchQuery, setSearchQuery] = useState('')
+   const [hoveredFontValue, setHoveredFontValue] = useState<string | null>(null)
+-  const [fonts, setFonts] = useState<readonly FontCatalogEntry[]>(FONT_CATALOG)
++  const [fonts, setFonts] = useState<readonly FontCatalogEntry[]>(OFFERED_FONTS)
+   const [isLoading, setIsLoading] = useState(false)
+   // Frameleaf (FL-1562): the fonts kept with the project, one entry per family.
+   const projectFaces = useSyncExternalStore(subscribeProjectFonts, getProjectFonts)
+@@ -312,6 +312,9 @@
+   )
+ 
+   const triggerLabel = value ?? resolvedPlaceholder
++  // Frameleaf (FL-2511): an older project may name a family nobody serves. It keeps the name.
++  const notServed =
++    value !== undefined && ![...projectFonts, ...OFFERED_FONTS].some((font) => font.value === value)
+ 
+   const renderOption = (font: FontCatalogEntry, detail?: string) => {
+     const isSelected = font.value === value
+@@ -377,6 +380,11 @@
+         </span>
+         <Type className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+       </Button>
++      {notServed ? (
++        <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
++          {t('engineControls.fonts.notServed', { name: value })}
++        </p>
++      ) : null}
+ 
+       {open ? (
+         <div className="mt-2 space-y-2 rounded-md border bg-popover p-2 shadow-sm">
+diff --git a/src/headless/main.ts b/src/headless/main.ts
+--- a/src/headless/main.ts
++++ b/src/headless/main.ts
+@@ -1057,6 +1057,8 @@
+   'project' | 'media' | 'frame' | 'atSeconds' | 'strict'
+ > {
+   hdrRasters?: Readonly<Record<string, HdrRasterInput>>
++  /** The frames of the film this one belongs to: all their videos are checked before the first is drawn. */
++  range?: { inPoint: number; outPoint: number }
+   target: 'pq' | 'hlg' | 'sdr-display'
+   /** Browser-local cancellation; Node drivers also close their page when a lease is lost. */
+   signal?: AbortSignal
+@@ -1101,8 +1103,8 @@
+   await assertGpuForComposition(composition, view.compositions)
+   composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
+   if (input.strict) {
+-    // Every frame of a film comes here, so a clip counts from the frame that shows it.
+-    const shown = shownItems(composition.tracks, view.compositions, frame)
++    const range = input.range ?? { inPoint: frame, outPoint: frame + 1 }
++    const shown = shownItems(composition.tracks, view.compositions, range, view.transitions)
+     await assertReadableVideos(shown, input.media)
+   }
+   input.signal?.throwIfAborted()
+diff --git a/src/headless/readable-videos.test.ts b/src/headless/readable-videos.test.ts
+--- a/src/headless/readable-videos.test.ts
++++ b/src/headless/readable-videos.test.ts
+@@ -31,11 +31,46 @@
+       { id: 'used', items: [at('in', 0)], tracks: [] },
+       { id: 'unused', items: [at('out', 0)], tracks: [] },
+     ] as never
+-    const ids = (frame?: number) => shownItems(tracks, compositions, frame).map((item) => item.id)
++    const ids = (inPoint?: number, outPoint = (inPoint ?? 0) + 1) =>
++      shownItems(
++        tracks,
++        compositions,
++        inPoint === undefined ? undefined : { inPoint, outPoint },
++      ).map((item) => item.id)
+     expect(ids()).toEqual(['a', 'k', 'in'])
+     expect(ids(5)).toEqual(['a'])
+     expect(ids(10)).toEqual(['k', 'in'])
++    expect(ids(5, 11)).toEqual(['a', 'k', 'in'])
+   })
++  it('counts the neighbour a transition shows in the range', () => {
++    const at = (id: string, from: number) => ({
++      ...clip('video', id),
++      id,
++      trackId: 'v',
++      from,
++      durationInFrames: 30,
++    })
++    const tracks = [{ id: 'v', items: [at('a', 0), at('b', 30), at('c', 60)] }] as never
++    const mix = (id: string, leftClipId: string, rightClipId: string) => ({
++      id,
++      type: 'crossfade',
++      presentation: 'dissolve',
++      timing: 'linear',
++      trackId: 'v',
++      durationInFrames: 10,
++      alignment: 0.5,
++      leftClipId,
++      rightClipId,
++    })
++    const transitions = [mix('ab', 'a', 'b'), mix('bc', 'b', 'c')] as never
++    const ids = (inPoint: number, outPoint: number) =>
++      shownItems(tracks, [], { inPoint, outPoint }, transitions).map((item) => item.id)
++    expect(ids(10, 20)).toEqual(['a'])
++    // Ends inside the mix into b, and starts inside it.
++    expect(ids(10, 28)).toEqual(['a', 'b'])
++    expect(ids(32, 50)).toEqual(['a', 'b'])
++    expect(ids(40, 50)).toEqual(['b'])
++  })
+   it('refuses them, opens each file once, and leaves other clips alone', async () => {
+     const media = [
+       { mediaId: 'good', url: 'h264' },
+diff --git a/src/headless/readable-videos.ts b/src/headless/readable-videos.ts
+--- a/src/headless/readable-videos.ts
++++ b/src/headless/readable-videos.ts
+@@ -3,19 +3,32 @@
+   type SubComposition,
+ } from '@/features/export/deps/timeline-compositions'
+ import type { TimelineItem, TimelineTrack } from '@/types/timeline'
++import type { Transition } from '@/types/transition'
++import { resolveTransitionWindows } from '@/shared/timeline/transitions/transition-planner'
+ import { VideoFrameExtractor } from '@/features/export/utils/canvas-video-extractor'
+ 
+-/** What the film (or one frame of it) draws from: its own items and those of the compounds it uses. */
++/**
++ * What the film (or the frames `inPoint` up to `outPoint` of it) draws from: its own items, the
++ * neighbour a transition shows there, and those of the compounds it uses.
++ */
+ export function shownItems(
+   tracks: readonly TimelineTrack[],
+   compositions: readonly SubComposition[],
+-  frame?: number,
++  range?: { inPoint: number; outPoint: number },
++  transitions: readonly Transition[] = [],
+ ): TimelineItem[] {
++  const reaches = (from: number, end: number) =>
++    !range || (from < range.outPoint && end > range.inPoint)
++  const items = tracks.flatMap((track) => track.items)
++  const blended = new Set(
++    resolveTransitionWindows([...transitions], new Map(items.map((item) => [item.id, item])))
++      .filter((window) => reaches(window.startFrame, window.endFrame))
++      .flatMap((window) => [window.leftClip.id, window.rightClip.id]),
++  )
+   const shown = tracks.map((track) => ({
+     ...track,
+     items: track.items.filter(
+-      (item) =>
+-        frame === undefined || (frame >= item.from && frame < item.from + item.durationInFrames),
++      (item) => reaches(item.from, item.from + item.durationInFrames) || blended.has(item.id),
+     ),
+   }))
+   const byId = Object.fromEntries(compositions.map((composition) => [composition.id, composition]))
+diff --git a/src/i18n/locales/partials/de/engine-controls.json b/src/i18n/locales/partials/de/engine-controls.json
+--- a/src/i18n/locales/partials/de/engine-controls.json
++++ b/src/i18n/locales/partials/de/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/en/engine-controls.json b/src/i18n/locales/partials/en/engine-controls.json
+--- a/src/i18n/locales/partials/en/engine-controls.json
++++ b/src/i18n/locales/partials/en/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/es/engine-controls.json b/src/i18n/locales/partials/es/engine-controls.json
+--- a/src/i18n/locales/partials/es/engine-controls.json
++++ b/src/i18n/locales/partials/es/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/fr/engine-controls.json b/src/i18n/locales/partials/fr/engine-controls.json
+--- a/src/i18n/locales/partials/fr/engine-controls.json
++++ b/src/i18n/locales/partials/fr/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/ja/engine-controls.json b/src/i18n/locales/partials/ja/engine-controls.json
+--- a/src/i18n/locales/partials/ja/engine-controls.json
++++ b/src/i18n/locales/partials/ja/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/ko/engine-controls.json b/src/i18n/locales/partials/ko/engine-controls.json
+--- a/src/i18n/locales/partials/ko/engine-controls.json
++++ b/src/i18n/locales/partials/ko/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/pt-BR/engine-controls.json b/src/i18n/locales/partials/pt-BR/engine-controls.json
+--- a/src/i18n/locales/partials/pt-BR/engine-controls.json
++++ b/src/i18n/locales/partials/pt-BR/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/tr/engine-controls.json b/src/i18n/locales/partials/tr/engine-controls.json
+--- a/src/i18n/locales/partials/tr/engine-controls.json
++++ b/src/i18n/locales/partials/tr/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/i18n/locales/partials/zh/engine-controls.json b/src/i18n/locales/partials/zh/engine-controls.json
+--- a/src/i18n/locales/partials/zh/engine-controls.json
++++ b/src/i18n/locales/partials/zh/engine-controls.json
+@@ -6,6 +6,7 @@
+       "frameleafFonts": "Frameleaf fonts",
+       "weightCount": "Weights: {{number}}",
+       "keptNote": "Fonts you add are kept with the project, so it opens the same on any computer.",
++      "notServed": "“{{name}}” is not on your server. This text shows another font, and an export is refused. Choose another font or add its file.",
+       "addFailed": "This font could not be added. Use a .ttf, .otf or .woff2 file.",
+       "full": "This project already keeps as many fonts as it can.",
+       "tooLarge": "This font file is larger than 32 MB.",
+diff --git a/src/shared/typography/font-catalog.ts b/src/shared/typography/font-catalog.ts
+--- a/src/shared/typography/font-catalog.ts
++++ b/src/shared/typography/font-catalog.ts
+@@ -9,6 +9,20 @@
+ 
+ export const DEFAULT_TEXT_FONT_FAMILY = 'Inter'
+ 
++/**
++ * The families Frameleaf serves (server/resources/studio-fonts). The rest of the catalogue only names what
++ * an older project may hold: no title can start with one of those, and the server refuses its export.
++ */
++const SERVED_FAMILIES = new Set([
++  'Anton',
++  'Bebas Neue',
++  'Inter',
++  'Inter Tight',
++  'Orbitron',
++  'Playfair Display',
++  'Space Grotesk',
++])
++
+ export const FONT_CATALOG: readonly FontCatalogEntry[] = [
+   {
+     value: 'Roboto',
+@@ -551,3 +565,6 @@
+     weights: [100, 300, 400, 500, 700, 800, 900],
+   },
+ ]
++
++/** What the font list offers. */
++export const OFFERED_FONTS = FONT_CATALOG.filter((font) => SERVED_FAMILIES.has(font.family))
+diff --git a/src/shared/typography/fonts.ts b/src/shared/typography/fonts.ts
+--- a/src/shared/typography/fonts.ts
++++ b/src/shared/typography/fonts.ts
+@@ -6,7 +6,7 @@
+ 
+ export { loadFont, loadFonts, ensureFontsLoaded, FONT_WEIGHT_MAP } from './font-loader'
+ 
+-export { FONT_CATALOG } from './font-catalog'
++export { FONT_CATALOG, OFFERED_FONTS } from './font-catalog'
+ 
+ export type { FontCatalogEntry } from './font-catalog'
+ 
+diff --git a/src/shared/typography/google-font-catalog.ts b/src/shared/typography/google-font-catalog.ts
+--- a/src/shared/typography/google-font-catalog.ts
++++ b/src/shared/typography/google-font-catalog.ts
+@@ -1,4 +1,4 @@
+-import { FONT_CATALOG, type FontCatalogEntry } from './font-catalog'
++import { OFFERED_FONTS, type FontCatalogEntry } from './font-catalog'
+ 
+ let cachedGoogleFontCatalog: readonly FontCatalogEntry[] | null = null
+ 
+@@ -7,7 +7,7 @@
+     return cachedGoogleFontCatalog
+   }
+ 
+-  const catalog = [...FONT_CATALOG]
++  const catalog = [...OFFERED_FONTS]
+   cachedGoogleFontCatalog = catalog
+   return catalog
+ }

@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf ফন্ট",
   "frameleaf_studio_controls_fonts_full": "এই প্রজেক্টটিতে ইতিমধ্যেই সর্বোচ্চ সংখ্যক ফন্ট সংরক্ষিত রয়েছে।",
   "frameleaf_studio_controls_fonts_kept_note": "আপনার যোগ করা ফন্টগুলো প্রজেক্টের সাথেই রাখা হয়, যাতে এটি যেকোনো কম্পিউটারে একইভাবে খোলে।",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” আপনার সার্ভারে নেই। এই লেখাটি অন্য ফন্টে দেখানো হচ্ছে এবং এক্সপোর্ট প্রত্যাখ্যান করা হবে। অন্য ফন্ট বেছে নিন বা এর ফাইল যোগ করুন।",
   "frameleaf_studio_controls_fonts_too_large": "এই ফন্ট ফাইলটি 32 MB-এর চেয়ে বড়।",
   "frameleaf_studio_controls_fonts_weight_count": "ওয়েট: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "পাতলা",

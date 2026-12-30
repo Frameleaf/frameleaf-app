@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Font Frameleaf",
   "frameleaf_studio_controls_fonts_full": "Proyek ini sudah menyimpan jumlah font maksimal.",
   "frameleaf_studio_controls_fonts_kept_note": "Font yang Anda tambahkan disimpan bersama proyek, sehingga proyek akan terbuka sama di komputer mana pun.",
+  "frameleaf_studio_controls_fonts_not_served": "“{name}” tidak ada di server Anda. Teks ini ditampilkan dengan font lain, dan ekspor akan ditolak. Pilih font lain atau tambahkan filenya.",
   "frameleaf_studio_controls_fonts_too_large": "Ukuran file font ini lebih dari 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Ketebalan: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Tipis",

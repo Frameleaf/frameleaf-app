@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf-Schriften",
   "frameleaf_studio_controls_fonts_full": "Dieses Projekt enthält bereits so viele Schriften wie möglich.",
   "frameleaf_studio_controls_fonts_kept_note": "Hinzugefügte Schriften werden mit dem Projekt aufbewahrt, sodass es auf jedem Computer gleich aussieht.",
+  "frameleaf_studio_controls_fonts_not_served": "„{name}“ ist nicht auf deinem Server. Dieser Text erscheint in einer anderen Schrift, und ein Export wird abgelehnt. Wähle eine andere Schrift oder füge ihre Datei hinzu.",
   "frameleaf_studio_controls_fonts_too_large": "Diese Schriftdatei ist größer als 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Schriftstärken: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Dünn",

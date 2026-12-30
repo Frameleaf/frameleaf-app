@@ -23771,6 +23771,7 @@
   "frameleaf_studio_controls_fonts_frameleaf": "Frameleaf-typsnitt",
   "frameleaf_studio_controls_fonts_full": "Projektet har redan så många typsnitt som det kan spara.",
   "frameleaf_studio_controls_fonts_kept_note": "Typsnitt du lägger till sparas med projektet, så att det öppnas likadant på alla datorer.",
+  "frameleaf_studio_controls_fonts_not_served": "”{name}” finns inte på din server. Den här texten visas med ett annat typsnitt och en export nekas. Välj ett annat typsnitt eller lägg till dess fil.",
   "frameleaf_studio_controls_fonts_too_large": "Typsnittsfilen är större än 32 MB.",
   "frameleaf_studio_controls_fonts_weight_count": "Vikter: {number}",
   "frameleaf_studio_controls_fonts_weight_name_100": "Tunn",
