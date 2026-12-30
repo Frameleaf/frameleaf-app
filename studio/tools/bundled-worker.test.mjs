@@ -1577,7 +1577,7 @@ describe('renderer', () => {
         const state = globalThis[${JSON.stringify(key)}];
         module.exports.chromium = { launch: async () => {
           let end; const gone = new Promise((_, reject) => { end = reject; }); gone.catch(() => {});
-          const page = { route: async () => {}, goto: async () => {}, waitForFunction: async () => {}, evaluate: async () => null, gone };
+          const page = { route: async () => {}, goto: async () => {}, waitForFunction: async () => {}, evaluate: async () => true, gone };
           return { newPage: async () => page, close: async () => { end(new Error('browser closed')); await state.close(); } };
         } };
       `,

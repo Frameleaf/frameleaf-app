@@ -409,7 +409,11 @@ const ENGINE_VIDEO_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1', 'prores']);
  * time, its depth and its colours; the sound is copied.
  */
 export async function readableVideo(file, { probe = (path, options) => probeMedia(path, 'ffprobe', options), decodesHevc = false, ffmpeg, signal } = {}) {
-  const { streams } = await probe(file, { signal });
+  const { streams } = await probe(file, { signal }).catch((error) => {
+    if (signal?.aborted) throw error;
+    // Nothing to convert from; the engine refuses it by name (`UNREADABLE_MEDIA`).
+    return { streams: [] };
+  });
   const video = streams.find((stream) => stream.codec_type === 'video');
   if (!video || ENGINE_VIDEO_CODECS.has(video.codec_name) || (decodesHevc && video.codec_name === 'hevc')) return file;
   const copy = `${file}-h264.mov`;
