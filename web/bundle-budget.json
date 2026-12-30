@@ -27,7 +27,7 @@
     "/(user)/people/family-tree": 676469,
     "/(user)/people/manage": 689849,
     "/(user)/pets": 694221,
-    "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 958132,
+    "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 977513,
     "/(user)/photography": 798025,
     "/(user)/photography/develop": 727627,
     "/(user)/photos/[[assetId=id]]": 961505,
@@ -1363,6 +1363,17 @@
       "routes": {
         "/auth/onboarding": 12127,
         "/auth/register": 13155
+      }
+    },
+    {
+      "added": 0,
+      "bytes": 19381,
+      "date": "2026-12-30",
+      "raised": 1,
+      "reason": "FL-2512: menus that open upward and messages inside dialogs, which every page loads",
+      "removed": 0,
+      "routes": {
+        "/(user)/pets/[petId=id]/[[photos=photos]]/[[assetId=id]]": 19381
       }
     }
   ]

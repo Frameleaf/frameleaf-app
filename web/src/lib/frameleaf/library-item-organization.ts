@@ -117,7 +117,7 @@ export const organizeLibraryItems = async (
       }
     }
     assertCurrent();
-    if (failure && !rows.some(({ success }) => success)) {
+    if (failure && rows.every(({ success }) => !success)) {
       throw failure;
     }
     return rows;

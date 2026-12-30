@@ -21,11 +21,10 @@ class EarlierLinks {
     const owner = authManager.user.id;
     this.#owner = owner;
     this.#any = false;
-    const any = await getSharedLinkPage({ take: 1 }).then(
-      ({ links }) => links.length > 0,
+    const any = await getSharedLinkPage({ take: 1 })
+      .then(({ links }) => links.length > 0)
       // Asked again with the next page load; meanwhile the page still opens from its address.
-      () => undefined,
-    );
+      .catch(() => undefined);
     if (this.#owner === owner) {
       this.#owner = any === undefined ? undefined : owner;
       this.#any = !!any;
