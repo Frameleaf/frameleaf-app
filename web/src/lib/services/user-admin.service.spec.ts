@@ -1,11 +1,16 @@
-import { updateUserAdmin } from '@frameleaf/sdk';
+import { deleteUserAdmin, updateUserAdmin } from '@frameleaf/sdk';
 import { toastManager } from '@frameleaf/ui';
 import { eventManager } from '$lib/managers/event-manager.svelte';
-import { getUserAdminActions, handleResetPasswordUserAdmin } from '$lib/services/user-admin.service';
+import {
+  getUserAdminActions,
+  handleDeleteUserAdmin,
+  handleResetPasswordUserAdmin,
+} from '$lib/services/user-admin.service';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
 vi.mock('@frameleaf/sdk', async (original) => ({
   ...(await original<typeof import('@frameleaf/sdk')>()),
+  deleteUserAdmin: vi.fn(),
   updateUserAdmin: vi.fn(),
 }));
 vi.mock('@frameleaf/ui', async (original) => ({
@@ -33,6 +38,13 @@ describe('getUserAdminActions', () => {
     ];
     expect(options.values.date.getTime()).not.toBeNaN();
   });
+});
+
+it('says who was removed (FL-2513)', async () => {
+  const user = userAdminFactory.build({ name: 'Ana' });
+  vi.mocked(deleteUserAdmin).mockResolvedValue(user);
+  await handleDeleteUserAdmin(user, {} as never);
+  expect(toastManager.primary).toHaveBeenCalledWith('frameleaf_users_removed_toast');
 });
 
 describe('admin password reset', () => {

@@ -260,6 +260,11 @@
   const chosen = $derived(onPage.filter(({ id }) => checked.has(id)));
   const chosenPeople = $derived(chosen.flatMap(({ person }) => person ?? []));
   const onlyPeople = $derived(chosen.length > 0 && chosenPeople.length === chosen.length);
+  /** Two pets and nobody else: pets merge one into another, as from a pet's own menu (FL-2513). */
+  const petPair = $derived.by(() => {
+    const [first, second] = chosen.map(({ pet }) => pet);
+    return chosen.length === 2 && first && second ? ([first, second] as const) : undefined;
+  });
   const allPicked = $derived(onPage.length > 0 && chosen.length === onPage.length);
   const allHidden = $derived(chosen.length > 0 && chosen.every(({ isHidden }) => isHidden));
 
@@ -986,8 +991,11 @@
         {#if page}
           <button
             type="button"
-            disabled={!onlyPeople || chosen.length < 2}
-            onclick={() => page.askAbout('merge', chosenPeople)}
+            disabled={!(onlyPeople && chosen.length > 1) && !petPair}
+            onclick={() =>
+              petPair
+                ? pets.ask({ type: 'merge', pet: petPair[1], into: petPair[0] })
+                : page.askAbout('merge', chosenPeople)}
           >
             <Icon icon={mdiCallMerge} size="18" aria-hidden={true} />{$t('frameleaf_people_merge_selected')}
           </button>

@@ -19,12 +19,14 @@
     pet: PetResponseDto;
     /** Every other pet the owner has, hidden ones included. */
     candidates: PetResponseDto[];
+    /** The pet already chosen to keep. */
+    into?: string;
     open?: boolean;
     /** Merge `pet` into the chosen pet. Resolves true when it is done. */
     onMerge: (target: PetResponseDto) => Promise<boolean>;
   }
 
-  let { pet, candidates, open = $bindable(false), onMerge }: Props = $props();
+  let { pet, candidates, into, open = $bindable(false), onMerge }: Props = $props();
 
   let query = $state('');
   let choice = $state<string | null>(null);
@@ -41,7 +43,7 @@
       return;
     }
     query = '';
-    choice = null;
+    choice = into ?? null;
   });
 
   const merge = async () => {

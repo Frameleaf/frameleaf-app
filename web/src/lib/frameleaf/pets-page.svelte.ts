@@ -34,7 +34,11 @@ import { handleError } from '$lib/utils/handle-error';
 /** How often a running recognition run is re-read, so progress and new suggestions appear. */
 const RUN_POLL_MS = 4000;
 
-export type PetDialog = { type: 'create' } | { type: 'details' | 'merge'; pet: PetResponseDto };
+export type PetDialog =
+  | { type: 'create' }
+  | { type: 'details'; pet: PetResponseDto }
+  /** `into`: the pet that is kept, already chosen. */
+  | { type: 'merge'; pet: PetResponseDto; into?: PetResponseDto };
 
 /**
  * The owner's pets, their suggestions and everything that can be done with them (FL-58, FL-2486): the

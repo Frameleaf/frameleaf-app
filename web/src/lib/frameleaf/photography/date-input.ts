@@ -7,6 +7,9 @@ import { DateTime } from 'luxon';
 export const endOfLocalDayIso = (value: string): string | null =>
   value ? DateTime.fromISO(`${value}T23:59:59`).toUTC().toISO() : null;
 
+/** The date-input value for today where the person is: in the evening the UTC day is already tomorrow. */
+export const todayDateInput = (): string => DateTime.now().toISODate() ?? '';
+
 /**
  * The date-input value for a stored instant: its calendar date in the viewer's
  * own time zone, so a saved end-of-day reads back as the day that was picked.

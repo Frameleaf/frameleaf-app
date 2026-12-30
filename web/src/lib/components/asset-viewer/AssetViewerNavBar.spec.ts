@@ -10,6 +10,7 @@ import { getResizeObserverMock as createResizeObserverStub } from '$lib/__mocks_
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager as sessionAuth } from '$lib/managers/auth-manager.svelte';
+import { CastDestinationType, castManager } from '$lib/managers/cast-manager.svelte';
 import { locale } from '$lib/stores/preferences.store';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { setSharedLink } from '$lib/utils';
@@ -497,6 +498,29 @@ function assetViewerNavBarSuite() {
       expect(getByTestId('viewer-exif-line')).toHaveTextContent(/^7:14\sAM$/);
     });
   });
+  it.each([
+    [{}, true],
+    [{ visibility: AssetVisibility.Locked }, false],
+    [{ hiddenByRules: true }, false],
+  ])('lists Cast in the command palette for %j: %s (FL-2513)', async (overrides, listed) => {
+    authManager.setPreferences(preferencesFactory.build({ cast: { gCastEnabled: true } }));
+    castManager.availableDestinations = [{ type: CastDestinationType.GCAST } as never];
+    const asset = assetFactory.build({
+      isTrashed: false,
+      type: AssetTypeEnum.Image,
+      visibility: AssetVisibility.Timeline,
+      ...overrides,
+    });
+    renderWithTooltips(AssetViewerNavBar, { asset, ...additionalProps });
+    await tick();
+    commandPaletteManager.queryUpdate('');
+    commandPaletteManager.loadAllItems();
+    await waitFor(() => expect(commandPaletteManager.results.length).toBeGreaterThan(0));
+    const titles = commandPaletteManager.results.flatMap((group) => group.items.map((item) => item.title));
+    expect(titles.includes('cast')).toBe(listed);
+    castManager.availableDestinations = [];
+  });
+
   // FL-83: a shared link's viewer has no More menu, so its slideshow sits in the bar, gated as the
   // old public header gated it.
   describe('on a shared link', () => {

@@ -21,7 +21,7 @@ export const load: AlbumDetailLoad = async (event) => {
     }
     // FL-2252: a deleted or left album goes back to Albums with a note, not to "Error 400".
     const $t = await getFormatter();
-    toastManager.primary($t('frameleaf_album_unavailable'));
+    toastManager.info($t('frameleaf_album_unavailable'));
     redirect(307, Route.albums());
   });
   // The albums around this one come from the sidebar's list. Only a collection, whose page is what is

@@ -2089,7 +2089,8 @@ describe(SharedSpaceService.name, () => {
           space.id,
           { shareLockedItems: true },
         ),
-      ).rejects.toThrow(ForbiddenException);
+        // the web app reads these words to ask for the PIN (`locked-access.ts`)
+      ).rejects.toThrow('Unlock your session');
       expect(mocks.partnerOrigin.setSpaceLockedSync).not.toHaveBeenCalled();
     });
   });

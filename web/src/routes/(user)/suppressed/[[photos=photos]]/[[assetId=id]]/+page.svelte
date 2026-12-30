@@ -105,9 +105,9 @@
 {#if !data.unlocked}
   <UserPageLayout scrollbar={false}>
     <LibraryLockedGate
-      title={data.meta.title}
+      title={$headingName(data.meta.title)}
       icon={mdiEyeOffOutline}
-      heading={$t('frameleaf_suppressed_gate_title')}
+      heading={$headingName($t('frameleaf_suppressed_gate_title'))}
       message={$t('frameleaf_suppressed_gate_body')}
       actionLabel={$t('frameleaf_locked_dialog_unlock')}
     />

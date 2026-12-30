@@ -348,7 +348,7 @@
     position: absolute;
     z-index: 1;
     inset-block: 0;
-    inset-inline-start: calc(var(--fl-space-1) + var(--depth, 0) * var(--fl-space-4h));
+    inset-inline-start: calc(var(--fl-space-2) + var(--depth, 0) * var(--fl-space-4h));
     width: 18px;
     min-width: 18px;
     min-height: 0;
@@ -361,6 +361,11 @@
   }
   .fl-branch.fl-current:has([aria-current]) .fl-twisty {
     color: var(--fl-text);
+  }
+  /* On the open album's own row it lies on the accent. */
+  .fl-branch.fl-current:has(> .fl-link[aria-current='page']) > .fl-twisty,
+  .fl-branch.fl-current:has(> .fl-link[aria-current='page']) > .fl-twisty .fl-chevron {
+    color: var(--fl-accent-text);
   }
 
   /* "More below" covers the arrows of the rows under it. */

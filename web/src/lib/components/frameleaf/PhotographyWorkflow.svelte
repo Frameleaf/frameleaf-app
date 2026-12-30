@@ -313,6 +313,10 @@
   const describe = (cause: unknown) => $t(photographyErrorKey(cause));
   /** A server code in words, or the code itself when this page does not know it. */
   const named = (kind: PhotographyLabel, code: string | null | undefined) => {
+    // The client reads "Ready for your approval"; the studio is the one waiting.
+    if (kind === 'photo' && code === 'approval-requested') {
+      return $t('frameleaf_photography_client_blocked_approval');
+    }
     const key = photographyLabelKey(kind, code);
     return key ? $t(key) : (code ?? '');
   };
@@ -868,7 +872,7 @@
             >{/if}
         </section>
         {#if onSaveBrief}<section class="phd-card">
-            <span class="phx-eyebrow">{$t('frameleaf_photography_shoot_brief')}</span>
+            <span class="phx-eyebrow">{heading('frameleaf_photography_shoot_brief')}</span>
             <label
               >{$t('frameleaf_photography_client_notes')}<textarea
                 rows="3"
@@ -1124,6 +1128,7 @@
                   label={$t('frameleaf_photography_move_photo_later', { values: { number: capture.number } })}
                   onclick={() => move(capture.id, 1)}>↓</Button
                 >{#if capture.eligible && capture.assetId && shoot.albumId}<a
+                    class="button"
                     href={Route.viewAlbumAsset({ albumId: shoot.albumId, assetId: capture.assetId })}
                     >{$t('frameleaf_photography_open_editor')}</a
                   >{/if}
@@ -2011,6 +2016,7 @@
               </div>
               <div class="phd-actions">
                 {#if shoot.albumId && capture.assetId}<a
+                    class="button"
                     href={Route.viewAlbumAsset({ albumId: shoot.albumId, assetId: capture.assetId })}
                     >{$t('frameleaf_photography_edit_photograph')}</a
                   >{/if}<Button disabled={busy} onclick={() => revisions(capture)}

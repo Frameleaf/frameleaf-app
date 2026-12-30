@@ -1,3 +1,4 @@
+import { LibraryScope } from '@frameleaf/sdk';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { addMessages } from 'svelte-i18n';
 import { get } from 'svelte/store';
@@ -324,5 +325,19 @@ describe('UploadPanel', () => {
       );
       expect(container.querySelector(':scope .fl-panel-head-text span')?.textContent).toContain('1 skipped');
     });
+  });
+
+  it('sends nobody to Recently added after an upload to Boards, which does not show there (FL-2512)', async () => {
+    const done = (id: string, libraryScope?: LibraryScope) => {
+      uploadAssetsStore.addItem({ id, file: makeFile(`${id}.jpg`), libraryScope });
+      uploadAssetsStore.updateItem(id, { state: UploadState.DONE });
+      uploadAssetsStore.track('success');
+    };
+    done('board', LibraryScope.Design);
+    render(UploadPanel);
+    expect(await screen.findByRole('button', { name: en.done })).toBeInTheDocument();
+    expect(screen.queryByText(en.frameleaf_transfer_show_recent)).toBeNull();
+    done('photo');
+    expect(await screen.findByText(en.frameleaf_transfer_show_recent)).toBeInTheDocument();
   });
 });

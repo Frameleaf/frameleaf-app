@@ -187,4 +187,31 @@ describe('BoardsViewer', () => {
     document.removeEventListener('keydown', behind);
     expect(behind).not.toHaveBeenCalled();
   });
+
+  it('gives the tools once the annotations are read, when the viewer opened before them (FL-2512)', async () => {
+    let answer!: (value: never) => void;
+    sdkMock.getAssetAnnotations.mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    const annotations = new BoardsAnnotationsState('asset-1');
+    const loading = annotations.load();
+    render(BoardsViewer, {
+      name: 'hero.png',
+      src: '/preview.jpg',
+      annotations,
+      startMode: 'annotate',
+      show: true,
+      onShowChange: vi.fn(),
+      onClose: vi.fn(),
+    });
+    expect(screen.queryByRole('toolbar', { name: 'frameleaf_boards_annotate' })).toBeNull();
+    answer({
+      version: 1,
+      sourceRevision: 'rev',
+      sourceChanged: false,
+      canEdit: true,
+      items: [],
+      updatedAt: null,
+    } as never);
+    await loading;
+    expect(await screen.findByRole('toolbar', { name: 'frameleaf_boards_annotate' })).toBeInTheDocument();
+  });
 });

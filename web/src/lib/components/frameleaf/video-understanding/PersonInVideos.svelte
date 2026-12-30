@@ -6,6 +6,7 @@
    * person is already chosen in the viewer.
    */
   import Button from '$lib/components/frameleaf/Button.svelte';
+  import { headingName } from '$lib/components/frameleaf/settings/kit/heading-name';
   import TimeChips from '$lib/components/frameleaf/video-understanding/TimeChips.svelte';
   import VideoFrame from '$lib/components/frameleaf/video-understanding/VideoFrame.svelte';
   import { formatMomentTime } from '$lib/frameleaf/enrichment';
@@ -88,7 +89,7 @@
 
 <section class="in-videos" aria-label={$t('frameleaf_video_person_in_videos_label', { values: { name } })}>
   <header>
-    <h2>{$t('frameleaf_video_in_videos')}</h2>
+    <h2>{$headingName($t('frameleaf_video_in_videos'))}</h2>
     {#if !failed && !(loading && page === 0) && total > 0}
       <small>{$t('frameleaf_video_videos_count', { values: { count: total } })}</small>
     {/if}

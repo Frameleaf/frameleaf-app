@@ -10,6 +10,8 @@ import AlbumShareDialog from './AlbumShareDialog.svelte';
 vi.mock('$lib/managers/auth-manager.svelte', () => ({
   authManager: { user: { id: 'me', isAdmin: false, name: 'Me', email: 'me@example.com' }, params: {} },
 }));
+const account = vi.hoisted(() => ({ child: false }));
+vi.mock('$lib/frameleaf/child-account', () => ({ isChildAccount: () => account.child }));
 
 // Fixed emails: a generated one can contain another member's name and match the wrong row.
 const me = userAdminFactory.build({ id: 'me', name: 'Me', email: 'me@example.com' });
@@ -55,6 +57,25 @@ describe('AlbumShareDialog', () => {
 
     await waitFor(() => expect(sdkMock.removeUserFromAlbum).toHaveBeenCalledWith({ id: 'space-1', userId: 'jamie' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('offers a child account people, never public links (FL-2513)', async () => {
+    sdkMock.searchUsers.mockResolvedValue([jamie]);
+    const album = albumFactory.build({ albumUsers: [{ user: me, role: AlbumUserRole.Owner }] });
+    const show = () => render(AlbumShareDialog, { album, open: true, onChanged: vi.fn(), onLeave: vi.fn() });
+    const { unmount } = show();
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    unmount();
+
+    account.child = true;
+    try {
+      show();
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+      expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+      expect(await screen.findByRole('option', { name: /Jamie/ })).toBeInTheDocument();
+    } finally {
+      account.child = false;
+    }
   });
 
   it('lists a shared space’s unanswered invitations, never offers them again, and withdraws one at once', async () => {

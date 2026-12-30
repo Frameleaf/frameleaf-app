@@ -432,7 +432,12 @@ html[data-fl-boards-rail] .fl2-bd-tree .fl-branch.fl-branch {
 }
 @media (hover: none) {
   .fl2-boards .bg-more {
+    /* fl-tokens-allow: beside the round, which touch makes 48px */
+    inset-inline-start: calc(var(--fl-space-2) * 2 + 48px);
     opacity: 1;
+  }
+  [dir='rtl'] .fl2-boards .bg-more {
+    inset-inline: auto calc(var(--fl-space-2) * 2 + 48px); /* fl-tokens-allow: as above */
   }
   /* The round is not there until something is selected, so this takes its corner. */
   .fl2-boards .bg-grid:not(.is-selecting) .bg-tile:not(.is-selected) .bg-more {

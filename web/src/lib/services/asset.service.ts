@@ -51,8 +51,10 @@ import { get } from 'svelte/store';
 import { goto } from '$app/navigation';
 import ShareSheetModal from '$lib/components/frameleaf/ShareSheetModal.svelte';
 import { ProjectionType } from '$lib/constants';
+import { isChildAccount } from '$lib/frameleaf/child-account';
 import { askDownloadFormat, convertedFileName } from '$lib/frameleaf/download-format';
 import { filmstrip } from '$lib/frameleaf/look2-filmstrip.svelte';
+import { mayLeave } from '$lib/frameleaf/may-leave';
 import { currentDevelopPlaybackRevision } from '$lib/frameleaf/playback-revision.svelte';
 import { canSendCopies, isSendable, sendCopiesWithFeedback, sendCopyPermitted } from '$lib/frameleaf/send-copy';
 import { actsAsRegular } from '$lib/frameleaf/session-access.svelte';
@@ -212,7 +214,15 @@ export const getAssetActions = (
   const Share: ActionItem = {
     title: $t('share'),
     icon: mdiShareVariantOutline,
-    $if: () => Boolean(currentUser && !sharedLink && !asset.isTrashed && asset.visibility !== AssetVisibility.Locked),
+    $if: () =>
+      Boolean(
+        currentUser &&
+        !sharedLink &&
+        !asset.isTrashed &&
+        mayLeave(asset) &&
+        // somebody else's item can only be put in a public link, which a child account can't make
+        (isOwner || !isChildAccount()),
+      ),
     onAction: () =>
       modalManager.show(ShareSheetModal, {
         assetIds: [asset.id],

@@ -42,6 +42,11 @@ describe('handleError', () => {
     vi.restoreAllMocks();
   });
 
+  it('says in the reader’s language that something chosen for a link or a share is Locked (FL-2513)', () => {
+    handleError({ ...httpError(400), data: { message: 'Locked', code: 'locked_not_shared' } }, 'Unable to share');
+    expect(toastManager.danger).toHaveBeenCalledWith('Unable to share\nframeleaf_share_refused_locked');
+  });
+
   it('signs out when remote access needs a Frameleaf sign-in (FL-161)', () => {
     const onUnauthorized = vi.fn();
     setUnauthorizedHandler(onUnauthorized);
