@@ -28322,5 +28322,16 @@
   "frameleaf_rotation_section_description": "Revisa cada vista previa antes de girar. Los archivos originales nunca se modifican.",
   "frameleaf_rotation_section_title": "Correcciones sugeridas",
   "frameleaf_rotation_select_all": "Seleccionar todas",
-  "frameleaf_rotation_title": "Fotos giradas"
+  "frameleaf_rotation_title": "Fotos giradas",
+  "frameleaf_studio_controls_multicam_sync_by_timecode": "Sincronizar por código de tiempo",
+  "frameleaf_studio_controls_multicam_matched_by_timecode": "Igualado por código de tiempo ({timecode})",
+  "frameleaf_studio_controls_multicam_flag_no_timecode": "No se encontró código de tiempo de origen: ajusta el desplazamiento a mano.",
+  "frameleaf_studio_controls_multicam_refusal_missing_timecode": "Al menos dos clips necesitan código de tiempo de origen para sincronizar por código de tiempo.",
+  "frameleaf_studio_controls_multicam_refusal_angle_count": "Selecciona de 2 a 16 clips de vídeo.",
+  "frameleaf_studio_controls_multicam_grid_layout": "Cuadrícula de ángulos",
+  "frameleaf_studio_controls_multicam_grid_size": "{size}×{size}",
+  "frameleaf_studio_controls_multicam_page_of": "Página {page} de {total}",
+  "frameleaf_studio_controls_multicam_previous_page": "Ángulos anteriores",
+  "frameleaf_studio_controls_multicam_next_page": "Ángulos siguientes",
+  "frameleaf_studio_controls_multicam_cut_note_16": "Corta en el cabezal hasta el siguiente corte. Pulsa 1–9, 0 (10) o Mayús+1–6 (11–16) mientras un botón de ángulo tiene el foco. El audio principal no cambia."
 }

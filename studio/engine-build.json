@@ -1274,7 +1274,12 @@
       "path": "patches/0275-studio-speed-curve.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "1b7d83041f5348304c1e8acae6b8327eaeafc836467921e8c06fe479f7456e34"
+    },
+    {
+      "path": "patches/0276-multicam-16-angles-timecode-sync.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "a6fac2a6460379f40e83f2d34c83d9cbc2944f4d84c523e1e9c536c5f5575943"
     }
   ],
-  "sourceSha256": "70051030bd352418c8f38ca31fed9636a934877adbbbbdaef60e8e6fcffeaaab"
+  "sourceSha256": "352118b57976cb946ec98af474cd91e3ddebc181d6515bd20dd58ca3cff213b8"
 }

@@ -28322,5 +28322,16 @@
   "frameleaf_rotation_section_description": "Review each preview before rotating. Original files are never altered.",
   "frameleaf_rotation_section_title": "Suggested fixes",
   "frameleaf_rotation_select_all": "Select all",
-  "frameleaf_rotation_title": "Sideways photos"
+  "frameleaf_rotation_title": "Sideways photos",
+  "frameleaf_studio_controls_multicam_sync_by_timecode": "Sync by timecode",
+  "frameleaf_studio_controls_multicam_matched_by_timecode": "Matched by timecode ({timecode})",
+  "frameleaf_studio_controls_multicam_flag_no_timecode": "No source timecode found: set the offset by hand.",
+  "frameleaf_studio_controls_multicam_refusal_missing_timecode": "At least two clips need source timecode to sync by timecode.",
+  "frameleaf_studio_controls_multicam_refusal_angle_count": "Select 2 to 16 video clips.",
+  "frameleaf_studio_controls_multicam_grid_layout": "Angle grid",
+  "frameleaf_studio_controls_multicam_grid_size": "{size}×{size}",
+  "frameleaf_studio_controls_multicam_page_of": "Page {page} of {total}",
+  "frameleaf_studio_controls_multicam_previous_page": "Previous angles",
+  "frameleaf_studio_controls_multicam_next_page": "Next angles",
+  "frameleaf_studio_controls_multicam_cut_note_16": "Cuts at the playhead until the next cut. Press 1–9, 0 (10), or Shift+1–6 (11–16) while an angle button has focus. Master audio is not changed."
 }

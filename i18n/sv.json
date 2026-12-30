@@ -28322,5 +28322,16 @@
   "frameleaf_rotation_section_description": "Granska varje förhandsvisning innan du roterar. Originalfiler ändras aldrig.",
   "frameleaf_rotation_section_title": "Föreslagna korrigeringar",
   "frameleaf_rotation_select_all": "Markera alla",
-  "frameleaf_rotation_title": "Felvända bilder"
+  "frameleaf_rotation_title": "Felvända bilder",
+  "frameleaf_studio_controls_multicam_sync_by_timecode": "Synkronisera med tidskod",
+  "frameleaf_studio_controls_multicam_matched_by_timecode": "Matchad med tidskod ({timecode})",
+  "frameleaf_studio_controls_multicam_flag_no_timecode": "Ingen källtidskod hittades: ange förskjutningen manuellt.",
+  "frameleaf_studio_controls_multicam_refusal_missing_timecode": "Minst två klipp behöver källtidskod för att synkronisera med tidskod.",
+  "frameleaf_studio_controls_multicam_refusal_angle_count": "Välj 2 till 16 videoklipp.",
+  "frameleaf_studio_controls_multicam_grid_layout": "Vinkelrutnät",
+  "frameleaf_studio_controls_multicam_grid_size": "{size}×{size}",
+  "frameleaf_studio_controls_multicam_page_of": "Sida {page} av {total}",
+  "frameleaf_studio_controls_multicam_previous_page": "Föregående vinklar",
+  "frameleaf_studio_controls_multicam_next_page": "Nästa vinklar",
+  "frameleaf_studio_controls_multicam_cut_note_16": "Klipper vid uppspelningshuvudet fram till nästa klipp. Tryck 1–9, 0 (10) eller Skift+1–6 (11–16) när en vinkelknapp har fokus. Huvudljudet ändras inte."
 }
