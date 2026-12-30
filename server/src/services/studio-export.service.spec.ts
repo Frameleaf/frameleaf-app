@@ -1102,8 +1102,10 @@ describe(StudioExportService.name, () => {
       const matrixSession = (
         hdrFormats: string[] = [],
         colorPrecision: { maxBitDepth: number; hdr10: boolean; dolbyVision: boolean } | null = null,
+        gpuMemoryBytes = String(2 * 1024 ** 3),
       ) =>
         liveSession({
+          gpuMemoryBytes,
           colorPrecision,
           codecs: [
             'webcodecs-avc',
@@ -1238,6 +1240,59 @@ describe(StudioExportService.name, () => {
         const queued = repository.createWithRender.mock.calls.length;
         expect(await refusalOf(hdr10)).toMatchObject({ reason: 'incompatible-color' });
         expect(repository.createWithRender).toHaveBeenCalledTimes(queued);
+      });
+
+      it.each([
+        ['1080p', { width: 1920, height: 1080 }, true],
+        ['2160p', { width: 1920, height: 1080 }, true],
+        ['720p', { width: 1920, height: 1080 }, false],
+        ['720p', { width: 1080, height: 1920 }, false],
+      ])('makes an HDR film at %s of a %o project: %s (FL-2511)', async (resolution, size, accepted) => {
+        const graph = clipGraph();
+        studio.authorizeRevision.mockResolvedValue(
+          authorized({ envelope: { graph: { ...graph, metadata: { ...graph.metadata, ...size } } } }),
+        );
+        const session = matrixSession(
+          ['mp4-hevc-main10', 'mp4-hevc-main10+pq', 'mp4-hevc-main10+hlg'],
+          {
+            maxBitDepth: 10,
+            hdr10: true,
+            dolbyVision: false,
+          },
+          String(8 * 1024 ** 3),
+        );
+        // The bundled worker, whose session speaks for its memory.
+        Object.assign(session.worker, {
+          engineDigest: STUDIO_ENGINE_REVISION,
+          gpuWorkingBudgetApproval: { bundled: 'frameleaf-bundled-studio-worker-v1' },
+        });
+        Object.assign(session.session, {
+          engineDigest: STUDIO_ENGINE_REVISION,
+          gpuWorkingBudgetEvidence: null,
+          lastUsedAt: new Date(),
+        });
+        renderWorkers.listLiveSessions.mockResolvedValue([session]);
+        renderWorkers.getSessionCapabilities.mockResolvedValue(session.capabilities);
+        const mastering = { primaries: 'bt2020', maxNits: 1000, minNits: 0.005 };
+        const hdr10 = { format: 'mp4-hevc-main10', color: 'hdr10', mastering, resolution };
+        const kept = { format: 'mp4-hevc-main10', color: 'preserve', resolution };
+        const hlg = { ...facts(CLIP), video: { timeBase: 30_000, pixelFormat: 'yuv420p10le', colorTransfer: 18 } };
+        for (const [settings, source] of [
+          [hdr10, facts(CLIP)],
+          [kept, hlg],
+        ]) {
+          repository.getSourceMediaFacts.mockResolvedValue([source]);
+          repository.createWithRender.mockClear();
+          if (accepted) {
+            await sut.create(auth(), PROJECT, { ...dto, ...settings } as never);
+          } else {
+            expect(await refusalOf(settings)).toMatchObject({ code: 'studio_export_unsupported', reason: 'hdr-size' });
+          }
+          expect(repository.createWithRender).toHaveBeenCalledTimes(accepted ? 1 : 0);
+        }
+        // Standard colour is made smaller as before.
+        repository.getSourceMediaFacts.mockResolvedValue([facts(CLIP)]);
+        await sut.create(auth(), PROJECT, { ...dto, resolution } as never);
       });
 
       it('FL-1203: exports the sound of a file imported into the project, which the library knows nothing of', async () => {

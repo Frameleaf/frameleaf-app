@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,8 +22,9 @@ import {
   stalledError,
   sampledFrames,
   verifyHdrMaster,
-  writeHdrMaster,
   streamHdrMaster,
+  writeHdrMaster,
+  writeLight,
 } from './bundled-worker-hdr.mjs';
 import { BundledRefusal, bundledRecipe, hdrMasterOf } from './bundled-worker-recipe.mjs';
 import { createEngineRenderer } from './bundled-worker-renderer.mjs';
@@ -308,7 +309,67 @@ describe('HDR master encode and decode-back', { skip }, () => {
     assert.equal(ok.frames, 12);
   });
 
-  it('refuses a PQ master when the engine renders different light on its encoding pass', async () => {
+  /** A PQ film of `count` pictures at `nits`, one point of it at `peak`, long enough for a second key frame. */
+  const film = (count, nits, peak) => {
+    const rgba = new Float32Array(W * H * 4).fill(pqEncode(nits));
+    rgba.fill(pqEncode(peak), 0, 3);
+    for (let i = 3; i < rgba.length; i += 4) rgba[i] = 1;
+    const rgb48 = toRgb48({ width: W, height: H, rgba });
+    const state = { rendered: 0 };
+    const renderFrames = async function* () {
+      for (let frame = 0; frame < count; frame++) {
+        state.rendered++;
+        yield { width: W, height: H, rgb48 };
+      }
+    };
+    return { state, renderFrames };
+  };
+  const pq = { width: W, height: H, fps: '30/1', transfer: 'pq', mastering: { maxNits: 1000, minNits: 0.005 } };
+  /** The master as it was made before: the light is known before the first picture is encoded. */
+  const inTwoPasses = async ({ renderFrames }, frameCount, light, output) => {
+    await streamHdrMaster({ ...pq, frames: renderFrames(), frameCount, light, output });
+    return readFile(output);
+  };
+
+  it('writes the same PQ master in one pass as when the light is measured first', async () => {
+    const count = 270;
+    const source = film(count, 120, 640);
+    const output = path.join(folder, 'one-pass.mp4');
+    const { light } = await writeHdrMaster({ ...pq, renderFrames: source.renderFrames, frameCount: count, output });
+    assert.equal(source.state.rendered, count, 'every picture is rendered once');
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=flags', '-of', 'csv=p=0', output,
+    ]);
+    assert.ok(stdout.split('\n').filter((flags) => flags.startsWith('K')).length > 1, 'more than one key frame says it');
+    const before = await inTwoPasses(source, count, light, path.join(folder, 'two-pass.mp4'));
+    assert.ok((await readFile(output)).equals(before), 'the file is the same to the byte');
+  });
+
+  it('keeps two passes when the light cannot be written in place', async () => {
+    // 512 and 2 cd/m² are the bytes 02 00 00 02, which HEVC may not hold without one more byte.
+    const source = film(4, 1, 511.6);
+    const output = path.join(folder, 'escaped.mp4');
+    const seen = [];
+    const { light } = await writeHdrMaster({
+      ...pq, renderFrames: source.renderFrames, frameCount: 4, output, onProgress: (_, evidence) => seen.push(evidence),
+    });
+    assert.deepEqual(light, { maxCll: 512, maxFall: 2 });
+    assert.equal(source.state.rendered, 8);
+    assert.deepEqual([seen.at(-1).currentFrame, seen.at(-1).totalFrames], [8, 8]);
+    assert.ok((await readFile(output)).equals(await inTwoPasses(source, 4, light, path.join(folder, 'escaped-before.mp4'))));
+  });
+
+  it('writes the light nowhere when a key frame does not hold it', async () => {
+    const file = path.join(folder, 'pending.mp4');
+    const source = film(4, 120, 640);
+    await streamHdrMaster({ ...pq, frames: source.renderFrames(), frameCount: 4, output: file });
+    const before = await readFile(file);
+    assert.equal(await writeLight(file, { maxCll: 640, maxFall: 121 }, { keyFrames: 2 }), false);
+    assert.ok((await readFile(file)).equals(before));
+    assert.equal(await writeLight(file, { maxCll: 640, maxFall: 121 }, { keyFrames: 1 }), true);
+  });
+
+  it('refuses a two-pass PQ master when the engine renders different light on its encoding pass', async () => {
     let pass = 0;
     await assert.rejects(
       writeHdrMaster({
@@ -316,9 +377,10 @@ describe('HDR master encode and decode-back', { skip }, () => {
           pass++;
           return (async function* () {
             for (let frame = 0; frame < 4; frame++) {
-              const rendered = editedFrame(frame, 'pq');
-              if (pass === 2) rendered.rgba.fill(pqEncode(900), 0, 3);
-              yield { width: W, height: H, rgb48: toRgb48(rendered) };
+              // The first pass measures 512 and 2 cd/m², which need the second one.
+              const rgba = new Float32Array(W * H * 4).fill(1).map((_, i) => (i % 4 === 3 ? 1 : pqEncode(1)));
+              rgba.fill(pqEncode(pass === 2 ? 900 : 511.6), 0, 3);
+              yield { width: W, height: H, rgb48: toRgb48({ width: W, height: H, rgba }) };
             }
           })();
         },
@@ -402,8 +464,8 @@ describe('bundled worker executor: edited HDR10 and HLG exports', { skip }, () =
       const signals = [];
       const { result, server } = await execute(claim, signalRenderer({ renders, signals }));
       assert.equal(result.status, 'completed', JSON.stringify(server.calls.find((call) => call.route.endsWith('/fail'))?.body));
-      // PQ measures its light on a first pass; both transfers render every frame of the range.
-      assert.deepEqual(signals.map((pass) => pass.target), transfer === 'pq' ? ['pq', 'pq'] : ['hlg']);
+      // Both transfers render every frame of the range, once.
+      assert.deepEqual(signals.map((pass) => pass.target), [transfer]);
       assert.ok(signals.every((pass) => pass.bounds.inPoint === 0 && pass.bounds.outPoint === FRAMES));
       // The engine's ordinary render only supplied the sound, at the smallest picture (never upscaled).
       assert.equal(renders.length, 1);

@@ -18965,6 +18965,8 @@ export type StudioRenderCandidateDto = {
   embeddedOutputFormats?: StudioExportFormat[];
   gpuMemoryBytes: number | null;
   hdr10: boolean;
+  /** Video formats this session writes with an HDR picture; absent when it did not say which, and then `hdr10` applies to every format (FL-2511) */
+  hdrOutputFormats?: StudioExportFormat[];
   /** This session renders true 16:9 landscape delivery crops */
   landscapeReframe?: boolean;
   /** This session draws without a graphics card, in a machine-learning container from before FL-2511, so it cannot draw effects and most transitions; updating that container fixes it */
@@ -18978,6 +18980,8 @@ export type StudioRenderCandidateDto = {
   sdrTenBit?: boolean;
   /** Output formats whose versioned paired SRT profile this same session verified */
   sidecarOutputFormats?: StudioExportFormat[];
+  /** This session draws on the processor, without a graphics card, so HDR takes long (FL-2511) */
+  softwareRenderer?: boolean;
 };
 
 export type MlWorkloadCapabilityDto = {
