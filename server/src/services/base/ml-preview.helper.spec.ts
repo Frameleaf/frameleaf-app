@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { AssetType, ImageFormat, RawExtractedFormat } from 'src/enum.js';
-import { withMlPreview, type MlPreviewDeps } from 'src/services/base/ml-preview.helper.js';
+import type { MlPreviewDeps } from 'src/services/base/ml-preview.helper.js';
 import { defaults } from 'src/config.js';
+import { AssetType, ImageFormat, RawExtractedFormat } from 'src/enum.js';
+import { withMlPreview } from 'src/services/base/ml-preview.helper.js';
 
 function makeDeps() {
   const deps: MlPreviewDeps = {
@@ -66,11 +67,11 @@ describe('withMlPreview (FL-2033)', () => {
 
     let seenPath = '';
     let existedDuringRun = false;
-    const result = await withMlPreview(deps, 'asset-od', null, async (previewPath, ephemeral) => {
+    const result = await withMlPreview(deps, 'asset-od', null, (previewPath, ephemeral) => {
       seenPath = previewPath;
       existedDuringRun = existsSync(previewPath);
       expect(ephemeral).toBe(true);
-      return 'encoded';
+      return Promise.resolve('encoded');
     });
 
     expect(result).toEqual({ status: 'ran', value: 'encoded' });
@@ -105,7 +106,7 @@ describe('withMlPreview (FL-2033)', () => {
       format: RawExtractedFormat.Jpeg,
     });
 
-    const result = await withMlPreview(deps, 'asset-raw', null, async (_path, ephemeral) => ephemeral);
+    const result = await withMlPreview(deps, 'asset-raw', null, (_path, ephemeral) => Promise.resolve(ephemeral));
 
     expect(result).toEqual({ status: 'ran', value: true });
     expect(deps.mediaRepository.extract).toHaveBeenCalledWith('/library/photo.cr3');
@@ -128,7 +129,7 @@ describe('withMlPreview (FL-2033)', () => {
       isLocked: false,
     });
 
-    const result = await withMlPreview(deps, 'asset-vid', null, async (_path, ephemeral) => ephemeral);
+    const result = await withMlPreview(deps, 'asset-vid', null, (_path, ephemeral) => Promise.resolve(ephemeral));
 
     expect(result).toEqual({ status: 'ran', value: true });
     expect(deps.mediaRepository.transcode).toHaveBeenCalledWith(

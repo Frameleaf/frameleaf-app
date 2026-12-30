@@ -102,7 +102,6 @@ import { VideoStreamRepository } from 'src/repositories/video-stream.repository.
 import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
-import { type MlPreviewResult, withMlPreview } from 'src/services/base/ml-preview.helper.js';
 import {
   trackSharedLinkActivity,
   writeAccountActivityEvent,
@@ -122,6 +121,7 @@ import {
   lockOwnerAssets,
   refreshLockedProfileImages,
 } from 'src/services/base/locked-assets.helper.js';
+import { type MlPreviewResult, withMlPreview } from 'src/services/base/ml-preview.helper.js';
 import {
   type MlRoutingDeps,
   keepsOwnerPhotosHome,
