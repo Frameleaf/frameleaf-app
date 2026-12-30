@@ -64,6 +64,7 @@ export class FileDownloadResponse {
   public readonly release?: () => void | Promise<void>;
   public readonly deliveryTimeout?: number;
   public readonly viewerId?: string | null;
+  public readonly vary?: string;
 
   constructor(response: FileDownloadResponse) {
     Object.assign(this, response);
@@ -170,6 +171,9 @@ const applyDownloadHeaders = (res: Response, file: FileDownloadResponse): void =
 
   res.header('Content-Type', file.contentType);
   res.header('X-Content-Type-Options', 'nosniff');
+  if (file.vary) {
+    res.vary(file.vary);
+  }
 
   const needsDocumentCsp =
     Boolean(file.attachment) ||

@@ -21,13 +21,13 @@ const contentTypes = (method: (...args: never[]) => unknown) => {
 // documents what it really sends. application/octet-stream stays listed for existing clients.
 describe('file response content types (FL-436)', () => {
   it.each([
-    ['viewAsset', AssetMediaController.prototype.viewAsset, ['image/*', 'image/jpeg', 'image/webp']],
+    ['viewAsset', AssetMediaController.prototype.viewAsset, ['image/*', 'image/jpeg', 'image/jxl', 'image/webp']],
     ['getPersonThumbnail', PersonController.prototype.getPersonThumbnail, ['image/jpeg']],
     ['getProfileImage', UserController.prototype.getProfileImage, ['image/*', 'image/jpeg', 'image/webp']],
     [
       'viewSharedSpacePreviewThumbnail',
       SharedSpaceController.prototype.viewSharedSpacePreviewThumbnail,
-      ['image/jpeg', 'image/webp'],
+      ['image/jpeg', 'image/jxl', 'image/webp'],
     ],
     ['getVideoMomentFrame', EnrichmentController.prototype.getVideoMomentFrame, ['image/jpeg']],
     [

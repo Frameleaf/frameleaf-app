@@ -477,6 +477,9 @@
       "webp"
     ]
   },
+  "image.preview.jxlVariant": {
+    "type": "boolean"
+  },
   "image.preview.progressive": {
     "type": "boolean"
   },
@@ -496,6 +499,9 @@
       "jpeg",
       "webp"
     ]
+  },
+  "image.thumbnail.jxlVariant": {
+    "type": "boolean"
   },
   "image.thumbnail.progressive": {
     "type": "boolean"

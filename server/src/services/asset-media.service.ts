@@ -85,6 +85,7 @@ import {
 } from 'src/utils/file.js';
 import { hasFontSignature } from 'src/utils/font-file.js';
 import { getHiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { isLockedPath, isPlainCopyPath, makeWorkDir, withPlainCopy } from 'src/utils/locked-read.js';
 import { getLockedOwnerId, getLockedVisibilityOptions } from 'src/utils/locked-visibility.js';
 import { isLockedRow } from 'src/utils/locked.js';
@@ -1753,6 +1754,7 @@ export class AssetMediaService extends BaseService {
     id: string,
     dto: AssetMediaOptionsDto,
     via: FrameleafVia | null = null,
+    negotiation?: { acceptsJxl?: boolean },
   ): Promise<FileDownloadResponse | AssetMediaRedirectResponse | ThumbnailPendingResponse> {
     await this.requireAccess({ auth, permission: Permission.AssetView, ids: [id] });
 
@@ -1891,12 +1893,35 @@ export class AssetMediaService extends BaseService {
         ? CacheControl.PrivateWithoutCache
         : CacheControl.PrivateWithCache;
 
+    let servePath = resolvedPath;
+    let serveContentType = mimeTypes.lookup(resolvedPath);
+    let serveExtension = getFilenameExtension(resolvedPath);
+    const isNegotiableVariant =
+      requestedType === AssetFileType.Preview || requestedType === AssetFileType.Thumbnail;
+
+    if (negotiation?.acceptsJxl && isNegotiableVariant) {
+      const config = await this.getConfig({ withCache: true });
+      const jxlEnabled =
+        requestedType === AssetFileType.Preview
+          ? Boolean(config.image.preview.jxlVariant)
+          : Boolean(config.image.thumbnail.jxlVariant);
+      if (jxlEnabled) {
+        const variant = await this.assetFileRepository.getVariantByAssetFilePath(resolvedPath, JXL_VARIANT_FORMAT);
+        if (variant?.path && (await this.storageRepository.checkFileExists(variant.path))) {
+          servePath = variant.path;
+          serveContentType = JXL_MIME_TYPE;
+          serveExtension = '.jxl';
+        }
+      }
+    }
+
     const download = new FileDownloadResponse({
-      fileName: `${baseFileName}_${requestedType}${getFilenameExtension(resolvedPath)}`,
-      path: resolvedPath,
-      contentType: mimeTypes.lookup(resolvedPath),
+      fileName: `${baseFileName}_${requestedType}${serveExtension}`,
+      path: servePath,
+      contentType: serveContentType,
       cacheControl,
       viewerId: lockedViewerOf(auth),
+      vary: isNegotiableVariant ? 'Accept' : undefined,
     });
 
     if (requestedType === AssetFileType.FullSize) {

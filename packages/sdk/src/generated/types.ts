@@ -3083,6 +3083,8 @@ export type AdminConfigGeneratedFullsizeImageDto = {
 
 export type AdminConfigGeneratedImageDto = {
   format: ImageFormat;
+  /** JPEG XL variant */
+  jxlVariant?: boolean;
   /** Progressive */
   progressive?: boolean;
   /** Quality */
@@ -9021,6 +9023,12 @@ export type AnalyticsUnderTheHoodDto = {
   databaseRows: number;
   /** Face embeddings */
   faceVectors: number;
+  /** Average bytes saved per JPEG XL preview or thumbnail variant compared to its primary copy (admin only) */
+  jxlAverageBytesSaved?: number;
+  /** Total bytes saved across all JPEG XL preview and thumbnail variants (admin only) */
+  jxlTotalBytesSaved?: number;
+  /** JPEG XL preview and thumbnail variants stored alongside primary copies (admin only) */
+  jxlVariants?: number;
   /** Thumbnails, previews and other copies made from the originals */
   previews: number;
   /** Smart-search embeddings */

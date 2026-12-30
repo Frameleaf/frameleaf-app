@@ -71,6 +71,7 @@ import { requireEntityAccess } from 'src/utils/access.js';
 import { sharedViewerCoverScope } from 'src/utils/cover-references.js';
 import { asDateString, asDateTimeString, withDateTimeOffset } from 'src/utils/date.js';
 import { FileDownloadResponse, getFilenameExtension } from 'src/utils/file.js';
+import { JXL_MIME_TYPE, JXL_VARIANT_FORMAT } from 'src/utils/jxl-variant.js';
 import { everyOwnersRules, getOthersRulesQueryOptions, isSuppressedWhileLocked } from 'src/utils/hidden-content.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 import { getPreferences } from 'src/utils/preferences.js';
@@ -352,7 +353,12 @@ export class SharedSpaceService extends BaseService {
    * (or already in it). Only the ids the preview lists right now are served, so this never opens the
    * rest of the space, the item's other sizes, its original or its file name; anything else is 404.
    */
-  async getPreviewThumbnail(auth: AuthDto, id: string, assetId: string): Promise<FileDownloadResponse> {
+  async getPreviewThumbnail(
+    auth: AuthDto,
+    id: string,
+    assetId: string,
+    negotiation?: { acceptsJxl?: boolean },
+  ): Promise<FileDownloadResponse> {
     const invite = await this.albumUserRepository.getInvite({ albumId: id, userId: auth.user.id });
     const album = await this.albumRepository.getById(id, { withAssets: false }, auth.user.id);
     if (!album || !isSharedSpace(album) || (!invite && !isSpaceMember(album, auth.user.id))) {
@@ -368,11 +374,28 @@ export class SharedSpaceService extends BaseService {
     if (!path) {
       throw new NotFoundException('Preview item not found');
     }
+
+    let servePath = path;
+    let serveContentType = mimeTypes.lookup(path);
+    let serveExtension = getFilenameExtension(path);
+    if (negotiation?.acceptsJxl) {
+      const config = await this.getConfig({ withCache: true });
+      if (config.image.thumbnail.jxlVariant) {
+        const variant = await this.assetFileRepository.getVariantByAssetFilePath(path, JXL_VARIANT_FORMAT);
+        if (variant?.path && (await this.storageRepository.checkFileExists(variant.path))) {
+          servePath = variant.path;
+          serveContentType = JXL_MIME_TYPE;
+          serveExtension = '.jxl';
+        }
+      }
+    }
+
     return new FileDownloadResponse({
-      fileName: `${assetId}_${AssetFileType.Thumbnail}${getFilenameExtension(path)}`,
-      path,
-      contentType: mimeTypes.lookup(path),
+      fileName: `${assetId}_${AssetFileType.Thumbnail}${serveExtension}`,
+      path: servePath,
+      contentType: serveContentType,
       cacheControl: CacheControl.PrivateWithCache,
+      vary: 'Accept',
     });
   }
 

@@ -39,6 +39,7 @@ import { RATE_LIMITS, RateLimited } from 'src/middleware/rate-limit.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type DirectImageAddress, SharedLinkService } from 'src/services/shared-link.service.js';
 import { sendFile } from 'src/utils/file.js';
+import { acceptsJxl } from 'src/utils/jxl-variant.js';
 import { respondWithCookie } from 'src/utils/response.js';
 import { sessionTokenOf } from 'src/utils/shared-link-activity.js';
 import { UUIDParamDto } from 'src/validation.js';
@@ -142,7 +143,7 @@ export class SharedLinkController {
 
   @Get('direct/s/:slug.jpg')
   @Authenticated({ public: true })
-  @FileResponse('image/jpeg', 'image/webp')
+  @FileResponse('image/jpeg', 'image/webp', 'image/jxl')
   @Endpoint({
     summary: 'View the image of a single-photo shared link, by its slug',
     description:
@@ -161,7 +162,7 @@ export class SharedLinkController {
 
   @Get('direct/key/:key.jpg')
   @Authenticated({ public: true })
-  @FileResponse('image/jpeg', 'image/webp')
+  @FileResponse('image/jpeg', 'image/webp', 'image/jxl')
   @Endpoint({
     summary: 'View the image of a single-photo shared link, by its key',
     description:
@@ -286,7 +287,9 @@ export class SharedLinkController {
       res,
       next,
       async () => {
-        const mediaFile = await this.sharedLinkService.getDirectImage(address, query, requestVia(req));
+        const mediaFile = await this.sharedLinkService.getDirectImage(address, query, requestVia(req), {
+          acceptsJxl: acceptsJxl(req.headers.accept),
+        });
         res.header('Cache-Control', DIRECT_IMAGE_CACHE_HEADER);
         res.header('Cross-Origin-Resource-Policy', 'cross-origin');
         return mediaFile;

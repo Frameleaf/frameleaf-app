@@ -10,10 +10,11 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import { ApiBody, ApiTags } from '@nestjs/swagger';
-import type { NextFunction, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { AlbumResponseDto } from 'src/dtos/album.dto.js';
@@ -57,6 +58,7 @@ import { Auth, Authenticated, FileResponse } from 'src/middleware/auth.guard.js'
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { SharedSpaceService } from 'src/services/shared-space.service.js';
 import { sendFile } from 'src/utils/file.js';
+import { acceptsJxl } from 'src/utils/jxl-variant.js';
 import { UUIDParamDto } from 'src/validation.js';
 
 /**
@@ -165,8 +167,8 @@ export class SharedSpaceController {
   }
 
   @Get(':id/preview/assets/:assetId/thumbnail')
-  // FL-436: the asset thumbnail, in the configured thumbnail format
-  @FileResponse('image/jpeg', 'image/webp')
+  // FL-436 / FL-1031: the asset thumbnail, in the configured thumbnail format or JPEG XL when negotiated
+  @FileResponse('image/jpeg', 'image/webp', 'image/jxl')
   @Authenticated({ permission: Permission.AlbumRead })
   @Endpoint({
     summary: 'View a shared space preview thumbnail',
@@ -177,10 +179,16 @@ export class SharedSpaceController {
   async viewSharedSpacePreviewThumbnail(
     @Auth() auth: AuthDto,
     @Param() { id, assetId }: SharedSpacePreviewAssetParamDto,
+    @Req() req: Request,
     @Res() res: Response,
     @Next() next: NextFunction,
   ) {
-    await sendFile(res, next, () => this.service.getPreviewThumbnail(auth, id, assetId), this.logger);
+    await sendFile(
+      res,
+      next,
+      () => this.service.getPreviewThumbnail(auth, id, assetId, { acceptsJxl: acceptsJxl(req.headers.accept) }),
+      this.logger,
+    );
   }
 
   @Get(':id/members')

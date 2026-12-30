@@ -93,10 +93,12 @@ image.fullsize.format | editing/image | editing | link and search
 image.fullsize.progressive | editing/image | editing | link and search
 image.fullsize.quality | editing/image | editing | link and search
 image.preview.format | editing/image | editing | link and search
+image.preview.jxlVariant | editing/image | editing | link and search
 image.preview.progressive | editing/image | editing | link and search
 image.preview.quality | editing/image | editing | link and search
 image.preview.size | editing/image | editing | link and search
 image.thumbnail.format | editing/image | editing | link and search
+image.thumbnail.jxlVariant | editing/image | editing | link and search
 image.thumbnail.progressive | editing/image | editing | link and search
 image.thumbnail.quality | editing/image | editing | link and search
 image.thumbnail.size | editing/image | editing | link and search

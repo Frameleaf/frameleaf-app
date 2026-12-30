@@ -968,6 +968,7 @@ const AdminConfigGeneratedImageSchema = z
     quality: z.int().min(1).max(100).describe('Quality'),
     size: z.int().min(1).describe('Size').meta({ visibility: User }),
     progressive: configBool.default(false).optional().describe('Progressive'),
+    jxlVariant: configBool.default(false).optional().describe('JPEG XL variant'),
   })
   .meta({ id: 'AdminConfigGeneratedImageDto' });
 
@@ -2031,12 +2032,14 @@ export const defaults = Object.freeze<SystemConfig>({
       size: 250,
       quality: 80,
       progressive: false,
+      jxlVariant: false,
     },
     preview: {
       format: ImageFormat.Jpeg,
       size: 1440,
       quality: 80,
       progressive: false,
+      jxlVariant: false,
     },
     colorspace: Colorspace.P3,
     extractEmbedded: false,

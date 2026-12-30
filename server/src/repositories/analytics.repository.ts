@@ -205,7 +205,15 @@ export type AnalyticsMagicRows = {
     southernmost: { latitude: number; place: string | null } | null;
     highest: { metres: number; place: string | null } | null;
   } | null;
-  underTheHood: { searchVectors: number; faceVectors: number; previews: number; databaseRows: number };
+  underTheHood: {
+    searchVectors: number;
+    faceVectors: number;
+    previews: number;
+    databaseRows: number;
+    jxlVariants: number;
+    jxlAverageBytesSaved: number;
+    jxlTotalBytesSaved: number;
+  };
   /** Each camera's highest recorded shutter count (FL-1196). */
   shutter: Array<{ make: string | null; model: string | null; count: number }>;
   /** The nearest everyday subject to each photo's visual-search embedding, for a sample of the newest; null unless the owner reads their own scope. */
@@ -881,13 +889,34 @@ export class AnalyticsRepository {
         offset 0
         ) sun`)
         : Promise.resolve([]),
-      run<{ faceVectors: string; previews: string; databaseRows: string }>(sql`
+      run<{
+        faceVectors: string;
+        previews: string;
+        databaseRows: string;
+        jxlVariants: string;
+        jxlAverageBytesSaved: string;
+        jxlTotalBytesSaved: string;
+      }>(sql`
         select
           (select count(*) from face_search fs inner join asset_face f on f.id = fs."faceId"
             inner join items on items.id = f."assetId") as "faceVectors",
           (select count(*) from asset_file af inner join items on items.id = af."assetId") as previews,
           (select coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint from pg_class c
-            where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace) as "databaseRows"`),
+            where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace) as "databaseRows",
+          (select count(*) from asset_file_variant v
+            inner join asset_file af on af.id = v."assetFileId"
+            inner join items on items.id = af."assetId"
+            where v.format = 'jxl') as "jxlVariants",
+          (select coalesce(round(avg(greatest(0, coalesce(v."sourceSize", v.size) - v.size))), 0)::bigint
+            from asset_file_variant v
+            inner join asset_file af on af.id = v."assetFileId"
+            inner join items on items.id = af."assetId"
+            where v.format = 'jxl' and v."sourceSize" is not null) as "jxlAverageBytesSaved",
+          (select coalesce(sum(greatest(0, coalesce(v."sourceSize", v.size) - v.size)), 0)::bigint
+            from asset_file_variant v
+            inner join asset_file af on af.id = v."assetFileId"
+            inner join items on items.id = af."assetId"
+            where v.format = 'jxl' and v."sourceSize" is not null) as "jxlTotalBytesSaved"`),
     ]);
 
     let topTags: AnalyticsMagicRows['topTags'] = [];
@@ -963,6 +992,9 @@ export class AnalyticsRepository {
         faceVectors: num(underTheHood[0]?.faceVectors),
         previews: num(underTheHood[0]?.previews),
         databaseRows: num(underTheHood[0]?.databaseRows),
+        jxlVariants: num(underTheHood[0]?.jxlVariants),
+        jxlAverageBytesSaved: num(underTheHood[0]?.jxlAverageBytesSaved),
+        jxlTotalBytesSaved: num(underTheHood[0]?.jxlTotalBytesSaved),
       },
       shutter: shutter.map((row) => ({ make: row.make, model: row.model, count: num(row.count) })),
       seen: seen && {

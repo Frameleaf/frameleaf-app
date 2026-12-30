@@ -365,6 +365,18 @@
         <dd>{value}</dd>
       </div>
     {/each}
+    {#if (hood.jxlVariants ?? 0) > 0}
+      <div>
+        <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden />
+        <dt>{$t('frameleaf_magic_hood_jxl_variants')}</dt>
+        <dd>{f.number(hood.jxlVariants ?? 0)}</dd>
+      </div>
+      <div>
+        <Icon icon={mdiImageMultipleOutline} size="18" aria-hidden />
+        <dt>{$t('frameleaf_magic_hood_jxl_saved')}</dt>
+        <dd>{f.size(hood.jxlAverageBytesSaved ?? 0)}</dd>
+      </div>
+    {/if}
   </dl>
 </AnalyticsPanel>
 
