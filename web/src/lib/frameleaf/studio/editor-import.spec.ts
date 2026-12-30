@@ -8,6 +8,8 @@ import {
   editorImportNoticeKey,
   filesForMissingMedia,
   groupEditorImportNotes,
+  packAppleLibraryArchive,
+  selectAppleLibraryFiles,
   type EditorImportMediaItem,
 } from '$lib/frameleaf/studio/editor-import';
 
@@ -49,6 +51,34 @@ describe('chooseEditorImportFiles', () => {
   it('sends a Frameleaf bundle to the bundle import, and nothing else counts', () => {
     expect(chooseEditorImportFiles([file('Lake day.zip')])).toMatchObject({ kind: 'bundle' });
     expect(chooseEditorImportFiles([file('notes.pdf')])).toEqual({ kind: 'none' });
+  });
+
+  it('selects only database and plist files from a Final Cut Pro or iMovie library folder and packs a ZIP', async () => {
+    const libraryFiles = [
+      file('CurrentVersion.flexolibrary', 100, 'Holiday.imovielibrary'),
+      file('CurrentVersion.fcpevent', 250, 'Holiday.imovielibrary/Summer'),
+      file('Settings.plist', 40, 'Holiday.imovielibrary'),
+      file('BigClip.mov', 50_000_000, 'Holiday.imovielibrary/Summer/Original Media'),
+      file('Render.bin', 10_000_000, 'Holiday.imovielibrary/Summer/Render Files'),
+      file('OldBackup.fcpevent', 200, 'Holiday.imovielibrary/Backups'),
+    ];
+    const selected = selectAppleLibraryFiles(libraryFiles);
+    expect(selected?.name).toBe('Holiday.imovielibrary');
+    expect(selected?.files.map((item) => item.name)).toEqual([
+      'CurrentVersion.flexolibrary',
+      'CurrentVersion.fcpevent',
+      'Settings.plist',
+    ]);
+    expect(selected?.size).toBe(390);
+
+    const choice = chooseEditorImportFiles(libraryFiles);
+    expect(choice).toMatchObject({ kind: 'library', name: 'Holiday.imovielibrary', size: 390 });
+
+    const archive = await packAppleLibraryArchive(selected!.name, selected!.files);
+    expect(archive.name).toBe('Holiday.imovielibrary');
+    const bytes = new Uint8Array(await archive.arrayBuffer());
+    // ZIP local file header magic PK\x03\x04
+    expect([bytes[0], bytes[1], bytes[2], bytes[3]]).toEqual([0x50, 0x4b, 0x03, 0x04]);
   });
 });
 

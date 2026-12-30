@@ -250,7 +250,7 @@ export class StudioEditorImportService {
         !(INTERCHANGE_MOVIE_EXTENSIONS as readonly string[]).includes(extension)
       ) {
         throw new BadRequestException(
-          'Frameleaf reads Premiere Pro and DaVinci Resolve projects, Final Cut Pro XML, Final Cut Pro 7 XML, OpenTimelineIO, AAF and EDL, with CDL and LUT files and a movie of the original',
+          'Frameleaf reads Premiere Pro, DaVinci Resolve, Final Cut Pro and iMovie libraries or projects, Final Cut Pro XML, Final Cut Pro 7 XML, OpenTimelineIO, AAF and EDL, with CDL and LUT files and a movie of the original',
         );
       }
       const hash = createHash('sha256');

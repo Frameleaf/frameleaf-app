@@ -9,6 +9,7 @@ export const INTERCHANGE_ZIP_LIMITS: ZipReadLimits = Object.freeze({
   maxEntries: 20_000,
   maxDirectoryBytes: 16 * 1024 * 1024,
   maxUncompressedBytes: 128 * 1024 * 1024 * 1024,
-  documentLimit: (name: string) => (/\.(?:fcpxml|otio|xml|plist)$/i.test(name) ? MAX_DOCUMENT_BYTES : null),
+  documentLimit: (name: string) =>
+    /\.(?:fcpxml|otio|xml|fcpevent|flexolibrary|plist)$/i.test(name) ? MAX_DOCUMENT_BYTES : null,
   allowZip64: true,
 });
