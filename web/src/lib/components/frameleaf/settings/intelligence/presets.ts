@@ -31,7 +31,7 @@ export const applyChoice = <T extends object>(target: T, values: Partial<T>) => 
 export type SearchQuality = 'fast' | 'balanced' | 'best';
 export const SEARCH_QUALITY: readonly Choice<SearchQuality, { modelName: string }>[] = [
   { id: 'fast', values: { modelName: 'ViT-B-32__openai' } },
-  { id: 'balanced', values: { modelName: 'ViT-B-16-SigLIP-384__webli' } },
+  { id: 'balanced', values: { modelName: 'ViT-B-16-SigLIP2__webli' } },
   { id: 'best', values: { modelName: 'ViT-SO400M-16-SigLIP2-384__webli' } },
 ];
 

@@ -440,7 +440,7 @@ function suiteBlock_1() {
       await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Success);
 
       const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
-      const expectedModel = expect.objectContaining({ modelName: 'ViT-B-16-SigLIP-384__webli' });
+      const expectedModel = expect.objectContaining({ modelName: 'ViT-B-16-SigLIP2__webli' });
       expect(deps.machineLearning.encodeImage).toHaveBeenCalledWith(expectedDest, item.files[0].path, expectedModel);
       expect(deps.search.upsert).toHaveBeenCalledWith(item.id, '[0.01, 0.02, 0.03]');
       expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: item.id } });
@@ -497,7 +497,7 @@ function suiteBlock_1() {
 
       await expect(
         service.publishClipEmbedding(item.id, payload, {
-          modelName: 'ViT-B-16-SigLIP-384__webli',
+          modelName: 'ViT-B-16-SigLIP2__webli',
           previewPath: 'other',
         }),
       ).resolves.toBe(JobStatus.Skipped);
@@ -505,7 +505,7 @@ function suiteBlock_1() {
 
       await expect(
         service.publishClipEmbedding(item.id, payload, {
-          modelName: 'ViT-B-16-SigLIP-384__webli',
+          modelName: 'ViT-B-16-SigLIP2__webli',
           previewPath: item.files[0].path,
         }),
       ).resolves.toBe(JobStatus.Success);
@@ -581,7 +581,7 @@ function suiteBlock_1() {
       await expect(service.handleEncodeClip({ id: item.id })).resolves.toEqual(JobStatus.Success);
       expect(deps.database.wait).toHaveBeenCalledWith(512);
       const expectedDest = expect.objectContaining({ destinationId: expect.any(String), workload: expect.any(String) });
-      const expectedModel = expect.objectContaining({ modelName: 'ViT-B-16-SigLIP-384__webli' });
+      const expectedModel = expect.objectContaining({ modelName: 'ViT-B-16-SigLIP2__webli' });
       expect(deps.machineLearning.encodeImage).toHaveBeenCalledWith(expectedDest, item.files[0].path, expectedModel);
       expect(deps.search.upsert).toHaveBeenCalledWith(item.id, '[0.01, 0.02, 0.03]');
       expect(deps.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchPostprocess, data: { id: item.id } });

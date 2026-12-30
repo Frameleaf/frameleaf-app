@@ -226,7 +226,7 @@ describe(BestPhotosService.name, () => {
   });
 
   describe('learned aesthetic score (FL-978)', () => {
-    const modelName = 'ViT-B-16-SigLIP-384__webli'; // the default visual search model
+    const modelName = 'ViT-B-16-SigLIP-384__webli'; // a visual search model the release has a head for
     const embedding = Array.from({ length: 768 }, (_, index) => Math.sin(index) / 20);
     const photo = {
       id: 'asset-1',
@@ -245,6 +245,7 @@ describe(BestPhotosService.name, () => {
     };
 
     it('uses the head for the visual search model when the photo has an embedding', async () => {
+      systemMetadataRepository.get.mockResolvedValue({ machineLearning: { clip: { modelName } } });
       assetJobRepository.getForBestPhotoScoring.mockResolvedValue({ ...photo, embedding: JSON.stringify(embedding) });
       mediaRepository.measureImageQuality.mockResolvedValue(quality());
 

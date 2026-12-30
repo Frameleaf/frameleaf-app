@@ -156,11 +156,17 @@ const acceptedRow = () => ({
   reportSha256: createHash('sha256').update(canonicalJson(report())).digest('hex'),
 });
 const repository = { session: vi.fn(), consume: vi.fn(), owner: vi.fn(), policyOff: vi.fn() };
+/** The shipped settings with a search model the desktop catalogue has profiles for (FL-2376). */
+const desktopDefaults = () => {
+  const config = structuredClone(defaults);
+  config.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
+  return config;
+};
 /** The saved settings with the search model changed; every other task as shipped. */
 const settings = (machineLearning: { enabled: boolean; clip: { enabled: boolean; modelName: string } }) =>
   ({
     machineLearning: {
-      ...structuredClone(defaults.machineLearning),
+      ...desktopDefaults().machineLearning,
       enabled: machineLearning.enabled,
       clip: { ...defaults.machineLearning.clip, ...machineLearning.clip },
     },
@@ -241,7 +247,7 @@ beforeEach(() => {
   );
 });
 it('serves only a signed worker model inventory and rejects operation substitution, replay and revoked credentials', async () => {
-  vi.mocked(getConfig).mockResolvedValue(structuredClone(defaults));
+  vi.mocked(getConfig).mockResolvedValue(desktopDefaults());
   const raw = JSON.stringify({ provider: profile.spec.provider, runtimeSourceRevision: profile.runtimeSourceRevision });
   const response = await post('/desktop/worker/models', 'models', raw);
   expect(response.status).toBe(200);
@@ -482,7 +488,7 @@ it('refuses a catalogue-approved profile without a release-owned paired embeddin
 });
 
 it('serves protocol 2 inventory with the catalogue profiles through the response contract', async () => {
-  vi.mocked(getConfig).mockResolvedValue(structuredClone(defaults));
+  vi.mocked(getConfig).mockResolvedValue(desktopDefaults());
   const raw = JSON.stringify({
     provider: profile.spec.provider,
     runtimeSourceRevision: profile.runtimeSourceRevision,
@@ -515,7 +521,7 @@ it('refuses a task the settings turned off with a named code, and logs it', asyn
 });
 
 it('accepts an explicit protocol 1 on the inventory and answers it as protocol 1', async () => {
-  vi.mocked(getConfig).mockResolvedValue(structuredClone(defaults));
+  vi.mocked(getConfig).mockResolvedValue(desktopDefaults());
   const raw = JSON.stringify({
     provider: profile.spec.provider,
     runtimeSourceRevision: profile.runtimeSourceRevision,
@@ -534,7 +540,7 @@ it('accepts an explicit protocol 1 on the inventory and answers it as protocol 1
 
 it('challenges only the keys the inventory lists: a face or OCR key no task will use is refused', async () => {
   // PP-OCRv5_mobile is the text-reading model with earlier runtimes' keys; the default has protocol 3 profiles only
-  const config = structuredClone(defaults);
+  const config = desktopDefaults();
   config.machineLearning.ocr.modelName = 'PP-OCRv5_mobile';
   vi.mocked(getConfig).mockResolvedValue(config);
   const catalogue = parseDesktopModelCatalogue(
@@ -659,7 +665,7 @@ it('holds back a desktop that lost a model for failing it: no new challenge and 
 });
 
 it('tells a desktop that can hold several leases how many of each kind of work the Jobs setting allows', async () => {
-  vi.mocked(getConfig).mockResolvedValue(structuredClone(defaults));
+  vi.mocked(getConfig).mockResolvedValue(desktopDefaults());
   holds.workloadConcurrency.mockResolvedValue({ clip: 4, face: 2, ocr: 1 });
   const ask = (extra: object) =>
     post(

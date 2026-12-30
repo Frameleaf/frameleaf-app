@@ -205,6 +205,8 @@ it.skipIf(!desktop || !pack || !cache)(
         ...structuredClone(defaults),
         machineLearning: { ...structuredClone(defaults.machineLearning), urls: [nasUrl] },
       };
+      // the search model the desktop catalogue has profiles for
+      config.machineLearning.clip.modelName = 'ViT-B-16-SigLIP-384__webli';
       if (automatic) config.machineLearning.facialRecognition.enabled = false;
       await metadata.withConfigTransaction((metadataRepo) =>
         sut.updateConfig(config, { configRepo, metadataRepo, logger: LoggingRepository.create() }),

@@ -769,8 +769,8 @@ export const matchedLadders: Readonly<Record<MatchedWorkload, readonly ModelPosi
  * sliders are `matchedLadders`).
  */
 export const localOnlyModels = Object.freeze({
-  // The release default (`machineLearning.clip.modelName` in config.dto.ts), as the cloud stop above names it.
-  search: Object.freeze([{ id: 'siglip-vit-b-16-384', name: 'SigLIP ViT-B/16-384', licence: 'Apache-2.0' }]),
+  // The release default (`machineLearning.clip.modelName` in config.dto.ts) for a new server (FL-2376).
+  search: Object.freeze([{ id: 'siglip2-vit-b-16', name: 'SigLIP 2 ViT-B/16', licence: 'Apache-2.0' }]),
   faces: Object.freeze([{ id: 'insightface-buffalo_l', name: 'InsightFace buffalo_l', licence: 'commercial' }]),
   ocr: Object.freeze([{ id: 'pp-ocrv6-small', name: 'PP-OCRv6 small', licence: 'Apache-2.0' }]),
 });
