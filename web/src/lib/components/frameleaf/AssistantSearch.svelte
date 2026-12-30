@@ -20,7 +20,9 @@
   import EmptyState from '$lib/components/frameleaf/EmptyState.svelte';
   import Skeleton from '$lib/components/frameleaf/Skeleton.svelte';
   import {
+    answeredWithCloud,
     answeredWithRules,
+    formatAssistantCloudPrice,
     reasonsByAsset,
     whyLine,
     whyText,
@@ -35,6 +37,7 @@
     mdiAlertCircleOutline,
     mdiCheckCircleOutline,
     mdiClose,
+    mdiCloudOutline,
     mdiCreationOutline,
     mdiHistory,
     mdiImageSearchOutline,
@@ -54,6 +57,8 @@
     onRetry,
     onClassic,
     onOpen,
+    onAllowCloud,
+    cloudConsentBusy = false,
   }: {
     query?: string;
     /** The answer to the question asked last, once it has arrived. */
@@ -65,15 +70,25 @@
     /** Switch to classic search, keeping the text. */
     onClassic: () => void;
     onOpen: (asset: AssetResponseDto) => void;
+    /** FL-2048: record Cloud consent and re-ask the current question using Frameleaf Cloud. */
+    onAllowCloud?: () => void | Promise<void>;
+    cloudConsentBusy?: boolean;
   } = $props();
 
   const id = $props.id();
   let input: HTMLInputElement | undefined = $state();
   let feedback = $state<'yes' | 'no'>();
+  let cloudConsentDismissed = $state(false);
   const disabled = $derived(problem === 'disabled');
   const assets = $derived(response?.results.assets.items ?? []);
   const reasons = $derived(reasonsByAsset(response));
   const simple = $derived(answeredWithRules(response));
+  const cloud = $derived(answeredWithCloud(response));
+  const cloudConsent = $derived(!cloudConsentDismissed ? response?.cloudConsent : undefined);
+  $effect(() => {
+    void response;
+    cloudConsentDismissed = false;
+  });
   /** FL-986: the answer is to a request for a change; its results are what the change is about. */
   const request = $derived(response?.request);
   /** What was on screen when the question was asked: a request about "these" changes those. */
@@ -198,6 +213,37 @@
   {:else if request?.about === null}
     <!-- a request about the items on screen: the card above is the whole answer -->
   {:else if response && assets.length === 0}
+    {#if cloudConsent && onAllowCloud}
+      <div class="la-cloud-consent" role="region" aria-label={$t('frameleaf_assistant_cloud_consent_title')}>
+        <Icon icon={mdiCloudOutline} size="20" aria-hidden="true" />
+        <div class="la-cloud-consent-body">
+          <p class="la-cloud-consent-title">{$t('frameleaf_assistant_cloud_consent_title')}</p>
+          <p class="la-cloud-consent-text">
+            {$t('frameleaf_assistant_cloud_consent_body', {
+              values: { price: formatAssistantCloudPrice(cloudConsent.priceUsd) },
+            })}
+          </p>
+          <div class="la-cloud-consent-actions">
+            <button
+              type="button"
+              class="la-button is-primary"
+              disabled={cloudConsentBusy}
+              onclick={() => void onAllowCloud()}
+            >
+              {$t('frameleaf_assistant_cloud_consent_allow')}
+            </button>
+            <button
+              type="button"
+              class="la-link"
+              disabled={cloudConsentBusy}
+              onclick={() => (cloudConsentDismissed = true)}
+            >
+              {$t('frameleaf_assistant_cloud_consent_decline')}
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
     <EmptyState
       icon={mdiImageSearchOutline}
       title={$t('frameleaf_assistant_none_title')}
@@ -210,10 +256,45 @@
       <p class="la-empty-note">{$t('frameleaf_assistant_none_hint')}</p>
     </EmptyState>
   {:else if response}
+    {#if cloudConsent && onAllowCloud}
+      <div class="la-cloud-consent" role="region" aria-label={$t('frameleaf_assistant_cloud_consent_title')}>
+        <Icon icon={mdiCloudOutline} size="20" aria-hidden="true" />
+        <div class="la-cloud-consent-body">
+          <p class="la-cloud-consent-title">{$t('frameleaf_assistant_cloud_consent_title')}</p>
+          <p class="la-cloud-consent-text">
+            {$t('frameleaf_assistant_cloud_consent_body', {
+              values: { price: formatAssistantCloudPrice(cloudConsent.priceUsd) },
+            })}
+          </p>
+          <div class="la-cloud-consent-actions">
+            <button
+              type="button"
+              class="la-button is-primary"
+              disabled={cloudConsentBusy}
+              onclick={() => void onAllowCloud()}
+            >
+              {$t('frameleaf_assistant_cloud_consent_allow')}
+            </button>
+            <button
+              type="button"
+              class="la-link"
+              disabled={cloudConsentBusy}
+              onclick={() => (cloudConsentDismissed = true)}
+            >
+              {$t('frameleaf_assistant_cloud_consent_decline')}
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
     <p class="la-route" class:is-warn={simple}>
-      <Icon icon={simple ? mdiMagnify : mdiServerOutline} size="18" aria-hidden="true" />
+      <Icon icon={simple ? mdiMagnify : cloud ? mdiCloudOutline : mdiServerOutline} size="18" aria-hidden="true" />
       {#if simple}
         {$t('frameleaf_assistant_answered_simple')}
+      {:else if cloud}
+        {$t('frameleaf_assistant_answered_cloud', {
+          values: { price: formatAssistantCloudPrice(response.cloudCostUsd) },
+        })}
       {:else if response.answeredOn}
         {$t('frameleaf_assistant_answered_home', { values: { name: response.answeredOn } })}
       {:else}
@@ -459,6 +540,43 @@
   .la-feedback p {
     margin: 0;
   }
+  .la-cloud-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--fl-space-4);
+    padding: var(--fl-space-4) 0;
+    border-top: 1px solid var(--fl-border);
+    border-bottom: 1px solid var(--fl-border);
+    color: var(--fl-text);
+  }
+  .la-cloud-consent :global(svg) {
+    flex: none;
+    margin-top: var(--fl-space-half);
+    color: var(--fl-accent);
+  }
+  .la-cloud-consent-body {
+    display: grid;
+    gap: var(--fl-space-2);
+    min-width: 0;
+  }
+  .la-cloud-consent-title {
+    margin: 0;
+    font: var(--fl-type-headline);
+  }
+  .la-cloud-consent-text {
+    margin: 0;
+    max-width: 68ch;
+    color: var(--fl-muted);
+    font: var(--fl-type-callout);
+    line-height: 1.5;
+  }
+  .la-cloud-consent-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fl-space-3) var(--fl-space-4);
+    padding-top: var(--fl-space-2);
+  }
   .la-button {
     min-height: 36px;
     padding: 0 var(--fl-space-4);
@@ -468,6 +586,17 @@
     border: 1px solid var(--fl-border);
     border-radius: var(--fl-radius-pill);
     cursor: pointer;
+  }
+  .la-button.is-primary {
+    color: var(--fl-accent-ink, #fff);
+    background: var(--fl-accent);
+    border-color: transparent;
+    font-weight: 500;
+  }
+  .la-button:disabled,
+  .la-link:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
   .la-history-toggle {
     display: inline-flex;

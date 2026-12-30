@@ -57,3 +57,21 @@ export const reasonsByAsset = (response: AssistantAskResponseDto | undefined) =>
 
 /** The rules answered (no planner, or it could not plan): the mock's "simple search" state, no why-lines. */
 export const answeredWithRules = (response: AssistantAskResponseDto | undefined) => response?.answeredBy === 'rules';
+
+/** Frameleaf Cloud planned this answer (FL-2048). */
+export const answeredWithCloud = (response: AssistantAskResponseDto | undefined) => response?.answeredBy === 'cloud';
+
+const assistantUsd = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+
+/** Formats a Cloud assistant per-turn USD price (e.g. "$0.02" or "$0.004"). */
+export const formatAssistantCloudPrice = (priceUsd: number | null | undefined) => {
+  if (priceUsd === null || priceUsd === undefined || !Number.isFinite(priceUsd)) {
+    return '—';
+  }
+  return assistantUsd.format(priceUsd);
+};

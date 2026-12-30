@@ -13,11 +13,14 @@ import {
 } from 'src/repositories/frameleaf-cloud.repository.js';
 import { ML_CLONE_SUSPENDED_DETAIL, ML_REGION_MISMATCH_DETAIL } from 'src/utils/frameleaf-cloud-gateway.js';
 import {
+  CLOUD_ASSISTANT_PLAN_TIMEOUT_MS,
   CLOUD_CATALOG_INCLUDE,
   CLOUD_IDEMPOTENCY_IN_FLIGHT_DEFAULT_SECONDS,
   CLOUD_IDEMPOTENCY_IN_FLIGHT_MAX_SECONDS,
   CLOUD_IDEMPOTENCY_IN_FLIGHT_RETRIES,
   CLOUD_USAGE_MAX_PAGES,
+  CloudAssistantPlanRequest,
+  CloudAssistantPlanResponse,
   CloudCapabilities,
   CloudCatalog,
   CloudConsentCurrent,
@@ -40,6 +43,8 @@ import {
   CloudWalletSettings,
   FrameleafCloudError,
   IDEMPOTENCY_KEY_PATTERN,
+  assistantPlanRequestSchema,
+  assistantPlanResponseSchema,
   capabilitiesSchema,
   catalogSchema,
   cloudAddressProblem,
@@ -647,6 +652,25 @@ export class FrameleafCloudMlRepository {
       raw: { contentType: 'image/jpeg', body: image },
       // The gateway waits up to 20 s for one CPU inference.
       timeoutMs: 25_000,
+    });
+  }
+
+  /**
+   * FL-2048 / FL-899: `POST /v2/assistant/plan`, one Library Assistant planner turn on Frameleaf Cloud GPU
+   * while the person waits. Sends only text (question, language, local date, visible names, tool schema).
+   */
+  planAssistantSearch(
+    gateway: CloudMlGateway,
+    request: CloudAssistantPlanRequest,
+  ): Promise<CloudAssistantPlanResponse> {
+    const body = cloudRequestBody(assistantPlanRequestSchema, request, 'the assistant plan request');
+    return this.request(gateway, assistantPlanResponseSchema, {
+      method: 'POST',
+      url: `${gateway.url}/v2/assistant/plan`,
+      dpop: gateway.token,
+      body,
+      // The gateway waits up to 15 s for one planner turn.
+      timeoutMs: CLOUD_ASSISTANT_PLAN_TIMEOUT_MS,
     });
   }
 

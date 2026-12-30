@@ -135,6 +135,8 @@
   let askError = $state(false);
   let assistantDisabledByServer = $state(false);
   let classicOverride = $state<boolean | undefined>(page.url.searchParams.has('assistant') ? false : undefined);
+  let cloudConsentOverride = $state<boolean | undefined>();
+  let cloudConsentBusy = $state(false);
   let initialLoadFailed = $state(false);
   let saveDialogOpen = $state(false);
   let actionsSheetOpen = $state(false);
@@ -208,11 +210,34 @@
   );
 
   const preferClassic = $derived(classicOverride ?? authManager.preferences?.search?.classic);
+  const assistantCloudConsent = $derived(
+    cloudConsentOverride ?? authManager.preferences?.search?.cloudConsent ?? false,
+  );
   const assistantAvailable = $derived(
     featureFlagsManager.value.search && featureFlagsManager.value.assistant && !assistantDisabledByServer,
   );
   const assistantModeActive = $derived(assistantAvailable && !preferClassic);
   const askBusy = $derived(!hasStructuredOrLegacyQuery && session.loading);
+
+  async function allowCloudAssistant() {
+    if (cloudConsentBusy) {
+      return;
+    }
+    cloudConsentBusy = true;
+    const sessionStillCurrent = authManager.captureSession();
+    try {
+      const updated = await updateMyPreferences({ userPreferencesUpdateDto: { search: { cloudConsent: true } } });
+      if (sessionStillCurrent()) {
+        authManager.setPreferences(updated);
+      }
+      cloudConsentOverride = true;
+      retryAskQuery();
+    } catch (error) {
+      handleError(error, $t('frameleaf_assistant_cloud_consent_failed'));
+    } finally {
+      cloudConsentBusy = false;
+    }
+  }
 
   function updateClassicPreference(useClassic: boolean) {
     if (useClassic && currentSearchSpec?.kind === 'assistant') {
@@ -514,6 +539,7 @@
       await session.loadNextPage({
         language: $lang,
         smartSearch: visualSearchActive,
+        allowCloud: assistantCloudConsent,
         isCurrent: authManager.captureSession(),
       });
     } catch (error) {
@@ -1257,9 +1283,11 @@
             response={assistantResult}
             loading={askBusy}
             problem={askError ? 'failed' : undefined}
+            {cloudConsentBusy}
             onAsk={(query) => handlePromiseError(submitAskUrl(query))}
             onRetry={retryAskQuery}
             onClassic={() => handlePromiseError(updateClassicPreference(true))}
+            onAllowCloud={allowCloudAssistant}
             onOpen={(asset) => void navigateToAsset(asset)}
           />
         </div>
