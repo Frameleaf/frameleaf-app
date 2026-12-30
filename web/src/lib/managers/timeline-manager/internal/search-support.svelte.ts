@@ -196,9 +196,37 @@ export async function retrieveRange(
   const order = timelineManager.getAssetOrder();
   const dateType = timelineManager.getDateType();
   const timeZone = timelineManager.getAddedTimeZone?.();
+  const displayOrder = (left: TimelineAsset, right: TimelineAsset): number => {
+    if (left.id === right.id) {
+      return 0;
+    }
+    const leftMonth = findTimelineMonthForAsset(timelineManager, left.id)?.timelineMonth;
+    const rightMonth = findTimelineMonthForAsset(timelineManager, right.id)?.timelineMonth;
+    if (!leftMonth || !rightMonth) {
+      return 0;
+    }
+    const monthDiff = timelineManager.months.indexOf(leftMonth) - timelineManager.months.indexOf(rightMonth);
+    if (monthDiff !== 0) {
+      return monthDiff;
+    }
+    const leftDay = leftMonth.findTimelineDayForAsset(left);
+    const rightDay = rightMonth.findTimelineDayForAsset(right);
+    if (!leftDay || !rightDay) {
+      return 0;
+    }
+    const dayDiff = leftMonth.timelineDays.indexOf(leftDay) - rightMonth.timelineDays.indexOf(rightDay);
+    if (dayDiff !== 0) {
+      return dayDiff;
+    }
+    return (
+      leftDay.viewerAssets.findIndex((entry) => entry.id === left.id) -
+      rightDay.viewerAssets.findIndex((entry) => entry.id === right.id)
+    );
+  };
   const compare = position
     ? (left: TimelineAsset, right: TimelineAsset) => position(left) - position(right)
-    : (left: TimelineAsset, right: TimelineAsset) => compareIterationOrder(order, dateType, left, right, timeZone);
+    : (left: TimelineAsset, right: TimelineAsset) =>
+        compareIterationOrder(order, dateType, left, right, timeZone) || displayOrder(left, right);
 
   if (compare(fromAsset, toAsset) > 0) {
     [fromAsset, toAsset] = [toAsset, fromAsset];

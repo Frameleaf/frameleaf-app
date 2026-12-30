@@ -157,6 +157,7 @@ const TimeBucketQueryBaseSchema = z
       .string()
       .trim()
       .max(100)
+      .refine((zone) => !/^[+-]/.test(zone), 'Use an IANA time zone name, not a numeric offset')
       .refine(isValidIanaTimeZone, 'Invalid time zone')
       .optional()
       .describe(

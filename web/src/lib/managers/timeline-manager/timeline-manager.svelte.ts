@@ -409,12 +409,14 @@ export class TimelineManager extends VirtualScrollManager {
     return readDatesToCheckIds(this.#datesToCheckQuery);
   }
 
+  readonly #browserTimeZone = browserTimeZone();
+
   get #isAddedDateView(): boolean {
     return this.#options.dateType === TimeBucketDateType.Added || this.#options.orderBy === AssetOrderBy.CreatedAt;
   }
 
   getAddedTimeZone(): string | undefined {
-    return this.#isAddedDateView ? (this.#options.timeZone ?? browserTimeZone()) : undefined;
+    return this.#isAddedDateView ? (this.#options.timeZone ?? this.#browserTimeZone) : undefined;
   }
 
   get #sortsByCaptureDate(): boolean {

@@ -200,10 +200,13 @@ describe('timeZone query parameter (FL-2514)', () => {
     ).toBe('America/Edmonton');
   });
 
-  it.each(['', 'Mars/Olympus', 'system', 'local', 'UTC-7'])('rejects invalid time zone %j', (timeZone) => {
-    expect(TimeBucketDto.schema.safeParse({ timeZone }).success).toBe(false);
-    expect(TimeBucketAssetDto.schema.safeParse({ timeBucket: '2026-12-01T00:00:00.000Z', timeZone }).success).toBe(
-      false,
-    );
-  });
+  it.each(['', 'Mars/Olympus', 'system', 'local', 'UTC-7', '+05:00', '-0700', '+05'])(
+    'rejects invalid time zone %j',
+    (timeZone) => {
+      expect(TimeBucketDto.schema.safeParse({ timeZone }).success).toBe(false);
+      expect(TimeBucketAssetDto.schema.safeParse({ timeBucket: '2026-12-01T00:00:00.000Z', timeZone }).success).toBe(
+        false,
+      );
+    },
+  );
 });

@@ -259,7 +259,9 @@ const isBestPhotoOf = (eb: ExpressionBuilder<DB, 'asset'>, { ownerId, minScore }
   ]);
 
 export const addedTimeZoneExpr = (options: TimeBucketOptions) =>
-  options.timeZone && isValidIanaTimeZone(options.timeZone) ? sql`${options.timeZone}` : sql`'UTC'`;
+  options.timeZone && !/^[+-]/.test(options.timeZone) && isValidIanaTimeZone(options.timeZone)
+    ? sql`${options.timeZone}`
+    : sql`'UTC'`;
 
 export const timelineBucketDateExpr = (options: TimeBucketOptions, size: 'MONTH' | 'YEAR' = 'MONTH') =>
   options.dateType === TimeBucketDateType.Added || options.orderBy === AssetOrderBy.CreatedAt
