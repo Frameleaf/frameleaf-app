@@ -26,39 +26,23 @@
 
   const GAP = 8;
 
+  const scrolls = (element: Element) =>
+    element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY);
+
   /**
-   * How far up the messages go so none of the dialog's buttons is under them (FL-2512): past the ones they would
-   * cover, and on to the first free place. A dialog with no free place keeps at least its lowest buttons clear.
+   * The dialog's own last buttons: its footer, or what stands for one where the whole dialog scrolls. Nothing in a
+   * list that scrolls inside the dialog counts.
    */
-  const liftAbove = (dialog: HTMLElement, node: HTMLElement) => {
-    const panel = node.getBoundingClientRect();
-    const messages = [...node.children].map((child) => child.getBoundingClientRect());
-    const left = Math.min(...messages.map((rect) => rect.left));
-    const right = Math.max(...messages.map((rect) => rect.right));
-    const buttons = [...dialog.querySelectorAll('button, a[href], [role="button"]')]
-      .filter((button) => !node.contains(button))
-      .map((button) => ({ button, rect: button.getBoundingClientRect() }))
-      .filter(({ button, rect }) => {
-        if (rect.width === 0 || rect.left >= right || rect.right <= left) {
-          return false;
-        }
-        // Not the ones that are scrolled out of sight.
-        const [x, y] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
-        return button.contains(document.elementsFromPoint(x, y).find((found) => !node.contains(found)) ?? null);
-      });
-    let top = panel.top;
-    let lowest: number | undefined;
-    for (;;) {
-      const covered = buttons.filter(({ rect }) => rect.top < top + panel.height && rect.bottom > top);
-      if (covered.length === 0) {
-        return panel.top - top;
+  const buttonBar = (dialog: HTMLElement) => {
+    const bars = dialog.querySelectorAll('footer, .dialog-actions, [class*="-dialog-actions"], .actions, .buttons');
+    const own = [...bars].filter((bar) => {
+      let parent = bar.parentElement;
+      while (parent && parent !== dialog && !scrolls(parent)) {
+        parent = parent.parentElement;
       }
-      top = Math.min(...covered.map(({ rect }) => rect.top)) - GAP - panel.height;
-      lowest ??= Math.max(top, 0);
-      if (top < 0) {
-        return panel.top - lowest;
-      }
-    }
+      return parent === dialog;
+    });
+    return own.findLast((bar) => bar.matches('footer, .dialog-actions')) ?? own.at(-1);
   };
 
   // A modal dialog makes the rest of the page inert, a popover too, so the messages move into the one on top, where
@@ -69,32 +53,57 @@
       return;
     }
     const [node, base] = [panel, home];
+    // Up, off the dialog's buttons (FL-2512), but never away from under a press on × or Undo.
+    let pressed = false;
     const settle = () => {
-      const dialog = node.closest('dialog');
+      if (pressed) {
+        return;
+      }
       node.style.translate = '';
-      const lift = dialog ? liftAbove(dialog, node) : 0;
-      node.style.translate = lift > 0 ? `0 ${-lift}px` : '';
+      const dialog = node.closest('dialog');
+      const bar = dialog && buttonBar(dialog)?.getBoundingClientRect();
+      if (!bar) {
+        return;
+      }
+      const { top, bottom } = node.getBoundingClientRect();
+      const visible = bar.height > 0 && bar.top < dialog.getBoundingClientRect().bottom;
+      if (visible && bar.top < bottom && bar.bottom > top) {
+        node.style.translate = `0 ${-Math.min(bottom + GAP - bar.top, Math.max(top, 0))}px`;
+      }
     };
+    const release = () => {
+      pressed = false;
+      // After the click that this may be.
+      setTimeout(settle);
+    };
+    const press = () => {
+      pressed = true;
+      addEventListener('pointerup', release, { once: true });
+      addEventListener('pointercancel', release, { once: true });
+    };
+    node.addEventListener('pointerdown', press);
     const sizes = new ResizeObserver(settle);
-    // A dialog's buttons are where they stay once it has finished opening, or scrolling.
-    const moves = ['animationend', 'scrollend'];
     let watched: HTMLElement | undefined;
+    const opened = ({ target }: Event) => target === watched && settle();
+    // Not while it scrolls: only once that has ended.
     const watch = (dialog?: HTMLElement) => {
-      for (const move of moves) {
-        watched?.removeEventListener(move, settle, true);
-        dialog?.addEventListener(move, settle, true);
-      }
+      watched?.removeEventListener('animationend', opened);
+      watched?.removeEventListener('scrollend', settle, true);
       sizes.disconnect();
-      if (dialog) {
-        sizes.observe(node);
-        sizes.observe(dialog);
-      }
       watched = dialog;
+      if (dialog) {
+        dialog.addEventListener('animationend', opened);
+        dialog.addEventListener('scrollend', settle, true);
+        for (const element of [node, dialog, buttonBar(dialog)]) {
+          if (element) {
+            sizes.observe(element);
+          }
+        }
+      }
     };
     const place = () => {
       const target = topDialog() ?? base;
       if (node.parentElement === target) {
-        settle();
         return;
       }
       const focused = node.contains(document.activeElement) ? document.activeElement : null;
@@ -112,6 +121,7 @@
     return () => {
       observer.disconnect();
       watch();
+      node.removeEventListener('pointerdown', press);
       node.style.translate = '';
       if (node.parentElement !== base) {
         base.append(node);

@@ -10,7 +10,6 @@ describe('messages while a dialog is open (FL-2512)', () => {
       all(selector.replace('dialog:modal', 'dialog[open]')),
     );
     document.elementFromPoint = () => top && ({ closest: () => top } as unknown as Element);
-    document.elementsFromPoint = () => [];
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -54,43 +53,65 @@ describe('messages while a dialog is open (FL-2512)', () => {
   });
 
   describe('in a dialog that nearly fills the window', () => {
-    const box = (element: Element, left: number, y: number, width: number, height: number) =>
-      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, y, width, height));
-    /** The messages stand at 700 to 750, in the middle of a window 1000 wide. */
-    const openWith = async (...buttons: [left: number, y: number][]) => {
+    const box = (element: Element, y: number, height: number) =>
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, y, 1000, height));
+    /** The messages stand at 700 to 750, in a dialog that ends at 780. */
+    const openWith = (html: string, bars: Record<string, [y: number, height: number]>) => {
       const open = dialog();
-      const placed = buttons.map(([left, y]) => {
-        const button = document.createElement('button');
-        box(button, left, y, 100, 40);
-        open.append(button);
-        return button;
-      });
-      document.elementsFromPoint = (x, y) =>
-        placed.filter((button) => {
-          const rect = button.getBoundingClientRect();
-          return x > rect.left && x < rect.right && y > rect.top && y < rect.bottom;
-        });
+      open.innerHTML = html;
+      box(open, 20, 760);
+      for (const [selector, [y, height]] of Object.entries(bars)) {
+        for (const bar of open.querySelectorAll(selector)) {
+          box(bar, y, height);
+        }
+      }
+      for (const list of open.querySelectorAll<HTMLElement>('.list')) {
+        list.style.overflowY = 'auto';
+        Object.defineProperty(list, 'scrollHeight', { value: 5000 });
+      }
       show();
       const panel = message().closest<HTMLElement>('[popover]')!;
-      box(panel, 0, 700, 1000, 50);
-      box(panel.firstElementChild!, 300, 700, 400, 50);
-      open.dispatchEvent(new Event('animationend'));
-      await Promise.resolve();
-      return panel.style.translate;
+      box(panel, 700, 50);
+      return { open, panel, scrolled: () => open.dispatchEvent(new Event('scrollend')) };
     };
+    const tiles = '<button>Tile</button>'.repeat(20) + '<div class="actions"><button>Row</button></div>';
 
-    it('they stand above its buttons, not over them', async () => {
-      expect(await openWith([600, 720], [450, 720])).toBe('0 -38px');
+    it('they stand above its footer, however many rows of buttons that has', () => {
+      const { panel, scrolled } = openWith('<footer><button>Save</button></footer>', { footer: [640, 100] });
+      scrolled();
+      expect(panel.style.translate).toBe('0 -118px');
     });
-    it('they go on past the next row when that is in the way too', async () => {
-      expect(await openWith([600, 720], [500, 640])).toBe('0 -118px');
+
+    it('they stand above Save at the end of a dialog that scrolls as a whole, once it is in sight', () => {
+      const { open, panel, scrolled } = openWith('<div class="buttons"><button>Save</button></div>', {
+        '.buttons': [1500, 40],
+      });
+      scrolled();
+      expect(panel.style.translate).toBe('');
+      box(open.querySelector('.buttons')!, 720, 40);
+      open.dispatchEvent(new Event('scroll'));
+      expect(panel.style.translate).toBe('');
+      scrolled();
+      expect(panel.style.translate).toBe('0 -38px');
     });
-    it('they stay where they are when no button is under them', async () => {
-      expect(await openWith([800, 720], [500, 200])).toBe('');
+
+    it('they stay where they are over tiles and rows in a scrolling list', () => {
+      const { panel, scrolled } = openWith(`<div class="list">${tiles}</div>`, { 'button, .actions': [720, 40] });
+      box(panel.firstElementChild!, 700, 50);
+      // All of them can be seen.
+      document.elementsFromPoint = () => [...document.querySelectorAll('.list button')];
+      scrolled();
+      panel.closest('dialog')!.dispatchEvent(new Event('animationend'));
+      expect(panel.style.translate).toBe('');
     });
-    it('they keep the lowest buttons clear when there is no free place', async () => {
-      const rows = [660, 600, 540, 480, 420, 360, 300, 240, 180, 120, 60, 0].map((y): [number, number] => [500, y]);
-      expect(await openWith([600, 720], ...rows)).toBe('0 -38px');
+
+    it('they do not move while one of them is pressed', async () => {
+      const { panel, scrolled } = openWith('<footer><button>Save</button></footer>', { footer: [720, 40] });
+      panel.dispatchEvent(new Event('pointerdown'));
+      scrolled();
+      expect(panel.style.translate).toBe('');
+      dispatchEvent(new Event('pointerup'));
+      await waitFor(() => expect(panel.style.translate).toBe('0 -38px'));
     });
   });
 });
