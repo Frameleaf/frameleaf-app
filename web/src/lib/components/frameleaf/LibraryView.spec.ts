@@ -10,6 +10,7 @@ import { LibrarySessionStore, librarySession } from '$lib/frameleaf/library-sess
 import { libraryView } from '$lib/frameleaf/library-view.svelte';
 import { look } from '$lib/frameleaf/look.svelte';
 import { applyFilterQuery } from '$lib/frameleaf/search-shortcuts';
+import { sessionAccess } from '$lib/frameleaf/session-access.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
@@ -1594,6 +1595,21 @@ describe('the 2.0 Library (FL-2482)', () => {
     await fireEvent.keyDown(panel, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'filter' })).toBeNull();
     expect(filter).toHaveFocus();
+  });
+
+  it.each([
+    ['locked', false],
+    ['unlocked with the PIN', true],
+  ])('leads with a cover photo while the session is %s', async (_, isElevated) => {
+    sessionAccess.isElevated = isElevated;
+    const day = fromISODateTimeUTCToObject('2024-03-05T12:00:00.000Z');
+    const photo = timelineAssetFactory.build({ localDateTime: day, fileCreatedAt: day });
+    sdkMock.getTimeBucket.mockResolvedValue(toResponseDto(photo));
+    const subscribe = vi.spyOn(TimelineManager.prototype, 'onRemoved');
+    await show(LookView.Everyday, { options: { visibility: AssetVisibility.Timeline } });
+    await (subscribe.mock.contexts.at(-1) as TimelineManager).updateViewport({ width: 1000, height: 400 });
+    await waitFor(() => expect(document.querySelector('.fl2-cover img')).not.toBeNull());
+    sessionAccess.isElevated = false;
   });
 
   it('leaves a public page exactly as it was', async () => {
