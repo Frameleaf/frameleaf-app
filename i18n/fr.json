@@ -20378,6 +20378,7 @@
   "frameleaf_prints_unlinked_library": "Votre photothèque reste sur votre serveur. Seules les photos que vous commandez sont envoyées à l’impression.",
   "frameleaf_prints_unlinked_text": "Les tirages, livres et calendriers sont payés et envoyés à notre partenaire d’impression via Frameleaf Cloud.",
   "frameleaf_prints_unlinked_title": "La commande passe par Frameleaf Cloud",
+  "frameleaf_prints_unprintable_partner": "C’est une photo verrouillée d’un partenaire.",
   "frameleaf_prints_unprintable_small": "Elle est trop petite pour être imprimée.",
   "frameleaf_prints_unprintable_video": "Les vidéos ne peuvent pas être imprimées.",
   "frameleaf_prints_unreachable_text": "Rien n’a été débité et votre panier est conservé. Réessayez dans un instant.",

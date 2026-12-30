@@ -5,7 +5,7 @@ import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
 import type { StoreSummary } from 'src/utils/print-pricing.js';
 import { AssetFileType, AssetStatus, AssetType, AssetVisibility, UserMetadataKey } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
-import { hiddenByOwnerRules, hiddenFromOthers, hiddenFromSession } from 'src/utils/database.js';
+import { hiddenFromOthers, hiddenFromSession } from 'src/utils/database.js';
 import { isLocked } from 'src/utils/locked.js';
 
 /**
@@ -562,8 +562,8 @@ export class PrintRepository {
 
   /**
    * Photos a book or calendar may pick from an album, a memory or a list of ids: never videos' hidden halves, trashed
-   * items, Locked items, anything matched by its owner's Locked rules, or anything this session may not see. A
-   * larger source gives its best 5,000.
+   * items, a partner's Locked copy, or anything this session may not see. The viewer's own Locked photos are among
+   * them after the PIN, as in an order of prints. A larger source gives its best 5,000.
    */
   async getLayoutCandidates(
     source: { albumId?: string; memoryId?: string; assetIds?: string[] },
@@ -589,8 +589,7 @@ export class PrintRepository {
       WHERE ${scope}
         AND asset."deletedAt" IS NULL AND asset.status = ${AssetStatus.Active}
         AND asset.visibility <> ${AssetVisibility.Hidden}
-        AND NOT ${isLocked('asset')}
-        AND NOT ${hiddenByOwnerRules('asset')}
+        AND NOT (${isLocked('asset')} AND EXISTS (SELECT 1 FROM public.asset_origin origin WHERE origin."assetId" = asset.id))
         AND NOT ${hiddenFromSession(options, 'asset')}
       ORDER BY score.score DESC NULLS LAST, asset."localDateTime" DESC, asset.id
       LIMIT 5000`.execute(this.db);

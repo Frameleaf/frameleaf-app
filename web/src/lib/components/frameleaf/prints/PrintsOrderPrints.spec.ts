@@ -1,0 +1,57 @@
+import { AssetTypeEnum, AssetVisibility } from '@frameleaf/sdk';
+import { render, screen, waitFor } from '@testing-library/svelte';
+import { addMessages } from 'svelte-i18n';
+import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import PrintsOrderPrints from '$lib/components/frameleaf/prints/PrintsOrderPrints.svelte';
+import { printsApi, type PrintCatalogue } from '$lib/frameleaf/prints/api';
+import { assetFactory } from '@test-data/factories/asset-factory';
+import en from '../../../../../../i18n/en.json';
+
+vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$lib/frameleaf/prints/api', async (original) => ({
+  ...(await original<typeof import('$lib/frameleaf/prints/api')>()),
+  printsApi: { quote: vi.fn(() => new Promise(() => {})) },
+}));
+
+const catalogue = {
+  currency: 'CAD',
+  countryCode: 'CA',
+  goodPpi: 200,
+  products: [
+    {
+      id: 'prints',
+      label: 'Prints',
+      available: true,
+      sizes: [{ id: '10x15', label: '10 × 15 cm', long: 15, short: 10, price: 49 }],
+      options: [{ id: 'matte', label: 'Matte' }],
+    },
+  ],
+} as unknown as PrintCatalogue;
+
+describe('PrintsOrderPrints', () => {
+  beforeAll(() => addMessages('dev', en));
+
+  it('leaves a partner’s Locked copy out of the order, and says why (FL-2513)', async () => {
+    const photo = { type: AssetTypeEnum.Image, width: 6000, height: 4000 };
+    const origin = { rootOwnerId: 'partner', rootOwnerName: 'Jamie' };
+    const [own, copy, plainCopy] = [
+      assetFactory.build({ ...photo, visibility: AssetVisibility.Locked }),
+      assetFactory.build({ ...photo, visibility: AssetVisibility.Locked, origin }),
+      assetFactory.build({ ...photo, visibility: AssetVisibility.Timeline, origin }),
+    ];
+    sdkMock.getAssetInfo.mockImplementation(({ id }) =>
+      Promise.resolve([own, copy, plainCopy].find((asset) => asset.id === id)!),
+    );
+    render(PrintsOrderPrints, {
+      catalogue,
+      route: { view: 'order', step: 'product', photos: [own.id, copy.id, plainCopy.id].join(',') },
+      go: vi.fn(),
+      say: vi.fn(),
+    });
+
+    await waitFor(() => expect(printsApi.quote).toHaveBeenCalled());
+    const { items } = vi.mocked(printsApi.quote).mock.calls[0][0];
+    expect(items.map(({ assetId }) => assetId)).toEqual([own.id, plainCopy.id]);
+    expect(screen.getByText(/This is a partner’s Locked photo\./)).toBeInTheDocument();
+  });
+});

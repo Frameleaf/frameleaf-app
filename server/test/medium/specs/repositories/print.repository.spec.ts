@@ -1,5 +1,7 @@
 import { Kysely, sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
+import type { HiddenContentQueryOptions } from 'src/utils/hidden-content.js';
+import { AssetVisibility } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { type PrintOrderPatch, PrintRepository } from 'src/repositories/print.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -117,5 +119,32 @@ describe(PrintRepository.name, () => {
     // removed after it was ordered: never the original in its place
     await sql`DELETE FROM public.asset_develop_revision WHERE id = ${first}::uuid`.execute(db);
     await expect(sut.getPrintSource(asset.id, first)).resolves.toBeUndefined();
+  });
+
+  it('lays out the owner’s Locked photos after the PIN, and never a partner’s Locked copy (FL-2513)', async () => {
+    const sut = new PrintRepository(db);
+    const { ctx } = newMediumService(BaseService, { database: db, real: [], mock: [LoggingRepository] });
+    const { user } = await ctx.newUser();
+    const { user: other } = await ctx.newUser();
+    const newPhoto = async (ownerId: string, visibility = AssetVisibility.Timeline) =>
+      (await ctx.newAsset({ ownerId, visibility })).asset.id;
+    const plain = await newPhoto(user.id);
+    const locked = await newPhoto(user.id, AssetVisibility.Locked);
+    const copy = await newPhoto(user.id, AssetVisibility.Locked);
+    const theirs = await newPhoto(other.id, AssetVisibility.Locked);
+    await sql`INSERT INTO public.asset_origin ("assetId", "ownerId", "rootOwnerId", "partnerSharedById")
+      VALUES (${copy}::uuid, ${user.id}::uuid, ${other.id}::uuid, ${other.id}::uuid)`.execute(db);
+    const chosen = async (options: HiddenContentQueryOptions) =>
+      (
+        await sut.getLayoutCandidates(
+          { assetIds: [plain, locked, copy, theirs] },
+          { othersRulesViewerId: user.id, ...options },
+        )
+      )
+        .map(({ id }) => id)
+        .toSorted();
+
+    await expect(chosen({})).resolves.toEqual([plain]);
+    await expect(chosen({ revealLockedOwnerId: user.id })).resolves.toEqual([plain, locked].toSorted());
   });
 });

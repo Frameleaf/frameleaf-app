@@ -9,8 +9,12 @@ export const sizeInches = (size: Pick<PrintSize, 'short' | 'long'>, $t: MessageF
   });
 
 /** Why a photo is left out of an order, in the reader's language (the server says so in English). */
-export const unprintableText = (photo: Pick<PrintPhoto, 'isVideo'>, $t: MessageFormatter) =>
-  photo.isVideo ? $t('frameleaf_prints_unprintable_video') : $t('frameleaf_prints_unprintable_small');
+export const unprintableText = (photo: Pick<PrintPhoto, 'isVideo' | 'partnerLocked'>, $t: MessageFormatter) =>
+  photo.partnerLocked
+    ? $t('frameleaf_prints_unprintable_partner')
+    : photo.isVideo
+      ? $t('frameleaf_prints_unprintable_video')
+      : $t('frameleaf_prints_unprintable_small');
 
 /** The low-resolution warning for one photo at one size, with the largest size that will look good. */
 export const lowResolutionText = (

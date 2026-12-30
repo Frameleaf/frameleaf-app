@@ -20378,6 +20378,7 @@
   "frameleaf_prints_unlinked_library": "Your library stays on your server. Only the photos you order are sent to be printed.",
   "frameleaf_prints_unlinked_text": "Prints, books and calendars are paid for and sent to our print partner through Frameleaf Cloud.",
   "frameleaf_prints_unlinked_title": "Ordering goes through Frameleaf Cloud",
+  "frameleaf_prints_unprintable_partner": "This is a partner’s Locked photo.",
   "frameleaf_prints_unprintable_small": "It is too small to print.",
   "frameleaf_prints_unprintable_video": "Videos can’t be printed.",
   "frameleaf_prints_unreachable_text": "Nothing was charged and your basket is kept. Try again in a moment.",

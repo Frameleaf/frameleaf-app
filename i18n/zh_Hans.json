@@ -20378,6 +20378,7 @@
   "frameleaf_prints_unlinked_library": "你的图库始终保存在自己的服务器上，只有你下单订购的照片才会被发送用于印制。",
   "frameleaf_prints_unlinked_text": "照片冲印、画册和日历均通过Frameleaf Cloud完成付款并发送至我们的印制合作伙伴。",
   "frameleaf_prints_unlinked_title": "通过Frameleaf Cloud下单",
+  "frameleaf_prints_unprintable_partner": "这是伴侣的已锁定照片。",
   "frameleaf_prints_unprintable_small": "照片尺寸过小，无法印制。",
   "frameleaf_prints_unprintable_video": "无法印制视频。",
   "frameleaf_prints_unreachable_text": "未产生扣款，您的购物篮已保留，请稍后重试。",

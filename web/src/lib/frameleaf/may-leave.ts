@@ -9,3 +9,12 @@ import { AssetVisibility } from '@frameleaf/sdk';
  */
 export const mayLeave = (asset: { visibility?: AssetVisibility | string; hiddenByRules?: boolean }): boolean =>
   asset.visibility !== AssetVisibility.Locked && !asset.hiddenByRules;
+
+/**
+ * A live update, or an edit's answer, doesn't say whether a Locked rule hides the photo. What is `known` stays until
+ * the photo is opened again, so Send, Share and Cast don't come back.
+ */
+export const keepHiddenByRules = <T extends { hiddenByRules?: boolean }>(
+  known: { hiddenByRules?: boolean } | undefined,
+  updated: T,
+): T => (known?.hiddenByRules ? { ...updated, hiddenByRules: true } : updated);
