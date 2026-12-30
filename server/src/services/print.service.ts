@@ -314,6 +314,7 @@ export const mapPrintOrder = (order: PrintOrderRow): PrintOrderResponse => {
     number: orderNumber(order.id),
     status: order.status,
     fulfilment: order.fulfilment,
+    payment: order.payment,
     failure: order.failure,
     createdAt: iso(order.createdAt),
     currency: order.currency,
@@ -970,7 +971,7 @@ export class PrintService extends BaseService {
     const returnUrl = await this.validateReturnUrl(dto.returnUrl, hostname);
     // Before anything else can refuse it: a retry of a payment that went through answers with its order.
     const paid = await this.findPaidRepeat(auth.user.id, dto.idempotencyKey, { shootId: null });
-    if (paid) return this.showOrder(auth, paid);
+    if (paid) return this.showRepeat(auth, paid);
     if (!(await this.cloudLinked())) {
       throw this.cloudUnlinkedException();
     }
@@ -1429,6 +1430,15 @@ export class PrintService extends BaseService {
     return this.showOrder(auth, await this.syncOrder(await this.ownOrder(auth, id)));
   }
 
+  /** The order a repeated attempt made. One still to be paid is no use without its payment page, so that needs the PIN. */
+  private async showRepeat(auth: AuthDto, order: PrintOrderRow): Promise<PrintOrderResponse> {
+    const shown = await this.showOrder(auth, order);
+    const checkoutUrl = order.events._checkoutUrl;
+    if (order.payment === 'paid' || !checkoutUrl || shown.checkoutUrl) return shown;
+    if (await this.hasPin(auth)) requireElevatedPermission(auth);
+    return { ...shown, checkoutUrl };
+  }
+
   /**
    * An order as this session may see it: where it is, what it cost and where it goes always show. A photo hidden now
    * keeps its line, without the photo. Without the PIN, a book or calendar that has one, or was made from a Locked
@@ -1444,12 +1454,7 @@ export class PrintService extends BaseService {
             pages: item.document!,
           }).photoIds;
     const ids = [...new Set(order.items.flatMap((item) => photosOf(item)))];
-    const hidden = await this.hiddenFrom(auth, ids);
-    if (!auth.session?.hasElevatedPermission) {
-      // A photo deleted for good may have been Locked: nothing can say so any more.
-      const known = new Set((await this.printRepository.getAssetFacts(ids)).map(({ id }) => id));
-      for (const id of ids) if (!known.has(id)) hidden.add(id);
-    }
+    const { hidden, own } = await this.secretPhotos(auth, ids);
     let nameless = false;
     const items: PrintOrderItem[] = [];
     for (const item of order.items) {
@@ -1459,12 +1464,35 @@ export class PrintService extends BaseService {
       }
       const secret =
         !auth.session?.hasElevatedPermission &&
-        (photosOf(item).some((id) => hidden.has(id)) || (await this.isFromLockedAlbum(item.projectId!)));
+        (photosOf(item).some((id) => own.has(id)) || (await this.isFromLockedAlbum(item.projectId!)));
       items.push(secret ? { ...item, title: PROJECT_NAMES[item.productId as PrintProjectRow['kind']] } : item);
       nameless ||= secret;
     }
     const shown = mapPrintOrder({ ...order, items });
     return nameless ? { ...shown, checkoutUrl: null } : shown;
+  }
+
+  /**
+   * Which of these photos this session may not see (`hidden`), and which of those are the person's own (`own`). One
+   * deleted for good may have been Locked, if this person has a PIN at all: nothing can say so any more.
+   */
+  private async secretPhotos(auth: AuthDto, ids: string[]) {
+    const facts = await this.printRepository.getAssetFacts(ids);
+    const hidden = await this.hiddenFrom(auth, ids);
+    const own = new Set(facts.flatMap(({ id, ownerId }) => (ownerId === auth.user.id && hidden.has(id) ? [id] : [])));
+    const known = new Set(facts.map(({ id }) => id));
+    const gone = auth.session?.hasElevatedPermission ? [] : ids.filter((id) => !known.has(id));
+    if (gone.length > 0 && (await this.hasPin(auth))) {
+      for (const id of gone) {
+        hidden.add(id);
+        own.add(id);
+      }
+    }
+    return { facts, hidden, own };
+  }
+
+  private async hasPin(auth: AuthDto) {
+    return !!(await this.userRepository.getForPinCode(auth.user.id))?.pinCode;
   }
 
   private async isFromLockedAlbum(projectId: string) {
@@ -1938,13 +1966,13 @@ export class PrintService extends BaseService {
    * one download now, so what an earlier version left goes.
    */
   private async removeKeptPreviews() {
-    // Scratch folders of a server that stopped while making one; those made since this process started are in use.
-    const started = Date.now() - process.uptime() * 1000;
+    // Scratch folders of a server that stopped while making one. Another process may be making a newer one now.
+    const before = Date.now() - 3_600_000;
     for (const name of await readdir(tmpdir()).catch(() => [])) {
       if (!name.startsWith('frameleaf-print-preview-')) continue;
       const folder = path.join(tmpdir(), name);
       const made = await stat(folder).catch(() => null);
-      if (made && made.mtimeMs < started) await rm(folder, { recursive: true, force: true }).catch(() => {});
+      if (made && made.mtimeMs < before) await rm(folder, { recursive: true, force: true }).catch(() => {});
     }
     const exports = StorageCore.getBaseFolder(StorageFolder.Exports);
     const entries = await readdir(exports, { withFileTypes: true }).catch(() => []);
@@ -2310,16 +2338,8 @@ export class PrintService extends BaseService {
    */
   private async forSession(auth: AuthDto, project: PrintProjectRow) {
     const { photoIds } = this.projectFacts(project);
-    const facts = await this.printRepository.getAssetFacts(photoIds);
-    const hidden = await this.hiddenFrom(auth, photoIds);
-    const own = new Set(facts.flatMap(({ id, ownerId }) => (ownerId === auth.user.id && hidden.has(id) ? [id] : [])));
+    const { facts, hidden, own } = await this.secretPhotos(auth, photoIds);
     const elevated = !!auth.session?.hasElevatedPermission;
-    const known = new Set(facts.map(({ id }) => id));
-    const gone = elevated ? [] : photoIds.filter((id) => !known.has(id));
-    // A photo deleted for good may have been Locked, if this person has a PIN at all: nothing can say so any more.
-    if (gone.length > 0 && (await this.userRepository.getForPinCode(auth.user.id))?.pinCode) {
-      for (const id of gone) own.add(id);
-    }
     const nameless =
       !elevated && ((await this.hasLockedSource(project)) || (own.size > 0 && project.source.kind === 'memory'));
     if (elevated || (own.size === 0 && !nameless)) return { project, facts, hidden, locked: false };

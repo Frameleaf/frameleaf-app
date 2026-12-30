@@ -188848,6 +188848,10 @@
             "description": "The order number people see",
             "type": "string"
           },
+          "payment": {
+            "description": "`pending`, `paid`, `declined` or `failed`",
+            "type": "string"
+          },
           "pickupCode": {
             "nullable": true,
             "type": "string"

@@ -434,6 +434,7 @@ export const PrintOrderResponseSchema = z
     createdAt: DateTime,
     currency: z.string(),
     speedId: z.string(),
+    payment: z.string().optional().describe('`pending`, `paid`, `declined` or `failed`'),
     items: z.array(PrintOrderItemResponse),
     totals: PrintTotalsSchema,
     address: PrintAddressSchema,

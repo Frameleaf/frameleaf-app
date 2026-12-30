@@ -963,11 +963,43 @@ describe(PrintService.name, () => {
         await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
           items: [{}, {}, { title: 'Photo book: Our secret trip' }],
         });
+        // nor does somebody else's photo take the name of this person's own book
+        prints.getHiddenFromSession.mockResolvedValue(new Set([LOCKED]));
+        prints.getAssetFacts.mockResolvedValueOnce([facts(), facts({ id: LOCKED, ownerId: PARTNER })]);
+        await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
+          items: [{}, { assetId: null }, { title: 'Photo book: Our secret trip' }],
+        });
+        prints.getHiddenFromSession.mockResolvedValue(new Set());
         prints.isAlbumLocked.mockResolvedValue(true);
         expect(JSON.stringify(await sut.getOrder(auth, ORDER))).not.toContain('secret');
         prints.isAlbumLocked.mockResolvedValue(false);
         prints.getAssetFacts.mockResolvedValue([facts()]);
+        // without a PIN nothing was ever Locked
+        await expect(sut.getOrder(auth, ORDER)).resolves.toMatchObject({
+          items: [{}, {}, { title: 'Photo book: Our secret trip' }],
+        });
+        mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' } as never);
         expect(JSON.stringify(await sut.getOrder(auth, ORDER))).not.toMatch(new RegExp(`${LOCKED}|secret`));
+      });
+
+      it('still to be paid ask for the PIN on a repeat, so they never come without their payment page', async () => {
+        const pending = { ...order(), payment: 'pending', cloudOrderId: '11111111-1111-4111-8111-111111111111' };
+        prints.getOrderByKey.mockResolvedValue(pending);
+        const printCloud = { getOrder: vi.fn().mockResolvedValue({ paymentStatus: 'pending', status: 'pending' }) };
+        Object.assign(sut, { printCloud });
+        const again = (who: AuthDto) =>
+          sut.createOrder(who, { items: [line], address, consentAccepted: true, idempotencyKey: KEY } as never);
+        const checkoutUrl = 'https://account.frameleaf.app/checkout/1';
+
+        mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hash', password: '' } as never);
+        await expect(again(auth)).rejects.toMatchObject({ status: 401 });
+        await expect(again(unlocked)).resolves.toMatchObject({ payment: 'pending', checkoutUrl });
+        // someone without a PIN could never enter it
+        mocks.user.getForPinCode.mockResolvedValue({ pinCode: null, password: '' } as never);
+        await expect(again(auth)).resolves.toMatchObject({ payment: 'pending', checkoutUrl });
+        // and a paid one needs no payment page
+        prints.getOrderByKey.mockResolvedValue(order());
+        await expect(again(auth)).resolves.toMatchObject({ payment: 'paid', checkoutUrl: null });
       });
 
       it('are priced again, or quoted, without the name of a Locked album', async () => {
@@ -1005,6 +1037,9 @@ describe(PrintService.name, () => {
       const base = vi.spyOn(StorageCore, 'getBaseFolder').mockReturnValue(root);
       const [left, busy] = await Promise.all([1, 2].map(() => mkdtemp(join(tmpdir(), 'frameleaf-print-preview-'))));
       await utimes(left, 0, 0);
+      // made before this process started, by another one that is still at it
+      const recent = Date.now() / 1000 - 1800;
+      await utimes(busy, recent, recent);
       const [preview, order] = ['projects', ORDER].map((folder) => join(root, ME, 'prints', folder, '1.pdf'));
       try {
         for (const file of [preview, order]) {
