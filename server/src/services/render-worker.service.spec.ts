@@ -216,7 +216,7 @@ describe(RenderWorkerService.name, () => {
   let studioResources: {
     resolveProjectResources: Mock<(actor: any, context: { contentChecksums?: { waitMs?: number } }) => Promise<any>>;
     issueReadGrants: ReturnType<typeof vi.fn>;
-    verifyReadGrant: ReturnType<typeof vi.fn>;
+    verifyReadGrant: Mock<(token: string, options: any) => Promise<any>>;
     sourceEpochsMatch: ReturnType<typeof vi.fn>;
   };
   let studioExports: Record<
@@ -956,23 +956,23 @@ describe(RenderWorkerService.name, () => {
         );
 
         it('ends when the claim is lost or taken over while the file is being read', async () => {
-          const verify = studioResources.verifyReadGrant.getMockImplementation() as (token: string) => unknown;
+          const verify = studioResources.verifyReadGrant.getMockImplementation()!;
           const held = current!;
           for (const next of [undefined, { ...held, claimToken: 'claim-2' }]) {
             current = held;
-            studioResources.verifyReadGrant.mockImplementation((token) => {
+            studioResources.verifyReadGrant.mockImplementation((token, options) => {
               current = next;
-              return verify(token);
+              return verify(token, options);
             });
             await expect(read()).rejects.toBeInstanceOf(NotFoundException);
           }
         });
 
         it('ends when the worker is removed while the file is being read', async () => {
-          const verify = studioResources.verifyReadGrant.getMockImplementation() as (token: string) => unknown;
-          studioResources.verifyReadGrant.mockImplementation((token) => {
+          const verify = studioResources.verifyReadGrant.getMockImplementation()!;
+          studioResources.verifyReadGrant.mockImplementation((token, options) => {
             vi.mocked(workers.getSessionByToken).mockResolvedValue(undefined);
-            return verify(token);
+            return verify(token, options);
           });
           await expect(read()).rejects.toBeInstanceOf(UnauthorizedException);
         });
