@@ -528,7 +528,7 @@
         userId: created.id,
         link: created.passwordLink,
       };
-      if (!users.some((entry) => entry.id === created.id)) {
+      if (users.every((entry) => entry.id !== created.id)) {
         users = [...users, created];
       }
     } catch (error) {

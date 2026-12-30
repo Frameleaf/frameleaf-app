@@ -690,7 +690,7 @@ describe('FirstRunSetup (FL-176)', () => {
       const copyButton = await screen.findByRole('button', { name: 'Copy setup link' });
       await fireEvent.click(copyButton);
       await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/auth/choose-password#secret-token`),
+        expect(writeText).toHaveBeenCalledWith(`${globalThis.location.origin}/auth/choose-password#secret-token`),
       );
       expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
     });
@@ -720,7 +720,7 @@ describe('FirstRunSetup (FL-176)', () => {
       await fireEvent.click(copyButton);
       await waitFor(() => expect(sdkMock.createUserSetupLinkAdmin).toHaveBeenCalledWith({ id: 'user-jamie' }));
       await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/auth/choose-password#fresh-token`),
+        expect(writeText).toHaveBeenCalledWith(`${globalThis.location.origin}/auth/choose-password#fresh-token`),
       );
       expect(sdkMock.createUserAdmin).not.toHaveBeenCalled();
     });

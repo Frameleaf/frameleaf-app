@@ -489,7 +489,10 @@ export const resolveSetupLink = (link: string, origin?: string): string => {
   if (/^https?:\/\//iu.test(link)) {
     return link;
   }
-  const base = (origin ?? (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/u, '');
+  const base = (origin ?? (typeof globalThis.location === 'undefined' ? '' : globalThis.location.origin)).replace(
+    /\/+$/u,
+    '',
+  );
   return base ? `${base}${link.startsWith('/') ? link : `/${link}`}` : link;
 };
 

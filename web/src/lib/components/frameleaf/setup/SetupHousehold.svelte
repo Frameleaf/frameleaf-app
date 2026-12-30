@@ -19,7 +19,7 @@
     onchange: (people: HouseholdPerson[]) => void;
   } = $props();
 
-  const rows = $derived<HouseholdPerson[]>(people.length ? people : [{ name: '', email: '' }]);
+  const rows = $derived<HouseholdPerson[]>(people.length > 0 ? people : [{ name: '', email: '' }]);
 
   const edit = (index: number, patch: Partial<HouseholdPerson>) => {
     onchange(rows.map((person, at) => (at === index ? { ...person, ...patch } : person)));
