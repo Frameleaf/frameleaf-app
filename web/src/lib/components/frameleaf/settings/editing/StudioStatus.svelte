@@ -40,6 +40,7 @@
     CloudMlConnection,
     CloudMlModelGroup,
     CloudRouteMode,
+    TranslateModel,
     getCloudMlStatus,
     getHardwareCheck,
     getRenderWorkerCompatibility,
@@ -63,10 +64,9 @@
   const disabled = $derived(featureFlagsManager.value.configFile);
   const settingsDraft = getSystemConfigDraft();
   type SpeechDraft = { modelName: string };
-  type StudioTranslateModel = 'm2m100-418m' | 'translategemma-4b';
   type StudioAudioDraft = {
     translateCaptions: boolean;
-    translateModel?: StudioTranslateModel;
+    translateModel?: TranslateModel;
     voiceCleanup: boolean;
     movieMusic: boolean;
   };
@@ -95,12 +95,12 @@
   const studioAudio = $derived(
     mlDraft?.studioAudio ?? {
       translateCaptions: true,
-      translateModel: 'm2m100-418m' as StudioTranslateModel,
+      translateModel: TranslateModel.M2M100418M,
       voiceCleanup: true,
       movieMusic: true,
     },
   );
-  const translateModel = $derived<StudioTranslateModel>(studioAudio.translateModel ?? 'm2m100-418m');
+  const translateModel = $derived<TranslateModel>(studioAudio.translateModel ?? TranslateModel.M2M100418M);
   const setStudioAudioField = (key: 'translateCaptions' | 'voiceCleanup' | 'movieMusic', value: boolean) => {
     if (!mlDraft) {
       return;
@@ -108,7 +108,7 @@
     if (!mlDraft.studioAudio) {
       mlDraft.studioAudio = {
         translateCaptions: true,
-        translateModel: 'm2m100-418m',
+        translateModel: TranslateModel.M2M100418M,
         voiceCleanup: true,
         movieMusic: true,
         [key]: value,
@@ -121,7 +121,8 @@
     if (!mlDraft) {
       return;
     }
-    const model: StudioTranslateModel = value === 'translategemma-4b' ? 'translategemma-4b' : 'm2m100-418m';
+    const model: TranslateModel =
+      value === TranslateModel.Translategemma4B ? TranslateModel.Translategemma4B : TranslateModel.M2M100418M;
     if (!mlDraft.studioAudio) {
       mlDraft.studioAudio = {
         translateCaptions: true,
@@ -187,11 +188,11 @@
       desktopFleet.some((device) => device.vramGb > 0 || (device.unifiedMemory && (device.totalMemoryGb ?? 0) > 0)),
   );
   const translateModelOptions = $derived([
-    { value: 'm2m100-418m', label: $t('frameleaf_editing_studio_translate_model_m2m100') },
+    { value: TranslateModel.M2M100418M, label: $t('frameleaf_editing_studio_translate_model_m2m100') },
     {
-      value: 'translategemma-4b',
+      value: TranslateModel.Translategemma4B,
       label: $t('frameleaf_editing_studio_translate_model_translategemma'),
-      disabled: !hasGpuWorker && translateModel !== 'translategemma-4b',
+      disabled: !hasGpuWorker && translateModel !== TranslateModel.Translategemma4B,
     },
   ]);
   const cloudSetUp = $derived(

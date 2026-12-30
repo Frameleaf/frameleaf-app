@@ -1769,8 +1769,7 @@ export class MachineLearningRepository implements RestorationInference, OnModule
         outcome,
       });
 
-    const workerModelName =
-      requestedModel && requestedModel !== 'm2m100-418m' ? requestedModel : TRANSLATE_MODEL_NAME;
+    const workerModelName = requestedModel && requestedModel !== 'm2m100-418m' ? requestedModel : TRANSLATE_MODEL_NAME;
     const form = new FormData();
     form.append(
       'entries',

@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   StudioCaptionTranslationCreateDto,

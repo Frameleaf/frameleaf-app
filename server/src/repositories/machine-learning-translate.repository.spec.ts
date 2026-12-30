@@ -54,7 +54,9 @@ describe('MachineLearningRepository.translateCaptions', () => {
   });
 
   it('forwards an optional higher-quality translation model name when configured', async () => {
-    const fetch = vi.fn().mockResolvedValue(answer({ model: 'translategemma-4b', translations: ['Bonjour', '', 'Salut'] }));
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(answer({ model: 'translategemma-4b', translations: ['Bonjour', '', 'Salut'] }));
     vi.stubGlobal('fetch', fetch);
 
     const result = await sut.translateCaptions(
