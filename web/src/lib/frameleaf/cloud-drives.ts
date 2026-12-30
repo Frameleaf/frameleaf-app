@@ -1,5 +1,5 @@
 import { TakeoutState, type ImportConnectionResponseDto, type TakeoutResponseDto } from '@frameleaf/sdk';
-import { mdiCloudSyncOutline, mdiDropbox, mdiGoogleDrive, mdiMicrosoftOnedrive } from '@mdi/js';
+import { mdiCameraOutline, mdiCloudSyncOutline, mdiDropbox, mdiGoogleDrive, mdiMicrosoftOnedrive } from '@mdi/js';
 import type { Translations } from 'svelte-i18n';
 import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
 
@@ -9,7 +9,7 @@ import { commandCenterUrl } from '$lib/frameleaf/settings-areas';
  * The server names a kind of source with a plain string (`GET /import-connections/providers`); a kind
  * this file does not know is not offered, and one the server does not list is hidden.
  */
-export const DRIVE_IDS = ['webdav', 'dropbox', 'onedrive', 'google-drive'] as const;
+export const DRIVE_IDS = ['webdav', 'dropbox', 'onedrive', 'google-drive', 'smugmug'] as const;
 export type DriveId = (typeof DRIVE_IDS)[number];
 
 export type DriveSource = {
@@ -20,12 +20,14 @@ export type DriveSource = {
   icon: string;
   blurbKey: Translations;
   carries: Translations[];
-  /** Whose sign-in window opens (Dropbox, Microsoft, Google); absent for an app password. */
+  /** Whose sign-in window opens (Dropbox, Microsoft, Google); absent for an app password or API key. */
   signIn?: string;
   /** The provider's phone-upload folder, whose photos go to the timeline without an album. */
   timeline?: string;
   /** The folders are picked in the provider's own window (Google Drive, owner 2026-11-22). */
   picks?: boolean;
+  /** Shown under "From a photo service or chat app" rather than "From a cloud drive". */
+  service?: boolean;
 };
 
 export const DRIVE_SOURCES: Record<DriveId, DriveSource> = {
@@ -67,6 +69,18 @@ export const DRIVE_SOURCES: Record<DriveId, DriveSource> = {
     carries: ['frameleaf_drive_carries_albums', 'frameleaf_drive_carries_captions'],
     signIn: 'Google',
     picks: true,
+  },
+  smugmug: {
+    id: 'smugmug',
+    name: 'SmugMug',
+    icon: mdiCameraOutline,
+    blurbKey: 'frameleaf_smugmug_blurb',
+    carries: [
+      'frameleaf_smugmug_carries_galleries',
+      'frameleaf_smugmug_carries_captions',
+      'frameleaf_smugmug_carries_keywords',
+    ],
+    service: true,
   },
 };
 

@@ -12,9 +12,11 @@ import {
   isSmugMugUrl,
   oauth1Header,
   oauthPercentEncode,
+  smugmugAccessToken,
   smugmugCaption,
   smugmugEnabled,
   smugmugRemoteSourceProvider,
+  smugmugRequestToken,
   smugmugRoots,
 } from 'src/import-connectors/smugmug.source.js';
 import { TakeoutStagingError } from 'src/repositories/takeout-staging.repository.js';
@@ -713,6 +715,73 @@ describe('SmugMug source', () => {
       })();
       expect(error).toBeInstanceOf(RemoteSourceAuthError);
       expect(holdsNoSecret(error!.message)).toBe(true);
+    });
+  });
+
+  describe('OAuth 1.0a PIN sign-in', () => {
+    it('requests a temporary token and returns SmugMug read-only authorize URL', async () => {
+      const seen: Array<{ url: string; auth: string }> = [];
+      const result = await smugmugRequestToken(SECRETS.apiKey, SECRETS.apiSecret, {
+        http: async (url, init) => {
+          seen.push({ url, auth: String((init.headers as Record<string, string>)?.Authorization ?? '') });
+          return new Response('oauth_token=REQ_TOKEN_123&oauth_token_secret=REQ_SECRET_456&oauth_callback_confirmed=true', {
+            status: 200,
+          });
+        },
+        now: () => 1_700_000_000_000,
+        nonce: () => 'fixed-nonce',
+      });
+      expect(seen).toHaveLength(1);
+      expect(seen[0].url).toBe('https://secure.smugmug.com/services/oauth/1.0a/getRequestToken');
+      expect(seen[0].auth).toContain('oauth_callback="oob"');
+      expect(seen[0].auth).not.toContain('oauth_token=');
+      expect(result).toEqual({
+        requestToken: 'REQ_TOKEN_123',
+        requestTokenSecret: 'REQ_SECRET_456',
+        authorizationUrl:
+          'https://secure.smugmug.com/services/oauth/1.0a/authorize?oauth_token=REQ_TOKEN_123&Access=Full&Permissions=Read',
+      });
+    });
+
+    it('exchanges the request token and verifier for an access token', async () => {
+      const seen: Array<{ url: string; auth: string }> = [];
+      const result = await smugmugAccessToken(
+        SECRETS.apiKey,
+        SECRETS.apiSecret,
+        'REQ_TOKEN_123',
+        'REQ_SECRET_456',
+        ' 654321 ',
+        {
+          http: async (url, init) => {
+            seen.push({ url, auth: String((init.headers as Record<string, string>)?.Authorization ?? '') });
+            return new Response('oauth_token=ACC_TOKEN_789&oauth_token_secret=ACC_SECRET_000', { status: 200 });
+          },
+          now: () => 1_700_000_000_000,
+          nonce: () => 'fixed-nonce',
+        },
+      );
+      expect(seen).toHaveLength(1);
+      expect(seen[0].url).toBe('https://secure.smugmug.com/services/oauth/1.0a/getAccessToken');
+      expect(seen[0].auth).toContain('oauth_verifier="654321"');
+      expect(seen[0].auth).toContain('oauth_token="REQ_TOKEN_123"');
+      expect(result).toEqual({ accessToken: 'ACC_TOKEN_789', accessTokenSecret: 'ACC_SECRET_000' });
+    });
+
+    it('rejects bad API keys and invalid verifiers cleanly', async () => {
+      await expect(smugmugRequestToken('short', SECRETS.apiSecret)).rejects.toThrow('Enter a valid SmugMug API key');
+      await expect(
+        smugmugRequestToken(SECRETS.apiKey, SECRETS.apiSecret, {
+          http: async () => new Response('nope', { status: 401 }),
+        }),
+      ).rejects.toThrow('SmugMug did not accept that API key and secret. Check them and try again.');
+      await expect(
+        smugmugAccessToken(SECRETS.apiKey, SECRETS.apiSecret, 'REQ_TOKEN_123', 'REQ_SECRET_456', '   '),
+      ).rejects.toThrow('Enter the verification code shown by SmugMug');
+      await expect(
+        smugmugAccessToken(SECRETS.apiKey, SECRETS.apiSecret, 'REQ_TOKEN_123', 'REQ_SECRET_456', '123456', {
+          http: async () => new Response('nope', { status: 401 }),
+        }),
+      ).rejects.toThrow('SmugMug did not accept that verification code. Check the code and try again.');
     });
   });
 });

@@ -188,7 +188,9 @@ describe(ImportConnectorService.name, () => {
 
       environment = FrameleafEnvironment.Testing;
       sut.onBootstrap();
-      expect(sut.providers()).toEqual({ providers: ['dropbox', FAKE_PROVIDER, 'google-drive', 'onedrive', 'webdav'] });
+      expect(sut.providers()).toEqual({
+        providers: ['dropbox', FAKE_PROVIDER, 'google-drive', 'onedrive', 'smugmug', 'webdav'],
+      });
     });
   });
 

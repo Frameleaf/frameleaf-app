@@ -73,6 +73,23 @@ describe('Import: cloud drives on the hub (FL-1016)', () => {
     }
   });
 
+  it('offers SmugMug under photo services when the server lists smugmug (FL-1047)', async () => {
+    sdkMock.getImportConnectionProviders.mockResolvedValue({ providers: [...ALL, 'smugmug'] });
+    render(ImportConnectorTiles);
+    const services = screen.getByRole('region', { name: 'From a photo service or chat app' });
+    await waitFor(() => expect(within(services).getAllByRole('link')).toHaveLength(3));
+    const tiles = within(services).getAllByRole('link');
+    expect(tiles.map((tile) => tile.querySelector('strong')?.textContent)).toEqual([
+      'Flickr',
+      'SmugMug',
+      'WhatsApp and Telegram',
+    ]);
+    expect(tiles[1]).toHaveAttribute(
+      'href',
+      '/user-settings?area=backup&section=cloud-drive&source=smugmug&step=connect',
+    );
+  });
+
   it('lists your own drives with their last check, what they brought in and what needs you', async () => {
     sdkMock.getImportConnections.mockResolvedValue([
       driveConnection(),
