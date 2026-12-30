@@ -48,6 +48,9 @@ export class BundledRefusal extends Error {
   }
 }
 
+/** FL-2511: what a refusal says about a video the engine cannot read. */
+export const UNREADABLE_VIDEO = 'A video in this project could not be read; nothing was exported.';
+
 /** FL-2511: no wrong picture in silence. Only a worker that failed its own drawing check says this. */
 export const EFFECTS_NEED_GPU =
   'This project uses effects, transitions or blend modes, and the bundled Studio worker cannot draw them here. ' +
@@ -427,6 +430,9 @@ export const bundledRecipe = (claim, { drawsEffects, writers }) => {
   if (!cadence || !timeBase) refuse('invalid_timing', 'The export snapshot declares no exact cadence and time base.');
 
   const mediaIds = graphMedia(graph, { drawsEffects });
+  const videoIds = new Set(
+    [...timelinesOf(graph)].flatMap((timeline) => timeline?.items ?? []).flatMap((item) => (item.type === 'video' ? [item.mediaId] : [])),
+  );
   const bounds = frameRange(graph, range);
   const frames = bounds.outPoint - bounds.inPoint;
   const endTicks = frameTicks(frames, cadence, timeBase);
@@ -502,6 +508,7 @@ export const bundledRecipe = (claim, { drawsEffects, writers }) => {
     audio,
     contractAudio: contract.audio ?? null,
     mediaIds,
+    videoIds,
     frames,
     bounds,
     timebase: claim.snapshot.timing.timeBase,

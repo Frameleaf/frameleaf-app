@@ -1184,7 +1184,17 @@
       "path": "patches/0257-meter-words.patch",
       "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
       "sha256": "6dd51470c241278db125561cb661b55af17d0599507c362a4e4382259cb9a58d"
+    },
+    {
+      "path": "patches/0258-refuse-unreadable-video.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "cd4b9ebb63d9bae3d9a991b941726fa90665c9470a4369df87e47562a66062af"
+    },
+    {
+      "path": "patches/0259-protocol-delete.patch",
+      "upstreamCommit": "4d62e8082c5eb387a96275bcbd323d28f6e41a62",
+      "sha256": "aae4ff80e4ba1a96e06d58c08ea48d641d2a7afb814b7e88c2a62a2dfb7f00c9"
     }
   ],
-  "sourceSha256": "64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8"
+  "sourceSha256": "7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4"
 }

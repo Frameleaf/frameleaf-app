@@ -180,7 +180,11 @@ export function compositionSourcesFor(sourceSha256) {
     // FL-2511 photos keep their picture on the timeline of a reopened project, no composition or raster producer.
     sourceSha256 === 'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7' ||
     // the meters' own words can be translated, no composition or raster producer.
-    sourceSha256 === '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8'
+    sourceSha256 === '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8' ||
+    // a video that cannot be read is refused, not drawn black, no composition or raster producer.
+    sourceSha256 === '1af12f24f6479d14979bfa838a3601b3b753dfee2dff6a0f401ea171d6f887ac' ||
+    // clip.delete of the published protocol keeps its rule, no composition or raster producer.
+    sourceSha256 === '7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4'
   )
     return {
       ...COMPOSITION_SOURCES,

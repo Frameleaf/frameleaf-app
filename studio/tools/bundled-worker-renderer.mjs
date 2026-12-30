@@ -15,7 +15,7 @@ import {
   probeMedia,
 } from './bundled-worker-formats.mjs';
 import { loadAdmissionFonts, registerClaimFonts, requireGraphFonts } from './bundled-worker-fonts.mjs';
-import { BundledRefusal, EFFECTS_NEED_GPU, avDrift } from './bundled-worker-recipe.mjs';
+import { BundledRefusal, EFFECTS_NEED_GPU, UNREADABLE_VIDEO, avDrift } from './bundled-worker-recipe.mjs';
 
 const defaultEngine = fileURLToPath(new URL('../engine/', import.meta.url));
 
@@ -102,6 +102,18 @@ export const softwareLaunchArgs = (args) => [
   '--use-vulkan=swiftshader',
   '--disable-accelerated-2d-canvas',
 ];
+
+/** 8-bit and 10-bit HEVC, as phones record it. Runs in the page. */
+const decodesHevcHere = async () => {
+  try {
+    const found = await Promise.all(
+      ['hvc1.1.6.L150.B0', 'hvc1.2.4.L150.B0'].map((codec) => VideoDecoder.isConfigSupported({ codec })),
+    );
+    return found.every((answer) => answer.supported);
+  } catch {
+    return false;
+  }
+};
 
 /** Runs in the page: does a picture drawn by WebGPU arrive in a 2D canvas, as the engine needs? */
 export const probeGpuPicture = async () => {
@@ -216,6 +228,7 @@ export async function createEngineRenderer({
         mediaUrl,
         adapter,
         drawsEffects: await page.evaluate(probeGpuPicture),
+        decodesHevc: await page.evaluate(decodesHevcHere),
         close: async () => {
           signal?.removeEventListener('abort', abort);
           await closeBrowser();
@@ -360,6 +373,7 @@ export async function createEngineRenderer({
         reportedAt: new Date(),
         softwareRenderer,
         drawsEffects: session.drawsEffects,
+        decodesHevc: session.decodesHevc,
         codecs: matrix?.codecs ?? [],
         formats: matrix?.formats ?? [],
         writers: matrix?.writers ?? {},
@@ -375,6 +389,7 @@ export async function createEngineRenderer({
 
   let softwareRenderer = true;
   let drawsEffects = false;
+  let decodesHevc = false;
   let writers = {};
   const encoders = [
     ...listedNames(
@@ -390,6 +405,10 @@ export async function createEngineRenderer({
     get softwareRenderer() {
       return softwareRenderer;
     },
+    /** FL-2511: whether this browser decodes HEVC; without it the executor hands the page an H.264 copy. */
+    get decodesHevc() {
+      return decodesHevc;
+    },
     /** Whether the last admission check saw a WebGPU picture arrive: effects, transitions and blend modes need it. */
     get drawsEffects() {
       return drawsEffects;
@@ -401,7 +420,7 @@ export async function createEngineRenderer({
     encoders,
     async conformance({ signal } = {}) {
       const result = await conformance(signal);
-      ({ softwareRenderer, drawsEffects } = result);
+      ({ softwareRenderer, drawsEffects, decodesHevc } = result);
       writers = result.writers;
       return result;
     },
@@ -476,6 +495,7 @@ export async function createEngineRenderer({
         if (error?.code === 'HARDWARE_GPU_REQUIRED') {
           throw new BundledRefusal('effects_need_gpu', EFFECTS_NEED_GPU);
         }
+        if (/UNREADABLE_MEDIA/.test(String(error?.message))) throw new BundledRefusal('unsupported_resource', UNREADABLE_VIDEO);
         if (error?.code === 'MISSING_MEDIA')
           throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');
         throw error;
@@ -547,6 +567,7 @@ export async function createEngineRenderer({
                 'HDR export renders on the GPU float route, which this worker could not open.',
               );
             }
+            if (/UNREADABLE_MEDIA/.test(message)) throw new BundledRefusal('unsupported_resource', UNREADABLE_VIDEO);
             if (/MISSING_MEDIA/.test(message))
               throw new BundledRefusal('missing_media', 'A clip reads media this export was not granted.');
             throw error;

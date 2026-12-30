@@ -1144,6 +1144,34 @@ describe('bundled worker executor', () => {
     }
   });
 
+  it('FL-2511 hands the engine a readable copy of a video Chromium cannot decode, and refuses a broken one', { skip: process.platform === 'win32' }, async () => {
+    for (const kind of ['renders', 'reads', 'broken']) {
+      const claim = claimOf();
+      const server = await fakeServer(claim);
+      const renderer = { ...fakeRenderer(), decodesHevc: kind === 'reads' };
+      // The stand-in for ffmpeg writes the file it is told to, as the last argument, or fails.
+      const ffmpeg = path.join(workRoot, `ffmpeg-${kind}`);
+      await writeFile(ffmpeg, kind === 'broken' ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\nfor last; do :; done\nprintf %s '${MEDIA}' > "$last"\n`, { mode: 0o755 });
+      const probe = async (file) => {
+        const result = await streams();
+        if (file.includes('inputs')) result.streams[0].codec_name = 'hevc';
+        return result;
+      };
+      try {
+        const result = await run(claim, server, renderer, { probe, ffmpeg });
+        if (kind === 'broken') {
+          assert.equal(result.code, 'unsupported_resource');
+          assert.equal(renderer.renders.length, 0);
+        } else {
+          assert.equal(result.status, 'completed');
+          assert.equal([...renderer.renders[0].files.values()][0].endsWith('-h264.mov'), kind === 'renders');
+        }
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
   it('passes distinct verified font grants to the renderer without overwriting scratch inputs', async () => {
     const claim = claimOf();
     const first = Buffer.from('\x00\x01\x00\x00first font fixture');

@@ -11,9 +11,9 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareClaimFonts } from './bundled-worker-fonts.mjs';
 import { VERIFY_TIMEOUT_MS, holdLease } from './bundled-worker-client.mjs';
-import { audioPlan, encodeArgs, runFfmpeg } from './bundled-worker-formats.mjs';
+import { audioPlan, encodeArgs, readableVideo, runFfmpeg } from './bundled-worker-formats.mjs';
 import { writeHdrMaster } from './bundled-worker-hdr.mjs';
-import { BundledRefusal, bundledRecipe, outputMismatch } from './bundled-worker-recipe.mjs';
+import { BundledRefusal, UNREADABLE_VIDEO, bundledRecipe, outputMismatch } from './bundled-worker-recipe.mjs';
 
 const MEDIA_INPUT_KINDS = new Set(['library-asset', 'project-import']);
 /**
@@ -272,6 +272,19 @@ async function renderClaim(claim, recipe, context) {
     processedUnits: 0,
     totalUnits: frameTotal,
   });
+  for (const id of recipe.videoIds) {
+    const file = files.get(id);
+    let read;
+    try {
+      read = await readableVideo(file, { probe, ffmpeg, decodesHevc: renderer.decodesHevc, signal: lease.signal });
+    } catch (error) {
+      if (lease.signal?.aborted || diskFull(error)) throw error;
+      throw new BundledRefusal('unsupported_resource', UNREADABLE_VIDEO);
+    }
+    if (read === file) continue;
+    files.set(id, read);
+    await rm(file, { force: true });
+  }
   let reported = 0;
   let reportedStage = 'preparing';
   let lastReportedAt = Date.now();

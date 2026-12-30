@@ -447,7 +447,13 @@ export function validateBaseRaster(capture, envelope, binding) {
             'e70a7a2f278517d012ac030150313c9f940c6ace816041be75badfee10fcd5c7' ||
           // the meters' own words can be translated; raster producer bytes unchanged.
           binding.sourceSha256 ===
-            '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8')),
+            '64dae1cb5a46b4860c0ccad7791008f0ec19a017f35e38f2b540b48d7144a9c8' ||
+          // a video that cannot be read is refused, not drawn black; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '1af12f24f6479d14979bfa838a3601b3b753dfee2dff6a0f401ea171d6f887ac' ||
+          // clip.delete of the published protocol keeps its rule; raster producer bytes unchanged.
+          binding.sourceSha256 ===
+            '7e6c7884fd75f96836cbe0c25b84d0ed8f04b18ae4368db92ede1871184ad6e4')),
     'SOURCE_BROWSER',
   )
   check(
