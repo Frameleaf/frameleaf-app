@@ -6,8 +6,7 @@
   import PhotographyMailNeeded from '$lib/components/frameleaf/PhotographyMailNeeded.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { t } from '$lib/frameleaf/american';
-  import { Icon } from '@frameleaf/ui';
-  import { mdiEmailOutline, mdiPlus } from '@mdi/js';
+  import { mdiEmailOutline } from '@mdi/js';
   import {
     PhotographyCampaignAudienceSource,
     PhotographyCampaignTemplate,
@@ -166,16 +165,14 @@
 </script>
 
 <section class="campaigns" aria-busy={busy}>
-  {#if !data || data.items.length > 0}
-    <header class="campaigns-head">
-      <h2>{$t('campaign_title')}</h2>
-      <div class="actions">
-        <Button variant="primary" disabled={busy} onclick={() => edit()}>
-          <Icon icon={mdiPlus} size="16" aria-hidden={true} />{$t('campaign_new')}
-        </Button>
-      </div>
-    </header>
-  {/if}
+  <!-- The page's own title says "Email campaigns"; with none yet, the empty card holds the way to start one. -->
+  {#if !data || data.items.length > 0}<div class="actions">
+      <Button disabled={busy} onclick={() => run(reload)}>{$t('refresh')}</Button><Button
+        variant="primary"
+        disabled={busy}
+        onclick={() => edit()}>{$t('campaign_new')}</Button
+      >
+    </div>{/if}
   {#if error && !draft}<p role="alert">{$t('campaign_error')}</p>{/if}
   {#if data && !data.mailReady}<PhotographyMailNeeded message={$t('campaign_configure')} />{/if}
   {#if draft}
@@ -431,17 +428,5 @@
     padding: 0.2rem 0.6rem;
     background: var(--fl-raised);
     color: var(--fl-muted);
-  }
-  .campaigns-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-  .campaigns-head h2 {
-    margin: 0;
-    font-size: 1.0625rem;
-    font-weight: 600;
   }
 </style>

@@ -200,34 +200,17 @@
 
 <KitPage>
   {#if running}
-    {@const total = running.total ?? 0}
-    {@const pct = total > 0 ? Math.min(100, Math.round((running.processed / total) * 100)) : null}
     <Hero
       icon={mdiSync}
       label={$t('frameleaf_import_status')}
       title={$t('frameleaf_import_hero_running', {
-        values: { done: count(running.processed), total: count(total) },
+        values: { done: count(running.processed), total: count(running.total ?? 0) },
       })}
       body={$t('frameleaf_import_hero_running_body')}
     >
       {#snippet actions()}
         <Button onclick={() => goto(commandCenterUrl('backup', 'takeout'))}>{$t('frameleaf_import_open')}</Button>
       {/snippet}
-      <div class="progress-wrap">
-        <div
-          class="progress-track"
-          role="progressbar"
-          aria-label={$t('frameleaf_import_progress_label')}
-          aria-valuemin={0}
-          aria-valuemax={total > 0 ? total : undefined}
-          aria-valuenow={total > 0 ? running.processed : undefined}
-        >
-          <span class="progress-fill" class:indeterminate={pct === null} style:width={pct === null ? undefined : `${pct}%`}></span>
-        </div>
-        {#if pct !== null}
-          <span class="progress-pct">{pct}%</span>
-        {/if}
-      </div>
     </Hero>
   {:else if other}
     {@const { name, url } = other}
@@ -295,53 +278,5 @@
 <style>
   .pad {
     padding: var(--fl-space-4) 0 var(--fl-space-5);
-  }
-  .progress-wrap {
-    display: flex;
-    align-items: center;
-    gap: var(--fl-space-3);
-    padding: var(--fl-space-3) var(--fl-space-6) var(--fl-space-4);
-    border-top: 1px solid var(--fl-border);
-  }
-  .progress-track {
-    position: relative;
-    flex: 1;
-    height: 6px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: var(--fl-raised);
-  }
-  .progress-fill {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--fl-accent);
-    transition: width 240ms ease;
-  }
-  .progress-fill.indeterminate {
-    width: 35%;
-    animation: fl-import-progress 1.4s ease-in-out infinite;
-  }
-  .progress-pct {
-    color: var(--fl-muted);
-    font-size: var(--fl-font-small);
-    font-variant-numeric: tabular-nums;
-  }
-  @keyframes fl-import-progress {
-    0% {
-      transform: translateX(-100%);
-    }
-    100% {
-      transform: translateX(380%);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .progress-fill {
-      transition: none;
-    }
-    .progress-fill.indeterminate {
-      animation: none;
-      width: 50%;
-    }
   }
 </style>

@@ -21,7 +21,7 @@
   import LocationPinMap from '$lib/components/frameleaf/LocationPinMap.svelte';
   import { confirmFrameleaf } from '$lib/frameleaf/confirm';
   import { getPrivateBrowserStateGeneration } from '$lib/frameleaf/private-browser-state';
-  import { isSavingThroughSpace, saveThroughSpace, spaceDetails } from '$lib/frameleaf/space-details.svelte';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { isLocationRemoval, locationDraft, locationPatch, parseCoordinate } from '$lib/frameleaf/viewer-location';
   import { geolocationManager } from '$lib/managers/geolocation.manager.svelte';
   import { handleError } from '$lib/utils/handle-error';
@@ -162,11 +162,6 @@
           {$t('frameleaf_info_coordinates_invalid')}
         </p>
       {/if}
-      {#if isSavingThroughSpace(asset)}
-        <p class="mv-dialog-copy">
-          {$t('frameleaf_spaces_save_for_everyone_hint', { values: { space: spaceDetails.spaceName } })}
-        </p>
-      {/if}
     </div>
     <LocationPinMap
       bind:this={pinMap}
@@ -192,7 +187,7 @@
     {/if}
     <button type="button" class="button" onclick={() => (open = false)}>{$t('cancel')}</button>
     <button type="submit" form="fl-viewer-location-form" class="button primary" disabled={invalid || saving}>
-      {isSavingThroughSpace(asset) ? $t('frameleaf_spaces_save_for_everyone') : $t('save')}
+      {$t('save')}
     </button>
   {/snippet}
 </Dialog>

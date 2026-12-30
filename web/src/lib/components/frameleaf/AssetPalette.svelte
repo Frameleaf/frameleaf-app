@@ -21,13 +21,11 @@
     assetId,
     canRetry = false,
     onChoose,
-    onLoaded,
     limit,
   }: {
     assetId: string;
     canRetry?: boolean;
     onChoose?: (color: ColorFilter) => void;
-    onLoaded?: (palette: AssetPaletteDto | null) => void;
     /** Show at most this many colours, the strongest first (Boards' Details shows 5, as the prototype does). */
     limit?: number;
   } = $props();
@@ -48,7 +46,6 @@
     const key = `${id}:${version}`;
     if (shownFor !== key || untrack(() => palette?.status) !== PaletteStatus.Pending) {
       palette = null;
-      onLoaded?.(null);
       loading = true;
     }
     shownFor = key;
@@ -58,7 +55,6 @@
           return;
         }
         palette = value;
-        onLoaded?.(value);
         if (value.status === PaletteStatus.Pending) {
           timer = setTimeout(() => {
             if (!controller.signal.aborted && assetId === id && generation === version) {

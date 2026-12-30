@@ -7,7 +7,7 @@
   import ViewerInlineEditError from '$lib/components/frameleaf/ViewerInlineEditError.svelte';
   import type { DescriptionReview } from '$lib/frameleaf/info-panel';
   import { classifyInlineEditError, inlineEditRecovery, type InlineEditFailure } from '$lib/frameleaf/inline-edit';
-  import { isSavingThroughSpace, saveThroughSpace, spaceDetails } from '$lib/frameleaf/space-details.svelte';
+  import { saveThroughSpace } from '$lib/frameleaf/space-details.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -92,12 +92,7 @@
     saving = true;
 
     try {
-      const savedViaSpace = await saveThroughSpace(asset, { description: nextText }, (reverted) => {
-        if (isStillCurrent()) {
-          draftText = reverted.exifInfo?.description ?? '';
-          onAssetRefresh?.(reverted);
-        }
-      });
+      const savedViaSpace = await saveThroughSpace(asset, { description: nextText });
       if (!savedViaSpace) {
         await updateAsset({ id: asset.id, updateAssetDto: { description: nextText } });
       }
@@ -105,10 +100,8 @@
         return;
       }
       editError = null;
-      if (!savedViaSpace) {
-        toastManager.primary($t('asset_description_updated'));
-      }
-      onAssetRefresh?.(savedViaSpace ?? { ...asset, exifInfo: { ...asset.exifInfo, description: nextText } });
+      toastManager.primary($t('asset_description_updated'));
+      onAssetRefresh?.({ ...asset, exifInfo: { ...asset.exifInfo, description: nextText } });
     } catch (error) {
       if (!isStillCurrent()) {
         return;
@@ -197,12 +190,6 @@
       {@attach fromAction(shortcuts, editorShortcuts)}
     />
 
-    {#if isSavingThroughSpace(asset)}
-      <p class="fl-space-hint">
-        {$t('frameleaf_spaces_save_for_everyone_hint', { values: { space: spaceDetails.spaceName } })}
-      </p>
-    {/if}
-
     {#if editError}
       <ViewerInlineEditError
         failure={editError}
@@ -243,11 +230,5 @@
     background: var(--fl-ai);
     color: var(--fl-ai-text);
     font-weight: 600;
-  }
-  .fl-space-hint {
-    margin: var(--fl-space-1) 0 0;
-    color: var(--fl-muted);
-    font-size: var(--fl-font-micro);
-    line-height: 1.45;
   }
 </style>

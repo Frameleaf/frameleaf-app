@@ -91,11 +91,6 @@
   const addOffer = $derived(
     onAddToLibrary ? linkAddOffer(sharedLink, authManager.authenticated ? authManager.user.id : undefined) : 'none',
   );
-  const visitorName = $derived(
-    authManager.authenticated && authManager.user?.id !== sharedLink.ownerId
-      ? authManager.user?.name?.trim() || undefined
-      : undefined,
-  );
 
   const ownerName = $derived(sharedLink.owner?.name?.trim() || undefined);
   const expires = $derived(
@@ -126,12 +121,6 @@
     <!-- SHARING-P6: on phones the secondary actions show only their icons (the words stay for screen
          readers), so they fit beside the brand and the header takes two rows. -->
     <div class="pv-actions">
-      {#if visitorName}
-        <span class="pv-visitor" title={$t('frameleaf_public_signed_in_as', { values: { name: visitorName } })}>
-          <span class="pv-avatar" aria-hidden="true">{Array.from(visitorName)[0]?.toLocaleUpperCase()}</span>
-          <span class="pv-visitor-name">{visitorName}</span>
-        </span>
-      {/if}
       {#if addOffer === 'sign-in'}
         <Button variant="quiet" onclick={() => void goto(signInToAddHref(page.url))}>
           <Icon icon={mdiLogin} size="18" aria-hidden={true} />
@@ -182,7 +171,6 @@
             <Icon icon={mdiImagePlusOutline} size="18" aria-hidden={true} />
             {$t('frameleaf_bulk_add_to_library')}
           </Button>
-          <p class="pv-note">{$t('frameleaf_add_to_library_note')}</p>
         {:else if addOffer === 'downloads-off'}
           <p class="pv-note">{$t('frameleaf_add_to_library_downloads_off')}</p>
         {/if}
@@ -236,23 +224,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--fl-space-3) var(--fl-space-2);
-  }
-  .pv-visitor {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--fl-space-2);
-    padding: 0.25rem 0.625rem 0.25rem 0.25rem;
-    border-radius: 999px;
-    background: var(--fl-raised);
-    color: var(--fl-text);
-    font-size: var(--fl-font-small);
-    line-height: 1.2;
-  }
-  .pv-visitor-name {
-    max-width: 10rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   /* sharing.css phone header: brand and actions share the first row, the title runs full width under them. */
   @media (max-width: 700px) {

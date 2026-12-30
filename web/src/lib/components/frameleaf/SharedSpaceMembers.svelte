@@ -549,21 +549,6 @@
     {/if}
   </ul>
 
-  <dl class="role-guide" aria-label={$t('frameleaf_spaces_roles_heading')}>
-    <div>
-      <dt>{$t('frameleaf_album_role_owner')}</dt>
-      <dd>{$t('frameleaf_spaces_role_owner_desc')}</dd>
-    </div>
-    <div>
-      <dt>{$t('frameleaf_album_role_editor')}</dt>
-      <dd>{$t('frameleaf_spaces_role_editor_desc')}</dd>
-    </div>
-    <div>
-      <dt>{$t('frameleaf_album_role_viewer')}</dt>
-      <dd>{$t('frameleaf_spaces_role_viewer_desc')}</dd>
-    </div>
-  </dl>
-
   {#if owner}
     <div class="editor-rights">
       <span class="editor-rights-text">
@@ -1166,27 +1151,5 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
     border: 0;
-  }
-  .role-guide {
-    display: grid;
-    gap: var(--fl-space-2);
-    margin: var(--fl-space-3) 0 0;
-    padding: var(--fl-space-3) 0 0;
-    border-top: 1px solid var(--fl-border);
-    font-size: var(--fl-font-small);
-    line-height: 1.45;
-  }
-  .role-guide > div {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--fl-space-2);
-  }
-  .role-guide dt {
-    font-weight: 600;
-    color: var(--fl-text);
-  }
-  .role-guide dd {
-    margin: 0;
-    color: var(--fl-muted);
   }
 </style>
