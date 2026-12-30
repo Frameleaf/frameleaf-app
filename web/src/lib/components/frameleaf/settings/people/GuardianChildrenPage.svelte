@@ -168,7 +168,7 @@
     <Notice tone="warn" title={$t('frameleaf_children_forbidden_title')}>
       {$t('frameleaf_children_forbidden_body')}
       {#snippet action()}
-        {#if children.length > 0}
+        {#if (children?.length ?? 0) > 0}
           <Button onclick={() => void goto(childUrl())}>{$t('frameleaf_children_all')}</Button>
         {/if}
       {/snippet}
