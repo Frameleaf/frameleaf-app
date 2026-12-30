@@ -1973,7 +1973,7 @@ const handlers: Record<string, Handler> = {
     if (item.type !== 'video' && item.type !== 'audio')
       invalid('clip.setAudio applies to video and audio clips')
     for (const key of Object.keys(payload)) {
-      if (!['clipId', 'volume', 'fadeIn', 'fadeOut', 'muted', 'pitchSemitones', 'pitchCents', 'eq', 'ducking'].includes(key))
+      if (!['clipId', 'volume', 'fadeIn', 'fadeOut', 'muted', 'pitchSemitones', 'pitchCents', 'eq', 'ducking', 'effects', 'sampleEdges'].includes(key))
         invalid(`clip.setAudio: unknown field "${key}"`)
     }
     const updates: Partial<TimelineItem> & Record<string, unknown> = {}
@@ -2041,6 +2041,36 @@ const handlers: Record<string, Handler> = {
         written.targetTrackIds = [...(ids as string[])]
       }
       updates.audioDucking = written
+    }
+    if ('effects' in payload) {
+      if (payload.effects === null) {
+        updates.audioEffects = undefined
+      } else if (Array.isArray(payload.effects)) {
+        updates.audioEffects = payload.effects
+      } else {
+        invalid('clip.setAudio: effects must be an array or null')
+      }
+    }
+    if ('sampleEdges' in payload) {
+      if (payload.sampleEdges === null) {
+        updates.audioSampleRate = undefined
+        updates.audioSourceStartSamples = undefined
+        updates.audioSourceEndSamples = undefined
+        updates.audioStartOffsetSamples = undefined
+        updates.audioEndOffsetSamples = undefined
+      } else if (payload.sampleEdges && typeof payload.sampleEdges === 'object' && !Array.isArray(payload.sampleEdges)) {
+        const edges = payload.sampleEdges as Record<string, unknown>
+        for (const field of ['audioSampleRate', 'audioSourceStartSamples', 'audioSourceEndSamples', 'audioStartOffsetSamples', 'audioEndOffsetSamples'] as const) {
+          if (edges[field] !== undefined) {
+            if (typeof edges[field] !== 'number' || !Number.isInteger(edges[field])) {
+              invalid(`clip.setAudio: sampleEdges.${field} must be an integer`)
+            }
+            updates[field] = edges[field]
+          }
+        }
+      } else {
+        invalid('clip.setAudio: sampleEdges must be an object or null')
+      }
     }
     if (Object.keys(updates).length === 0)
       invalid('clip.setAudio needs volume, fadeIn, fadeOut, pitch, eq, ducking or muted')

@@ -278,6 +278,44 @@ test('FL-1639: timeInterpolation is a video field (off, frame-blend, optical-flo
   assert.notDeepEqual(withMode('optical-flow', 'image'), []);
 });
 
+test('FL-1628: audioEffects stack and sample-accurate edge fields validate on video and audio clips', () => {
+  const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
+  const withFields = (fields, type) => {
+    const copy = structuredClone(graph);
+    const index = copy.timeline.items.findIndex((item) => item.type === 'video');
+    copy.timeline.items[index] = { ...copy.timeline.items[index], ...(type ? { type } : {}), ...fields };
+    return validate(schema, copy);
+  };
+  const validStack = [
+    { id: 'c1', type: 'compressor', enabled: true, params: { thresholdDb: -18, ratio: 4, attackMs: 10, releaseMs: 120, kneeDb: 6, makeupDb: 0 } },
+    { id: 'l1', type: 'limiter', enabled: true, params: { ceilingDb: -1, releaseMs: 50, lookaheadMs: 2 } },
+    { id: 'g1', type: 'gate', enabled: false, params: { thresholdDb: -40, ratio: 10, attackMs: 5, holdMs: 40, releaseMs: 150, rangeDb: -60 } },
+    { id: 'd1', type: 'de-esser', enabled: true, params: { frequencyHz: 6500, q: 2.5, thresholdDb: -24, maxReductionDb: 9, attackMs: 2, releaseMs: 60 } },
+    { id: 'r1', type: 'reverb', enabled: true, params: { roomSize: 0.45, damping: 0.5, preDelayMs: 15, wet: 0.25, dry: 1 }, keyframes: { wet: [{ frame: 0, value: 0 }, { frame: 30, value: 0.5, easing: 'ease-out' }] } },
+    { id: 'nr1', type: 'noise-reduction', enabled: true, params: { amount: 0.5, floorDb: -48, highPassHz: 80, lowPassHz: 14000 } },
+    { id: 'eq1', type: 'parametric-eq', enabled: true, params: { outputGainDb: 0, bands: [{ id: 'b1', enabled: true, type: 'peaking', frequencyHz: 1000, gainDb: 3, q: 1.2 }] } },
+  ];
+  assert.deepEqual(withFields({ audioEffects: validStack }), []);
+  assert.deepEqual(withFields({ audioEffects: validStack }, 'audio'), []);
+  assert.deepEqual(
+    withFields({
+      audioSampleRate: 48000,
+      audioSourceStartSamples: 240,
+      audioSourceEndSamples: 48240,
+      audioStartOffsetSamples: 120,
+      audioEndOffsetSamples: -60,
+    }),
+    [],
+  );
+  // Unknown effect type rejected
+  assert.notDeepEqual(withFields({ audioEffects: [{ id: 'x', type: 'chorus', enabled: true, params: {} }] }), []);
+  // Missing enabled rejected
+  assert.notDeepEqual(withFields({ audioEffects: [{ id: 'x', type: 'limiter', params: {} }] }), []);
+  // Not allowed on image clip
+  assert.notDeepEqual(withFields({ audioEffects: validStack }, 'image'), []);
+  assert.notDeepEqual(withFields({ audioSourceStartSamples: 100 }, 'image'), []);
+});
+
 test('FL-1563: markers may be ranges with notes, and clips may carry source-frame markers', () => {
   const [, graph] = normalGraphs().find(([, candidate]) => candidate.timeline.items.some((item) => item.type === 'video'));
   const withChange = (change) => {

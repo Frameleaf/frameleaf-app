@@ -230,7 +230,9 @@ export function compositionSourcesFor(sourceSha256) {
   if (
     sourceSha256 === '09fdc29e5abc32e124cf2c4fb2b2d6e3b4104e77f02f42cbd95c4d92e28a8679' ||
     // FL-1619: chroma key custom colour, luma key, video noise reduction and drop shadow; changes no composition or raster producer.
-    sourceSha256 === '63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4'
+    sourceSha256 === '63390246ef0dd316c37cd37585546062c07e9f93da1e1769e3d777055de505d4' ||
+    // FL-1628: sound effects stack on sound clips and sample-accurate edges; changes no composition or raster producer.
+    sourceSha256 === '4712e6406d7d5d872eb035480b2b642b296e376c5435c0746a3e04f3e1960ed5'
   )
     return {
       ...COMPOSITION_SOURCES,
