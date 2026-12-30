@@ -127,7 +127,7 @@ describe('a person profile in backups (FL-1643)', () => {
       const secondOwner = randomUUID();
       const outsider = randomUUID();
       const personId = randomUUID();
-      const secondProfile = { ...profile, notes: 'Always baked scones.' };
+      const secondProfile = { ...backupPersonProfile(row)!, notes: 'Always baked scones.' };
       const section = stored({
         [personId]: person(firstOwner, backupPersonProfile(row)),
         [cloudBackupPersonKey(secondOwner, personId)]: {
