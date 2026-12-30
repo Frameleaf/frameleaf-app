@@ -5,7 +5,7 @@ import {
   rateFromDurationMs,
   recordJobRate,
   recordQualificationRate,
-} from './desktop-rate.js';
+} from 'src/utils/desktop-rate.js';
 
 describe('desktop-rate (FL-2380)', () => {
   it('converts plausible item durations to items per hour and rejects invalid durations', () => {
@@ -14,7 +14,7 @@ describe('desktop-rate (FL-2380)', () => {
     expect(rateFromDurationMs(0)).toBeNull();
     expect(rateFromDurationMs(-10)).toBeNull();
     expect(rateFromDurationMs(700_000)).toBeNull();
-    expect(rateFromDurationMs(Number.NaN)).toBeNull();
+    expect(rateFromDurationMs(NaN)).toBeNull();
   });
 
   it('records qualification rates without overwriting established job-based rates for the same model', () => {
